@@ -1,6 +1,6 @@
 import { Effect, Schedule, Stream, Struct } from "effect";
-import { Abi, type Address, Call, Transport, Tx } from "@ethect/core";
-import { Deposit, OptimismPortal, Withdrawal } from "@ethect/core/op-stack";
+import { type Address, Call, type Chain, Transport, Tx } from "@ethect/core";
+import { Deposit, Withdrawal } from "@ethect/core/op-stack";
 import * as Portal from "@ethect/core/op-stack/OptimismPortal";
 import { Eth, type Receipt } from "@ethect/core/rpc";
 import { bring, enough } from "./bridge.ts";
@@ -15,17 +15,14 @@ export type Place =
   | { readonly _tag: "Crossing" }
   | { readonly _tag: "Arrived" }
   /** The token did not come out on the L2. It is in the bridge, and can be asked for again. */
-  | { readonly _tag: "Undelivered"; readonly retry: Call.Call<unknown, never> }
+  | { readonly _tag: "Undelivered"; readonly retry: Deposit.Retry }
   | { readonly _tag: "Started"; readonly withdrawals: ReadonlyArray<Withdrawal.Withdrawal> }
   | { readonly _tag: "Failed"; readonly text: string };
-
-const isOver = (error: { readonly _tag: string }) =>
-  Tx.isOutcome(error) || error._tag === "DepositMissing" || error._tag === "DepositUndelivered";
 
 /** Asks again while nobody answers: a node that is away says nothing of a transfer. */
 const patiently = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.retry(effect, {
-    while: (error) => !isOver(error),
+    while: (error) => !Tx.isOutcome(error),
     schedule: Schedule.spaced("3 seconds"),
   });
 
@@ -52,20 +49,6 @@ const settled = ({ id }: Transfer, receipts: ReadonlyArray<Receipt.Receipt>) =>
     return first;
   });
 
-const Messenger = Abi.parse(["function successfulMessages(bytes32 hash) view returns (bool)"]);
-
-/** What runs again the message of a token that failed on the L2. None once it went through. */
-const retryOf = ({ messageHash, receipts }: Deposit.Undelivered) =>
-  Effect.gen(function* () {
-    for (const { transactionHash } of receipts) {
-      const failed = yield* Eth.getTransactionByHash(transactionHash);
-      if (!failed?.to || failed.input === undefined) continue;
-      if (yield* Messenger(failed.to).successfulMessages(messageHash)) return undefined;
-      return { to: failed.to, data: failed.input };
-    }
-    return undefined;
-  });
-
 const followDeposit = (transfer: Transfer, first: Tx.Pending, tell: (place: Place) => void) =>
   Effect.gen(function* () {
     tell({ _tag: "Mining" });
@@ -79,9 +62,7 @@ const followDeposit = (transfer: Transfer, first: Tx.Pending, tell: (place: Plac
       return { _tag: "Arrived" } as const;
     }).pipe(
       Effect.catchTag("DepositUndelivered", (error) =>
-        Effect.map(retryOf(error), (retry): Place =>
-          retry ? { _tag: "Undelivered", retry } : { _tag: "Arrived" },
-        ),
+        Effect.map(Deposit.retry(error), (retry) => ({ _tag: "Undelivered", retry }) as const),
       ),
       Transport.on(l2),
       patiently,
@@ -123,8 +104,6 @@ export interface Ready {
 
 export interface Standing {
   readonly status: Withdrawal.Status;
-  /** It was proved already, with a claim that was refused since. */
-  readonly again: boolean;
   readonly ready?: Ready;
   /** What the next step should cost, at the price of now, while it cannot be signed yet. */
   readonly later?: bigint;
@@ -167,33 +146,21 @@ export const stand = (
     Stream.switchMap((status) =>
       Stream.fromEffect(
         Effect.gen(function* () {
-          const isOpen = status._tag === "ReadyToProve" || status._tag === "WaitingToProve";
-          const portal = OptimismPortal(withdrawal.portal);
-          const again = isOpen && (yield* portal.numProofSubmitters(withdrawal.hash)) > 0n;
-          // Ethereum does not know that the L2 changed its mind: a withdrawal it undid stays "to prove".
-          const { transactionHash } = withdrawal;
-          const receipt = isOpen
-            ? yield* Eth.getTransactionReceipt(transactionHash).pipe(Transport.on(l2))
-            : undefined;
-          if (receipt === null) {
-            const problem = `${l2.name} took this withdrawal back: what you moved is in your account there`;
-            return tell({ status, again, ready: { fee: 0n, problem } });
-          }
-          tell({ status, again });
+          tell({ status });
           const wait = { WaitingToProve: GAS.prove, ChallengePeriod: GAS.finish };
           if (status._tag in wait) {
             const gas = wait[status._tag as keyof typeof wait];
-            return tell({ status, again, later: gas * (yield* Eth.gasPrice()) });
+            return tell({ status, later: gas * (yield* Eth.gasPrice()) });
           }
           if (account === undefined) return;
           const call = yield* due(withdrawal, status);
           if (call === undefined) return;
-          tell({ status, again, ready: yield* priceOf(call, account) });
+          tell({ status, ready: yield* priceOf(call, account) });
         }).pipe(
           Effect.tapError((error) =>
             Effect.sync(() => {
               const chain = status._tag === "ReadyToProve" ? l2 : ethereum;
-              tell({ status, again: false, ready: { fee: 0n, problem: inWords(error, chain) } });
+              tell({ status, ready: { fee: 0n, problem: inWords(error, chain) } });
             }),
           ),
           Effect.retry(Schedule.spaced("30 seconds")),
@@ -252,13 +219,16 @@ export const advance = (
     return "";
   }).pipe(Transport.on(ethereum));
 
-/** Asks the L2 again for a token that did not come out. Anyone can. */
-export const redeliver = (retry: Call.Call<unknown, never>, say: (text: string) => void) =>
+/** Asks a chain again for a token that did not come out there. Anyone can. */
+export const redeliver = (
+  { call, fields }: Deposit.Retry,
+  chain: Chain.Chain,
+  say: (text: string) => void,
+) =>
   Effect.gen(function* () {
-    yield* bring(l2);
+    yield* bring(chain);
     say("Confirm in your wallet");
-    // Said, not estimated: the messenger succeeds with too little gas, and the token stays behind.
-    const pending = yield* Tx.submit(retry, { fields: { gas: 700_000n } });
-    say(`Asking ${l2.name} again…`);
+    const pending = yield* Tx.submit(call, { fields });
+    say(`Asking ${chain.name} again…`);
     yield* Tx.wait(pending);
-  }).pipe(Transport.on(l2));
+  }).pipe(Transport.on(chain));

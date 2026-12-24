@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe } from "vite-plus/test";
-import { Abi, Address, Call, Transport, Tx } from "@ethect/core";
-import { Withdrawal } from "@ethect/core/op-stack";
+import { Abi, Address, Call, Erc20, Transport, Tx } from "@ethect/core";
+import { Deposit, Withdrawal } from "@ethect/core/op-stack";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { ethereum, l2 } from "../src/chains.ts";
@@ -10,6 +10,8 @@ import {
   act,
   as,
   card,
+  carry,
+  CBETH,
   connect,
   DAY,
   ETHER,
@@ -167,6 +169,57 @@ describe.concurrent("withdrawals", () => {
     const found = page.getByRole("article", { name: "1 ETH and 2 ETH" });
     await expect(found.getByRole("region")).toHaveCount(2);
     await expect(found).toContainText("GMT+9");
+  });
+
+  test("asks again for a token that did not come out", async ({ app }) => {
+    const { alice } = app.world.accounts;
+    const { ethereum: token, l2: remoteToken } = CBETH!.at!;
+    await app.run(
+      Effect.gen(function* () {
+        yield* Tx.send(Erc20(token).approve(l2.opStack.l1StandardBridge, ETHER));
+        yield* Tx.send(Deposit.erc20(l2, { token, remoteToken, to: alice, amount: ETHER }));
+      }).pipe((effect) => as("carol", app, effect), Transport.on(ethereum)),
+    );
+    await carry(app);
+    const withdrawal = await app.run(
+      Effect.gen(function* () {
+        const call = Withdrawal.erc20({ token: remoteToken, to: alice, amount: ETHER });
+        const receipt = yield* as("alice", app, Tx.send(call));
+        return (yield* Withdrawal.of(l2, receipt))[0]!;
+      }).pipe(Transport.on(l2)),
+    );
+    await forward(app, HOUR);
+    /** The step that is due, sent by somebody else. */
+    const next = Effect.gen(function* () {
+      const status = yield* Withdrawal.status(withdrawal);
+      const { on } = Transport;
+      if (status._tag === "ReadyToProve") {
+        const proof = yield* Withdrawal.prove(withdrawal, status.games).pipe(on(l2));
+        yield* as("bob", app, Tx.send(proof));
+      } else if (status._tag === "ReadyToFinalize") {
+        yield* as("bob", app, Tx.send(Withdrawal.finalize(withdrawal, status.proof)));
+      } else yield* Effect.die(status._tag);
+    }).pipe(Transport.on(ethereum));
+    await app.run(next);
+    await forward(app, 6 * DAY);
+    // The token takes all the gas there is, for a while.
+    const code = await app.run(Eth.getCode(token).pipe(Transport.on(ethereum)));
+    await app.run(Anvil.setCode(token, "0xfe").pipe(Transport.on(ethereum)));
+    await app.run(next);
+    await app.run(Anvil.setCode(token, code).pipe(Transport.on(ethereum)));
+
+    await app.page.goto(`/#${withdrawal.transactionHash}`);
+    await app.page.reload();
+    await connect(app, "Batching Wallet");
+    await expect(card(app)).toContainText("1 cbETH");
+    await expect(card(app)).toContainText("was not handed over");
+    await act(app, "Ask again");
+    await app.approve();
+    await expect(card(app)).toContainText(`It is on ${ethereum.name} now`);
+    const units = await app.run(Erc20(token).balanceOf(alice).pipe(Transport.on(ethereum)));
+    expect(units).toBe(1_001n * ETHER);
+    await app.page.reload();
+    await expect(card(app)).toContainText(`Done. It is out on ${ethereum.name}`);
   });
 
   test("goes on with one chain while the other is away", async ({ app }) => {

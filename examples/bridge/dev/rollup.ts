@@ -1,10 +1,9 @@
 import { Effect } from "effect";
 import { Abi, Address, Call, Ev, Hash, Hex, Transport } from "@ethect/core";
-import { OptimismPortal } from "@ethect/core/op-stack";
+import { Deposit, OptimismPortal } from "@ethect/core/op-stack";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import * as DisputeGame from "../contracts/bytecode/DisputeGame.ts";
 import { ethereum, l2 } from "../src/chains.ts";
-import { rlp } from "./rlp.ts";
 
 // What the two local chains lack: who carries deposits to the L2, who claims its state on Ethereum
 // and settles the claims, and the clock.
@@ -40,33 +39,9 @@ const as = (from: Address.Address, call: Call.Call<unknown, unknown>) =>
     return receipt;
   });
 
-const slice = (hex: Hex.Hex, from: number, to?: number) =>
-  `0x${hex.slice(2 + 2 * from, to && 2 + 2 * to)}` as Hex.Hex;
 const word = (value: bigint | number) => `0x${value.toString(16).padStart(64, "0")}` as Hex.Hex;
 const keccak = (...parts: ReadonlyArray<Hex.Hex>) =>
   Effect.map(Hex.toBytes(Hex.concat(...parts)), Hash.keccak256);
-
-/** The transaction of the L2 that a deposit of Ethereum is, written from its log alone. */
-const derived = ({
-  from,
-  to,
-  opaqueData,
-  log,
-}: Ev.Of<typeof OptimismPortal.TransactionDeposited>) =>
-  Effect.gen(function* () {
-    const origin = yield* keccak(log.blockHash!, word(log.logIndex!));
-    const fields = [
-      yield* keccak(word(0), origin),
-      from,
-      slice(opaqueData, 72, 73) === "0x00" ? to : "0x",
-      BigInt(slice(opaqueData, 0, 32)), // the ether that is minted
-      BigInt(slice(opaqueData, 32, 64)), // the ether that is sent
-      BigInt(slice(opaqueData, 64, 72)), // the gas
-      false,
-      slice(opaqueData, 73),
-    ] as const;
-    return `0x7e${rlp(fields)}` as Hex.Hex;
-  });
 
 /** Starts the life of the rollup, on the two chains of the transport in context. */
 export const make = Effect.gen(function* () {
@@ -100,16 +75,13 @@ export const make = Effect.gen(function* () {
           toBlock,
         });
         next = toBlock + 1n;
-        return Ev.decode(OptimismPortal.TransactionDeposited, logs);
+        return Deposit.transactions(l2, { logs });
       }).pipe(Transport.on(ethereum));
-      for (const deposit of deposits) {
+      for (const { from, to, mint, serialized } of deposits) {
         yield* Effect.gen(function* () {
-          yield* Eth.sendRawTransaction(yield* derived(deposit));
+          yield* Eth.sendRawTransaction(serialized);
           // anvil forgets the ether that an account sends to itself, as people do here. Base does not.
-          if (deposit.from === deposit.to) {
-            const minted = BigInt(slice(deposit.opaqueData, 0, 32));
-            yield* Anvil.setBalance(deposit.to, (yield* Eth.getBalance(deposit.to)) + minted);
-          }
+          if (from === to) yield* Anvil.setBalance(to, (yield* Eth.getBalance(to)) + mint);
         }).pipe(Transport.on(l2));
       }
     });

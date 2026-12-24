@@ -28,7 +28,7 @@ export const USUAL = {
 };
 
 /** The gas of the last two steps of a withdrawal, a little more than what they take. */
-export const GAS = { prove: 400_000n, finish: 300_000n };
+export const GAS = { prove: 430_000n, finish: 320_000n };
 
 /** How often a page that is left open asks where a withdrawal stands. */
 export const PACE = isLocal ? "1 second" : "1 minute";

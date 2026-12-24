@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { type Address, Amount, type Chain } from "@ethect/core";
 import {
@@ -81,6 +81,7 @@ export function BridgeForm({ account }: { readonly account: Address.Address }) {
     );
   };
 
+  const wait = answer && "quote" in answer ? answer.quote.wait : undefined;
   return (
     <form onSubmit={submit} aria-label="Move">
       <div className="tabs">
@@ -129,7 +130,9 @@ export function BridgeForm({ account }: { readonly account: Address.Address }) {
         <div>
           <dt>Takes</dt>
           <dd>
-            {direction === "deposit" ? USUAL.crossing : "6 days or so, and three transactions"}
+            {direction === "deposit"
+              ? USUAL.crossing
+              : `${wait ? `about ${Math.round(Duration.toDays(wait))} days` : USUAL.challenge}, and three transactions`}
           </dd>
         </div>
         {answer && "quote" in answer && (

@@ -1,6 +1,6 @@
 import { Data, Effect, Schema } from "effect";
-import { Abi, type Chain, Ev, Fn, Hash, type Hex, Transport } from "@ethect/core";
-import { OptimismPortal, Withdrawal } from "@ethect/core/op-stack";
+import { type Chain, Ev, Hash, Transport } from "@ethect/core";
+import { Deposit, OptimismPortal, Withdrawal } from "@ethect/core/op-stack";
 import { Eth, type Receipt } from "@ethect/core/rpc";
 import { symbolOn } from "./bridge.ts";
 import { ethereum, l2 } from "./chains.ts";
@@ -16,46 +16,26 @@ const hashFrom = (text: string) =>
     Effect.mapError(() => lost("A hash is 0x and 64 characters. Your wallet has it")),
   );
 
-const Messenger = Abi.parse([
-  "function relayMessage(uint256 nonce, address sender, address target, uint256 value, uint256 minGasLimit, bytes message) payable",
-]);
-const Bridge = Abi.parse([
-  "function finalizeBridgeERC20(address localToken, address remoteToken, address from, address to, uint256 amount, bytes extraData)",
-]);
-
-/** What a message over the bridge moves, in words, from its ether and its calldata. */
-const describe = (value: bigint, data: Hex.Hex, from: Chain.Any) =>
-  Effect.gen(function* () {
-    // A token travels as a call of the messenger, that calls the bridge of the other side.
-    const relayed = yield* Fn.decodeCall([Messenger.relayMessage], data);
-    const { args } = yield* Fn.decodeCall([Bridge.finalizeBridgeERC20], relayed.args[5]);
-    const [local, remote, , , amount] = args;
-    const token = TOKENS.find(({ at }) => at && (at.ethereum === local || at.ethereum === remote));
-    return token ? `${show(amount, token.decimals)} ${symbolOn(token, from)}` : "A token";
-  }).pipe(
-    Effect.catchTag("AbiError", () =>
-      Effect.succeed(value > 0n ? `${show(value, ETH.decimals)} ETH` : "A message"),
-    ),
-  );
-
-const readWithdrawals = (receipt: Receipt.Receipt) =>
-  Effect.gen(function* () {
-    const withdrawals = yield* Withdrawal.of(l2, receipt);
-    return yield* Effect.forEach(withdrawals, ({ value, data }) => describe(value, data, l2));
-  }).pipe(Transport.on(l2));
-
-const readDeposits = (receipt: Receipt.Receipt) => {
-  // The gas of the L2 is at 64, the call after its nine bytes. The ether is in the first word.
-  const deposits = Ev.decode(OptimismPortal.TransactionDeposited, receipt.logs).filter(
-    ({ log }) => log.address === l2.opStack.portal,
-  );
-  return Effect.forEach(deposits, ({ opaqueData }) =>
-    describe(
-      BigInt(opaqueData.slice(0, 66)),
-      `0x${opaqueData.slice(2 + 2 * 73)}` as Hex.Hex,
-      ethereum,
-    ),
-  );
+/** What crossed the bridge, in words, with the names tokens have on the chain it left. */
+const inShort = (moved: Deposit.Moved, from: Chain.Any) => {
+  switch (moved._tag) {
+    case "Ether":
+      return `${show(moved.amount, ETH.decimals)} ETH`;
+    case "Token": {
+      const { token: left, remoteToken: arrived } = moved;
+      // both: whoever sent it could give any two addresses
+      const token = TOKENS.find(({ at }) =>
+        from.id === l2.id
+          ? at?.l2 === left && at.ethereum === arrived
+          : at?.ethereum === left && at.l2 === arrived,
+      );
+      return token ? `${show(moved.amount, token.decimals)} ${symbolOn(token, from)}` : "A token";
+    }
+    case "Message":
+      return moved.value > 0n
+        ? `A message with ${show(moved.value, ETH.decimals)} ETH`
+        : "A message";
+  }
 };
 
 /** Finds a transfer from the hash of its first transaction, on either chain, and keeps it. */
@@ -80,15 +60,19 @@ export const find = (text: string) =>
         return yield* lost("This transaction failed: nothing was moved");
       }
       const chain = direction === "deposit" ? ethereum : l2;
-      const moved = yield* (
-        direction === "deposit" ? readDeposits(receipt) : readWithdrawals(receipt)
-      ).pipe(Effect.mapError((error) => lost(inWords(error, chain))));
+      const moved =
+        direction === "deposit"
+          ? Deposit.describe(l2, receipt)
+          : (yield* Withdrawal.of(l2, receipt).pipe(
+              Transport.on(l2),
+              Effect.mapError((error) => lost(inWords(error, chain))),
+            )).map(Withdrawal.describe);
       if (moved.length === 0) return yield* notFirst(receipt);
       keep({
         id: newId(),
         direction,
         account: receipt.from,
-        what: moved.join(" and "),
+        what: moved.map((one) => inShort(one, chain)).join(" and "),
         first: {
           _tag: "Transactions",
           hashes: [hash],

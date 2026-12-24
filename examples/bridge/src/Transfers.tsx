@@ -1,7 +1,7 @@
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { type Address, Call } from "@ethect/core";
-import type { Withdrawal } from "@ethect/core/op-stack";
+import { type Address, Call, type Chain } from "@ethect/core";
+import { type Deposit, Withdrawal } from "@ethect/core/op-stack";
 import { fromOf, toOf } from "./bridge.ts";
 import { ethereum, l2, USUAL } from "./chains.ts";
 import { type Failure, inWords } from "./errors.ts";
@@ -105,21 +105,21 @@ function DepositSteps({ place }: { readonly place: Place | undefined }) {
           Arrived on {l2.name} <small>{USUAL.crossing}</small>
         </Step>
       </ol>
-      {place._tag === "Undelivered" && <Retry call={place.retry} />}
+      {place._tag === "Undelivered" && <Retry retry={place.retry} chain={l2} />}
     </>
   );
 }
 
-function Retry({ call }: { readonly call: Call.Call<unknown, never> }) {
+function Retry({ retry, chain }: { readonly retry: Deposit.Retry; readonly chain: Chain.Chain }) {
   const [saying, setSaying] = useState("");
   const [answer, setAnswer] = useState<{ text: string; isDone: boolean }>();
-  const retry = () => {
+  const ask = () => {
     setAnswer(undefined);
     run(
-      redeliver(call, setSaying).pipe(
+      redeliver(retry, chain, setSaying).pipe(
         Effect.match({
-          onSuccess: () => setAnswer({ text: `It is on ${l2.name} now`, isDone: true }),
-          onFailure: (error: Failure) => setAnswer({ text: inWords(error, l2), isDone: false }),
+          onSuccess: () => setAnswer({ text: `It is on ${chain.name} now`, isDone: true }),
+          onFailure: (error: Failure) => setAnswer({ text: inWords(error, chain), isDone: false }),
         }),
         Effect.ensuring(Effect.sync(() => setSaying(""))),
       ),
@@ -129,11 +129,11 @@ function Retry({ call }: { readonly call: Call.Call<unknown, never> }) {
   return (
     <>
       <p className="warning">
-        It reached {l2.name} but was not handed over, most often for too little gas. It is not lost:
-        ask again, with a transaction on {l2.name}.
+        It reached {chain.name} but was not handed over, most often for too little gas. It is not
+        lost: ask again, with a transaction on {chain.name}.
       </p>
       {answer && <p role="alert">{answer.text}</p>}
-      <button onClick={retry} disabled={saying !== ""}>
+      <button onClick={ask} disabled={saying !== ""}>
         {saying || "Ask again"}
       </button>
     </>
@@ -229,7 +229,7 @@ function Standings({
     );
   }
   if (standing === undefined) return <p className="note">Looking on {ethereum.name}…</p>;
-  const { status, again, ready, later } = standing;
+  const { status, ready, later } = standing;
 
   const act = () => {
     setProblem("");
@@ -247,13 +247,13 @@ function Standings({
   return (
     <>
       {status._tag !== "Paused" && <WithdrawalList current={WITHDRAWAL[status._tag]} />}
-      {again && (
+      {"refused" in status && (
         <p className="warning">
           The claim this withdrawal was proved with was refused. It has to be proved again. Nothing
           is lost.
         </p>
       )}
-      <Next status={status} now={now} />
+      <Next status={status} now={now ?? BigInt(DateTime.toEpochMillis(status.readAt) / 1000)} />
       {later !== undefined && (
         <p className="note">
           It should cost about {showFee(later)}, on {ethereum.name}
@@ -279,19 +279,13 @@ function Standings({
 }
 
 /** What comes next, when, and on which chain. */
-function Next({
-  status,
-  now,
-}: {
-  readonly status: Withdrawal.Status;
-  readonly now: bigint | undefined;
-}) {
+function Next({ status, now }: { readonly status: Withdrawal.Status; readonly now: bigint }) {
   switch (status._tag) {
     case "WaitingToProve":
       return (
         <p>
           Next: a transaction on {ethereum.name}, to prove it.{" "}
-          {status.until && now !== undefined
+          {status.until
             ? `It can be done ${away(status.until, now)}: ${moment(status.until)}.`
             : `It can be done once ${ethereum.name} has heard of it, usually in ${USUAL.claim}.`}
         </p>
@@ -300,7 +294,7 @@ function Next({
       return (
         <p>
           Prove it now, on {ethereum.name}. The last step comes{" "}
-          {status.games[0].finalizableAt && now !== undefined
+          {status.games[0].finalizableAt
             ? `${away(status.games[0].finalizableAt, now)}: ${moment(status.games[0].finalizableAt)}.`
             : `${USUAL.challenge} later.`}
         </p>
@@ -309,7 +303,7 @@ function Next({
       return (
         <p>
           Next: the last transaction, on {ethereum.name}.{" "}
-          {status.until && now !== undefined
+          {status.until
             ? `It can be done ${away(status.until, now)}: ${moment(status.until)}. You can close this page until then.`
             : "Somebody objects to the claim it was proved with: nobody can say when this ends."}
         </p>
@@ -324,6 +318,9 @@ function Next({
         </p>
       );
     case "Finalized":
+      if (status.undelivered) {
+        return <Retry retry={Withdrawal.retry(status.undelivered)} chain={ethereum} />;
+      }
       return <p className="done">Done. It is out on {ethereum.name}.</p>;
   }
 }

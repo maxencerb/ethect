@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Data, type Duration, Effect } from "effect";
 import { type Address, Call, type Chain, Connection, Erc20, Transport, Tx } from "@ethect/core";
 import { Deposit, Fee, MintableErc20, Withdrawal } from "@ethect/core/op-stack";
 import { Eth } from "@ethect/core/rpc";
@@ -54,6 +54,8 @@ export interface Quote {
   readonly reserve: bigint;
   /** What the last two steps of a withdrawal cost on Ethereum, at the price of now. */
   readonly later?: bigint;
+  /** How long a withdrawal waits on Ethereum, as the contracts say. */
+  readonly wait?: Duration.Duration | undefined;
   readonly warning?: string;
 }
 
@@ -111,6 +113,7 @@ const quoteWithdrawal = (token: Token, amount: bigint, account: Address.Address)
     const there = yield* Effect.all({
       ether: Call.balance(account),
       price: Eth.gasPrice(),
+      delays: Withdrawal.delays(l2),
     }).pipe(Transport.on(ethereum));
 
     return yield* Effect.gen(function* () {
@@ -122,15 +125,15 @@ const quoteWithdrawal = (token: Token, amount: bigint, account: Address.Address)
       const call = token.at
         ? Withdrawal.erc20({ token: token.at.l2, to: account, amount })
         : Withdrawal.ether({ to: account, value: amount });
-      const { total } = yield* Fee.estimate(call, { from: account });
-      // The price moves until the transaction is in a block: twice the cost is kept.
-      yield* enough(2n * total + (token.at ? 0n : amount), ether, l2);
+      const { fee, maxFee } = yield* Fee.estimate(call, { from: account });
+      yield* enough(maxFee + (token.at ? 0n : amount), ether, l2);
       const later = there.price * (GAS.prove + GAS.finish);
       return {
         calls: [call],
-        fee: total,
-        reserve: 2n * total,
+        fee,
+        reserve: maxFee,
         later,
+        wait: there.delays.afterProof,
         ...(there.ether < later && {
           warning: `You have ${showFee(there.ether)} on ${ethereum.name}. The last two steps are paid there, about ${showFee(later)}: bring some before you come back`,
         }),
@@ -145,12 +148,13 @@ export const quote = (
   amount: bigint,
   account: Address.Address,
 ) =>
-  Effect.map(
-    direction === "deposit"
-      ? quoteDeposit(token, amount, account)
-      : quoteWithdrawal(token, amount, account),
-    (quote): Quote => quote,
-  );
+  Effect.gen(function* () {
+    const quote: Quote =
+      direction === "deposit"
+        ? yield* quoteDeposit(token, amount, account)
+        : yield* quoteWithdrawal(token, amount, account);
+    return quote;
+  });
 
 /** Brings the wallet to a chain. One that does not know the chain is offered to add it. */
 export const bring = (chain: Chain.Chain) =>

@@ -14,6 +14,7 @@ export type Failure =
   | Method.Error
   | PortalError
   | Withdrawal.NoGame
+  | Withdrawal.Undone
   | Withdrawal.ProofInvalid
   | Withdrawal.Unsupported
   | Deposit.Missing
@@ -70,6 +71,8 @@ export const inWords = (error: Failure, chain: Chain.Any): string => {
       return "You replaced this transaction in your wallet, or the network lost it. Nothing was moved";
     case "WithdrawalNoGame":
       return "The claims there are do not hold your withdrawal yet. Try again in half an hour";
+    case "WithdrawalUndone":
+      return `${chain.name} took this withdrawal back: what you moved is in your account there`;
     case "ProofInvalid":
       return "The node we use gave a wrong proof. Nothing was sent. Try again later";
     case "TransportError":
