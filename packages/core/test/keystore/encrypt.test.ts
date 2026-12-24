@@ -61,23 +61,23 @@ describe("Keystore.encrypt", { timeout: 60_000 }, () => {
   it.effect("the random bytes are those of the WebCrypto reference", () =>
     Effect.gen(function* () {
       const asked: Array<number> = [];
-      const counted = new Proxy(globalThis.crypto, {
-        get: (crypto, name) =>
-          name === "getRandomValues"
-            ? (into: Uint8Array<ArrayBuffer>) => {
-                asked.push(into.length);
-                return into.fill(asked.length);
-              }
-            : Reflect.get(crypto, name, crypto),
-      });
+      const id = "03030303-0303-4303-8303-030303030303";
+      const counted = {
+        subtle: globalThis.crypto.subtle,
+        getRandomValues: (into: Uint8Array) => {
+          asked.push(into.length);
+          return into.fill(asked.length);
+        },
+        randomUUID: () => id,
+      } as unknown as Crypto;
       const file = yield* encrypted(KEY).pipe(
         Effect.provideService(WebCrypto.WebCrypto, counted),
         Effect.map((text) => JSON.parse(text)),
       );
-      assert.deepStrictEqual(asked, [32, 16, 16]);
+      assert.deepStrictEqual(asked, [32, 16]);
       assert.strictEqual(file.crypto.kdfparams.salt, "01".repeat(32));
       assert.strictEqual(file.crypto.cipherparams.iv, "02".repeat(16));
-      assert.strictEqual(file.id, "03030303-0303-4303-8303-030303030303");
+      assert.strictEqual(file.id, id);
     }),
   );
 

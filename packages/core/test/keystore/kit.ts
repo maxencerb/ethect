@@ -48,8 +48,12 @@ export const watched = () => {
       return answer;
     },
   };
-  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
-  return { seen, crypto: { subtle, getRandomValues } as unknown as Crypto };
+  const crypto = {
+    subtle,
+    getRandomValues: (into: Uint8Array<ArrayBuffer>) => globalThis.crypto.getRandomValues(into),
+    randomUUID: () => globalThis.crypto.randomUUID(),
+  };
+  return { seen, crypto: crypto as unknown as Crypto };
 };
 
 const hex = (bytes: Uint8Array) => Hex.fromBytes(bytes).slice(2);

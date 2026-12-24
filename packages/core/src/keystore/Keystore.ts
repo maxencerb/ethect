@@ -7,10 +7,10 @@
  * written by a log, a span or a failure, nor is anything the file holds.
  */
 import { Effect, Predicate, Redacted, Result } from "effect";
-import { randomBytes, uuid } from "../crypto/random.ts";
+import { randomBytes } from "../crypto/random.ts";
 import * as Secp256k1 from "../crypto/Secp256k1.ts";
 import * as Hex from "../primitives/Hex.ts";
-import { aes, derived, macOf, subtleCrypto } from "./cipher.ts";
+import { aes, derived, macOf, subtleCrypto, uuid } from "./cipher.ts";
 import { KeystoreError } from "./errors.ts";
 import { type Kdf, read } from "./file.ts";
 

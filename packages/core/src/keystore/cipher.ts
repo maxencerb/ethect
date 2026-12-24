@@ -22,6 +22,10 @@ export const subtleCrypto = (): Effect.Effect<SubtleCrypto> =>
       : Effect.succeed(subtle);
   });
 
+/** The name of a new file. Where there is a `subtle`, there is a `randomUUID`. */
+export const uuid = (): Effect.Effect<string> =>
+  Effect.map(Effect.service(WebCrypto.WebCrypto), (crypto) => crypto.randomUUID());
+
 /** Bytes as `SubtleCrypto` takes them. It is given them as they are: a copy would not be wiped. */
 const given = (bytes: Uint8Array) => bytes as Uint8Array<ArrayBuffer>;
 
