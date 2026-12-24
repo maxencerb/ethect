@@ -15,6 +15,9 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Signer from "./Signer.ts";
 
+/** Typed data to sign, as `Signer.signTypedData` takes it: what a {@link Struct} writes. */
+export type TypedData = Signer.TypedData;
+
 /**
  * Ties a signature to one app, one chain and one contract, so that it cannot be used elsewhere.
  * Give exactly the fields the contract has: with one more or one less, it refuses the signature.

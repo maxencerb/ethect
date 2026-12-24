@@ -37,6 +37,7 @@ const sign = (sell: Address.Address, amount: bigint, expiry: number) =>
 | [`TypedData.make(name, fields)`](#make) | function | Declares a struct. |
 | [`TypedData.Struct`](#struct) | type | What `make` gives: a function of a domain and a message, and a type of `Abi`. |
 | [`TypedData.Domain`](#domain) | type | What a signature is for. |
+| [`TypedData.TypedData`](#struct) | type | What a struct writes, and what is signed. The same as `Signer.TypedData`. |
 
 For a permit, use [`Permit`](/reference/standards/permit/): its struct is declared there. Typed
 data that comes as JSON, from a server or another app, goes to
