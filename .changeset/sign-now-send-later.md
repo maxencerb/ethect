@@ -28,7 +28,7 @@ The guide "Batch from a key" has new parts: what a batch costs, "Sign now, send 
 
 **Fix: `Tx.submit(call, { fields: { authorizationList } })` to an account that gets its code in that transaction.** It failed with `Tx.NoContract` when the call was given to it and not a step. `Tx.send` was right.
 
-**Breaking: `Tx.estimate` refuses what a send refuses.** Before, each of these was priced without a word, or left to the node:
+**Breaking: `Tx.estimate` refuses fields that do not go together, as a send does.** Before, each of these was priced without a word, or left to the node:
 
 - a list of `fields` that has not one set per call, and a `nonce` or an `authorizationList` given once for several calls: `Tx.Unsupported` `"signing"`
 - a deployment with an authorization: `Tx.Unsupported` `"creation"`
@@ -36,4 +36,4 @@ The guide "Batch from a key" has new parts: what a batch costs, "Sign now, send 
 
 **Fix: `Tx.estimate` of a call an account makes to itself, when it cannot pay.** Code of the account that lacks ether for its calls reverts in its own words, and that was given as the reason. It is measured once more with a balance that pays anything, as other calls were.
 
-**Size:** a program that estimates and sends nothing grows by 2.3 kB gzipped, since it has the checks of a signer. One that does both grows by 0.1 kB.
+**Size:** a program that estimates and sends nothing grows by 1.1 kB gzipped, and a page with a browser wallet that estimates by 0.9 kB. It is the checks of a signer.

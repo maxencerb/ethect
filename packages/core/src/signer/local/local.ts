@@ -269,7 +269,7 @@ export const sender = (
         delegate === undefined
           ? fields
           : [carrying(first, unsigned(delegate.address, chainId)), ...others];
-      yield* possible(chainId, calls, drafts);
+      yield* possible(chainId, calls, drafts, Encode.encode);
 
       /** How many nonces each transaction takes. */
       const counts = own.map(
@@ -416,7 +416,7 @@ export const sender = (
       const fields = yield* sendable(given, { fields: given });
       const chainId = yield* transportChainId;
       const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
-      yield* possible(chainId, [call], [fields]);
+      yield* possible(chainId, [call], [fields], Encode.encode);
       const under =
         own.length > 0 && fields.nonce !== undefined
           ? { [address]: { nonce: fields.nonce } }

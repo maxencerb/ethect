@@ -1,11 +1,11 @@
 /**
  * What a transaction is before its nonce is taken and its account signs, and why there is none. A
- * send makes its transactions of it, and `Tx.estimate` prices the same ones: what one refuses, the
- * other does, in the same words.
+ * send makes its transactions of it, and `Tx.estimate` prices the same ones: fields that do not go
+ * together are refused by both, in the same words.
  */
-import { Effect } from "effect";
+import { Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
-import * as Encode from "../../crypto/transaction/encode.ts";
+import type { TransactionError } from "../../crypto/errors.ts";
 import { blobbed, set, uncreatable } from "../../internal/fields.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -35,11 +35,14 @@ export const sendable = (
     : Effect.succeed(set(fields));
 };
 
-/** A transaction as it would be signed, for whether it can be: its bytes are not kept. */
-const signable = (transaction: Unsigned) => {
+/** How a transaction is tried: what it gives is not kept, and what it fails with says why not. */
+type Trial = (transaction: Unsigned) => Result.Result<unknown, TransactionError>;
+
+/** A transaction as it would be signed, for whether it can be. */
+const signable = (transaction: Unsigned, trial: Trial) => {
   const refused = uncreatable(transaction, transaction);
   if (refused !== undefined) return Effect.fail(refused);
-  return Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
+  return Effect.mapError(Effect.fromResult(trial(transaction)), ({ reason, message }) =>
     reason === "UnsupportedType" ? unsendable(message) : failed("Unknown", message),
   );
 };
@@ -72,17 +75,24 @@ export const feesOf = (fields: Tx.Fields, market: Fees.Market) => {
  * above its cap, several calls on a chain that measures none together. Each
  * transaction is tried with nothing for what is still to be asked. A chain that
  * is not known decides none of it.
+ *
+ * | `trial`           | Who gives it | It refuses                                       |
+ * | ----------------- | ------------ | ------------------------------------------------ |
+ * | `Encode.encode`   | a signer     | a number its field cannot hold too, `gas: -1n`:  |
+ * |                   |              | it is found before the nonce is taken            |
+ * | `Layouts.typeOf`  | an estimate  | fields that do not go together. It lets such a   |
+ * |                   |              | number pass, and ships none of the encoder       |
  */
 export const possible = Effect.fnUntraced(function* (
   chainId: number | undefined,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Tx.Fields>,
+  trial: Trial,
 ) {
   yield* Gas.measurable(chainId, fields);
   const fees = yield* Effect.forEach(fields, (fields) => feesOf(fields, Fees.nothing));
   const gas = fields.map(({ gas }) => gas);
-  // encoded and not hashed: whether it can be is all that is asked here
   yield* Effect.forEach(assemble(chainId ?? 1, calls, fields, fees, gas), (draft) =>
-    signable({ ...draft, nonce: draft.nonce ?? 0 }),
+    signable({ ...draft, nonce: draft.nonce ?? 0 }, trial),
   );
 });

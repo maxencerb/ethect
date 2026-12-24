@@ -24,6 +24,7 @@ import * as Call from "../call/Call.ts";
 import { funding } from "../call/batching/aggregate.ts";
 import { Options as Reading } from "../call/read.ts";
 import type * as Fn from "../contract/Fn.ts";
+import * as Layouts from "../crypto/transaction/layouts.ts";
 import { delegatedIn } from "../delegation/code.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
@@ -130,7 +131,7 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
       ? fields
       : fields.map((each, index) => (index === 0 ? carrying(each, unsigned(delegate, 0)) : each));
   const chain = chainOf(yield* Transport.Transport)?.id;
-  yield* possible(chain, encoded, drafts);
+  yield* possible(chain, encoded, drafts, Layouts.typeOf);
   const runsCode =
     delegate !== undefined || encoded.some(({ to }) => to?.toLowerCase() === from.toLowerCase());
   const market = yield* Fees.market;
@@ -187,7 +188,7 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  *
  * The sender is `from`, else the one of `Tx.from`, else the zero address. The `fields` that are
  * set are kept, and the node says the rest. With a `sidecar`, the gas of its blobs is in `fee` and
- * in `maxFee`. What a signer with a key would not send is refused as it refuses it.
+ * in `maxFee`. Fields that do not go together are refused, as a signer with a key refuses them.
  *
  * `Tx.delegate` and `Call.stateOverride` piped around it hold. With `Tx.delegate`, the account runs
  * the code of the delegate, and the authorization is paid. `Tx.delegate` asks for the key of the

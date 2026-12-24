@@ -621,6 +621,15 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(key, "0x4337084d9e255ff0702461cf8895ce9e3b5ff108");
   });
 
+  it("an estimate refuses what a signer refuses, and ships no encoder for it", async () => {
+    const page = await bundled(
+      `import { Signer, Tx } from ${entry("index")}; console.log(Tx.send, Tx.estimate, Signer.wallet);`,
+    );
+    // which fields go together, and not whether a number fits its field, which the encoder says
+    assert.include(page, "is not a field of a transaction of type");
+    assert.notInclude(page, "is not an unsigned integer its field can hold");
+  });
+
   it("a program ships what blobs take when it names `Blob`, and only then", async () => {
     // a message of the sidecar, one of the bytes a node takes, one of the reading back
     const marks = {
