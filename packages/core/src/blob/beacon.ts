@@ -45,7 +45,10 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
       const unreachable = (why: string) =>
-        new BlobError({ reason: "Unreachable", message: `The beacon node ${named(url)} ${why}` });
+        new BlobError({
+          reason: { _tag: "Unreachable" },
+          message: `The beacon node ${named(url)} ${why}`,
+        });
 
       const get = Effect.fnUntraced(
         function* <A>(
@@ -64,7 +67,10 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
             const { message } = unreachable(`answered ${path} with HTTP status ${response.status}`);
             // the slot is not there: missed, or older than what the node keeps
             const isAbsent = response.status === 404 && path.startsWith("beacon/blobs/");
-            return yield* new BlobError({ reason: isAbsent ? "NotFound" : "Unreachable", message });
+            return yield* new BlobError({
+              reason: { _tag: isAbsent ? "NotFound" : "Unreachable" },
+              message,
+            });
           }
           return yield* response.json.pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(schema)),
@@ -103,7 +109,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
           const number = (Number(blockTimestamp) * 1000 - start) / slot;
           if (!Number.isInteger(number) || number < 0) {
             return yield* new BlobError({
-              reason: "NotFound",
+              reason: { _tag: "NotFound" },
               message: `The beacon node ${named(url)} is of another chain: no slot of its own is at the time of the block of ${transaction}`,
             });
           }
@@ -123,7 +129,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
                     ? Effect.succeed(blob)
                     : Effect.fail(
                         new BlobError({
-                          reason: "NotFound",
+                          reason: { _tag: "NotFound" },
                           message: `The beacon node ${named(url)} does not have the blob ${hash}: a node keeps blobs for 18 days, and most keep a part of each`,
                         }),
                       );

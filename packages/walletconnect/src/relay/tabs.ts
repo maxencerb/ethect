@@ -84,14 +84,14 @@ const HEARING = "3 seconds";
 const ROUNDS = "20 seconds";
 
 const over = new RelayError({
-  reason: "Closed",
+  reason: { _tag: "Closed" },
   message:
     "The relay is closed: use it inside the program its layer is given to, or keep the layer open with a ManagedRuntime",
 });
 
 const unconfirmed = (why: string) =>
   new RelayError({
-    reason: "Unconfirmed",
+    reason: { _tag: "Unconfirmed" },
     message: `No tab says that the relay has this message: ${why}. It went out, and the other side may have it`,
   });
 
@@ -248,11 +248,11 @@ export const make = (
           if (call === undefined) return Effect.void;
           if (what.why === undefined) return Deferred.succeed(call.done, undefined);
           const error = new RelayError(what.why);
-          if (!call.passed || call.ask._tag !== "Publish" || error.reason === "Unconfirmed") {
+          if (!call.passed || call.ask._tag !== "Publish" || error.reason._tag === "Unconfirmed") {
             return Deferred.fail(call.done, error);
           }
           // the tab that was the first before this one may have sent it: it is asked again
-          return error.reason === "Unreachable"
+          return error.reason._tag === "Unreachable"
             ? Effect.void
             : Deferred.fail(call.done, unconfirmed(error.message));
         }

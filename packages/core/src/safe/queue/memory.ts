@@ -33,7 +33,7 @@ export const memory: Layer.Layer<SafeQueue> = Layer.effect(SafeQueue)(
         return entry === undefined
           ? Effect.fail(
               new SafeQueueError({
-                reason: "NotFound",
+                reason: { _tag: "NotFound" },
                 message: `No transaction ${of.safeTxHash} was proposed for ${of.safe} in this program`,
               }),
             )

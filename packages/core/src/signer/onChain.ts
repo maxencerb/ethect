@@ -13,7 +13,7 @@ export const onChain = (chainId: number): Effect.Effect<void, SignerError | Erro
       ? Effect.void
       : Effect.fail(
           new SignerError({
-            reason: "ChainMismatch",
+            reason: { _tag: "ChainMismatch" },
             message: `The calls are for chain ${chainId}, and the transport in context is on chain ${actual}`,
           }),
         ),

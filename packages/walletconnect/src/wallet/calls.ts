@@ -160,7 +160,7 @@ export const status = Effect.fnUntraced(function* (request: Request, id: string)
     );
   }
   const { receipts, status } = yield* Effect.mapError(standing(pending, whole), (error) =>
-    error._tag === "SignerError" && error.reason === "UnknownBatch"
+    error._tag === "SignerError" && error.reason._tag === "UnknownBatch"
       ? refusal(codes.unknownId, "The wallet does not know a batch of this id any more")
       : error._tag === "CodecError"
         ? internal("The node of the wallet answered a receipt that cannot be read")

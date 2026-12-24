@@ -12,8 +12,9 @@ import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
-import { codecError, rpcError, transportError } from "../../errors/schemas.ts";
+import { bare, codecError, rpcError, transportError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
+import { absent } from "../../internal/schema.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -46,25 +47,26 @@ export const revertUnknown = once<typeof Revert.Unknown>(() =>
 
 export const signerError = once<typeof SignerError>(() =>
   ofClass(SignerError, "SignerError", {
-    reason: Schema.Literals([
-      "Unauthorized",
-      "ChainMismatch",
-      "UnknownChain",
-      "Disconnected",
-      "InvalidKey",
-      "UnknownBatch",
-      "Unknown",
-      "MissingNonce",
-      "InsufficientFunds",
-      "FeeTooLow",
-      "GasTooLow",
-      "AlreadyKnown",
-      "ReplacementUnderpriced",
-      "RequestPending",
-      "Unsupported",
+    reason: Schema.Union([
+      Schema.TaggedStruct("MissingNonce", { nonce: Schema.Number }),
+      bare<SignerError["reason"]["_tag"]>([
+        "Unauthorized",
+        "ChainMismatch",
+        "UnknownChain",
+        "Disconnected",
+        "InvalidKey",
+        "UnknownBatch",
+        "Unknown",
+        "InsufficientFunds",
+        "FeeTooLow",
+        "GasTooLow",
+        "AlreadyKnown",
+        "ReplacementUnderpriced",
+        "RequestPending",
+        "Unsupported",
+      ]),
     ]),
     message: Schema.String,
-    nonce: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Union([rpcError(), codecError(), safeQueueError()])),
   }),
 );
@@ -77,7 +79,7 @@ export const signerRejected = once<typeof SignerRejected>(() =>
 
 export const delegationSkipped = once<typeof DelegationSkipped>(() =>
   ofClass(DelegationSkipped, "DelegationSkipped", {
-    reason: Schema.Literals(["chain", "nonce", "code", "signature"]),
+    reason: bare<DelegationSkipped["reason"]["_tag"]>(["Chain", "Nonce", "Code", "Signature"]),
     authority: Schema.optionalKey(Address.wireSchema),
     message: Schema.String,
   }),
@@ -85,7 +87,7 @@ export const delegationSkipped = once<typeof DelegationSkipped>(() =>
 
 export const blobError = once<typeof BlobError>(() =>
   ofClass(BlobError, "BlobError", {
-    reason: Schema.Literals([
+    reason: bare<BlobError["reason"]["_tag"]>([
       "InvalidBlob",
       "InvalidSidecar",
       "InvalidBytes",
@@ -106,23 +108,25 @@ export const unknownChain = once<typeof TransportUnknownChain>(() =>
 
 export const ensError = once<typeof EnsError>(() =>
   ofClass(EnsError, "EnsError", {
-    reason: Schema.Literals(["InvalidName", "Gateway", "Resolver"]),
+    reason: bare<EnsError["reason"]["_tag"]>(["InvalidName", "Gateway", "Resolver"]),
     message: Schema.String,
   }),
 );
 
 export const safeAppError = once<typeof SafeAppError>(() =>
   ofClass(SafeAppError, "SafeAppError", {
-    reason: Schema.Literals(["Outside", "NoAnswer", "Refused", "Unreadable"]),
+    reason: Schema.Union([
+      Schema.TaggedStruct("Refused", { answer: absent(Schema.String) }),
+      bare<SafeAppError["reason"]["_tag"]>(["Outside", "NoAnswer", "Unreadable"]),
+    ]),
     message: Schema.String,
-    answer: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(codecError()),
   }),
 );
 
 export const safeError = once<typeof SafeError>(() =>
   ofClass(SafeError, "SafeError", {
-    reason: Schema.Literals([
+    reason: bare<SafeError["reason"]["_tag"]>([
       "NotASafe",
       "NotAnOwner",
       "Contract",
@@ -141,17 +145,18 @@ export const safeError = once<typeof SafeError>(() =>
 
 export const safeQueueError = once<typeof SafeQueueError>(() =>
   ofClass(SafeQueueError, "SafeQueueError", {
-    reason: Schema.Literals([
-      "Unauthorized",
-      "RateLimited",
-      "NotFound",
-      "Refused",
-      "Unavailable",
-      "Unreadable",
+    reason: Schema.Union([
+      Schema.TaggedStruct("RateLimited", { retryAt: absent(Schema.DateTimeUtcFromString) }),
+      bare<SafeQueueError["reason"]["_tag"]>([
+        "Unauthorized",
+        "NotFound",
+        "Refused",
+        "Unavailable",
+        "Unreadable",
+      ]),
     ]),
     message: Schema.String,
     mayHaveIt: Schema.optionalKey(Schema.Boolean),
-    retryAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
     cause: Schema.optionalKey(codecError()),
   }),
 );

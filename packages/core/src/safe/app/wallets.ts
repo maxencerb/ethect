@@ -9,7 +9,7 @@
  *                 for the wrong request, so `provider.ts` refuses it until the first is over
  * its provider    waits for the handshake   for as long as it takes when the browser says that Safe is
  *                                           around. When it does not say who is, SignerError
- *                                           "Disconnected" once no Safe answered in `timeout`
+ *                                           Disconnected once no Safe answered in `timeout`
  *                 getSafeInfo               the Safe it is, asked once: the accounts and the chain
  * ```
  */
@@ -39,7 +39,7 @@ export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallet
       host: true,
       provider: Effect.mapError(
         provider,
-        ({ message }) => new SignerError({ reason: "Disconnected", message }),
+        ({ message }) => new SignerError({ reason: { _tag: "Disconnected" }, message }),
       ),
     };
     const listed = (around: Around): ReadonlyArray<Wallet> => (around === "other" ? [] : [safe]);

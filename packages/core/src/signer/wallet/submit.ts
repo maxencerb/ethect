@@ -13,7 +13,7 @@
  *                                wallet_getCapabilities, unless it is known
  *   atomic "supported"           wallet_sendCalls, as several calls
  *   anything else                eth_sendTransaction
- * authorizations (EIP-7702)      nothing is asked: TxUnsupported "signing". Several wallets drop
+ * authorizations (EIP-7702)      nothing is asked: TxUnsupported Signing. Several wallets drop
  *                                them, send the transaction all the same, and say nothing
  * ```
  *
@@ -23,37 +23,37 @@
  *
  * Once it was asked, a wallet that does not clearly refuse may have sent it:
  *
- * | The wallet answers                                   | Failure                             |
- * | ---------------------------------------------------- | ----------------------------------- |
- * | a refusal: the user's, one `refused` lists, or one   | as `failures.ts` says it            |
- * | whose words `refusals.ts` knows                      |                                     |
- * | the revert of a call, which it ran first             | `Reverted`                          |
- * | the network has this transaction                     | `TxLost` `"unanswered"`             |
- * | anything else, or what cannot be read                | `TxLost` `"unanswered"`             |
+ * | The wallet answers                                 | Failure                  |
+ * | -------------------------------------------------- | ------------------------ |
+ * | a refusal: the user's, one `refused` lists, or one | as `failures.ts` says it |
+ * | whose words `refusals.ts` knows                    |                          |
+ * | the revert of a call, which it ran first           | `Reverted`               |
+ * | the network has this transaction                   | `TxLost` `Unanswered`    |
+ * | anything else, or what cannot be read              | `TxLost` `Unanswered`    |
  *
  * The one of a batch has the handle of the id that was chosen here: the wallet may know it.
  *
  * What a wallet refuses a batch with, beyond them:
  *
- * | The wallet answers                                   | Failure                             |
- * | ---------------------------------------------------- | ----------------------------------- |
- * | `wallet_sendCalls` not found, 4200, 5710, 5740, 5760 | `TxUnsupported` `"atomic"`          |
- * | 5700                                                 | `TxUnsupported` `"capability"`      |
- * | 5750                                                 | `TxUnsupported` `"upgradeRejected"` |
- * | 5720, a duplicate id                                 | none: the handle of that id         |
+ * | The wallet answers                                   | Failure                           |
+ * | ---------------------------------------------------- | --------------------------------- |
+ * | `wallet_sendCalls` not found, 4200, 5710, 5740, 5760 | `TxUnsupported` `Atomic`          |
+ * | 5700                                                 | `TxUnsupported` `Capability`      |
+ * | 5750                                                 | `TxUnsupported` `UpgradeRejected` |
+ * | 5720, a duplicate id                                 | none: the handle of that id       |
  *
  * And 4200, a wallet saying it cannot, where what was asked tells what it may be:
  *
- * | 4200 to                                              | Failure                             |
- * | ---------------------------------------------------- | ----------------------------------- |
- * | a call without `to`                                  | `TxUnsupported` `"creation"`        |
- * | `eth_sendTransaction` with transaction fields set    | `TxUnsupported` `"signing"`         |
+ * | 4200 to                                           | Failure                    |
+ * | ------------------------------------------------- | -------------------------- |
+ * | a call without `to`                               | `TxUnsupported` `Creation` |
+ * | `eth_sendTransaction` with transaction fields set | `TxUnsupported` `Signing`  |
  *
- * A call without `to`, a deployment, goes in no batch: `TxUnsupported` `"creation"`, before the
+ * A call without `to`, a deployment, goes in no batch: `TxUnsupported` `Creation`, before the
  * wallet is asked. One takes it for a call to the zero address, which deploys nothing.
  *
  * Transaction fields have no place in a batch, which is said before the wallet is asked. It is
- * `"atomic"` when each call may go alone with them. It is `"signing"` when a call is a batch alone
+ * `Atomic` when each call may go alone with them. It is `Signing` when a call is a batch alone
  * too: one of a contract account, or one that asks for a capability.
  */
 import { Effect, Predicate } from "effect";
@@ -86,9 +86,9 @@ type Failure = SignerRejected | TxUnsupported | TxLost | Reverted | SignerError;
 export const KIND = "eip5792";
 
 const explained = {
-  atomic: "The wallet does not take these calls as one batch (EIP-5792)",
-  capability: "The wallet lacks a capability that was asked for, and not as optional",
-  upgradeRejected: "The user refused the upgrade of the account that a batch needs",
+  Atomic: "The wallet does not take these calls as one batch (EIP-5792)",
+  Capability: "The wallet lacks a capability that was asked for, and not as optional",
+  UpgradeRejected: "The user refused the upgrade of the account that a batch needs",
 } as const;
 
 /**
@@ -96,11 +96,11 @@ const explained = {
  * tells.
  */
 const rows: Partial<Record<Code, keyof typeof explained>> = {
-  UnsupportedChainId: "atomic",
-  BundleTooLarge: "atomic",
-  AtomicityNotSupported: "atomic",
-  UnsupportedNonOptionalCapability: "capability",
-  AtomicReadyWalletRejectedUpgrade: "upgradeRejected",
+  UnsupportedChainId: "Atomic",
+  BundleTooLarge: "Atomic",
+  AtomicityNotSupported: "Atomic",
+  UnsupportedNonOptionalCapability: "Capability",
+  AtomicReadyWalletRejectedUpgrade: "UpgradeRejected",
 };
 
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
@@ -112,7 +112,7 @@ const perhaps = (error: Method.Error, why: string) =>
 
 const noCreation = (error: Method.Error) =>
   unsupported(
-    "creation",
+    { _tag: "Creation" },
     perhaps(
       error,
       "The wallet may create no contract: Deploy.deterministic goes through a factory",
@@ -161,7 +161,8 @@ const isUnsent = (error: Method.Error): boolean => {
   }
 };
 
-const maybeSent = (cause: SignerError) => new TxLost({ reason: "unanswered", receipts: [], cause });
+const maybeSent = (cause: SignerError) =>
+  new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause });
 
 /** What a wallet that was asked to send answered, when it is not a hash or an id. */
 const afterAsking =
@@ -169,7 +170,7 @@ const afterAsking =
   (error: Method.Error): Failure => {
     const known = refusedToSend(what, error);
     if (known !== undefined) {
-      const isThere = known._tag === "SignerError" && known.reason === "AlreadyKnown";
+      const isThere = known._tag === "SignerError" && known.reason._tag === "AlreadyKnown";
       return isThere ? maybeSent(known) : known;
     }
     const revert = error._tag === "RpcError" ? Refusals.revertOf(error) : undefined;
@@ -187,9 +188,9 @@ const afterAskingBatch =
   (error: Method.Error): Failure => {
     const known = refusedToSend(AS_ONE, error);
     const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
-    const reason = known !== undefined ? undefined : unserved(error) ? "atomic" : row;
-    if (reason !== undefined) {
-      return unsupported(reason, `${explained[reason]}: ${error.message}`);
+    const tag = known !== undefined ? undefined : unserved(error) ? "Atomic" : row;
+    if (tag !== undefined) {
+      return unsupported({ _tag: tag }, `${explained[tag]}: ${error.message}`);
     }
     const failure = afterAsking(AS_ONE)(error);
     return failure._tag === "TxLost" ? changed(failure, { pending: handle }) : failure;
@@ -212,7 +213,7 @@ const refusedAlone =
     const fields = setIn(fieldsOf(request)[0]).join(", ");
     return fields !== "" && error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod"
       ? unsupported(
-          "signing",
+          { _tag: "Signing" },
           perhaps(
             error,
             `The wallet may decide the fields of a transaction itself, and ${fields} is set`,
@@ -265,7 +266,7 @@ export const make = (
     if (calls.some(creates)) return yield* creation();
     if (calls.length > 1 && !request.atomic) {
       return yield* unsupported(
-        "atomic",
+        { _tag: "Atomic" },
         "A wallet takes several calls only as one: submit each call on its own instead",
       );
     }
@@ -274,12 +275,12 @@ export const make = (
       const asks = Object.keys(capabilities).length > 0;
       if (!asks && (yield* isSmart(request))) {
         return yield* unsupported(
-          "signing",
+          { _tag: "Signing" },
           `The account is a contract, whose wallet decides the fields of the transaction that runs a call: ${stray} is set, and has no place`,
         );
       }
       return yield* unsupported(
-        asks ? "signing" : "atomic",
+        { _tag: asks ? "Signing" : "Atomic" },
         `A batch (EIP-5792) has no place for transaction fields, and ${stray} is set: the wallet decides them`,
       );
     }

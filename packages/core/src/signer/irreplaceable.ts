@@ -11,7 +11,7 @@ export const irreplaceable =
   () =>
     Effect.fail(
       new TxUnsupported({
-        reason: "replacement",
+        reason: { _tag: "Replacement" },
         message: `This signer cannot send another transaction in the place of one it sent: ${instead}`,
       }),
     );

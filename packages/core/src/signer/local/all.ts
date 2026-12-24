@@ -30,7 +30,7 @@ const together = <S extends Holds>(services: ReadonlyArray<S>) => {
     return yield* (
       silent ??
       new SignerError({
-        reason: "Unauthorized",
+        reason: { _tag: "Unauthorized" },
         message: `None of the signers holds the account ${account}`,
       })
     );

@@ -114,12 +114,12 @@ export const make = Effect.fnUntraced(function* (
       const why =
         error === Channel.late
           ? `The wallet did not answer ${method} in ${minutes} minutes`
-          : Result.isFailure(state) && state.failure.reason === "Closed"
+          : Result.isFailure(state) && state.failure.reason._tag === "Closed"
             ? `This WalletConnect layer was closed before the wallet answered ${method}. Keep it open with a ManagedRuntime`
             : `The session ended before the wallet answered ${method}`;
       return failure(
         new WalletConnectError({
-          reason: "NoAnswer",
+          reason: { _tag: "NoAnswer" },
           message: READS.has(method) ? why : `${why}. The wallet may have it: look in it first`,
         }),
         error === Channel.late ? codes.internal : codes.disconnected,

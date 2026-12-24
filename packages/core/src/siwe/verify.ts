@@ -4,15 +4,15 @@
  * ```text
  * the text             parses                                    or SiweMalformed
  * the signature        is bytes, and not too many                or SiweMalformed
- * domain, scheme, uri  are the expected ones                     "Domain", "Scheme", "Uri"
- * address, chain id    are the expected ones                     "Address", "Chain"
- * statement            is the expected one                       "Statement"
- * the times            the Clock is between them                 "NotYetValid", "Expired"
+ * domain, scheme, uri  are the expected ones                     Domain, Scheme, Uri
+ * address, chain id    are the expected ones                     Address, Chain
+ * statement            is the expected one                       Statement
+ * the times            the Clock is between them                 NotYetValid, Expired
  * the signature        a key: recovered here, no request
- *                      a contract: the node is on its chain      "Chain"
- *                                  and it says yes, one eth_call "Signature"
+ *                      a contract: the node is on its chain      Chain
+ *                                  and it says yes, one eth_call Signature
  * the nonce            is taken: once, and by a sign-in that passed every other rule
- *                                                                "Nonce"
+ *                                                                Nonce
  * ```
  */
 import { DateTime, Effect, Result } from "effect";
@@ -44,16 +44,19 @@ const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | und
     ["Chain", "chainId", message.chainId],
     ["Statement", "statement", message.statement],
   ] as const;
-  for (const [reason, field, signed] of rules) {
+  for (const [tag, field, signed] of rules) {
     if (field !== "domain" && !(field in expected)) continue;
     const wanted = expected[field];
     // A setting that is missing, or a session that is over: a rule never turns itself off.
     if (wanted === undefined) {
-      return refuse(reason, `The ${called(field)} to expect is undefined: no message has it`);
+      return refuse(
+        { _tag: tag },
+        `The ${called(field)} to expect is undefined: no message has it`,
+      );
     }
     if (signed !== wanted) {
       return refuse(
-        reason,
+        { _tag: tag },
         `The ${called(field)} of the message is ${said(signed)}, and ${said(wanted)} is expected`,
       );
     }
@@ -75,7 +78,7 @@ const isSigned = Effect.fnUntraced(function* (
   const asked = yield* chainOfTransport;
   if (asked !== chainId) {
     return yield* refuse(
-      "Chain",
+      { _tag: "Chain" },
       `The signature is of no key: if ${address} is a contract, it is one of chain ${chainId}, and the transport is on chain ${asked}`,
     );
   }
@@ -121,19 +124,28 @@ export const verify: (
   const { address, expirationTime, notBefore } = message;
   if (notBefore !== undefined && DateTime.isLessThan(now, notBefore)) {
     return yield* refuse(
-      "NotYetValid",
+      { _tag: "NotYetValid" },
       `The message is valid from ${DateTime.formatIso(notBefore)}`,
     );
   }
   if (expirationTime !== undefined && DateTime.isGreaterThanOrEqualTo(now, expirationTime)) {
-    return yield* refuse("Expired", `The message expired at ${DateTime.formatIso(expirationTime)}`);
+    return yield* refuse(
+      { _tag: "Expired" },
+      `The message expired at ${DateTime.formatIso(expirationTime)}`,
+    );
   }
 
   if (!(yield* isSigned(message, signature))) {
-    return yield* refuse("Signature", `The signature is not one of ${address} for this message`);
+    return yield* refuse(
+      { _tag: "Signature" },
+      `The signature is not one of ${address} for this message`,
+    );
   }
   if (!(yield* nonces.take(message.nonce))) {
-    return yield* refuse("Nonce", "The nonce was used already, is too old, or was never given");
+    return yield* refuse(
+      { _tag: "Nonce" },
+      "The nonce was used already, is too old, or was never given",
+    );
   }
   return message;
 });

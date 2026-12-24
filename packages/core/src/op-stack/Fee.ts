@@ -135,7 +135,7 @@ export const estimate: <
         : carrying(fields, { ...unsigned(delegate, chain), ...SIGNATURE });
     return Effect.mapError(
       Transaction.serialize({ ...call, nonce: first + index, ...sent, chainId: chain }),
-      ({ message }) => new TxUnsupported({ reason: "signing", message }),
+      ({ message }) => new TxUnsupported({ reason: { _tag: "Signing" }, message }),
     );
   });
   const chargedFor = (gas: bigint) =>

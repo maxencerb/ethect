@@ -28,7 +28,7 @@ export const check: (
     const signed = Signed.recover(authorization);
     if (Result.isFailure(signed)) {
       const { message } = signed.failure;
-      return yield* new Skipped({ reason: "signature", message });
+      return yield* new Skipped({ reason: { _tag: "Signature" }, message });
     }
     const authority = signed.success;
     const skipped = (reason: Skipped["reason"], message: string) =>
@@ -36,7 +36,7 @@ export const check: (
     const here = yield* chainId;
     if (authorization.chainId !== 0n && authorization.chainId !== BigInt(here)) {
       return yield* skipped(
-        "chain",
+        { _tag: "Chain" },
         `The authorization is signed for chain ${authorization.chainId}, and this is chain ${here}`,
       );
     }
@@ -47,13 +47,13 @@ export const check: (
     );
     if (code !== "0x" && Option.isNone(fromCode(code))) {
       return yield* skipped(
-        "code",
+        { _tag: "Code" },
         `${authority} is a contract: only an account without code of its own takes that of another`,
       );
     }
     if (BigInt(nonce) !== authorization.nonce) {
       return yield* skipped(
-        "nonce",
+        { _tag: "Nonce" },
         `The authorization is signed for the nonce ${authorization.nonce}, and ${authority} is at ${nonce}`,
       );
     }

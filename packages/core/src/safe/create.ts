@@ -39,7 +39,7 @@ const Factory = Contracts.make({
 });
 const setupToL2 = Fn.nonpayable<[singleton: _]>()("setupToL2", { inputs: [address] });
 
-const refused = (message: string) => new SafeError({ reason: "Setup", message });
+const refused = (message: string) => new SafeError({ reason: { _tag: "Setup" }, message });
 
 /** Why no Safe can be made of a setup, or nothing. */
 const wrongWith = ({

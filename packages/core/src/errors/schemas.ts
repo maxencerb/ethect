@@ -14,6 +14,10 @@ import { RpcError } from "./RpcError.ts";
 import type * as Transport from "./TransportError.ts";
 import { TransportError } from "./TransportError.ts";
 
+/** The Schema of the reasons of an error that carry nothing: one struct for all of their tags. */
+export const bare = <Tag extends string>(tags: ReadonlyArray<Tag>) =>
+  Schema.Struct({ _tag: Schema.Literals(tags) });
+
 /** The reason of an `RpcError`: revert data the node did not send is an absent key. */
 const rpcReason = (): Schema.Codec<Rpc.Reason, Rpc.Encoded["reason"]> =>
   Schema.Union([
@@ -28,15 +32,9 @@ const rpcReason = (): Schema.Codec<Rpc.Reason, Rpc.Encoded["reason"]> =>
         ),
       ),
     }),
-    // One struct for every tag that carries nothing. Its type is one object with a union of
-    // tags, not the union of one object per tag that `Reason` is: hence the cast.
-    Schema.Struct({
-      _tag: Schema.Literals([
-        ...(Object.keys(codes) as Array<keyof typeof codes>),
-        "RateLimited",
-        "Unknown",
-      ]),
-    }),
+    // Its type is one object with a union of tags, not the union of one object per tag that
+    // `Reason` is: hence the cast.
+    bare([...(Object.keys(codes) as Array<keyof typeof codes>), "RateLimited", "Unknown"]),
   ]) as never;
 
 /** The wait a server asks for, in milliseconds. */

@@ -2,13 +2,13 @@
  * What a transaction that a node refused becomes: the same failure for a wallet and for a key,
  * whichever client refused it.
  *
- * | The node says                                         | `SignerError`                |
- * | ----------------------------------------------------- | ---------------------------- |
- * | the account cannot pay                                | `"InsufficientFunds"`        |
- * | the fee is too low                                    | `"FeeTooLow"`                |
- * | the gas limit is too low                              | `"GasTooLow"`                |
- * | it has this transaction                               | `"AlreadyKnown"`             |
- * | another one is at the nonce, and this one pays no more | `"ReplacementUnderpriced"`   |
+ * | The node says                                          | `SignerError`            |
+ * | ------------------------------------------------------ | ------------------------ |
+ * | the account cannot pay                                 | `InsufficientFunds`      |
+ * | the fee is too low                                     | `FeeTooLow`              |
+ * | the gas limit is too low                               | `GasTooLow`              |
+ * | it has this transaction                                | `AlreadyKnown`           |
+ * | another one is at the nonce, and this one pays no more | `ReplacementUnderpriced` |
  */
 import type { RpcError } from "../errors/RpcError.ts";
 import { SignerError } from "./errors.ts";
@@ -21,12 +21,12 @@ import * as Refusals from "./refusals.ts";
 type Said = Exclude<Refusals.Refusal, "nonceTooLow" | "nonceTooHigh" | "busy">;
 
 const said: Readonly<Record<Said, readonly [SignerError["reason"], string]>> = {
-  insufficientFunds: ["InsufficientFunds", "The account cannot pay for the transaction"],
-  feeTooLow: ["FeeTooLow", "The fee of the transaction is below what the network takes"],
-  gasTooLow: ["GasTooLow", "The gas limit of the transaction is too low for it to start"],
-  alreadyKnown: ["AlreadyKnown", "The network says it has this transaction"],
+  insufficientFunds: [{ _tag: "InsufficientFunds" }, "The account cannot pay for the transaction"],
+  feeTooLow: [{ _tag: "FeeTooLow" }, "The fee of the transaction is below what the network takes"],
+  gasTooLow: [{ _tag: "GasTooLow" }, "The gas limit of the transaction is too low for it to start"],
+  alreadyKnown: [{ _tag: "AlreadyKnown" }, "The network says it has this transaction"],
   replacementUnderpriced: [
-    "ReplacementUnderpriced",
+    { _tag: "ReplacementUnderpriced" },
     "Another transaction waits at this nonce, and this one does not pay enough more to replace it",
   ],
 };

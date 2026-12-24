@@ -13,13 +13,13 @@
  * get       GET …/{hash}
  * waiting   GET …/queue?safes={safe}:{chainId}&nonceOrder=asc&limit=100, and the pages after it
  *
- * 3xx                "Refused": the service is at another address
- * 401, 403           "Unauthorized"
- * 404                "NotFound"
+ * 3xx                Refused: the service is at another address
+ * 401, 403           Unauthorized
+ * 404                NotFound
  * 429                it says in how many seconds it takes more: waited for when that is 30 or fewer,
- *                    three times. "RateLimited" with `retryAt` otherwise
- * other 4xx          "Refused", with its words
- * 5xx, no answer     asked twice more, after 0.5 and 1 s. Then "Unavailable"
+ *                    three times. RateLimited with `retryAt` otherwise
+ * other 4xx          Refused, with its words
+ * 5xx, no answer     asked twice more, after 0.5 and 1 s. Then Unavailable
  * ```
  *
  * A post that is asked again may have arrived the first time: the service then says that it has it,
@@ -142,7 +142,7 @@ const signatureOf = (confirmation: Safe.Confirmation) =>
   confirmation.contract === true
     ? Effect.mapError(
         Effect.fromResult(pack([confirmation])),
-        ({ message }) => new SafeQueueError({ reason: "Refused", message }),
+        ({ message }) => new SafeQueueError({ reason: { _tag: "Refused" }, message }),
       )
     : Effect.succeed(confirmation.signature);
 
@@ -254,7 +254,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
   const failed = (
     reason: SafeQueueError["reason"],
     message: string,
-    more: { readonly retryAt?: DateTime.Utc; readonly cause?: CodecError } = {},
+    more: { readonly cause?: CodecError } = {},
   ) => new SafeQueueError({ reason, message: hidden(message), ...more });
 
   /**
@@ -274,13 +274,16 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
       ),
       Effect.timeout(TIMEOUT),
       Effect.mapError(() =>
-        failed("Unavailable", "The queue service of the Safe cannot be reached, or did not answer"),
+        failed(
+          { _tag: "Unavailable" },
+          "The queue service of the Safe cannot be reached, or did not answer",
+        ),
       ),
       Effect.flatMap((answer) =>
         answer.status >= 500
           ? Effect.fail(
               failed(
-                "Unavailable",
+                { _tag: "Unavailable" },
                 `The queue service of the Safe answered with HTTP status ${answer.status}: ${wordsOf(answer.body, hidden)}`,
               ),
             )
@@ -311,9 +314,11 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
       return Effect.flatMap(DateTime.now, (now) =>
         Effect.fail(
           failed(
-            "RateLimited",
+            {
+              _tag: "RateLimited",
+              ...(reset !== undefined && { retryAt: DateTime.add(now, { seconds: reset }) }),
+            },
             `The queue service of the Safe had too many requests${why}${apiKey === undefined ? ". With an API key, the limits are higher" : ""}`,
-            reset === undefined ? {} : { retryAt: DateTime.add(now, { seconds: reset }) },
           ),
         ),
       );
@@ -324,7 +329,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     if (answer.status < 400) {
       return Effect.fail(
         failed(
-          "Refused",
+          { _tag: "Refused" },
           `The queue service of the Safe answered with HTTP status ${answer.status}: it is at another address than the one it was asked at`,
         ),
       );
@@ -333,7 +338,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     if (answer.status === 401 || answer.status === 403) {
       return Effect.fail(
         failed(
-          "Unauthorized",
+          { _tag: "Unauthorized" },
           key === undefined
             ? `The queue service of the Safe wants an API key: ${said}`
             : `The queue service of the Safe refuses this API key: ${said}`,
@@ -342,7 +347,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     }
     return Effect.fail(
       failed(
-        answer.status === 404 ? "NotFound" : "Refused",
+        { _tag: answer.status === 404 ? "NotFound" : "Refused" },
         `The queue service of the Safe answered with HTTP status ${answer.status}: ${said}`,
       ),
     );
@@ -353,7 +358,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     base === ""
       ? Effect.fail(
           failed(
-            "Refused",
+            { _tag: "Refused" },
             `The address of the queue service is ${reveal(url)}: outside of a page it has to be absolute, https://…`,
           ),
         )
@@ -388,10 +393,9 @@ const keepsAll = ({ body }: Answer, added: ReadonlyArray<Safe.Confirmation>): bo
 };
 
 /** What a failure of the queue holds. */
-const plainOf = ({ reason, message, retryAt, cause }: SafeQueueError) => ({
+const plainOf = ({ reason, message, cause }: SafeQueueError) => ({
   reason,
   message,
-  ...(retryAt !== undefined && { retryAt }),
   ...(cause !== undefined && { cause }),
 });
 
@@ -417,7 +421,7 @@ export const layer = (
             Effect.flatMap(Effect.option(Effect.flip(decode(clean(body)))), (cause) =>
               Effect.fail(
                 failed(
-                  "Unreadable",
+                  { _tag: "Unreadable" },
                   `The queue service of the Safe answered ${what} in a shape that cannot be read`,
                   Option.match(cause, { onNone: () => ({}), onSome: (cause) => ({ cause }) }),
                 ),
@@ -436,17 +440,17 @@ export const layer = (
         const { safeTxHash } = entry;
         const told = yield* Effect.catchIf(
           ofHash(safeTxHash),
-          ({ reason }) => reason === "NotFound",
+          ({ reason }) => reason._tag === "NotFound",
           () =>
             Effect.fail(
               failed(
-                "Unreadable",
+                { _tag: "Unreadable" },
                 `The queue service of the Safe was given ${safeTxHash}, and does not have it: is this the address of the service?`,
               ),
             ),
         );
         const unreadable = ({ message }: { readonly message: string }) =>
-          failed("Unreadable", message);
+          failed({ _tag: "Unreadable" }, message);
         const known = yield* Effect.mapError(
           // hashed again: a service that has another transaction under this hash has not this one
           Effect.fromResult(ofEntry(entry, told, { block: 0n, nonce: 0 })),
@@ -476,7 +480,7 @@ export const layer = (
         const left = yield* lacking(entry);
         if (left.length === 0) return;
         return yield* failed(
-          "Refused",
+          { _tag: "Refused" },
           `The queue service of the Safe does not keep the signature of ${left.map(({ owner }) => owner).join(", ")}`,
         );
       });
@@ -515,7 +519,10 @@ export const layer = (
             // cut short, it would hide the last nonces, and the next transaction would take one
             return more >= MOST
               ? Effect.fail(
-                  failed("Unreadable", `More than ${MOST} transactions wait for this Safe`),
+                  failed(
+                    { _tag: "Unreadable" },
+                    `More than ${MOST} transactions wait for this Safe`,
+                  ),
                 )
               : Effect.map(after(of, more), (others) => [...entries, ...others]);
           },

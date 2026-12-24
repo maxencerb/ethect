@@ -42,7 +42,7 @@ export const ownerAmong = (
   return owner === undefined
     ? Effect.fail(
         new SafeError({
-          reason: "NotAnOwner",
+          reason: { _tag: "NotAnOwner" },
           message: `The signer holds no owner of ${safe}: it holds ${accounts.join(", ") || "no account"}, and the owners are ${owners.join(", ")}`,
         }),
       )
@@ -71,7 +71,7 @@ export const signedBy: (
   // asked before the owner is: its own owners may take days to sign for nothing
   if (contract && isLegacy(version)) {
     return yield* new SafeError({
-      reason: "Contract",
+      reason: { _tag: "Contract" },
       message: `${owner} is a contract, and a Safe of version ${version} takes no signature that ${owner} makes out of the chain: have it approve on chain, with Safe.Contract(safe).approveHash(safeTxHash)`,
     });
   }
@@ -84,7 +84,7 @@ export const signedBy: (
   return (
     confirmation ??
     (yield* new SafeError({
-      reason: "Signature",
+      reason: { _tag: "Signature" },
       message: `The signer answered for ${owner} with a signature that is not its own: it goes nowhere`,
     }))
   );

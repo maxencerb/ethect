@@ -8,7 +8,7 @@
  *
  * wallet_switchEthereumChain
  *   4902, and a `Chain` was given        wallet_addEthereumChain from it, then the switch again
- *   4902, and only an id                 SignerError "UnknownChain"
+ *   4902, and only an id                 SignerError UnknownChain
  *   -32600                               as 4902: what Rainbow answers
  *   4001                                 SignerRejected
  * eth_chainId                            where the wallet is after the switch
@@ -43,7 +43,7 @@ export const soonChainId = (patience: Duration.Input) =>
     orElse: () =>
       Effect.fail(
         new SignerError({
-          reason: "Unknown",
+          reason: { _tag: "Unknown" },
           message: "The wallet did not say in time which chain it is on",
         }),
       ),
@@ -70,7 +70,10 @@ const some = (accounts: ReadonlyArray<Address.Address>) =>
   Arr.isReadonlyArrayNonEmpty(accounts)
     ? Effect.succeed(accounts)
     : Effect.fail(
-        new SignerError({ reason: "Unauthorized", message: "The wallet gave no account" }),
+        new SignerError({
+          reason: { _tag: "Unauthorized" },
+          message: "The wallet gave no account",
+        }),
       );
 
 /**
@@ -144,7 +147,7 @@ export const switchTo = (
     orUnknownChain((cause) =>
       Effect.fail(
         new SignerError({
-          reason: "UnknownChain",
+          reason: { _tag: "UnknownChain" },
           message:
             typeof chain === "number"
               ? `The wallet does not know chain ${id}: give the chain itself, and it is offered to the wallet`

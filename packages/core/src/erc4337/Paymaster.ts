@@ -74,7 +74,8 @@ export interface Options {
   readonly context?: { readonly [name: string]: Schema.Json };
 }
 
-const refused = (message: string) => new UserOperationRefused({ reason: "Paymaster", message });
+const refused = (message: string) =>
+  new UserOperationRefused({ reason: { _tag: "Paymaster" }, message });
 
 /** The fields the service answered with, whichever of the two forms it has them in. */
 const sponsorship = (answer: PaymasterData.PaymasterData) => {
@@ -92,7 +93,7 @@ const asked = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport
     Effect.fail(
       isRefusal(cause)
         ? new UserOperationRefused({
-            reason: "Paymaster",
+            reason: { _tag: "Paymaster" },
             message: `The paymaster service does not pay for the operation: ${cause.message}`,
             cause,
           })

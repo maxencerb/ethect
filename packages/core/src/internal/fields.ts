@@ -69,7 +69,7 @@ export const listed = (
 ): TxUnsupported | undefined =>
   Array.isArray(fields)
     ? new TxUnsupported({
-        reason: "atomic",
+        reason: { _tag: "Atomic" },
         message:
           "Several calls run as one are one transaction, and each call has transaction fields of its own: give one set for all of them",
       })
@@ -78,7 +78,7 @@ export const listed = (
 /** What goes with one transaction, and is no setting for each of several. */
 const OF_ONE = ["nonce", "sidecar", "blobVersionedHashes", "authorizationList"] as const;
 
-const unplaced = (message: string) => new TxUnsupported({ reason: "signing", message });
+const unplaced = (message: string) => new TxUnsupported({ reason: { _tag: "Signing" }, message });
 
 /**
  * Why these fields are not those of `calls` calls: a list has one set for each. Without a call
@@ -132,7 +132,7 @@ export const uncreatable = (
   to !== undefined || (authorizationList ?? blobVersionedHashes) === undefined
     ? undefined
     : new TxUnsupported({
-        reason: "creation",
+        reason: { _tag: "Creation" },
         message:
           "A transaction that carries authorizations (EIP-7702) or blobs (EIP-4844) deploys no contract: send the deployment without them, or through a factory contract",
       });

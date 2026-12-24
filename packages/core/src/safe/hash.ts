@@ -87,7 +87,7 @@ const DOMAIN = "0x47e79534a245952e8b16893a336b85a3d9ea9fa8c573f3d803afb92a794692
 const TRANSACTION = "0xbb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f941286d8";
 
 const unreadable = (what: string, message: string) =>
-  new SafeError({ reason: "Unreadable", message: `${what}: ${message}` });
+  new SafeError({ reason: { _tag: "Unreadable" }, message: `${what}: ${message}` });
 
 /** The hash of a struct: its type and its fields, a word each. */
 const struct = (what: string, types: ReadonlyArray<Type<any, any>>, values: Array<unknown>) =>

@@ -27,7 +27,7 @@ export interface Rejection {
 type Failure = WalletConnectError | RelayError;
 
 const codeOf = ({ reason }: Failure): number => {
-  switch (reason) {
+  switch (reason._tag) {
     case "TooLong":
       return codes.invalidParams;
     case "NoAnswer":
@@ -48,7 +48,7 @@ export const unsent = { sent: false } as const;
 
 /** The failures of a request that went out. Every other one comes before it does. */
 const isInDoubt = ({ reason }: Failure): boolean =>
-  reason === "NoAnswer" || reason === "Unconfirmed";
+  reason._tag === "NoAnswer" || reason._tag === "Unconfirmed";
 
 /** A failure of ours as the error of a provider, with its reason in what a caller can read. */
 export const failure = (error: Failure, code = codeOf(error)): Rejection => ({
@@ -58,8 +58,8 @@ export const failure = (error: Failure, code = codeOf(error)): Rejection => ({
 });
 
 /**
- * Why WalletConnect failed, of a failure that came through `Connection` or a signer: `"NoAnswer"`,
- * `"Unreachable"`, `"ProjectId"`. `undefined` for the failure of the wallet, or of another one.
+ * Why WalletConnect failed, of a failure that came through `Connection` or a signer: `NoAnswer`,
+ * `Unreachable`, `ProjectId`. `undefined` for the failure of the wallet, or of another one.
  */
 export const reasonOf = ({
   cause,

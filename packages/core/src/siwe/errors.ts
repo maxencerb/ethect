@@ -19,24 +19,24 @@ export class SiweRefused extends Data.TaggedError("SiweRefused")<{
   /**
    * The rule that failed:
    *
-   * - `"Domain"`, `"Scheme"`, `"Uri"`, `"Address"`, `"Statement"`: another one than expected
-   * - `"Chain"`: signed for another chain than expected, or by a contract of another chain
+   * - `Domain`, `Scheme`, `Uri`, `Address`, `Statement`: another one than expected
+   * - `Chain`: signed for another chain than expected, or by a contract of another chain
    *   than the one the transport is on
-   * - `"Expired"`, `"NotYetValid"`: past its expiration time, or before its `notBefore`
-   * - `"Signature"`: the account did not sign the message
-   * - `"Nonce"`: never given, given too long ago, or used already
+   * - `Expired`, `NotYetValid`: past its expiration time, or before its `notBefore`
+   * - `Signature`: the account did not sign the message
+   * - `Nonce`: never given, given too long ago, or used already
    */
   readonly reason:
-    | "Domain"
-    | "Scheme"
-    | "Uri"
-    | "Address"
-    | "Chain"
-    | "Statement"
-    | "Expired"
-    | "NotYetValid"
-    | "Signature"
-    | "Nonce";
+    | { readonly _tag: "Domain" }
+    | { readonly _tag: "Scheme" }
+    | { readonly _tag: "Uri" }
+    | { readonly _tag: "Address" }
+    | { readonly _tag: "Chain" }
+    | { readonly _tag: "Statement" }
+    | { readonly _tag: "Expired" }
+    | { readonly _tag: "NotYetValid" }
+    | { readonly _tag: "Signature" }
+    | { readonly _tag: "Nonce" };
   readonly message: string;
 }> {}
 

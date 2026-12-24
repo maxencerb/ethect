@@ -99,7 +99,7 @@ const needed = { eip4844: "blobVersionedHashes", eip7702: "authorizationList" } 
 export const unsupported = (type: string, what: "serialised" | "read") =>
   Result.fail(
     new TransactionError({
-      reason: "UnsupportedType",
+      reason: { _tag: "UnsupportedType" },
       message: `A transaction of type ${quoted(type)} cannot be ${what}: only ${Object.keys(layouts).join(", ")} can`,
     }),
   );
@@ -151,5 +151,5 @@ export const typeOf = (transaction: Unsigned): Result.Result<Type, TransactionEr
   const problem = problemOf(type, transaction);
   return problem === undefined
     ? Result.succeed(type)
-    : Result.fail(new TransactionError({ reason: "InvalidField", message: problem }));
+    : Result.fail(new TransactionError({ reason: { _tag: "InvalidField" }, message: problem }));
 };
