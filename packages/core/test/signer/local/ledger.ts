@@ -40,9 +40,14 @@ const read = (raw: Hex.Hex): Entry => {
   return { hash: keccak256(raw), nonce, to: (to ?? "").toLowerCase(), value, ...fees };
 };
 
-/** What Geth asks of a replacement: a tenth more of both fees. */
-const isEnough = (old: Entry, next: Entry) =>
-  next.cap * 10n >= old.cap * 11n && next.tip * 10n >= old.tip * 11n;
+const isTenth = (old: bigint, next: bigint) => next * 10n >= old * 11n;
+const paid = ({ cap, tip }: Entry, base: bigint) => (base + tip < cap ? base + tip : cap);
+
+/** What each asks of a replacement: a tenth more of both fees, or of what is paid with the base fee. */
+const isEnough = {
+  geth: (old: Entry, next: Entry) => isTenth(old.cap, next.cap) && isTenth(old.tip, next.tip),
+  besu: (old: Entry, next: Entry, base: bigint) => isTenth(paid(old, base), paid(next, base)),
+};
 
 export const make = () => {
   const blocks: Array<Mined> = [];
@@ -55,6 +60,9 @@ export const make = () => {
     answersIn: 0,
     /** How many of its last blocks it does not know of yet. */
     late: 0,
+    /** Whose rule it has for a replacement, and the base fee of its blocks. */
+    client: "geth" as keyof typeof isEnough,
+    base: 1n,
     /** Whether it refuses whatever it is sent. */
     refuses: false,
   };
@@ -82,7 +90,7 @@ export const make = () => {
     if (state.refuses) return Effect.fail(refusal("insufficient funds for gas * price + value"));
     if (entry.nonce < countOf(known())) return Effect.fail(refusal("nonce too low"));
     if (old?.hash === entry.hash) return Effect.fail(refusal("already known"));
-    if (old !== undefined && !isEnough(old, entry)) {
+    if (old !== undefined && !isEnough[state.client](old, entry, state.base)) {
       return Effect.fail(refusal("replacement transaction underpriced"));
     }
     pool.set(entry.nonce, entry);
@@ -131,7 +139,7 @@ export const make = () => {
           extraData: "0x",
           size: "0x0",
           uncles: [],
-          baseFeePerGas: "0x1",
+          baseFeePerGas: hex(state.base),
           transactions: block.entries.map((entry) => (isWhole ? wireOf(entry, block) : entry.hash)),
         };
   const receiptOf = (entry: Entry, block: Mined) => ({
@@ -169,6 +177,8 @@ export const make = () => {
         return hex(seen.length - 1);
       case "eth_maxPriorityFeePerGas":
         return "0x1";
+      case "eth_gasPrice":
+        return hex(state.base + 1n);
       case "eth_estimateGas":
         return "0x5208";
       case "eth_getBlockByNumber":

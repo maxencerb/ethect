@@ -7,13 +7,15 @@
  * cancel    an empty transaction of the account to itself. The last transaction first: what is
  *           left when one is refused is the start of the list
  *
- * the pending has no `calls`, or the signer no `replace`   → TxUnsupported "replacement"
+ * a handle, or a pending with no `calls`                   → TxUnsupported "replacement"
+ * several transactions: the account and the chain          as `Sender.replace` checks them
  * the fees, together, and none when they are all given
  *   eth_getBlockByNumber, eth_maxPriorityFeePerGas         replace/raise.ts
  * several transactions
  *   eth_getTransactionCount(account, "latest")             the nonces that are used are left alone
  * then, for each nonce
  *   Sender.replace        eth_sendRawTransaction           its hash, or nothing: the nonce is used
+ *     underpriced, with no `fees` given                    once more, for Besu: replace/raise.ts
  *     refused after others went out                        → TxPartial
  * ```
  *
@@ -27,12 +29,14 @@ import { ask } from "../internal/ask.ts";
 import { contentOf, empty } from "../internal/content.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
-import type { SignerError, SignerRejected } from "../signer/errors.ts";
+import { SignerError, type SignerRejected } from "../signer/errors.ts";
 import * as Market from "../signer/local/fees.ts";
+import { onChain } from "../signer/onChain.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxPartial, TxUnsupported } from "./errors.ts";
-import { raise } from "./replace/raise.ts";
+import { nonceAt } from "./nonceAt.ts";
+import { raise, raiseMore } from "./replace/raise.ts";
 import type { Fields, Pending, ReplaceOptions, Transactions } from "./Tx.ts";
 
 /** What stands at one nonce of a pending. */
@@ -52,18 +56,15 @@ interface Instead {
   readonly replaces: ReadonlyArray<Hash.Hash>;
 }
 
-const unsupported = () =>
-  new TxUnsupported({
-    reason: "replacement",
-    message:
-      "Only a signer that signs in this program can send another transaction in place of this one. Speed it up or cancel it in the wallet: Tx.wait follows it",
-  });
+const unsupported = (message: string) => new TxUnsupported({ reason: "replacement", message });
 
 /** What was sent at each nonce. None when the pending does not say it all: a wallet's says a hash. */
-const placesOf = ({ hashes, nonces, fields, calls, contents }: Transactions) => {
+const placesOf = (pending: Transactions) => {
+  const { hashes, fields, calls, contents } = pending;
   const places = hashes.flatMap((_, index): ReadonlyArray<Placed> => {
     const call = calls?.[index];
-    const { gas, nonce = nonces?.[index], ...others } = fields?.[index] ?? {};
+    const { gas, nonce: _nonce, ...others } = fields?.[index] ?? {};
+    const nonce = nonceAt(pending, index);
     if (call === undefined || gas === undefined || nonce === undefined) return [];
     const content = contents?.[index] ?? contentOf(call);
     return [{ index, call, content, fields: { ...others, nonce, gas } }];
@@ -110,6 +111,20 @@ const after = (
   };
 };
 
+/** Whether a signer can send for the account of a pending, on the chain in context. */
+const checked = Effect.fnUntraced(function* (
+  signer: Sender["Service"],
+  { from, chainId }: Transactions,
+) {
+  if (!(yield* signer.accounts).includes(from)) {
+    return yield* new SignerError({
+      reason: "Unauthorized",
+      message: `The signer does not hold the account ${from}`,
+    });
+  }
+  yield* onChain(chainId);
+});
+
 /** Sends `insteadOf` each transaction something else at its nonce, in the order given. */
 const replacing = (
   ordered: (places: ReadonlyArray<Placed>) => ReadonlyArray<Placed>,
@@ -117,11 +132,20 @@ const replacing = (
 ): typeof speedUp =>
   Effect.fnUntraced(function* (pending, options = {}) {
     const signer = yield* Sender;
-    const places = pending._tag === "Transactions" ? placesOf(pending) : undefined;
-    if (pending._tag === "Handle" || places === undefined || signer.replace === undefined) {
-      return yield* unsupported();
+    if (pending._tag === "Handle") {
+      return yield* unsupported(
+        "This is a batch or an operation: it has no nonce that this program can take. Speed it up or cancel it in the wallet. `Tx.wait` follows it",
+      );
+    }
+    const places = placesOf(pending);
+    if (places === undefined) {
+      return yield* unsupported(
+        "This pending does not hold the call that was sent, so it cannot be sent again: a wallet sent it, or it was stored without its `calls`. `Tx.wait` still follows it",
+      );
     }
     const { from, chainId } = pending;
+    // the count of another chain, or of an account that is not held, says nothing of these
+    if (places.length > 1) yield* checked(signer, pending);
     const market = yield* Market.market;
     // Of a list, what is mined is left alone: nothing is signed for it, nor is its raise in the way.
     const used = places.length > 1 ? ask(getTransactionCount(from, "latest")) : Effect.succeed(0);
@@ -146,7 +170,20 @@ const replacing = (
     );
     let sent: Transactions = pending;
     for (const [place, { call, fields, replaces }] of instead) {
-      const hash = yield* signer.replace({ call, from, chainId, fields, replaces }).pipe(
+      let paid = fields;
+      const sending = Effect.suspend(() =>
+        signer.replace({ call, from, chainId, fields: paid, replaces }),
+      );
+      const hash = yield* sending.pipe(
+        Effect.catchIf(
+          (error) => error._tag === "SignerError" && error.reason === "ReplacementUnderpriced",
+          (refused) =>
+            Effect.flatMap(raiseMore(fields, options, market), (fees) => {
+              if (fees === undefined) return Effect.fail(refused);
+              paid = { ...fields, ...fees };
+              return sending;
+            }),
+        ),
         Effect.mapError((cause) =>
           sent === pending
             ? cause
@@ -154,7 +191,8 @@ const replacing = (
               new TxPartial({ sent, receipts: [], failedAt: places.length, cause }),
         ),
       );
-      if (hash !== undefined) sent = after(sent, places, place, { call, fields, replaces }, hash);
+      if (hash !== undefined)
+        sent = after(sent, places, place, { call, fields: paid, replaces }, hash);
     }
     return sent;
   });

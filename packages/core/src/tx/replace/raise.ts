@@ -3,7 +3,7 @@
  *
  * ```text
  * a node takes it for a tenth more on the fee cap and on the tip, rounded up: geth, reth, Erigon,
- * Nethermind. Besu asks for a tenth on what is paid, base fee included
+ * Nethermind. Besu asks for a tenth on what is paid, base fee included: `raiseMore`
  *
  * the fees given       as they are. One that is not is an eighth higher than it was
  * none given           each an eighth higher and 1 wei, or what the node suggests if that is more
@@ -25,10 +25,10 @@ interface Fees {
 const most = (a: bigint, b: bigint) => (a > b ? a : b);
 const least = (a: bigint, b: bigint) => (a < b ? a : b);
 
-/** An eighth more, and 1 wei: above a tenth however small the fee is. */
+/** What a fee is raised to when nobody says: an eighth more, and 1 wei. Above {@link lowest}, always. */
 export const higher = (fee: bigint): bigint => fee + fee / 8n + 1n;
 
-/** The lowest fee a node takes in the place of this one: a tenth more, rounded up. */
+/** What a `limit` has to allow: the least a node takes in the place of a fee, a tenth more, rounded up. */
 export const lowest = (fee: bigint): bigint => most((fee * 11n + 9n) / 10n, fee + 1n);
 
 /** What the node suggests for a transaction of the same kind. */
@@ -84,4 +84,22 @@ export const raise: (
   return isLegacy
     ? { gasPrice: next.cap }
     : { maxFeePerGas: next.cap, maxPriorityFeePerGas: next.tip };
+});
+
+/**
+ * A raise with a tenth of the base fee in its tip, for a node that refused the first one: it counts
+ * the base fee in what is paid. None when that is over the limit, or the fees were given.
+ */
+export const raiseMore = Effect.fnUntraced(function* (
+  { maxFeePerGas: cap, maxPriorityFeePerGas = 0n }: Market.Fees,
+  { fees, limit }: ReplaceOptions,
+  market: Market.Market,
+): Effect.fn.Return<Market.Fees | undefined, Error, Transport> {
+  if (fees !== undefined || cap === undefined) return undefined;
+  const base = (yield* market.base) ?? 0n;
+  const tip = maxPriorityFeePerGas + (base + 9n) / 10n;
+  const next = most(cap, base + tip);
+  return limit !== undefined && next > limit
+    ? undefined
+    : { maxFeePerGas: next, maxPriorityFeePerGas: tip };
 });

@@ -407,10 +407,10 @@ anvil("Tx.speedUp and Tx.cancel of several transactions", (it) => {
 });
 
 anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
-  const refused = (error: unknown) => {
+  const refused = (error: unknown, says: string) => {
     assert.instanceOf(error, Tx.Unsupported);
     assert.strictEqual(error.reason, "replacement");
-    assert.include(error.message, "in the wallet: Tx.wait follows it");
+    assert.include(error.message, says);
   };
 
   it.effect("a hash, or a batch: only the wallet can", () =>
@@ -426,10 +426,14 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
         from: alice.address,
         chainId: 31337,
       };
-      for (const pending of [hash, batch]) {
+      const cases = [
+        [hash, "does not hold the call that was sent"],
+        [batch, "it has no nonce that this program can take"],
+      ] as const;
+      for (const [pending, says] of cases) {
         for (const how of [Tx.speedUp, Tx.cancel]) {
-          refused(yield* Effect.flip(how(pending).pipe(Effect.provide(layer))));
-          refused(yield* Effect.flip(how(pending).pipe(Effect.provide(Alice))));
+          refused(yield* Effect.flip(how(pending).pipe(Effect.provide(layer))), says);
+          refused(yield* Effect.flip(how(pending).pipe(Effect.provide(Alice))), says);
         }
       }
     }),
@@ -440,7 +444,10 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
       const pending = yield* pays(1n).pipe(Effect.provide(Alice));
       const wallet = yield* TestWallet.make({ accounts: [alice.address] });
       const layer = Signer.wallet(wallet.provider);
-      refused(yield* Effect.flip(Tx.speedUp(pending).pipe(Effect.provide(layer))));
+      refused(
+        yield* Effect.flip(Tx.speedUp(pending).pipe(Effect.provide(layer))),
+        "speed it up or cancel it in the wallet",
+      );
       assert.strictEqual(
         yield* Eth.getTransactionCount(alice.address, "pending"),
         pending.nonces![0]! + 1,

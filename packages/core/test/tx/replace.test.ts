@@ -4,6 +4,8 @@ import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, Signer, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
+import { TestSigner } from "../../src/testing.ts";
+import * as Ledger from "../signer/local/ledger.ts";
 import type { Market } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
 import { Alice, alice, ANVIL, bob, keyOf, pay, sent } from "../signer/local/kit.ts";
@@ -642,24 +644,101 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
     chainId: ANVIL,
   };
 
-  it.effect("a signer that does not say it can is asked nothing", () =>
+  /** Why something cannot be replaced, with this signer in context: the same for both. */
+  const refusal = (pending: Tx.Pending) =>
     Effect.gen(function* () {
-      const signer = scripted({ account: alice.address });
+      const errors = [
+        yield* Effect.flip(Tx.speedUp(pending)),
+        yield* Effect.flip(Tx.cancel(pending)),
+      ];
+      const said = errors.map((error) => {
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason, "replacement");
+        return error.message;
+      });
+      assert.strictEqual(said[0], said[1]);
+      return said[0]!;
+    });
+
+  it.effect("a pending that does not hold its call: it says so, and asks nobody", () =>
+    Effect.gen(function* () {
       const { calls: _, ...noCalls } = whole;
       const { fields: __, ...noFields } = whole;
-      const able = scripted({ replace: () => Effect.die("asked") });
-      const cases = [
-        [whole, signer],
-        [noCalls, able],
-        [noFields, able],
-        [{ ...whole, fields: [{ nonce: 4, gasPrice: 8n }] }, able],
-      ] as const;
-      for (const [pending, { provide }] of cases) {
-        const error = yield* Effect.flip(Tx.speedUp(pending).pipe(provide));
-        assert.instanceOf(error, Tx.Unsupported);
-        assert.strictEqual(error.reason, "replacement");
+      for (const pending of [
+        noCalls,
+        noFields,
+        { ...whole, fields: [{ nonce: 4, gasPrice: 8n }] },
+      ]) {
+        assert.include(yield* refusal(pending), "does not hold the call that was sent");
       }
-    }).pipe(onChain(ANVIL)),
+    }).pipe(scripted({ account: alice.address }).provide, onChain(ANVIL)),
+  );
+
+  it.effect("a handle: its user does it in the wallet", () =>
+    Effect.gen(function* () {
+      const handle = { _tag: "Handle", kind: "eip5792", id: "1", from: alice.address, chainId: 1 };
+      assert.include(yield* refusal(handle as Tx.Handle), "it has no nonce that this program can");
+    }).pipe(scripted({ account: alice.address }).provide, onChain(ANVIL)),
+  );
+
+  const provider = {
+    request: () => Promise.reject(new Error("asked")),
+    on: () => {},
+    removeListener: () => {},
+  };
+  it.effect.each([
+    ["a wallet", Signer.wallet(provider), "in the wallet"],
+    ["TestSigner", TestSigner.layer(), "test it with `Signer.privateKey`"],
+  ] as const)("%s cannot, and says where it is done", ([, signer, said]) =>
+    Effect.gen(function* () {
+      const node = Ledger.make();
+      assert.include(yield* refusal(whole).pipe(Effect.provide(signer), node.provide), said);
+    }),
+  );
+
+  it.effect("several signers as one: the one that holds the account does it", () =>
+    Effect.gen(function* () {
+      const node = Ledger.make();
+      const both = Signer.all(Signer.privateKey(keyOf(bob)), Alice);
+      yield* Effect.gen(function* () {
+        const first = (yield* Tx.submit(pay(bob.address, 7n), {
+          from: alice.address,
+        })) as Tx.Transactions;
+        const raised = yield* Tx.speedUp(first);
+        assert.notStrictEqual(raised, first);
+        yield* Tx.cancel(raised);
+        node.mine();
+        assert.deepStrictEqual(
+          node.chain().map(({ value }) => value),
+          [0n],
+        );
+      }).pipe(Effect.provide(both), node.provide);
+    }),
+  );
+
+  const list: Tx.Transactions = {
+    ...whole,
+    hashes: [...whole.hashes, `0x${"ab".repeat(32)}`],
+    nonces: [4, 5],
+    fields: [...whole.fields!, { nonce: 5, gas: 21_000n, gasPrice: 8n }],
+    calls: [...whole.calls!, pay(bob.address)],
+  };
+  it.effect.each([
+    ["one, on another chain", { ...whole, chainId: 10 }, "ChainMismatch"],
+    ["a list, on another chain", { ...list, chainId: 10 }, "ChainMismatch"],
+    ["one, of another account", { ...whole, from: bob.address }, "Unauthorized"],
+    ["a list, of another account", { ...list, from: bob.address }, "Unauthorized"],
+  ] as const)("%s: it fails, whatever the account counts there", ([, pending, reason]) =>
+    Effect.gen(function* () {
+      const node = pool();
+      node.state.mined = 9;
+      for (const press of [Tx.speedUp, Tx.cancel]) {
+        const pressing = press(pending, { fees }).pipe(Effect.provide(Alice), node.provide);
+        const error = yield* Effect.flip(pressing);
+        assert.strictEqual(error._tag === "SignerError" && error.reason, reason);
+      }
+      assert.strictEqual(node.sends.length, 0);
+    }),
   );
 
   it.effect("a signer of your own says it with `replace`: it is given all it needs", () =>
@@ -681,6 +760,67 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
       const same = scripted({ replace: () => Effect.succeed(whole.hashes[0]!) });
       assert.strictEqual(yield* Tx.speedUp(whole, { fees: {} }).pipe(same.provide), whole);
     }).pipe(onChain(ANVIL)),
+  );
+});
+
+describe("on Besu, which counts the base fee in what is paid", () => {
+  const gwei = 10n ** 9n;
+  const paid = { fields: { gas: 21_000n, maxFeePerGas: 60n * gwei, maxPriorityFeePerGas: gwei } };
+
+  const onBesu = <A, E>(
+    test: (
+      node: ReturnType<typeof Ledger.make>,
+      first: Tx.Transactions,
+    ) => Effect.Effect<A, E, any>,
+  ) => {
+    const node = Ledger.make();
+    Object.assign(node.state, { client: "besu", base: 50n * gwei });
+    return Effect.gen(function* () {
+      const first = yield* Tx.submit(pay(bob.address, 7n), paid);
+      return yield* test(node, first as Tx.Transactions);
+    }).pipe(Effect.provide(Alice), node.provide) as Effect.Effect<A, E>;
+  };
+
+  it.effect.each([
+    ["speedUp", Tx.speedUp, 7n],
+    ["cancel", Tx.cancel, 0n],
+  ] as const)(
+    "%s: refused once, then a tenth of the base fee goes in the tip",
+    ([, press, value]) =>
+      onBesu((node, first) =>
+        Effect.gen(function* () {
+          const next = yield* press(first);
+          const { cap, tip, ...last } = node.taken.at(-1)!;
+          assert.strictEqual(last.value, value);
+          assert.strictEqual(tip, higher(gwei) + 5n * gwei);
+          assert.isAtLeast(Number(cap), Number(50n * gwei + tip));
+          // what it went out with is what the pending says: the next press starts from there
+          assert.deepInclude(next.fields![0], { maxFeePerGas: cap, maxPriorityFeePerGas: tip });
+          yield* press(next);
+          assert.strictEqual(node.taken.length, 3);
+        }),
+      ),
+  );
+
+  it.effect.each([
+    ["over the limit", 595n, { limit: 66n * gwei }],
+    [
+      "with fees of your own",
+      500n,
+      { fees: { maxFeePerGas: 90n * gwei, maxPriorityFeePerGas: 2n * gwei } },
+    ],
+  ] as const)("%s: the refusal, and the first one stands", ([, base, options]) =>
+    onBesu((node, first) =>
+      Effect.gen(function* () {
+        node.state.base = (base * gwei) / 10n;
+        const error = yield* Effect.flip(Tx.speedUp(first, options));
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "ReplacementUnderpriced");
+        assert.deepStrictEqual(
+          node.taken.map(({ value }) => value),
+          [7n],
+        );
+      }),
+    ),
   );
 });
 
