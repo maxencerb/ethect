@@ -3,11 +3,12 @@
  * nobody is told that nothing was done when it may have been.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Fiber, Latch, Logger, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Latch, Logger, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Envelope from "../../src/protocol/envelope.ts";
 import { RelayError } from "../../src/relay/errors.ts";
+import { alone } from "../../src/relay/locks.ts";
 import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
@@ -448,6 +449,26 @@ describe("an answer", () => {
       yield* five.over;
       assert.isFalse(yield* five.answerWith(work));
       assert.strictEqual(times(), 1);
+    }),
+  );
+
+  it.effect("that is given up before it began leaves the question as it was", () =>
+    Effect.gen(function* () {
+      const { app, store, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      const request = yield* Phone.next(wallet.requests);
+      const [name] = (yield* store.keys).filter((key) => key.includes("/request/"));
+      // another tab is at it
+      const there = yield* Effect.scope.pipe(Effect.flatMap(Scope.fork));
+      yield* Scope.provide(alone(name!), there);
+      const answering = yield* Effect.forkChild(request.answerWith(work));
+      yield* settled;
+      yield* Fiber.interrupt(answering);
+      yield* Scope.close(there, Exit.void);
+      assert.strictEqual(times(), 0);
+      assert.isTrue(yield* request.answerWith(work));
+      assert.strictEqual(yield* asking, "0x01");
     }),
   );
 });

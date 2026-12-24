@@ -173,6 +173,7 @@ describe("typed data", () => {
       "a[]",
       "\u00e9",
       `a${String.fromCodePoint(0xfe0f)}`,
+      "a".repeat(257),
     ];
     for (const name of wrong) {
       for (const data of [named(name), named("a", name)]) {
@@ -181,9 +182,20 @@ describe("typed data", () => {
     }
     // some apps have a colon in the name of a type, and none in that of a field
     assert.strictEqual(codeOf("eth_signTypedData_v4", alice, named("a:b")), -32602);
-    for (const data of [named("a", "Exchange:Send"), named("$a_1"), named("_", "$"), named("A9")]) {
+    const long = "a".repeat(256);
+    for (const data of [
+      named("a", "Exchange:Send"),
+      named("$a_1"),
+      named("_", "$"),
+      named("A9"),
+      named(long, long),
+    ]) {
       assert.deepStrictEqual(asked("eth_signTypedData_v4", alice, data).data, data);
     }
+    // a type is a list of fields, also one that nothing uses
+    const { types } = named("a");
+    const data = { ...named("a"), types: { ...types, B: "uint256" } };
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, data), -32602);
     // the app is told which one
     const result = read("eth_signTypedData_v4", alice, named("a b"));
     assert.include(Result.isFailure(result) ? result.failure.message : "", '"a b" is no name');

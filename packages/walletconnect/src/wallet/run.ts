@@ -50,10 +50,8 @@ const heard = <R>(
       yield* over;
       if (silent.isOpen()) return;
       // Its own answer ends the wait as well, and what it does after that is still to be done.
-      do {
-        yield* silent.await;
-        yield* Effect.sleep(SAYING);
-      } while (!silent.isOpen());
+      yield* silent.await;
+      yield* Effect.sleep(SAYING);
     });
     return Effect.raceFirst(Effect.andThen(handler(answering), ended), left);
   }).pipe(
