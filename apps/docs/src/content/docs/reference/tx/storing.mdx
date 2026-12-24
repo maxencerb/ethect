@@ -1,0 +1,98 @@
+---
+title: Storing a pending
+description: Tx.toJson, Tx.fromJson and Tx.pendingSchema write what was submitted as text or as JSON data, and read it back to wait for it after a reload.
+---
+
+Store a [pending](/reference/tx/wait/#txpending) with `Tx.toJson`, and it survives a reload. What
+a local key sent holds its gas and its fees as `bigint`s, and `JSON.stringify` throws on them.
+
+## Usage
+
+```ts title="transfer.ts" {8,13}
+import { Effect, Option } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+const transfer = (usdc: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit(Erc20(usdc).transfer(to, 1_000_000n));
+    // before the wait: the page may be closed during it
+    localStorage.setItem("transfer", Tx.toJson(pending));
+    return yield* Tx.wait(pending);
+  });
+
+const resume = Effect.gen(function* () {
+  const pending = Tx.fromJson(localStorage.getItem("transfer"));
+  return Option.isSome(pending) ? yield* Tx.wait(pending.value) : [];
+});
+```
+
+Remove it when the wait says it is over: it gives the receipts, or
+[`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for its failure. Keep it
+otherwise, to ask again. [A button with steps](/guides/transaction-button/#a-reload) does both.
+
+| Where it is kept | Use |
+| --- | --- |
+| text: local storage, a cookie, a column | [`Tx.toJson`](#txtojson) and [`Tx.fromJson`](#txfromjson) |
+| data of your own: a command, a message, the state of a store | [`Tx.pendingSchema`](#txpendingschema) |
+
+## Tx.toJson
+
+- **Type:** `(pending: Tx.Pending) => string`
+
+A pending as text: `JSON.stringify` of the data [`Tx.pendingSchema`](#txpendingschema) encodes it
+to. Each `bigint` is written as the hex quantity a node writes, and each address in its EIP-55
+form, as every address ethect writes:
+
+```json
+{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"contents":["0x9c…"],"from":"0xf39F…","chainId":1}
+```
+
+## Tx.fromJson
+
+- **Type:** `(text: string | null | undefined) => Option<Tx.Pending>`
+
+The pending a text holds. It never throws: nothing stored, text that is not JSON and JSON that
+is no pending all give none. A field it does not know is left out.
+
+It reads what `Tx.toJson` wrote, and what earlier versions did: a pending without its fees, or
+with its addresses in lowercase.
+
+## Tx.pendingSchema
+
+The schema of a pending, for a pending in data of your own: the arguments of a command, a
+message, the state of a store. A framework that keeps all of it as encoded data, such as
+`effect/ui`, takes it as any other field. It decodes JSON data to a [`Tx.Pending`](/reference/tx/wait/#txpending),
+and encodes one to the data `Tx.toJson` writes as text.
+
+```ts {5}
+import { Effect, Schema } from "effect";
+import { Tx } from "@ethect/core";
+
+// The message that says a deposit went out.
+const Submitted = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.pendingSchema });
+
+// { amount: "100", pending: { _tag: "Transactions", hashes: ["0x5e…"], from: "0xf39F…", chainId: 1 } }
+const message = (amount: bigint, pending: Tx.Pending) =>
+  Schema.encodeEffect(Submitted)({ amount, pending });
+
+// After a reload, or on another side of the app.
+const received = (data: unknown) =>
+  Effect.map(Schema.decodeUnknownEffect(Submitted)(data), ({ pending }) => pending);
+```
+
+- **Type:** `Tx.Pending`. **Encoded:** `Tx.pendingSchema.Encoded`, plain JSON data.
+
+| What the pending holds | Encoded as |
+| --- | --- |
+| a `bigint`: `gas` and the fees | a hex quantity: `"0x5208"` |
+| an address: `from`, those of an access list | its EIP-55 form |
+| a count: `chainId`, the nonces | a number |
+| a hash: `hashes`, `contents` | the same text |
+| a key set to `undefined` | nothing: the key is left out |
+
+- **Decoding reads what `Tx.fromJson` reads**: an address in any case, as the lowercase
+  `Address`, and a pending stored before it held its fees. A key it does not know is left out.
+- **Data that is no pending fails**, with a `SchemaError`, where `Tx.fromJson` gives none. So
+  does encoding a pending no signer gives, such as one with a chain id that is no count.
+- **A pending is the data to keep, and a [step](/reference/tx/plan/#txstep) is not**: its calls
+  hold their functions. See [Keep the action as data](/guides/transaction-button/#keep-the-action-as-data).

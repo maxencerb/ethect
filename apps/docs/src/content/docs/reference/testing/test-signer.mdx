@@ -101,7 +101,9 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `pending` | the node holds the transaction |
 | `included` | it is mined, and did not revert |
 | `reverted` | it is mined, and a call reverted: nothing of the batch is kept |
-| `dropped` | the node no longer knows it |
+
+When the node no longer knows the transaction, `status` fails with `SignerError` `"UnknownBatch"`,
+and the wait with [`TxLost`](/reference/tx/failures/#txlost).
 
 ### A call that would revert
 
@@ -122,7 +124,7 @@ const careful = (call: Call.Call<unknown, unknown>) =>
   );
 ```
 
-Set `transaction.gas` to send a call that reverts anyway: what is set is not estimated, and
+Set `fields.gas` to send a call that reverts anyway: what is set is not estimated, and
 anvil mines the transaction as reverted.
 
 ### Another account
@@ -192,7 +194,7 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 - **Several calls as one really are one transaction.** The signer puts a small contract at the
   account's own address, has the account send itself one transaction that carries the calls,
   and puts the account's own code back: on the first `status` that finds the transaction mined
-  or dropped, and at the latest when the layer is released. See
+  or forgotten, and at the latest when the layer is released. See
   [`TestWallet`](/reference/testing/test-wallet/#behavior) for what an account with that code
   does.
 - **A reorg does not run the calls again.** Once their transaction is mined and `status` has
@@ -228,7 +230,7 @@ Every request goes to the node of the `Transport` in context, when `submit` or `
     <Request to="program">no request: what the options say</Request>
   </Phase>
   <Phase when="`submit`, one call">
-    <Request to="node" method="eth_estimateGas(call)">unless `transaction.gas` is set</Request>
+    <Request to="node" method="eth_estimateGas(call)">unless `fields.gas` is set</Request>
     <Request to="node" method="eth_sendTransaction(call)" gives="its hash" />
   </Phase>
   <Phase when="`submit`, several, not as one">
@@ -243,9 +245,9 @@ Every request goes to the node of the `Transport` in context, when `submit` or `
   <Phase when="`status(handle)`">
     <Request to="node" method="eth_getTransactionReceipt(id)" />
     <Case when="none">
-      <Request to="node" method="eth_getTransactionByHash(id)">pending or dropped</Request>
+      <Request to="node" method="eth_getTransactionByHash(id)">pending, or forgotten: `SignerError` `"UnknownBatch"`</Request>
     </Case>
-    <Case when="mined or dropped">
+    <Case when="mined or forgotten">
       <Request to="node" method="anvil_setCode(account, its own code)" />
     </Case>
   </Phase>

@@ -100,7 +100,7 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
       TransportError: () => Effect.succeed("The node did not answer"),
     }),
   );
-// Effect<string, TxDropped | TxUnsupported | …, Sender | Transport>
+// Effect<string, TxDropped | TxLost | TxUnsupported | …, Sender | Transport>
 ```
 
 - **`.pipe(a, b, c)`** applies `a`, then `b`, then `c` to the value on its left.

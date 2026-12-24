@@ -35,6 +35,7 @@ export const ReadFailure = Schema.Union([...VaultErrors, Call.Error]);
 export const DepositFailure = Schema.Union([
   Tx.Reverted.schema(VaultErrors),
   Err.schema(Tx.Dropped),
+  Err.schema(Tx.Lost),
   Err.schema(Tx.Unsupported),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
@@ -162,7 +163,8 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
         // an error that `Tx.Reverted.schema` did not list crosses as this, with its data
         RevertUnknown: ({ selector }) => `The vault reverted with ${selector}`,
       }),
-    TxDropped: ({ replacedBy }) => (replacedBy ? "Replaced in your wallet" : "Dropped by the network"),
+    TxDropped: ({ reason }) => (reason === "cancelled" ? "You cancelled it" : "It will not be mined"),
+    TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
     TxPartial: ({ failedAt }) => `Only the calls before ${failedAt} were sent`,
     SignerRejected: () => "You declined in your wallet",
@@ -293,5 +295,5 @@ class reads the rest.
 
 - [Errors](/guides/errors/#every-failure) lists every failure, and which have a Schema.
 - [`Err.schema`](/reference/err/schema/#how-a-field-is-written) says how each Solidity type is written.
-- [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) is the Schema of what was sent, for
+- [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) is the Schema of what was sent, for
   the arguments of a command or a message.

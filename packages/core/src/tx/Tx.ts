@@ -23,12 +23,13 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import type { TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { schema as pending } from "./json.ts";
 
 export {
   isOutcome,
   TxDropped as Dropped,
+  TxLost as Lost,
   TxPartial as Partial,
   TxReverted as Reverted,
   TxUnsupported as Unsupported,
@@ -136,6 +137,9 @@ export interface Transactions {
   /**
    * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
    * chain whose accounts have other nonces leaves it out.
+   *
+   * A signer that says it, here or in `fields`, may have sent the transaction where the node does
+   * not see it, to a private relay: the silence of the node is then no sign that it was lost.
    */
   readonly nonces?: ReadonlyArray<number>;
   /**
@@ -147,6 +151,12 @@ export interface Transactions {
    * and nothing else: what is not known is absent, never guessed.
    */
   readonly fields?: ReadonlyArray<Fields>;
+  /**
+   * What each transaction does, as one hash, one per transaction, in order. It tells whether what
+   * took the nonce of one does the same, with other fees. Only a signer that signs in the program
+   * says it: a person can change a call in their wallet.
+   */
+  readonly contents?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
   readonly chainId: number;
 }
@@ -179,6 +189,10 @@ export declare namespace Handle {
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
    * reverted with, without what the code that ran the batch puts around it: `"0x"` for a revert
    * with no data. What is not known is absent.
+   *
+   * `"dropped"` says that the calls will never be made, and that the signer proved it on the
+   * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
+   * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
    */
   type Status =
     | { readonly _tag: "pending" }
@@ -205,6 +219,7 @@ export declare namespace pendingSchema {
         readonly hashes: ReadonlyArray<string>;
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
+        readonly contents?: ReadonlyArray<string> | undefined;
         readonly from: string;
         readonly chainId: number;
       }
@@ -269,6 +284,7 @@ export type Failure<E, F = never> =
   | SignerRejected
   | TxReverted<E>
   | TxDropped
+  | TxLost
   | TxUnsupported
   | TxPartial
   | AbiError

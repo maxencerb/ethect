@@ -52,6 +52,12 @@ export const planAll = <const C extends Calls>(calls: C) => Tx.plan(calls);
 export const submitAll = <const C extends Calls>(calls: C) => Tx.submit(calls);
 export const waitFor = <const C extends Calls>(awaited: Tx.Pending, calls: C) =>
   Tx.wait(awaited, { errors: Err.of(calls) });
+// the failures that say it is over, caught apart from the others: they hold the receipts
+export const endOf = <const C extends Calls>(awaited: Tx.Pending, calls: C) =>
+  waitFor(awaited, calls).pipe(
+    Effect.catchIf(Tx.isOutcome, (error) => Effect.succeed(error.receipts)),
+  );
+export const isOver = <E>(error: E) => Tx.isOutcome(error);
 export const receiptFor = <const C extends Calls>(hash: `0x${string}`, calls: C) =>
   Tx.receipt(hash, { errors: Err.of(calls) });
 export const sendOne = <A, E>(call: Call.Call<A, E>) => Tx.send(call);

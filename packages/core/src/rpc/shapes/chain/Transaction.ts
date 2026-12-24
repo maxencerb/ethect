@@ -39,12 +39,31 @@ export const anyTypeSchema = Schema.Union([typeSchema, unknownTypeSchema]);
 const typed = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
   named({ [wire]: name } as { readonly [W in Wire]: Name });
 
+/**
+ * A nonce, as a `number`. Anyone can send a node a transaction whose nonce is up to 2^64. It is
+ * never mined, and the node may keep it in its pool: past 2^53 it reads as the nearest number, so
+ * that one transaction does not keep the whole pool from being read.
+ */
+const nonceSchema = Quantity.schema.pipe(
+  Schema.decodeTo(
+    Schema.Number.check(
+      Schema.isBetween({ minimum: 0, maximum: 2 ** 64 }),
+      // `Schema.isInt` stops at 2^53
+      Schema.makeFilter((nonce) => Number.isInteger(nonce), {
+        expected: "an integer",
+        arbitraryConstraint: { number: "integer" },
+      }),
+    ),
+    { decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(BigInt) },
+  ),
+);
+
 // What every transaction of a type with a name has.
 const base = {
   hash: Hash.schema,
   from: Address.wireSchema,
   to: Schema.NullOr(Address.wireSchema),
-  nonce: Quantity.numberSchema,
+  nonce: nonceSchema,
   gas: Quantity.schema,
   value: Quantity.schema,
   input: Hex.schema,

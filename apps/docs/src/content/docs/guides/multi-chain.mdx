@@ -240,6 +240,7 @@ Each chain has its node, and the wallet is asked only to sign.
     <Request to="wallet" method="eth_chainId">verify that the wallet switched to Base</Request>
     <Request to="wallet" method="eth_sendTransaction">the prompt to sign</Request>
     <Request to="node" label="node of Base" method="eth_getTransactionReceipt" repeat="then at each block of Base, until it is in one">asked first</Request>
+    <Request to="node" label="node of Base" method="eth_getTransactionByHash">once, while it is in no block: its nonce and what it carries</Request>
   </Phase>
 </Requests>
 

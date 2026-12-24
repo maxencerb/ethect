@@ -150,10 +150,11 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | --- | --- | --- |
 | `SignerRejected` | The user refused in the wallet. Nothing was sent | Nothing. Let them click again |
 | `TxReverted` | A call reverted. With a key it is found before anything is sent | Catch its reason, or read `error.reason`: the error of the contract, typed. `error.call` says which call |
-| `TxDropped` | The transaction left the mempool, or another one took its nonce | Look at `error.replacedBy`, then send again if nothing took its place |
+| `TxDropped` | Another transaction took its nonce | It is over: send again if it is still wanted. `error.reason` says why |
+| `TxLost` | Nobody knows how it ended. It may still be mined | Look in the wallet before you send again |
 | `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |
 | `TxPartial` | With a key: a first transaction went out, then one was refused | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |
-| `SignerError` | The key or the wallet cannot sign: wrong chain, unknown account, no wallet | Show `error.message`. `error.reason` says which |
+| `SignerError` | The wallet or the key failed. `error.reason` says why | Show `error.message`. If the wallet had been asked to sign, look in it before you send again |
 | `AbiError` | An argument is not a value of its type. Nothing was signed | Fix the argument |
 | `RpcError`, `TransportError` | The node refused, or did not answer | The transaction may be out: wait for it again before you send it again |
 

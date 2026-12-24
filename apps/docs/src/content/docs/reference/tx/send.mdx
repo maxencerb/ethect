@@ -321,7 +321,7 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   calls. `Tx.wait` tries `errors` in the order you give them. The two differ only when two
   contracts each have a class for an error of one signature.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
-  call, whichever signature it was in. Its `receipts`, and those of a `TxDropped`, start with
+  call, whichever signature it was in. Its `receipts`, and those of a `TxDropped` or a `TxLost`, start with
   the receipts of the signatures before.
 - **A list of fields follows the calls.** With `fields` as a list, each signature gets
   the sets of its own calls.
@@ -338,7 +338,8 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 | [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent for that signature |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | a transaction left the mempool, or another one took its nonce |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | some calls went out before one was refused |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
 | [`Signer.Error`](/reference/signer/) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account |
@@ -383,6 +384,7 @@ above while it is in no block:
   <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
   <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>
+  <Request to="node" method="eth_getTransactionByHash">once, while it is in no block: its nonce and what it carries, to find what takes its place</Request>
 </Requests>
 
 Several calls:

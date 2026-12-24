@@ -26,6 +26,16 @@ const ofAKey: Tx.Transactions = {
   chainId: 1,
 };
 
+/** What a signer that signs in the program gives: what each transaction does, as one hash. */
+const withContents: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa"), hashOf("bb")],
+  nonces: [7, 8],
+  contents: [hashOf("dd"), hashOf("ee")],
+  from: alice,
+  chainId: 1,
+};
+
 /** What a wallet gives for one call: the hash, and nothing it does not know. */
 const ofAWallet: Tx.Transactions = {
   _tag: "Transactions",
@@ -97,6 +107,11 @@ const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
     `{"_tag":"Transactions","hashes":["${AA}"],"nonces":[7],"from":"${ALICE}","chainId":1}`,
   ],
   [
+    "with what each transaction does",
+    withContents,
+    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"nonces":[7,8],"contents":["${hashOf("dd")}","${hashOf("ee")}"],"from":"${ALICE}","chainId":1}`,
+  ],
+  [
     "of a wallet, with neither",
     ofAWallet,
     `{"_tag":"Transactions","hashes":["${CC}"],"from":"${ALICE}","chainId":8453}`,
@@ -112,6 +127,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
   for (const [name, pending] of [
     ["of a key, with what each transaction went out with", ofAKey],
     ["of a wallet, which says the hash alone", ofAWallet],
+    ["with what each transaction does", withContents],
     ["that is a handle", handle],
     ["that is a handle with its transactions", named],
   ] as const) {

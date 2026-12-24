@@ -31,6 +31,7 @@ import {
   quickly,
   scripted,
   setup,
+  TEN_SECONDS,
   TWO_MINUTES,
 } from "./kit.ts";
 
@@ -100,14 +101,18 @@ const tenSeconds = () => {
   };
 };
 
-/** Waits beside the test, and says when the node looked at the nonce so many times: once per head. */
+/**
+ * Waits beside the test, on a clock the test moves ahead with `skip`, and says when the node looked
+ * at the nonce so many times: once per head.
+ */
 const waitingOn = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const requests = Counting.make();
-    const waiting = yield* Effect.forkChild(wait.pipe(requests.provide, quickly));
+    const { skip, provide } = aheadOfTime();
+    const waiting = yield* Effect.forkChild(wait.pipe(requests.provide, quickly, provide));
     const looked = (times: number) =>
       eventually(() => requests.count("eth_getTransactionCount") >= times);
-    return { waiting, requests, looked };
+    return { waiting, requests, looked, skip };
   });
 
 anvil("Tx.wait: a handle that names its transactions", (it) => {
@@ -187,11 +192,14 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     Effect.gen(function* () {
       const { hash, request } = yield* inThePool();
       const signer = saying(() => pending);
-      const { waiting, looked } = yield* waitingOn(Tx.wait(naming(hash)).pipe(signer.provide));
+      const { waiting, looked, skip } = yield* waitingOn(
+        Tx.wait(naming(hash)).pipe(signer.provide),
+      );
       yield* looked(1);
       const bumped = yield* Eth.sendTransaction({ ...request, ...more });
       yield* Chain.mine();
       yield* looked(2);
+      yield* skip(TEN_SECONDS);
       yield* Chain.mine();
       const [receipt] = yield* Fiber.join(waiting);
       assert.strictEqual(receipt!.transactionHash, bumped);
@@ -205,13 +213,14 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       const { alice, hash, request } = yield* inThePool();
       const clock = tenSeconds();
       const signer = saying(status);
-      const { waiting, looked } = yield* waitingOn(
+      const { waiting, looked, skip } = yield* waitingOn(
         Tx.wait(naming(hash)).pipe(signer.provide, clock.provide),
       );
       yield* looked(1);
       const cancel = yield* Eth.sendTransaction({ ...request, to: alice, value: 0n, ...more });
       yield* Chain.mine();
       yield* looked(2);
+      yield* skip(TEN_SECONDS);
       yield* Chain.mine();
       yield* clock.begun;
       return { hash, cancel, waiting, clock, signer };
@@ -221,15 +230,19 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     ["says it is pending for good", () => pending],
     ["never answers", () => Effect.never],
   ] as const) {
-    it.effect(`cancelled, and the signer ${what}: TxDropped, once it had ten seconds`, () =>
+    it.effect(`its nonce was taken, and the signer ${what}: TxLost, once it had ten seconds`, () =>
       Effect.gen(function* () {
         const { hash, cancel, waiting, clock } = yield* cancelled(status);
         yield* aLook;
         assert.isFalse(isDone(waiting));
         yield* clock.end;
         const error = yield* Effect.flip(Fiber.join(waiting));
-        assert.instanceOf(error, Tx.Dropped);
-        assert.deepStrictEqual([error.transaction, error.replacedBy], [hash, cancel]);
+        // the calls may have been made in another transaction: nobody proved that they were not
+        assert.instanceOf(error, Tx.Lost);
+        assert.deepStrictEqual(
+          [error.reason, error.transaction, error.replacedBy],
+          ["nonceTaken", hash, cancel],
+        );
       }),
     );
   }
@@ -249,6 +262,30 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       resent = mined.transactionHash;
       yield* Chain.mine();
       assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
+    }),
+  );
+
+  it.effect("in a block, then a reorg takes it for good: the signer says where the calls are", () =>
+    Effect.gen(function* () {
+      const { hash } = yield* inThePool();
+      yield* Chain.mine();
+      let named = hash;
+      const signer = saying(() => Effect.sync(() => ({ _tag: "included", hashes: [named] })));
+      const { waiting, requests, skip } = yield* waitingOn(
+        Tx.wait(naming(hash), { confirmations: 3 }).pipe(signer.provide),
+      );
+      yield* eventually(() => requests.count("eth_getTransactionReceipt") >= 1);
+      yield* aLook;
+      yield* Chain.reorg(1);
+      yield* eventually(() => requests.count("eth_getTransactionByHash") >= 1);
+      // the signer is asked nothing for as long as the node may still find it
+      assert.strictEqual(signer.state.asked, 0);
+      yield* Chain.automine(true);
+      const again = yield* Chain.transfer;
+      named = again.transactionHash;
+      yield* skip(TWO_MINUTES);
+      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [again]);
     }),
   );
 
@@ -284,9 +321,12 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         const { request } = yield* inThePool(0);
         const hash = yield* Eth.sendTransaction({ ...request, nonce: request.nonce + 1 });
         const signer = saying(status);
-        const { waiting, looked } = yield* waitingOn(Tx.wait(naming(hash)).pipe(signer.provide));
+        const { waiting, looked, skip } = yield* waitingOn(
+          Tx.wait(naming(hash)).pipe(signer.provide),
+        );
         for (let head = 1; head <= 4; head++) {
           yield* looked(head);
+          yield* skip(60_000);
           yield* Chain.mine();
         }
         yield* looked(5);
@@ -300,20 +340,19 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     );
   }
 
-  it.effect("unknown to the node and to the signer: TxDropped, after two minutes", () =>
+  it.effect("unknown to the node and to the signer: TxLost, after two minutes", () =>
     Effect.gen(function* () {
       const nobody = `0x${"5e".repeat(32)}` as Hash.Hash;
-      const clock = aheadOfTime();
       const signer = saying(() => Effect.fail(unknown));
-      const { waiting, requests } = yield* waitingOn(
-        Tx.wait(naming(nobody)).pipe(signer.provide, clock.provide),
+      const { waiting, requests, skip } = yield* waitingOn(
+        Tx.wait(naming(nobody)).pipe(signer.provide),
       );
       yield* eventually(() => requests.count("eth_getTransactionByHash") > 0);
-      yield* clock.skip(TWO_MINUTES);
+      yield* skip(TWO_MINUTES);
       yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
       const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.transaction, nobody);
+      assert.instanceOf(error, Tx.Lost);
+      assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", nobody]);
     }),
   );
 
@@ -321,7 +360,6 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     Effect.gen(function* () {
       // where the node does not see it: a wallet may send to a relay of its own
       const elsewhere = `0x${"5e".repeat(32)}` as Hash.Hash;
-      const clock = aheadOfTime();
       let mined: Hash.Hash | undefined;
       const signer = saying(() =>
         Effect.sync(() =>
@@ -330,11 +368,11 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
             : { _tag: "included" as const, hashes: [mined] },
         ),
       );
-      const { waiting, requests } = yield* waitingOn(
-        Tx.wait(naming(elsewhere)).pipe(signer.provide, clock.provide),
+      const { waiting, requests, skip } = yield* waitingOn(
+        Tx.wait(naming(elsewhere)).pipe(signer.provide),
       );
       yield* eventually(() => requests.count("eth_getTransactionByHash") > 0);
-      yield* clock.skip(TWO_MINUTES);
+      yield* skip(TWO_MINUTES);
       // the node gives it up at the third head, and asks for it no more
       yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { times: 4 });
       const asked = requests.count("eth_getTransactionByHash");
@@ -394,9 +432,7 @@ anvil("Tx.wait: a handle that names its transactions, and a revert", (it) => {
         fields: { gas: 500_000n },
       })) as Tx.Transactions;
       // The block comes while the signer is asked: it had no receipt when the wait began.
-      const signer = saying(() =>
-        Effect.as(Effect.orDie(Chain.mine()), { _tag: "dropped" as const }),
-      );
+      const signer = saying(() => Effect.andThen(Effect.orDie(Chain.mine()), Effect.fail(unknown)));
       const error = yield* Tx.wait(naming(...hashes), { errors: Err.of(calls) }).pipe(
         Effect.flip,
         signer.provide,
@@ -407,13 +443,13 @@ anvil("Tx.wait: a handle that names its transactions, and a revert", (it) => {
     }).pipe(Effect.provide(TestSigner.layer())),
   );
 
-  it.effect("the signer gives up on a batch that is in no block: TxDropped", () =>
+  it.effect("the signer proved that something else took the nonce: TxDropped, at once", () =>
     Effect.gen(function* () {
       const { hash } = yield* inThePool();
       const signer = saying(() => Effect.succeed({ _tag: "dropped" }));
       const error = yield* Tx.wait(naming(hash)).pipe(Effect.flip, signer.provide, quickly);
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.message, "The wallet gave up on the batch");
+      assert.strictEqual(error.reason, "replaced");
     }),
   );
 });
@@ -494,7 +530,9 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
       yield* Chain.automine(false);
       const handle = yield* Tx.submit(calls(40n)).pipe(Effect.provide(signer));
       const { hashes } = handle as Tx.Handle;
-      const { waiting, looked } = yield* waitingOn(Tx.wait(handle).pipe(Effect.provide(signer)));
+      const { waiting, looked, skip } = yield* waitingOn(
+        Tx.wait(handle).pipe(Effect.provide(signer)),
+      );
       yield* looked(1);
       const first = yield* Eth.getTransactionByHash(hashes![0]!);
       const { nonce, input } = first!;
@@ -507,6 +545,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
       });
       yield* Chain.mine();
       yield* looked(2);
+      yield* skip(TEN_SECONDS);
       yield* Chain.mine();
       const [receipt] = yield* Fiber.join(waiting);
       assert.deepStrictEqual([receipt!.transactionHash, receipt!.status], [bumped, "success"]);

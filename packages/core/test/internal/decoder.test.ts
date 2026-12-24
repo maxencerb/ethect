@@ -377,6 +377,8 @@ describe("Decoder.compile", () => {
     for (const tx of (block!.response.result as { transactions: ReadonlyArray<unknown> })
       .transactions) {
       assert.isTrue(agrees(Transaction.schema, tx));
+      // a nonce past what a number holds exactly
+      assert.isTrue(agrees(Transaction.schema, { ...(tx as object), nonce: "0x1000000000000001" }));
     }
     assert.isTrue(agrees(Schema.Array(Log.schema), []));
   });

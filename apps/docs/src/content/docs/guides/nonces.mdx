@@ -165,8 +165,9 @@ export const sentWith = (pending: Tx.Pending) =>
   on its pending state, where the stuck transaction has already run. The replacement then
   gets less gas than it needs alone, and runs out of gas.
 - **Most nodes replace a transaction only when both fees are at least a tenth higher.**
-- **A wait on the first transaction fails with `TxDropped`.** Its `replacedBy` is the hash of
-  the transaction that took its nonce: wait for that one.
+- **A wait on the first transaction finds what took its nonce.** After `bump` it gives the
+  receipt of the second one, which is the same call. After `cancel` it fails with `TxDropped`,
+  `"cancelled"`, and `replacedBy` is the hash of the second.
 - **A nonce you set does not go through the counter.** Once the node accepted it, the counter
   is at least that nonce plus one.
 

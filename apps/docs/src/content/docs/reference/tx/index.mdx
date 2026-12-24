@@ -37,18 +37,19 @@ const atOnce = Tx.send(calls);
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One signature: a step, or calls to sign as one. Hands them to the network and does not wait. |
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
 | [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now, in one request: its receipt, or none when it is in no block. Waits for nothing. |
-| [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
-| [`Tx.fromJson(text)`](/reference/tx/wait/#txfromjson) | function | The pending a text holds, or none. It never throws. |
-| [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) | schema | The schema of a pending, for data of your own: a field of a command or a message. It encodes the data `Tx.toJson` writes. |
+| [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
+| [`Tx.fromJson(text)`](/reference/tx/storing/#txfromjson) | function | The pending a text holds, or none. It never throws. |
+| [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) | schema | The schema of a pending, for data of your own: a field of a command or a message. It encodes the data `Tx.toJson` writes. |
 | [`Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`](/reference/tx/options/) | function | The options of a send, piped around what they hold for: one send, or a whole program. |
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | What was sent will never be mined: another transaction took its nonce. |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | error | Nobody knows how it ended. It may still be mined: look in the wallet before you sign again. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
-| [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`. Anything else means nobody could tell. |
+| [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`. Anything else is no end: nobody knows, or nobody answered. |
 | [`Tx.Failure<E>`](/reference/tx/failures/#types) | type | Everything sending can fail with. `E` is the errors the calls declare. |
 | [`Tx.RevertedSchema<E>`](/reference/tx/failures/#txrevertedschema) | type | What `Tx.Reverted.schema` gives: the Schema of a `Tx.Reverted<E>`. |
 | [`Tx.RevertedEncoded`](/reference/tx/failures/#txrevertedschema) | type | A `Tx.Reverted` as its Schema encodes it. |
@@ -56,8 +57,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.Fields`](/reference/tx/submit/#txfields) | type | Transaction fields to set instead of leaving them to the wallet or to an estimate: `nonce`, `gas`, the fees, `accessList`, `type`. |
 | [`Tx.Step`](/reference/tx/plan/#txstep) | type | One thing to sign, as `plan` decided it. Today a `Tx.Step.Calls`: `calls`, `atomic`, `from`, `chainId`. |
 | [`Tx.Pending`](/reference/tx/wait/#txpending) | type | What a signer answered, as plain data: `Tx.Transactions` or `Tx.Handle`. |
-| [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | type | Transaction hashes, one per call, with their sender and chain. With a local key, what each went out with: its nonce, its gas and its fees. |
-| [`Tx.Handle`](/reference/tx/wait/#txhandle) | type | An id only the signer can resolve, such as a wallet batch. `Tx.Handle.Status` is where it stands. |
+| [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | type | Transaction hashes, one per call, with their sender and chain. With a local key, also their nonces, their gas and fees, and a hash of what each one does. |
+| [`Tx.Handle`](/reference/tx/wait/#txhandle) | type | An id only the signer can resolve, such as a wallet batch. [`Tx.Handle.Status`](/reference/signer/#where-a-handle-stands) is where it stands. |
 | [`Tx.PlanOptions`](/reference/tx/plan/#parameters) | type | `batch` and `from`. |
 | [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `fields`. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, and the `errors` a revert may be. |
@@ -71,7 +72,8 @@ const atOnce = Tx.send(calls);
 | Failure | `_tag` | Its `message` |
 | --- | --- | --- |
 | `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused`. What the node said follows, when there is a `cause` |
-| `Tx.Dropped` | `"TxDropped"` | built from `transaction` and `replacedBy` |
+| `Tx.Dropped` | `"TxDropped"` | built from `reason`, `transaction` and `replacedBy` |
+| `Tx.Lost` | `"TxLost"` | built from `reason`, the hashes and the `cause`. It ends with what to do |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
 | `Tx.Partial` | `"TxPartial"` | given by the signer |
 

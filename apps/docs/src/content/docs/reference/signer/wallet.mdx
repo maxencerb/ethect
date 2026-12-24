@@ -238,10 +238,12 @@ receipt has the same shape whatever sent the transaction.
 | --- | --- |
 | a status from 100 to 199 | `{ _tag: "pending" }` |
 | 200 to 299 | `{ _tag: "included", hashes }`, the transaction hashes of its receipts |
-| 400 to 499 | `{ _tag: "dropped" }` |
-| 500 to 699 | `{ _tag: "reverted", hashes }` |
+| 500 to 699, with receipts | `{ _tag: "reverted", hashes }` |
+| 500 to 699, with none | none: it fails with `SignerError` `"UnknownBatch"`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
+| 400 to 499 | the same |
 | another status | none: it fails with `SignerError` `"Unknown"` |
-| the error 5730: it does not know the id | none: it fails with `SignerError` `"UnknownBatch"` |
+| the error 5730, or -32602: it does not know the id | none: it fails with `SignerError` `"UnknownBatch"`, a `TxLost` from a wait |
+| -32601, -32004 or 4200: it has no such method | the same |
 | an answer that cannot be read | none: it fails with `SignerError` `"Unknown"`, the `CodecError` as `cause` |
 
 An answer is read as [`CallsStatus`](/rpc/types/calls-status/#behavior) reads it, whenever
@@ -256,7 +258,11 @@ Some wallets, such as Uniswap Wallet, name the transactions of a batch as they t
 block, `Tx.wait` needs no answer of the wallet.
 
 A wallet that does not know the batch says nothing of it: it is not the wallet that took it,
-or it has forgotten it, and the batch may still be mined. See
+or it has forgotten it, and the batch may still be mined.
+
+A wallet that says it gave up proves nothing either. Ambire answers 400 for a batch that was not
+mined in 30 minutes. MetaMask answers 500 for one whose transaction was sped up, and mined under
+another hash. A person who signs again on that answer may pay twice. See
 [After a failure](/reference/tx/failures/#after-a-failure).
 
 ## Behavior
@@ -331,7 +337,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
-| `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
+| `SignerError` | `"UnknownBatch"` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |

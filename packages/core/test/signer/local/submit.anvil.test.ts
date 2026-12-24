@@ -2,6 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult } from "viem";
 import { RpcError, Signer, Transport, type Tx } from "../../../src/index.ts";
+import { contentOf } from "../../../src/internal/content.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import * as Probe from "../../fixtures/contracts/Probe.ts";
 import { anvil } from "../../harness/anvil.ts";
@@ -34,6 +35,7 @@ anvil("a local signer sends", (it) => {
       assert.deepStrictEqual(rest, {
         _tag: "Transactions",
         nonces: [0],
+        contents: [contentOf({ to: bob.address, data: "0x", value: 5n })],
         from: alice.address,
         chainId: ANVIL,
       });
@@ -359,7 +361,7 @@ anvil("a local signer sends nothing", (it) => {
         chainId: ANVIL,
       };
       const error = yield* Effect.flip(signer.status(handle));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason, "UnknownBatch");
       assert.include(error.message, "eip5792");
     }).pipe(Effect.provide(Alice)),
   );
