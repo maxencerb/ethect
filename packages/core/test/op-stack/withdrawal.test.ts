@@ -170,12 +170,48 @@ describe("the block of the L2 at a time", () => {
 
 describe("a storage proof whose leaf is inside of its last branch", () => {
   /** The trie of a value and of another one, whose path parts from its after `shared` digits. */
-  const trieOf = (path: string, shared: number) => {
+  const trieOf = (path: string, shared: number, held = 1) => {
     const other = ((Number.parseInt(path[shared]!, 16) + 5) % 16).toString(16);
     return trie([
-      [path, Uint8Array.of(1)],
+      [path, Uint8Array.of(held)],
       [path.slice(0, shared) + other + "7".repeat(63 - shared), Uint8Array.of(1)],
     ]);
+  };
+
+  const key = getWithdrawalHashStorageSlot({ withdrawalHash: withdrawal.hash });
+  /** The call that proves, with a game that claims a storage where the slot of it holds `held`. */
+  const proving = (shared: number, held?: number) => {
+    const { root, prove } = trieOf(pathOf(key), shared, held);
+    const proof = prove(pathOf(key));
+    const chain = MockChain.make({ length: 3, chainId: 8453 });
+    const { hash } = chain.wireAt(1);
+    // the version of the root that is claimed, and the state root of each block of the mock
+    const zeros = `0x${"00".repeat(32)}` as const;
+    const answer = {
+      address: "0x4200000000000000000000000000000000000016",
+      balance: "0x0",
+      nonce: "0x1",
+      codeHash: hash,
+      storageHash: root,
+      accountProof: [],
+      storageProof: [{ key, value: "0x1", proof }],
+    };
+    const game: Withdrawal.Game = {
+      index: 5n,
+      address: withdrawal.sender,
+      type: 0,
+      root: keccak256(concat([zeros, zeros, root, hash] as Array<Hex>)) as Hash.Hash,
+      at: { _tag: "Block", number: 1n },
+    };
+    const call = Withdrawal.prove(withdrawal, [game]).pipe(
+      Effect.provideService(Transport.Transport, {
+        request: (method, params) =>
+          method === "eth_getProof"
+            ? Effect.succeed(answer)
+            : chain.transport.request(method, params),
+      }),
+    );
+    return { call, proof };
   };
 
   // viem compares the path with its filler zero, and finds a leaf whose digits are odd in number
@@ -213,40 +249,19 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
   // the portal reads each node from its own entry: without this one, the transaction fails
   it.effect.each([20, 21])("is an entry of its own in the call that proves: %s digits", (shared) =>
     Effect.gen(function* () {
-      const key = getWithdrawalHashStorageSlot({ withdrawalHash: withdrawal.hash });
-      const { root, prove } = trieOf(pathOf(key), shared);
-      const proof = prove(pathOf(key));
-      const chain = MockChain.make({ length: 3, chainId: 8453 });
-      const { hash } = chain.wireAt(1);
-      const answer = {
-        address: "0x4200000000000000000000000000000000000016",
-        balance: "0x0",
-        nonce: "0x1",
-        codeHash: hash,
-        storageHash: root,
-        accountProof: [],
-        storageProof: [{ key, value: "0x1", proof }],
-      };
-      // the version of the root that is claimed, and the state root of each block of the mock
-      const zeros = `0x${"00".repeat(32)}` as const;
-      const game: Withdrawal.Game = {
-        index: 5n,
-        address: withdrawal.sender,
-        type: 0,
-        root: keccak256(concat([zeros, zeros, root, hash] as Array<Hex>)) as Hash.Hash,
-        at: { _tag: "Block", number: 1n },
-      };
-      const call = yield* Withdrawal.prove(withdrawal, [game]).pipe(
-        Effect.provideService(Transport.Transport, {
-          request: (method, params) =>
-            method === "eth_getProof"
-              ? Effect.succeed(answer)
-              : chain.transport.request(method, params),
-        }),
-      );
+      const { call, proof } = proving(shared);
       const leaf = Rlp.encode([packed(pathOf(key).slice(shared + 1), true), Uint8Array.of(1)]);
       assert.isBelow(leaf.length, 32);
-      assert.deepStrictEqual(call.data.args.at(-1), [...proof, toHex(leaf)]);
+      assert.deepStrictEqual((yield* call).data.args.at(-1), [...proof, toHex(leaf)]);
     }),
+  );
+
+  it.effect(
+    "proves no withdrawal when it holds another value than 1, whatever the node wrote",
+    () =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(proving(20, 2).call);
+        assert.strictEqual(failure._tag, "WithdrawalNoGame");
+      }),
   );
 });

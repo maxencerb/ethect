@@ -307,6 +307,18 @@ describe("Eth.getProof", () => {
     assert.deepStrictEqual(params, [Address.checksum(proof.address), [one], "latest"]);
   });
 
+  it.effect("sends nothing for an address in capitals: an answer has none", () =>
+    Effect.gen(function* () {
+      const capitals = `0x${proof.address.slice(2).toUpperCase()}` as Address.Address;
+      const error = yield* Effect.flip(Eth.getProof(capitals, [], "latest")).pipe(
+        Effect.provideService(Transport.Transport, {
+          request: () => Effect.die("something was sent"),
+        }),
+      );
+      assert.include(error, { _tag: "CodecError", on: "params" });
+    }),
+  );
+
   it.effect("takes the slots however they are written, and gives each in full", () =>
     Effect.gen(function* () {
       const upper = `0x${proof.address.slice(2).toUpperCase()}`;

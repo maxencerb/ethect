@@ -66,9 +66,8 @@ const proofOf = (address: Address.Address, slots: ReadonlyArray<Hex.Hex>) =>
       decode: SchemaGetter.transformEffect((proof: Proof.Proof) => {
         const refused = (message: string) =>
           Effect.fail(new SchemaIssue.InvalidValue({ message }, proof));
-        const asked = address.toLowerCase();
-        if (proof.address !== asked) {
-          return refused(`it is about the account ${proof.address}, and ${asked} was asked`);
+        if (proof.address !== address) {
+          return refused(`it is about the account ${proof.address}, and ${address} was asked`);
         }
         const left = new Set(slots.map(inFull));
         // some clients sort the slots, and give one that is asked twice once
