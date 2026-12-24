@@ -25,7 +25,8 @@
 import { Effect, Result, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import * as Err from "../contract/Err.ts";
-import type { Constructors } from "../internal/calls.ts";
+import { about } from "../contract/internal/error.ts";
+import type { Calls, Constructors } from "../internal/calls.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -37,7 +38,7 @@ import { TxDropped, TxReverted } from "./errors.ts";
 import { Options as Said } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { follow, followed } from "./wait/follow.ts";
-import { succeeded } from "./wait/reason.ts";
+import { only, succeeded } from "./wait/reason.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
 
 type Options = WaitOptions<Constructors>;
@@ -46,6 +47,7 @@ type Options = WaitOptions<Constructors>;
 const ofHashes = (
   { hashes, nonces, fields, from }: Transactions,
   { confirmations, errors = [] }: Options,
+  calls: Calls,
 ) => {
   const transactions = hashes.map((hash, index) => {
     // said by the signer, in either place it says it
@@ -53,7 +55,7 @@ const ofHashes = (
     return followed(hash, nonce === undefined ? undefined : { from, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
-    succeeded(receipts, errors, true),
+    succeeded(receipts, errors, true, calls),
   );
 };
 
@@ -129,6 +131,7 @@ const atHeads = Effect.fnUntraced(function* (
 const ofHandle = Effect.fnUntraced(function* (
   handle: Handle,
   { confirmations, errors = [] }: Options,
+  calls: Calls,
 ) {
   const signer = yield* Sender;
   // What the signer says, or why it could not. A wallet that does not know the batch never
@@ -158,24 +161,26 @@ const ofHandle = Effect.fnUntraced(function* (
     confirmations,
   );
   // Its transactions are not one per call: a revert does not say which call it was.
-  yield* succeeded(receipts, errors, false);
+  yield* succeeded(receipts, errors, false, calls);
   if (outcome._tag === "included") return receipts;
   // the signer says it reverted, and no receipt does: nothing says why
-  return yield* new TxReverted({ reason: Err.decode([], "0x"), receipts });
+  return yield* about(new TxReverted({ reason: Err.decode([], "0x"), receipts }), only(calls));
 }, Effect.scoped);
 
 /**
  * What a signer answered, waited for on the transport in context, whichever chain it is on:
- * `Tx.send` waits this way for what it has just submitted there.
+ * `Tx.send` waits this way for what it has just submitted there, the `calls` it was made of.
  */
 export const settled = (
   pending: Pending,
   options: Options,
+  calls: Calls = [],
 ): Effect.Effect<
   ReadonlyArray<Receipt.Receipt>,
   TxReverted<unknown> | TxDropped | SignerError | Transport.Error,
   Sender | Transport.Transport
-> => (pending._tag === "Handle" ? ofHandle(pending, options) : ofHashes(pending, options));
+> =>
+  pending._tag === "Handle" ? ofHandle(pending, options, calls) : ofHashes(pending, options, calls);
 
 /**
  * What was submitted is on a chain, and is waited for on that chain: a pending read back from

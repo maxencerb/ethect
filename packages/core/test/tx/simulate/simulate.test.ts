@@ -172,7 +172,7 @@ describe("Tx.simulate: what a node answers", () => {
       );
       assert.strictEqual(
         failure.message,
-        "The call at index 0 reverted: Reverted without data (the node said: out of gas)",
+        `The call at index 0, set(7) at ${probe}, reverted without data (the node said: out of gas)`,
       );
     }),
   );

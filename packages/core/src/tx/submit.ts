@@ -14,6 +14,7 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import * as Err from "../contract/Err.ts";
+import { about } from "../contract/internal/error.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -131,7 +132,7 @@ export const submit: <
         // call may revert with an error of a contract it calls, which another call declares.
         const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
         const reason = Err.decode(errors, data ?? "0x");
-        return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
+        return Effect.fail(about(new TxReverted({ call, reason, receipts: [] }), calls[call]));
       }),
     );
 }) as never;

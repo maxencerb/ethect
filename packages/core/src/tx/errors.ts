@@ -1,4 +1,5 @@
 import { Data, Predicate, type Schema } from "effect";
+import { callOf, inWords, unread } from "../contract/internal/asked.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -6,15 +7,20 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { txRevertedOf } from "./schemas.ts";
 import type { RevertedSchema, Transactions } from "./Tx.ts";
 
-/** What a revert is called in a sentence: its own message when it has one, its tag otherwise. */
+/** Why a call reverted, in a sentence: the message of the reason when it has one, its tag otherwise. */
 const named = (reason: unknown): string => {
+  if (Predicate.isTagged(reason, "RevertUnknown")) {
+    return ` ${unread((reason as unknown as Revert.Unknown).data)}`;
+  }
   const message = Predicate.hasProperty(reason, "message") ? reason.message : undefined;
-  if (Predicate.isString(message) && message !== "") return message;
-  return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
+  if (Predicate.isString(message) && message !== "") return `: ${message}`;
+  return `: ${Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason"}`;
 };
 
 /**
- * A call reverted: on chain, or before anything was sent.
+ * A call reverted: on chain, or before anything was sent. Its message names the call where it
+ * is known, and `Call.askedOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A
+ * `Tx.wait` is given no call: it says the index alone.
  *
  * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
  * revert: a custom error is known by its class, so it has to be listed, with
@@ -48,9 +54,15 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   }
 
   override get message(): string {
-    const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
+    const call = callOf(this);
+    const which =
+      this.call === undefined
+        ? call === undefined
+          ? "A call"
+          : inWords(call)
+        : `The call at index ${this.call}${call === undefined ? "" : `, ${inWords(call)},`}`;
     const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
-    return `${call} reverted: ${named(this.reason)}${said}`;
+    return `${which} reverted${named(this.reason)}${said}`;
   }
 
   /**

@@ -110,7 +110,7 @@ A call reverted: in its block, or before anything was sent.
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas |
-| `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
+| `message` | `string` | which call, by its index, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
 import { Effect } from "effect";
@@ -152,8 +152,12 @@ A revert has no `cause`: its `reason` holds what the node said. What the node sa
 `message`:
 
 ```text
-The call at index 1 reverted: Reverted without data (the node said: out of gas)
+The call at index 1, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
 ```
+
+The function and the contract are said where the calls are known: by `Tx.send`, `Tx.submit` and
+`Tx.simulate`. [`Call.askedOf(error)`](/reference/call/#callaskedof) gives them as data. A
+`Tx.wait` is given hashes and no call: its message has the index alone.
 
 ### Tx.Reverted.schema
 

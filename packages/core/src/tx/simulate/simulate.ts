@@ -20,6 +20,7 @@ import { type Call, encode } from "../../call/Call.ts";
 import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
+import { about } from "../../contract/internal/error.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Input } from "../../internal/calls.ts";
@@ -147,9 +148,8 @@ const settle = <E>(
       const call = calls[index]!;
       if (success) return fromCodec(resultOf(call, data));
       const reason = Err.decode(Err.of([call, ...calls]), data);
-      return Effect.fail(
-        new TxReverted({ call: index, reason, receipts: [], ...(cause && { cause }) }),
-      );
+      const fields = { call: index, reason, receipts: [], ...(cause && { cause }) };
+      return Effect.fail(about(new TxReverted(fields), call));
     },
   );
 

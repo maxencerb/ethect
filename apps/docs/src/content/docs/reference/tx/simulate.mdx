@@ -344,7 +344,7 @@ contracts take one from an account.
 - **What the node said of such a call is its `cause`.** `eth_simulateV1` gives an error for
   each call that failed. When that error is no revert, it is the `cause` of the failure, an
   [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
-  `The call at index 1 reverted: Reverted without data (the node said: out of gas)`. The
+  `The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted without data (the node said: out of gas)`. The
   executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.

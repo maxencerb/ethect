@@ -16,6 +16,8 @@ import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import type * as Fn from "../contract/Fn.ts";
+import { callOf } from "../contract/internal/asked.ts";
+import { about } from "../contract/internal/error.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
@@ -50,17 +52,18 @@ const held = <Fields>(error: Error): Fields =>
 
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
- * first call sent, and its receipts come after those of the signatures before it. Whatever
- * else the failure holds, it keeps.
+ * first call sent, and its receipts come after those of the signatures before it. It says the
+ * call it is of, the one at its place in the `step`. Whatever else the failure holds, it keeps.
  */
 const placed =
-  (first: number, before: ReadonlyArray<Receipt.Receipt>) =>
+  ({ calls }: Step<unknown, unknown>, first: number, before: ReadonlyArray<Receipt.Receipt>) =>
   <E>(error: E): E => {
     if (error instanceof TxReverted) {
       const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
       const call = fields.call === undefined ? {} : { call: first + fields.call };
       const receipts = [...before, ...fields.receipts];
-      return new TxReverted({ ...fields, ...call, receipts }) as E;
+      const which = callOf(error) ?? calls[fields.call ?? -1];
+      return about(new TxReverted({ ...fields, ...call, receipts }), which) as E;
     }
     if (error instanceof TxDropped) {
       const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
@@ -86,11 +89,11 @@ const sign = Effect.fnUntraced(
     const errors = Err.of(step.calls);
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
-    receipts.push(...(yield* settled(pending, { ...depth, errors })));
+    receipts.push(...(yield* settled(pending, { ...depth, errors }, step.calls)));
   },
   // the receipts of the signatures before it, as they are when this one is asked for
-  (signed, _options, receipts, _step, first) =>
-    Effect.mapError(signed, placed(first, [...receipts])),
+  (signed, _options, receipts, step, first) =>
+    Effect.mapError(signed, placed(step, first, [...receipts])),
 );
 
 /** The one rule: calls the signer refuses to take together are planned again, one each. */

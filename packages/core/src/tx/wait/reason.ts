@@ -11,8 +11,9 @@
  */
 import { Effect } from "effect";
 import * as Err from "../../contract/Err.ts";
+import { about } from "../../contract/internal/error.ts";
 import { ask } from "../../internal/ask.ts";
-import type { Constructors } from "../../internal/calls.ts";
+import type { Calls, Constructors } from "../../internal/calls.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
@@ -47,20 +48,26 @@ export const reasonOf = (
     Effect.catch(() => Effect.succeed(unknown())),
   );
 
+/** The call sent, when there is one alone. */
+export const only = (calls: Calls) => (calls.length === 1 ? calls[0] : undefined);
+
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
  * receipt that is given is always of a transaction that succeeded. Which call it was is said
- * when the transactions are one per call, in order.
+ * when the transactions are one per call, in order. `calls` are those sent, when they are known.
  */
 export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
   errors: Constructors,
   perCall: boolean,
+  calls?: Calls,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
-  Effect.fnUntraced(function* (receipts, errors, perCall) {
+  Effect.fnUntraced(function* (receipts, errors, perCall, calls = []) {
     const call = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[call];
     if (reverted === undefined) return receipts;
     const reason = yield* reasonOf(reverted, errors);
-    return yield* new TxReverted({ reason, receipts, ...(perCall && { call }) });
+    const failure = new TxReverted({ reason, receipts, ...(perCall && { call }) });
+    // the only call sent is the one that reverted, however it was sent
+    return yield* about(failure, perCall ? calls[call] : only(calls));
   });
