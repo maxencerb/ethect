@@ -37,6 +37,35 @@ anvil("the accounts of a phrase", (it) => {
       }).pipe(Effect.provide(Accounts));
     }),
   );
+
+  it.effect("take their nonces where they are told to", () =>
+    Effect.gen(function* () {
+      const used: Array<readonly [account: string, nonce: number]> = [];
+      const recording: Signer.Nonces = {
+        use: (account, chainId, send) =>
+          Signer.Nonces.serial.use(account, chainId, (nonce) => {
+            used.push([account, nonce]);
+            return send(nonce);
+          }),
+      };
+      const [alice, bob] = accounts;
+      const Accounts = Mnemonic.signer(yield* given(junk, english), {
+        paths: [Mnemonic.path(0), Mnemonic.path(1)],
+        nonces: recording,
+      });
+      yield* Effect.gen(function* () {
+        for (const from of [alice!.address, bob!.address, alice!.address])
+          yield* Tx.send({ to: accounts[2]!.address, value: 1n }, { from });
+      }).pipe(Effect.provide(Accounts));
+      const [first, second] = [alice!.address, bob!.address];
+      const start = (account: string) => used.find(([from]) => from === account)![1];
+      assert.deepStrictEqual(used, [
+        [first, start(first)],
+        [second, start(second)],
+        [first, start(first) + 1],
+      ]);
+    }),
+  );
 });
 
 /** The address `cast` derives, as this library writes one. */

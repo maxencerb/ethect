@@ -11,7 +11,7 @@ import * as Hex from "../primitives/Hex.ts";
 import * as Signer from "../signer/Signer.ts";
 import { derived } from "./derivation.ts";
 import { MnemonicError } from "./errors.ts";
-import { checked, fromEntropy, seedOf } from "./phrase.ts";
+import { checked, COUNTS, fromEntropy, seedOf, wrongCount } from "./phrase.ts";
 
 export { MnemonicError as Error } from "./errors.ts";
 
@@ -19,7 +19,7 @@ export { MnemonicError as Error } from "./errors.ts";
 export interface Wordlist {
   /** What the list is called in a failure: `"English"`. */
   readonly name: string;
-  /** The 2048 words in their order, with a space between two. */
+  /** The 2048 words in their order, with one space between two. Any other text is a defect. */
   readonly words: string;
   /** What goes between two words of a phrase: a space, or U+3000 in Japanese. */
   readonly separator: string;
@@ -34,18 +34,31 @@ export type Mnemonic = Redacted.Redacted<string> & Brand.Brand<"Mnemonic">;
 /** What a seed is made with, beside the phrase. */
 export interface Options {
   /**
-   * The passphrase of BIP-39, the "25th word". Another one is another wallet: nothing can say
-   * that it is wrong.
+   * The passphrase of BIP-39, the "25th word". A wrong one does not fail: it gives other
+   * accounts. One that holds no string, as a variable that is not set, is a defect.
    */
   readonly passphrase?: Redacted.Redacted<string>;
 }
 
-/** Marks a phrase as checked. */
-const phraseOf = (phrase: string) => Redacted.make(phrase) as Mnemonic;
+/** Marks a phrase as checked. The label is what says which secret it was once it is wiped. */
+const phraseOf = (phrase: string) => Redacted.make(phrase, { label: "mnemonic" }) as Mnemonic;
 
 /** What a secret holds. A secret that was wiped holds nothing any more. */
 const reveal = (secret: Redacted.Redacted<unknown>): unknown =>
   Result.getOrUndefined(Result.try(() => Redacted.value(secret)));
+
+/**
+ * The text of a passphrase. What is no string is a defect: a variable that is not set would be
+ * the passphrase "undefined", which opens a wallet of its own.
+ */
+const textOf = (passphrase: Redacted.Redacted<string>): string => {
+  const held = Result.try((): unknown => Redacted.value(passphrase));
+  if (Result.isFailure(held)) throw new Error("The passphrase cannot be read: it was wiped");
+  if (Predicate.isString(held.success)) return held.success;
+  throw new Error(
+    `Expected a passphrase that is a string, got ${typeof held.success}: check where it is read from, such as a variable that is not set`,
+  );
+};
 
 /**
  * A new phrase each time it is run, of 12 words or as many as asked. Its random bytes are those
@@ -55,7 +68,12 @@ export const generate = (
   wordlist: Wordlist,
   { words = 12 }: { readonly words?: 12 | 15 | 18 | 21 | 24 } = {},
 ): Effect.Effect<Mnemonic> =>
-  Effect.map(randomBytes((words / 3) * 4), (entropy) => phraseOf(fromEntropy(entropy, wordlist)));
+  // fewer words would be a phrase that can be guessed
+  COUNTS.includes(words)
+    ? Effect.map(randomBytes((words / 3) * 4), (entropy) =>
+        phraseOf(fromEntropy(entropy, wordlist)),
+      )
+    : Effect.die(new Error(wrongCount(words)));
 
 /**
  * Checks a phrase someone gives: how many words it has, that each is of the list, and that the
@@ -82,7 +100,8 @@ export const toSeed = (
 ): Effect.Effect<Redacted.Redacted<Uint8Array>> =>
   Effect.sync(() =>
     Redacted.make(
-      seedOf(Redacted.value(mnemonic), passphrase === undefined ? "" : Redacted.value(passphrase)),
+      seedOf(Redacted.value(mnemonic), passphrase === undefined ? "" : textOf(passphrase)),
+      { label: "seed" },
     ),
   );
 
@@ -101,9 +120,11 @@ export const privateKey = (
   Effect.suspend(() => {
     const bytes = reveal(seed);
     return Effect.fromResult(
-      Result.map(derived(Predicate.isUint8Array(bytes) ? bytes : new Uint8Array(), path), (key) =>
-        Redacted.make(Hex.fromBytes(key)),
-      ),
+      Result.map(derived(Predicate.isUint8Array(bytes) ? bytes : new Uint8Array(), path), (key) => {
+        const hex = Hex.fromBytes(key);
+        key.fill(0);
+        return Redacted.make(hex);
+      }),
     );
   });
 
@@ -114,7 +135,11 @@ export const privateKey = (
  */
 export const signer = (
   mnemonic: Mnemonic,
-  options: Options &
+  {
+    paths = [path(0)],
+    nonces,
+    ...options
+  }: Options &
     Signer.LocalOptions & {
       /** One account per path, in order. Default `[Mnemonic.path(0)]`. */
       readonly paths?: ReadonlyArray<string>;
@@ -123,10 +148,12 @@ export const signer = (
   Layer.unwrap(
     Effect.gen(function* () {
       const seed = yield* toSeed(mnemonic, options);
-      const keys = yield* Effect.forEach(options.paths ?? [path(0)], (path) =>
-        privateKey(seed, path),
+      const keys = yield* Effect.forEach(paths, (path) => privateKey(seed, path)).pipe(
+        // this seed is the signer's own, and nothing else is derived from it
+        Effect.ensuring(Effect.sync(() => Redacted.value(seed).fill(0))),
       );
+      const local = nonces === undefined ? {} : { nonces };
       // A key that was derived is a key: its signer cannot refuse it.
-      return Signer.all(...keys.map((key) => Layer.orDie(Signer.privateKey(key, options))));
+      return Signer.all(...keys.map((key) => Layer.orDie(Signer.privateKey(key, local))));
     }),
   );

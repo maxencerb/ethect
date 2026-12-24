@@ -56,4 +56,4 @@ expectType<
 
 // --- a new key, with no phrase ------------------------------------------------------------------
 expectType<Same<typeof Signer.generatePrivateKey, Effect.Effect<Redacted.Redacted<string>>>>();
-export const Burner = Layer.unwrap(Effect.map(Signer.generatePrivateKey, Signer.privateKey));
+export const burner = Effect.map(Signer.generatePrivateKey, (key) => Signer.privateKey(key));

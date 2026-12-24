@@ -1,28 +1,4 @@
-/*!
- * Ported from @scure/bip32.
- *
- * The MIT License (MIT)
- *
- * Copyright (c) 2022 Patricio Palladino, Paul Miller (paulmillr.com)
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the “Software”), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
- * THE SOFTWARE.
- */
+/*! Ported from @scure/bip32, The MIT License (MIT), Copyright (c) 2022 Patricio Palladino, Paul Miller (paulmillr.com): the notice is in phrase.ts. */
 /**
  * BIP-32: the private key at a path of a seed. The keys of a seed are a tree. Each has a chain
  * code beside it, and the two give its children, by index: a hardened one, `44'`, is derived
@@ -47,6 +23,9 @@ const HARDENED = 2 ** 31;
 /** `m`, then at most 255 indexes: the depth of a key is one byte in BIP-32. */
 const PATH_REGEXP = /^m(?:\/\d+'?){0,255}$/;
 
+/** Text a mistyped path is made of. Anything else could be a secret in the wrong place. */
+const LIKE_A_PATH_REGEXP = /^[\dmMhH'/.-]*$/;
+
 const invalid = (reason: MnemonicError["reason"], message: string) =>
   new MnemonicError({ reason, message });
 
@@ -64,9 +43,14 @@ const indexesOf = (path: string): Result.Result<ReadonlyArray<number>, MnemonicE
     : Result.fail(
         invalid(
           "InvalidPath",
-          `Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got ${path}`,
+          `Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got ${LIKE_A_PATH_REGEXP.test(path) ? path : "text with other characters"}`,
         ),
       );
+};
+
+/** Bytes a key could be read from are not left behind once they were used. */
+const wipe = (...secrets: ReadonlyArray<Uint8Array>) => {
+  for (const secret of secrets) secret.fill(0);
 };
 
 /** The two halves of a hash: a key, or what is added to one, then a chain code. */
@@ -91,8 +75,10 @@ const child = ({ key, chainCode }: Node, index: number): Node | undefined => {
   const parent =
     index >= HARDENED ? Bytes.concat([Uint8Array.of(0), key]) : secp256k1.getPublicKey(key, true);
   const at = Bytes.fromDigits(index.toString(16).padStart(8, "0"));
-  const [tweak, childCode] = halves(chainCode, Bytes.concat([parent, at]));
+  const data = Bytes.concat([parent, at]);
+  const [tweak, childCode] = halves(chainCode, data);
   const childKey = tweaked(key, tweak);
+  wipe(parent, data, tweak);
   return childKey && { key: childKey, chainCode: childCode };
 };
 
@@ -102,21 +88,28 @@ const root = (seed: Uint8Array): Result.Result<Node, MnemonicError> => {
     return Result.fail(
       invalid("InvalidSeed", `Expected a seed of 16 to 64 bytes, got ${seed.length}`),
     );
+  if (seed.every((byte) => byte === 0))
+    return Result.fail(
+      invalid("InvalidSeed", "Every byte of the seed is zero: it was wiped, or never filled"),
+    );
   const [key, chainCode] = halves(new TextEncoder().encode("Bitcoin seed"), seed);
   return secp256k1.utils.isValidSecretKey(key)
     ? Result.succeed({ key, chainCode })
     : Result.fail(invalid("InvalidSeed", "The seed gives no key: take another one"));
 };
 
-/** The private key at `path`. */
+/** The private key at `path`. The caller wipes it. */
 export const derived = (seed: Uint8Array, path: string): Result.Result<Uint8Array, MnemonicError> =>
   Result.gen(function* () {
     const indexes = yield* indexesOf(path);
     let node = yield* root(seed);
     for (const index of indexes) {
-      node = yield* Result.fromNullishOr(child(node, index), () =>
+      const next = child(node, index);
+      wipe(node.key, node.chainCode);
+      node = yield* Result.fromNullishOr(next, () =>
         invalid("InvalidPath", `There is no key at ${path}: BIP-32 says to take the next index`),
       );
     }
+    wipe(node.chainCode);
     return node.key;
   });

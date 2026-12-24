@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import * as Scure from "@scure/bip39";
 import { Effect, Redacted, Result, Schema } from "effect";
-import { Hex } from "../../src/index.ts";
+import { Hex, Signer } from "../../src/index.ts";
 import { Mnemonic } from "../../src/mnemonic.ts";
 import { english } from "../../src/mnemonic/wordlists/english.ts";
 import { japanese } from "../../src/mnemonic/wordlists/japanese.ts";
 import { spanish } from "../../src/mnemonic/wordlists/spanish.ts";
 import { drawing } from "../harness/random.ts";
-import { bytesOf, given, wordsOf } from "./kit.ts";
+import { bytesOf, defectOf, given, wordsOf } from "./kit.ts";
 import { lists } from "./lists.ts";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -171,6 +171,86 @@ describe("Mnemonic.generate and Mnemonic.make", () => {
         const error = yield* Effect.flip(Mnemonic.make(value as never, english));
         assert.strictEqual(error.reason, "WordCount");
       }
+      // these would be phrases of few random bits, or of a number of words no wallet reads
+      for (const words of [0, 3, 6, 9, 13, 27, 48, Number.NaN]) {
+        assert.strictEqual(
+          yield* defectOf(Mnemonic.generate(english, { words: words as never })),
+          `Error: Expected 12, 15, 18, 21 or 24 words, got ${words}`,
+        );
+      }
+    }),
+  );
+
+  const file = english.words.replaceAll(" ", "\n");
+  it.effect.each([
+    ["the file of the BIP, a word per line", file, "1"],
+    ["with commas", english.words.replaceAll(" ", ","), "1"],
+    ["with a space before", ` ${english.words}`, "2049"],
+    ["with a word less", english.words.replace("abandon ", ""), "2047"],
+    [
+      "with an empty word",
+      english.words.replace("abandon ", " "),
+      "2048, 1 of them empty or with a line break",
+    ],
+    [
+      "with the line ends of Windows",
+      english.words.replaceAll(" ", "\r "),
+      "2048, 2047 of them empty or with a line break",
+    ],
+    ["with nothing", "", "1"],
+  ] as const)("a word list %s is a defect, and never a phrase", ([, words, got]) =>
+    Effect.gen(function* () {
+      const wrong = { ...english, words };
+      const expected = `Error: Expected 2048 words separated by one space, got ${got}`;
+      assert.strictEqual(yield* defectOf(Mnemonic.generate(wrong)), expected);
+      assert.strictEqual(yield* defectOf(given(legal, wrong)), expected);
+      // whatever the phrase is
+      assert.strictEqual(yield* defectOf(given("one", wrong)), expected);
+    }),
+  );
+});
+
+describe("Mnemonic.toSeed", () => {
+  it.effect("a passphrase that is no string is a defect, and never the text of one", () =>
+    Effect.gen(function* () {
+      const phrase = yield* given(legal, english);
+      for (const value of [undefined, null, 12, { secret: 1 }]) {
+        const options = { passphrase: Redacted.make(value) as never };
+        const message = `Error: Expected a passphrase that is a string, got ${typeof value}: check where it is read from, such as a variable that is not set`;
+        assert.strictEqual(yield* defectOf(Mnemonic.toSeed(phrase, options)), message);
+        assert.strictEqual(
+          yield* defectOf(Signer.accounts.pipe(Effect.provide(Mnemonic.signer(phrase, options)))),
+          message,
+        );
+      }
+      // the text is a passphrase as another, and so is none
+      const seeds = yield* Effect.forEach([{}, { passphrase: Redacted.make("") }], (options) =>
+        Mnemonic.toSeed(phrase, options),
+      );
+      assert.deepStrictEqual(Redacted.value(seeds[0]!), Redacted.value(seeds[1]!));
+      yield* Mnemonic.toSeed(phrase, { passphrase: Redacted.make("undefined") });
+    }),
+  );
+
+  it.effect("a phrase or a passphrase that was wiped is a defect that says which", () =>
+    Effect.gen(function* () {
+      const phrase = yield* given(legal, english);
+      const passphrase = Redacted.make("TREZOR");
+      const Accounts = Mnemonic.signer(phrase, { passphrase });
+      const accounts = Signer.accounts.pipe(Effect.provide(Accounts));
+      yield* accounts;
+      Redacted.wipeUnsafe(passphrase);
+      const passphraseGone = "Error: The passphrase cannot be read: it was wiped";
+      assert.strictEqual(yield* defectOf(Mnemonic.toSeed(phrase, { passphrase })), passphraseGone);
+      // the layer that was built before is built again
+      assert.strictEqual(yield* defectOf(accounts), passphraseGone);
+      Redacted.wipeUnsafe(phrase);
+      const phraseGone = 'Error: Unable to get redacted value with label: "mnemonic"';
+      assert.strictEqual(yield* defectOf(Mnemonic.toSeed(phrase)), phraseGone);
+      assert.strictEqual(
+        yield* defectOf(Signer.accounts.pipe(Effect.provide(Mnemonic.signer(phrase)))),
+        phraseGone,
+      );
     }),
   );
 });

@@ -69,9 +69,13 @@ describe("a seed phrase stays secret", () => {
       for (const value of [phrase, seed, key, layer, signer, sender, ...fresh, { phrase, seed }]) {
         for (const secret of secrets) assert.notInclude(shown(value), secret);
       }
-      for (const secret of [phrase, seed, key, ...fresh]) {
-        assert.strictEqual(JSON.stringify(secret), '"<redacted>"');
-      }
+      assert.deepStrictEqual([phrase, seed, key, ...fresh].map(String), [
+        "<redacted:mnemonic>",
+        "<redacted:seed>",
+        "<redacted>",
+        "<redacted:mnemonic>",
+        "<redacted>",
+      ]);
     }),
   );
 });

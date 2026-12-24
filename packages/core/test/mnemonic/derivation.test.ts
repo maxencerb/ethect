@@ -21,7 +21,10 @@ describe("Mnemonic.privateKey", () => {
   it.effect.prop(
     "derives the key the reference implementation does, at any path of any seed",
     [
-      Schema.Union([16, 32, 64].map((size) => Hex.sized(size))),
+      // a seed of zeros is refused, and has a test of its own
+      Schema.Union([16, 32, 64].map((size) => Hex.sized(size))).check(
+        Schema.makeFilter((seed) => /[1-9a-f]/i.test(seed.slice(2))),
+      ),
       Schema.Array(Index).check(Schema.isMaxLength(6)),
     ],
     ([seed, indexes]) =>
@@ -50,16 +53,12 @@ describe("Mnemonic.privateKey", () => {
     "m/44''/60'",
     "m/-1",
     "m/1.5",
-    "m/ 1",
-    "m/0x1",
     // the first index that is not one, and 256 indexes
     "m/2147483648",
     "m/2147483648'",
     `m${"/0".repeat(256)}`,
     Mnemonic.path(-1),
     Mnemonic.path(0.5),
-    Mnemonic.path(Number.NaN),
-    Mnemonic.path(1e21),
   ])("%s is no path", (path) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Mnemonic.privateKey(seed, path));
@@ -69,6 +68,45 @@ describe("Mnemonic.privateKey", () => {
         error.message,
         `Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got ${path}`,
       );
+    }),
+  );
+
+  it.effect.each([
+    "m/ 1",
+    "m/0x1",
+    Mnemonic.path(Number.NaN),
+    Mnemonic.path(1e21),
+    // a secret in the wrong place
+    "legal winner thank year wave sausage worth useful legal winner thank yellow",
+    `0x${"ab".repeat(32)}`,
+  ])("%s is no path, and is not repeated", (path) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(Mnemonic.privateKey(seed, path));
+      assert.strictEqual(error.reason, "InvalidPath");
+      assert.strictEqual(
+        error.message,
+        "Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got text with other characters",
+      );
+    }),
+  );
+
+  it.effect("a seed of zeros is none: its bytes were wiped before the key was asked for", () =>
+    Effect.gen(function* () {
+      const bytes = new Uint8Array(64).fill(7);
+      const key = Mnemonic.privateKey(Redacted.make(bytes), Mnemonic.path(0));
+      yield* key;
+      // the seed is the caller's: deriving from it leaves it as it was
+      assert.deepStrictEqual(bytes, new Uint8Array(64).fill(7));
+      bytes.fill(0);
+      const error = yield* Effect.flip(key);
+      assert.strictEqual(error.reason, "InvalidSeed");
+      assert.strictEqual(
+        error.message,
+        "Every byte of the seed is zero: it was wiped, or never filled",
+      );
+      // one bit is enough
+      bytes[63] = 1;
+      yield* key;
     }),
   );
 

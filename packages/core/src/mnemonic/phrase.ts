@@ -36,10 +36,27 @@ import { MnemonicError } from "./errors.ts";
 import type { Wordlist } from "./Mnemonic.ts";
 
 /** How many words a phrase has. Each three of them hold 32 bits, and one of the checksum. */
-const COUNTS = [12, 15, 18, 21, 24];
+export const COUNTS: ReadonlyArray<number> = [12, 15, 18, 21, 24];
+
+/** What a phrase of another length is told. */
+export const wrongCount = (count: number): string =>
+  `Expected 12, 15, 18, 21 or 24 words, got ${count}`;
 
 /** The form BIP-39 compares and hashes text in: an accent is a character of its own. */
 const normalized = (text: string): string => text.normalize("NFKD");
+
+/**
+ * The words of a list, in their order. Anything but 2048 of them is a mistake of the program, and
+ * a defect: a word that is not there would be written as nothing, in the phrase of every user.
+ */
+const wordsIn = ({ words }: Wordlist): ReadonlyArray<string> => {
+  const list = words.split(" ");
+  const wrong = list.filter((word) => !/^\S+$/.test(word)).length;
+  if (list.length === 2048 && wrong === 0) return list;
+  const got =
+    list.length === 2048 ? `2048, ${wrong} of them empty or with a line break` : list.length;
+  throw new Error(`Expected 2048 words separated by one space, got ${got}`);
+};
 
 /** The words of random bytes: 3 for each 4 bytes. */
 const wordsOf = (entropy: Uint8Array, list: ReadonlyArray<string>): ReadonlyArray<string> => {
@@ -54,8 +71,8 @@ const wordsOf = (entropy: Uint8Array, list: ReadonlyArray<string>): ReadonlyArra
 };
 
 /** The phrase of random bytes, 4 for each 3 words. */
-export const fromEntropy = (entropy: Uint8Array, { words, separator }: Wordlist): string =>
-  wordsOf(entropy, words.split(" ")).join(separator);
+export const fromEntropy = (entropy: Uint8Array, wordlist: Wordlist): string =>
+  wordsOf(entropy, wordsIn(wordlist)).join(wordlist.separator);
 
 /**
  * A phrase as its list writes it, or why it is none. Capitals and spaces are put right first.
@@ -63,15 +80,15 @@ export const fromEntropy = (entropy: Uint8Array, { words, separator }: Wordlist)
  */
 export const checked = (
   phrase: string,
-  { name, words, separator }: Wordlist,
+  wordlist: Wordlist,
 ): Result.Result<string, MnemonicError> => {
+  const { name, separator } = wordlist;
+  const list = wordsIn(wordlist);
   const fail = (reason: MnemonicError["reason"], message: string) =>
     Result.fail(new MnemonicError({ reason, message }));
   // normalised, the ideographic space of a Japanese phrase is a space
   const given = normalized(phrase).toLowerCase().split(/\s+/).filter(Boolean);
-  if (!COUNTS.includes(given.length))
-    return fail("WordCount", `Expected 12, 15, 18, 21 or 24 words, got ${given.length}`);
-  const list = words.split(" ");
+  if (!COUNTS.includes(given.length)) return fail("WordCount", wrongCount(given.length));
   const indexes = given.map((word) => list.indexOf(word));
   const unknown = indexes.indexOf(-1);
   if (unknown !== -1)
