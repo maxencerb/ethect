@@ -9,6 +9,7 @@ import { accounts } from "../crypto/keys.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import * as Coinbase from "../fixtures/erc4337/coinbase.ts";
+import { mined } from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
 
@@ -51,6 +52,12 @@ export const Owned = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
   Mine(index, options).pipe(Layer.provide(TestBundler.layer()));
 
 type Request = Transport.Transport["Service"]["request"];
+
+/**
+ * Has a manual bundler send what it keeps, and waits for the block. Anvil answers a send before it
+ * mines it: what is asked right after {@link TestBundler.bundle} may be of the block before.
+ */
+export const bundled = Effect.tap(TestBundler.bundle, mined);
 
 /** Puts something between a program and its bundler: a record, a lost answer. */
 export const between = (change: (request: Request) => Request) =>
