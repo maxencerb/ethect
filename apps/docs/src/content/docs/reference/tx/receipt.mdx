@@ -37,7 +37,7 @@ is none: `Tx.receipt` says so, and `Tx.wait` starts to watch the blocks.
 | is in a block | its receipt, in one request | its receipt, in the same one request |
 | is in no block yet | none, at once | waits, with one look per block |
 | is unknown to the node | none, at once | waits, then `TxLost` after three heads and two minutes |
-| was replaced | none, at once | the receipt of a fee bump, `TxDropped` with `replacedBy`, or `TxLost` when the node has forgotten it |
+| lost its nonce to another one | none, at once | the receipt of the same call sent with more fees, `TxDropped` for another call, or `TxLost` when it was not found |
 | reverted | `TxReverted` | `TxReverted` |
 
 Use `Tx.receipt` where a program must answer now: a list of transactions with where each

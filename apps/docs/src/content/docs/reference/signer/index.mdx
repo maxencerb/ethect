@@ -59,7 +59,7 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | `Signer.Sender` | `accounts` | The accounts it sends from. |
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
-| | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](/reference/tx/wait/#txhandle), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
+| | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 
 Which functions need which:
@@ -87,6 +87,39 @@ const Smart = Layer.merge(Layer.succeed(Signer.Signer)(signs), Layer.succeed(Sig
 const owner = Signer.address.pipe(Effect.provide(Smart));
 ```
 
+### Where a handle stands
+
+A signer that gives [handles](/reference/tx/wait/#txhandle) answers a `Tx.Handle.Status` when a
+wait asks.
+
+| Status | The wait |
+| --- | --- |
+| `{ _tag: "pending" }` | goes on, and asks again |
+| `{ _tag: "included", hashes }` | asks the node for the receipts of the hashes, and waits for the depth |
+| `{ _tag: "reverted", hashes, call?, data? }` | reads the receipts, and fails with `TxReverted` |
+| `{ _tag: "dropped" }` | fails with `TxDropped` `"replaced"` |
+
+- **Say `"dropped"` only when a chain proves it**: something else took the nonce of a user
+  operation, or of a Safe transaction. The user is then told to sign again. A signer that gave up,
+  or that forgot, fails with `SignerError` `"UnknownBatch"`: the wait ends with
+  [`TxLost`](/reference/tx/failures/#txlost).
+- **Name the transactions.** With no hash, `"included"` and `"reverted"` are asked about again. After
+  three answers and 10 seconds the wait fails with `SignerError` `"Unknown"`.
+- **Name the new transaction when you send the calls again.** When the one you named loses its
+  nonce, the wait asks you once more.
+
+A receipt says that a transaction reverted. It does not say which call did, nor why. A signer
+that knows adds it to the status, and leaves out what it does not know.
+
+| Field | Holds | In the `TxReverted` |
+| --- | --- | --- |
+| `call` | the index of the call that reverted, in the `calls` given to `submit`. The first is `0` | its `call` |
+| `data` | the revert data of that call alone, without what the code that ran the batch puts around it. `"0x"` when there is none | its `reason`, read with the `errors`. Absent: a transaction that reverted is run again to find why |
+
+The transaction itself may have succeeded: a user operation can revert inside one that did.
+Without `data`, the reason is then a `Revert.Unknown`. A wallet gives neither field: EIP-5792 has
+no place for them.
+
 ## Failures
 
 A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`
@@ -108,7 +141,7 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `"UnknownChain"` | the wallet does not know the chain |
 | `"Disconnected"` | no wallet is connected, or it cannot be reached |
 | `"InvalidKey"` | what was given as a key is not one |
-| `"UnknownBatch"` | the signer does not know the batch it is asked about: it did not take it, or it has forgotten it. The batch may still be mined: a wait gives it as the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
+| `"UnknownBatch"` | the signer does not know the batch it is asked about: it did not take it, it has forgotten it, or it gave up on it. The batch may still be mined: a wait gives it as the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
 | `"Unknown"` | anything else. `cause` holds what the wallet answered: its refusal, an `RpcError`, or a `CodecError` for an answer that cannot be read, with the answer as its `value` |
 
 ## Under the hood

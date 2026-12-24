@@ -50,8 +50,8 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
 
 ### Sign now, wait later
 
-A pending is plain data: [written as text](/reference/tx/wait/#storing-a-pending), it survives
-a reload. It says its chain, and is
+Store a pending [with `Tx.toJson`](/reference/tx/storing/), and it survives a reload. It says
+its chain, and is
 [waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
 ```ts {6,11}
@@ -139,10 +139,10 @@ const transfer = (usdc: Address.Address, to: Address.Address) =>
   });
 ```
 
-A [wait](/reference/tx/wait/#a-transaction-that-is-replaced) on the first transaction then
-gives the receipt of the second when it is the same call. After a cancellation it fails with
-`TxDropped`, `"cancelled"`. A pending read back
-[from storage](/reference/tx/wait/#storing-a-pending) has its `fields` too.
+A [wait](/reference/tx/wait/#when-another-transaction-takes-the-nonce) on the first transaction
+gives the receipt of the second, when it is the same call. After a cancellation it fails with
+`TxDropped` `"cancelled"`. A pending read back [from storage](/reference/tx/storing/) has its
+`fields` too.
 
 ## Returns
 
@@ -154,7 +154,7 @@ signer can resolve. `E` is the errors the calls declare.
 | The signer | One call | Several calls |
 | --- | --- | --- |
 | a local key | `Tx.Transactions`, with its nonce and [what it went out with](/reference/tx/wait/#txtransactions): its gas and its fees | `Tx.Transactions`: one hash per call, each with its nonce, its gas and its fees |
-| a wallet | `Tx.Transactions`: one hash, with its nonce and what it carries when your node [has it already](/reference/tx/wait/#txtransactions) | `Tx.Handle`: the id of the batch |
+| a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch |
 
 ## Parameters
 
@@ -295,7 +295,6 @@ The `Signer` is asked. What it sends is its own: see
     <Case when="a wallet, one call" gives="a hash">
       <Request to="wallet" method="eth_chainId" />
       <Request to="wallet" method="eth_sendTransaction" />
-      <Request to="node" method="eth_getTransactionByHash(hash)">its nonce and what it carries, kept in what is given. Once, 2 s at most: when the node does not have it yet, nothing is kept</Request>
     </Case>
     <Case when="a wallet, several" gives="a handle">
       <Request to="wallet" method="eth_chainId" />

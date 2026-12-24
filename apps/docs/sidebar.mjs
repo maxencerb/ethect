@@ -243,6 +243,7 @@ export const parts = [
               { label: "submit", slug: "reference/tx/submit" },
               { label: "wait", slug: "reference/tx/wait" },
               { label: "receipt", slug: "reference/tx/receipt" },
+              { label: "Storing a pending", slug: "reference/tx/storing" },
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
               { label: "simulate", slug: "reference/tx/simulate" },
