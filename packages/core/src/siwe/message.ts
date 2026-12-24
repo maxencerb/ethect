@@ -6,6 +6,7 @@
  * reading says what a message is, whichever side it comes from.
  */
 import { DateTime, Effect, Option, Result } from "effect";
+import { quoted as shown } from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
 import { SiweMalformed } from "./errors.ts";
 import * as Grammar from "./grammar.ts";
@@ -42,9 +43,8 @@ type Field = keyof typeof expected;
 export const called = (field: Field) =>
   field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 
-/** What was given, quoted and cut short: it goes in a message, and anyone can send a text. */
-export const quoted = (value: string) =>
-  JSON.stringify(value.length > 100 ? `${value.slice(0, 100)}…` : value);
+/** What was given, between quotes: it goes in a message, and anyone can send a text. */
+export const quoted = (value: string) => JSON.stringify(shown(value));
 
 const malformed = (field: SiweMalformed["field"], message: string) =>
   Result.fail(new SiweMalformed({ field, message }));
