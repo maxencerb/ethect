@@ -27,6 +27,7 @@ const answers = readdirSync(root).flatMap((client) =>
       client,
       refusal: expected(file),
       source: lines[1]!,
+      wire: response.error,
       error: RpcError.fromWire(response.error),
     };
   }),
@@ -53,12 +54,13 @@ describe("what a node means by refusing a range of blocks", () => {
   it("every client and every gateway of the table has an answer that holds its words", () => {
     const table = { ...Refusals.clients, ...Refusals.gateways };
     for (const [node, words] of Object.entries(table)) {
-      const messages = answers
+      const said = answers
         .filter((answer) => answer.client === node && answer.refusal !== undefined)
-        .map((answer) => answer.error.message.toLowerCase());
-      assert.isNotEmpty(messages, node);
+        .map(({ error }) => `${error.message} ${String(error.data)}`.toLowerCase());
+      assert.isNotEmpty(said, node);
+      const pattern = new RegExp(Refusals.patternOf(words));
       assert.isTrue(
-        messages.some((message) => message.includes(words)),
+        said.some((text) => pattern.test(text)),
         `no answer of ${node} holds "${words}"`,
       );
     }
@@ -69,6 +71,17 @@ describe("what a node means by refusing a range of blocks", () => {
         .sort(),
       ["nethermind", "others"],
     );
+  });
+
+  it("none is taken for a rate limit, also under the status of one", () => {
+    for (const { name, wire, refusal } of answers) {
+      if (refusal === undefined) continue;
+      assert.notStrictEqual(
+        RpcError.fromWire(wire, { status: 429 }).reason._tag,
+        "RateLimited",
+        name,
+      );
+    }
   });
 
   it("reads a limit written with a separator", () => {
@@ -108,5 +121,8 @@ describe("what a node means by refusing a range of blocks", () => {
     assert.isUndefined(refused("invalid block range params"));
     assert.isUndefined(refused("block range extends beyond current head block"));
     assert.isUndefined(refused("filter not found"));
+    // a limit on something else, in words that look like those of a limit on blocks
+    assert.isUndefined(refused("response size 12000000 exceeds limit of 10000000"));
+    assert.isUndefined(refused("invalid params", "address list too large: maximum 1500"));
   });
 });

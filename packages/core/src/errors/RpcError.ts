@@ -107,10 +107,13 @@ const revertData = (data: unknown): Hex.Hex | undefined => {
 const rateWords =
   /\brate.?limit|\brequest rate\b|\brequest limit (?:reached|exceeded)|\btoo many requests\b|\brequests per second\b/i;
 
-const rangeWords = /\b(?:block|query|requested) range\b|\branges over\b|_getlogs is limited\b/i;
+const rangeWords =
+  /\b(?:block|query|requested) range\b|\branges over\b|\brange \d+ exceeds\b|_getlogs is limited\b/i;
 
-const isRateLimit = ({ code, message }: Wire, http: Http | undefined): boolean =>
-  !rangeWords.test(message) && (http?.status === 429 || code === 429 || rateWords.test(message));
+const isRateLimit = ({ code, message, data }: Wire, http: Http | undefined): boolean =>
+  // Tenderly says it in the data of its error
+  !rangeWords.test(Predicate.isString(data) ? `${message} ${data}` : message) &&
+  (http?.status === 429 || code === 429 || rateWords.test(message));
 
 const classify = (error: Wire, http: Http | undefined): Reason =>
   isRevert(error)
