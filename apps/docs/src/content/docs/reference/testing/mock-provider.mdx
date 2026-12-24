@@ -221,6 +221,12 @@ has, here `ExecutionReverted` with its `data`. A read of a function that declare
 with it. [`Err.encode`](/reference/err/encode/) writes the data of any error, a
 `require` with a message too.
 
+### A mock of a node that takes a send
+
+A send asks `eth_getCode` first. Answer it with any code, such as `0x01`, or leave the handler
+out. An answer of `0x` stops the send with
+[`TxNoContract`](/reference/tx/submit/#is-there-a-contract).
+
 ### Anything else
 
 A `Handler` is a plain object, so a method without a definition, or an answer you want to

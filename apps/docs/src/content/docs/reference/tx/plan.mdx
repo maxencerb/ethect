@@ -6,7 +6,7 @@ description: Says how many signatures the calls take, and what is in each. Nothi
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Says how many signatures the calls take, and what is in each. Nothing is signed, simulated or
-asked of the user.
+asked of the user. It fails when there is no contract at the address of the first call.
 
 ## Usage
 
@@ -118,7 +118,7 @@ const warm = Connection.changes.pipe(
 
 ## Returns
 
-`Effect<ReadonlyArray<Tx.Step<E>>, Tx.Unsupported | Signer.Error | Transport.Error, Sender | Transport>`
+`Effect<ReadonlyArray<Tx.Step<E>>, Tx.Unsupported | Tx.NoContract | Signer.Error | Transport.Error, Sender | Transport>`
 
 The steps, in the order of the calls. `E` is the errors the calls declare: a step carries them
 to [`Tx.submit`](/reference/tx/submit/), and [`Err.of(step.calls)`](/reference/err/of/) gives
@@ -171,6 +171,11 @@ The account that sends. The signer is asked what it can do for that account.
   [a wallet that is slow to answer](#a-wallet-that-is-slow-to-answer).
 - **The signer is asked only when its answer changes the plan.** One call, or `batch:
   "never"`, is planned without it.
+- **The first call is checked.** With no contract at its address, the plan fails with
+  `TxNoContract`, before anyone clicks. The step it gives is not checked again when it is
+  submitted. See [Is there a contract?](/reference/tx/submit/#is-there-a-contract)
+- **The later steps are checked when they are submitted.** The calls before them may deploy their
+  contract.
 - **The chain is the transport's.** A step is for the chain of the
   [`Transport`](/reference/transport/) in context: under
   [`Transport.on(8453)`](/reference/transport/chains/), that is Base.
@@ -187,6 +192,7 @@ The account that sends. The signer is asked what it can do for that account.
 | --- | --- | --- |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | `batch: "atomic"`, several calls, and a signer that cannot run them as one |
 | `Tx.Unsupported` | `"creation"` | several calls and a deployment among them: `batch: "atomic"`, or a signer that deploys nothing |
+| [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call |
 | [`Signer.Error`](/reference/signer/) | `"Unauthorized"` | the signer holds no account, or not the one asked for. Or the wallet refuses to say what it can do (4100) |
 | `Signer.Error` | `"Disconnected"` | the wallet is gone. Asked what it can do: 4900, 4901 |
 | `Signer.Error` | `"Unknown"` | the wallet could not say what it holds. Any other failure to say what it can do is no capability, logged at the Debug level |
@@ -206,6 +212,7 @@ Two services are asked, and nothing is sent to a chain.
     </Case>
     <Case when="a local key">no request</Case>
     <Request to="node" label="Transport" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
+    <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract, together with the next request</Request>
     <Request to="signer" method="capabilities(from, chainId)">only for several calls, unless `batch` is `"never"`</Request>
     <Case when="a wallet">
       <Request to="wallet" method="wallet_getCapabilities">once per account and chain, for the session. 3 s at most: then no capability, and the answer is kept when it comes</Request>

@@ -27,13 +27,21 @@ import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import type {
+  TxDropped,
+  TxLost,
+  TxNoContract,
+  TxPartial,
+  TxReverted,
+  TxUnsupported,
+} from "./errors.ts";
 import { schema as pending } from "./json.ts";
 
 export {
   isOutcome,
   TxDropped as Dropped,
   TxLost as Lost,
+  TxNoContract as NoContract,
   TxPartial as Partial,
   TxReverted as Reverted,
   TxUnexplained as Unexplained,
@@ -356,6 +364,7 @@ export type Failure<E, F = never> =
   | TxDropped
   | TxLost
   | TxUnsupported
+  | TxNoContract
   | TxPartial
   | AbiError
   | SignerError

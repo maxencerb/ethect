@@ -55,8 +55,9 @@ export const App = Layer.merge(
 </Files>
 
 :::caution[Send a deposit on Ethereum]
-`Deposit.ether(base, …)` names Base, and is sent on Ethereum. Sent on Base, it succeeds and its
-ether is lost. `yield* Transport.chainId` says which chain a program is on: `1` for Ethereum.
+`Deposit.ether(base, …)` names Base, and is sent on Ethereum. Sent on Base, it fails with
+[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing is sent. Further down a list
+it is not looked at: it succeeds there, and its ether is lost. `yield* Transport.chainId` says which chain a program is on: `1` for Ethereum.
 :::
 
 - **`Deposit.ether(base, …)` is a call for Ethereum**, like any other: `Tx.send` signs it, and
@@ -322,7 +323,8 @@ To send all the ether of an account, leave `total` behind. See
 
 | What happens | You get | Then |
 | --- | --- | --- |
-| a deposit or a withdrawal of ether is **sent** on the wrong chain | a successful receipt, and an empty list from `Deposit.of` or `Withdrawal.of` | the ether is lost: nothing checks the chain of a send |
+| a deposit or a withdrawal is **sent** on the wrong chain | [`TxNoContract`](/reference/tx/failures/#txnocontract) | nothing was sent: correct `Transport.on` |
+| the same, but not as the first call of a list | a successful receipt, and an empty list from `Deposit.of` or `Withdrawal.of` | the ether is lost: only the first call is looked at |
 | `Deposit.wait`, `Withdrawal.of`, `Withdrawal.status` or `Withdrawal.prove` runs on the wrong chain | `TransportUnknownChain` | nothing was asked: correct `Transport.on` |
 | the receipt holds no deposit to the L2 | `DepositMissing`, from `Deposit.wait` | look at the chain it was sent on |
 | the deposit reverts on the L2 | `TxReverted`, from `Deposit.wait` | the ether is on the L2, at the address that sent it |

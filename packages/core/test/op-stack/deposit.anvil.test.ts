@@ -141,9 +141,12 @@ local(
 );
 
 local(
-  "a deposit sent on Base succeeds there, and the wait for it says that there is none",
+  "a deposit is not sent on Base. Further down a list it succeeds there, and there is none to wait for",
   Effect.gen(function* () {
-    const receipt = yield* Tx.send(Deposit.ether(base, { to: TO, value: 1n }));
+    const deposit = Deposit.ether(base, { to: TO, value: 1n });
+    const refused = yield* Effect.flip(Tx.send(deposit));
+    assert.strictEqual(refused._tag, "TxNoContract");
+    const receipt = (yield* Tx.send([{ to: TO, value: 1n }, deposit])).at(-1)!;
     assert.strictEqual(receipt.status, "success");
     const none = yield* Effect.flip(Deposit.wait(Deposit.of(base, receipt)));
     assert(none._tag === "DepositMissing");

@@ -284,6 +284,7 @@ two lines that reach a node.
     <Request to="node" method="eth_call">one, to Multicall3: both reads, at one block</Request>
   </Phase>
   <Phase when="`Erc20(token).transfer(to, amount).pipe(Tx.send)`">
+    <Request to="node" method="eth_getCode">the first time: is there a contract at `token`?</Request>
     <Request to="node">the fees, the gas</Request>
     <Request to="node" method="eth_sendRawTransaction" />
     <Request to="node">the receipt</Request>
