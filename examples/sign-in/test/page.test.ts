@@ -85,6 +85,32 @@ describe.concurrent("sign-in", () => {
     expect(asked).not.toContain("personal_sign");
   });
 
+  test("shows the message in the wallet: as text, and in hex when it is none", async ({ app }) => {
+    const { page } = app;
+    const message = page.locator("dialog[open] pre");
+    await button(page, "Plain Wallet").click();
+    await app.approve();
+    await expect(message).toHaveText(/wants you to sign in with your Ethereum account:\n?0x7099/);
+    await app.approve();
+    await expect(button(page, "Sign out")).toBeVisible();
+
+    for (const bytes of ["0xff00", "0x6100"]) {
+      await page.evaluate((bytes) => {
+        window.addEventListener(
+          "eip6963:announceProvider",
+          (event) => {
+            const { provider } = (event as CustomEvent).detail;
+            provider.request({ method: "personal_sign", params: [bytes, ""] }).catch(() => {});
+          },
+          { once: true },
+        );
+        window.dispatchEvent(new Event("eip6963:requestProvider"));
+      }, bytes);
+      await expect(message).toHaveText(bytes);
+      await app.reject();
+    }
+  });
+
   test("offers to sign again when the user refused, or gave up", async ({ app }) => {
     const { page } = app;
     await button(page, "Plain Wallet").click();
