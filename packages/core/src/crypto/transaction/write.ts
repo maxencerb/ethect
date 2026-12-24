@@ -1,9 +1,10 @@
 /** The fields of a transaction, each as the item it is in the RLP list. */
 import { Result } from "effect";
+import { quoted } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import * as Bytes from "../bytes.ts";
-import { quoted, TransactionError } from "../errors.ts";
+import { TransactionError } from "../errors.ts";
 import type * as Rlp from "../Rlp.ts";
 import type { Unsigned } from "../Transaction.ts";
 import { BLOB_VERSION, type Field } from "./layouts.ts";

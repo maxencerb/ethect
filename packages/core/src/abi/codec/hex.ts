@@ -1,12 +1,13 @@
 import { Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
+import { quoted } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 
 /** The bytes ABI data is, when its hex is whole bytes. */
 export const bytesOf = (data: Hex.Hex): Result.Result<Uint8Array, AbiError> =>
   data.length % 2 === 0
     ? Result.mapError(Hex.toBytesResult(data), ({ message }) => new AbiError({ message }))
-    : Result.fail(new AbiError({ message: `Expected whole bytes of hex, got ${data}` }));
+    : Result.fail(new AbiError({ message: `Expected whole bytes of hex, got ${quoted(data)}` }));
 
 /** What a hex digit is worth, by its character code: 16 or more for what is none. */
 const DIGITS = (() => {
