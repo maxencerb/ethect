@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Transaction } from "../../src/rpc.ts";
+import { Transaction, TransactionPool } from "../../src/rpc.ts";
 
 // Fields every transaction has, mined, and the ones each type adds.
 const base = {
@@ -83,6 +83,25 @@ describe("Transaction.schema", () => {
         assert.deepStrictEqual(Object.keys(read), Object.keys(alone));
         assert.deepStrictEqual(yield* Schema.encodeEffect(Transaction.schema)(read), wire[type]);
       }),
+  );
+
+  it.effect("reads a nonce no number holds exactly as the nearest one", () =>
+    Effect.gen(function* () {
+      // anyone can leave such a transaction in the pool of a node, where it is never mined
+      const stuck = { ...wire.eip1559, nonce: "0x1000000000000001" };
+      assert.strictEqual((yield* decode(stuck)).nonce, 2 ** 60);
+      assert.strictEqual((yield* decode({ ...stuck, nonce: "0xffffffffffffffff" })).nonce, 2 ** 64);
+      const pool = yield* Schema.decodeUnknownEffect(TransactionPool.schema)({
+        pending: { [base.from]: { "1": wire.eip1559 } },
+        queued: { [base.from]: { "1152921504606846977": stuck } },
+      });
+      const [waiting] = Object.values(pool.queued);
+      assert.deepStrictEqual(Object.keys(waiting ?? {}), ["1152921504606846977"]);
+
+      const encode = Schema.encodeUnknownEffect(Transaction.schema);
+      const read = yield* decode(wire.eip1559);
+      for (const nonce of [1.5, -1, Number.NaN, 1n]) yield* Effect.flip(encode({ ...read, nonce }));
+    }),
   );
 
   it.effect("reads a type written with padding, as the union in order did", () =>
