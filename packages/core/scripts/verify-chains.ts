@@ -6,15 +6,20 @@
  *
  * For each chain that has a public URL:
  *
- * - the node is on that chain (`eth_chainId`);
- * - each contract has no code in the block before its `blockCreated`, and has code in it
- *   (`eth_getCode` at both blocks). The reader trusts this: it asks Multicall3 nothing before
- *   that block, and does not ask whether it is there from that block on;
+ * - every public URL it names answers, and is on that chain (`eth_chainId`), over HTTP and over
+ *   a WebSocket;
+ * - each contract was deployed in its `blockCreated`. The reader trusts this: it asks Multicall3
+ *   nothing before that block, and does not ask whether it is there from that block on. One of
+ *   these proves it:
+ *   - there is no code in the block before, and there is in it (`eth_getCode` at both blocks);
+ *   - the receipt of a transaction of that block says that it created the contract. A node that
+ *     keeps no old state still has it;
+ *   - for a contract that is there from block 0, there is code in block 0, on a node that knows
+ *     the past: the account that sent the last transaction had sent none at block 0;
  * - the time between blocks, measured over the last thousand, is near the `blockTime` of the
  *   chain. The block time only sets how often a watcher asks before it has seen two blocks.
  *
- * A node that keeps no old state cannot answer `eth_getCode` at an old block: the next node of
- * the chain is asked. When none can answer, the contract is reported as not verified, and the
+ * When a node can prove none of them, the next node of the chain is asked. When none can answer, the contract is reported as not verified, and the
  * check fails as it does for a wrong block: nothing was proved. `ETHECT_RPC_<id>` gives other
  * nodes for a chain, separated by commas, and they are asked first:
  *
@@ -69,12 +74,14 @@ const hostOf = (url: string): string => {
 };
 
 /**
- * Public nodes that keep old state, for the chains whose own public URL keeps none. On
+ * Public nodes that keep old state, for the chains whose own public URLs prove nothing. On
  * Arbitrum One, Multicall3 was deployed before Nitro: a Nitro node alone has no state there.
  */
 const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
   [chains.arbitrum.id]: ["https://arbitrum-one.public.blastapi.io"],
   [chains.arbitrumSepolia.id]: ["https://arbitrum-sepolia.drpc.org"],
+  [chains.celoSepolia.id]: ["https://celo-sepolia.drpc.org"],
+  [chains.polygonAmoy.id]: ["https://polygon-amoy.gateway.tenderly.co"],
 };
 
 /** The nodes asked for a chain: the ones of the environment, its public URLs, the archives. */
@@ -91,14 +98,83 @@ interface Line {
 }
 
 /** Whether there is code at an address in a block, as one node says it. */
-const codeAt = async (url: string, deployment: Deployment, block: bigint) => {
-  const answer = await ask(url, "eth_getCode", [deployment.address, hex(block)]);
+const codeAt = async (
+  url: string,
+  { address }: Deployment,
+  block: bigint,
+): Promise<Answer<boolean>> => {
+  const answer = await ask(url, "eth_getCode", [address, hex(block)]);
   if (!answer.ok) return answer;
-  if (typeof answer.value !== "string") return { ok: false as const, why: "not a string" };
-  return { ok: true as const, value: answer.value !== "0x" };
+  return typeof answer.value === "string"
+    ? { ok: true, value: answer.value !== "0x" }
+    : { ok: false, why: "not a string" };
 };
 
-/** A contract against the first node that can say what was there at both blocks. */
+/** What is read of a transaction in a block. */
+interface Sent {
+  readonly hash: string;
+  readonly from: string;
+  readonly to?: string | null;
+}
+
+/** The transactions of a block. */
+const transactionsOf = async (url: string, block: string): Promise<Answer<ReadonlyArray<Sent>>> => {
+  const answer = await ask(url, "eth_getBlockByNumber", [block, true]);
+  if (!answer.ok) return answer;
+  const { transactions } = (answer.value ?? {}) as { readonly transactions?: ReadonlyArray<Sent> };
+  return transactions === undefined
+    ? { ok: false, why: `no block ${block}` }
+    : { ok: true, value: transactions };
+};
+
+/** Whether a transaction of the block created the contract, as its receipt says. */
+const createdIn = async (url: string, { address, blockCreated }: Deployment): Promise<boolean> => {
+  const sent = await transactionsOf(url, hex(blockCreated));
+  if (!sent.ok) return false;
+  for (const { hash, to } of sent.value) {
+    if (to !== null && to !== undefined) continue;
+    const answer = await ask(url, "eth_getTransactionReceipt", [hash]);
+    const receipt = (answer.ok ? answer.value : null) as {
+      readonly contractAddress?: string | null;
+      readonly status?: string;
+    } | null;
+    if (receipt?.contractAddress?.toLowerCase() === address && receipt.status === "0x1")
+      return true;
+  }
+  return false;
+};
+
+/**
+ * Whether a node knows the state of block 0, and does not answer with the one of today: nobody
+ * had sent a transaction there. Who sent the last one is asked, since they have sent some now.
+ */
+const knowsGenesis = async (url: string): Promise<boolean> => {
+  const sent = await transactionsOf(url, "latest");
+  const last = sent.ok ? sent.value.at(-1) : undefined;
+  if (last === undefined) return false;
+  const [now, then] = await Promise.all(
+    ["latest", "0x0"].map((block) => ask(url, "eth_getTransactionCount", [last.from, block])),
+  );
+  return now!.ok && then!.ok && Number(now!.value) > 0 && Number(then!.value) === 0;
+};
+
+/** How one node proves where a contract was deployed, `false` when it proves it was not there. */
+const proofOf = async (url: string, given: Deployment): Promise<Answer<string | false>> => {
+  const at = await codeAt(url, given, given.blockCreated);
+  if (given.blockCreated === 0n) {
+    if (!at.ok) return at;
+    if (!(await knowsGenesis(url))) return { ok: false, why: "does not know block 0" };
+    return { ok: true, value: at.value && "in the state of block 0" };
+  }
+  if (at.ok && !at.value) return { ok: true, value: false };
+  const before = await codeAt(url, given, given.blockCreated - 1n);
+  if (at.ok && before.ok && !before.value) return { ok: true, value: "by the code before and at" };
+  if (await createdIn(url, given)) return { ok: true, value: "by the receipt" };
+  // code in the block before, and nothing that created it in this one: it was there already
+  return before.ok ? { ok: true, value: false } : before;
+};
+
+/** A contract against the first node that can say where it was deployed. */
 const deployment = async (
   name: string,
   given: Deployment,
@@ -107,16 +183,11 @@ const deployment = async (
   const label = `${name.padEnd(22)}created in ${String(given.blockCreated).padEnd(10)}`;
   const unanswered: Array<string> = [];
   for (const url of nodes) {
-    const before = await codeAt(url, given, given.blockCreated - 1n);
-    const at = before.ok ? await codeAt(url, given, given.blockCreated) : before;
-    if (!before.ok || !at.ok) {
-      unanswered.push(`${hostOf(url)}: ${!before.ok ? before.why : !at.ok ? at.why : ""}`);
-      continue;
-    }
-    if (before.value)
-      return { text: `${label}WRONG: there is code one block before`, failed: true };
-    if (!at.value) return { text: `${label}WRONG: there is no code in that block`, failed: true };
-    return { text: `${label}verified at ${hostOf(url)}`, failed: false };
+    const proof = await proofOf(url, given);
+    if (!proof.ok) unanswered.push(`${hostOf(url)}: ${proof.why}`);
+    else if (proof.value === false)
+      return { text: `${label}WRONG: not in that block, says ${hostOf(url)}`, failed: true };
+    else return { text: `${label}verified ${proof.value}, ${hostOf(url)}`, failed: false };
   }
   return { text: `${label}NOT VERIFIED (${unanswered.join("; ")})`, failed: true };
 };
@@ -162,36 +233,64 @@ const blocks = async (chain: Chain, url: string): Promise<Line> => {
     : { text: `${label}WRONG: ${every}, the chain says ${said} s`, failed: true };
 };
 
-/** The first node of a chain that says it is on it. */
-const nodeOf = async (chain: Chain, nodes: ReadonlyArray<string>): Promise<Answer<string>> => {
-  const why: Array<string> = [];
-  for (const url of nodes) {
-    const answer = await ask(url, "eth_chainId", []);
-    if (answer.ok && Number(answer.value) === chain.id) return { ok: true, value: url };
-    why.push(`${hostOf(url)}: ${answer.ok ? `on chain ${Number(answer.value)}` : answer.why}`);
-  }
-  return { ok: false, why: why.join("; ") };
+/** The id of the chain a WebSocket is on. */
+const chainIdOver = (url: string): Promise<Answer<unknown>> =>
+  new Promise((resolve) => {
+    const socket = new WebSocket(url);
+    const done = (answer: Answer<unknown>) => {
+      clearTimeout(late);
+      socket.close();
+      resolve(answer);
+    };
+    const late = setTimeout(() => done({ ok: false, why: "no answer in 20 s" }), 20_000);
+    socket.onopen = () =>
+      socket.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }));
+    socket.onmessage = ({ data }) => {
+      const { result, error } = JSON.parse(String(data)) as {
+        readonly result?: unknown;
+        readonly error?: { readonly message: string };
+      };
+      done(error === undefined ? { ok: true, value: result } : { ok: false, why: error.message });
+    };
+    socket.onerror = () => done({ ok: false, why: "does not open" });
+  });
+
+/** Whether a URL is of a node of the chain. */
+const reach = async (chain: Chain, url: string): Promise<Line & { readonly url: string }> => {
+  const answer = url.startsWith("ws") ? await chainIdOver(url) : await ask(url, "eth_chainId", []);
+  const label = "node".padEnd(22);
+  if (!answer.ok)
+    return { url, text: `${label}NO ANSWER from ${hostOf(url)} (${answer.why})`, failed: true };
+  const id = Number(answer.value);
+  return id === chain.id
+    ? { url, text: `${label}${url.split(":")[0]}, ${hostOf(url)}`, failed: false }
+    : { url, text: `${label}WRONG: ${hostOf(url)} is on chain ${id}`, failed: true };
 };
 
 const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {
-  const nodes = nodesOf(chain);
-  if (nodes.length === 0) return [{ text: "no public URL: nothing to ask", failed: false }];
-  const node = await nodeOf(chain, nodes);
-  if (!node.ok) return [{ text: `NO NODE (${node.why})`, failed: true }];
-  // the node that answered `eth_chainId` first, then the others
-  const ordered = [node.value, ...nodes.filter((url) => url !== node.value)];
-  const lines: Array<Line> = [];
-  for (const [name, given] of Object.entries(chain.contracts ?? {}))
-    if (given !== undefined) lines.push(await deployment(name, given, ordered));
-  lines.push(await blocks(chain, node.value));
-  return lines;
+  const named = [...chain.rpc.http, ...(chain.rpc.webSocket ?? [])];
+  const reached = await Promise.all(
+    [...new Set([...nodesOf(chain), ...named])].map((url) => reach(chain, url)),
+  );
+  // only a URL the chain names is a fact of it: another node may be down
+  const lines: Array<Line> = reached.filter(({ url, failed }) => named.includes(url) || !failed);
+  const nodes = reached
+    .filter(({ url, failed }) => !failed && url.startsWith("http"))
+    .map(({ url }) => url);
+  if (nodes.length === 0) return [...lines, { text: "NO NODE to ask the rest", failed: true }];
+  const contracts = Object.entries(chain.contracts ?? {}).flatMap(([name, given]) =>
+    given === undefined ? [] : [deployment(name, given, nodes)],
+  );
+  return [...lines, ...(await Promise.all([...contracts, blocks(chain, nodes[0]!)]))];
 };
 
 let failures = 0;
-for (const chain of Object.values(chains)) {
-  // a local node has nothing that was deployed in a block known beforehand
-  if (chain.id === chains.anvil.id) continue;
-  const lines = await verify(chain);
+// a local node has nothing that was deployed in a block known beforehand
+const all = Object.values(chains).filter((chain) => chain.id !== chains.anvil.id);
+// each chain has nodes of its own: they are asked at once, and reported in order
+const reports = all.map((chain) => ({ chain, lines: verify(chain) }));
+for (const { chain, lines: pending } of reports) {
+  const lines = await pending;
   console.log(`${chain.name} (${chain.id})`);
   for (const line of lines) {
     console.log(`  ${line.text}`);
