@@ -2,7 +2,8 @@ import { Effect } from "effect";
 import { useState } from "react";
 import { Connection, type Wallets } from "@ethect/core";
 import { inWords } from "./errors.ts";
-import { run, useWallets } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useWallets } from "./hooks.ts";
 
 export function WalletPicker({ connection }: { readonly connection: Connection.State }) {
   const wallets = useWallets();

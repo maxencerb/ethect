@@ -1,7 +1,7 @@
 import { Effect, Queue, Stream } from "effect";
 import { useMemo, useState } from "react";
 import type { Address } from "@ethect/core";
-import { useRun } from "./ethect.ts";
+import { useRun } from "./hooks.ts";
 import { type Run, waitingOf } from "./runs.ts";
 
 const whileSeen = Stream.callback<void>((queue) =>

@@ -1,8 +1,9 @@
 import { describe } from "vite-plus/test";
 import { Erc20 } from "@ethect/core";
-import { Anvil, Eth } from "@ethect/core/rpc";
+import { Anvil } from "@ethect/core/rpc";
 import { Addresses, Devnet } from "@ethect/examples-devnet";
 import { expect } from "@ethect/examples-devnet/browser";
+import { people } from "../contracts/deploy.ts";
 import { type Frame, type Seen, test } from "./safe.ts";
 
 const LIST = "ada.eth, 1250.50, Invoice 12\ngrace.eth, 0.2 ETH, Travel";
@@ -70,8 +71,7 @@ describe.concurrent("in a Safe", () => {
     await press(omar, "Execute");
     for (const { app } of [olivia, omar]) await expect(runs(app)).toContainText("Paid, in 0x");
 
-    const ada = (await devnet.run(Eth.accounts()))[7]!;
-    const usdc = await devnet.run(Erc20(Addresses.USDC).balanceOf(ada));
+    const usdc = await devnet.run(Erc20(Addresses.USDC).balanceOf(people.ada));
     expect(usdc).toBe(Devnet.DEAL + 1_250_500_000n);
     // The queue has what waits. The page says where the rest is.
     await olivia.page.reload();

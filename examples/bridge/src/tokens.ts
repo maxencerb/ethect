@@ -41,13 +41,8 @@ const local = new Intl.NumberFormat(undefined, {
 });
 
 /** Units as a person reads them, in their language: `1,234.5`. */
-export const show = (units: bigint, decimals: number, digits = decimals): string => {
-  const text = Amount.format(units, decimals, { digits });
-  const least = `0.${"1".padStart(digits, "0")}`;
-  return units > 0n && Number(text) === 0
-    ? `<${local.format(least as `${number}`)}`
-    : local.format(text as `${number}`);
-};
+export const show = (units: bigint, decimals: number, digits = decimals): string =>
+  local.format(Amount.format(units, decimals, { digits }));
 
 /** An amount of ether for a fee: four digits that count are enough. */
-export const showFee = (wei: bigint) => `${show(wei, 18, 6)} ETH`;
+export const showFee = (wei: bigint) => `${show(wei, 18, 4)} ETH`;

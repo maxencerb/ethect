@@ -2,7 +2,8 @@ import { Effect, Option } from "effect";
 import { useEffect, useMemo, useState } from "react";
 import { Address } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
-import { run, useRun } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useRun } from "./hooks.ts";
 import type { Found } from "./list.ts";
 
 const lookUp = (name: string) =>

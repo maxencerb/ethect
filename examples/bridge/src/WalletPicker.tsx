@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import { useState } from "react";
 import { Address, Connection, type Wallets } from "@ethect/core";
-import { ethereum } from "./chains.ts";
 import { inWords } from "./errors.ts";
-import { run, useWallets } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useWallets } from "./hooks.ts";
 
 export function WalletPicker({ connection }: { readonly connection: Connection.State }) {
   const wallets = useWallets();
@@ -22,7 +22,7 @@ export function WalletPicker({ connection }: { readonly connection: Connection.S
     run(
       Connection.connect(wallet).pipe(
         Effect.as(""),
-        Effect.catch((error) => Effect.succeed(inWords(error, ethereum))),
+        Effect.catch((error) => Effect.succeed(inWords(error))),
         Effect.map(setError),
       ),
     );

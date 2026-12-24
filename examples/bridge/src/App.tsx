@@ -1,7 +1,8 @@
 import { Call } from "@ethect/core";
 import { BridgeForm } from "./BridgeForm.tsx";
 import { ethereum, l2 } from "./chains.ts";
-import { useConnection, useLive } from "./ethect.ts";
+import { useConnection } from "./hooks.ts";
+import { useLive } from "./live.ts";
 import { Transfers } from "./Transfers.tsx";
 import { WalletPicker } from "./WalletPicker.tsx";
 
@@ -26,6 +27,6 @@ export function App() {
 
 /** Says that a chain does not answer. The other one still does. */
 function Away({ chain }: { readonly chain: typeof ethereum }) {
-  const { offline } = useLive(chain, Call.blockNumber);
+  const { offline } = useLive(Call.blockNumber, chain);
   return offline && <p role="alert">{chain.name} does not answer. Trying again…</p>;
 }

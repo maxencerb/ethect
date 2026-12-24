@@ -4,7 +4,7 @@ import { FetchHttpClient } from "effect/http";
 import type { Plugin } from "vite";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
+import { people } from "../contracts/deploy.ts";
 import * as SafeWallet from "./SafeWallet.ts";
 
 const layerOf = (url: string) =>
@@ -25,11 +25,10 @@ export const safes = (): Plugin => {
       if (mode === "test") return; // each test has Safes of its own
       runtime = ManagedRuntime.make(layerOf(JSON.parse(define!["import.meta.env.VITE_RPC_URL"])));
       const serving = Effect.gen(function* () {
-        const [olivia, omar, oscar] = (yield* Eth.accounts()).slice(4);
-        const three = [olivia!, omar!, oscar!];
+        const { olivia, omar, oscar } = people;
         return yield* SafeWallet.serve({
-          company: yield* SafeWallet.make({ app, owners: three, threshold: 2 }),
-          solo: yield* SafeWallet.make({ app, owners: [olivia!], threshold: 1 }),
+          company: yield* SafeWallet.make({ app, owners: [olivia, omar, oscar], threshold: 2 }),
+          solo: yield* SafeWallet.make({ app, owners: [olivia], threshold: 1 }),
         });
       });
       site = await runtime.runPromise(

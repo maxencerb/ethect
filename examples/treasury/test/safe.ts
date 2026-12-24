@@ -1,10 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { Effect, Exit, Scope } from "effect";
 import type { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { type App, appTest } from "@ethect/examples-devnet/browser";
-import { names } from "../contracts/deploy.ts";
+import { names, people as named } from "../contracts/deploy.ts";
 import * as SafeWallet from "../safe/SafeWallet.ts";
 
 type Page = App["page"];
@@ -80,7 +79,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
     const url = new URL("/", app.page.url()).href;
     const { people, safe, local, node } = await app.run(
       Effect.gen(function* () {
-        const people = (yield* Eth.accounts()).slice(4, 7);
+        const people = [named.olivia, named.omar, named.oscar];
         const safe = yield* SafeWallet.make({
           app: { name: "Pay a list", url },
           owners: people.slice(0, owners),

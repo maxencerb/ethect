@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { Address } from "@ethect/core";
 import { isBusy, useActivity } from "./activity.ts";
-import { useConnection, useLive } from "./ethect.ts";
+import { useConnection } from "./hooks.ts";
+import { useLive } from "./live.ts";
 import { Status } from "./Status.tsx";
 import { VaultCard } from "./VaultCard.tsx";
 import { apys, positions, type VaultInfo, vaults } from "./vaults.ts";

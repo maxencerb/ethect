@@ -1,7 +1,6 @@
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { type Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { useEffect, useMemo, useState } from "react";
-import { Block, Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
 // `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node: when it says
@@ -24,51 +23,5 @@ const runtime = ManagedRuntime.make(App);
 /** Runs an effect that handles its failures: from a click, or for the life of the page. */
 export const run = <A>(effect: Effect.Effect<A, never, Services>) => runtime.runFork(effect);
 
-/** Runs an effect while a component is there. Give it the same effect until an input changes. */
-function useRun(effect: Effect.Effect<void, never, Services>) {
-  useEffect(() => {
-    const fiber = run(effect);
-    return () => void run(Fiber.interrupt(fiber));
-  }, [effect]);
-}
-
-/** The latest value of a stream, as React state. */
-function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
-  const [value, setValue] = useState(initial);
-  useRun(
-    useMemo(() => Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))), [stream]),
-  );
-  return value;
-}
-
-export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = () =>
-  useStream<Connection.State>(Connection.changes, Connection.fromCookie(document.cookie));
-
-/** What a read gave last, and whether the node answers now. */
-export interface Live<A> {
-  readonly value?: A;
-  readonly offline: boolean;
-}
-
-/** Reads at each block. Give it the same effect until an input changes: `useMemo`. */
-export function useLive<A, E>(read: Effect.Effect<A, E, Services>): Live<A> {
-  const [live, setLive] = useState<Live<A> & { readonly of?: unknown }>({ offline: false });
-  useRun(
-    useMemo(() => {
-      const offline = Effect.sync(() => setLive((last) => ({ ...last, offline: true })));
-      return Block.watch.pipe(
-        // A page that slept finds every block it missed: the last one is enough.
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
-        Stream.mapEffect(() => read),
-        Stream.runForEach((value) =>
-          Effect.sync(() => setLive({ value, of: read, offline: false })),
-        ),
-        Effect.catch(() => Effect.andThen(offline, Effect.sleep("2 seconds"))),
-        Effect.forever,
-      );
-    }, [read]),
-  );
-  // What another read gave, for another account, is not this one's.
-  return live.of === read ? live : { offline: live.offline };
-}
+/** What the page shows before the wallets answer: the connection of the last visit. */
+export const firstConnection: Connection.State = Connection.fromCookie(document.cookie);

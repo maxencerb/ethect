@@ -5,7 +5,9 @@ import { type Deposit, Withdrawal } from "@ethect/core/op-stack";
 import { fromOf, toOf } from "./bridge.ts";
 import { ethereum, l2, USUAL } from "./chains.ts";
 import { type Failure, inWords } from "./errors.ts";
-import { run, useLive, useRun } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useRun } from "./hooks.ts";
+import { useLive } from "./live.ts";
 import { complete, find } from "./find.ts";
 import {
   advance,
@@ -23,7 +25,7 @@ import { hashOf, remove, type Transfer, useTransfers } from "./transfers.ts";
 export function Transfers({ account }: { readonly account: Address.Address | undefined }) {
   const transfers = useTransfers();
   // Dates are said from the clock of the chain, which decides, and not from the one of this device.
-  const { value: now } = useLive(ethereum, Call.timestamp);
+  const { value: now } = useLive(Call.timestamp, ethereum);
   return (
     <section aria-label="Transfers">
       <h2>Transfers</h2>

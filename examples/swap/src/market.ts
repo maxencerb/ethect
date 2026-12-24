@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { useMemo } from "react";
 import { type Address, Call, Erc20 } from "@ethect/core";
 import type { Token } from "./contracts.ts";
-import { useLive } from "./ethect.ts";
+import { useLive } from "./live.ts";
 import { bestQuote, type Quote } from "./quote.ts";
 
 export type Price =

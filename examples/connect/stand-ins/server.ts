@@ -13,9 +13,9 @@ import { Socket } from "effect/socket";
 import { Chain, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Popup } from "@ethect/core/coinbase";
-import { Anvil, Eth } from "@ethect/core/rpc";
+import { Anvil } from "@ethect/core/rpc";
 import { SafeApp } from "@ethect/core/safe";
-import { TestCoinbase, TestSafe, TestWallet } from "@ethect/core/testing";
+import { TestCoinbase, TestSafe, TestSigner, TestWallet } from "@ethect/core/testing";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import * as Bytes from "./bytes.ts";
@@ -94,17 +94,17 @@ const Routes = Layer.mergeAll(
 const people = (chain: Chain.Chain) =>
   Layer.effect(StandIns)(
     Effect.gen(function* () {
-      const [, , , , erin, frank, grace] = yield* Eth.accounts();
+      const [, , , , erin, frank, grace] = TestSigner.accounts;
       let refuses = false;
-      const phone = yield* TestWallet.make({ accounts: [erin!], approve: () => !refuses });
+      const phone = yield* TestWallet.make({ accounts: [erin], approve: () => !refuses });
       // The app of the phone. It approves each page that shows it a code.
       yield* Wallet.unattended({ chains: [chain] }).pipe(
         Effect.provide(Signer.wallet(phone.provider)),
         Effect.forkScoped,
       );
       const { pair, sessions } = yield* Wallet.Wallet;
-      const coinbase = yield* TestCoinbase.make({ accounts: [frank!], chains: [chain] });
-      const safe = yield* TestSafe.make({ owners: [grace!] });
+      const coinbase = yield* TestCoinbase.make({ accounts: [frank], chains: [chain] });
+      const safe = yield* TestSafe.make({ owners: [grace] });
       yield* Anvil.setBalance(safe.address, 10n ** 19n);
       return {
         refuse: Effect.sync(() => void (refuses = true)),

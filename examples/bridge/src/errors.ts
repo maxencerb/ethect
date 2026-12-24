@@ -2,6 +2,7 @@ import type { Call, Chain, Revert, Transport, Tx } from "@ethect/core";
 import type * as Portal from "@ethect/core/op-stack/OptimismPortal";
 import type { Deposit, Withdrawal } from "@ethect/core/op-stack";
 import type { Method } from "@ethect/core/rpc";
+import { ethereum } from "./chains.ts";
 
 /** Why the bridge reverts. */
 export type PortalError = Portal.DepositError | Portal.ProveError | Portal.FinalizeError;
@@ -45,7 +46,7 @@ const refused = (reason: PortalError | Revert.Revert | Tx.Unexplained): string =
 };
 
 /** A failure on a chain, for the person in front of the page. */
-export const inWords = (error: Failure, chain: Chain.Any): string => {
+export const inWords = (error: Failure, chain: Chain.Any = ethereum): string => {
   switch (error._tag) {
     case "SignerRejected":
       return "You refused in your wallet. Nothing was moved";
@@ -66,14 +67,14 @@ export const inWords = (error: Failure, chain: Chain.Any): string => {
         case "FeeTooLow":
           return "The network fee went up. Try again";
         default:
-          return `${error.message}. Look at the activity of your wallet before you try again`;
+          return `Your wallet could not do it: ${error.message}`;
       }
     case "TxReverted":
       return refused(error.reason);
     case "TxNoContract":
       return "The bridge is not on the network you are on. Nothing was sent";
     case "TxDropped":
-      return "You replaced this transaction in your wallet, or the network lost it. Nothing was moved";
+      return "You replaced this transaction in your wallet. Nothing was moved";
     case "TxLost":
       return error.reason === "nonceTaken"
         ? "Another transaction took the place of this one. Look at your wallet's activity"

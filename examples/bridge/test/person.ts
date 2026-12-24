@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
-import { Anvil } from "@ethect/core/rpc";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { TestSigner } from "@ethect/core/testing";
 import { ethereum } from "../src/chains.ts";
 import { TOKENS } from "../src/tokens.ts";
@@ -40,9 +40,9 @@ export const carry = (app: App) =>
   );
 export const forward = (app: App, seconds: number) => app.run(app.world.rollup.forward(seconds));
 
-/** How many transactions the first wallet has sent. */
-export const sent = async ({ run, world }: App) =>
-  (await run(world.wallets.batching.requests)).filter(({ method }) => /send/i.test(method)).length;
+/** How many transactions the first account has in the blocks of Ethereum. */
+export const sent = ({ run, world }: App) =>
+  run(Eth.getTransactionCount(world.accounts.alice, "latest").pipe(Transport.on(ethereum)));
 
 /** Starts a withdrawal of an ether from the page, and waits for its second step. */
 export const start = async (app: App) => {

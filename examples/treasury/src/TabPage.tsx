@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Address } from "@ethect/core";
-import { useConnection, useLive } from "./ethect.ts";
+import { useConnection } from "./hooks.ts";
+import { useLive } from "./live.ts";
 import { Holdings, holdings } from "./Holdings.tsx";
 import { countText, ListForm } from "./ListForm.tsx";
 import { textOf } from "./list.ts";

@@ -14,7 +14,9 @@ import {
 } from "./bridge.ts";
 import { ethereum, l2, USUAL } from "./chains.ts";
 import { type Failure, inWords } from "./errors.ts";
-import { run, useLive, useRun } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useRun } from "./hooks.ts";
+import { useLive } from "./live.ts";
 import { ETH, show, showFee, type Token, TOKENS } from "./tokens.ts";
 
 /** What the form says of an amount: what it costs, or why it does not go. */
@@ -194,8 +196,8 @@ function Held({
 function useHeld(account: Address.Address, token: Token, chain: Chain.Chain) {
   const contract = chain.id === l2.id ? token.at?.l2 : token.at?.ethereum;
   return useLive(
-    chain,
     useMemo(() => holdings(account, contract), [account, contract]),
+    chain,
   );
 }
 

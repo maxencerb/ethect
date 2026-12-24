@@ -1,4 +1,4 @@
-import { usePlace } from "./ethect.ts";
+import { usePlace } from "./place.ts";
 import { SafePage } from "./SafePage.tsx";
 import { TabPage } from "./TabPage.tsx";
 

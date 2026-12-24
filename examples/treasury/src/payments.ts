@@ -31,7 +31,7 @@ export type Payment = typeof Payment.Type;
 const thousands = new Intl.NumberFormat("en", { maximumFractionDigits: 18 });
 /** Units as a person reads them: `1,250.5 USDC`. */
 export const amountText = (units: bigint, { decimals, symbol }: Token) =>
-  `${thousands.format(Amount.format(units, decimals) as `${number}`)} ${symbol}`;
+  `${thousands.format(Amount.format(units, decimals))} ${symbol}`;
 
 /** What a list pays of each token. */
 export const totals = (payments: ReadonlyArray<Payment>) =>

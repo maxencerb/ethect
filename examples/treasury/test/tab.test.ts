@@ -1,6 +1,8 @@
 import { describe } from "vite-plus/test";
 import { Anvil, Eth } from "@ethect/core/rpc";
+import { TestSigner } from "@ethect/core/testing";
 import { type App, expect } from "@ethect/examples-devnet/browser";
+import { people } from "../contracts/deploy.ts";
 import { test } from "./safe.ts";
 
 const LIST = "ada.eth, 1250.50, Invoice 12\ngrace.eth, 0.2 ETH, Travel\nomar.eth, 7";
@@ -50,8 +52,8 @@ describe.concurrent("in a tab", () => {
     await app.approve();
     await app.approve();
     await expect(status(app)).toContainText("Paid: 3 payments");
-    // The wallet never saw the one its user refused.
-    expect(await sent(app, "plain")).toEqual(Array(3).fill("eth_sendTransaction"));
+    // Three were paid, and the one its user refused was asked for once more.
+    expect(await sent(app, "plain")).toEqual(Array(4).fill("eth_sendTransaction"));
   });
 
   test("gives back what is left as a list", async ({ app }) => {
@@ -75,6 +77,7 @@ describe.concurrent("in a tab", () => {
     await expect(prompt(app)).toBeVisible();
     await app.page.reload();
     await expect(status(app)).toContainText("Your wallet was asked for 1 payment");
+    await app.reject(); // the window of the wallet is still there, and the page hears no answer
     await app.page.getByRole("button", { name: "They are not" }).click();
     await expect(status(app)).toContainText("0 of 3 payments made, 3 left");
   });
@@ -101,11 +104,11 @@ describe.concurrent("in a tab", () => {
     await expect(status(app)).toContainText("Waiting for the network");
     await app.page.goto("about:blank");
     // The user has the wallet send the same payment again, for a better fee.
-    const [, bob, , , , , , ada] = await app.run(Eth.accounts());
+    const [, bob] = TestSigner.accounts;
     await app.run(
       Eth.sendTransaction({
-        from: bob!,
-        to: ada!,
+        from: bob,
+        to: people.ada,
         value: 10n ** 18n,
         nonce: 0,
         maxFeePerGas: 10n ** 12n,

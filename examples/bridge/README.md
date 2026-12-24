@@ -29,7 +29,7 @@ No network is needed. Five buttons at the bottom of the page do what a week does
 | [`src/bridge.ts`](src/bridge.ts)       | what a transfer costs, why it does not go, and its signatures on the right chain          |
 | [`src/find.ts`](src/find.ts)           | a transfer found again on any device, from the hash of its first transaction              |
 | [`src/transfers.ts`](src/transfers.ts) | what is kept in the browser, shared by its tabs                                           |
-| [`src/ethect.ts`](src/ethect.ts)       | two chains in one setup, and a read at each block of either                               |
+| [`src/ethect.ts`](src/ethect.ts)       | two chains in one setup                                                                   |
 | [`src/errors.ts`](src/errors.ts)       | each failure, in words                                                                    |
 | [`dev/`](dev)                          | the two chains, what carries things between them, and the clock. No app needs it          |
 

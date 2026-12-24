@@ -1,5 +1,5 @@
 import { Address, Call, Erc20 } from "@ethect/core";
-import type { Live } from "./ethect.ts";
+import type { Live } from "./live.ts";
 import type { Held } from "./list.ts";
 import { amountText, tokens, USDC } from "./payments.ts";
 

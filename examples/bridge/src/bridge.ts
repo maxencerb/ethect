@@ -3,7 +3,7 @@ import { type Address, Call, type Chain, Connection, Erc20, Transport, Tx } from
 import { Deposit, Fee, MintableErc20, Withdrawal } from "@ethect/core/op-stack";
 import { Eth } from "@ethect/core/rpc";
 import { ethereum, GAS, l2 } from "./chains.ts";
-import type { Failure, PortalError } from "./errors.ts";
+import type { PortalError } from "./errors.ts";
 import { show, showFee, type Token } from "./tokens.ts";
 import { keep, newId, remove, type Transfer } from "./transfers.ts";
 
@@ -195,12 +195,11 @@ export const send = (
       keep(transfer);
       say("Confirm in your wallet");
       const first = yield* Tx.submit(steps.at(-1)!).pipe(
-        Effect.tapError((error) => Effect.sync(() => isUnsent(error) && remove(transfer.id))),
+        // Lost: it may be on its way all the same, and the card stays.
+        Effect.tapError((error) =>
+          Effect.sync(() => error._tag !== "TxLost" && remove(transfer.id)),
+        ),
       );
       keep({ ...transfer, first });
     }).pipe(Transport.on(from));
   });
-
-/** Whether a failure of a submit says that nothing went out. */
-const isUnsent = (error: Failure) => !(error._tag === "SignerError" && UNSURE.has(error.reason));
-const UNSURE = new Set<string>(["Unknown", "Disconnected", "AlreadyKnown"]);
