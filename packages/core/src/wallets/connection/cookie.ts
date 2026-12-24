@@ -10,7 +10,7 @@
  * ```
  */
 import { Array as Arr, Duration, Option } from "effect";
-import type { Disconnected, Reconnecting, State } from "../Connection.ts";
+import type { CookieOptions, Disconnected, Reconnecting, State } from "../Connection.ts";
 import { fromJson, toJson } from "./json.ts";
 
 const NAME = "connection";
@@ -86,24 +86,11 @@ const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
  * The connection as the text of a cookie, with its attributes: to give to
  * `document.cookie`, or to send as a `Set-Cookie` header. Never throws.
  */
-export const toCookie = (
-  state: State,
-  options: {
-    /** The name of the cookie. Default `"connection"`. */
-    readonly name?: string;
-    /** How long the browser keeps it. Default a year. */
-    readonly maxAge?: Duration.Input;
-    /** Default `"/"`: every page of the site reads it. */
-    readonly path?: string;
-    /** Left out by default: the cookie is for the host that set it, and not its subdomains. */
-    readonly domain?: string;
-    /** Only sent over HTTPS. Default `false`, and always `true` with `sameSite: "none"`. */
-    readonly secure?: boolean;
-    /** Default `"lax"`. */
-    readonly sameSite?: "strict" | "lax" | "none";
-  } = {},
-): string => {
-  const sameSite = SAME_SITE[options.sameSite ?? "lax"] ?? SAME_SITE.lax;
+export const toCookie = (state: State, options: CookieOptions = {}): string => {
+  const partitioned = options.partitioned === true;
+  const sameSite = partitioned
+    ? SAME_SITE.none
+    : (SAME_SITE[options.sameSite ?? "lax"] ?? SAME_SITE.lax);
   return [
     // The text of `toJson` is always well formed: it encodes.
     `${named(options.name)}=${Option.getOrElse(encode(toJson(state)), () => "")}`,
@@ -113,5 +100,6 @@ export const toCookie = (
     `SameSite=${sameSite}`,
     // A browser refuses `SameSite=None` on a cookie that is not `Secure`.
     ...(options.secure === true || sameSite === SAME_SITE.none ? ["Secure"] : []),
+    ...(partitioned ? ["Partitioned"] : []),
   ].join("; ");
 };

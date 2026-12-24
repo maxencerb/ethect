@@ -14,6 +14,7 @@ export class Connection extends Context.Service<
     readonly get: Effect.Effect<State>;
     readonly changes: Stream.Stream<State>;
     readonly connect: (wallet: Wallet) => Effect.Effect<Connected, SignerRejected | SignerError>;
+    readonly cancel: Effect.Effect<void>;
     readonly reconnect: Effect.Effect<State>;
     readonly disconnect: Effect.Effect<void>;
     readonly switchChain: (
@@ -27,6 +28,10 @@ export class Connection extends Context.Service<
     readonly session: Effect.Effect<Session, SignerError>;
   }
 >()("@ethect/core/Connection") {}
+
+/** What asking for a signature fails with while another wallet is asked. */
+export const beingAsked = (): SignerError =>
+  new SignerError({ reason: "Disconnected", message: "A wallet is being asked to connect" });
 
 /** What asking for a signature fails with when there is no wallet to give one. */
 export const noWallet = (why?: string): SignerError =>

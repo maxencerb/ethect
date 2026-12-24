@@ -5,11 +5,12 @@
  * | -------------- | ------------------------------ | ------------------------------------------------------------------ |
  * | `connected`    | the state's accounts           | the signer of that wallet, built for its provider                  |
  * | `reconnecting` | the state's accounts           | waits for a running `reconnect`, then as it ended. None runs: next |
+ * | `connecting`   | `SignerError` `"Disconnected"` | the same. The wallet it would replace signs nothing either        |
  * | anything else  | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"`                                     |
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
+import { beingAsked, Connection, noWallet, type Session } from "../wallets/connection/service.ts";
 import type { SignerError } from "./errors.ts";
 import { both, type Sender, Signer } from "./service.ts";
 import { make, type Options, signer } from "./wallet/make.ts";
@@ -39,7 +40,7 @@ const following = <A>(
     const accounts = Effect.flatMap(connection.get, (state) =>
       state.status === "connected" || state.status === "reconnecting"
         ? Effect.succeed(state.accounts)
-        : Effect.fail(noWallet()),
+        : Effect.fail(state.status === "connecting" ? beingAsked() : noWallet()),
     );
     return { accounts, current };
   });

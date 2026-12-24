@@ -173,7 +173,7 @@ describe("Connection.reconnect: a wallet that hosts the page", () => {
       yield* turn;
       assert.deepStrictEqual(states, [
         stored("io.metamask"),
-        connecting,
+        { ...connecting, replaces: stored("io.metamask") },
         connectedTo("host.wallet"),
       ]);
       assert.deepStrictEqual(asked(metamask.provider), []);
@@ -202,7 +202,7 @@ describe("Connection.reconnect: a wallet that hosts the page", () => {
           yield* turn;
           assert.deepStrictEqual(states, [
             stored("io.metamask"),
-            connecting,
+            { ...connecting, replaces: stored("io.metamask") },
             stored("io.metamask"),
             state,
           ]);
@@ -459,6 +459,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
       assert.deepStrictEqual(yield* late(Connection.connect(picked(Effect.never))), {
         status: "connecting",
         wallet: "picked.wallet",
+        replaces: stored("io.metamask"),
       });
       assert.deepStrictEqual(yield* late(Connection.disconnect), {
         status: "disconnected",
@@ -504,8 +505,12 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
     },
     "is asked by another wallet": {
       act: Effect.asVoid(Effect.exit(Connection.connect(picked(Effect.never)))),
-      ends: () => ({ status: "connecting", wallet: "picked.wallet" }) as const,
       // it is connected behind the prompt, for a user who will refuse
+      ends: (id: string, gave: boolean, hosted: boolean) => ({
+        status: "connecting",
+        wallet: "picked.wallet",
+        ...(gave && { replaces: connectedTo(id, alice, hosted) as Connection.Connected }),
+      }),
       stays: true,
     },
     "refused another wallet": {
@@ -596,7 +601,10 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
         left: "host.wallet",
       });
       // the page is loaded again with the prompt open
-      assert.deepStrictEqual(Connection.fromCookie(Connection.toCookie(state)), left);
+      assert.deepStrictEqual(Connection.fromCookie(Connection.toCookie(state)), {
+        ...left,
+        asked: "picked.wallet",
+      });
       yield* Fiber.interrupt(click);
       assert.deepStrictEqual(yield* Connection.get, left);
     }).pipe(app({ initial: left })),
@@ -929,7 +937,8 @@ describe("Wallet.cancel: what a wallet shows for a connection", () => {
         yield* Fiber.interrupt(click);
         yield* Connection.connect(host(known()));
         yield* turn;
-        assert.deepStrictEqual(events, ["shown"]);
+        // connected, and then disconnected for the other: it was never asked to give up
+        assert.deepStrictEqual(events, ["shown", "disconnect"]);
       }).pipe(app());
 
       let cancelled = 0;
@@ -1036,16 +1045,59 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
     }).pipe(app({ initial: stored("phone") }, Wallets.of([wallet])));
   });
 
-  it.effect("stays open when the page goes away, or another wallet is connected", () => {
+  it.effect("stays open when the page goes away", () => {
     const { session, wallet } = phone();
     return Effect.gen(function* () {
-      yield* Effect.gen(function* () {
-        yield* Connection.connect(wallet);
-        yield* Connection.connect(host(known()));
-      }).pipe(app());
       yield* Connection.connect(wallet).pipe(app());
       assert.strictEqual(session.ended, 0);
     });
+  });
+
+  it.effect("is ended when another wallet is connected in its place, and not before", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = phone();
+      yield* Connection.connect(wallet);
+      // asked and refused, or given up: the phone is still the connected one
+      yield* Effect.exit(Connection.connect(listed("no.wallet", fresh(refusal))));
+      const asking = yield* Effect.forkChild(
+        Connection.connect(listed("slow.wallet", fresh(Effect.never))),
+      );
+      yield* turn;
+      yield* Fiber.interrupt(asking);
+      assert.strictEqual((yield* Connection.get).status, "connected");
+      // the same wallet once more is no other one
+      yield* Connection.connect(wallet);
+      yield* turn;
+      assert.strictEqual(session.ended, 0);
+      // an extension: it is asked nothing when its turn comes to go
+      const metamask = known();
+      yield* Connection.connect(listed("io.metamask", metamask));
+      yield* turn;
+      assert.strictEqual(session.ended, 1);
+      const asks = asked(metamask);
+      yield* Connection.connect(wallet);
+      yield* turn;
+      assert.deepStrictEqual(asked(metamask), asks);
+      assert.strictEqual(metamask.listenerCount("accountsChanged"), 0);
+    }).pipe(app()),
+  );
+
+  it.effect("holds nobody when it never ends: the new wallet is connected", () =>
+    Effect.gen(function* () {
+      const { wallet } = phone(Effect.never);
+      yield* Connection.connect(wallet);
+      const state = yield* Connection.connect(listed("io.metamask", known()));
+      assert.deepStrictEqual(state, connectedTo("io.metamask"));
+    }).pipe(app()),
+  );
+
+  it.effect("is ended for a stored connection that another wallet takes the place of", () => {
+    const { session, wallet } = phone();
+    return Effect.gen(function* () {
+      yield* Connection.connect(listed("io.metamask", known()));
+      yield* turn;
+      assert.strictEqual(session.ended, 1);
+    }).pipe(app({ initial: stored("phone") }, Wallets.of([wallet])));
   });
 
   it.effect("leaves the app disconnected when the wallet dies ending it", () => {

@@ -5,7 +5,7 @@
  * connected, reconnecting   {"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}
  *                           and "host":true when the page was inside that wallet
  * disconnected              {"v":1,"left":"io.metamask"} when the user left a wallet, or {"v":1}
- * connecting                as disconnected: a prompt is no connection
+ * connecting                the state it would take the place of, and "asked":"walletConnect"
  * ```
  */
 import { Option, Schema } from "effect";
@@ -14,7 +14,7 @@ import {
   type Disconnected,
   disconnected,
   type Reconnecting,
-  remembered,
+  restored,
   type State,
 } from "./state.ts";
 
@@ -28,20 +28,32 @@ const Stored = Schema.Struct({
   ),
   // Whatever else it is, the connection still reads.
   host: Schema.optional(Schema.Unknown),
+  asked: Schema.optional(Schema.String),
 });
 
-const Left = Schema.Struct({ v: Schema.Literal(1), left: Schema.String });
+const None = Schema.Struct({
+  v: Schema.Literal(1),
+  left: Schema.optional(Schema.String),
+  asked: Schema.optional(Schema.String),
+});
 
-const read = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([Stored, Left])));
+const read = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([Stored, None])));
 
 /** For a cookie or local storage. The accounts are written in their EIP-55 form. */
 export const toJson = (state: State): string => {
-  const connection = remembered(state);
+  const connection = restored(state);
   if (connection.status === "disconnected") {
-    return JSON.stringify({ v: 1, left: connection.left });
+    return JSON.stringify({ v: 1, left: connection.left, asked: connection.asked });
   }
-  const { wallet, accounts, chainId, host } = connection;
-  return JSON.stringify({ v: 1, wallet, accounts: accounts.map(Address.checksum), chainId, host });
+  const { accounts, asked, chainId, host, wallet } = connection;
+  return JSON.stringify({
+    v: 1,
+    wallet,
+    accounts: accounts.map(Address.checksum),
+    chainId,
+    host,
+    asked,
+  });
 };
 
 /**
@@ -51,14 +63,17 @@ export const toJson = (state: State): string => {
 export const fromJson = (text: string | undefined): Disconnected | Reconnecting =>
   Option.match(read(text), {
     onNone: () => disconnected,
-    onSome: (stored) =>
-      "left" in stored
-        ? { ...disconnected, left: stored.left }
-        : {
+    onSome: (stored) => {
+      const asked = stored.asked === undefined ? {} : { asked: stored.asked };
+      return "wallet" in stored
+        ? {
             status: "reconnecting",
             wallet: stored.wallet,
             accounts: stored.accounts,
             chainId: stored.chainId,
             ...(stored.host === true && { host: true }),
-          },
+            ...asked,
+          }
+        : { ...disconnected, ...(stored.left !== undefined && { left: stored.left }), ...asked };
+    },
   });
