@@ -146,6 +146,9 @@ contract.
   sent at once, also while another send waits. That one then waits for the replacement.
 - **What the node loses is sent to it again**, with the same bytes, by the next send and by
   `Tx.wait`. Once you were told that a transaction is dropped, its bytes never go out again.
+- **What a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours took never goes to the node.** The next
+  transaction waits for it, and so does `Tx.wait`, until its nonce is used. Set `expiresIn`, or give
+  the wait a timeout: a relay can take a transaction and never have it mined.
 - **`fields` sets four things.** `nonce`, `maxFeePerGas` and `maxPriorityFeePerGas` are those of the
   transaction. When two calls set different ones, `Tx.send` sends the calls one by one, each with
   its own.

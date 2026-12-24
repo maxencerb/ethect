@@ -643,6 +643,73 @@ describe("a signer of frame transactions: a node that loses things", () => {
   );
 });
 
+describe("a signer of frame transactions: what a broadcast of the program took", () => {
+  /** A relay that keeps what it is given, and the bytes it has. */
+  const relay = () => {
+    const given: Array<Hex.Hex> = [];
+    const send: Tx.Broadcast["send"] = (raw) =>
+      Effect.sync(() => {
+        given.push(raw);
+        return ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw))));
+      });
+    return { given, through: Effect.provideService(Tx.Broadcast, { send }) };
+  };
+
+  it.live("never goes to the node: not by the wait, and not by the next send", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const mine = relay();
+      yield* Effect.gen(function* () {
+        const pending = yield* mine.through(Tx.submit(pay("a1")));
+        assert.lengthOf(mine.given, 1);
+        // outside of the broadcast
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* Effect.sleep("40 millis");
+        // it is on its way all the same: the next one would take its nonce
+        assert.deepStrictEqual(node.taken(), []);
+        node.restore(mine.given[0]!);
+        node.mine();
+        yield* Fiber.join(next);
+        assert.strictEqual((yield* status(pending))._tag, "included");
+        assert.deepStrictEqual(
+          node.taken().map(({ nonce, frames }) => [nonce, frames[1]!.target]),
+          [[1n, at("a2")]],
+        );
+        assert.lengthOf(mine.given, 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("is dropped once its nonce is taken, and replaced at its nonce", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const mine = relay();
+      yield* Effect.gen(function* () {
+        const pending = yield* mine.through(Tx.submit(pay("a1")));
+        yield* Tx.submit(pay("a2"), { fields: { nonce: 0 } });
+        node.mine();
+        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped" });
+        assert.lengthOf(node.taken(), 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("what the node had goes back to the node, whoever waits for it", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const mine = relay();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.forget();
+        assert.deepStrictEqual(yield* mine.through(status(pending)), { _tag: "pending" });
+        assert.lengthOf(node.waiting(), 1);
+        assert.deepStrictEqual(mine.given, []);
+      }).pipe(on(node));
+    }),
+  );
+});
+
 describe("a signer of frame transactions: where one stands", () => {
   it.effect("pending, then included", () =>
     Effect.gen(function* () {

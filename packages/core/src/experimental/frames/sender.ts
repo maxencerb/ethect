@@ -5,12 +5,14 @@
  * submit   refused before anything is asked: a deployment, more calls than one transaction
  *          takes, a capability, a field a frame transaction has no place for
  *          the transaction before it, of this signer, is waited for: an account has one waiting.
- *          One the node lost is sent to it again
+ *          One the node lost is sent to it again. One that a `Tx.Broadcast` of yours took is
+ *          not: the node was never given it
  *          [expiry, verify, the calls]                                        prepare.ts
  *          the proofs, then eth_sendRawTransaction
  *                             → a handle: { kind: "eip8141", id: the hash }
  * status   its receipt        → included, or reverted with the call that failed, and its data
- *          in no block        → pending while the node has it, or takes it again
+ *          in no block        → pending while the node has it, or takes it again, and for as long
+ *                               as a `Tx.Broadcast` of yours took it
  *                             → dropped once its nonce is taken, or its time is over
  * ```
  */
@@ -24,6 +26,7 @@ import { setIn } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
+import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
@@ -99,11 +102,16 @@ interface Sent {
   readonly until: bigint | undefined;
   /**
    * Its bytes, for a node that loses them. Absent once they may not go out again: they are not
-   * known to have left, something else was sent at their nonce, or the program was told that it is
-   * over.
+   * known to have left, they went elsewhere, something else was sent at their nonce, or the program
+   * was told that it is over.
    */
   raw: Hex.Hex | undefined;
+  /** Whether a `Tx.Broadcast` of the program took it: the node may never see it. */
+  isElsewhere: boolean;
 }
+
+/** Whether what is signed goes to the node of the transport. A program may send it elsewhere. */
+const toTheNode = Effect.map(Broadcast, ({ send }) => send === sendRawTransaction);
 
 /** The transactions of a signer on one transport. */
 interface Lane {
@@ -235,8 +243,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   /** Sends the bytes the node lost to it again. `false` when it does not take them, or may not. */
   const again = Effect.fnUntraced(function* ({ raw, hash }: Sent) {
     if (raw === undefined) return false;
-    const { send } = yield* Broadcast;
-    const answer = yield* Effect.result(heardAgain(ask(send(raw))));
+    const answer = yield* Effect.result(heardAgain(ask(sendRawTransaction(raw))));
     yield* Effect.logDebug(`The node no longer had ${hash}, and was sent it again`);
     if (Result.isSuccess(answer)) return true;
     // with no answer nothing is known, and the next look asks again
@@ -260,7 +267,9 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
       if (found === null) {
         if (yield* Known.has(hash)) return { _tag: "pending" };
         if (sent === undefined) return undefined;
-        if (!(yield* over(sent))) return (yield* again(sent)) ? { _tag: "pending" } : "lost";
+        if (!(yield* over(sent))) {
+          return sent.isElsewhere || (yield* again(sent)) ? { _tag: "pending" } : "lost";
+        }
         // its own block may have come in between: it is what took the nonce then
         return (yield* Known.has(hash)) ? { _tag: "pending" } : { _tag: "dropped" };
       }
@@ -317,7 +326,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
       .filter((each) => each.nonce === nonce && each.chainId === chainId)
       .map((each) => ({ each, raw: each.raw }));
     for (const { each } of others) each.raw = undefined;
-    const sent: Sent = { hash, chainId, nonce, until, raw: undefined };
+    const sent: Sent = { hash, chainId, nonce, until, raw: undefined, isElsewhere: false };
     mine.sent.set(hash, sent);
     if (last === undefined || last.chainId !== chainId || last.nonce <= nonce) mine.last = sent;
     // a failure says that nothing went out. In doubt, the hash: a wait says what became of it
@@ -331,7 +340,8 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         }
       }),
     );
-    sent.raw = raw;
+    if (yield* toTheNode) sent.raw = raw;
+    else sent.isElsewhere = true;
     return hash;
   });
 
