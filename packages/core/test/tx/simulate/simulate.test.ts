@@ -100,6 +100,19 @@ const executed = (...words: ReadonlyArray<bigint>): Hex.Hex =>
   `0x${words.map((value) => `01${"00".repeat(8)}00000020${word(value)}`).join("")}`;
 
 describe("Tx.simulate: what a node answers", () => {
+  it.effect("an account that cannot pay is no revert, whatever the code", () =>
+    Effect.gen(function* () {
+      const unfunded = "insufficient funds for gas * price + value";
+      const { provide } = node({
+        eth_simulateV1: () => block(simulated({ error: { code: 3, message: unfunded } })),
+        eth_call: () => refusal(3, unfunded),
+      });
+      const error = yield* Effect.flip(Tx.simulate(calls[0], { from: alice })).pipe(provide);
+      assert.deepInclude(error, { _tag: "RpcError", message: unfunded });
+      assert.deepInclude(error, { reason: { _tag: "InsufficientFunds" } });
+    }),
+  );
+
   /** What `fail` reverts with, as viem encodes it from the compiled ABI. */
   const failedWith = (sender: Address.Address, value: bigint) =>
     encodeErrorResult({ abi: CompiledProbe.abi, errorName: "Failed", args: [sender, value] });

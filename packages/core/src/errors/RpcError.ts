@@ -23,7 +23,8 @@ const byCode = new Map<number, Code>(
  * - `Unknown`: a code no standard defines.
  *
  * `InsufficientFunds`, `BaseFeeTooLow` and `IntrinsicGasTooLow` are codes of `eth_simulateV1`,
- * and of a request you make yourself. **A send never fails with them.** What a node refuses to
+ * and of a request you make yourself. The first is also what zkSync says with the code of a
+ * revert. **A send never fails with them.** What a node refuses to
  * send is a `Signer.Error`, with a `reason` of its own:
  *
  * ```ts
@@ -106,10 +107,11 @@ const saysInWords = (code: number): boolean =>
 // a code of their own, or in the data of a -32015 (Nethermind, OpenEthereum). A bundler answers
 // -32521 for the calls of an operation (ERC-7769).
 const OPERATION_REVERTED = -32521;
+const REVERT = /\brevert(?:ed)?\b/i;
 const isRevert = ({ code, message, data }: Wire): boolean =>
   code === 3 ||
   code === OPERATION_REVERTED ||
-  (saysInWords(code) && /\brevert(?:ed)?\b/i.test(message)) ||
+  (saysInWords(code) && REVERT.test(message)) ||
   (code === -32015 && Predicate.isString(data) && data.startsWith(REVERTED));
 
 // The revert data is `data` itself, with or without that prefix, or sits one
@@ -125,6 +127,14 @@ const revertData = (data: unknown): Hex.Hex | undefined => {
   const hex = value.startsWith(REVERTED) ? value.slice(REVERTED.length) : value;
   return Hex.isHex(hex) ? hex : undefined;
 };
+
+// zkSync refuses the transaction of an account that cannot pay with the code of a revert, with no
+// data and without the word: "insufficient funds" alone may be what a contract says.
+const isUnfunded = ({ code, message, data }: Wire): boolean =>
+  code === 3 &&
+  /\binsufficient funds for gas\b/i.test(message) &&
+  !REVERT.test(message) &&
+  (revertData(data) ?? "0x") === "0x";
 
 // A node says that it is over its rate by the HTTP status 429, by the code 429 (Alchemy, Infura,
 // QuickNode, BlockRazor), or in words alone, under a code of its own or one that means something
@@ -154,11 +164,13 @@ const reverted = ({ code, message, data }: Wire): Hex.Hex | undefined =>
   );
 
 const classify = (error: Wire, http: Http | undefined): Reason =>
-  isRevert(error)
-    ? { _tag: "ExecutionReverted", data: reverted(error) }
-    : isRateLimit(error, http)
-      ? { _tag: "RateLimited" }
-      : ({ _tag: byCode.get(error.code) ?? "Unknown" } as Reason);
+  isUnfunded(error)
+    ? { _tag: "InsufficientFunds" }
+    : isRevert(error)
+      ? { _tag: "ExecutionReverted", data: reverted(error) }
+      : isRateLimit(error, http)
+        ? { _tag: "RateLimited" }
+        : ({ _tag: byCode.get(error.code) ?? "Unknown" } as Reason);
 
 /**
  * The error an internal error was made of. A wallet relays its node's error as the `data` of

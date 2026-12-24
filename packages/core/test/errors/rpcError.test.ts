@@ -149,6 +149,25 @@ describe("RpcError", () => {
     });
   });
 
+  // zkSync refuses a transaction with the code of a revert, no data, and a sentence of its own
+  it("tells an account that cannot pay from a revert, under the code of one", () => {
+    const unfunded =
+      "failed to validate the transaction. reason: insufficient funds for gas + value";
+    assert.deepStrictEqual(reason(3, unfunded), { _tag: "InsufficientFunds" });
+    assert.deepStrictEqual(reason(3, unfunded, "0x"), { _tag: "InsufficientFunds" });
+    // as a wallet relays it
+    assert.deepStrictEqual(
+      reason(-32603, "Internal JSON-RPC error.", { code: 3, message: unfunded }),
+      {
+        _tag: "InsufficientFunds",
+      },
+    );
+    // what a contract said: it has data, the word, or a sentence of its own
+    assert.strictEqual(reason(3, unfunded, data)._tag, "ExecutionReverted");
+    assert.strictEqual(reason(3, `execution reverted: ${unfunded}`)._tag, "ExecutionReverted");
+    assert.strictEqual(reason(3, "insufficient funds")._tag, "ExecutionReverted");
+  });
+
   it("does not take every server error for a revert", () => {
     assert.strictEqual(reason(-32000, "nonce too low")._tag, "InvalidInput");
     assert.strictEqual(reason(-32015, "VM execution error.", "out of gas")._tag, "ExecutionError");

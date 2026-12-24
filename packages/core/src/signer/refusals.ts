@@ -241,7 +241,7 @@ const revertIn = (data: unknown): Hex.Hex | undefined => {
   return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
 };
 
-/** Whether an error says that a contract reverted, in the word or in the data: a code alone may not. */
+/** Whether an error says that a contract reverted, in the word or in the data, whatever its code. */
 const saysReverted = (error: RpcError): boolean =>
   says(error, REVERTED) ||
   revertIn(error.data) !== undefined ||
@@ -251,13 +251,9 @@ const saysReverted = (error: RpcError): boolean =>
  * Whether an error is the revert of a contract, whatever its code: its words are the contract's
  * then, and say nothing of the transaction. Moonbeam and Hardhat answer a revert with the code
  * of an internal error.
- *
- * zkSync refuses a transaction with the code of a revert, with no data and without the word. Its
- * own sentence is what tells the two apart.
  */
 const reverted = (error: RpcError): boolean =>
-  saysReverted(error) ||
-  (error.reason._tag === "ExecutionReverted" && !says(error, /\binsufficient funds for gas\b/i));
+  error.reason._tag === "ExecutionReverted" || saysReverted(error);
 
 /**
  * What the answer of a node says of the transaction it refused: its code, or else its words. A
