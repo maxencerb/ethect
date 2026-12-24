@@ -1,7 +1,8 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { type Address, RpcError, Signer, TransportError, Tx } from "../../src/index.ts";
+import { type Address, Revert, RpcError, Signer, TransportError, Tx } from "../../src/index.ts";
+import { Anvil } from "../../src/rpc.ts";
 import type { StateOverride } from "../../src/rpc/shapes/execution/StateOverride.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
@@ -37,6 +38,10 @@ const refused = <A, E, R>(sending: Effect.Effect<A, E, R>) =>
   );
 
 const ascending = (a: bigint, b: bigint) => Number(a - b);
+
+/** An account with no code yet, and code that reverts with no data: PUSH0 PUSH0 REVERT. */
+const fickle = "0x00000000000000000000000000000000000f1c1e" as Address.Address;
+const REVERTS = "0x5f5ffd";
 
 /** The selector of `getNonce(address,uint192)`. */
 const GET_NONCE = "0x35567e1a";
@@ -140,6 +145,32 @@ anvil("A smart account: what a program is given", (it) => {
         );
       }).pipe(Effect.provide(Mine()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 10n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("a revert with nothing, said as one: the transaction of the bundle is a success", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      yield* Effect.gen(function* () {
+        yield* funded;
+        const pending = yield* Tx.submit([{ to: fickle }, { to: fickle }]);
+        yield* Anvil.setCode(fickle, REVERTS);
+        const hash = yield* TestBundler.bundle;
+        assert.strictEqual((yield* mined(hash)).status, "success");
+        assert(pending._tag === "Handle");
+        const { status } = yield* Signer.Sender;
+        const said = yield* status(pending);
+        assert(said._tag === "reverted");
+        // without `data`, nothing would tell it from calls that succeeded
+        assert.deepStrictEqual([said.hashes, said.data], [[hash], "0x"]);
+        const error = yield* Effect.flip(Tx.wait(pending));
+        assert(error._tag === "TxReverted");
+        assert.deepStrictEqual(error.reason, new Revert.Unknown({ selector: "0x", data: "0x" }));
+        assert.deepStrictEqual(
+          error.receipts.map(({ transactionHash }) => transactionHash),
+          [hash],
+        );
+      }).pipe(Effect.provide(Mine()));
     }).pipe(Effect.provide(Manual)),
   );
 });

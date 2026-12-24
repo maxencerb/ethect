@@ -66,8 +66,8 @@ export const rangeOf = (
 /** What an entry point says of an operation that ran. */
 export interface Outcome {
   readonly success: boolean;
-  /** What its calls reverted with. Absent when they did not, or reverted with nothing. */
-  readonly data: Hex.Hex | undefined;
+  /** What its calls reverted with. `"0x"` when they did not, and when the entry point logs none. */
+  readonly data: Hex.Hex;
   readonly logs: Range;
 }
 
@@ -95,7 +95,7 @@ export const outcomeOf = (
             decodeParameters([uint256, bytes], data),
           ),
         );
-  return { success, data: read?.[1] as Hex.Hex | undefined, logs: range };
+  return { success, data: (read?.[1] ?? "0x") as Hex.Hex, logs: range };
 };
 
 /**

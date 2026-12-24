@@ -40,8 +40,9 @@ const settled = (
 ): Tx.Handle.Status => {
   const hashes = [transaction];
   if (success) return { _tag: "included", hashes, logs };
-  const said = data === undefined ? {} : { data, ...revert?.(data) };
-  return { _tag: "reverted", hashes, logs, ...said };
+  // The transaction of the bundle is a success: the data is what says that these calls are not.
+  const opened = data === "0x" ? undefined : revert?.(data);
+  return { _tag: "reverted", hashes, logs, data, ...opened };
 };
 
 /** What the operation did in a transaction. `undefined` when it is not in it, or it is in no block. */

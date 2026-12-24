@@ -378,7 +378,7 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
       actualGasCost: word(2),
       actualGasUsed: word(3),
       success: outcome.success,
-      ...(outcome.data !== undefined && { reason: outcome.data }),
+      ...(outcome.data !== "0x" && { reason: outcome.data }),
       logs,
       receipt,
     };
