@@ -229,7 +229,6 @@ const gathering = [
   "chains",
   "coinbase",
   "ens",
-  "experimental",
   "mnemonic",
   "op-stack",
   "rpc",
@@ -251,8 +250,8 @@ export default defineConfig({
     plugins: [effectByModule, pureDefinitions, namespaces(gathering)],
   },
   test: {
-    // These reach a real node, or clients in containers: each has a command of its own.
-    exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**", "test/frames/**"],
+    // The integration tests reach a real node: they have a command of their own.
+    exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**"],
     // Several suites run side by side on one machine, each with its own anvils: under that
     // load the default 5 seconds is too short for a test, and for a hook, that is not slow alone.
     // A CI runner has two cores, where the same test takes three times as long.
@@ -268,8 +267,6 @@ export default defineConfig({
     tasks: {
       // Against the node at `ETHECT_RPC_URL`. Never cached: the answer is the node's.
       "test:integration": { command: "vp test --config integration.config.ts", cache: false },
-      // On the clients that run EIP-8141, in containers: Docker has to be there.
-      "test:frames": { command: "vp test run --config frames.config.ts", cache: false },
     },
   },
 });

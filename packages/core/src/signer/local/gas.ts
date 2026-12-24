@@ -146,7 +146,7 @@ export const measurable = (
     : Effect.void;
 
 /** What one simulated call used, or why it failed. */
-export const usedBy = (
+const usedBy = (
   call: Simulate.Call,
   index: number,
 ): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {

@@ -274,7 +274,7 @@ An id only its signer can resolve: a wallet batch, or the user operation of a
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Handle"` | |
-| `kind` | `"eip5792"` for a wallet, `"erc4337"` for a smart account, `"eip8141"` for a [`FrameSigner`](/reference/experimental/frame-signer/), or a signer's own | what the id is: a signer refuses a kind it did not give |
+| `kind` | `"eip5792"` for a wallet, `"erc4337"` for a smart account, or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
 | `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
@@ -328,9 +328,6 @@ ends the wait, so a wallet on a closed phone does not hold it up.
 | the same key, which sees the node refuse the bytes | fails with `TxLost` after two minutes. `cause` is the refusal |
 | a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours that took it | goes on until the nonce is used. **It has no other end: give it a timeout** |
 | nobody | fails with `TxLost` after two minutes |
-
-The same holds for a [frame transaction](/reference/experimental/frame-signer/), which its signer
-sends again when the node lost it.
 
 The two minutes start when the node first says that it does not have it. The key and the broadcast
 count in the program that sent, on the transport it sent through. After a reload, or on another
