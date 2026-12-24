@@ -78,42 +78,19 @@ Any other answer is a refusal: the nonce is given back.
 
 A node can forget a transaction it accepted: a reorg takes its block back, or the pool drops it.
 Every later transaction of the key then waits. The signer keeps the signed bytes of what it sent
-until a wait of your program says that it is over. It reads the node's count of the account, and
-sends the same bytes again when the node has nothing at their nonce. The same bytes are never a
-second payment: one transaction is mined at a nonce.
+until a wait on the same transport says that it is over. It reads the node's count of the account
+beside the fees of each send, and while a [`Tx.wait`](/reference/tx/wait/) runs.
 
-| The node has nothing at the nonce of | The signer | Your program sees |
+| The node has nothing at the nonce of | The signer | Your program |
 | --- | --- | --- |
-| a transaction it sent | sends the same bytes again | nothing: one line in the log, at the debug level |
-| a transaction it sent, which the node refuses now | sends nothing behind it | the send fails with [the refusal](#refused-now) |
-| a transaction that ended in a [`Tx.Lost`](/reference/tx/failures/#txlost) | gives the nonce to the next send | nothing |
-| nothing it sent, and what it sent above waits | asks again for three seconds, then sends nothing | the send fails with [`"MissingNonce"`](#a-missing-nonce) |
-| nothing it sent, and nothing it sent is above | gives the nonce to the next send | nothing |
-| a transaction that is known to be mined: the node is behind, or the chain went back | goes on | a warning in the log, after three seconds |
-| what went through a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours | goes on: the node was never given it | nothing |
+| a transaction it sent | sends the same bytes again | sees one line in the log, at the debug level |
+| a transaction it sent, which the node refuses now | sends nothing behind it | sees the send fail with [the refusal](#refused-now) |
+| a transaction that ended in a `Tx.Lost` | never sends it again | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
+| nothing it sent, below something it sent | sends nothing | sees the send fail with [`"MissingNonce"`](#a-missing-nonce) |
 
-- **After a `Tx.Lost` with the reason `"unknownTransaction"`, signing again takes the same
-  nonce.** So the two can never both be paid.
-- **What you replaced or cancelled is never sent again.** Its bytes are dropped before the new ones
-  leave, and come back only when the node refuses the new ones.
-- **What is mined is kept 64 nonces deep**, since a reorg may take it back.
-- **The bytes are in memory.** A program that restarted has none. Its next send takes the first
-  nonce the node has nothing at.
-- **Some nodes leave their pool out of the count.** There, what another program sent looks
-  missing until it is mined.
-- **One thing the signer cannot know:** a payment of this key that another program cancelled, and
-  that no wait of this program followed. After a reorg it may be sent again.
-
-### When it looks
-
-| What runs | The look |
-| --- | --- |
-| a send that asks for its fees or its gas | is in the same round of requests, before anything is signed |
-| a send with the fees and the gas set | is after the send, every ten seconds at most. The send stays one request |
-| the same, while a nonce is known to be missing | is before the send |
-| a send whose nonce you set, above the next one | is after the send. A missing nonce below it is a warning in the log |
-| a send under [a strategy of your own](#use) | is as above, but a missing nonce is a warning after the send |
-| a [`Tx.wait`](/reference/tx/wait/) on the same transport, for a transaction in no block | is beside the wait, every ten seconds at most. A nonce missing at two looks in a row is a warning |
+The bytes are in memory, and what is mined is kept 64 nonces deep: a program that restarted has
+nothing to send again. A payment that another program cancelled, and that no wait of yours
+followed, may be sent again after a reorg.
 
 ### Refused now
 
@@ -131,26 +108,14 @@ something else at its nonce, with `fields: { nonce: 5 }`.
 
 `Signer.Error` with the `reason` `"MissingNonce"` says which one, in `nonce`. Nothing was sent.
 Another program sent a transaction there and the node lost it, or you set a nonce too high. Send
-something at it: the transaction you want there, or nothing, to yourself. It never cancels a
-payment this signer sent.
+something at it, as [How nonces are managed](/guides/nonces/#when-it-goes-wrong) does.
 
-```ts {9-11}
-import { Effect } from "effect";
-import { type Address, type Call, Tx } from "@ethect/core";
+When another program on the same key sent the missing one, ask that program first: it may be about
+to send it again.
 
-/** Sends a call. A nonce that is missing below it is taken first, by nothing sent to yourself. */
-const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
-  Tx.submit(call).pipe(
-    Effect.catchTag("SignerError", (error) =>
-      error.reason === "MissingNonce"
-        ? Effect.andThen(Tx.submit({ to: me }, { fields: { nonce: error.nonce } }), Tx.submit(call))
-        : Effect.fail(error),
-    ),
-  );
-```
-
-When the missing transaction was sent by another program on the same key, ask that program
-first: it may be about to send it again.
+It is a warning in the log, and no failure, in three cases: you set the nonce of the send
+yourself, [a strategy of your own](#use) hands them out, or the nonce is known to be used and the
+node is behind.
 
 ## serial
 
@@ -317,8 +282,9 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
 - **The built-in strategies share their counters.** Two signers of the same account, on the
   same transport, hand out one sequence of nonces.
 - **The count is not read before a send that has nothing else to ask.** It is on the first use,
-  and after a doubt: no answer, "nonce too low", or a send that was interrupted. Any other send
-  reads it [beside the fees and the gas](#when-it-looks).
+  after a doubt (no answer, "nonce too low", an interrupted send), and once in a hundred sends, to
+  forget what is mined. Any other send reads it
+  [beside the fees and the gas](#what-the-node-forgets).
 - **A nonce that is set does not go through the strategy.** `fields: { nonce }` is used
   as it is. Once the node accepted it, the counter is at least that nonce plus one.
 - **A stuck transaction is replaced by sending at its nonce.** The same nonce, the same gas
@@ -372,11 +338,15 @@ Only the `Transport` in context is asked.
   <Phase when="`use(account, chainId, send)`, every other time">
     <Request to="program" method="send(nonce)">nothing is asked</Request>
   </Phase>
-  <Phase when="a look for a missing nonce: beside the fees and the gas of a send, or every ten seconds">
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce the node expects next. Three seconds in all when it is missing</Request>
-    <Case when="this signer sent a transaction at it">
+  <Phase when="a look at what the node forgot: beside the fees and the gas of a send. After a send that asks for neither, and beside a wait for a transaction in no block, every ten seconds at most">
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce the node expects next. No answer in ten seconds: the send goes on</Request>
+    <Case when="more than 64 transactions are kept">
+      <Request to="node" method='eth_getTransactionCount(account, "latest")'>how many are mined: what is 64 below is forgotten</Request>
+    </Case>
+    <Case when="this signer sent a transaction at it, more than ten seconds ago">
       <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops</Request>
     </Case>
+    <Case when="it has nothing to send at it" fails='`"MissingNonce"`'>after three seconds: a node may only be late</Case>
   </Phase>
   <Phase when='after "nonce too low"'>
     <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>

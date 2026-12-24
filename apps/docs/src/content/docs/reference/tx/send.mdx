@@ -339,7 +339,7 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
-| [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again. With a local key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | some calls went out before one was refused |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
 | [`Signer.Error`](/reference/signer/) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account |
