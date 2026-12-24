@@ -2087,7 +2087,7 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
 describe("Tx.wait: a signer that names several transactions, and one is gone", () => {
   const [B, X] = [hashOf(0xbb), hashOf(0xcc)];
   const batch: Tx.Handle = { _tag: "Handle", kind: "eip5792", id: "0x1", from: alice, chainId: 1 };
-  const included = { _tag: "included", hashes: [A, X] } as const;
+  const included: Tx.Handle.Status = { _tag: "included", hashes: [A, X] };
   type Said = Effect.Effect<Tx.Handle.Status, Signer.Error>;
 
   /** B and X are mined, and nobody has A: how the wait ends, the signer saying `then` once it is lost. */

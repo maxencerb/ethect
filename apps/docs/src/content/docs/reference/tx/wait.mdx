@@ -266,12 +266,13 @@ What a signer does not know is absent, and never guessed.
 
 ### Tx.Handle
 
-An id only its signer can resolve, such as a wallet batch.
+An id only its signer can resolve: a wallet batch, or the user operation of a
+[smart account](/guides/smart-accounts/).
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Handle"` | |
-| `kind` | `"eip5792"` for a wallet, `"eip8141"` for a [`FrameSigner`](/reference/experimental/frame-signer/), or a signer's own | what the id is: a signer refuses a kind it did not give |
+| `kind` | `"eip5792"` for a wallet, `"erc4337"` for a smart account, `"eip8141"` for a [`FrameSigner`](/reference/experimental/frame-signer/), or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
 | `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |

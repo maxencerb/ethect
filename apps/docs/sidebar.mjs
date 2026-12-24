@@ -7,8 +7,8 @@
 //
 //   (no title)      what is read first: Introduction, Guides, Concepts
 //   Reference       the API of `@ethect/core`, in sections named after what a program does:
-//                   Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values
-//                   and errors, and Testing for `@ethect/core/testing`
+//                   Contracts, Reading and sending, Wallets and signing, Smart accounts for
+//                   `@ethect/core/erc4337`, Nodes and chains, Values and errors, and Testing for `@ethect/core/testing`
 //   WalletConnect   the package `@ethect/walletconnect`, by side: an app, and the relay
 //   JSON-RPC        the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
 //                   definitions and its wire types
@@ -104,6 +104,7 @@ export const parts = [
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
+              { label: "Smart accounts and passkeys", slug: "guides/smart-accounts" },
             ],
           },
           {
@@ -116,6 +117,7 @@ export const parts = [
               { label: "Simulate before sending", slug: "guides/simulation" },
               { label: "Send fast", slug: "guides/fast-sending" },
               { label: "Several chains", slug: "guides/multi-chain" },
+              { label: "A gasless treasury", link: "/guides/smart-accounts/#from-a-server" },
               { label: "Resolve ENS names", slug: "guides/names" },
               { label: "Frame transactions (experimental)", slug: "guides/frame-transactions" },
               { label: "Testing", slug: "guides/testing" },
@@ -450,6 +452,39 @@ export const parts = [
         ],
       },
       {
+        label: "Smart accounts",
+        items: [
+          { label: "Overview", slug: "reference/erc4337" },
+          {
+            label: "Smart accounts",
+            badge: "SmartAccount",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/erc4337/smart-account" },
+              { label: "signer, sponsored", slug: "reference/erc4337/smart-account/signer" },
+              { label: "coinbase", slug: "reference/erc4337/smart-account/coinbase" },
+              { label: "simple7702", slug: "reference/erc4337/smart-account/simple7702" },
+              { label: "An account of your own", slug: "reference/erc4337/smart-account/custom" },
+            ],
+          },
+          { label: "Bundlers", badge: "Bundler", slug: "reference/erc4337/bundler" },
+          { label: "Paymasters", badge: "Paymaster", slug: "reference/erc4337/paymaster" },
+          { label: "Passkeys", badge: "Passkey", slug: "reference/erc4337/passkey" },
+          {
+            label: "User operations",
+            badge: "UserOperation",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/erc4337/user-operation" },
+              { label: "prepare, sign, send", slug: "reference/erc4337/user-operation/prepare" },
+              { label: "refused", slug: "reference/erc4337/user-operation/refused" },
+              { label: "hash, pack, logs", slug: "reference/erc4337/user-operation/hash" },
+            ],
+          },
+          { label: "Entry points", badge: "EntryPoint", slug: "reference/erc4337/entry-point" },
+        ],
+      },
+      {
         label: "Nodes and chains",
         items: [
           {
@@ -568,6 +603,8 @@ export const parts = [
           { label: "TestSafe", slug: "reference/testing/test-safe" },
           { label: "TestSigner", slug: "reference/testing/test-signer" },
           { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
+          { label: "TestBundler", slug: "reference/testing/test-bundler" },
+          { label: "TestPasskey", slug: "reference/testing/test-passkey" },
         ],
       },
       // `@ethect/core/experimental`: what follows a text that is not final, under its own name.
@@ -805,6 +842,8 @@ export const parts = [
               { label: "Txpool", slug: "rpc/txpool" },
               { label: "Net", slug: "rpc/net" },
               { label: "Web3", slug: "rpc/web3" },
+              { label: "BundlerRpc", slug: "rpc/bundlerrpc" },
+              { label: "PaymasterRpc", slug: "rpc/paymasterrpc" },
             ],
           },
         ],
@@ -900,6 +939,13 @@ export const parts = [
               { label: "WalletCapabilities", slug: "rpc/types/wallet-capabilities" },
               { label: "WalletAsset", slug: "rpc/types/wallet-asset" },
               { label: "SubAccount", slug: "rpc/types/sub-account" },
+            ],
+          },
+          {
+            label: "Smart accounts",
+            items: [
+              { label: "UserOperation", slug: "rpc/types/user-operation" },
+              { label: "PaymasterData", slug: "rpc/types/paymaster-data" },
             ],
           },
         ],

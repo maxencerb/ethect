@@ -53,4 +53,14 @@ export const codes = {
   BundleTooLarge: 5740,
   AtomicReadyWalletRejectedUpgrade: 5750,
   AtomicityNotSupported: 5760,
+  // ERC-7769, for the methods of a bundler. The ninth, -32521, is a revert: `RpcError` reads it.
+  EntryPointRejected: -32500,
+  PaymasterRejected: -32501,
+  ForbiddenOpcode: -32502,
+  OperationExpired: -32503,
+  Throttled: -32504,
+  StakeTooLow: -32505,
+  AggregatorNotSupported: -32506,
+  OperationSignatureInvalid: -32507,
+  PaymasterDepositTooLow: -32508,
 } as const;

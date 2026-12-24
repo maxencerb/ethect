@@ -133,6 +133,8 @@ What `send` answers is what the signer acts on. The whole table is on
   5 s, for 2 minutes. Then the signer gives the hash: the transaction may be on its way.
 - **If your relay may have the bytes, fail with a `TransportError`.** Make `send` safe to call
   twice with the same bytes: a node answers "already known", which is fine.
+- **HTTP status 401 or 403 means that nothing was sent.** The server let nobody in. The send ends
+  there, unless an answer was lost before: the signer then gives the hash.
 - **A `CodecError` is read as a `TransportError`.** An answer that is no hash is no answer:
   the same bytes are sent again. Bytes that could not be written never left, and are not.
 - **The account's count and its transactions are still read from the node of the program.** A

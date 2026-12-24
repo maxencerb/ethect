@@ -213,6 +213,24 @@ a picker with the ethect side of this table.
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
 | wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#the-setup) |
 
+## Smart accounts
+
+What `viem/account-abstraction` has is at [`@ethect/core/erc4337`](/reference/erc4337/). There
+is no second client: a smart account is a signer, so what sends is `Tx.send`. The
+[guide](/guides/smart-accounts/) builds an app with it.
+
+| viem | ethect |
+| --- | --- |
+| `createBundlerClient({ transport })` | [`Bundler.layer(chain)`](/reference/erc4337/bundler/#layer), with the URL of the bundler |
+| `createPaymasterClient({ transport })`, `paymaster: true` | [`Paymaster.layer(chain)`](/reference/erc4337/paymaster/#layer), with [`SmartAccount.sponsored`](/reference/erc4337/smart-account/signer/#sponsored) |
+| `toCoinbaseSmartAccount` | [`SmartAccount.coinbase()`](/reference/erc4337/smart-account/coinbase/), [`SmartAccount.coinbasePasskey(credential)`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) |
+| `toSimple7702SmartAccount` | [`SmartAccount.simple7702()`](/reference/erc4337/smart-account/simple7702/), which signs its authorization itself |
+| `toSmartAccount` | a [`SmartAccount`](/reference/erc4337/smart-account/custom/) you write |
+| `createWebAuthnCredential`, `toWebAuthnAccount` | [`Passkey.create`](/reference/erc4337/passkey/#create), with [`Passkey.browser`](/reference/erc4337/passkey/#browser) |
+| `sendUserOperation`, `waitForUserOperationReceipt` | `Tx.send`, or [`Tx.submit`](/reference/tx/submit/) and [`Tx.wait`](/reference/tx/wait/) |
+| `prepareUserOperation` | [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) |
+| `getUserOperationHash`, `getUserOperationTypedData`, `toPackedUserOperation` | [`UserOperation.hash`](/reference/erc4337/user-operation/hash/), [`UserOperation.typedData`](/reference/erc4337/user-operation/hash/#typeddata), [`UserOperation.pack`](/reference/erc4337/user-operation/hash/#pack) |
+
 ## Units, names and values
 
 | viem | ethect | What differs |
@@ -397,7 +415,7 @@ is written with [`Chain.make`](/reference/chain/#make).
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
 | blob transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
-| ERC-4337 accounts, ZKsync extensions, and the interop actions of `viem/op-stack` | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
+| ZKsync extensions, and the interop actions of `viem/op-stack` | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps

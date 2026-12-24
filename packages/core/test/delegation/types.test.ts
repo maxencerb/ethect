@@ -26,7 +26,7 @@ const device = Signer.make({
   signTypedData: never,
 });
 const authorization = {} as Authorization.Authorization;
-type Services = Signer.Signer | Signer.Sender | Signer.Authorizer;
+type Services = Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests;
 
 // The assertions are checked by `vp check`.
 describe("types of delegation", () => {

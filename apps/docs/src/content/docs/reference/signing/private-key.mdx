@@ -63,10 +63,10 @@ as this function takes it. A new key is
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Authorizer, Signer.Error>`
+`Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>`
 
-A layer that provides the [services](/reference/signer/#the-services) that sign and do not
-send, with one account: the address of the key. Building it fails with `SignerError`
+A layer that provides every [service](/reference/signer/#the-services) but the one that sends,
+with one account: the address of the key. Building it fails with `SignerError`
 `"InvalidKey"` when the value is no key.
 
 ## Parameters

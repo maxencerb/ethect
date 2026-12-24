@@ -595,6 +595,44 @@ anvil("Tx.wait: a transaction of a handle that lost its nonce", (it) => {
   );
 });
 
+anvil("Tx.wait: calls that share their transaction with those of others", (it) => {
+  /** A transaction with two logs, of which the signer says the second is of these calls. */
+  const shared = Effect.gen(function* () {
+    const { alice, token, vault } = yield* setup;
+    yield* Tx.send({ to: token, data: Token.approve(vault, 40n) });
+    const receipt = yield* Tx.send({ to: vault, data: Vault.deposit(40n, alice) });
+    assert.isAtLeast(receipt.logs.length, 2);
+    return receipt;
+  }).pipe(Effect.provide(TestSigner.layer()));
+  const logs = { from: 1, to: 2 };
+
+  it.effect("the receipt has the logs of these calls, and all else is as the node gives it", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "included", hashes, logs }),
+      });
+      assert.deepStrictEqual(yield* Tx.wait(handle).pipe(signer.provide), [
+        { ...receipt, logs: [receipt.logs[1]!] },
+      ]);
+    }).pipe(quickly),
+  );
+
+  it.effect("so has the receipt of calls that reverted, in a transaction that did not", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "reverted", hashes, logs, call: 0, data: "0x" }),
+      });
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.deepStrictEqual(error.receipts, [{ ...receipt, logs: [receipt.logs[1]!] }]);
+    }).pipe(quickly),
+  );
+});
+
 anvil("Tx.wait: what a signer says of a revert", (it) => {
   /** Waits for a handle that reverted, as its signer says it: the failure, and what the node was asked. */
   const reverting = Effect.fnUntraced(function* <

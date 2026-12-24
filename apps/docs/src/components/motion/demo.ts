@@ -12,16 +12,20 @@ export const devices = {
   Backup: "Node",
   Relay: "Service",
   Gateway: "Service",
+  Bundler: "Service",
+  Paymaster: "Service",
   KMS: "Service",
   Device: "Signer",
   Mock: "Service",
   Store: "Service",
   Server: "Service",
+  Queue: "Service",
 } as const satisfies Record<string, Actor>;
 
 type Peer = keyof typeof devices;
 type Local =
   | "pack"
+  | "encode"
   | "decode"
   | "execute"
   | "hash"

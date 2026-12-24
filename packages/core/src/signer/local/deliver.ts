@@ -54,7 +54,7 @@ const pauses = Schedule.exponential("200 millis").pipe(
 );
 
 /** For a node that does not answer, or that says to wait. */
-const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
+export const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
 
 /** For a node that says it has what it does not show: longer than a block of Ethereum. */
 const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }));
