@@ -75,6 +75,9 @@ const Coinbase = CoinbaseWallet.layer({
 | `url` | `string`, optional | `https://keys.coinbase.com/connect` |
 | `loadTimeout` | `Duration.Input`, optional | `"30 seconds"` |
 
+`url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
+the wallet. A request to another address fails, and opens nothing.
+
 It needs two services of Effect.
 
 | Service | Is used for |
@@ -124,7 +127,7 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
 | --- | --- |
 | in a browser | this wallet |
 | in the browser of Coinbase's own app | nothing: `Wallets.browser` has that wallet, as the [host of the page](/guides/inside-a-wallet/) |
-| on a server, over a store that works there | nothing |
+| on a server, over a store that works there | nothing: the [`Popup`](/reference/coinbase/popup/) opens no window there |
 
 A server has no `localStorage`: `KeyValueStore.layerStorage(() => localStorage)` does not work on one.
 Give a server [layers without a wallet](/guides/ssr/#reading-on-the-server).
@@ -160,7 +163,8 @@ const watch = CoinbaseWallet.blocked.pipe(
 - **A request waits only while this stream runs.** With nobody to show the button, it fails at
   once with `SignerError`, and the message says that the popup was blocked.
 - **`open` may be blocked too.** The request then still waits.
-- **Several requests wait for one click.** They go out in the same popup.
+- **Several requests wait for one click.** They go out in the same popup, and a second click opens no
+  other.
 
 ## provider
 
@@ -228,7 +232,7 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 | `4200` | a call without `to` | `TxUnsupported` `"creation"` |
 | `4200` | a transaction with a nonce, a gas limit, fees or an access list | `TxUnsupported` `"atomic"` |
 | `4200` | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` | no function of `Signer` sends these |
-| `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page is not served over https | `SignerError` `"Unknown"`, with a message that says which |
+| `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https | `SignerError` `"Unknown"`, with a message that says which |
 
 What is refused with `4200` opens no popup.
 
@@ -245,8 +249,9 @@ named with their nodes, and what the wallet can do.
   passkey and the popup.
 - **A key that is damaged is dropped.** The request fails, and connecting again makes a new one.
 - **It is in no failure, log or span**, and neither is the URL of a node the wallet named.
-- **A store that fails to write** keeps the session for the life of the page. One that fails to
-  delete still has it: the log says so, and a reload finds the account again.
+- **A store that fails once is left alone.** The log says so, and the session lives in memory until the
+  page reloads. Only `disconnect` still goes to the store. If that fails, the log says that the session
+  is still there: a reload finds the account again.
 
 ## Under the hood
 
@@ -257,7 +262,7 @@ named with their nodes, and what the wallet can do.
     <Request to="program">no request, no popup</Request>
   </Phase>
   <Phase when="a request the user decides">
-    <Case when="the page is not served over https" fails="`-32603`">nothing opens</Case>
+    <Case when="the page, or `url`, is not on https" fails="`-32603`">nothing opens</Case>
     <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that is open is used again</Request>
     <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>
     <Request to="program">answers with the name and the icon of the app, its address without its query, its chains</Request>
