@@ -236,13 +236,21 @@ A deposit signed twice is paid twice. Let the user sign again only when the firs
 | What the wait gives | What the row shows | Is it safe to sign again? |
 | --- | --- | --- |
 | the receipts | `done` | nothing is left to sign |
-| `TxReverted`, `TxDropped` | `failed`, and why | **yes**: the first one is over. A click signs again |
+| `TxReverted`, `TxDropped` | `failed`, and why | **yes**, what `receipts` does not show as a success. A click signs the whole row again: see below |
 | `TxLost` | `unsure`: look in your wallet | **no**: it may still be mined. The user looks in their wallet first, then says what they saw |
 | `RpcError`, `TransportError`, `SignerError` | `unsure`: no answer yet | **no**: nobody knows yet. A click waits again and signs nothing |
 
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for the failures of the second
 line. `settled` forgets the pending there, and keeps it for the other two. It asks a node that
 does not answer again by itself, every 5 seconds for a minute.
+
+**A row is made to be signed whole.** Its calls are one transaction, or one batch where all are made
+or none, so nothing of a `failed` row was made. For a list you send another way, such as several
+transactions of a local key, look at `receipts` first: some of them may be successes.
+
+**A wallet can say "reverted" of a deposit that went through.** The wait compares its word with the
+chain. When they differ it fails with `TxLost`, and the row is `unsure`: no click signs again
+before the user has looked.
 
 **A wallet can fail after it sent.** A `SignerError` from `Tx.submit` does not say that nothing
 was signed, so the row is `unsure` too. For a batch, a click asks the wallet for its id. For one
