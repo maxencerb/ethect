@@ -276,6 +276,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
 | `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
+| `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |
 | `SiweMalformed` | [`Siwe.make`](/reference/siwe/make/#malformed), and what reads a sign-in | The text is no sign-in message, or a field cannot be in one. `field` says which |
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
@@ -329,8 +330,8 @@ Schema for them.
 
 `InvalidAddressError`, `InvalidHexError`, `AmountError` and `SignatureError` are not Schemas:
 they are what reading a person's input fails with, and a program that only does that ships
-nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError`: a phrase
-stays where it is typed. Nor are the four of a sign-in: a server answers with their `message`.
+nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError` and
+`KeystoreError`: a phrase and a password stay where they are typed. Nor are the four of a sign-in: a server answers with their `message`.
 Nor are `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
 that has them.
 

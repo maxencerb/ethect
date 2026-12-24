@@ -329,6 +329,7 @@ export const parts = [
               { label: "connected", slug: "reference/signing/connected" },
             ],
           },
+          { label: "Keystore files", badge: "Keystore", slug: "reference/keystore" },
           {
             label: "Signatures",
             badge: "Signature",

@@ -124,6 +124,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `mnemonicToAccount(phrase, { addressIndex })` | [`Mnemonic.signer(phrase, { paths: [Mnemonic.path(n)] })`](/reference/mnemonic/signer/) | From `@ethect/core/mnemonic`. One signer, one account per path. Check the phrase first with [`Mnemonic.make`](/reference/mnemonic/make/) |
 | `accountIndex`, `changeIndex`, `path` | the path as a string: `"m/44'/60'/1'/0/0"` | [Which account is at which path](/guides/seed-phrases/#which-account-is-at-which-path) |
 | `generateMnemonic(english)` | [`Mnemonic.generate(english)`](/reference/mnemonic/generate/) | `{ words: 24 }` where viem takes 256 bits. Ten lists, [each an import](/reference/mnemonic/#the-word-lists) |
+| none: ox has `Keystore` | [`Keystore.decrypt(file, password)`](/reference/keystore/#decrypt) | The files of geth, Foundry and ethers. The key it gives goes to `Signer.privateKey` |
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |

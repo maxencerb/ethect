@@ -53,6 +53,11 @@ const FromEnvironment = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), 
 Signer.privateKey(process.env["PRIVATE_KEY"] ?? "");
 ```
 
+### A key in an encrypted file
+
+[`Keystore.decrypt`](/reference/keystore/) gives the key of a file of Foundry, geth or ethers, as
+this function takes it.
+
 ### One key on several chains
 
 The signer signs for the chain of the transport it is called with. One key works on every

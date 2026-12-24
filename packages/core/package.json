@@ -54,6 +54,7 @@
     "./Signing": "./dist/signer/Signing.mjs",
     "./TypedData": "./dist/signer/TypedData.mjs",
     "./Delegation": "./dist/delegation/Delegation.mjs",
+    "./Keystore": "./dist/keystore/Keystore.mjs",
     "./Signature": "./dist/crypto/Signature.mjs",
     "./Transaction": "./dist/crypto/Transaction.mjs",
     "./Wallets": "./dist/wallets/Wallets.mjs",

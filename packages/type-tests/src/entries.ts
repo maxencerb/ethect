@@ -20,7 +20,7 @@ export type { Deep };
 type Values = "Amount" | "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call" | "Deploy";
 type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626" | "Erc2612";
-type Sending = "Tx" | "Signer" | "Signing" | "Wallets" | "Connection";
+type Sending = "Tx" | "Signer" | "Signing" | "Keystore" | "Wallets" | "Connection";
 type Signed = "Signature" | "Transaction" | "Permit" | "TypedData" | "Delegation";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";

@@ -283,6 +283,83 @@ export const signing = {
       },
     ],
   },
+  "reference/keystore": {
+    question: "How does a password give back the key of a file?",
+    paths: [
+      {
+        label: "Decrypt",
+        summary: "Check the password against the file, then decrypt the key.",
+        demo: {
+          api: "Keystore.decrypt(file, password)",
+          moves: [
+            ["test", ["65536 rounds", "4194304 at most"], "Derived", "Accepted"],
+            ["hash", ["password", "salt"], "Derived", "32 bytes"],
+            ["hash", ["16 bytes", "0x4ebb…eb30"], "Mac", "0x5da7…c80c"],
+            ["decode", "0x4ebb…eb30", "Key", "Hidden"],
+            ["hash", "public key", "Key", "0xf39f…2266"],
+          ],
+        },
+        names: ["Read", "Derive", "Mac", "Decrypt", "Address"],
+        steps: [
+          ["Program", "Read each field of the file, and what it asks for.", "Read the file"],
+          ["Program", "Make 32 bytes of the password with scrypt: the slow step.", "scrypt"],
+          [
+            "Program",
+            "Hash 16 of them with the encrypted key, and compare with the `mac` of the file.",
+            "Check the password",
+          ],
+          ["Program", "Decrypt the key with the 16 others, into a `Redacted`.", "AES-128-CTR"],
+          [
+            "Program",
+            "Derive the address of the key. It is the one the file names, when it names one.",
+            "Check the address",
+          ],
+        ],
+      },
+      {
+        label: "Wrong password",
+        summary: "Refuse the password before anything is decrypted.",
+        demo: {
+          api: "Keystore.decrypt → WrongPassword",
+          moves: [
+            ["hash", ["wrong password", "salt"], "Derived", "32 bytes"],
+            ["test", ["0x91c2…07de", "0x5da7…c80c"], "Mac", "Different", true],
+            ["store", "WrongPassword", "Error", "KeystoreError", true],
+          ],
+        },
+        names: ["Derive", "Mac", "Reject"],
+        steps: [
+          ["Program", "Make 32 bytes of the password with scrypt.", "scrypt"],
+          ["Program", "Their hash is not the `mac` of the file.", "Check the password"],
+          ["Program", "Fail with `WrongPassword`. Nothing was decrypted.", "WrongPassword"],
+        ],
+      },
+      {
+        label: "Encrypt",
+        summary: "Write a new file with a salt of its own.",
+        demo: {
+          api: "Keystore.encrypt(key, password)",
+          moves: [
+            ["store", "random", "Derived", "Salt"],
+            ["hash", ["password", "salt"], "Derived", "32 bytes"],
+            ["encode", "key", "File", "0x4ebb…eb30"],
+            ["pack", ["cipher", "salt", "mac"], "File", "JSON"],
+          ],
+        },
+        names: ["Salt", "Derive", "Encrypt", "Write"],
+        steps: [
+          ["Program", "Draw a new salt.", "Random bytes"],
+          ["Program", "Make 32 bytes of the password with the scrypt of geth.", "scrypt"],
+          ["Program", "Encrypt the key with 16 of them.", "AES-128-CTR"],
+          [
+            "Program",
+            "Write what decrypts it as JSON, and never the password.",
+            "Text of the file",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/signing/private-key": {
     question: "How does one key sign both values without a node?",
     paths: [
