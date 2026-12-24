@@ -26,7 +26,7 @@ import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import { about } from "../../contract/internal/error.ts";
 import { noData, TypeId } from "../../contract/internal/function.ts";
-import { toCode } from "../../delegation/code.ts";
+import { delegatedIn } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import { lone, nobody } from "../../internal/beside.ts";
@@ -162,10 +162,7 @@ const delegated = (address: Address.Address, simulated: Simulated): Simulated =>
   const { from, stateOverride, authorizationList = [] } = simulated;
   return {
     ...simulated,
-    stateOverride: {
-      ...stateOverride,
-      [from]: { ...stateOverride?.[from], code: toCode(address) },
-    },
+    stateOverride: delegatedIn(from, address, stateOverride),
     authorizationList: [...authorizationList, unsigned(address, 0)],
   };
 };
