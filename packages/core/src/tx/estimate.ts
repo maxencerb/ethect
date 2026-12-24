@@ -29,10 +29,10 @@ import * as Fees from "../signer/local/fees.ts";
 import * as Gas from "../signer/local/gas.ts";
 import { explained } from "../signer/unsent.ts";
 import type * as Transport from "../transport/service.ts";
-import { reverted } from "./declared.ts";
 import type { TxReverted, TxUnsupported } from "./errors.ts";
 import { Options } from "./options.ts";
 import type { Cost, EstimateOptions, Fields } from "./Tx.ts";
+import { measured } from "./why.ts";
 
 /** What a node says of an account it would not run the calls for: a refusal, or a revert that says nothing. */
 const mayBeFunds = (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
@@ -63,7 +63,7 @@ const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market)
 });
 
 /**
- * What the calls cost to send. Sends nothing, needs no signer, and works even when the account
+ * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
  * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
  * calls is in neither.
@@ -124,7 +124,9 @@ export const estimate: <
     },
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(found, { calls }, []))),
+    Effect.catchTag("EstimateReverted", (found) =>
+      measured(found, calls, encoded, from, funding(from)),
+    ),
   );
   const sum = (of: (gas: Gas.Measured, price: (typeof prices)[number]) => bigint) =>
     gas.reduce((total, each, index) => total + of(each, prices[index]!), 0n);

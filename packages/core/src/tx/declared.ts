@@ -5,6 +5,7 @@
  */
 import * as Err from "../contract/Err.ts";
 import { about } from "../contract/internal/error.ts";
+import type { RpcError } from "../errors/RpcError.ts";
 import { lone } from "../internal/beside.ts";
 import type { Calls, Constructors } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -21,28 +22,51 @@ export interface Known {
   readonly data?: Hex.Hex | undefined;
 }
 
+/** Why a call reverted, as `Tx.Reverted` says it. */
+export interface Why {
+  /** One of the errors declared, or a plain revert. */
+  readonly reason: unknown;
+  /** What the node said of a contract behind that failed and did not revert. */
+  readonly cause?: RpcError;
+}
+
+/** The place of the call that reverted, among those of its signature, when it is known. */
+export const placeOf = ({ call }: Known, source: Source): number | undefined => {
+  if ("errors" in source) {
+    return call !== undefined && Number.isInteger(call) && call >= 0 ? call : undefined;
+  }
+  const at = source.calls.length === 1 ? 0 : call;
+  return at !== undefined && at in source.calls ? at : undefined;
+};
+
+/** What the revert data is read with: the errors of the call that reverted first. */
+export const errorsOf = (known: Known, source: Source): Constructors => {
+  if ("errors" in source) return source.errors;
+  const at = placeOf(known, source);
+  return Err.of(at === undefined ? source.calls : [source.calls[at]!, ...source.calls]);
+};
+
 /**
  * The failure of what reverted. Alone in its signature, a call is the one that reverted, whether
  * it is named or not. An index of no call, which a signer may have read from the revert data of
  * someone else's contract, says nothing. The failure names the call that is known.
  */
 export const reverted = (
-  { call, alone = false, data = "0x" }: Known,
+  known: Known,
   source: Source,
   receipts: ReadonlyArray<Receipt.Receipt>,
+  { reason, cause }: Why = { reason: Err.decode(errorsOf(known, source), known.data ?? "0x") },
 ): TxReverted<unknown> => {
   const calls = "calls" in source ? source.calls : undefined;
-  const said = calls?.length === 1 ? 0 : call;
-  const within = calls?.length ?? Number.POSITIVE_INFINITY;
-  const known = said !== undefined && Number.isInteger(said) && said >= 0 && said < within;
-  const errors =
-    "errors" in source
-      ? source.errors
-      : Err.of(known ? [...source.calls.slice(said, said + 1), ...source.calls] : source.calls);
-  const reason = Err.decode(errors, data);
-  const failure = new TxReverted({ reason, receipts, ...(known && { call: said }) });
+  const call = placeOf(known, source);
+  const failure = new TxReverted({
+    reason,
+    receipts,
+    ...(call !== undefined && { call }),
+    ...(cause && { cause }),
+  });
   return about(
-    lone(failure, calls === undefined ? alone : calls.length === 1),
-    known ? calls?.[said] : undefined,
+    lone(failure, calls === undefined ? (known.alone ?? false) : calls.length === 1),
+    call === undefined ? undefined : calls?.[call],
   );
 };

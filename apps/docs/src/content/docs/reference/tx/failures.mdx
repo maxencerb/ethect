@@ -155,8 +155,10 @@ and a batch that reverts reverts with what that code gives. So the `reason` may 
 declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
 that failed, as 32 bytes, followed by what that call reverted with.
 
-A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`
-alone: there the node answers for each call, and says why one failed when it did not revert.
+A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`:
+there the node answers for each call, and says why one failed when it did not revert. A
+[deterministic deployment](/reference/deploy/#deterministic) has one too, when its constructor
+failed that way: for a contract too large.
 A revert has no `cause`: its `reason` holds what the node said. What the node said ends the
 `message`:
 
@@ -276,7 +278,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `fields.gas`, or plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
 | `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, or transaction fields that the wallet decides itself, as one of a smart account does | leave the fields out, or use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
-| `"creation"` | a call has no `to`, and the wallet creates no contract: in a batch, from a smart account, or at all | deploy through a factory contract, or use another signer |
+| `"creation"` | a deployment, a call with no `to`, is asked to go in a batch or with a capability, or of a signer that creates no contract, such as a smart account | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 
 ## Tx.Partial
 

@@ -17,7 +17,7 @@ import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
-import { TxPartial, TxUnsupported } from "../tx/errors.ts";
+import { creation, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 
@@ -146,12 +146,7 @@ const service = (
         return yield* unsupported("atomic", "This TestSigner runs no several calls as one");
       }
       const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
-      if (batch.length < calls.length) {
-        return yield* unsupported(
-          "atomic",
-          "A deployment cannot be one of several calls run as one",
-        );
-      }
+      if (batch.length < calls.length) return yield* creation();
       const request = { ...Batch.request(from, batch), ...set(fields) };
       const gas = yield* gasOf(
         request,

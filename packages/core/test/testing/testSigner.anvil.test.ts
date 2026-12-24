@@ -361,7 +361,7 @@ anvil("TestSigner: several calls as one", (it) => {
 
       const deployment: Call.Encoded = { to: undefined, data: Probe.creation, value: 0n };
       const refused = yield* Effect.flip(submit(alice, [call(probe, set(1n)), deployment]));
-      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "creation");
     }).pipe(Effect.provide(Batching)),
   );
 

@@ -91,6 +91,29 @@ describe("Signer.wallet: one call", () => {
     }).pipe(node()),
   );
 
+  it.effect("goes in no batch when it deploys: the wallet is not asked", () =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
+      const alone = { ...submission, calls: [creation] };
+      const paid = { paymasterService: { url: "https://example.com" } };
+      for (const request of [
+        { ...submission, calls: [transfer, creation] },
+        { ...submission, calls: [transfer, creation], atomic: false },
+        { ...alone, capabilities: paid },
+      ]) {
+        const error = yield* Effect.flip(signer.submit(request));
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "creation");
+      }
+      assert.deepStrictEqual(asked(provider), []);
+      // a capability it can do without is left out
+      const optional = { paymasterService: { url: "https://example.com", optional: true } };
+      const pending = yield* signer.submit({ ...alone, capabilities: optional });
+      assert.strictEqual(pending._tag, "Transactions");
+    }).pipe(node()),
+  );
+
   it.effect("stays a transaction when the capabilities asked for are none", () =>
     Effect.gen(function* () {
       const provider = willing();
@@ -484,18 +507,18 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }).pipe(node()),
   );
 
-  it.effect("-32602 to a batch that deploys is TxUnsupported creation, and names the way", () =>
+  it.effect("a batch that deploys is TxUnsupported creation, before the wallet is asked", () =>
     Effect.gen(function* () {
       const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
-      const refusing = { wallet_sendCalls: refuses(-32602) };
-      const deploys = { ...submission, calls: [approve, creation] };
-      assert.strictEqual((yield* outcome(refusing, deploys)).as, "TxUnsupported creation");
-      // without one, the wallet does not say what it did not like
-      assert.strictEqual((yield* outcome(refusing, several)).as, "SignerError Unknown");
-      const signer = yield* over(willing(refusing));
-      const { message } = yield* Effect.flip(signer.submit(deploys));
-      assert.include(message, "deploy through a factory contract");
-      assert.include(message, "refused with -32602");
+      const signer = yield* over(willing({ wallet_sendCalls: refuses(-32602) }));
+      const error = yield* Effect.flip(
+        signer.submit({ ...submission, calls: [approve, creation] }),
+      );
+      assert.strictEqual(tagged(error), "TxUnsupported creation");
+      assert.include(error.message, "Deploy.deterministic");
+      assert.notInclude(error.message, "refused with");
+      // the wallet does not say what it did not like in a batch it was asked
+      assert.strictEqual(tagged(yield* Effect.flip(signer.submit(several))), "SignerError Unknown");
     }).pipe(node()),
   );
 
@@ -515,43 +538,16 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const said = "the wallet's own words";
       const script = {
         eth_sendTransaction: refuses(4200, said),
-        wallet_sendCalls: refuses(4200, said),
-        wallet_getCapabilities: gives({ "0x1": { atomic: { status: "supported" } } }),
       };
-      const alone = yield* outcome(script, { ...submission, calls: [creation] });
-      const batched = yield* outcome(script, { ...several, calls: [transfer, creation] });
-      for (const { as, error } of [alone, batched]) {
-        assert.strictEqual(as, "TxUnsupported creation");
-        assert.isTrue(error.message.startsWith(said), error.message);
-        assert.include(error.message, "may create no contract");
-        assert.include(error.message, "deploy through a factory contract");
-      }
+      const { as, error } = yield* outcome(script, { ...submission, calls: [creation] });
+      assert.strictEqual(as, "TxUnsupported creation");
+      assert.isTrue(error.message.startsWith(said), error.message);
+      assert.include(error.message, "may create no contract");
+      assert.include(error.message, "Deploy.deterministic");
       // any other refusal is what it was
-      const other = { eth_sendTransaction: refuses(-32000), wallet_sendCalls: refuses(5760) };
+      const other = { eth_sendTransaction: refuses(-32000) };
       const node = yield* outcome(other, { ...submission, calls: [creation] });
       assert.strictEqual(node.as, "SignerError Unknown");
-      const refused = yield* outcome(other, { ...several, calls: [transfer, creation] });
-      assert.strictEqual(refused.as, "TxUnsupported atomic");
-    }),
-  );
-
-  it.effect("4200 to it in a batch is atomic, from a wallet that is not known to batch", () =>
-    Effect.gen(function* () {
-      // it creates contracts, and has no wallet_sendCalls
-      const able = { eth_sendTransaction: gives(HASH), wallet_sendCalls: refuses(4200) };
-      const optional = { paymasterService: { url: "https://example.com", optional: true } };
-      const deployment = { ...submission, calls: [creation], capabilities: optional };
-      const answers = [
-        {},
-        { wallet_getCapabilities: gives({}) },
-        { wallet_getCapabilities: gives({ "0x1": { atomic: { status: "unsupported" } } }) },
-        { wallet_getCapabilities: refuses(4100) },
-      ];
-      for (const answer of answers) {
-        const failed = yield* outcome({ ...able, ...answer }, deployment);
-        assert.strictEqual(failed.as, "TxUnsupported atomic");
-        assert.notInclude(failed.error.message, "contract");
-      }
     }),
   );
 

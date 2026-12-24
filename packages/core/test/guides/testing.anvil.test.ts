@@ -8,6 +8,7 @@ import {
   type Address,
   Block,
   Contract,
+  Deploy,
   Eip1193,
   Erc20,
   type Hex,
@@ -115,17 +116,14 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 
 // --- A contract of your own on the test chain --------------------------------------
 
-/** Deploys a contract from its creation code, and gives its address. */
-const deploy = (creation: Hex.Hex) =>
-  Effect.map(Tx.send({ data: creation }), (receipt) => receipt.contractAddress!);
-
 // ERC-20 is built in. This adds what the token of the test has more: anyone mints.
 const Token = Contract.extend(Erc20, Abi.parse(["function mint(address to, uint256 value)"]));
 
 /** In a test: a token of its own on the test's chain, with five units for `owner`. */
-const staged = (creation: Hex.Hex, owner: Address.Address) =>
+const staged = (bytecode: string, owner: Address.Address) =>
   Effect.gen(function* () {
-    const token = yield* deploy(creation);
+    const deployToken = Deploy.parse(["constructor()"], bytecode);
+    const token = yield* deployToken().pipe(Tx.send, Effect.flatMap(Deploy.deployed));
     yield* Token(token).mint(owner, 5n).pipe(Tx.send);
     return token; // its address: `Token.balanceOf(owner)` read there is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
@@ -195,8 +193,12 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 // --- What a test keeps ----------------------------------------------------------
 
 /** Deploys a contract from the first account of a fresh node: at the address a test before got. */
-const first = (creation: Hex.Hex) =>
-  deploy(creation).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
+const first = (bytecode: string) =>
+  Deploy.parse(["constructor()"], bytecode)().pipe(
+    Tx.send,
+    Effect.flatMap(Deploy.deployed),
+    Effect.provide(TestSigner.layer({ unattended: true })),
+  );
 
 // In order: the second test deploys another contract at the address the first one used.
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(

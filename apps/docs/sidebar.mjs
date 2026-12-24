@@ -64,6 +64,7 @@ export const parts = [
               { label: "Decode and watch events", slug: "guides/events" },
               { label: "Errors", slug: "guides/errors" },
               { label: "Amounts and decimals", slug: "guides/amounts" },
+              { label: "Deploy a contract", slug: "guides/deploy" },
             ],
           },
           // What a read keeps, under the word a reader looks for: the common case first, then
@@ -149,6 +150,7 @@ export const parts = [
               { label: "rules", slug: "reference/contract/rules" },
             ],
           },
+          { label: "Deployments", badge: "Deploy", slug: "reference/deploy" },
           { label: "ERC-20 token", badge: "Erc20", slug: "reference/standards/erc20" },
           { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },

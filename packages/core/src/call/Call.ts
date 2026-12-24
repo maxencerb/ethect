@@ -82,6 +82,24 @@ export interface Write<
   readonly value?: M extends "payable" ? bigint | undefined : undefined;
 }
 
+/**
+ * A deployment, as data: a constructor with its arguments, and no address. `Deploy` gives one, and
+ * `Tx.send` sends it. What it returns, which `Tx.simulate` gives, is the code the contract is left
+ * with.
+ */
+export interface Creation<
+  out E = never,
+  out M extends "payable" | "nonpayable" = "nonpayable",
+  out F = never,
+>
+  extends Pipeable.Pipeable {
+  readonly to?: undefined;
+  /** The constructor and its arguments, and the bytecode they are put after. */
+  readonly data: Fn.Data<Hex.Hex, E, M, F> & { readonly bytecode: string };
+  /** Wei sent with the deployment: only a payable constructor takes some (`Tx.value`). */
+  readonly value?: M extends "payable" ? bigint | undefined : undefined;
+}
+
 /** The call that the data of a function makes at an address: read when it only reads, sent otherwise. */
 export type Of<D> =
   D extends Fn.Data<infer A, infer E, infer M, infer F>
@@ -107,7 +125,8 @@ export interface Raw {
  * { to, data: Erc20.transfer(to, n) }      any function: no value
  * { to, data: "0x…", value }               raw bytes
  * { to, value }                            ether alone
- * { data: bytecode }                       no `to`: a deployment
+ * deployVault(token, cap)                  a constructor's data and no `to`: a deployment (`Deploy`)
+ * { data: "0x…" }                          raw bytes and no `to`: a deployment
  * ```
  *
  * The data of a function whose mutability is not known, one of a JSON ABI read at run time,
@@ -124,6 +143,16 @@ export type Call<A = unknown, E = never, F = never> =
   | {
       readonly to: Address.Address;
       readonly data: Fn.Data<A, E, Fn.Mutability, F>;
+      readonly value?: undefined;
+    }
+  | {
+      readonly to?: undefined;
+      readonly data: Fn.Data<A, E, "payable", F> & { readonly bytecode: string };
+      readonly value?: bigint | undefined;
+    }
+  | {
+      readonly to?: undefined;
+      readonly data: Fn.Data<A, E, Fn.Mutability, F> & { readonly bytecode: string };
       readonly value?: undefined;
     }
   | {
@@ -275,14 +304,16 @@ export const Reader: Context.Service<Reader, Reader> = reader;
 
 /**
  * Gives a stable name for a call: a cache key. The address, the signature of the function, the
- * arguments and the value, as text. Nothing is encoded, so it cannot fail.
+ * arguments and the value, as text. A constructor is named by its bytecode: every contract has one
+ * of the same name. Nothing is encoded, so it cannot fail.
  */
-export const key = (call: Call<any, any, any>): string =>
-  written(
-    typeof call.data === "object"
-      ? [call.to, call.data.fn.signature, call.data.args, call.value ?? 0n]
-      : [call.to, call.data ?? "0x", [], call.value ?? 0n],
-  );
+export const key = (call: Call<any, any, any>): string => {
+  if (typeof call.data !== "object")
+    return written([call.to, call.data ?? "0x", [], call.value ?? 0n]);
+  const { fn, args } = call.data;
+  const named = "bytecode" in call.data ? fn.selector : fn.signature;
+  return written([call.to, named, args, call.value ?? 0n]);
+};
 
 /**
  * Encodes the call as a transaction carries it. The only place a call is encoded. An argument a

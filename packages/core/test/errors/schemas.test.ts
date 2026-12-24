@@ -853,6 +853,24 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     );
   });
 
+  it("Tx.Unsupported crosses JSON with each of its reasons", () => {
+    const reasons = [
+      "atomic",
+      "upgradeRejected",
+      "capability",
+      "gas",
+      "signing",
+      "simulation",
+      "creation",
+    ] as const;
+    for (const reason of reasons) {
+      const failure = new Tx.Unsupported({ reason, message: "No" });
+      const back = acrossJson(Err.schema(Tx.Unsupported), failure);
+      assert.instanceOf(back, Tx.Unsupported);
+      assert.isTrue(Equal.equals(back, failure));
+    }
+  });
+
   it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {
     const DepositFailure = Schema.Union([
       Tx.Reverted.schema([Err.schema(ExceededMaxDeposit), Err.schema(EnforcedPause)]),

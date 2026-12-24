@@ -35,6 +35,11 @@ export interface Capabilities {
   readonly atomic: "supported" | "ready" | "unsupported";
   /** Signs without asking anyone: a local key. Several transactions can go out at once. */
   readonly unattended: boolean;
+  /**
+   * `false`: it sends calls to contracts alone, and no deployment, a call without `to`. A list
+   * with one is then refused before any of it goes out. Left out by a signer that takes them.
+   */
+  readonly creates?: false;
   /** Every capability a wallet reports for the chain, as it reports them. */
   readonly all: Readonly<Record<string, unknown>>;
 }

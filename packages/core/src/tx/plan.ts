@@ -15,6 +15,12 @@
  * neither                          one per call    TxUnsupported    one per call
  *
  * * `atomic: false` on that step: the calls go out together, not as one.
+ *
+ * A call without `to`, a deployment, is never one of several run as one: no wallet is known to
+ * take one in a batch. Under "auto" it is a step of its own, with the calls before it in one step
+ * and those after it in another. Under "atomic" it is TxUnsupported "creation". So is a list that
+ * has one, under any batch, for a signer that deploys nothing (`creates: false`): it is asked what
+ * it can do before any call goes out.
  * ```
  */
 import { Effect } from "effect";
@@ -27,7 +33,7 @@ import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxUnsupported } from "./errors.ts";
+import { creation, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
@@ -51,9 +57,30 @@ const notAsOne = () =>
       'The signer cannot run several calls as one, all or nothing. Plan them with batch: "auto" or "never" instead',
   });
 
+const createsNothing = () =>
+  new TxUnsupported({
+    reason: "creation",
+    message:
+      "The signer sends calls to contracts, and a deployment, a call without `to`, is none: nothing was sent. Deploy.deterministic deploys through a factory, with a call the signer takes",
+  });
+
 // The types of the four functions are written with public names alone, helpers of
 // `src/internal/` left out: a program that exports what one of them gives, with
 // `declaration: true`, has to be able to name every part of it.
+
+/** Whether a call deploys a contract itself: it has no address. */
+export const creates = (call: Calls[number]): boolean => call.to === undefined;
+
+/** The calls in order, those that may run as one together, and each deployment alone. */
+const apart = (calls: Calls): ReadonlyArray<Calls> => {
+  const groups: Array<Array<Calls[number]>> = [];
+  calls.forEach((call, index) => {
+    const before = calls[index - 1];
+    if (before === undefined || creates(call) || creates(before)) groups.push([call]);
+    else groups.at(-1)!.push(call);
+  });
+  return groups;
+};
 
 /** Says how many signatures the calls take, and what is in each. Asks nothing of the user. */
 export const plan: <
@@ -92,11 +119,18 @@ export const plan: <
     chainId,
   });
   const each = calls.map((call) => step([call], true));
-  // One call is one signature, and so is each call when none may go together: nothing to ask.
-  if (calls.length < 2 || batch === "never") return each;
+  const deploys = calls.some(creates);
+  // One call is one signature, and so is each call when none may go together: nothing to ask,
+  // but of a deployment, which would be refused once the calls before it went out.
+  if (calls.length < 2 || (batch === "never" && !deploys)) return each;
   const signer = yield* Sender;
   const can = yield* signer.capabilities(from, chainId);
-  if (can.atomic !== "unsupported") return [step(calls, true)];
+  if (deploys && can.creates === false) return yield* createsNothing();
+  if (batch === "never") return each;
+  if (can.atomic !== "unsupported") {
+    if (batch === "atomic" && deploys) return yield* creation();
+    return apart(calls).map((group) => step(group, true));
+  }
   if (batch === "atomic") return yield* notAsOne();
   return can.unattended ? [step(calls, false)] : each;
 }) as never;

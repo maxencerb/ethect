@@ -359,11 +359,11 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"signing"` | one call with `fields` set, and the wallet answers `4200`: this wallet sets the nonce, the gas and the fees itself |
-| `TxUnsupported` | `"creation"` | a call without `to`, and the wallet answers `4200`: it may create no contract. For a batch, only when the wallet's capabilities say that it batches: it is `"atomic"` from any other |
+| `TxUnsupported` | `"creation"` | a call without `to`, and the wallet answers `4200`: it may create no contract |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
-| `TxUnsupported` | `"creation"` | `-32602`, for a batch with a call that has no `to`: the wallet deploys nothing there |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability |
+| `TxUnsupported` | `"creation"` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
 `capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no

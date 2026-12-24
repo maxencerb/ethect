@@ -76,6 +76,9 @@ export const label = ({ step }: Row) =>
     .map(({ data }) => (typeof data === "object" ? data.fn.name : "transfer"))
     .join(" + ");
 
+// Why a wallet does not take calls together, and may take each alone. Any other refusal is shown.
+const APART: ReadonlyArray<string> = ["atomic", "upgradeRejected", "gas"];
+
 // One click: one signature, then its block. `update` is the `setState` of that row.
 const sign = (step: Tx.Step, update: (change: Partial<Row>) => void) =>
   Effect.gen(function* () {
@@ -107,8 +110,9 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
   const next = () => {
     const { step } = row!;
     const update = (change: Partial<Row>) => {
+      const { error } = change;
       // The wallet will not take the calls as one after all: plan again, one row per call.
-      if (change.error?._tag === "TxUnsupported") setBatch("never");
+      if (error instanceof Tx.Unsupported && APART.includes(error.reason)) setBatch("never");
       setRows((rows) => rows?.map((row) => (row.step === step ? { ...row, ...change } : row)));
     };
     void run(sign(step, update));
@@ -176,6 +180,7 @@ submits the first row that is not done, then waits for its block.
 | has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
 | refuses a signature | that row is `failed`, with `SignerRejected` | asks again for the same row |
 | declines the upgrade a batch needs, or has a wallet that refuses the batch | planned again: two rows, and no error shown | one click each |
+| has a wallet that cannot do what is asked, one by one either | that row is `failed`, with what the wallet said. Nothing went out | asks again for the same row |
 | sees a call revert | that row is `failed`, with the reason | asks again for the same row |
 | changes account in the wallet | planned again, for that account | starts over |
 | comes back with a wallet that does not know their batch | `failed`, with what the wallet said | asks that wallet again, and signs nothing |

@@ -5,7 +5,9 @@
  * ```text
  * eth_getTransactionByHash(hash)                           what was sent
  * eth_call({ from, to, data, value, gas }, block - 1)      run again, on the block before its own
- *   it reverts          → the revert data                                    declared.ts reads it
+ *   it reverts          → the revert data, read with the errors given (`why.ts`)
+ *   it passes           → an error that knows of a revert with no data looks in its own block:
+ *                         a contract deployed there since, `Deploy.AlreadyDeployed`
  *   anything else       → a revert with no data
  * ```
  *
@@ -13,26 +15,36 @@
  * be run again: it is a revert with no data.
  */
 import { Effect } from "effect";
+import * as Err from "../../contract/Err.ts";
 import { ask } from "../../internal/ask.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import type { Constructors } from "../../internal/calls.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
+import { why } from "../why.ts";
 import { carriedBy } from "./carried.ts";
 
-/** The data of a revert nothing is known of. */
-const unknown = (): Hex.Hex => "0x";
+/** A revert nothing is known of. */
+const unknown = (): Declared.Why => ({ reason: Err.decode([], "0x") });
 
-/** A reverted transaction, run again on the block before its own: it fails as that run does. */
-const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
+/** A reverted transaction, run again on the block before its own, and why that run reverts. */
+const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, errors: Constructors) {
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
   const carried = sent === null ? undefined : carriedBy(sent);
   if (sent === null || carried === undefined) return unknown();
   const { from, gas } = sent;
   const { to, input, value } = carried;
+  const block = receipt.blockNumber - 1n;
+  const hidden = {
+    from,
+    call: { to: to ?? undefined, data: input, value },
+    before: [],
+    block,
+    stateOverride: undefined,
+  };
   const request = {
     from,
     data: input,
@@ -40,21 +52,24 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
     ...(gas !== undefined && { gas }),
     ...(to !== null && { to }),
   };
-  return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
+  return yield* ask(call(request, block)).pipe(
+    Effect.andThen(why(errors, "0x", { ...hidden, mined: receipt.blockNumber })),
+    Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
+      why(errors, data ?? "0x", hidden),
+    ),
+  );
 });
 
 /**
- * The data a reverted transaction reverted with. It never fails. A run that does not revert
- * again, a node that no longer has that state and a node that does not answer all leave it empty:
+ * Why a transaction reverted. It never fails. A run that does not revert
+ * again, a node that no longer has that state and a node that does not answer all leave it unknown:
  * the receipt has said what matters.
  */
-const dataOf = (receipt: Receipt.Receipt): Effect.Effect<Hex.Hex, never, Transport> =>
-  ranAgain(receipt).pipe(
-    Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-      Effect.succeed(data ?? unknown()),
-    ),
-    Effect.catch(() => Effect.succeed(unknown())),
-  );
+const reasonOf = (
+  receipt: Receipt.Receipt,
+  errors: Constructors,
+): Effect.Effect<Declared.Why, never, Transport> =>
+  Effect.catch(ranAgain(receipt, errors), () => Effect.succeed(unknown()));
 
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
@@ -70,6 +85,7 @@ export const succeeded: (
     const index = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[index];
     if (reverted === undefined) return receipts;
-    const known = { ...callOf(index), data: yield* dataOf(reverted) };
-    return yield* Declared.reverted(known, source, receipts);
+    const known = callOf(index);
+    const said = yield* reasonOf(reverted, Declared.errorsOf(known, source));
+    return yield* Declared.reverted(known, source, receipts, said);
   });

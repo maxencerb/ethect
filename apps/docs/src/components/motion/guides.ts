@@ -1,6 +1,97 @@
 import type { Trace } from "./trace.ts";
 
 export const guides = {
+  "guides/deploy": {
+    question: "How does a bytecode become a contract at an address?",
+    paths: [
+      {
+        label: "Plain",
+        summary: "Send the bytecode and two arguments, and read the address in the receipt.",
+        demo: {
+          api: 'deploySavings("Main", 1000n)',
+          moves: [
+            ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
+            ["Node", "run constructor", "Data", "accepted"],
+            ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
+            ["decode", "contractAddress", "Savings", "0x5fbd…0aa3"],
+          ],
+        },
+        names: ["Encode", "Try", "Send", "Address"],
+        steps: [
+          [
+            "Program",
+            "Write the arguments after the bytecode: `bytecode ‖ abi(name, cap)`.",
+            "Bytecode + arguments",
+          ],
+          [
+            "Node",
+            "`eth_estimateGas` runs the constructor. One that reverts stops here.",
+            "eth_estimateGas",
+          ],
+          ["Program", "`Tx.send` signs a transaction with no `to`, and waits.", "Tx.send"],
+          [
+            "Program",
+            "`Deploy.deployed` gives the `contractAddress` of the receipt.",
+            "Deploy.deployed",
+          ],
+        ],
+      },
+      {
+        label: "Known address",
+        summary: "Compute the address first, then deploy through a factory most chains have.",
+        demo: {
+          api: "Deploy.deterministic(salt)",
+          moves: [
+            ["pack", ["salt", "init code"], "Address", "0x7c3a…91e2"],
+            ["Node", "code there?", "Code", "0x"],
+            ["Node", "call factory", "Receipt", "success"],
+            ["Node", "code there?", "Code", "0x6080…"],
+          ],
+        },
+        names: ["Compute", "Look", "Send", "Find"],
+        steps: [
+          [
+            "Program",
+            "Hash the factory, the salt and the init code. No request.",
+            "Deploy.address",
+          ],
+          ["Node", "`Deploy.find` asks for the code there. There is none yet.", "eth_getCode"],
+          [
+            "Program",
+            "`Tx.send` calls the factory, which runs CREATE2 with your salt.",
+            "salt + init code",
+          ],
+          [
+            "Node",
+            "The contract is at the address computed first, on this chain as on any other.",
+            "Code at the address",
+          ],
+        ],
+      },
+      {
+        label: "Already there",
+        summary: "Send the same deployment twice. The second stops before it is signed.",
+        demo: {
+          api: "deployment.pipe(Tx.send)",
+          moves: [
+            ["Node", "try the factory", "Revert", "no data"],
+            ["Node", "code there?", "Code", "0x6080…"],
+            ["test", ["same salt", "same code"], "Deploy", "Refused", true],
+          ],
+        },
+        names: ["Try", "Look", "Fail"],
+        steps: [
+          ["Node", "`eth_estimateGas` reverts. The factory gives no reason.", "Revert, no data"],
+          ["Node", "`eth_getCode` finds the contract at the address.", "eth_getCode"],
+          [
+            "Program",
+            "`TxReverted` has `AlreadyDeployed` as its `reason`, with the address in `at`.",
+            "AlreadyDeployed",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/amounts": {
     question: "How does `pay` turn text into a USDC transfer?",
     paths: [

@@ -313,6 +313,7 @@ anything is asked. So does a transaction read from bytes that holds blobs or aut
 | `Tx.Unsupported` | `"capability"` | the signer lacks a capability that is not `optional` |
 | `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1` |
 | `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign, or `fields` on a smart account |
+| `Tx.Unsupported` | `"creation"` | a deployment in a wallet's batch, among calls that take several signatures, or with a capability |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |

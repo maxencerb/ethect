@@ -18,7 +18,7 @@ import { expectType, type Same } from "./assert.js";
 export type { Deep };
 
 type Values = "Amount" | "Address" | "Hash" | "Hex" | "Quantity";
-type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call";
+type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call" | "Deploy";
 type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626" | "Erc2612";
 type Sending = "Tx" | "Signer" | "Signing" | "Wallets" | "Connection";
 type Signed = "Signature" | "Transaction" | "Permit" | "TypedData";

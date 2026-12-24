@@ -146,7 +146,7 @@ anvil("CoinbaseWallet", (it) => {
         const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
         const [alone, why] = yield* reasonOf({ ...sent, calls: [creation] });
         assert.strictEqual(alone, "creation");
-        assert.include(why!, "deploy through a factory contract");
+        assert.include(why!, "Deploy.deterministic");
         const [batched] = yield* reasonOf({ ...sent, calls: [call, creation] });
         assert.strictEqual(batched, "creation");
         const [reason, said] = yield* reasonOf({ ...sent, calls: [call], fields: { nonce: 4 } });

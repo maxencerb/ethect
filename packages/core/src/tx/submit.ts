@@ -21,12 +21,12 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
+import { creation, type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
-import { reverted } from "./declared.ts";
 import { Options } from "./options.ts";
-import { origin, plan } from "./plan.ts";
+import { creates, origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
+import { measured } from "./why.ts";
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
@@ -41,7 +41,10 @@ const notAsOne = () =>
 /** The one step the calls make together. A signer that would take several signatures cannot. */
 const together = Effect.fnUntraced(function* (input: Input, from: Address.Address | undefined) {
   const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
-  if (more.length > 0) return yield* notAsOne();
+  if (more.length > 0) {
+    const deploys = [step!, ...more].some(({ calls }) => calls.some(creates));
+    return yield* deploys ? creation() : notAsOne();
+  }
   // no call: a step of nothing, which asks no signature
   return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
 });
@@ -119,9 +122,10 @@ export const submit: <
     signer.capabilities(from, chainId),
   );
   const { id, fields } = options;
+  const encoded = yield* Effect.forEach(calls, Call.encode);
   return yield* signer
     .submit({
-      calls: yield* Effect.forEach(calls, Call.encode),
+      calls: encoded,
       atomic,
       from,
       chainId,
@@ -129,7 +133,5 @@ export const submit: <
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
       ...(fields !== undefined && { fields }),
     })
-    .pipe(
-      Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(found, { calls }, []))),
-    );
+    .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
 }) as never;

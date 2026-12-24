@@ -131,7 +131,8 @@ const urgent = (usdc: Address.Address, to: Address.Address) =>
 
 ## value
 
-`Tx.value(wei)` gives ether to the call of a payable function. It is no option of a send: it
+`Tx.value(wei)` gives ether to the call of a payable function, or to the deployment of a payable
+constructor. It is no option of a send: it
 changes the call, a call in and a call out, so it is piped before the verb. On a function that is
 not payable it does not compile.
 
@@ -161,8 +162,8 @@ Four keys have no piped form: they change what comes back, or name one request. 
 `<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`
 
 Each option is a function that takes an effect and gives it back, with its sends made that way.
-`Tx.value(wei)` takes the call of a payable function and gives it back with its value:
-`Call.Write<A, E, "payable">`.
+`Tx.value(wei)` takes the call of a payable function and gives it back with its value, of the type
+it had: a `Call.Write<A, E, "payable">`, or a `Call.Creation<E, "payable">`.
 
 ## Behavior
 

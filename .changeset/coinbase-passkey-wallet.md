@@ -24,5 +24,5 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
 
 Breaking changes:
 
-- **`TxUnsupported` has one more `reason`, `"creation"`.** `Signer.wallet` fails with it when a wallet answers 4200 to a call without `to`. It was `SignerError` `"Unknown"` for one call. A batch was `"atomic"`, and still is unless the capabilities of the wallet say that it takes batches.
+- **`TxUnsupported` has one more `reason`, `"creation"`.** `Signer.wallet` fails with it when a wallet answers 4200 to a call without `to`. It was `SignerError` `"Unknown"`.
 - **A wallet that answers 4200 to a transaction with `fields` set** now gives `TxUnsupported` `"signing"`. It was `SignerError` `"Unknown"`.

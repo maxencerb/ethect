@@ -94,8 +94,8 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 
 | Import from                 | Holds                                                                                                 |
 | --------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`,         |
-|                             | `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed                    |
+| `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, `Deploy`, and `Erc20`, `Erc721`, `Erc1155`,          |
+|                             | `Erc4626`, `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed         |
 |                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Block`                          |
 |                             | Wallets: `Wallets`, `Connection`, `Chain`                                                             |
 |                             | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                     |

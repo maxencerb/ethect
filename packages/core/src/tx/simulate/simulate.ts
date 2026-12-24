@@ -36,6 +36,7 @@ import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Options as Sending } from "../options.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
+import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import * as SimulateV1 from "./simulateV1.ts";
@@ -199,26 +200,29 @@ const withoutCode = Effect.fnUntraced(function* (
 const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
+  { calls: encoded, ...on }: Simulated,
   missing: ReadonlyMap<Address.Address, string>,
   senderless: boolean,
 ) =>
   Effect.forEach(
     outcomes,
     // an `AbiError`, or what a type of your own fails with: the signatures say which
-    ({ success, data, cause }, index): Effect.Effect<unknown, unknown> => {
+    ({ success, data, cause }, index): Effect.Effect<unknown, unknown, Transport.Transport> => {
       const call = calls[index]!;
       if (success) {
         const fn = silent(call, data);
         if (fn === undefined) return fromCodec(resultOf(call, data));
-        const why = missing.get(call.to!);
-        return why === undefined
+        const absent = missing.get(call.to!);
+        return absent === undefined
           ? Effect.succeed(fn[TypeId].outputs.empty)
-          : Effect.fail(noData(fn, why));
+          : Effect.fail(noData(fn, absent));
       }
-      const reason = Err.decode(Err.of([call, ...calls]), data);
-      const fields = { call: index, reason, receipts: [], ...(cause && { cause }) };
-      const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
-      return Effect.fail(about(failure, call));
+      const hidden = { ...on, call: encoded[index]!, before: encoded.slice(0, index) };
+      return Effect.flatMap(why(Err.of([call, ...calls]), data, hidden), (known) => {
+        const fields = { call: index, receipts: [], ...(cause && { cause }), ...known };
+        const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
+        return Effect.fail(about(failure, call));
+      });
     },
   );
 
@@ -307,5 +311,5 @@ export const simulate: {
   };
   const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
   const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
-  return { results: yield* settle(list, outcomes, missing, from === undefined), gas };
+  return { results: yield* settle(list, outcomes, simulated, missing, from === undefined), gas };
 });

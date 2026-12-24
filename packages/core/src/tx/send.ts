@@ -163,12 +163,16 @@ const run = Effect.fnUntraced(function* (
  */
 export const send: <
   // One signature, so that the function is read whole where it is given as a value:
-  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list. A write is named
-  // beside the other calls: one whose mutability is a type parameter is a call too.
+  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list. A write and a
+  // deployment are named beside the other calls: one whose mutability is a type parameter is
+  // a call too.
   const I extends
     | Call.Call<any, any, any>
     | Call.Write<any, any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
+    | Call.Creation<any, any, any>
+    | ReadonlyArray<
+        Call.Call<any, any, any> | Call.Write<any, any, any, any> | Call.Creation<any, any, any>
+      >,
 >(
   calls: I,
   options?: SendOptions,

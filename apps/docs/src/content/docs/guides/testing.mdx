@@ -204,17 +204,13 @@ address, give each test a memory of its own: see [What a test keeps](#what-a-tes
 
 ## A contract of your own
 
-A call with no `to` is a deployment. Send the creation code your compiler gives, and the
-receipt has the address.
+[`Deploy`](/guides/deploy/) makes a function of a contract's constructor. Give it the bytecode
+your compiler wrote.
 
-```ts title="token.ts" {6-7,10-13,18-20}
+```ts title="token.ts" {14-15}
 import { Effect } from "effect";
-import { Abi, type Address, Contract, Erc20, type Hex, Tx } from "@ethect/core";
+import { Abi, type Address, Contract, Deploy, Erc20, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
-
-/** Deploys a contract from its creation code, and gives its address. */
-export const deploy = (creation: Hex.Hex) =>
-  Effect.map(Tx.send({ data: creation }), (receipt) => receipt.contractAddress!);
 
 // ERC-20 is built in. This adds what the token of the test has more: anyone mints.
 export const Token = Contract.extend(
@@ -223,15 +219,16 @@ export const Token = Contract.extend(
 );
 
 /** In a test: a token of its own on the test's chain, with five units for `owner`. */
-export const staged = (creation: Hex.Hex, owner: Address.Address) =>
+export const staged = (bytecode: string, owner: Address.Address) =>
   Effect.gen(function* () {
-    const token = yield* deploy(creation);
+    const deployToken = Deploy.parse(["constructor()"], bytecode);
+    const token = yield* deployToken().pipe(Tx.send, Effect.flatMap(Deploy.deployed));
     yield* Token(token).mint(owner, 5n).pipe(Tx.send);
     return token; // its address: `Token(token).balanceOf(owner)` is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
 ```
 
-- **The creation code comes from your build.** With Foundry, `forge inspect Token bytecode`
+- **The bytecode comes from your build.** With Foundry, `forge inspect Token bytecode`
   prints it.
 - **`TestSigner` sends from the accounts of the node**: no wallet and no key. Use it for what
   a test sets up, and `TestWallet` for what its user does.

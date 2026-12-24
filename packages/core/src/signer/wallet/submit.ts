@@ -25,19 +25,17 @@
  * | `wallet_sendCalls` not found, 4200, 5710, 5740, 5760 | `TxUnsupported` `"atomic"`          |
  * | 5700                                                 | `TxUnsupported` `"capability"`      |
  * | 5750                                                 | `TxUnsupported` `"upgradeRejected"` |
- * | -32602, for a call without `to`                      | `TxUnsupported` `"creation"`        |
  * | 5720, a duplicate id                                 | none: the handle of that id         |
  *
  * And 4200, a wallet saying it cannot, where what was asked tells what it may be:
  *
  * | 4200 to                                              | Failure                             |
  * | ---------------------------------------------------- | ----------------------------------- |
- * | a call without `to`, alone                           | `TxUnsupported` `"creation"`        |
- * | the same in a batch, and the wallet takes batches    | `TxUnsupported` `"creation"`        |
+ * | a call without `to`                                  | `TxUnsupported` `"creation"`        |
  * | `eth_sendTransaction` with transaction fields set    | `TxUnsupported` `"signing"`         |
  *
- * Whether it takes batches is what `wallet_getCapabilities` says. A wallet that does not say so
- * may have no `wallet_sendCalls` at all, and create contracts: that stays `"atomic"`.
+ * A call without `to`, a deployment, goes in no batch: `TxUnsupported` `"creation"`, before the
+ * wallet is asked. One takes it for a call to the zero address, which deploys nothing.
  *
  * Transaction fields have no place in a batch, which is said before the wallet is asked. It is
  * `"atomic"` when each call may go alone with them. It is `"signing"` when a call is a batch alone
@@ -49,7 +47,7 @@ import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
-import { TxUnsupported } from "../../tx/errors.ts";
+import { creation, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
@@ -72,7 +70,6 @@ const explained = {
   atomic: "The wallet does not take these calls as one batch (EIP-5792)",
   capability: "The wallet lacks a capability that was asked for, and not as optional",
   upgradeRejected: "The user refused the upgrade of the account that a batch needs",
-  creation: "The wallet deploys nothing in a batch (EIP-5792): deploy through a factory contract",
 } as const;
 
 /** The rows an error code decides. A wallet that has no `wallet_sendCalls` is the one `unserved` tells. */
@@ -94,32 +91,32 @@ const perhaps = (error: Method.Error, why: string) =>
 const noCreation = (error: Method.Error) =>
   unsupported(
     "creation",
-    perhaps(error, "The wallet may create no contract: deploy through a factory contract"),
+    perhaps(
+      error,
+      "The wallet may create no contract: Deploy.deterministic goes through a factory",
+    ),
   );
 
-/** Whether a call creates a contract. */
-const creates = ({ to }: Submission["calls"][number]) => to === undefined;
+/** Whether a call deploys a contract itself: it has no address. */
+const creates = ({ to }: Submission["calls"][number]): boolean => to === undefined;
 
-/** Whether a wallet says it cannot do what was asked, and one of the calls creates a contract. */
+/** Whether a wallet says it cannot do what was asked, which is to create a contract. */
 const createsNone = (error: Method.Error, { calls }: Submission) =>
   error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod" && calls.some(creates);
 
 const ONE = "send the transaction";
 const AS_ONE = "send the calls as one";
 
-/** What a wallet refused a batch with. `deploys`: one of its calls creates a contract. */
-const refused =
-  (deploys: boolean) =>
-  (error: Method.Error): Failure => {
-    const known = refusedToSend(AS_ONE, error);
-    if (known !== undefined) return known;
-    const code = error._tag === "RpcError" ? error.reason._tag : undefined;
-    const row = deploys && code === "InvalidParams" ? "creation" : code && rows[code];
-    const reason = unserved(error) ? "atomic" : row;
-    return reason === undefined
-      ? failure(AS_ONE)(error)
-      : unsupported(reason, `${explained[reason]}: ${error.message}`);
-  };
+/** What a wallet refused a batch with. */
+const refused = (error: Method.Error): Failure => {
+  const known = refusedToSend(AS_ONE, error);
+  if (known !== undefined) return known;
+  const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
+  const reason = unserved(error) ? "atomic" : row;
+  return reason === undefined
+    ? failure(AS_ONE)(error)
+    : unsupported(reason, `${explained[reason]}: ${error.message}`);
+};
 
 /** An id for a batch: 32 random bytes in hex, as the hash a wallet would give. */
 const randomId = Effect.map(
@@ -150,9 +147,15 @@ const refusedAlone =
       : failure(ONE)(error);
   };
 
-/** Whether nothing is asked that only a batch can carry: no capability, and one call. */
-const isPlain = ({ calls, capabilities = {} }: Submission) =>
-  calls.length === 1 && Object.keys(capabilities).length === 0;
+/**
+ * Whether nothing is asked that only a batch can carry: no capability, and one call. A
+ * deployment goes in no batch: a capability asked as optional is left out of it.
+ */
+const isPlain = ({ calls, capabilities = {} }: Submission) => {
+  const asked = Object.values(capabilities);
+  const carried = calls.some(creates) ? asked.filter(({ optional }) => optional !== true) : asked;
+  return calls.length === 1 && carried.length === 0;
+};
 
 export const make = (
   wallet: Link,
@@ -185,6 +188,7 @@ export const make = (
     request: Submission,
   ): Effect.fn.Return<Tx.Handle, Failure, Transport> {
     const { calls, capabilities = {}, chainId, from } = request;
+    if (calls.some(creates)) return yield* creation();
     if (calls.length > 1 && !request.atomic) {
       return yield* unsupported(
         "atomic",
@@ -220,14 +224,7 @@ export const make = (
       Effect.map((answer) => answer.id),
       // the wallet has this batch already: asked again, it is the same one
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
-      Effect.catch((error) =>
-        // it takes batches, so what it cannot do is in this one
-        createsNone(error, request)
-          ? Effect.flatMap(atomicOf(request), (atomic) =>
-              Effect.fail(atomic === "unsupported" ? refused(true)(error) : noCreation(error)),
-            )
-          : Effect.fail(refused(calls.some(creates))(error)),
-      ),
+      Effect.mapError(refused),
     );
     return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
   });
