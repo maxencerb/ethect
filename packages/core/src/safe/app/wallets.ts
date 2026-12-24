@@ -5,6 +5,8 @@
  * the page around is "asking" or "safe"   [{ id: "safe", name: "Safe", host: true }]
  * "other"                                 []
  *
+ * no `cancel`     a page cannot close a window of Safe{Wallet}: a prompt over one would be answered
+ *                 for the wrong request, so `provider.ts` refuses it until the first is over
  * its provider    waits for the handshake   SignerError "Disconnected" when no Safe answered it
  *                 getSafeInfo               the Safe it is, asked once: the accounts and the chain
  * ```

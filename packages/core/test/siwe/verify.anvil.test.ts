@@ -8,7 +8,7 @@ import { FetchHttpClient } from "effect/http";
 import { encodeFunctionData, serializeErc6492Signature } from "viem";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { type Address, Signer, Signing, Transport } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
@@ -75,6 +75,33 @@ anvil("Siwe.verify on a node", (it) => {
       assert.strictEqual(verified.address, account);
       assert.strictEqual(yield* Eth.getCode(account, "latest"), "0x");
     }).pipe(Effect.provide(Siwe.noncesInMemory())),
+  );
+
+  it.effect(
+    "takes an empty signature from an account whose code says yes to it, and no other",
+    () =>
+      Effect.gen(function* () {
+        const account = yield* deploy(Account, alice.address);
+        const { message } = yield* signedBy(alice, account);
+        const empty = { message, signature: "0x" } as const;
+        const refused = {
+          "a contract that wants the signature of its owner": yield* Eth.getCode(account, "latest"),
+          "no code": "0x",
+          "code that answers nothing": "0x00",
+          "code that reverts": "0x60006000fd",
+          // `true`, which is not the answer of ERC-1271
+          "code that answers another word": "0x600160005260206000f3",
+          // its answer starts with the four bytes of a yes: they are those of the question
+          "code that answers what it is asked": "0x365f5f37365ff3",
+        } as const;
+        for (const [who, code] of Object.entries(refused)) {
+          yield* Anvil.setCode(account, code);
+          assert.strictEqual(yield* reasonOf(Siwe.verify(empty, expected)), "Signature", who);
+        }
+        // as an account does whose owners approved the message beforehand: it answers 0x1626ba7e
+        yield* Anvil.setCode(account, "0x631626ba7e60e01b60005260206000f3");
+        assert.strictEqual((yield* Siwe.verify(empty, expected)).address, account);
+      }).pipe(Effect.provide(Siwe.noncesInMemory())),
   );
 
   it.effect("goes to the node of the message's chain, on a server that has several", () =>
