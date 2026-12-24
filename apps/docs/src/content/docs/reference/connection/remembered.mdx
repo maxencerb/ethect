@@ -6,17 +6,23 @@ description: The connection of a page that finds its wallet again at the next vi
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The [connection](/reference/connection/) of a page that finds its wallet again at the next visit.
-Take it in place of [`Connection.layer`](/reference/connection/layer/).
+
+| Take | For |
+| --- | --- |
+| `Connection.remembered()` | a page, whether a server renders it or not |
+| [`Connection.layer()`](/reference/connection/layer/) | a test, a server, or to keep nothing |
+| [the parts, written out](#the-parts-written-out) | another store than a cookie |
 
 ## Usage
 
-```ts {6}
+```ts {7}
 import { Layer, ManagedRuntime } from "effect";
 import { Connection, Signing, Wallets } from "@ethect/core";
 
 // The layers of an app, read from the bottom up.
 const App = Signing.connected().pipe( // 3. signs with the connected wallet
-  Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected, also after a reload
+  // 2. which wallet is connected, also after a reload
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
 );
 
@@ -24,7 +30,7 @@ const App = Signing.connected().pipe( // 3. signs with the connected wallet
 const runtime = ManagedRuntime.make(App);
 ```
 
-It is three parts of the module, and nothing else:
+It is three parts of the module:
 
 | Part | Does |
 | --- | --- |
@@ -34,9 +40,8 @@ It is three parts of the module, and nothing else:
 
 ### The parts, written out
 
-Write the three yourself when a server renders your page, as in
-[Render on the server](/guides/ssr/), or to keep the connection in another store. Here it is in
-local storage, with [`Connection.toJson`](/reference/connection/json/) in place of the cookie.
+Write the three yourself for another store. Here it is local storage, with
+[`Connection.toJson`](/reference/connection/json/) in place of the cookie.
 
 ```ts {6-7,14,19}
 import { Effect, Layer, ManagedRuntime, Stream } from "effect";
@@ -60,6 +65,23 @@ runtime.runFork(persist);
 runtime.runFork(Connection.reconnect);
 ```
 
+Written this way, a wallet that does not answer at one visit is forgotten: what is stored is then
+`disconnected`. `Connection.remembered` keeps it.
+
+## What the cookie has
+
+| The state | In the cookie |
+| --- | --- |
+| `connected` | that wallet |
+| `connecting` to a wallet | that wallet as `asked`, beside the one that was connected, if one was |
+| `connecting`, then given up or refused | the wallet that was connected, if one was |
+| `disconnected` by the user or by the wallet | no wallet to ask, and the one the user `left` |
+| `disconnected` since the wallet did not answer at this visit | what it had before: it is asked again at the next one |
+
+At the next visit, `reconnect` asks `asked` first, without a prompt. A user who approved on their
+phone once the page was closed is connected. If that wallet has no connection to give, the other
+one is asked.
+
 ## Returns
 
 `Layer<Connection.Connection, never, Wallets.Wallets>`
@@ -68,7 +90,8 @@ What [`Connection.layer`](/reference/connection/layer/#returns) gives.
 
 ## Parameters
 
-Every one is optional.
+Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
+[`Connection.toCookie`](/reference/connection/cookie/#parameters) takes too.
 
 | Option | Type | Default | Is |
 | --- | --- | --- | --- |
@@ -79,15 +102,24 @@ Every one is optional.
 | `domain` | `string` | the host of the page | give it for subdomains to share the connection |
 | `secure` | `boolean` | `false` | only sent over HTTPS |
 | `sameSite` | `"strict" \| "lax" \| "none"` | `"lax"` | whether it is sent from another site |
-
-The last six are those of [`Connection.toCookie`](/reference/connection/cookie/#parameters).
+| `partitioned` | `boolean` | where the page needs it | a cookie for a page in a frame of another site: see below |
 
 ## Behavior
 
-- **It starts when the layer is built**: the first time your runtime runs something.
+- **It starts when the layer is built**: the first time your runtime runs something. If that is a
+  signature, it waits for the wallet of the last visit.
 - **On a server it is `Connection.layer()`.** Where there is no `document` it reads nothing, writes
   nothing and asks no wallet, so a server can import the same file.
-- **A page with no cookies connects all the same.** In a sandboxed frame, nothing is remembered.
+- **A wallet that is late or locked is still remembered.** The price: a wallet that was uninstalled
+  shows as `reconnecting` for 2 seconds at each visit, until the user connects another one. One that
+  is there and says nothing takes up to 4.
+- **In a frame of another site, the cookie is partitioned.** An app that Safe opens is in
+  one. A browser drops the usual cookie there, so `remembered` writes one with
+  `SameSite=None; Secure; Partitioned` once it sees that. Give `partitioned` or `sameSite` to decide it yourself.
+- **In a sandboxed frame, nothing is remembered.** The page has no cookies there. It connects all the
+  same.
+- **Two tabs share one cookie, and the last to change writes it.** After a disconnection in one tab,
+  a change of account in the wallet has the other tab write the connection again.
 - **The cookie proves nothing.** Anyone can write one. To know who the user is,
   [have them sign](/reference/signer/sign-message/), and check the signature on your server.
 
@@ -101,6 +133,6 @@ The last six are those of [`Connection.toCookie`](/reference/connection/cookie/#
     <Request to="wallet">then what [`Connection.reconnect`](/reference/connection/connect/#reconnect) asks, once</Request>
   </Phase>
   <Phase when="each change of the state">
-    <Request to="program">writes the cookie. No request</Request>
+    <Request to="program">writes the cookie, if it changes. No request</Request>
   </Phase>
 </Requests>

@@ -27,6 +27,8 @@ export function WalletPicker() {
       </p>
     );
   }
+  // After a reload, until the wallet answers.
+  if (connection.status === "reconnecting") return <p>Connecting…</p>;
   return (
     <ul>
       {wallets.map((wallet) => (
@@ -51,7 +53,7 @@ import { mainnet } from "@ethect/core/chains";
 
 // The app, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected, also after a reload
+  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
   Layer.provide(FetchHttpClient.layer), // how HTTP requests are made
@@ -110,7 +112,7 @@ that nothing asks for until the user clicks.
   later is added when it does. A component that mounts late gets the whole list.
 - **Listing asks the wallets nothing.** No request, no prompt, no permission.
 - **In a wallet's own browser there is nothing to pick.**
-  [One effect connects it](/guides/inside-a-wallet/) when the page opens.
+  [It is connected](/guides/inside-a-wallet/) when the page opens.
 
 ## Connecting
 
@@ -122,6 +124,7 @@ is asked anything. The state says how it went, so the picker stores nothing.
 | clicks a wallet | `connecting`, with the `id` of that wallet | nothing yet |
 | approves | `connected`, with the accounts and the chain | a success: that state |
 | refuses | what it was before the click | a failure: `SignerRejected` |
+| cancels, with a button that runs [`Connection.cancel`](/reference/connection/connect/#cancel) | what it was before the click | an interruption |
 | clicks another wallet meanwhile | `connecting`, with the new wallet | an interruption, for the first click |
 
 `run` never throws, and its promise never rejects: it resolves with an `Exit`, a success or a
@@ -178,6 +181,7 @@ the state changes, and every component that calls `useConnection` renders again.
 
 <Requests>
   <Request to="program">the page loads: listens to `"eip6963:announceProvider"`, dispatches `"eip6963:requestProvider"`</Request>
+  <Request to="wallet" method="eth_accounts">the page loads: then `eth_chainId`, to the remembered wallet, with no prompt</Request>
   <Request to="wallet" method="eth_requestAccounts">a click on a wallet: the prompt, to that wallet alone</Request>
   <Request to="wallet" method="eth_chainId">then</Request>
   <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect` on it</Request>

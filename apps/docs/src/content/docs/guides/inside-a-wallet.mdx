@@ -1,6 +1,6 @@
 ---
 title: Inside a wallet's browser
-description: A page opened in the app of a wallet has no wallet to pick. One effect connects it when it opens, and the same effect restores the last connection in any other browser.
+description: A page opened in the app of a wallet has no wallet to pick. It is connected when it opens, and the same layer restores the last connection in any other browser.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -18,15 +18,16 @@ import { Connection, Wallets } from "@ethect/core";
 export const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 ```
 
+It runs [`Connection.reconnect`](/reference/connection/connect/#reconnect) once, which is what connects
+them. It also keeps the connection in a cookie, so a user who said no is not asked again at the next
+visit.
+
 The `ethect.tsx` of [Let the user pick a wallet](/guides/wallet-selection/#the-setup) has this line.
-On a page that a server renders, take the one of [Render on the server](/guides/ssr/#the-setup): it
-runs [`Connection.reconnect`](/reference/connection/connect/#reconnect), which is what connects them.
-Both keep the connection in a cookie, so a user who said no is not asked again at the next visit.
 
 `Account` then shows the connection. Its `WalletPicker.tsx` is the one of
 [Let the user pick a wallet](/guides/wallet-selection/).
 
-```tsx title="Account.tsx" {8,17,21-24} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
+```tsx title="Account.tsx" {8,17,21-28} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
 import { Address, Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
 import { WalletPicker } from "./WalletPicker";
@@ -49,7 +50,11 @@ export function Account() {
   }
   // The user said no, or left. One button, and no list.
   if (host) {
-    return <button onClick={() => void run(Connection.connect(host))}>Connect {host.name}</button>;
+    return (
+      <button onClick={() => void run(Connection.connect(host))}>
+        Connect {host.name}
+      </button>
+    );
   }
   return <WalletPicker />;
 }

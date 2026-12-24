@@ -2272,10 +2272,11 @@ export const signing = {
             ["decode", "%7B%22v…", "Cookie", "0xf39f…2266"],
             ["store", "0xf39f…2266", "State", "Reconnecting"],
             ["Wallet", "eth_accounts", "Account", "0x7099…79c8"],
+            ["store", "0x7099…79c8", "State", "Connected"],
             ["store", "connection=…", "Cookie", "Saved"],
           ],
         },
-        names: ["Read", "Start", "Ask", "Write"],
+        names: ["Read", "Start", "Ask", "Connect", "Write"],
         steps: [
           ["Program", "Read `document.cookie` with `Connection.fromCookie`.", "Read cookie"],
           [
@@ -2288,6 +2289,7 @@ export const signing = {
             "Answer `eth_accounts` without a prompt: the user is on another account now.",
             "eth_accounts",
           ],
+          ["Program", "Become `connected`, with what the wallet says now.", "State: connected"],
           [
             "Program",
             "Write the new state with `Connection.toCookie`, for the visit after.",

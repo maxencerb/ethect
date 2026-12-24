@@ -104,17 +104,13 @@ anvil("guide: let the user pick a wallet", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const document = { cookie: "" };
-      yield* Effect.acquireRelease(
-        Effect.sync(() => Object.assign(globalThis, { document })),
-        () => Effect.sync(() => void Reflect.deleteProperty(globalThis, "document")),
-      );
-      const before = yield* ethect(Wallets.of([wallet.wallet]));
+      const before = yield* ethect(Wallets.of([wallet.wallet]), { document });
       yield* before.click(Connection.connect(wallet.wallet));
       yield* eventually(() => document.cookie.includes("accounts"));
       yield* before.runtime.disposeEffect;
       const asking = yield* asked(wallet);
 
-      const after = yield* ethect(Wallets.of([wallet.wallet]));
+      const after = yield* ethect(Wallets.of([wallet.wallet]), { document });
       const connection = after.useConnection({ status: "disconnected" });
       yield* eventually(() => last(connection.renders).status === "connected");
       assert.deepStrictEqual(last(connection.renders), connected([alice], ANVIL));

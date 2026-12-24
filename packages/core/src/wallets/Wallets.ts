@@ -30,7 +30,8 @@ export interface Wallet {
   /**
    * Ends what the wallet keeps open for the app: a session with a phone, the keys of a popup.
    * `Connection.disconnect` runs it and waits for it: for the connected wallet, for the one that
-   * is being asked, and for a remembered one whose `provider` never ran in this page.
+   * is being asked, and for a remembered one whose `provider` never ran in this page. A
+   * `Connection.connect` to another wallet runs it for the one before, and waits for nothing.
    *
    * A `Connection.connect` to this same wallet waits for it to end, so that it opens something
    * new and not what is being ended. Another wallet is connected at once. A wallet that may not

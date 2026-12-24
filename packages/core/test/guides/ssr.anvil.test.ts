@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Address, Call, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
@@ -9,8 +9,8 @@ import { anvil } from "../harness/anvil.ts";
 import { announcing } from "../wallets/app.ts";
 import { asked, type Ethect, ethect, eventually, last, reasonOf } from "./ethect.ts";
 
-// The guide `guides/ssr`, run without React and without a browser: what its `ethect.tsx` adds
-// to the file of the picker, its `page.tsx` and its `server.ts`, as the page has them. The
+// The guide `guides/ssr`, run without React and without a browser: its `ethect.tsx`, which is the
+// file of the picker, its `page.tsx` and its `server.ts`, as the page has them. The
 // wallet is a `TestWallet` over the anvil of the harness, and `document` is a cookie jar.
 //
 // A test runs in Node, where there is no `window`: `Wallets.browser` is here what it is on a
@@ -37,46 +37,17 @@ type Document = ReturnType<typeof browser>;
 const cookieOf = (document: Document) =>
   decodeURIComponent(/(?:^|; )connection=([^;]*)/.exec(document.cookie)![1]!);
 
-// --- `ethect.tsx`: its three additions, for a `document` or for none ---------------------------
-
-const additions = (document: Document | undefined) => {
-  // 1. The cookies of the page. A server has no `document`: it reads nothing.
-  const cookies = document === undefined ? undefined : document.cookie;
-
-  // 2. Whatever changes (account, chain, wallet, disconnection), the cookie follows.
-  const persist = Connection.changes.pipe(
-    Stream.runForEach((state) =>
-      Effect.sync(() => {
-        document!.cookie = Connection.toCookie(state);
-      }),
-    ),
-  );
-
-  return { cookies, persist };
-};
+// --- `ethect.tsx`, for a `document` or for none ------------------------------------------------
 
 /**
- * The page, loaded: the runtime starts from the cookie and, in a browser, keeps it in step
- * and asks the remembered wallet once. `wallets` is `Wallets.browser` on the page.
+ * The page, loaded: the file of the picker, where there is this `document`. As on the page,
+ * nothing is built before something first runs. `wallets` is `Wallets.browser` on the page.
  */
 const loaded = (
   document: Document | undefined,
   wallets: Layer.Layer<Wallets.Wallets>,
   reconnectTimeout?: "100 millis",
-) =>
-  Effect.gen(function* () {
-    const { cookies, persist } = additions(document);
-    const app = yield* ethect(wallets, {
-      initial: Connection.fromCookie(cookies),
-      ...(reconnectTimeout && { reconnectTimeout }),
-    });
-    // 3. In the browser, once: the remembered wallet is asked for its accounts. No prompt.
-    if (document !== undefined) {
-      app.fork(persist);
-      app.fork(Connection.reconnect);
-    }
-    return app;
-  });
+) => ethect(wallets, { document, ...(reconnectTimeout && { reconnectTimeout }) });
 
 // --- `page.tsx` ----------------------------------------------------------------------------
 
@@ -161,6 +132,7 @@ anvil("guide: render on the server", (it) => {
       const document = browser();
       document.cookie = "theme=dark; path=/";
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
+      app.useConnection(initialOf(document.cookie));
       // the accounts are stored in EIP-55, as every address is written
       const [a, b] = [alice, bob].map(Address.checksum);
       const connected = `{"v":1,"wallet":"test.wallet","accounts":["${a}"],"chainId":${ANVIL}}`;
@@ -317,28 +289,31 @@ anvil("guide: render on the server", (it) => {
     }),
   );
 
-  it.effect("a wallet that never shows up is given up: disconnected, and the cookie says so", () =>
+  it.effect("a wallet that never shows up: disconnected, and asked again on the next visit", () =>
     Effect.gen(function* () {
       const { alice, document } = yield* visited;
+      const { cookie } = document;
       const source = yield* announcing;
       const app = yield* loaded(document, source.layer, "100 millis");
       const { connection, texts } = account(app, initialOf(document.cookie));
       yield* eventually(() => last(connection.renders).status === "disconnected");
       assert.deepStrictEqual(texts(), [alice, alice, "Not connected"]);
-      yield* eventually(() => cookieOf(document) === '{"v":1}');
+      assert.strictEqual(document.cookie, cookie);
     }),
   );
 
   it.effect("the user removed the site from the wallet: disconnected, and no prompt", () =>
     Effect.gen(function* () {
       const { wallet, document } = yield* visited;
+      const { cookie } = document;
       yield* wallet.setAccounts([]);
       const before = (yield* asked(wallet)).length;
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
       const connection = app.useConnection(initialOf(document.cookie));
       yield* eventually(() => last(connection.renders).status === "disconnected");
       assert.notInclude((yield* asked(wallet)).slice(before), "eth_requestAccounts");
-      yield* eventually(() => cookieOf(document) === '{"v":1}');
+      // It may be locked: it is asked again on the next visit, without a prompt.
+      assert.strictEqual(document.cookie, cookie);
     }),
   );
 

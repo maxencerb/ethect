@@ -1,13 +1,13 @@
 ---
 title: Connection.connect
-description: Connects the app to a wallet. connect asks the wallet the user picked, reconnect connects the wallet the page runs inside, or restores the last connection, and disconnect ends it.
+description: Connects the app to a wallet. connect asks the wallet the user picked, reconnect connects the wallet the page runs inside, or restores the last connection, cancel gives up a prompt, and disconnect ends the connection.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Connects the app to a wallet. `connect` asks the wallet the user picked.
-[`reconnect`](#reconnect) connects without a click when the page opens, and
-[`disconnect`](#disconnect) ends the connection.
+[`reconnect`](#reconnect) connects without a click when the page opens, [`cancel`](#cancel) gives up
+the wallet that is being asked, and [`disconnect`](#disconnect) ends the connection.
 
 ## Usage
 
@@ -33,7 +33,8 @@ const onPick = (wallet: Wallets.Wallet) =>
 ```
 
 `connect` takes a [wallet](/reference/wallets/#wallet) of the list, and asks that wallet and
-no other. While its prompt is open, the state is `connecting`.
+no other. While its prompt is open, the state is `connecting`. Once the user approves, the wallet
+that was connected before ends its connection.
 
 In an app, `App` is one of the layers of the runtime, built once: the connection lasts as long
 as the page. The examples below leave it out.
@@ -65,6 +66,10 @@ wallet, it stays `disconnected`.
 | was left by the user: `left` names it | `disconnected`, and nothing is asked |
 | fails, or does not answer within `reconnectTimeout` | as with no host |
 
+A wallet that was being asked when the page closed goes first, as
+[`asked`](/reference/connection/state/#the-four-states) in the state. It is asked without a prompt,
+and is connected if its user approved meanwhile. If not, the rest goes as if it had never been asked.
+
 The host goes before the remembered wallet. With no host, the remembered wallet is asked without
 a prompt.
 
@@ -87,6 +92,22 @@ A wallet is waited for only where one may still announce itself: in a browser, w
 [`Wallets.browser`](/reference/wallets/#browser). The list of
 [`Wallets.of`](/reference/wallets/#of) cannot grow, and neither can that of `Wallets.browser`
 where there is no `window`. There, a wallet that is not listed ends the reconnection at once.
+
+### cancel
+
+Gives up the wallet that is being asked. Its popup or its code goes, with
+[its own `cancel`](/reference/wallets/#a-wallet-that-shows-something), and the state is the one before.
+
+```ts {4}
+import { Connection } from "@ethect/core";
+
+// The button of a dialog that shows a code to scan.
+const onClose = Connection.cancel;
+```
+
+The `connect` that asked is interrupted, whoever runs it. When no wallet is being asked, nothing
+happens. An extension may still show its prompt: the page cannot close it, and does not hear what the
+user answers there.
 
 ### disconnect
 
@@ -112,6 +133,7 @@ A `connect` whose prompt is still open is given up, and its wallet ends what it 
 | --- | --- | --- |
 | `connect(wallet)` | `Effect<Connection.Connected, Signer.Rejected \| Signer.Error, Connection.Connection>` | the `connected` state |
 | `reconnect` | `Effect<Connection.State, never, Connection.Connection>` | the state it ended in |
+| `cancel` | `Effect<void, never, Connection.Connection>` | nothing |
 | `disconnect` | `Effect<void, never, Connection.Connection>` | nothing |
 
 ## Parameters
@@ -131,10 +153,11 @@ for now: a wallet that loads an SDK does it at this point.
   one does not fail: its fiber is interrupted. An extension may still show its prompt, and what
   the user answers there is not heard. A wallet with [a `cancel`](/reference/wallets/#a-wallet-that-shows-something)
   takes its popup or its code away.
-- **Giving up is safe.** Interrupt the fiber that runs `connect`, and the state goes back to
-  the one it had.
-- **One wallet at a time.** When a wallet is connected, the one before is let go: it is no
-  longer listened to.
+- **Giving up is safe.** Run `cancel`, or interrupt the fiber that runs `connect`, and the state goes
+  back to the one it had.
+- **One wallet at a time.** When a wallet is connected, the one before is no longer listened to, and
+  its own `disconnect` runs. Nobody waits for it. An extension keeps the permission it gave. A session
+  with a phone is over: going back to it takes a new code.
 - **`reconnect` is one for all who ask.** Several calls at once share one reconnection, and
   get the same state. A caller that gives up does not stop it: a component that mounts twice
   reconnects once.
@@ -145,7 +168,7 @@ for now: a wallet that loads an SDK does it at this point.
 - **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
   warning.
 - **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this
-  page. A `connect` they refused counts too.
+  page. A `connect` they refused counts too, and so does a `cancel`.
 - **`reconnect` does not undo what the user did meanwhile.** If the user connects another
   wallet, or disconnects, while it runs, it changes nothing.
 - **`disconnect` waits for the wallet, and the app does not have to.** The state changes first,
@@ -169,7 +192,7 @@ for now: a wallet that loads an SDK does it at this point.
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and one that cannot be read, whose `CodecError` is the `cause` |
 | `SignerError` | as the wallet says | its `provider` failed: an SDK that did not load |
 
-`reconnect` and `disconnect` cannot fail.
+`reconnect`, `cancel` and `disconnect` cannot fail.
 
 ## Under the hood
 
@@ -189,10 +212,17 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
     <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
-    <Request to="program">the wallet before, if any, is no longer listened to</Request>
+    <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs</Request>
   </Phase>
   <Phase when="`reconnect`">
     <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
+    <Case when="a wallet was being asked when the page closed">
+      <Request to="program" gives="`connecting`">waits for it, up to `reconnectTimeout`</Request>
+      <Request to="wallet" method="eth_accounts">no prompt, up to `reconnectTimeout`</Request>
+      <Request to="wallet" method="eth_chainId" />
+      <Case when="accounts" gives="`connected`, and listened to" />
+      <Case when="none, a failure, or too late">goes on as below</Case>
+    </Case>
     <Request to="program">looks for a wallet with `host: true` among `Wallets`</Request>
     <Case when="there is one, and the user did not leave it">
       <Request to="program" gives="`connecting`">the state</Request>
@@ -217,6 +247,9 @@ Only the wallet is asked. The `Transport` of your program is never used.
     </Case>
     <Case when="accounts" gives="`connected`, with what the wallet says now, and listened to" />
     <Case when="none, no such wallet, or too late" gives="`disconnected`" />
+  </Phase>
+  <Phase when="`cancel`">
+    <Case when="a wallet is being asked" gives="the state it had">the wallet's own `cancel` runs</Case>
   </Phase>
   <Phase when="`disconnect`">
     <Request to="program" gives="`disconnected`, with `left`">the state</Request>
