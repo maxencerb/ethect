@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Random } from "effect";
-import type { Hex } from "../../../src/index.ts";
+import type { Hex, Signer } from "../../../src/index.ts";
 import {
   alice,
   asked,
@@ -223,7 +223,7 @@ describe("Signer.wallet: several calls, or capabilities", () => {
 /** What a submission fails with: its tag, and its reason when it has one. */
 const outcome = (
   script: Parameters<typeof wallet>[0],
-  request: typeof submission | typeof several,
+  request: Omit<Parameters<Signer.Sender["Service"]["submit"]>[0], "id">,
 ) =>
   Effect.gen(function* () {
     const signer = yield* over(willing(script));
@@ -300,6 +300,49 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const failed = yield* outcome({ eth_sendTransaction: refuses(4200) }, submission);
       assert.strictEqual(failed.as, "SignerError Unknown");
       assert.strictEqual(failed.cause, 4200);
+    }),
+  );
+
+  const creation = { to: undefined, data: "0x6000", value: 0n } as const;
+
+  it.effect("4200 to a call that creates a contract is TxUnsupported creation", () =>
+    Effect.gen(function* () {
+      const said = "the wallet's own words";
+      const script = {
+        eth_sendTransaction: refuses(4200, said),
+        wallet_sendCalls: refuses(4200, said),
+      };
+      const alone = yield* outcome(script, { ...submission, calls: [creation] });
+      const batched = yield* outcome(script, { ...several, calls: [transfer, creation] });
+      for (const { as, error } of [alone, batched]) {
+        assert.strictEqual(as, "TxUnsupported creation");
+        assert.include(error.message, "Deploy.deterministic");
+        assert.include(error.message, said);
+      }
+      // any other refusal is what it was
+      const other = { eth_sendTransaction: refuses(-32000), wallet_sendCalls: refuses(5760) };
+      const node = yield* outcome(other, { ...submission, calls: [creation] });
+      assert.strictEqual(node.as, "SignerError Unknown");
+      const refused = yield* outcome(other, { ...several, calls: [transfer, creation] });
+      assert.strictEqual(refused.as, "TxUnsupported atomic");
+    }),
+  );
+
+  it.effect("4200 to a transaction with fields set is TxUnsupported atomic", () =>
+    Effect.gen(function* () {
+      const script = { eth_sendTransaction: refuses(4200) };
+      const fields = { nonce: 4, gas: undefined };
+      const failed = yield* outcome(script, { ...submission, fields });
+      assert.strictEqual(failed.as, "TxUnsupported atomic");
+      assert.include(failed.error.message, "nonce is set");
+      // fields that are all left to the wallet are no fields
+      const unset = yield* outcome(script, { ...submission, fields: { gas: undefined } });
+      assert.strictEqual(unset.as, "SignerError Unknown");
+      const other = yield* outcome(
+        { eth_sendTransaction: refuses(-32000) },
+        { ...submission, fields },
+      );
+      assert.strictEqual(other.as, "SignerError Unknown");
     }),
   );
 
