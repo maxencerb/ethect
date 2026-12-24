@@ -38,6 +38,7 @@ export const Tuned = Layer.merge(
 | `Transport.bare(chain)`, `Transport.bareChains([…])` | the transport alone |
 | [`Call.batching(options)`](/reference/call/batching/) | the reader that batches, tuned |
 | [`Call.direct`](#direct) | a reader that sends one `eth_call` per read |
+| [`Call.ccipRead(options)`](/reference/call/ccip-read/) | a reader over another, which follows offchain lookups (CCIP read) |
 | [`Call.reader(how)`](#reader) | a reader of your own |
 
 ### Who asks for it

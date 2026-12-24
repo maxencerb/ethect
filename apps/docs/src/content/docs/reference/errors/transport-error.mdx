@@ -4,7 +4,8 @@ description: A call that produced no JSON-RPC answer. The node could not be reac
 ---
 
 A call that produced no JSON-RPC answer: the node could not be reached, the connection
-dropped, or what came back was not JSON-RPC.
+dropped, or what came back was not JSON-RPC. It is also what a server of an offchain lookup that
+gives no answer is, with [`Call.ccipRead`](/reference/call/ccip-read/#errors).
 
 ```ts {6-8}
 import { Effect } from "effect";

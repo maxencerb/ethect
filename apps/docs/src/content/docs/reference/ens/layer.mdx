@@ -78,14 +78,15 @@ A gateway of an [offchain name](/reference/ens/#offchain-names) is a server the 
 chose, and it can answer with a redirect to anywhere. Give the names a client that does not
 follow one when your program resolves names someone else typed.
 
-```ts {7,8,13}
+```ts {7-9,14}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Client = FetchHttpClient.layer.pipe(
+// fresh: a client of its own, not the one the rest of the program shares
+const Client = Layer.fresh(FetchHttpClient.layer).pipe(
   Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
 );
 
@@ -153,8 +154,8 @@ built.
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** `0xeeeeeeee14d718c2b47d9923deab1335e144eeee`, the Universal Resolver on mainnet
 
-The contract every lookup is read from. It has to answer `resolveWithGateways` and
-`reverseWithGateways`, as the Universal Resolver does.
+The contract every lookup is read from. It has to answer `resolveWithGateways`,
+`reverseWithGateways` and `findResolver`, as the Universal Resolver does.
 
 ### options.gateways (optional)
 
@@ -216,4 +217,5 @@ Two services are asked: the [`Transport`](/reference/transport/) the layer was g
 
 Each page says which of these its lookup makes: [`address`](/reference/ens/address/#under-the-hood),
 [`name`](/reference/ens/name/#under-the-hood), [`text`](/reference/ens/text/#under-the-hood),
-[`avatar`](/reference/ens/avatar/#under-the-hood).
+[`avatar`](/reference/ens/avatar/#under-the-hood),
+[`resolver`](/reference/ens/resolver/#under-the-hood).

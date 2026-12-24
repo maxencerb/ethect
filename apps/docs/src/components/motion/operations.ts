@@ -310,6 +310,63 @@ export const operations = {
       },
     ],
   },
+  "reference/call/ccip-read": {
+    question: "Who is asked when a contract keeps its data on a server?",
+    paths: [
+      {
+        label: "Followed",
+        summary: "Read a price kept on a server, and checked by the contract.",
+        demo: {
+          api: "priceOf(id) → Call.ccipRead",
+          moves: [
+            ["Node", "priceOf(id)", "Lookup", "Offchain"],
+            ["test", ["sender", "contract"], "Sender", "Match"],
+            ["Gateway", "GET id", "Answer", "1000 + sig"],
+            ["Node", "1000 + sig", "Answer", "0x03e8"],
+            ["decode", "0x03e8", "Answer", "1000n"],
+          ],
+        },
+        names: ["Read", "Sender", "Server", "Check", "Decode"],
+        steps: [
+          [
+            "Node",
+            "Revert the read with `OffchainLookup`, which names a server.",
+            "OffchainLookup",
+          ],
+          [
+            "Program",
+            "Check that the lookup is in the name of the contract called.",
+            "Check the sender",
+          ],
+          ["Service", "Answer the request with the price and its signature.", "Server answers"],
+          ["Node", "Call the contract back: it checks the signature.", "priceCallback"],
+          [
+            "Program",
+            "Decode what the contract returned, not what the server said.",
+            "Decode the price",
+          ],
+        ],
+      },
+      {
+        label: "Host refused",
+        summary: "Send nothing to a server the program did not name.",
+        demo: {
+          api: 'Call.ccipRead({ hosts: ["prices.example.com"] })',
+          moves: [
+            ["Node", "priceOf(id)", "Lookup", "Offchain"],
+            ["test", ["other host", "hosts"], "Host", "Unknown", true],
+            ["store", "Unknown", "Error", "Unreachable", true],
+          ],
+        },
+        names: ["Read", "Host", "Refuse"],
+        steps: [
+          ["Node", "Revert the read with a lookup on another host.", "OffchainLookup"],
+          ["Program", "Look for the host in `hosts`. It is not there.", "Not in hosts"],
+          ["Program", "Fail with a `TransportError` that names the host.", "TransportError"],
+        ],
+      },
+    ],
+  },
   "reference/call/reader": {
     question: "Which RPC does `Call.direct` use?",
     paths: [

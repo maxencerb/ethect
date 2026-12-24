@@ -94,6 +94,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `readContract` | [`yield* Erc20(address).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`read.pipe(Call.block(n), Call.from(account), Call.stateOverride(state))`](/reference/call/options/) | Piped on a whole program, they hold for every read inside it |
 | `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
+| `ccipRead` on the client, on by default (CCIP read, `OffchainLookup`) | [`Call.ccipRead()`](/reference/call/ccip-read/), a layer over the reader | Off until you provide it: the contract chooses which server is asked. `hosts` names the only ones to ask. ENS names need nothing |
 | `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
 | `writeContract` | [`Erc20(address).transfer(recipient, amount).pipe(Tx.send)`](/reference/tx/send/) | It waits for the block and gives the receipt |
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it |
@@ -174,13 +175,16 @@ a picker with the ethect side of this table.
 | `parseUnits("1.5", 6)`, `parseEther` | `BigDecimal.scale(amount, 6).value`, after `BigDecimal.fromString("1.5")` |
 | `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/), from `@ethect/core/ens` |
 | `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) |
+| `getEnsResolver` | [`Ens.resolver`](/reference/ens/resolver/). For a name of ENSv1, viem gives the relay of ENSv2, and this the resolver behind it |
+| write an ENS text record or address, with your own ABI | [`Ens.records(name)`](/reference/ens/records/) gives the calls |
+| `normalize`, `namehash`, from `viem/ens` | [`Ens.normalize`](/reference/ens/normalize/), [`Ens.namehash`](/reference/ens/normalize/#namehash), which normalises first |
 | `getAddress(text)`, which throws on what is no address | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) for an address in your source: it throws too, when the file loads. [`Address.make(text)`](/reference/primitives/address/#make) for one you were given: a failure, and no throw. Both give the lowercase form, and refuse a wrong checksum, which `getAddress` corrects. [`Address.checksum`](/reference/primitives/address/#checksum) gives the EIP-55 form |
 | `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress). A mixed-case address with a wrong checksum is `false` in both |
 | `keccak256` | [`Hash.keccak256`](/reference/primitives/hash/#keccak256) |
 
 - **There are no unit helpers.** [Amounts and decimals](/guides/amounts/) shows both
   directions, and two traps.
-- **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
+- **A name with no address is not an error.** The lookups of `Ens` give an `Option`.
 - **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and
   nonces are `number`. A receipt has `status: "success"`, a transaction `type: "eip1559"`.
 - **An ethect address is accepted wherever viem wants a `` `0x${string}` ``.** The other way,

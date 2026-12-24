@@ -1,0 +1,199 @@
+---
+title: Call.ccipRead
+description: CCIP read (EIP-3668), for a contract that keeps its data on a server. The read asks the server the contract names, and the contract checks the answer.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+CCIP read ([EIP-3668](https://eips.ethereum.org/EIPS/eip-3668)): a contract that keeps its data
+on a server names the server, and checks what it answers. `Call.ccipRead` is a layer over the
+reader of your program, and the read does not change.
+
+## Usage
+
+```ts {11,18}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Abi, type Address, Call, type Hex, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Prices = Abi.parse([
+  "function priceOf(bytes32 id) view returns (uint256)",
+]);
+
+// The one server that may be asked.
+const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const price = (prices: Address.Address, id: Hex.Hex) =>
+  // one yield*, as for a price kept on the chain
+  Prices(prices).priceOf(id).pipe(Effect.provide(Offchain));
+```
+
+Without the layer, the read fails with a [`Revert.Unknown`](/reference/revert/) whose selector is
+`0x556f1830`, `OffchainLookup`. ENS names need no `Call.ccipRead`: [`Ens.layer`](/reference/ens/layer/)
+follows their lookups.
+
+:::caution[The contract chooses the server]
+Without `hosts`, any `https` server a contract names is sent a request. It learns the address of
+the contract, the data the contract asks with, which often holds what you read, and your IP
+address. The layer is therefore never on by default. Name the `hosts` you know.
+:::
+
+### Around one read
+
+Provide the layer to the reads that need it, and the rest of the program follows no lookup.
+
+```ts {6-8,14-18}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Abi, type Address, Call, Erc20, type Hex } from "@ethect/core";
+
+const Prices = Abi.parse(["function priceOf(bytes32) view returns (uint256)"]);
+const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const worth = (gold: Address.Address, prices: Address.Address, id: Hex.Hex) =>
+  Effect.gen(function* () {
+    // on the reader of the program
+    const supply = yield* Erc20(gold).totalSupply();
+    const price = yield* Prices(prices).priceOf(id).pipe(
+      Effect.provide(Offchain),
+      // a server may take ten seconds, and a lookup may ask several
+      Effect.timeout("5 seconds"),
+    );
+    return supply * price;
+  });
+// it still asks for the reader and the transport of the program
+```
+
+### Any server
+
+Contracts you do not know name servers you do not know. On a server of yours, give a client that
+follows no redirect: a gateway could answer with one to an address of your own network.
+
+```ts {6-10,13}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const NoRedirect = Layer.fresh(FetchHttpClient.layer).pipe(
+  Layer.provide(
+    Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" }),
+  ),
+);
+
+export const Offchain = Call.ccipRead().pipe(
+  Layer.provide(NoRedirect),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+`Layer.fresh` is needed. Effect builds a layer once per program: without it, this client would be
+the one of the transport, which follows redirects.
+
+### A server on your machine
+
+A gateway you are writing is asked over plain `http`, once it is named with its port.
+
+```ts {3}
+import { Call } from "@ethect/core";
+
+export const Local = Call.ccipRead({ hosts: ["localhost:8787"] });
+```
+
+## Returns
+
+`Layer<Call.Reader, never, Call.Reader | HttpClient>`
+
+A reader that follows the lookups of the [`Call.Reader`](/reference/call/reader/) it is given.
+`HttpClient` is Effect's, and asks the servers.
+
+## Parameters
+
+The options are a `Call.CcipRead`.
+
+### options.hosts (optional)
+
+- **Type:** `ReadonlyArray<string>`
+- **Default:** any host
+
+The only hosts that are asked, as a URL writes them: `"prices.example.com"`, or with a port that is
+not the usual one, `"prices.example.com:8443"`. A host stands for itself, not for the names under
+it. A URL on another host is passed over, and the next one the contract names is tried.
+
+## Behavior
+
+What a server is sent:
+
+| The URL the contract gives | The request |
+| --- | --- |
+| holds `{data}` | `GET`, with `{sender}` and `{data}` replaced |
+| does not | `POST` of `{ "data", "sender" }`, as JSON |
+
+`sender` is the contract, and `data` the bytes it asks with. Nothing else is added, not even a
+trace header. What your `HttpClient` adds to every request, it adds here: do not give it the one
+that carries a key.
+
+| Bound | Value |
+| --- | --- |
+| scheme | `https`, or `http` to `localhost`, `127.0.0.1` and `[::1]` when `hosts` names them |
+| lookups one read follows, one after the other | 4 |
+| time a server has to answer, its body included | 10 seconds |
+| requests of one lookup and those that follow it | 256 |
+| bytes read, all answers together | 10 MiB |
+
+- **The servers are asked in the order of the contract.** A 5xx, an answer that is not hex, a
+  timeout or a refused host goes on to the next. A 4xx stops there, as the EIP says.
+- **The contract is called back, never another.** It is given the answer, at the same block, and
+  returns the value or reverts. A lookup in the name of another contract is not followed.
+- **An answer is as good as the check of the contract.** One that checks nothing believes its
+  server.
+- **`Call.from(account)` makes both calls as that account.** Reads that share an `eth_call` come
+  from Multicall3: a contract that checks who calls back needs it.
+- **Answers are kept as any other.** A function with a [rule](/reference/call/caching/) asks its
+  server once.
+- **Only reads follow lookups.** `Tx.send` and the other verbs of `Tx` do not.
+- **A program that does not use it ships none of it.** One that does ships 10 kB more, minified,
+  4 kB compressed.
+
+## Errors
+
+A lookup that gets no answer is a [`TransportError`](/reference/errors/transport-error/). Its
+`message` names the server and says what it did.
+
+| `reason` | When |
+| --- | --- |
+| `Unreachable` | the last server could not be reached, took too long, or is not one of `hosts` |
+| `HttpStatus` | it answered with an error status |
+| `MalformedResponse` | it answered what is not hex, or the contract asked for a lookup that may not be followed |
+
+A callback that reverts is a revert of the read, with the errors its function declares.
+
+- **In a [`Call.all`](/reference/call/all/), a server that is down fails the whole group**, as a
+  node that is down does, `mode: "result"` included. Read what is offchain
+  [on its own](#around-one-read) when the rest must not wait for it.
+
+## Under the hood
+
+<Trace />
+
+The reader below is asked first. The `HttpClient` is asked only when a contract says so.
+
+<Requests>
+  <Phase when="a read">
+    <Request to="node" label="Call.Reader" method="eth_call({ to: contract, data }, block)">what the reader below sends</Request>
+    <Case when="it does not revert with `OffchainLookup`">the read ends there, as without the layer</Case>
+  </Phase>
+  <Phase when="it reverts with `OffchainLookup(sender, urls, callData, callbackFunction, extraData)`">
+    <Request to="program">`sender` has to be the contract that was called</Request>
+    <Request to="other" label="HttpClient" method="GET or POST">to each of `urls` in order, until one answers</Request>
+    <Request to="node" label="Call.Reader" method="eth_call({ to: contract, data }, block)">`callbackFunction(response, extraData)`</Request>
+    <Case when="it reverts with `OffchainLookup` again">the same, four lookups in all</Case>
+  </Phase>
+</Requests>

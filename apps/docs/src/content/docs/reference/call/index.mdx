@@ -41,6 +41,7 @@ const program = Effect.gen(function* () {
 | [`Call.Reader`](/reference/call/reader/) | service | What every read asks for: how a request reaches the node. A layer gives it. |
 | [`Call.batching(options)`](/reference/call/batching/) | layer | The reader that merges reads into multicalls, tuned. `Transport.layer` gives it untuned. |
 | [`Call.direct`](/reference/call/reader/#direct) | layer | The reader that sends one `eth_call` per read. No multicall is shipped. |
+| [`Call.ccipRead(options?)`](/reference/call/ccip-read/) | layer | CCIP read (EIP-3668), over the reader of the program: a contract that keeps its data on a server is read as any other. |
 | [`Call.reader(how)`](/reference/call/reader/#reader) | function | The layer of a reader of your own, from `Call.How`. |
 | [`Call.caching(options)`](/reference/call/caching/) | layer | How the program keeps answers, on any reader: capacity, shared by chain, a store, rules for some functions, or `false`. |
 | [`Call.rule(fn, caching)`](/reference/call/caching/#rule) | function | The program's rule for one function, field by field in place of its definition's. A function it names goes through the cache, or past it with `false`. |
@@ -63,6 +64,7 @@ const program = Effect.gen(function* () {
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
 | [`Call.How`](/reference/call/reader/#reader) | type | How a reader's requests reach the node: what `Call.reader` is given. |
 | [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
+| [`Call.CcipRead`](/reference/call/ccip-read/#parameters) | type | The options of `Call.ccipRead`: `hosts`. |
 | [`Call.Caching<E, R>`](/reference/call/caching/#types) | type | The options of `Call.caching`: `capacity`, `shared`, `store`, `functions`. |
 | [`Call.Rule`](/reference/call/caching/#types) | type | The program's rule for one function, as `Call.rule` gives it. |
 | [`Call.FunctionCaching<A, E>`](/reference/call/caching/#types) | type | What `Call.rule` takes: `timeToLive`, `capacity`, `shared`, `store`. |
