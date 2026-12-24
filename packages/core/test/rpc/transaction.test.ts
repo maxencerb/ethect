@@ -117,6 +117,39 @@ describe("Transaction.schema", () => {
   );
 
   it.effect(
+    "reads what a type it has no name for leaves out as absent, and only for such a type",
+    () =>
+      Effect.gen(function* () {
+        const optional = ["to", "nonce", "gas", "value", "input", "r", "s"] as const;
+        const strange = { ...base, type: "0x7d" };
+        for (const key of optional) {
+          const { [key]: _, ...left } = strange;
+          const read = yield* decode(left);
+          assert.notProperty(read, key);
+          assert.notProperty(yield* Schema.encodeEffect(Transaction.schema)(read), key);
+          // a type with a name says it, or the node is wrong
+          yield* Effect.flip(decode({ ...left, ...envelope, ...fees, type: "0x2" }));
+        }
+        // a node that writes `null` says nothing, but for `to`: a contract may be created
+        const nothing = Object.fromEntries(optional.map((key) => [key, null]));
+        const read = yield* decode({ ...strange, ...nothing });
+        assert.isNull(read.to);
+        for (const key of optional.slice(1)) assert.notProperty(read, key);
+        // what names a transaction and its place is asked of every type
+        for (const key of [
+          "hash",
+          "from",
+          "blockHash",
+          "blockNumber",
+          "transactionIndex",
+        ] as const) {
+          const { [key]: _, ...left } = strange;
+          yield* Effect.flip(decode(left));
+        }
+      }),
+  );
+
+  it.effect(
     "tells a malformed transaction of a known type what its copy says, then what the six say",
     () =>
       Effect.gen(function* () {

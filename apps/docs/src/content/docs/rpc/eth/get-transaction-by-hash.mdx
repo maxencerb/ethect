@@ -87,6 +87,9 @@ const isCreation = (hash: Hash.Hash) =>
   );
 ```
 
+On a chain with [types of its own](/rpc/types/transaction/#a-type-ethect-does-not-know), read
+`contractAddress` on the [receipt](/rpc/types/receipt/) instead.
+
 ## Returns
 
 [`Effect<Transaction.Transaction | null, Method.Error, Transport>`](/rpc/method/#calling-a-method)

@@ -16,6 +16,7 @@ import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Transaction from "../../rpc/shapes/chain/Transaction.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { carriedBy } from "./carried.ts";
 
 /** Who sent a transaction, and at which nonce. */
 export interface Sent {
@@ -34,22 +35,21 @@ const REMEMBERED = 256n;
 /** How many blocks are read at once. */
 const TOGETHER = 16;
 
-/** A transaction of the node, as what a wait keeps of it. */
-export const sentBy = ({
-  from,
-  nonce,
-  to,
-  input,
-  value,
-}: Transaction.Transaction): Required<Sent> => ({
-  from,
-  nonce,
-  carries: `${to ?? ""}:${input}:${value}`,
-});
+/**
+ * A transaction of the node, as what a wait keeps of it. None for one that does not say its
+ * nonce, or what it carries: both are of a type this library does not know, whose nonce, when it
+ * has one, may not be the one `eth_getTransactionCount` counts. Tempo's accounts have many.
+ */
+export const sentBy = (transaction: Transaction.Transaction): Required<Sent> | undefined => {
+  const { from, nonce } = transaction;
+  const carried = carriedBy(transaction);
+  if (nonce === undefined || carried === undefined) return undefined;
+  return { from, nonce, carries: `${carried.to ?? ""}:${carried.input}:${carried.value}` };
+};
 
-/** What a node knows of a transaction: who sent it, and whether it is in a block. */
+/** What a node knows of a transaction: who sent it, when it says so, and whether it is in a block. */
 export interface Known {
-  readonly sent: Required<Sent>;
+  readonly sent: Required<Sent> | undefined;
   readonly mined: boolean;
 }
 
@@ -64,8 +64,13 @@ export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error
 /**
  * The transaction that took a nonce, among those of the blocks from `since` to the head. None
  * when no block of these has it: the nonce was taken before.
+ *
+ * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
+ * very nonce. One that it cannot may have used another nonce of the same number: it is the
+ * answer only when it is alone.
  */
 export const takerOf = (
+  hash: Hash.Hash,
   { from, nonce }: Sent,
   since: bigint,
   head: Block.Head,
@@ -79,9 +84,13 @@ export const takerOf = (
     Effect.forEach(heights, (height) => ask(getBlockByNumber(height, true)), {
       concurrency: TOGETHER,
     }),
-    (blocks) =>
-      blocks
+    (blocks) => {
+      const takers = blocks
         .flatMap((block) => block?.transactions ?? [])
-        .find((transaction) => transaction.from === from && transaction.nonce === nonce),
+        .filter((transaction) => transaction.from === from && transaction.nonce === nonce);
+      const own = takers.find((transaction) => transaction.hash === hash);
+      const sure = own ?? takers.find((transaction) => sentBy(transaction) !== undefined);
+      return sure ?? (takers.length === 1 ? takers[0] : undefined);
+    },
   );
 };

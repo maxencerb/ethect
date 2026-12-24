@@ -206,27 +206,30 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
     }),
   );
 
-  it.effect("with its nonce given, asks the node nothing of it: any replacement drops it", () =>
-    Effect.gen(function* () {
-      const { request, requests, waiting, looked } = yield* waitingOn(({ alice, hash, nonce }) =>
-        Tx.wait({
-          _tag: "Transactions",
-          hashes: [hash],
-          nonces: [nonce],
-          from: alice,
-          chainId: ANVIL,
-        }),
-      );
-      // the same call with more fees: nothing says what the first one carried
-      const bumped = yield* Eth.sendTransaction({ ...request, ...more });
-      yield* Chain.mine();
-      yield* looked(2);
-      yield* Chain.mine();
-      const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.replacedBy, bumped);
-      assert.strictEqual(requests.count("eth_getTransactionByHash"), 0);
-    }),
+  it.effect(
+    "with its nonce given, asks the node of it once, to drop it: any replacement does",
+    () =>
+      Effect.gen(function* () {
+        const { request, requests, waiting, looked } = yield* waitingOn(({ alice, hash, nonce }) =>
+          Tx.wait({
+            _tag: "Transactions",
+            hashes: [hash],
+            nonces: [nonce],
+            from: alice,
+            chainId: ANVIL,
+          }),
+        );
+        // the same call with more fees: nothing says what the first one carried
+        const bumped = yield* Eth.sendTransaction({ ...request, ...more });
+        yield* Chain.mine();
+        yield* looked(2);
+        yield* Chain.mine();
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Tx.Dropped);
+        assert.strictEqual(error.replacedBy, bumped);
+        // it might be of a type whose nonces are not the account's: the node would have it still
+        assert.strictEqual(requests.count("eth_getTransactionByHash"), 1);
+      }),
   );
 
   it.effect("a nonce taken before the wait began: dropped, by a transaction it does not name", () =>
@@ -234,7 +237,7 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       const { alice, hash, nonce, request } = yield* pendingTransfer;
       yield* Eth.sendTransaction({ ...request, ...more });
       yield* Chain.mine(3);
-      // Its sender and its nonce are said: the node, which no longer knows it, is not asked.
+      // Its sender and its nonce are said, and the node no longer knows it.
       const waiting = yield* beside(
         Tx.wait({
           _tag: "Transactions",

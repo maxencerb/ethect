@@ -141,3 +141,7 @@ const replay = (transaction: Transaction.Eip1559) => {
 
 A legacy transaction goes back as it is. A mined EIP-1559 one carries the `gasPrice` the node
 added, and anvil 1.9 refuses a request with both a `gasPrice` and a `maxFeePerGas`.
+
+Compare `type` first. A transaction of a [type ethect does not
+know](/rpc/types/transaction/#a-type-ethect-does-not-know) may have no `to` and no `input`:
+passed back, it runs as the creation of an empty contract, and the answer is `"0x"`.

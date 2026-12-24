@@ -133,6 +133,10 @@ export interface Transactions {
   readonly _tag: "Transactions";
   /** One per call, in order. */
   readonly hashes: ReadonlyArray<Hash.Hash>;
+  /**
+   * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
+   * chain whose accounts have other nonces leaves it out.
+   */
   readonly nonces?: ReadonlyArray<number>;
   /**
    * What each transaction went out with, one per hash, in order: its nonce, its

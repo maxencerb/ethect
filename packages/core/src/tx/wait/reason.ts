@@ -8,6 +8,9 @@
  *   it reverts          → the revert data                                    declared.ts reads it
  *   anything else       → a revert with no data
  * ```
+ *
+ * A transaction that does not say what it carries, of a type this library does not know, cannot
+ * be run again: it is a revert with no data.
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
@@ -18,6 +21,7 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
+import { carriedBy } from "./carried.ts";
 
 /** The data of a revert nothing is known of. */
 const unknown = (): Hex.Hex => "0x";
@@ -25,9 +29,17 @@ const unknown = (): Hex.Hex => "0x";
 /** A reverted transaction, run again on the block before its own: it fails as that run does. */
 const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
-  if (sent === null) return unknown();
-  const { from, to, input, value, gas } = sent;
-  const request = { from, data: input, value, gas, ...(to !== null && { to }) };
+  const carried = sent === null ? undefined : carriedBy(sent);
+  if (sent === null || carried === undefined) return unknown();
+  const { from, gas } = sent;
+  const { to, input, value } = carried;
+  const request = {
+    from,
+    data: input,
+    value,
+    ...(gas !== undefined && { gas }),
+    ...(to !== null && { to }),
+  };
   return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
 });
 
