@@ -1,6 +1,5 @@
 /**
- * The blocks a watcher of events remembers, and what a new head of
- * `Block.watch` changes in them.
+ * The blocks a watcher of events remembers, and what a node says of them.
  *
  * A node says one of three things of a block that is remembered: it stands,
  * another one took its place, or the node has none at that height yet. The
