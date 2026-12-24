@@ -13,12 +13,6 @@ const named = (reason: unknown): string => {
   return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
 };
 
-/** A plain revert with no data. */
-const saysNothing = (reason: unknown): boolean =>
-  Predicate.isTagged(reason, "RevertUnknown") &&
-  Predicate.hasProperty(reason, "data") &&
-  reason.data === "0x";
-
 /**
  * A call reverted: on chain, or before anything was sent.
  *
@@ -40,9 +34,8 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   /** Empty when nothing was sent. */
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /**
-   * Set when it was mined and used its whole gas limit: it ran out of gas. `reason` is then
-   * what the call reverts with when it is run again, which may be nothing. Never set on a chain
-   * that charges for the limit, Monad: a receipt there does not say what was used.
+   * Set when it was mined and ran out of gas: run again, it fails with the gas it had, and
+   * passes with more. `reason` is then a revert with no data.
    */
   declare readonly outOfGas?: true;
   /**
@@ -64,8 +57,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   override get message(): string {
     const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
     if (this.outOfGas) {
-      const again = saysNothing(this.reason) ? "" : ` (run again: ${named(this.reason)})`;
-      return `${call} reverted: it ran out of gas, its transaction used its whole limit${again}`;
+      return `${call} reverted: it ran out of gas. Send it with more: its \`gas\`, or \`Tx.GasMargin\``;
     }
     const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
     return `${call} reverted: ${named(this.reason)}${said}`;
