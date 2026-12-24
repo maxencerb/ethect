@@ -1,11 +1,11 @@
-import { Abi, Address, Contract, Erc20 } from "@ethect/core";
+import { Abi, Address, Contract, Erc20, Err } from "@ethect/core";
 
 /** What the page shows of a token, and what it needs to count it. */
 export interface Token {
   readonly address: Address.Address;
   readonly symbol: string;
   readonly decimals: number;
-  /** Ether: swapped as the wrapped token at `address`, wrapped and unwrapped on the way. */
+  /** Ether: swapped as the wrapped token at `address`, which the router wraps and unwraps. */
   readonly native?: true;
 }
 
@@ -14,7 +14,6 @@ export const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756C
 /** The tokens of the page. */
 export const TOKENS: ReadonlyArray<Token> = [
   { symbol: "ETH", decimals: 18, address: WETH, native: true },
-  { symbol: "WETH", decimals: 18, address: WETH },
   {
     symbol: "USDC",
     decimals: 6,
@@ -43,11 +42,6 @@ export const AnyToken = Contract.extend(
   Abi.parse(["function approve(address spender, uint256 value)"]),
 );
 
-export const Weth = Contract.extend(
-  Erc20,
-  Abi.parse(["function deposit() payable", "function withdraw(uint256 wad)"]),
-);
-
 // QuoterV2 runs the swap and undoes it: said to leave nothing behind, a quote is a read.
 export const Quoter = Contract.rules(
   Abi.parse([
@@ -61,9 +55,6 @@ export const Permit2 = Abi.parse([
   "function approve(address token, address spender, uint160 amount, uint48 expiration)",
   "error AllowanceExpired(uint256 deadline)",
   "error InsufficientAllowance(uint256 amount)",
-  "error SignatureExpired(uint256 signatureDeadline)",
-  "error InvalidNonce()",
-  "error InvalidSigner()",
 ]);
 
 // The router reverts with its own errors, and with those of Permit2.
@@ -77,3 +68,7 @@ export const Router = Contract.extend(
     "error InsufficientETH()",
   ]),
 );
+
+/** What a swap may revert with, besides words. */
+export const errors = Err.of([Router(ROUTER).execute("0x", [], 0n)]);
+export type ContractError = InstanceType<(typeof errors)[number]>;

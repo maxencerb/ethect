@@ -1,16 +1,17 @@
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import { type Address, Erc20, Signer, Tx } from "@ethect/core";
+import { type Address, Call, Signer, Tx } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 import { Devnet } from "@ethect/examples-devnet";
 import { deployTaxed, uniswap } from "../contracts/deploy.ts";
 import { parse } from "../src/amounts.ts";
-import { AnyToken, PERMIT2, type Token, TOKENS } from "../src/contracts.ts";
+import { AnyToken, Permit2, PERMIT2, ROUTER, type Token, TOKENS } from "../src/contracts.ts";
 import { inWords } from "../src/errors.ts";
 import type { Tell } from "../src/pending.ts";
 import { bestQuote } from "../src/quote.ts";
-import { leastOf, type Order, swap } from "../src/swap.ts";
+import { leastOf, type Order } from "../src/router.ts";
+import { swap } from "../src/swap.ts";
 
 const fork = process.env["MAINNET_RPC_URL"];
 
@@ -33,7 +34,7 @@ const orderOf = (from: Token, to: Token, typed: string) =>
   Effect.gen(function* () {
     const quote = yield* bestQuote(from, to, parse(typed, from.decimals)!);
     assert.isDefined(quote, `a quote from ${from.symbol} to ${to.symbol}`);
-    const order: Order = { from, to, quote, least: leastOf(quote.amountOut, 50), seconds: 1200 };
+    const order: Order = { from, to, quote, least: leastOf(quote.amountOut, 50) };
     return order;
   });
 const order = (from: string, to: string, typed: string) =>
@@ -55,20 +56,32 @@ const newWallet = (options: Omit<TestWallet.Options, "accounts"> = {}) =>
     };
   });
 
-const [SEND, SIGN] = ["eth_sendTransaction", "eth_signTypedData_v4"];
+const SEND = "eth_sendTransaction";
 
 layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it) => {
-  it.effect("asks for an approval, a signature and the swap, then for less the next time", () =>
+  it.effect("asks for an approval, a permission and the swap, then for less the next time", () =>
     Effect.gen(function* () {
       const wallet = yield* newWallet();
-      const wanted = yield* order("USDC", "WETH", "2000");
-      const received = yield* wallet.swap(wanted);
-      assert.strictEqual(received, wanted.quote.amountOut);
-      assert.strictEqual(yield* Erc20(wanted.to.address).balanceOf(wallet.account), received);
-      assert.deepStrictEqual(yield* wallet.prompts, [SEND, SIGN, SEND]);
+      const wanted = yield* order("USDC", "ETH", "2000");
+      const { address } = wanted.from;
+      assert.strictEqual(yield* wallet.swap(wanted), wanted.quote.amountOut);
+      assert.deepStrictEqual(yield* wallet.prompts, [SEND, SEND, SEND]);
 
-      yield* wallet.swap(yield* order("USDC", "WETH", "100"));
-      assert.deepStrictEqual((yield* wallet.prompts).slice(3), [SIGN, SEND]);
+      yield* wallet.swap(yield* order("USDC", "ETH", "100"));
+      assert.deepStrictEqual((yield* wallet.prompts).slice(3), [SEND, SEND]);
+
+      // A permission that ends before the swap has to is no permission.
+      const now = Number(yield* Call.timestamp);
+      const permit = (expiration: number) =>
+        Tx.send(Permit2(PERMIT2).approve(address, ROUTER, 10n ** 12n, expiration)).pipe(
+          Tx.from(wallet.account),
+        );
+      yield* permit(now + 600);
+      yield* wallet.swap(yield* order("USDC", "ETH", "100"));
+      assert.deepStrictEqual((yield* wallet.prompts).slice(5), [SEND, SEND]);
+      yield* permit(now + 6000);
+      yield* wallet.swap(yield* order("USDC", "ETH", "100"));
+      assert.deepStrictEqual((yield* wallet.prompts).slice(7), [SEND]);
     }),
   );
 
@@ -76,7 +89,7 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
     Effect.gen(function* () {
       const wallet = yield* newWallet({ atomic: "supported" });
       // DAI is two pools away, or one. A fork fetches all of them from mainnet, slot by slot: minutes.
-      const wanted = yield* order("USDC", fork ? "WETH" : "DAI", "500");
+      const wanted = yield* order("USDC", fork ? "ETH" : "DAI", "500");
       assert.strictEqual(yield* wallet.swap(wanted), wanted.quote.amountOut);
       assert.deepStrictEqual(yield* wallet.prompts, ["wallet_sendCalls"]);
     }),
@@ -88,8 +101,8 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
         atomic: "ready",
         approve: ({ method }) => method !== "upgrade",
       });
-      yield* wallet.swap(yield* order("USDC", "WETH", "10"));
-      assert.deepStrictEqual((yield* wallet.prompts).slice(-3), [SEND, SIGN, SEND]);
+      yield* wallet.swap(yield* order("USDC", "ETH", "10"));
+      assert.deepStrictEqual((yield* wallet.prompts).slice(-3), [SEND, SEND, SEND]);
     }),
   );
 
@@ -101,37 +114,33 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
       assert.deepStrictEqual(yield* wallet.prompts, [SEND]);
       const back = yield* order("USDC", "ETH", "1000");
       assert.strictEqual(yield* wallet.swap(back), back.quote.amountOut);
-
-      const ether = 10n ** 18n;
-      assert.strictEqual(yield* wallet.swap(yield* order("ETH", "WETH", "1")), ether);
-      assert.strictEqual(yield* wallet.swap(yield* order("WETH", "ETH", "1")), ether);
     }),
   );
 
   it.effect("sets the allowance of USDT to zero before it raises it", () =>
     Effect.gen(function* () {
       const wallet = yield* newWallet();
-      const wanted = yield* order("USDT", "WETH", "100");
+      const wanted = yield* order("USDT", "ETH", "100");
       yield* Tx.send(AnyToken(wanted.from.address).approve(PERMIT2, 5n)).pipe(
         Tx.from(wallet.account),
       );
       assert.strictEqual(yield* wallet.swap(wanted), wanted.quote.amountOut);
-      assert.deepStrictEqual(yield* wallet.prompts, [SEND, SEND, SIGN, SEND]);
+      assert.deepStrictEqual(yield* wallet.prompts, [SEND, SEND, SEND, SEND]);
     }),
   );
 
   it.effect("tells the user they refused, and sends nothing", () =>
     Effect.gen(function* () {
-      const wallet = yield* newWallet({ approve: ({ method }) => method !== SIGN });
-      const failure = yield* Effect.flip(wallet.swap(yield* order("USDC", "WETH", "10")));
-      assert.strictEqual(inWords(failure), "You refused in your wallet. Nothing was sent");
+      const wallet = yield* newWallet({ approve: ({ method }) => method !== SEND });
+      const failure = yield* Effect.flip(wallet.swap(yield* order("USDC", "ETH", "10")));
+      assert.strictEqual(inWords(failure), "You refused in your wallet. Nothing was swapped");
     }),
   );
 
   it.effect("tells that the price moved, before any prompt", () =>
     Effect.gen(function* () {
       const wallet = yield* newWallet();
-      const wanted = yield* order("USDC", "WETH", "10");
+      const wanted = yield* order("USDC", "ETH", "10");
       const failure = yield* Effect.flip(wallet.swap({ ...wanted, least: wanted.least * 2n }));
       assert.include(inWords(failure), "The price moved more than your slippage allows");
       assert.deepStrictEqual(yield* wallet.prompts, []);
@@ -141,10 +150,10 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
   it.effect("tells that the deadline passed when the swap was mined too late", () =>
     Effect.gen(function* () {
       const wallet = yield* newWallet();
-      const wanted = { ...(yield* order("ETH", "USDC", "1")), seconds: 60 };
+      const wanted = yield* order("ETH", "USDC", "1");
       yield* Anvil.setAutomine(false);
-      // The block that takes it comes two minutes after it was sent.
-      const late = Effect.andThen(Anvil.increaseTime(120n), Anvil.mine());
+      // The block that takes it comes more than twenty minutes after it was sent.
+      const late = Effect.andThen(Anvil.increaseTime(1300n), Anvil.mine());
       const services = yield* Effect.context<Effect.Services<typeof late>>();
       const failure = yield* wallet
         .swap(wanted, ({ status }) => {

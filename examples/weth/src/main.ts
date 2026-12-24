@@ -63,8 +63,8 @@ run(
 run(
   Stream.runForEach(balances, (held) =>
     Effect.sync(() => {
-      element("ether").textContent = held === "offline" ? "…" : show(held.ether, DECIMALS);
-      element("weth").textContent = held === "offline" ? "…" : show(held.weth, DECIMALS);
+      element("ether").textContent = held === "offline" ? "…" : show(held.ether, DECIMALS, 4);
+      element("weth").textContent = held === "offline" ? "…" : show(held.weth, DECIMALS, 4);
       element("network").hidden = held !== "offline";
     }),
   ),

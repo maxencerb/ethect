@@ -5,7 +5,7 @@ import type { Shown } from "./page.ts";
 import type { Account, Holding } from "./portfolio.ts";
 
 const amount = ({ units, decimals }: Holding) =>
-  decimals === undefined ? `${units} units` : show(units, decimals);
+  decimals === undefined ? `${units} units` : show(units, decimals, 4);
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 

@@ -70,7 +70,6 @@ const ours = Effect.gen(function* () {
   yield* Anvil.setCode(Addresses.USDT, Contracts.USDT.runtime);
   yield* Anvil.setCode(Addresses.MORPHO, Contracts.Morpho.runtime);
   yield* Anvil.setCode(Addresses.IRM, Contracts.FlatIrm.runtime);
-  yield* Anvil.setCode(Addresses.VAULT_BUNDLES, Contracts.VaultBundlesV1.runtime);
 
   const lastUpdate = yield* Call.timestamp;
   const morpho = Morpho(Addresses.MORPHO);

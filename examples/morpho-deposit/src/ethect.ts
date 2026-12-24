@@ -2,20 +2,26 @@ import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { useEffect, useMemo, useState } from "react";
 import { Block, Connection, Signer, Transport, Wallets } from "@ethect/core";
-import { chain } from "./chain.ts";
+import { anvil, mainnet } from "@ethect/core/chains";
+import { node } from "./node.ts";
 
-// The app, read from the bottom up.
-const App = Signer.connected().pipe(
-  // 4. signs with the connected wallet
-  Layer.provideMerge(
-    Connection.layer({ initial: Connection.fromCookie(document.cookie) }), // 3. the wallet of the last visit
-  ),
-  Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
-  Layer.provideMerge(Transport.layer(chain)), // 1. the node it reads from
+// `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node.
+export const chain = node(import.meta.env.DEV ? anvil : mainnet, import.meta.env["VITE_RPC_URL"]);
+
+/** Reads from the node of the chain. */
+const Network = Transport.layer(chain).pipe(
   Layer.provide(FetchHttpClient.layer),
   // Until `Transport.http` sends no trace headers: most nodes refuse a page that sends them.
   Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
 );
+
+/** The wallets that are installed, and the one of the last visit. */
+const Wallet = Connection.layer({ initial: Connection.fromCookie(document.cookie) }).pipe(
+  Layer.provideMerge(Wallets.browser),
+);
+
+/** The page has all of these, and signs with the wallet that is connected. */
+const App = Signer.connected().pipe(Layer.provideMerge(Wallet), Layer.provideMerge(Network));
 export type Services = Layer.Success<typeof App>;
 
 const runtime = ManagedRuntime.make(App);

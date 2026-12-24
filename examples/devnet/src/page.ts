@@ -18,8 +18,8 @@ const prompts: Record<string, string> = {
 };
 
 const style = `
-  dialog[data-wallet] { font: 14px/1.5 system-ui; width: 22rem; border: 1px solid #8886;
-    border-radius: 12px; padding: 1rem; margin: 1rem 1rem auto auto; }
+  dialog[data-wallet] { font: 14px/1.5 system-ui; box-sizing: border-box; width: min(24rem, 100vw - 2rem);
+    border: 1px solid #8886; border-radius: 12px; padding: 1rem; margin: 1rem 1rem auto auto; }
   dialog[data-wallet] pre { font-size: 11px; max-height: 14rem; overflow: auto; white-space: pre-wrap;
     overflow-wrap: anywhere; background: #8882; padding: .5rem; border-radius: 6px; }
   dialog[data-wallet] form { display: flex; gap: .5rem; justify-content: end; }`;

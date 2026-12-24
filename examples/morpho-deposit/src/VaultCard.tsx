@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Address } from "@ethect/core";
-import type { useActivity } from "./activity.ts";
-import { exact, parse, percent, show } from "./amounts.ts";
+import { start } from "./activity.ts";
+import { exact, parse, show } from "./amounts.ts";
 import { deposit, withdraw } from "./deposit.ts";
 import type { Position, VaultInfo } from "./vaults.ts";
 
@@ -10,14 +10,21 @@ type Props = {
   readonly apy: number | undefined;
   readonly account: Address.Address | undefined;
   readonly position: Position | undefined;
-  readonly start: ReturnType<typeof useActivity>["start"];
   readonly busy: boolean;
 };
 
-export function VaultCard({ vault, apy, account, position, start, busy }: Props) {
+/** A rate as a percentage: `0.0533` is `5.33%`. */
+const percent = (rate: number) => `${(rate * 100).toFixed(2)}%`;
+
+export function VaultCard({ vault, apy, account, position, busy }: Props) {
   const { name, symbol, decimals, totalAssets } = vault;
   const [action, setAction] = useState<"deposit" | "withdraw">("deposit");
   const [typed, setTyped] = useState("");
+  const [isMax, setIsMax] = useState(false);
+  const type = (text: string, isMax = false) => {
+    setTyped(text);
+    setIsMax(isMax);
+  };
 
   const amount = parse(typed, decimals);
   const most = action === "deposit" ? position?.wallet : position?.deposited;
@@ -32,12 +39,12 @@ export function VaultCard({ vault, apy, account, position, start, busy }: Props)
 
   const submit = () => {
     if (!account || !position || amount === undefined) return;
-    start((tell) =>
+    start(account, (tell) =>
       action === "deposit"
         ? deposit(vault, amount, account, tell)
-        : withdraw(vault, amount, position, account, tell),
+        : withdraw(vault, isMax ? "everything" : amount, position, account, tell),
     );
-    setTyped("");
+    type("");
   };
 
   return (
@@ -51,13 +58,13 @@ export function VaultCard({ vault, apy, account, position, start, busy }: Props)
         <div>
           <dt>Total deposits</dt>
           <dd>
-            {show(totalAssets, decimals)} {symbol}
+            {show(totalAssets, decimals, 2)} {symbol}
           </dd>
         </div>
         {account && (
           <div>
             <dt>Your deposit</dt>
-            <dd>{position ? `${show(position.deposited, decimals)} ${symbol}` : "…"}</dd>
+            <dd>{position ? `${show(position.deposited, decimals, 2)} ${symbol}` : "…"}</dd>
           </div>
         )}
       </dl>
@@ -74,7 +81,10 @@ export function VaultCard({ vault, apy, account, position, start, busy }: Props)
                 key={each}
                 type="button"
                 aria-pressed={action === each}
-                onClick={() => setAction(each)}
+                onClick={() => {
+                  setAction(each);
+                  setIsMax(false);
+                }}
               >
                 {each === "deposit" ? "Deposit" : "Withdraw"}
               </button>
@@ -88,12 +98,12 @@ export function VaultCard({ vault, apy, account, position, start, busy }: Props)
                 placeholder="0.0"
                 autoComplete="off"
                 value={typed}
-                onChange={(event) => setTyped(event.target.value)}
+                onChange={(event) => type(event.target.value)}
               />
               <button
                 type="button"
                 disabled={!most}
-                onClick={() => setTyped(exact(most ?? 0n, decimals))}
+                onClick={() => type(exact(most ?? 0n, decimals), true)}
               >
                 Max
               </button>

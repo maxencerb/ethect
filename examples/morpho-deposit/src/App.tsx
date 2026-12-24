@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { Address } from "@ethect/core";
-import { type Activity, useActivity } from "./activity.ts";
+import { isBusy, useActivity } from "./activity.ts";
 import { useConnection, useLive } from "./ethect.ts";
+import { Status } from "./Status.tsx";
 import { VaultCard } from "./VaultCard.tsx";
 import { apys, positions, type VaultInfo, vaults } from "./vaults.ts";
 import { WalletPicker } from "./WalletPicker.tsx";
@@ -21,7 +22,7 @@ export function App() {
       {listed.offline && <p role="alert">The network does not answer. Trying again…</p>}
       {!listed.value && !listed.offline && <p>Loading the vaults…</p>}
       {listed.value && (
-        // The key: what one account does is not shown to another.
+        // The key: what is typed for one account is not kept for another.
         <Vaults key={account} account={account} vaults={listed.value} rates={rates.value} />
       )}
     </main>
@@ -36,10 +37,10 @@ type Props = {
 
 function Vaults({ account, vaults, rates }: Props) {
   const held = useLive(useMemo(() => positions(account), [account]));
-  const { activity, start, giveUp, busy } = useActivity(account);
+  const activity = useActivity(account);
   return (
     <>
-      <Status activity={activity} giveUp={giveUp} />
+      <Status activity={activity} />
       <div className="vaults">
         {vaults.map((vault) => (
           <VaultCard
@@ -48,31 +49,10 @@ function Vaults({ account, vaults, rates }: Props) {
             apy={rates?.get(vault.address)}
             account={account}
             position={held.value?.get(vault.address)}
-            start={start}
-            busy={busy}
+            busy={isBusy(activity)}
           />
         ))}
       </div>
     </>
   );
-}
-
-function Status({ activity, giveUp }: { activity: Activity; giveUp: () => void }) {
-  switch (activity.status) {
-    case "idle":
-      return null;
-    case "signing":
-      return <p role="status">{activity.doing}: confirm in your wallet</p>;
-    case "pending":
-      return <p role="status">{activity.doing}…</p>;
-    default:
-      return (
-        <p role="status" className={activity.status}>
-          {activity.text}
-          {activity.status === "failed" && activity.stuck && (
-            <button onClick={giveUp}>Forget it</button>
-          )}
-        </p>
-      );
-  }
 }

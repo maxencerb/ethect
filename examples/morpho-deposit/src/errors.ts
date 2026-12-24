@@ -1,30 +1,30 @@
-import type { Effect } from "effect";
-import type { Call } from "@ethect/core";
-import type { deposit, withdraw } from "./deposit.ts";
-import { isUnknown, type settle } from "./pending.ts";
+import type { Call, Revert, Signer, Transport, Tx } from "@ethect/core";
+import type { ContractError } from "./contracts.ts";
+import { isUnknown } from "./pending.ts";
 
-type Failure =
+/** What an action of the page fails with. */
+export type Failure =
+  | Signer.Rejected
+  | Signer.Error
+  | Tx.Reverted<ContractError>
+  | Tx.Dropped
+  | Tx.Unsupported
+  | Tx.Partial
+  | Transport.UnknownChain
   | Call.Error
-  | Effect.Error<
-      ReturnType<typeof deposit> | ReturnType<typeof withdraw> | ReturnType<typeof settle>
-    >;
+  | ContractError;
 
-/** Why a call reverted. Undefined for what only a developer reads. */
-const reverted = (reason: unknown): string | undefined => {
-  const { _tag, message } = reason as { readonly _tag: string; readonly message: string };
-  switch (_tag) {
+/** Why the contracts refused, as something the user can act on. */
+const reverted = (reason: ContractError | Revert.Revert): string => {
+  switch (reason._tag) {
     case "AllCapsReached":
       return "This vault is full. Try a smaller amount, or another vault";
     case "NotEnoughLiquidity":
       return "The vault has lent too much to pay this back now. Try a smaller amount";
-    case "SlippageExceeded":
-      return "The price of a share moved while you signed. Try again";
-    case "DeadlinePassed":
-      return "The signature is too old. Try again";
-    case "RevertReason":
-      return message;
+    case "RevertUnknown":
+      return "The vault refuses this, and does not say why. Check your balance";
     default:
-      return undefined;
+      return `The vault refuses this: ${reason.message}`;
   }
 };
 
@@ -35,13 +35,13 @@ export const inWords = (error: Failure): string => {
   }
   switch (error._tag) {
     case "SignerRejected":
-      return "You refused in your wallet. Nothing was sent";
+      return "You refused in your wallet. Nothing was moved";
     case "TxReverted":
-      return reverted(error.reason) ?? "The transaction failed, and nothing was moved";
+      return reverted(error.reason);
     case "TxDropped":
       // Until the library tells a transaction that was sped up from one that is gone.
       return error.replacedBy === undefined
-        ? "The transaction is gone: replaced, or never included. Look at your wallet before you try again"
+        ? "The network does not know this transaction: replaced, or never passed on. Look at your wallet's activity"
         : "You replaced the transaction in your wallet. Nothing was moved";
     case "SignerError":
       switch (error.reason) {
@@ -62,6 +62,6 @@ export const inWords = (error: Failure): string => {
     case "RpcError":
       return "The network does not answer. Try again in a moment";
     default:
-      return reverted(error) ?? error.message;
+      return error.message;
   }
 };

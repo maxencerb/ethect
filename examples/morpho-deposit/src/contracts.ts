@@ -7,9 +7,6 @@ export const VAULTS = [
   Address.makeUnsafe("0xbEef047a543E45807105E51A8BBEFCc5950fcfBa"), // Steakhouse USDT
 ];
 
-/** Takes a permit and a deposit in one transaction. */
-export const VAULT_BUNDLES = Address.makeUnsafe("0x02912516d49dE997db75B9D7858faAE59209650B");
-
 // Until `Erc20` reads the `approve` of USDT, which answers nothing.
 export const AnyToken = Contract.extend(
   Erc20,
@@ -29,6 +26,10 @@ export const Vault = Contract.extend(
   ]),
 );
 
+/** What a vault may revert with, besides words. */
+export const errors = [Vault.AllCapsReached, Vault.NotEnoughLiquidity] as const;
+export type ContractError = InstanceType<(typeof errors)[number]>;
+
 export const Morpho = Abi.parse([
   "function idToMarketParams(bytes32 id) view returns (address loanToken, address collateralToken, address oracle, address irm, uint256 lltv)",
   "function market(bytes32 id) view returns (uint128 totalSupplyAssets, uint128 totalSupplyShares, uint128 totalBorrowAssets, uint128 totalBorrowShares, uint128 lastUpdate, uint128 fee)",
@@ -39,17 +40,4 @@ export const RateModel = Abi.parse([
   "struct MarketParams { address loanToken; address collateralToken; address oracle; address irm; uint256 lltv; }",
   "struct Market { uint128 totalSupplyAssets; uint128 totalSupplyShares; uint128 totalBorrowAssets; uint128 totalBorrowShares; uint128 lastUpdate; uint128 fee; }",
   "function borrowRateView(MarketParams params, Market market) view returns (uint256)",
-]);
-
-export const VaultBundles = Abi.parse([
-  "struct TokenPermit { uint8 kind; bytes data; }",
-  "function vaultBundlesV1Deposit(address vault, uint256 assets, uint256 maxSharePriceE27, TokenPermit assetPermit, uint256 referralFeePct, address referralFeeRecipient, uint256 deadline) payable",
-  "error DeadlinePassed()",
-  "error SlippageExceeded()",
-]);
-
-/** What a token with permits (EIP-2612) has more than an ERC-20. */
-export const Permit = Abi.parse([
-  "function nonces(address owner) view returns (uint256)",
-  "function version() view returns (string)",
 ]);

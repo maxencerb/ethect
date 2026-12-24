@@ -1,16 +1,25 @@
-import type { Effect } from "effect";
-import { type Call, Err } from "@ethect/core";
-import { errors, isUnknown, type settle } from "./pending.ts";
-import type { swap } from "./swap.ts";
+import { type Call, Err, type Revert, type Signer, type Transport, type Tx } from "@ethect/core";
+import { type ContractError, errors } from "./contracts.ts";
+import { isUnknown } from "./pending.ts";
+import type { SwapTooLate } from "./swap.ts";
 
-type Swap = Effect.Error<ReturnType<typeof swap>>;
-type Failure = Call.Error | Swap | Effect.Error<ReturnType<typeof settle>>;
-type Reason = Extract<Swap, { readonly _tag: "TxReverted" }>["reason"];
+/** What an action of the page fails with. */
+export type Failure =
+  | Signer.Rejected
+  | Signer.Error
+  | Tx.Reverted<ContractError>
+  | Tx.Dropped
+  | Tx.Unsupported
+  | Tx.Partial
+  | Transport.UnknownChain
+  | Call.Error
+  | ContractError
+  | SwapTooLate;
 
 const TOO_LATE = "The swap was not mined in time, and nothing was swapped. Try again";
 
 /** Why the contracts refused, as something the user can act on. */
-const reverted = (reason: Reason): string => {
+const reverted = (reason: ContractError | Revert.Revert): string => {
   switch (reason._tag) {
     case "ExecutionFailed":
       // The router ran its commands, and one of them failed with an error of its own.
@@ -18,11 +27,9 @@ const reverted = (reason: Reason): string => {
     case "V3TooLittleReceived":
       return "The price moved more than your slippage allows. Try again, or allow more";
     case "TransactionDeadlinePassed":
-    case "SignatureExpired":
       return TOO_LATE;
     case "AllowanceExpired":
     case "InsufficientAllowance":
-    case "InvalidNonce":
       return "The permission given to the router was used or has expired. Try again";
     case "RevertReason":
       // What a pool of Uniswap says when it was paid less than the swap takes.
@@ -43,7 +50,7 @@ export const inWords = (error: Failure): string => {
   }
   switch (error._tag) {
     case "SignerRejected":
-      return "You refused in your wallet. Nothing was sent";
+      return "You refused in your wallet. Nothing was swapped";
     case "TxReverted":
       return reverted(error.reason);
     case "SwapTooLate":
@@ -51,7 +58,7 @@ export const inWords = (error: Failure): string => {
     case "TxDropped":
       // Until the library tells a transaction that was sped up from one that is gone.
       return error.replacedBy === undefined
-        ? "The transaction is gone: replaced, or never included. Look at your wallet before you try again"
+        ? "The network does not know this transaction: replaced, or never passed on. Look at your wallet's activity"
         : "You replaced the transaction in your wallet. Nothing was swapped";
     case "SignerError":
       switch (error.reason) {
