@@ -316,6 +316,18 @@ main pre {
   color: var(--ethect-heading);
 }
 
+/* Lines folded at the top or at the end of a block: the toggle takes the place of the padding
+   there, or an empty band stands between it and the edge. */
+.expressive-code code > .ec-section:first-child:not([open]) > summary {
+  box-shadow: inset 0 calc(-1 * var(--border-width)) var(--border-color);
+  margin-top: calc(-1 * var(--ec-codePadBlk));
+}
+
+.expressive-code code > .ec-section:last-child:not([open]) > summary {
+  box-shadow: inset 0 var(--border-width) var(--border-color);
+  margin-bottom: calc(-1 * var(--ec-codePadBlk));
+}
+
 /* ── Tabs and code groups ────────────────────────────────────────────────────────────── */
 
 /* A tab set is one bordered unit: the tab bar, then the active panel. */

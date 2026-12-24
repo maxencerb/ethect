@@ -62,8 +62,14 @@ Reads what `toJson` wrote. The result is a state to start from: pass it to
 ```ts
 import { Connection } from "@ethect/core";
 
-Connection.fromJson('{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],"chainId":1}');
-// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39fd6e5…fffb92266"], chainId: 1 }
+Connection.fromJson(
+  '{"v":1,"wallet":"io.metamask",' +
+    '"accounts":["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],"chainId":1}',
+);
+// {
+//   status: "reconnecting", wallet: "io.metamask",
+//   accounts: ["0xf39fd6e5…fffb92266"], chainId: 1,
+// }
 
 Connection.fromJson('{"v":1}'); // { status: "disconnected" }
 Connection.fromJson(undefined); // { status: "disconnected" }: no cookie

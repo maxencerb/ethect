@@ -72,7 +72,11 @@ const usdc = { address: USDC, abi: erc20Abi } as const;
 try {
   const [symbol, balance] = await Promise.all([
     client.readContract({ ...usdc, functionName: "symbol" }),
-    client.readContract({ ...usdc, functionName: "balanceOf", args: [OWNER] }),
+    client.readContract({
+      ...usdc,
+      functionName: "balanceOf",
+      args: [OWNER],
+    }),
   ]);
 } catch (error) {
   // error: unknown
@@ -94,7 +98,9 @@ export const holding = Call.all({
   balance: Erc20(USDC).balanceOf(OWNER),
 }).pipe(
   // the node is down: nothing to show, and nothing thrown
-  Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed(undefined)),
+  Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.succeed(undefined),
+  ),
 );
 ```
 

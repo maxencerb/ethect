@@ -273,10 +273,22 @@ several transactions fails this way: a local key.
 
 Its `sent` is written as [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) writes a
 pending, which is the data [`Tx.toJson`](/reference/tx/wait/#txtojson) writes. A `Tx.Handle`
-is not read as `sent`: only transactions go out one by one. Its `message` is written as it is.
+is not read as `sent`: only transactions go out one by one. Its `message` is written as it is. With line breaks added:
 
 ```json
-{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208"}],"from":"0xf39F…","chainId":1},"failedAt":1,"message":"…"}
+{
+  "_tag": "TxPartial",
+  "sent": {
+    "_tag": "Transactions",
+    "hashes": ["0x5e…"],
+    "nonces": [7],
+    "fields": [{ "nonce": 7, "gas": "0x5208" }],
+    "from": "0xf39F…",
+    "chainId": 1
+  },
+  "failedAt": 1,
+  "message": "…"
+}
 ```
 
 ```ts {7-11}
