@@ -461,6 +461,8 @@ describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
         yield* looks;
         assert.isTrue(isEmpty(node.has.get(0)!));
         assert.strictEqual(node.sends.filter((raw) => valueOf(raw) === 7n).length, 1);
+        // pressed again: the signer knows that a cancellation of its own is there
+        assert.notStrictEqual(yield* Tx.cancel(first, { fees: more }), first);
       }),
     ),
   );
@@ -778,7 +780,7 @@ describe("on Besu, which counts the base fee in what is paid", () => {
     ) => Effect.Effect<A, E, any>,
   ) => {
     const node = Ledger.make();
-    Object.assign(node.state, { client: "besu", base: 50n * gwei });
+    Object.assign(node.state, { client: "besu", base: 50n * gwei + 1n });
     return Effect.gen(function* () {
       const first = yield* Tx.submit(pay(bob.address, 7n), paid);
       return yield* test(node, first as Tx.Transactions);
@@ -796,8 +798,8 @@ describe("on Besu, which counts the base fee in what is paid", () => {
           const next = yield* press(first);
           const { cap, tip, ...last } = node.taken.at(-1)!;
           assert.strictEqual(last.value, value);
-          assert.strictEqual(tip, higher(gwei) + 5n * gwei);
-          assert.isAtLeast(Number(cap), Number(50n * gwei + tip));
+          assert.strictEqual(tip, higher(gwei) + 5n * gwei + 1n);
+          assert.isTrue(cap >= node.state.base + tip);
           // what it went out with is what the pending says: the next press starts from there
           assert.deepInclude(next.fields![0], { maxFeePerGas: cap, maxPriorityFeePerGas: tip });
           yield* press(next);
