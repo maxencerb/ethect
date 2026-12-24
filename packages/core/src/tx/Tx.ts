@@ -253,6 +253,7 @@ export interface RevertedEncoded {
   readonly reason: ReasonEncoded;
   readonly call?: number;
   readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
+  readonly outOfGas?: true;
   readonly cause?: RpcError.Encoded;
 }
 

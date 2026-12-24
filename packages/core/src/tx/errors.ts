@@ -13,6 +13,12 @@ const named = (reason: unknown): string => {
   return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
 };
 
+/** A plain revert with no data. */
+const saysNothing = (reason: unknown): boolean =>
+  Predicate.isTagged(reason, "RevertUnknown") &&
+  Predicate.hasProperty(reason, "data") &&
+  reason.data === "0x";
+
 /**
  * A call reverted: on chain, or before anything was sent.
  *
@@ -24,6 +30,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly reason: unknown;
   readonly call?: number;
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  readonly outOfGas?: true;
   readonly cause?: RpcError;
 }> {
   /** Why, as one of the errors given, or as a plain revert. */
@@ -32,6 +39,12 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   declare readonly call?: number;
   /** Empty when nothing was sent. */
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  /**
+   * Set when it was mined and used its whole gas limit: it ran out of gas. `reason` is then
+   * what the call reverts with when it is run again, which may be nothing. Never set on a chain
+   * that charges for the limit, Monad: a receipt there does not say what was used.
+   */
+  declare readonly outOfGas?: true;
   /**
    * What the node said of a call that failed and did not revert, such as one
    * that ran out of gas. Only a simulation with `eth_simulateV1` has it.
@@ -42,6 +55,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     readonly reason: E | Revert.Revert;
     readonly call?: number;
     readonly receipts: ReadonlyArray<Receipt.Receipt>;
+    readonly outOfGas?: true;
     readonly cause?: RpcError;
   }) {
     super(fields);
@@ -49,6 +63,10 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
 
   override get message(): string {
     const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
+    if (this.outOfGas) {
+      const again = saysNothing(this.reason) ? "" : ` (run again: ${named(this.reason)})`;
+      return `${call} reverted: it ran out of gas, its transaction used its whole limit${again}`;
+    }
     const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
     return `${call} reverted: ${named(this.reason)}${said}`;
   }
