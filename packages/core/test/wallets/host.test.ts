@@ -18,11 +18,16 @@ const disconnected: Connection.State = { status: "disconnected" };
 const connecting: Connection.State = { status: "connecting", wallet: "host.wallet" };
 const left: Connection.State = { status: "disconnected", left: "host.wallet" };
 
-const connectedTo = (wallet: string, account: Address.Address = alice): Connection.State => ({
+const connectedTo = (
+  wallet: string,
+  account: Address.Address = alice,
+  hosted = wallet === "host.wallet",
+): Connection.State => ({
   status: "connected",
   wallet,
   accounts: [account],
   chainId: 1,
+  ...(hosted && { host: true }),
 });
 
 /** What storage held: a connection to the wallet `id`. */
@@ -506,7 +511,8 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
     "refused another wallet": {
       act: Effect.asVoid(Effect.exit(Connection.connect(picked(refusal)))),
       // the remembered wallet is what they are left with, when it has an account
-      ends: (id: string, gave: boolean) => (gave ? connectedTo(id) : disconnected),
+      ends: (id: string, gave: boolean, hosted: boolean) =>
+        gave ? connectedTo(id, alice, hosted) : disconnected,
       stays: true,
     },
     disconnected: {
@@ -518,7 +524,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
     string,
     {
       readonly act: Effect.Effect<void, never, Connection.Connection>;
-      readonly ends: (id: string, gave: boolean) => Connection.State;
+      readonly ends: (id: string, gave: boolean, hosted: boolean) => Connection.State;
       /** Whether the remembered wallet is connected all the same. */
       readonly stays: boolean;
     }
@@ -545,7 +551,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
               yield* Deferred.succeed(answer, accounts);
               yield* turn;
               const state = yield* Connection.get;
-              assert.deepStrictEqual(state, ends("host.wallet", accounts.length > 0));
+              assert.deepStrictEqual(state, ends("host.wallet", accounts.length > 0, hosting));
               // nobody who acted gets a prompt they did not ask for
               assert.notInclude(asked(provider), "eth_requestAccounts");
               assert.strictEqual(
@@ -609,6 +615,111 @@ describe("Connection.reconnect: a remembered wallet that breaks", () => {
       ),
     ),
   );
+});
+
+describe("Connection.reconnect: a remembered host", () => {
+  const remembered: Connection.Reconnecting = { ...stored("host.wallet"), host: true };
+
+  it.effect("is in the cookie as such, so that a page open elsewhere does not wait for it", () =>
+    Effect.gen(function* () {
+      const cookie = yield* Effect.gen(function* () {
+        return Connection.toCookie(yield* Connection.reconnect);
+      }).pipe(app(undefined, Wallets.of([host(known())])));
+      const initial = Connection.fromCookie(cookie);
+      assert.deepStrictEqual(initial, { ...remembered, accounts: [alice] });
+      // a tab, whose list may still grow: no clock moves
+      const source = yield* announcing;
+      yield* source.announce(extension().wallet);
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+        yield* source.announce(host(known()));
+        yield* turn;
+        // it did come: taken like any host that is late
+        assert.deepStrictEqual(yield* Connection.get, connectedTo("host.wallet"));
+      }).pipe(app({ initial }, source.layer));
+    }),
+  );
+
+  it.effect("is asked where it is in the list, without a prompt", () => {
+    const provider = known();
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("host.wallet"));
+      assert.deepStrictEqual(asked(provider), ["eth_accounts", "eth_chainId"]);
+    }).pipe(app({ initial: remembered }, Wallets.of([host(provider)])));
+  });
+
+  it.effect("gives its place to another host, and is not waited for when that one fails", () =>
+    Effect.gen(function* () {
+      const other: Wallets.Wallet = {
+        ...listed("other.wallet", scripted({ eth_accounts: refuses(-32603) })),
+        host: true,
+      };
+      const source = yield* announcing;
+      yield* source.announce(other);
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+      }).pipe(app({ initial: remembered }, source.layer));
+    }),
+  );
+});
+
+describe("Connection.reconnect: a host that does not connect", () => {
+  const secret = "0xSecretSecret";
+  const asks = (wallet: Wallets.Wallet, initial?: Connection.State) =>
+    Effect.gen(function* () {
+      const logged: Array<unknown> = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") logged.push(...[message].flat());
+      });
+      yield* Effect.gen(function* () {
+        const opening = yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.join(opening);
+        assert.strictEqual((yield* Connection.get).status, "disconnected");
+      }).pipe(
+        app(initial && { initial }, Wallets.of([wallet])),
+        Effect.provide(Logger.layer([logger])),
+      );
+      return logged;
+    });
+  const says = (why: string) => [
+    `host.wallet, the wallet around the page, did not connect: ${why}`,
+  ];
+
+  for (const [name, initial] of [
+    ["on a first visit", undefined],
+    ["on the next one", { ...stored("host.wallet"), host: true }],
+  ] as const) {
+    it.effect(`is one warning, with why and nothing it answered: ${name}`, () =>
+      Effect.gen(function* () {
+        const failing = scripted({ eth_accounts: refuses(-32603, "No page") });
+        assert.deepStrictEqual(
+          yield* asks(host(failing), initial),
+          says("The wallet could not connect: No page"),
+        );
+        assert.deepStrictEqual(
+          yield* asks(host(scripted({ eth_accounts: gives([secret]) })), initial),
+          says("it answered eth_accounts in a shape that cannot be read"),
+        );
+        assert.deepStrictEqual(
+          yield* asks(host(scripted({ eth_accounts: () => Effect.never })), initial),
+          says("it did not answer in time"),
+        );
+        const broken = yield* asks(host(known(), { provider: Effect.die("broken") }), initial);
+        assert.deepStrictEqual(broken, [
+          "The wallet host.wallet broke when it was asked",
+          "broken",
+        ]);
+      }),
+    );
+
+    it.effect(`is no warning when its user refuses, or left it: ${name}`, () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* asks(host(fresh(refusal)), initial), []);
+        assert.deepStrictEqual(yield* asks(host(known()), left), []);
+      }),
+    );
+  }
 });
 
 describe("Connection.reconnect: a host that shows up late", () => {

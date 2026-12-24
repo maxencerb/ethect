@@ -12,6 +12,7 @@ import { Wallets } from "./service.ts";
 export { browser } from "./browser.ts";
 export { Wallets } from "./service.ts";
 export { all, map, of } from "./sources.ts";
+export { storage } from "./storage.ts";
 
 /** A wallet the page can talk to. */
 export interface Wallet {
