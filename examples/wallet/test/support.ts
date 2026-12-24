@@ -9,7 +9,7 @@ import { AnvilNode } from "@ethect/core/testing";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Devnet } from "@ethect/examples-devnet";
-import { expect, pageTest } from "@ethect/examples-devnet/browser";
+import { expect, newContext, pageTest } from "@ethect/examples-devnet/browser";
 import { relay, shop } from "../dev.ts";
 
 export { expect };
@@ -82,7 +82,6 @@ export const test = pageTest(WALLET)
     let node: Parameters<World["node"]>[0] = "up";
     let carrier: Parameters<World["relay"]>[0] = "up";
     const reach = async (context: BrowserContext) => {
-      context.setDefaultTimeout(15_000);
       await context.route(`${NODE}**`, async (route) => {
         if (node === "silent") return; // until the page goes
         const isSent = route.request().postData()?.includes("eth_sendRawTransaction");
@@ -124,7 +123,7 @@ export const test = pageTest(WALLET)
         return tab;
       },
       shop: async () => {
-        const context = await browser.newContext({ baseURL: shopUrl });
+        const context = await newContext(browser, { baseURL: shopUrl });
         opened.push(() => context.close());
         await reach(context);
         const page = await context.newPage();
