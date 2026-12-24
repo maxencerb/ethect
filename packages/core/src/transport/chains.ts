@@ -4,7 +4,7 @@ import type * as Chain from "../chain/Chain.ts";
 import { reader as batched } from "../call/batching/reader.ts";
 import { complete } from "../call/complete.ts";
 import { Reader } from "../call/Reader.ts";
-import { register } from "../internal/chain.ts";
+import { register, silence } from "../internal/chain.ts";
 import { checked } from "./checked.ts";
 import { closedOf } from "./closed.ts";
 import { type Connected, isConnected, nameOf, nowhere } from "./connector.ts";
@@ -96,7 +96,10 @@ const onChain = (
       const provided = Context.make(Transport, service);
       const pusher = Context.getOption(context as Context.Context<never>, Subscriptions);
       return Option.match(pusher, {
-        onNone: () => provided,
+        onNone: () => {
+          silence(service);
+          return provided;
+        },
         onSome: (subscriptions) =>
           Context.add(
             provided,

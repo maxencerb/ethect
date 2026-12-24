@@ -4,6 +4,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { mainnet as ethereum } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Block, Chain, Erc20, Transport, TransportError } from "../../src/index.ts";
+import { subscription } from "../../src/events/sources/subscription.ts";
 import { Eth } from "../../src/rpc.ts";
 import { me, token, USDC } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
@@ -491,6 +492,82 @@ describe("Transport.fromChains", () => {
       );
       assert.strictEqual(height, 4n);
       assert.deepStrictEqual(elsewhere.calls, []);
+    }),
+  );
+
+  it.effect("gives each chain of the list its own node", () =>
+    Effect.gen(function* () {
+      const { Chains } = twoChains();
+      const heights = yield* Effect.forEach([1, 8453], (id) =>
+        Eth.blockNumber().pipe(
+          Effect.provide(Transport.fromChains(id).pipe(Layer.provide(Chains))),
+        ),
+      );
+      assert.deepStrictEqual(heights, [4n, 8n]);
+    }),
+  );
+
+  /** A node that pushes, which notes how many subscriptions it was asked for. */
+  const noting = (node: MockChain.MockChain) => {
+    const asked = { count: 0 };
+    const opened = () =>
+      Stream.suspend(() => {
+        asked.count++;
+        return Stream.make({ id: "0x1", items: Stream.never });
+      });
+    const layer = Layer.succeedContext(
+      Context.make(Transport.Transport, node.transport).pipe(
+        Context.add(Transport.Subscriptions, { subscribe: () => Stream.never, opened }),
+      ),
+    );
+    return { asked, layer };
+  };
+  const head = Block.watch.pipe(Stream.runHead);
+
+  it.effect("gives what the transport of the chain pushes with, and `Block.watch` finds it", () =>
+    Effect.gen(function* () {
+      const base = MockChain.make({ chainId: 8453, length: 9 });
+      const { asked, layer } = noting(base);
+      const seen = yield* head.pipe(
+        Effect.provide(
+          Transport.fromChains(8453).pipe(
+            Layer.provide(Transport.chains([chain(8453).pipe(Transport.fromLayer(layer))])),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(seen, Option.some(base.at()));
+      assert.strictEqual(asked.count, 1);
+    }),
+  );
+
+  it.effect("a chain that cannot push does not follow the one around it, as with `on`", () =>
+    Effect.gen(function* () {
+      const base = MockChain.make({ chainId: 8453, length: 9 });
+      const mainnet = MockChain.make({ chainId: 1, length: 5 });
+      const { asked, layer } = noting(base);
+      const quiet = chain(1).pipe(Transport.fromLayer(transportOf(mainnet).layer));
+      const logs = subscription
+        .logs({ topics: [], fromBlock: 0n })
+        .pipe(Stream.runDrain, Effect.exit);
+      yield* Effect.gen(function* () {
+        for (const inner of [
+          Transport.fromChains(1).pipe(Layer.provide(Transport.chains([quiet]))),
+          Transport.layer(quiet),
+        ]) {
+          assert.deepStrictEqual(
+            yield* head.pipe(Effect.provide(inner)),
+            Option.some(mainnet.at()),
+          );
+          // this node has no filters: that it is asked for one is what is looked at
+          yield* logs.pipe(Effect.provide(inner));
+        }
+        assert.strictEqual(asked.count, 0);
+        assert.strictEqual(mainnet.count("eth_newFilter"), 2);
+
+        // what a program pushes with over a transport of its own still counts
+        yield* head.pipe(Effect.provideService(Transport.Transport, mainnet.transport));
+        assert.strictEqual(asked.count, 1);
+      }).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.fromLayer(layer)))));
     }),
   );
 
