@@ -9,7 +9,7 @@ Connects an app to the wallet on a phone. Your page shows a code, the wallet sca
 wallet that works like any other in ethect. It is the package `@ethect/walletconnect`. The guide is
 [Connect with WalletConnect](/guides/walletconnect/).
 
-```ts {10,12,17-23}
+```ts {10,12,17-28}
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
@@ -28,7 +28,12 @@ const connect = Effect.gen(function* () {
 
 const WalletConnectLive = WalletConnect.layer({
   projectId: "…",
-  metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
 }).pipe(
   Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
@@ -89,15 +94,22 @@ The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both
 
 - **Type:** `Layer<WalletConnect, never, KeyValueStore | Relay>`
 
-```ts {7-8}
+```ts {12-14}
 import { Layer } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 
-const metadata = { name: "Example", description: "", url: "https://example.com", icons: [] };
+const metadata = {
+  name: "Example",
+  description: "",
+  url: "https://example.com",
+  icons: [],
+};
 
 const App = WalletConnect.onRelay({ metadata }).pipe(
-  Layer.provide(Relay.acrossTabs(Relay.webSocket({ url: "wss://relay.example.com" }))),
+  Layer.provide(
+    Relay.acrossTabs(Relay.webSocket({ url: "wss://relay.example.com" })),
+  ),
 );
 ```
 
@@ -145,13 +157,15 @@ What goes wrong between your app and the relay is a
 reason of WalletConnect or of the relay out of it: `"NoAnswer"`, `"Unreachable"`, `"ProjectId"`. It
 gives `undefined` for a failure of the wallet itself, or of another wallet.
 
-```ts {6}
+```ts {6-7}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
 const sign = Signer.signMessage("Hello").pipe(
-  Effect.tapErrorTag("SignerError", (error) => Effect.log(WalletConnect.reasonOf(error))),
+  Effect.tapErrorTag("SignerError", (error) =>
+    Effect.log(WalletConnect.reasonOf(error)),
+  ),
 );
 ```
 

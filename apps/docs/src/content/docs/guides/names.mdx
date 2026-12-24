@@ -8,14 +8,14 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A recipient field that takes `vitalik.eth` or `0xd8dA…6045`, and gives the address to send
 to.
 
-```ts title="recipient.ts" {8-11,20,25}
+```ts title="recipient.ts" {8-11,20,25-26}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-// ENS lives on mainnet, whatever chain your app is on: the names get a node of their own.
+// ENS lives on mainnet, whatever the chain of your app: it gets its own node.
 export const Names = Ens.layer().pipe(
   Layer.provide(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer), // for names kept outside mainnet
@@ -33,19 +33,26 @@ export const recipient = (typed: string) =>
           Option.match({
             onSome: (address) => ({ found: true, address }) as const,
             // No answer is not a failure: the name is fine, and points nowhere.
-            onNone: () => ({ found: false, message: "This name has no address" }) as const,
+            onNone: () =>
+              ({ found: false, message: "This name has no address" }) as const,
           }),
         ),
         Effect.catchTag("EnsError", (error) =>
           Effect.succeed({
             found: false,
-            message: error.reason === "InvalidName" ? error.message : "Try again later",
+            message:
+              error.reason === "InvalidName"
+                ? error.message
+                : "Try again later",
           } as const),
         ),
       ),
   });
 
-const outcome = await recipient("vitalik.eth").pipe(Effect.provide(Names), Effect.runPromise);
+const outcome = await recipient("vitalik.eth").pipe(
+  Effect.provide(Names),
+  Effect.runPromise,
+);
 // { found: true, address: "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" }
 ```
 
@@ -79,7 +86,7 @@ const App = Layer.merge(Transport.layer(base), Names).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-/** What to show for an account: its name, or its address cut short, in its EIP-55 form. */
+/** Shown for an account: its name, or its address cut short, in EIP-55 form. */
 export const label = (account: Address.Address) =>
   Effect.map(Ens.name(account), (name) =>
     Option.getOrElse(name, () => {

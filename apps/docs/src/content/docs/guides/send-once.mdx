@@ -5,8 +5,8 @@ description: A double click, a reload, a second tab or a wallet that never answe
 
 import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
-A person who signs the same payment twice pays twice. The chain sees two transactions, both valid,
-and nobody can take one back. So a page has one rule: **ask for a signature only when you know how
+A person who signs the same payment twice pays twice. To the chain, a double spend is two valid
+transactions, and nobody can take one back. So a page has one rule: **ask for a signature only when you know how
 the last one ended.**
 
 <Files>

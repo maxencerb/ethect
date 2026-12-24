@@ -25,7 +25,8 @@ const Names = Ens.layer().pipe(
 const program = Effect.gen(function* () {
   const address = yield* Ens.address("vitalik.eth"); // Option<Address>
   if (Option.isNone(address)) return "no address";
-  const name = yield* Ens.name(address.value); // Option<string>, checked to point back
+  // Option<string>, checked to point back
+  const name = yield* Ens.name(address.value);
   const url = yield* Ens.text("vitalik.eth", "url");
   const avatar = yield* Ens.avatar("vitalik.eth"); // a URL an <img> can load
   return { address: address.value, name, url, avatar };
@@ -98,17 +99,24 @@ well have an address.
 
 `Ens.Error` is a tagged error: its `_tag` is `"EnsError"`, and its `reason` says which kind.
 
-```ts {7-12}
+```ts {7-17}
 import { Effect, Option } from "effect";
 import { Ens } from "@ethect/core/ens";
 
 // A form that takes a name: what to show for each outcome.
 const recipient = (typed: string) =>
   Ens.address(typed).pipe(
-    Effect.map(Option.match({ onNone: () => "This name has no address", onSome: String })),
+    Effect.map(
+      Option.match({
+        onNone: () => "This name has no address",
+        onSome: String,
+      }),
+    ),
     Effect.catchTag("EnsError", (error) =>
       Effect.succeed(
-        error.reason === "InvalidName" ? `Not a name: ${error.message}` : "Try again later",
+        error.reason === "InvalidName"
+          ? `Not a name: ${error.message}`
+          : "Try again later",
       ),
     ),
   );
@@ -216,14 +224,17 @@ the module itself later, when somebody types a name, with
 `Ens.Ens` is a service with the four lookups, and the resolver of a name. `Ens.layer` provides
 ENS. A test, or another naming system, provides its own.
 
-```ts {6-12}
+```ts {6-15}
 import { Effect, Layer, Option } from "effect";
 import { Address } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 
 // In a test: one name, and no node.
 const Fixed = Layer.succeed(Ens.Ens)({
-  address: (name) => Effect.succeed(name === "alice.eth" ? Option.some(Address.zero) : Option.none()),
+  address: (name) =>
+    Effect.succeed(
+      name === "alice.eth" ? Option.some(Address.zero) : Option.none(),
+    ),
   name: () => Effect.succeedNone,
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedNone,

@@ -138,7 +138,7 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 ```
 
 - **The program names no URL and no key.** The same program runs over HTTP, a WebSocket or a
-  wallet: see [Transports](/guides/transports/).
+  wallet: see [Choose a transport](/guides/transports/).
 - **`Layer.unwrap`**, in `pay.ts`, is a layer built by an effect. There the effect reads two
   secrets from the environment with `Config.Redacted`, so neither is ever a plain string.
 - **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
@@ -217,4 +217,4 @@ program gives its message.
 
 - [Write to a contract](/guides/write-contract/) walks through a complete USDC transfer.
 - [Errors](/guides/errors/): every failure, and how to catch one by its tag or by its reason.
-- [Transports](/guides/transports/): which layer to provide, and where.
+- [Choose a transport](/guides/transports/): which layer to provide, and where.

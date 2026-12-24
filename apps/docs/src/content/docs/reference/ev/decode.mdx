@@ -19,7 +19,8 @@ const deposits = (transaction: Hash.Hash) =>
   Effect.map(Eth.getTransactionReceipt(transaction), (receipt) =>
     Ev.decode(Deposit, receipt?.logs ?? []),
   );
-// Effect<ReadonlyArray<Deposit>, …>: each has `assets`, `shares`, `sender`, `owner` and `log`
+// Effect<ReadonlyArray<Deposit>, …>: each has `assets`, `shares`, `sender`,
+// `owner` and `log`
 ```
 
 It takes the logs of a receipt, or any logs a node sent. A log that is none of the events is
@@ -40,7 +41,8 @@ const told = (vault: Address.Address, receipt: Tx.Receipt) => {
   for (const event of Ev.decode([Transfer, Deposit], receipt.logs)) {
     // the asset has a `Transfer` too, and so has ether
     if (event.log.address !== vault) continue;
-    if (event._tag === "Transfer") lines.push(`${event.value} shares to ${event.to}`);
+    if (event._tag === "Transfer")
+      lines.push(`${event.value} shares to ${event.to}`);
     else lines.push(`deposit of ${event.assets}`);
   }
   return lines;
@@ -59,7 +61,10 @@ const { Deposit, Transfer } = Erc4626;
 const sorted = (receipt: Tx.Receipt) => {
   const events = { transfers: Transfer, deposited: Deposit };
   const { transfers, deposited } = Ev.decode(events, receipt.logs);
-  return { transfers: transfers.length, shares: deposited.map((deposit) => deposit.shares) };
+  return {
+    transfers: transfers.length,
+    shares: deposited.map((deposit) => deposit.shares),
+  };
 };
 ```
 

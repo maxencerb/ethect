@@ -276,6 +276,12 @@ main pre {
   white-space: pre;
 }
 
+/* A fence with `wrap`: what a program prints, on one line however long. */
+.expressive-code pre.wrap .ec-line .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .expressive-code .frame.has-title:not(.is-terminal) .title {
   padding: 0.5625rem 1rem;
   font-size: 0.875rem;
