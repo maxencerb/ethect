@@ -12,7 +12,7 @@ export declare namespace Moved {
     readonly to: Address.Address;
     readonly amount: bigint;
   }
-  /** An ERC-20 token, over the standard bridge. */
+  /** An ERC-20 token, over the standard bridge. The sender chose both addresses: compare both. */
   interface Token {
     readonly _tag: "Token";
     /** The token on the chain it leaves. */

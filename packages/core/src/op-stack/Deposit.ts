@@ -205,12 +205,14 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * It fails when the deposit did not do what it was for:
  *
  * - `Tx.Reverted`: the call reverted on the L2. Its ether is there, at the address that sent it.
- * - `Deposit.Undelivered`: a token was not given on the L2. The bridge of the L1 holds it, and
- *   {@link retry} asks for it again. Once that worked, the same wait succeeds.
+ * - `Deposit.Undelivered`: a token, or ether sent over the bridge, was not given on the L2. The
+ *   bridge of the L1 holds the token, and the messenger of the L2 the ether: {@link retry} asks for
+ *   it again. Once that worked, the same wait succeeds.
  * - `Deposit.Missing`: there is nothing to wait for.
  *
- * `Tx.isOutcome` is true for the three. Any other failure means that the node did not answer: wait
- * again.
+ * `Tx.isOutcome` is true for the three. After any other failure, wait again: the node did not answer.
+ * `Transport.UnknownChain` is the exception. The program runs this on another chain than the L2, and
+ * no waiting ends that.
  *
  * ```text
  * service   Transport, of the L2

@@ -1,11 +1,35 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { base, mainnet } from "../../src/chains.ts";
-import { type Address, Erc20, Hash, Transport, Tx } from "../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  type Call,
+  Contract,
+  Erc20,
+  Ev,
+  Fn,
+  Hash,
+  type Hex,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
 import { Deposit, OptimismPortal, Withdrawal } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { alice, as, bob, CBETH, impersonating, local, paired, statusOf } from "./kit.ts";
+import {
+  alice,
+  as,
+  at,
+  bob,
+  CBETH,
+  impersonating,
+  local,
+  paired,
+  settled,
+  START,
+  statusOf,
+} from "./kit.ts";
 
 // The end of a withdrawal whose call failed, by the real messenger and the real bridge of
 // Ethereum. The days of the proof are skipped: the portal is made to have finalised it.
@@ -29,6 +53,131 @@ const finalised = (withdrawal: Withdrawal.Withdrawal) =>
     yield* Anvil.setStorageAt(portal, slot, word("1"));
     assert.isTrue(yield* OptimismPortal(portal).finalizedWithdrawals(hash));
   }).pipe(Transport.on(mainnet));
+
+const DAY = 86_400n;
+
+/** A claim that ended well, long enough ago for the portal to take a proof made with it. */
+const settledGame = Effect.gen(function* () {
+  const { blockNumber, timestamp, ...withdrawal } = yield* startedBy(
+    Withdrawal.ether({ to: TO, value: VALUE }),
+  );
+  // the claims that were recorded are of blocks before those of this Base: as if started then
+  const status = yield* statusOf({
+    ...withdrawal,
+    blockNumber: blockNumber - 24_000n,
+    timestamp: timestamp - 48_000n,
+  });
+  assert(status._tag === "ReadyToProve");
+  const game = status.games[0].address;
+  yield* settled(game, 2, START + DAY);
+  yield* at(START + 30n * DAY);
+  return game;
+});
+
+/**
+ * Finalises a withdrawal with the call an application sends: the portal checks it, makes the call
+ * and says how it went. The proof alone is written, as the portal does when it takes one.
+ */
+const finalisedByPortal = (withdrawal: Withdrawal.Withdrawal, game: Address.Address) =>
+  Effect.gen(function* () {
+    const { portal, hash } = withdrawal;
+    // the slot 57 holds the proofs, by withdrawal then by account: the game, and the time before it
+    const proofs = Hash.keccak256(Bytes.fromDigits(hash + "39".padStart(64, "0"), 2));
+    const slot = Hash.keccak256(Bytes.fromDigits(word(alice.address) + proofs.slice(2), 2));
+    const proof = ((START + DAY) << 160n) | BigInt(game);
+    yield* Anvil.setStorageAt(portal, slot, word(proof.toString(16)));
+    return yield* Tx.send(Withdrawal.finalize(withdrawal, { submitter: alice.address }));
+  }).pipe(Transport.on(mainnet));
+
+/** What an application asks, as the page of `Withdrawal.finalize` has it. */
+const arrived = (withdrawal: Withdrawal.Withdrawal, receipt: Tx.Receipt) =>
+  Effect.gen(function* () {
+    const status = yield* Withdrawal.status(withdrawal);
+    if (status._tag === "Finalized" && status.undelivered) return false;
+    return Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).some(
+      ({ withdrawalHash, success }) => withdrawalHash === withdrawal.hash && success,
+    );
+  }).pipe(Transport.on(mainnet));
+
+const OnL2 = Contract.make({
+  bridgeETHTo: Fn.payable()("bridgeETHTo", { inputs: [Abi.address, Abi.uint32, Abi.bytes] }),
+  sendMessage: Fn.payable()("sendMessage", { inputs: [Abi.address, Abi.bytes, Abi.uint32] }),
+});
+const bridge = OnL2("0x4200000000000000000000000000000000000010" as Address.Address);
+const messenger = OnL2("0x4200000000000000000000000000000000000007" as Address.Address);
+
+/** Reverts whatever it is asked, and takes no ether. */
+const REFUSES: Hex.Hex = "0x5f5ffd";
+
+const VALUE = 10n ** 15n;
+
+/** The withdrawal a call starts on Base, for {@link VALUE} of ether. */
+const startedBy = (call: Call.Write<unknown, never, "payable">) =>
+  Effect.gen(function* () {
+    const receipt = yield* call.pipe(Tx.value(VALUE), Tx.send);
+    const [withdrawal] = yield* Withdrawal.of(base, receipt);
+    return withdrawal!;
+  }).pipe(Transport.on(base));
+
+const etherOf = (address: Address.Address) =>
+  Eth.getBalance(address, "latest").pipe(Transport.on(mainnet));
+
+const refusing = (code: Hex.Hex) => Anvil.setCode(TO, code).pipe(Transport.on(mainnet));
+
+local(
+  "ether refused on Ethereum: over the bridge it is asked for again, sent directly nothing keeps it",
+  Effect.gen(function* () {
+    yield* Anvil.setBalance(base.opStack.portal, 10n ** 18n).pipe(Transport.on(mainnet));
+    const game = yield* settledGame;
+    const direct = Withdrawal.ether({ to: TO, value: VALUE });
+    const bridged = bridge.bridgeETHTo(TO, 200_000, "0x");
+    // one description for both: it does not say which one can be asked for again
+    const moved = { _tag: "Ether", from: alice.address, to: TO, amount: VALUE } as const;
+
+    for (const call of [direct, bridged]) {
+      const withdrawal = yield* startedBy(call);
+      assert.deepStrictEqual(Withdrawal.describe(withdrawal), moved);
+      assert.isTrue(yield* arrived(withdrawal, yield* finalisedByPortal(withdrawal, game)));
+    }
+    assert.strictEqual(yield* etherOf(TO), 2n * VALUE);
+
+    yield* refusing(REFUSES);
+    const [lost, kept] = [yield* startedBy(direct), yield* startedBy(bridged)];
+    assert.isFalse(yield* arrived(lost, yield* finalisedByPortal(lost, game)));
+    assert.notProperty(yield* statusOf(lost), "undelivered");
+
+    const receipt = yield* finalisedByPortal(kept, game);
+    // the portal saw its call succeed: the messenger caught the failure
+    assert.deepStrictEqual(
+      Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).map(({ success }) => success),
+      [true],
+    );
+    assert.isFalse(yield* arrived(kept, receipt));
+    const status = yield* statusOf(kept);
+    assert(status._tag === "Finalized" && status.undelivered !== undefined);
+    yield* refusing("0x");
+    const { call, fields } = Withdrawal.retry(status.undelivered);
+    yield* Tx.send(call, { fields }).pipe(Transport.on(mainnet), Effect.provide(as(bob)));
+    assert.strictEqual(yield* etherOf(TO), 3n * VALUE);
+    assert.isTrue(yield* arrived(kept, receipt));
+  }),
+);
+
+local(
+  "a message to the portal or to the messenger itself is refused, and only the event tells",
+  Effect.gen(function* () {
+    yield* Anvil.setBalance(base.opStack.portal, 10n ** 18n).pipe(Transport.on(mainnet));
+    const game = yield* settledGame;
+    const { target } = yield* startedBy(messenger.sendMessage(TO, "0x", 200_000));
+    for (const to of [base.opStack.portal, target]) {
+      const withdrawal = yield* startedBy(messenger.sendMessage(to, "0x", 200_000));
+      assert.isFalse(yield* arrived(withdrawal, yield* finalisedByPortal(withdrawal, game)));
+      const status = yield* statusOf(withdrawal);
+      assert.strictEqual(status._tag, "Finalized");
+      assert.notProperty(status, "undelivered");
+    }
+  }),
+);
 
 local(
   "a token that did not come out of a withdrawal is asked for again, and the status says it until then",

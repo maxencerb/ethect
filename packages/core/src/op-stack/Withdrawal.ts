@@ -32,6 +32,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
+import { TRANSACTION } from "../signer/local/gasMargin.ts";
 import { value as sending } from "../tx/options.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
@@ -115,7 +116,7 @@ export interface Proof {
   readonly provenAt: DateTime.Utc;
 }
 
-/** A message that came out on the L1 and failed there: a token that was not given. */
+/** A message that came out on the L1 and failed there: a token or ether that was not given. */
 export interface Undelivered {
   /** What the messenger of the L1 knows the message by. It is the hash of no transaction. */
   readonly messageHash: Hash.Hash;
@@ -199,11 +200,14 @@ export declare namespace Status {
   interface Finalized extends Read {
     readonly _tag: "Finalized";
     /**
-     * There when the call failed, and can be made again: `Withdrawal.retry`. A token is a message
-     * of the messenger, which keeps the ones that fail. Absent once a retry worked.
+     * There when the call failed, and can be made again: `Withdrawal.retry`. All that goes through
+     * the messenger is a message, which it keeps when it fails: a token, and ether sent over the
+     * bridge. Absent once a retry worked.
      *
-     * Its absence says nothing of a withdrawal that is no message, as one of `Withdrawal.ether`:
-     * the portal keeps no trace of a call that failed, but in the event `WithdrawalFinalized`.
+     * Its absence says nothing of what the messenger does not keep: a withdrawal that is no message,
+     * as one of `Withdrawal.ether`, and a message to the portal or to the messenger itself, which it
+     * refuses. Only the event `WithdrawalFinalized` tells that their call failed, and nothing makes
+     * it again.
      */
     readonly undelivered?: Undelivered;
   }
@@ -344,6 +348,9 @@ export const delays: (
  * What a withdrawal moves: ether, a token, or a message. A token is a call in the call of the
  * withdrawal, whose `sender`, `target` and `value` say nothing of it.
  *
+ * Who sent it chose both addresses of a token: anyone can start one that names USDC and never gives
+ * any. Compare both with the tokens you know before you show a name.
+ *
  * ```text
  * service   none
  * RPC       none: it is read in the withdrawal
@@ -468,10 +475,10 @@ export const finalize = (
 /**
  * The call that runs again the message of a withdrawal that failed on the L1, for the L1: what a
  * `Finalized` status holds as `undelivered`. Anyone can send it, and what it gives goes to who the
- * withdrawal was for. A token that refused for a while is given then.
+ * withdrawal was for: a token, or ether sent over the bridge.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
- * what the withdrawal asked for. With too little, the messenger succeeds and the message fails
+ * what the withdrawal asked for, up to the most a transaction may have on Ethereum. With too little, the messenger succeeds and the message fails
  * again, so that no estimate finds it. `status` says whether it worked.
  *
  * ```text
@@ -479,7 +486,8 @@ export const finalize = (
  * RPC       none
  * ```
  */
-export const retry = ({ messenger, data, gas }: Undelivered): Retry => again(messenger, data, gas);
+export const retry = ({ messenger, data, gas }: Undelivered): Retry =>
+  again(messenger, data, gas, TRANSACTION);
 
 /** The type of {@link schema}, under a name: the types built on it stay short. */
 export interface schema extends Schema.Codec<Withdrawal, schema.Encoded> {}

@@ -38,8 +38,16 @@ export const failedMessages = Fn.view<[messageHash: _]>()("failedMessages", {
 /** A message failed, and is kept. The transaction it is in succeeds. */
 export const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
 
-/** Runs a message again, with twice the gas it had the first time. Its ether is there already. */
-export const again = (to: Address.Address, data: Hex.Hex, gas: bigint): Retry => ({
+/**
+ * Runs a message again, with twice the gas it had the first time, or the `most` a transaction may
+ * have. Its ether is there already.
+ */
+export const again = (
+  to: Address.Address,
+  data: Hex.Hex,
+  gas: bigint,
+  most: bigint = 2n * gas,
+): Retry => ({
   call: { to, data },
-  fields: { gas: 2n * gas },
+  fields: { gas: 2n * gas < most ? 2n * gas : most },
 });

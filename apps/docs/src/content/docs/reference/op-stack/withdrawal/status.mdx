@@ -34,7 +34,7 @@ const sentence = (status: Withdrawal.Status): string => {
     case "Paused":
       return "The bridge is paused. Come back later";
     case "Finalized":
-      return status.undelivered ? "Your token did not come out" : "Finished";
+      return status.undelivered ? "Not handed over yet: ask again" : "Finished";
   }
 };
 
@@ -79,7 +79,7 @@ Each has `readAt`, the time of the block of Ethereum it was read in.
 | `"ChallengePeriod"` | `proof`, `until?`, `resolved` | it is proved, and has to wait. `until` is absent while the claim is disputed |
 | `"ReadyToFinalize"` | `proof` | it can be finalised, with [this proof](#proof) |
 | `"Paused"` | | the portal is paused: nothing is proved nor finalised |
-| `"Finalized"` | `undelivered?` | it is over: the call to its target was made. [`undelivered`](#undelivered) is there when a token did not come out |
+| `"Finalized"` | `undelivered?` | it is over: the call to its target was made. [`undelivered`](#undelivered) is there when what it carries was not handed over |
 
 `until` is a `DateTime.Utc` of Effect. Do not come back before it:
 
@@ -141,9 +141,9 @@ counts can push `until` back. Compare `proof.submitter` with your account to see
 
 ## Undelivered
 
-A token comes out through the messenger of Ethereum, which keeps the messages that fail. Then a
-`Finalized` status has `undelivered`, until the message is run again. Give it to
-[`Withdrawal.retry`](/reference/op-stack/withdrawal/#retry).
+What crosses the standard bridge comes out through the messenger of Ethereum, ether included. The
+messenger keeps the messages that fail. Then a `Finalized` status has `undelivered`, until the
+message is run again. Give it to [`Withdrawal.retry`](/reference/op-stack/withdrawal/#retry).
 
 | Field | Type | Is |
 | --- | --- | --- |
@@ -152,11 +152,14 @@ A token comes out through the messenger of Ethereum, which keeps the messages th
 | `data` | `Hex` | the call that runs the message |
 | `gas` | `bigint` | the least gas it had |
 
-:::caution[Ether is told by an event alone]
-Its absence says nothing of a withdrawal of [`Withdrawal.ether`](/reference/op-stack/withdrawal/#ether).
-The portal makes that call itself, once, and keeps no trace when it fails. The receipt of the last
-step has the event: see
-[whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived).
+:::caution[Two withdrawals fail with no `undelivered`]
+- **One of [`Withdrawal.ether`](/reference/op-stack/withdrawal/#ether).** The portal makes that call
+  itself, once, and keeps no trace when it fails.
+- **A message to the portal, or to the messenger of Ethereum.** The messenger refuses it, and keeps
+  nothing.
+
+Only an event in the receipt of the last step tells: see
+[whether it arrived](/reference/op-stack/withdrawal/#whether-it-arrived).
 :::
 
 ## changes
