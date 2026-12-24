@@ -8,15 +8,19 @@ import {
   type Hex as Digits,
   keccak256,
   parseAbiParameters,
+  toHex,
   toRlp,
 } from "viem";
 import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
+import * as Bytes from "../../src/crypto/bytes.ts";
+import * as Rlp from "../../src/crypto/Rlp.ts";
 import { Address, type Hash, type Hex, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
 import { lastBlockAt } from "../../src/op-stack/withdrawal/blocks.ts";
 import { unfolded } from "../../src/op-stack/withdrawal/proof.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import { listOf, nested } from "../harness/nested.ts";
 
 const withdrawal: Withdrawal.Withdrawal = {
   chainId: 8453,
@@ -237,4 +241,48 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
     assert.deepStrictEqual(unfolded(slot, []), []);
     assert.deepStrictEqual(unfolded(slot, [concat(["0xff"])]), ["0xff"]);
   });
+});
+
+describe("a storage proof that nests lists deeper than a stack goes", () => {
+  it.effect("goes into the call as the node wrote it", () =>
+    Effect.gen(function* () {
+      const key = getWithdrawalHashStorageSlot({ withdrawalHash: withdrawal.hash });
+      const path = keccak256(key).slice(2);
+      // a branch, with a leaf inside of it that is on the path and holds the lists
+      const leaf = listOf(Rlp.encode(Bytes.fromDigits(`3${path.slice(1)}`)), nested(10_000));
+      const branch = Array.from({ length: 17 }, (_, digit) =>
+        digit === Number.parseInt(path[0]!, 16) ? leaf : Uint8Array.of(0x80),
+      );
+      const proof = [toHex(listOf(...branch))];
+      const chain = MockChain.make({ length: 3, chainId: 8453 });
+      const { hash } = chain.wireAt(1);
+      // the version of the root that is claimed, and each root of the mock
+      const zeros = `0x${"00".repeat(32)}` as const;
+      const answer = {
+        address: "0x4200000000000000000000000000000000000016",
+        balance: "0x0",
+        nonce: "0x1",
+        codeHash: hash,
+        storageHash: zeros,
+        accountProof: [],
+        storageProof: [{ key, value: "0x1", proof }],
+      };
+      const game: Withdrawal.Game = {
+        index: 5n,
+        address: withdrawal.sender,
+        type: 0,
+        root: keccak256(concat([zeros, zeros, zeros, hash] as Array<Digits>)) as Hash.Hash,
+        at: { _tag: "Block", number: 1n },
+      };
+      const call = yield* Withdrawal.prove(withdrawal, [game]).pipe(
+        Effect.provideService(Transport.Transport, {
+          request: (method, params) =>
+            method === "eth_getProof"
+              ? Effect.succeed(answer)
+              : chain.transport.request(method, params),
+        }),
+      );
+      assert.deepStrictEqual(call.data.args.at(-1), proof);
+    }),
+  );
 });
