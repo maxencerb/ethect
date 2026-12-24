@@ -78,7 +78,7 @@ const ledger: Wallets.Wallet = {
     try: () => loadSdk().then((sdk) => sdk.provider),
     catch: () =>
       new Signer.Error({
-        reason: "Unknown",
+        reason: { _tag: "Unknown" },
         message: "The Ledger SDK did not load",
       }),
   }),

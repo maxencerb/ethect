@@ -345,7 +345,7 @@ const connected = Effect.gen(function* () {
     SignerRejected: () => Effect.succeed("You refused the connection"),
     WalletConnectError: (error) =>
       Effect.succeed(
-        error.reason === "NoAnswer" ? "Show a new code" : error.message,
+        error.reason._tag === "NoAnswer" ? "Show a new code" : error.message,
       ),
     RelayError: (error) => Effect.succeed(error.message),
   }),

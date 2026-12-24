@@ -116,7 +116,7 @@ const send = (call: Call.Call<unknown, unknown>) =>
     Effect.retry({
       // The fees are read again at each try.
       while: (error) =>
-        error._tag === "SignerError" && error.reason === "FeeTooLow",
+        error._tag === "SignerError" && error.reason._tag === "FeeTooLow",
       times: 2,
     }),
   );
@@ -192,10 +192,10 @@ still get it from another one. Send it again
 
 **A nonce is missing.** Sometimes the signer has nothing to send again: another program sent the
 transaction, or you set a nonce too high. When something it sent waits above, your send
-fails with a `Signer.Error` whose `reason` is `"MissingNonce"`, and nothing is sent behind the
-hole. `nonce` says which one to fill.
+fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing is sent behind the
+hole. The reason has the `nonce` to fill.
 
-```ts title="fill.ts" {12-17}
+```ts title="fill.ts" {10-15}
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -205,13 +205,11 @@ import { type Address, type Call, Tx } from "@ethect/core";
  */
 export const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
   Tx.submit(call).pipe(
-    Effect.catchTag("SignerError", (error) =>
-      error.reason === "MissingNonce"
-        ? Effect.andThen(
-            Tx.submit({ to: me }, { fields: { nonce: error.nonce } }),
-            Tx.submit(call),
-          )
-        : Effect.fail(error),
+    Effect.catchReason("SignerError", "MissingNonce", ({ nonce }) =>
+      Effect.andThen(
+        Tx.submit({ to: me }, { fields: { nonce } }),
+        Tx.submit(call),
+      ),
     ),
   );
 ```
@@ -228,7 +226,7 @@ processes that send through one still take the same nonce.
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
 | in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |
-| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `"ReplacementUnderpriced"` |
+| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `ReplacementUnderpriced` |
 | pending, and yours pays a tenth more | takes yours in its place | the other process's transaction is gone |
 
 Use one key per process. Or share the counter: a strategy is one function, and a row lock in

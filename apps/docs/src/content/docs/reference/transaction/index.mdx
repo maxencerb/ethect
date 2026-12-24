@@ -85,7 +85,7 @@ The first byte says the type: `0x01` for `"eip2930"` to `0x04` for `"eip7702"`, 
 table. A `"legacy"` transaction has none, and starts with its list.
 
 Types that only one chain has, such as OP Stack deposits, are not read: they fail with
-`"UnsupportedType"`.
+`UnsupportedType`.
 
 ## Failures
 
@@ -95,11 +95,11 @@ when no key gives the signature.
 
 | `reason` | When |
 | --- | --- |
-| `"InvalidBytes"` | the bytes are cut, are followed by others, or are not written as a transaction is |
-| `"UnsupportedType"` | the type is none of the five |
-| `"InvalidField"` | a field to write is missing, does not fit, or is not one of its type |
+| `InvalidBytes` | the bytes are cut, are followed by others, or are not written as a transaction is |
+| `UnsupportedType` | the type is none of the five |
+| `InvalidField` | a field to write is missing, does not fit, or is not one of its type |
 
-```ts {9-11}
+```ts {9-14}
 import { Effect } from "effect";
 import { type Hex, Transaction } from "@ethect/core";
 
@@ -108,10 +108,11 @@ const describe = (raw: Hex.Hex) =>
     Effect.map(
       ({ transaction }) => `to ${transaction.to}, nonce ${transaction.nonce}`,
     ),
-    Effect.catchTag("TransactionError", ({ message, reason }) =>
-      Effect.succeed(
-        reason === "UnsupportedType" ? "a type of its chain" : message,
-      ),
+    Effect.catchReason(
+      "TransactionError",
+      "UnsupportedType",
+      () => Effect.succeed("a type of its chain"),
+      (_, { message }) => Effect.succeed(message),
     ),
   );
 ```

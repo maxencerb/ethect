@@ -111,7 +111,7 @@ export const label = ({ step }: Row) =>
 
 // Why a wallet does not take calls together,
 // and may take each alone. Any other refusal is shown.
-const APART: ReadonlyArray<string> = ["atomic", "upgradeRejected", "gas"];
+const APART: ReadonlyArray<string> = ["Atomic", "UpgradeRejected", "Gas"];
 
 // Several calls go out as a batch. Its id is ours:
 // it is known before the wallet is asked.
@@ -228,7 +228,7 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
       sign(step!, (change) => {
         const { error } = change;
         const apart =
-          error instanceof Tx.Unsupported && APART.includes(error.reason);
+          error instanceof Tx.Unsupported && APART.includes(error.reason._tag);
         if (apart && step!.calls.length > 1) split(row!.id, step!);
         else update(change);
       }),
