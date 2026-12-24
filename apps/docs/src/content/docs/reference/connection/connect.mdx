@@ -127,8 +127,9 @@ for now: a wallet that loads an SDK does it at this point.
 - **A refusal changes nothing.** The state goes back to the one it had: `disconnected`, or
   `connected` to the wallet that was connected before.
 - **One prompt at a time.** A second `connect` while one runs interrupts the first. The first
-  one does not fail: its fiber is interrupted. The wallet may still show its prompt, and what
-  the user answers there is not heard.
+  one does not fail: its fiber is interrupted. An extension may still show its prompt, and what
+  the user answers there is not heard. A wallet with [a `cancel`](/reference/wallets/#a-wallet-that-shows-something)
+  takes its popup or its code away.
 - **Giving up is safe.** Interrupt the fiber that runs `connect`, and the state goes back to
   the one it had.
 - **One wallet at a time.** When a wallet is connected, the one before is let go: it is no
@@ -176,11 +177,12 @@ Only the wallet is asked. The `Transport` of your program is never used.
 <Requests>
   <Phase when="`connect(wallet)`">
     <Request to="program" gives="`connecting`">the state</Request>
-    <Case when="the wallet's own `disconnect` still runs">it is waited for</Case>
+    <Case when="the wallet's own `disconnect` or `cancel` still runs">it is waited for</Case>
     <Request to="program">the wallet's provider</Request>
     <Request to="wallet" method="eth_requestAccounts">the user sees a prompt</Request>
     <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
     <Case when="no account" gives="the state it had" fails='`SignerError` `"Unauthorized"`' />
+    <Case when="interrupted, or another wallet is picked, before that answer" gives="the state it had">the wallet's own `cancel` runs</Case>
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
     <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
