@@ -66,7 +66,8 @@ interface Payment {
 
 const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof Ledger.make>) {
   const next = random(seed);
-  const said: Array<string> = [];
+  if (next(4) === 0) Object.assign(node.state, { client: "besu", base: gwei });
+  const said: Array<string> = [node.state.client];
   const payments: Array<Payment> = [];
   /** What was cut short, by its value, and by its nonce when the program chose it. */
   const cut = new Set<bigint | number | undefined>();
