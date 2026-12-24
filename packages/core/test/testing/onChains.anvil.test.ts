@@ -15,6 +15,7 @@ import {
 } from "../../src/index.ts";
 import { Anvil, Eth, Wallet } from "../../src/rpc.ts";
 import { AnvilNode, TestWallet } from "../../src/testing.ts";
+import * as Chain from "../harness/chain.ts";
 
 /** Two anvils: one says it is mainnet, the other that it is Base. */
 class Urls extends Context.Service<Urls>()("test/Urls", {
@@ -55,7 +56,8 @@ const received = (account: Address.Address) =>
     (held) => held.map((balance) => balance - 10_000n * 10n ** 18n),
   );
 
-layer(Chains, { timeout: "30 seconds" })("TestWallet.onChains", (it) => {
+// the clock is the real one: a wait for a block asks again after a while
+layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.onChains", (it) => {
   it.effect("sends to the node of the chain it is on", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
@@ -94,6 +96,7 @@ layer(Chains, { timeout: "30 seconds" })("TestWallet.onChains", (it) => {
         ],
       }).pipe(through(wallet));
       yield* wallet.setChain(1);
+      yield* Chain.mined(id as Hash.Hash).pipe(Transport.on(base));
       const status = yield* Wallet.getCallsStatus(id).pipe(through(wallet));
       assert.deepStrictEqual([status.status, status.chainId], [200, 8453]);
       assert.deepStrictEqual(yield* received(bob), [before[0]!, before[1]! + 7n]);
@@ -117,7 +120,11 @@ layer(Chains, { timeout: "30 seconds" })("TestWallet.onChains", (it) => {
         calls: [{ to: bob, value: 5n }],
       }).pipe(through(wallet));
       assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 1);
-      assert.deepStrictEqual(yield* received(bob), [before[0]!, before[1]! + 5n]);
+      // its id is no hash: what it paid is what there is to wait for
+      const after = yield* Effect.repeat(received(bob), {
+        until: (held) => held.some((balance, index) => balance !== before[index]),
+      });
+      assert.deepStrictEqual(after, [before[0]!, before[1]! + 5n]);
     }),
   );
 

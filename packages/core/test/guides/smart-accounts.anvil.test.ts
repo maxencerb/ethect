@@ -313,6 +313,10 @@ it.live("the steps: the cost before the passkey, and a page that is closed in th
       yield* closed(isTaken);
       assert.strictEqual(sends(), isTaken ? 2 : 0);
       assert.deepStrictEqual([...kept.keys()], [`signed:${ada}`]);
+      if (isTaken) {
+        // in its block before the page comes back: `TestBundler` sends one that is not a second time
+        yield* Effect.repeat(Vault(VAULT).balanceOf(ada), { until: (held) => held > deposited });
+      }
       yield* back;
       // it went through once, and the passkey was asked once
       deposited += 3n;
