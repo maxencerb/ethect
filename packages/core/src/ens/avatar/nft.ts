@@ -6,6 +6,7 @@ import { Effect, Option, Predicate, Result } from "effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Abi from "../../abi/Abi.ts";
 import * as Fn from "../../contract/Fn.ts";
+import { word } from "../../internal/integer.ts";
 import type { _ } from "../../internal/names.ts";
 import * as Address from "../../primitives/Address.ts";
 import { type Http, jsonOf, send } from "../../internal/http.ts";
@@ -58,10 +59,7 @@ export const parse = (record: string): Option.Option<Nft> => {
  * it as 64 hex digits, ERC-721 as the number.
  */
 const withId = (template: string, { standard, tokenId }: Nft): string =>
-  template.replace(
-    /(?:0x)?{id}/,
-    standard === "erc1155" ? tokenId.toString(16).padStart(64, "0") : tokenId.toString(),
-  );
+  template.replace(/(?:0x)?{id}/, standard === "erc1155" ? word(tokenId) : tokenId.toString());
 
 /** The image a token's metadata names: `image`, `image_url` or `image_data`. */
 const imageOf = (metadata: unknown): Option.Option<string> =>

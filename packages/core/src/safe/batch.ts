@@ -11,6 +11,7 @@
  * they are here. A delegatecall to anything else is one call, shown as what it is: that code
  * could do anything as the Safe, whatever its data looks like.
  */
+import { word } from "../internal/integer.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Addresses from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -19,8 +20,6 @@ import type * as Safe from "./Safe.ts";
 
 /** `multiSend(bytes)`, and where its bytes start. */
 const HEAD = `0x8d80ff0a${"20".padStart(64, "0")}`;
-
-const word = (value: bigint | number) => value.toString(16).padStart(64, "0");
 
 /** The digits of one call: its operation, where it goes, what it sends, its data. */
 const written = ({ operation, to, value, data }: Safe.Action) =>

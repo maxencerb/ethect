@@ -14,6 +14,7 @@
  * transaction ships what reads them.
  */
 import type * as Call from "../call/Call.ts";
+import { word } from "../internal/integer.ts";
 import type * as Hex from "../primitives/Hex.ts";
 
 /** `executeBatch((address target, uint256 value, bytes data)[])`, of `Simple7702Account`. */
@@ -35,8 +36,6 @@ const CALL_FAILED = "0xa5fa8d2b";
 
 /** The digits of a word. */
 const WORD = 64;
-
-const word = (value: bigint | number): string => value.toString(16).padStart(WORD, "0");
 
 /** The digits of bytes, with the zeros that fill their last word. */
 const padded = (digits: string): string =>
