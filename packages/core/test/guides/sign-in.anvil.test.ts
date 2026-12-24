@@ -1,7 +1,8 @@
 import { assert, vi } from "@effect/vitest";
-import { Context, Effect, Exit, Layer, ManagedRuntime, Schema } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Redis } from "effect/persistence/Redis";
+import { TestClock } from "effect/testing";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Address, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
@@ -32,13 +33,18 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
     const site = new URL("https://app.example.com"); // its `SITE_URL`
     const DAY = 86_400;
     const sessions = new Map<string, { address: Address.Address; until: number }>();
+    const https = site.protocol === "https:";
+    const name = https ? "__Host-session" : "session";
     const idOf = (cookies: string | null) =>
-      /(?:^|; )session=([^;]*)/.exec(cookies ?? "")?.[1] ?? "";
+      cookies
+        ?.split("; ")
+        .find((pair) => pair.startsWith(`${name}=`))
+        ?.slice(name.length + 1) ?? "";
     const cookie = (id: string, seconds: number) =>
-      `session=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/` +
-      (site.protocol === "https:" ? "; Secure" : "");
+      `${name}=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/${https ? "; Secure" : ""}`;
 
-    const open = (address: Address.Address): string => {
+    const open = (address: Address.Address, cookies: string | null): string => {
+      sessions.delete(idOf(cookies));
       const id = crypto.randomUUID();
       sessions.set(id, { address, until: Date.now() + DAY * 1000 });
       return cookie(id, DAY);
@@ -72,7 +78,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
         const { address } = yield* Siwe.verify(signed, { domain: site.host });
         return Response.json(
           { address: Address.checksum(address) },
-          { headers: { "set-cookie": open(address) } },
+          { headers: { "set-cookie": open(address, request.headers.get("cookie")) } },
         );
       }).pipe(
         Effect.catchTag("SiweRefused", ({ reason, message }) =>
@@ -97,6 +103,15 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
       const headers = { "set-cookie": close(request.headers.get("cookie")) };
       return Response.json({ address: null }, { headers });
     };
+    const rename = (request: Request, account: string): Response => {
+      const signedIn = accountOf(request.headers.get("cookie"));
+      if (!signedIn || Address.checksum(signedIn) !== account)
+        return Response.json(
+          { refused: "You are signed in with another account" },
+          { status: 409 },
+        );
+      return Response.json({ address: account });
+    };
 
     const routes: Record<string, (request: Request) => Response | Promise<Response>> = {
       "POST /api/nonce": nonce,
@@ -111,7 +126,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
     /** `fetch`, to these routes. A browser adds the origin of its page, and its cookies. */
     const fetch = async (
       path: string,
-      init: { readonly method: string; readonly body?: string },
+      init: { readonly method: string; readonly body?: string; readonly signal?: AbortSignal },
       from = location.origin,
     ) => {
       const request = new Request(new URL(path, location.origin), {
@@ -119,27 +134,33 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
         ...init,
       });
       const answer = await routes[`${init.method} ${path}`]!(request);
+      if (init.signal?.aborted) throw init.signal.reason; // a browser keeps no cookie of it
       for (const line of answer.headers.getSetCookie()) {
         const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
+        // What a browser asks of this prefix: it drops the cookie otherwise, its removal too.
+        if (name!.startsWith("__Host-")) assert.match(line, /; Path=\/; Secure$/);
         if (value) jar.set(name!, value);
         else jar.delete(name!);
       }
       return answer;
     };
-    return { accountOf, cookies, fetch };
+    return { accountOf, cookies, fetch, rename, routes };
   });
 type Server = Effect.Success<ReturnType<typeof serverOf>>;
 
-// --- `ask.ts`, `SignIn.tsx`, `useMoved.ts` and `onPick.ts` ------------------------------------
+// --- `ask.ts`, `SignIn.tsx` and `onPick.ts` ---------------------------------------------------
 
 const askOf =
   ({ fetch }: Server) =>
   (method: "GET" | "POST", path: string, body?: unknown) =>
-    Effect.promise(() =>
-      fetch(path, { method, ...(body !== undefined && { body: JSON.stringify(body) }) }).then(
-        (answer): Promise<any> => answer.json(),
-      ),
-    );
+    Effect.promise(async (signal): Promise<any> => {
+      const answer = await fetch(path, {
+        method,
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+        signal,
+      });
+      return answer.json();
+    }).pipe(Effect.timeout("10 seconds"), Effect.orDie);
 
 const fieldsOf = (server: Server) =>
   Effect.map(askOf(server)("POST", "/api/nonce"), ({ nonce, chainId }) => ({
@@ -149,13 +170,6 @@ const fieldsOf = (server: Server) =>
     nonce: nonce as string,
     chainId: chainId as number,
   }));
-
-const keepOnly = (server: Server, account: string) =>
-  Effect.gen(function* () {
-    const ask = askOf(server);
-    const open = yield* ask("GET", "/api/account");
-    return open.address === account ? open : yield* ask("POST", "/api/sign-out");
-  });
 
 interface User {
   readonly address: string | null;
@@ -178,27 +192,21 @@ const button = (app: Ethect, server: Server) =>
         ...(Exit.isSuccess(exit) ? exit.value : { refused: "The server did not answer" }),
       });
     show(yield* app.click(ask("GET", "/api/account")));
-    /** The account of the wallet, when it is another than the one signed in. */
+    /** Whether the wallet is on another account than the one signed in. */
     const moved = Effect.promise(async () => {
       const wallet = await app.runtime.runPromise(Connection.get);
-      const account = wallet.status === "connected" && Address.checksum(wallet.accounts[0]);
-      return !!user!.address && !!account && account !== user!.address ? account : undefined;
+      return (
+        wallet.status === "connected" && Address.checksum(wallet.accounts[0]) !== user!.address
+      );
     });
+    /** Whose session the component shows: nobody's when the label is "Sign in". */
+    const shown = Effect.map(moved, (moved) => (moved ? null : user!.address));
     return {
       user: () => user!,
-      moved,
-      /** The effect of `useMoved`: what the component renders with after it. */
-      settle: Effect.flatMap(moved, (account) =>
-        account === undefined
-          ? Effect.succeed(user!)
-          : Effect.map(app.click(keepOnly(server, account)), show),
-      ),
+      shown,
       /** A click, and what the component then renders with. */
-      click: Effect.flatMap(moved, (account) =>
-        Effect.map(
-          app.click(user!.address && !account ? ask("POST", "/api/sign-out") : signIn),
-          show,
-        ),
+      click: Effect.flatMap(shown, (address) =>
+        Effect.map(app.click(address ? ask("POST", "/api/sign-out") : signIn), show),
       ),
     };
   });
@@ -227,6 +235,13 @@ const page = (options: Partial<TestWallet.Options> = {}, connected = true) =>
     return { app, wallet, testWallet };
   });
 
+/** A promise, and what settles it. */
+const gate = () => {
+  let open!: () => void;
+  const passed = new Promise<void>((resolve) => (open = resolve));
+  return { open, passed };
+};
+
 anvil("guides/sign-in", (it) => {
   const alice = Address.checksum(aliceKey.address);
 
@@ -238,7 +253,7 @@ anvil("guides/sign-in", (it) => {
       assert.deepStrictEqual(first.user(), { address: null });
       assert.deepStrictEqual(yield* first.click, { address: alice });
       assert.strictEqual(server.accountOf(server.cookies()), aliceKey.address);
-      assert.isUndefined(server.accountOf("session=another"));
+      assert.isUndefined(server.accountOf("__Host-session=another"));
       assert.isUndefined(server.accountOf(null));
 
       const reloaded = yield* button(app, server);
@@ -358,34 +373,87 @@ anvil("guides/sign-in", (it) => {
     }),
   );
 
-  it.effect("closes the session of the account the wallet has left, and no other", () =>
+  it.effect("shows the session of the wallet's account only, and closes no other", () =>
     Effect.gen(function* () {
       const server = yield* serverOf();
       const { app, testWallet } = yield* page();
       const states = app.useConnection({ status: "disconnected" });
-      const [tab, asleep] = [yield* button(app, server), yield* button(app, server)];
+      const on = (account: Address.Address) =>
+        Effect.andThen(
+          testWallet.setAccounts([account]),
+          eventually(() => {
+            const state = states.renders.at(-1)!;
+            return state.status === "connected" && state.accounts[0] === account;
+          }),
+        );
+      const tab = yield* button(app, server);
       yield* tab.click;
-      yield* asleep.click;
-      assert.isUndefined(yield* tab.moved);
-      const { address: before } = tab.user();
+      const first = server.cookies();
+      assert.strictEqual(yield* tab.shown, alice);
 
-      yield* testWallet.setAccounts([bobKey.address]);
-      yield* eventually(() => {
-        const state = states.renders.at(-1)!;
-        return state.status === "connected" && state.accounts[0] === bobKey.address;
-      });
-      // From now on it renders as signed out, though the server has not answered.
+      yield* on(bobKey.address);
+      assert.isNull(yield* tab.shown);
+      yield* on(aliceKey.address); // back again: still signed in
+      assert.strictEqual(yield* tab.shown, alice);
+
+      yield* on(bobKey.address);
       const bob = Address.checksum(bobKey.address);
-      assert.strictEqual(yield* tab.moved, bob);
-      assert.deepStrictEqual(yield* tab.settle, { address: null });
-      assert.strictEqual(server.cookies(), "theme=dark");
-
-      // The user signs in with the new account. The other tab wakes up after that.
       assert.deepStrictEqual(yield* tab.click, { address: bob });
-      assert.deepStrictEqual(asleep.user(), { address: before });
-      assert.strictEqual(yield* asleep.moved, bob);
-      assert.deepStrictEqual(yield* asleep.settle, { address: bob });
-      assert.strictEqual(server.accountOf(server.cookies()), bobKey.address);
+      assert.strictEqual(yield* tab.shown, bob);
+      // Signing in closed the session before it, for whoever kept its cookie.
+      assert.isUndefined(server.accountOf(first));
+
+      // A page with no wallet connected shows the session.
+      const { app: elsewhere } = yield* page({}, false);
+      assert.strictEqual(yield* (yield* button(elsewhere, server)).shown, bob);
+    }),
+  );
+
+  it.effect("changes something for the account the user sees, and for no other", () =>
+    Effect.gen(function* () {
+      const server = yield* serverOf();
+      const { app } = yield* page();
+      const rename = (account: string) =>
+        server.rename(
+          new Request(location.origin, { headers: { cookie: server.cookies() } }),
+          account,
+        ).status;
+      assert.strictEqual(rename(alice), 409);
+      yield* (yield* button(app, server)).click;
+      assert.strictEqual(rename(alice), 200);
+      assert.strictEqual(rename(Address.checksum(bobKey.address)), 409);
+    }),
+  );
+
+  it.effect("stops waiting for a server that says nothing, and drops what it answers later", () =>
+    Effect.gen(function* () {
+      const server = yield* serverOf();
+      const { app } = yield* page();
+      const session = server.routes["POST /api/session"]!;
+      const [arrived, hold, answered] = [gate(), gate(), gate()];
+      server.routes["POST /api/session"] = async (request) => {
+        arrived.open();
+        await hold.passed;
+        const answer = await session(request);
+        answered.open();
+        return answer;
+      };
+      const signed = yield* Effect.promise(() =>
+        app.runtime.runPromise(Effect.flatMap(fieldsOf(server), Siwe.signIn)),
+      );
+      const exit = yield* Effect.gen(function* () {
+        const asking = yield* Effect.forkChild(
+          Effect.exit(askOf(server)("POST", "/api/session", signed)),
+        );
+        yield* Effect.promise(() => arrived.passed);
+        yield* TestClock.adjust("10 seconds");
+        return yield* Fiber.join(asking);
+      }).pipe(Effect.provide(TestClock.layer()));
+      assert.isTrue(Exit.isFailure(exit));
+      hold.open();
+      yield* Effect.promise(() => answered.passed);
+      yield* Effect.sleep("20 millis");
+      assert.strictEqual(server.cookies(), "theme=dark");
     }),
   );
 

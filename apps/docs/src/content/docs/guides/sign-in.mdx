@@ -11,13 +11,13 @@ session. The message holds a nonce: a random text your server gives, which works
 In the browser, a button. The other files are what it needs from your app.
 
 <Files>
-```tsx title="SignIn.tsx" {9,36}
+```tsx title="SignIn.tsx" {10,36-37}
 import { useEffect, useState } from "react";
 import { Effect, Exit } from "effect";
+import { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 import { ask, fields } from "./ask";
-import { run } from "./ethect";
-import { useMoved } from "./useMoved";
+import { run, useConnection } from "./ethect";
 
 const signIn = Effect.gen(function* () {
   const signed = yield* Siwe.signIn(yield* fields); // the connected wallet shows the message
@@ -34,6 +34,7 @@ interface User {
 
 export function SignIn() {
   const [user, setUser] = useState<User>(); // nothing: not known yet
+  const wallet = useConnection({ status: "disconnected" });
   const show = (exit: Exit.Exit<Partial<User>, unknown>) => {
     const answer = Exit.isSuccess(exit)
       ? exit.value
@@ -43,9 +44,11 @@ export function SignIn() {
   };
   // Who is signed in is asked as the page loads: a reload changes nothing.
   useEffect(() => void run(ask("GET", "/api/account")).then(show), []);
-  const moved = useMoved(user?.address, show); // to another account, in the wallet
   if (!user) return null;
 
+  // The wallet is on another account than the one signed in.
+  const moved =
+    wallet.status === "connected" && Address.checksum(wallet.accounts[0]) !== user.address;
   const [label, click] =
     user.address && !moved
       ? [`Sign out ${user.address}`, ask("POST", "/api/sign-out")]
@@ -58,43 +61,15 @@ export function SignIn() {
   );
 }
 ```
-```ts title="useMoved.ts" {10,20-21}
-import { useEffect } from "react";
-import { Effect, type Exit } from "effect";
-import { Address } from "@ethect/core";
-import { ask } from "./ask";
-import { run, useConnection } from "./ethect";
-
-// Closes the session, unless it is the one of `account`.
-const keepOnly = (account: string) =>
-  Effect.gen(function* () {
-    const open = yield* ask("GET", "/api/account"); // another tab may have signed in since
-    return open.address === account ? open : yield* ask("POST", "/api/sign-out");
-  });
-
-// Whether the wallet is on another account than the one signed in. That session is closed.
-export function useMoved(
-  signedIn: string | null | undefined,
-  show: (exit: Exit.Exit<{ readonly address: string | null }>) => void,
-): boolean {
-  const wallet = useConnection({ status: "disconnected" });
-  const account = wallet.status === "connected" && Address.checksum(wallet.accounts[0]);
-  const moved = !!signedIn && !!account && account !== signedIn;
-  useEffect(() => {
-    if (moved && account) void run(keepOnly(account)).then(show);
-  }, [moved, account]);
-  return moved;
-}
-```
 ```ts title="ask.ts" {11-17}
 import { Effect } from "effect";
 
-// A request to your server, and the JSON it answers.
+// A request to your server, and the JSON it answers. It stops with the effect.
 export const ask = (method: "GET" | "POST", path: string, body?: unknown) =>
-  Effect.promise(async () => {
-    const answer = await fetch(path, { method, body: JSON.stringify(body) });
+  Effect.promise(async (signal) => {
+    const answer = await fetch(path, { method, body: JSON.stringify(body), signal });
     return answer.json();
-  });
+  }).pipe(Effect.timeout("10 seconds"), Effect.orDie); // no answer is no `refused`
 
 // What the user signs. Your server gives the nonce, and says which chain it reads.
 export const fields = Effect.map(ask("POST", "/api/nonce"), ({ nonce, chainId }) => ({
@@ -182,7 +157,7 @@ export const session = (request: Request): Promise<Response> =>
     const { address } = yield* Siwe.verify(signed, { domain: site.host });
     return Response.json(
       { address: Address.checksum(address) },
-      { headers: { "set-cookie": open(address) } },
+      { headers: { "set-cookie": open(address, request.headers.get("cookie")) } },
     );
   }).pipe(
     Effect.catchTag("SiweRefused", ({ reason, message }) =>
@@ -235,14 +210,16 @@ export const runtime = ManagedRuntime.make(Server);
 // The sessions, in memory too. Each lasts a day.
 const DAY = 86_400;
 const sessions = new Map<string, { address: Address.Address; until: number }>();
+const https = site.protocol === "https:"; // not on http://localhost
+const name = https ? "__Host-session" : "session";
 const idOf = (cookies: string | null) =>
-  /(?:^|; )session=([^;]*)/.exec(cookies ?? "")?.[1] ?? "";
+  cookies?.split("; ").find((pair) => pair.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
 const cookie = (id: string, seconds: number) =>
-  `session=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/` +
-  (site.protocol === "https:" ? "; Secure" : ""); // not on http://localhost
+  `${name}=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/${https ? "; Secure" : ""}`;
 
-// Opens a session, and gives its cookie.
-export const open = (address: Address.Address): string => {
+// Opens a session in place of the one before, and gives its cookie.
+export const open = (address: Address.Address, cookies: string | null): string => {
+  sessions.delete(idOf(cookies));
   const id = crypto.randomUUID();
   sessions.set(id, { address, until: Date.now() + DAY * 1000 });
   return cookie(id, DAY);
@@ -259,23 +236,39 @@ export const close = (cookies: string | null): string => {
 ```
 </Files>
 
-Every other route reads the account from the cookie: `accountOf(request.headers.get("cookie"))`.
+Over https the cookie is `__Host-session`: a browser lets no other subdomain of yours set a cookie of
+that name.
+
+Every other route reads the account from the cookie: `accountOf(request.headers.get("cookie"))`. Two
+windows share that cookie, and one of them may still show the account before. So a request that
+changes something names the account the user sees, and the server compares:
+
+```ts title="rename.ts" {7-8}
+import { Address } from "@ethect/core";
+import { accountOf } from "./server";
+
+// PUT /api/name/:account, with the check of `Origin` that `signOut` has.
+export const rename = (request: Request, account: string): Response => {
+  const signedIn = accountOf(request.headers.get("cookie"));
+  if (!signedIn || Address.checksum(signedIn) !== account)
+    return Response.json({ refused: "You are signed in with another account" }, { status: 409 });
+  return Response.json({ address: account }); // … once it has kept the name
+};
+```
 
 Before your users have it, read [Before you deploy](#before-you-deploy).
 
 ## When the account changes
 
-The session does not follow the wallet. A user who picks another account there is still signed in
-with the first one, so `useMoved.ts` closes that session. Three things to keep, if you write yours:
+The session does not follow the wallet: a user who picks another account there is still signed in
+with the first one. `SignIn.tsx` compares the two, and shows "Sign in" when they differ (`moved`).
 
-- **Look at a `connected` wallet only.** While a page [reconnects](/guides/ssr/), the state still has
-  the account of the last visit.
-- **Show the user as signed out at once**, before the server has answered. That is what `moved` is for
-  in `SignIn.tsx`.
-- **Ask who is signed in before you sign out.** A tab that was asleep wakes up late: by then another
-  tab may have signed in with the new account, and it is the same cookie.
+Nothing is closed. The user who goes back to the first account is still signed in, and another tab,
+with another wallet, keeps its own view. A session ends when the user signs in again, signs out, or
+after a day.
 
-A wallet that is disconnected closes nothing.
+Only a `connected` wallet counts. Without one, or while the page [reconnects](/guides/ssr/), the
+session is shown.
 
 ## What the server checks
 
@@ -380,7 +373,7 @@ and the next request is from nobody.
 ```ts title="cookie.ts" {4}
 // In place of `cookie` in `server.ts`.
 export const cookie = (id: string, seconds: number) =>
-  `session=${id}; Max-Age=${seconds}; HttpOnly; Path=/; ` +
+  `__Host-session=${id}; Max-Age=${seconds}; HttpOnly; Path=/; ` +
   "SameSite=None; Secure; Partitioned";
 ```
 
@@ -434,8 +427,8 @@ export const runtime = ManagedRuntime.make(Server);
 ```
 </Files>
 
-`take` reads and removes in one step: of two requests with one nonce, one gets it. With SQL it
-is a `DELETE … RETURNING`, as in [`Siwe.Nonces`](/reference/siwe/nonces/).
+`take` reads and removes in one step: of two requests with one nonce, one gets it. For a SQL
+database, copy [the store of `Siwe.Nonces`](/reference/siwe/nonces/#nonces).
 
 Move the sessions to the same store: `SET` with an expiry, `GET` to read, `DEL` to sign out.
 
