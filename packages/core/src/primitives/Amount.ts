@@ -71,7 +71,8 @@ export const parse = (text: string, decimals: number): Effect.Effect<bigint, Amo
 
 /**
  * Units as decimal text: `1500000n` at 6 decimals is `"1.5"`. There is no exponent, no zero at
- * the end and no separator, so `Intl.NumberFormat` reads it as it is.
+ * the end and no separator, so `Intl.NumberFormat` takes it as it is, for the thousands of a
+ * language.
  *
  * `digits` keeps that many after the point and drops the rest. An amount is never rounded up:
  * nobody is shown more than they hold.
@@ -80,7 +81,7 @@ export const format = (
   units: bigint,
   decimals: number,
   options?: { readonly digits?: number },
-): string => {
+): `${number}` => {
   const places = countOf(decimals);
   const digits = (units < 0n ? -units : units).toString().padStart(places + 1, "0");
   const point = digits.length - places;
@@ -90,5 +91,5 @@ export const format = (
     .replace(/0+$/, "");
   const shown = `${digits.slice(0, point)}${fraction && `.${fraction}`}`;
   // what is dropped can leave nothing: no minus sign before a zero
-  return units < 0n && /[1-9]/.test(shown) ? `-${shown}` : shown;
+  return (units < 0n && /[1-9]/.test(shown) ? `-${shown}` : shown) as `${number}`;
 };
