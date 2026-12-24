@@ -83,6 +83,8 @@ interface Placed {
   /** The code to put back. */
   readonly own: Hex.Hex;
   readonly pending: Set<Hash.Hash>;
+  /** From the memory of a wallet: the node may have been restarted since, and have none of it. */
+  readonly remembered?: boolean;
 }
 
 /** Sends batches, and puts back the code of the accounts that sent them. */
@@ -114,7 +116,14 @@ export const resume = (
   lent: ReadonlyArray<Lent>,
 ): Effect.Effect<Batches, never, Scope.Scope | Transport> =>
   Transport.use((transport) =>
-    over(lent.map((entry) => ({ ...entry, transport, pending: new Set(entry.pending) }))),
+    over(
+      lent.map((entry) => ({
+        ...entry,
+        transport,
+        pending: new Set(entry.pending),
+        remembered: true,
+      })),
+    ),
   );
 
 const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
@@ -123,17 +132,28 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
   const placed = new Set<Placed>(found);
 
   const restore = (entry: Placed) =>
-    ask(setCode(entry.account, entry.own)).pipe(
-      Effect.provideService(Transport, entry.transport),
-      Effect.andThen(Effect.sync(() => void placed.delete(entry))),
-    );
+    Effect.gen(function* () {
+      const there = !entry.remembered || (yield* ask(getCode(entry.account, "latest"))) === runtime;
+      if (there) yield* ask(setCode(entry.account, entry.own));
+      placed.delete(entry);
+    }).pipe(Effect.provideService(Transport, entry.transport));
 
   const place = (transport: Transport["Service"], account: Address.Address) =>
     Effect.gen(function* () {
-      const own = yield* ask(getCode(account, "latest"));
-      yield* ask(setCode(account, runtime));
+      const code = yield* ask(getCode(account, "latest"));
+      // Left there by a wallet that is gone, such as one of a page that was closed: no code of its own.
+      const own = code === runtime ? "0x" : code;
+      // Written down before the node is asked: whoever is stopped meanwhile knows what to put back.
       const entry: Placed = { transport, account, own, pending: new Set() };
       placed.add(entry);
+      yield* ask(setCode(account, runtime)).pipe(
+        Effect.tapError(() =>
+          Effect.ensuring(
+            Effect.ignore(restore(entry)),
+            Effect.sync(() => placed.delete(entry)),
+          ),
+        ),
+      );
       return entry;
     });
 

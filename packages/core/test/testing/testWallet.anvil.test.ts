@@ -49,7 +49,7 @@ const valueOf = (probe: Address.Address) =>
 /** A batch for the wallet to send as one: version 2.0.0, on anvil's chain, all or nothing. */
 const batch = (
   from: Address.Address,
-  calls: ReadonlyArray<{ to: Address.Address; data: Hex.Hex; value?: bigint }>,
+  calls: ReadonlyArray<{ to: Address.Address; data?: Hex.Hex; value?: bigint }>,
   more: { readonly id?: string; readonly capabilities?: WalletCapabilities.Request } = {},
 ) =>
   Wallet.sendCalls({
@@ -656,6 +656,70 @@ anvil("TestWallet: memory", (it) => {
       assert.strictEqual(yield* refusal(again).pipe(through(after)), 5720);
       yield* batch(alice, calls).pipe(through(after));
       assert.deepStrictEqual(asked.prompts, ["wallet_sendCalls"]);
+    }),
+  );
+
+  it.effect("a page left as the code of a batch is put: the account has its own back", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = TestSigner.accounts;
+      const transport = yield* Transport.Transport;
+      const placing = yield* Deferred.make<void>();
+      let gone = false;
+      // the node takes the code, and the page is gone before the answer
+      const leaving = Transport.Transport.of({
+        request: (method, params) =>
+          method === "anvil_setCode" && !gone
+            ? transport
+                .request(method, params)
+                .pipe(
+                  Effect.andThen(Deferred.succeed(placing, undefined)),
+                  Effect.andThen(Effect.never),
+                )
+            : transport.request(method, params),
+      });
+      const before = yield* TestWallet.make({ accounts: [alice] }).pipe(
+        Effect.provideService(Transport.Transport, leaving),
+      );
+      const calls = [{ to: bob, value: 1n }];
+      yield* Effect.forkChild(batch(alice, calls).pipe(through(before)));
+      yield* Deferred.await(placing);
+      gone = true;
+      const memory = yield* kept(before);
+      assert.deepStrictEqual(memory.placed, [{ account: alice, own: "0x", pending: [] }]);
+      assert.notStrictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+
+      const after = yield* TestWallet.make({ accounts: [alice], memory });
+      yield* Wallet.accounts().pipe(through(after));
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("the code a wallet that is gone left on an account is not its own", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = TestSigner.accounts;
+      yield* Chain.automine(false);
+      const calls = [{ to: bob, value: 1n }];
+      // its tab was closed, and nothing of it was kept
+      yield* batch(alice, calls).pipe(through(yield* TestWallet.make({ accounts: [alice] })));
+      const next = yield* TestWallet.make({ accounts: [alice] });
+      const { id } = yield* batch(alice, calls).pipe(through(next));
+      yield* Chain.mine();
+      assert.strictEqual((yield* settled(id).pipe(through(next))).status, 200);
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("a node that was started again has none of its batches, and is left as it is", () =>
+    Effect.gen(function* () {
+      const [alice] = TestSigner.accounts;
+      const own = "0x6001" as const;
+      const pending = [`0x${"ab".repeat(32)}` as Hash.Hash];
+      const { memory: remembered } = yield* TestWallet.make({ accounts: [alice] });
+      const memory = { ...(yield* remembered), placed: [{ account: alice, own, pending }] };
+      const wallet = yield* TestWallet.make({ accounts: [alice], memory });
+      yield* Wallet.accounts().pipe(through(wallet));
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+      assert.deepStrictEqual((yield* wallet.memory).placed, []);
     }),
   );
 
