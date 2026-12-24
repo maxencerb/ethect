@@ -12,8 +12,8 @@ const HASH = `0x${"cd".repeat(32)}` as Hex.Hex;
 const BLOCK = 60_000_000n;
 const to = `0x${"11".repeat(20)}` as Address.Address;
 
-/** What a call uses with this much gas, and `undefined` when it fails. */
-type Model = (gas: bigint) => bigint | undefined;
+/** What a call uses with this much gas. `undefined` when it runs out, `reverts` when it gives up. */
+type Model = (gas: bigint) => bigint | { readonly reverts: bigint } | undefined;
 
 /** A call that uses `used`, and fails with less than `need`. */
 const needs =
@@ -23,26 +23,31 @@ const needs =
 
 const wire = (value: bigint) => `0x${value.toString(16)}`;
 
-/** Finds the limits of made-up calls. `refuses` says from which try on the node answers with an error. */
+/**
+ * Finds the limits of made-up calls. `refuses` says from which try on the node answers with an
+ * error, `forgets` from which one it leaves the last call out.
+ */
 const finding = Effect.fnUntraced(function* (
   models: ReadonlyArray<Model>,
   {
     fork = true,
     refuses = Infinity,
+    forgets = Infinity,
     block = BLOCK,
-  }: { fork?: boolean; refuses?: number; block?: bigint } = {},
+  }: { fork?: boolean; refuses?: number; forgets?: number; block?: bigint } = {},
 ) {
   const counter = Counting.make();
   const tried: Array<ReadonlyArray<bigint>> = [];
   const run = (gas: ReadonlyArray<bigint>) =>
     models.map((model, index) => {
-      const used = model(gas[index]!);
+      const used = model(gas[index]!) ?? { reverts: gas[index]! };
+      const failed = typeof used === "object";
       return {
-        status: used === undefined ? "0x0" : "0x1",
-        returnData: used === undefined ? "0xdead" : "0x",
-        gasUsed: wire(used ?? gas[index]!),
+        status: failed ? "0x0" : "0x1",
+        returnData: failed ? "0xdead" : "0x",
+        gasUsed: wire(failed ? used.reverts : used),
         logs: [],
-        ...(used === undefined && {
+        ...(failed && {
           error: { code: 3, message: "execution reverted", data: "0xdead" },
         }),
       };
@@ -79,13 +84,15 @@ const finding = Effect.fnUntraced(function* (
         tried.push(gas);
         return tried.length >= refuses
           ? Effect.fail(RpcError.fromWire({ code: -38015, message: "block gas limit reached" }))
-          : Effect.succeed([{ ...header, calls: run(gas) }]);
+          : Effect.succeed([
+              { ...header, calls: run(gas).slice(0, tried.length >= forgets ? -1 : undefined) },
+            ]);
       }),
   });
   const calls = models.map((model) => ({
     status: "success",
     returnData: "0x",
-    gasUsed: model(block)!,
+    gasUsed: model(block) as bigint,
     logs: [],
   }));
   const answered = {
@@ -164,6 +171,12 @@ describe("the room of simulated calls", () => {
       assert.strictEqual(tried.length, 5);
       // alone in its block, it may have more
       assert.deepStrictEqual(limits, [15_000_000n, 60_000_000n]);
+      // nor is the first one tried
+      const large = yield* finding([
+        needs(10_000_000n, 10_000_000n),
+        needs(45_000_000n, 45_000_000n),
+      ]);
+      assert.deepStrictEqual(large.tried, [[12_500_000n, 50_000_000n]]);
     }),
   );
 
@@ -191,6 +204,32 @@ describe("the room of simulated calls", () => {
     }),
   );
 
+  it.effect("a call that uses less with less gas, and as much with more, gets what it needs", () =>
+    Effect.gen(function* () {
+      // a loop that stops early when little gas is left
+      const { limits } = yield* finding([(gas) => (gas < 300_000n ? 40_000n : 80_000n)]);
+      assert.deepStrictEqual(limits, [480_000n]);
+    }),
+  );
+
+  it.effect("a call that never does the same keeps the first limit it went through with", () =>
+    Effect.gen(function* () {
+      const never: Model = (gas) => (gas < 150_000n ? undefined : gas < BLOCK ? 70_000n : 80_000n);
+      const { limits } = yield* finding([needs(10_000_000n, 10_000_000n), never]);
+      assert.deepStrictEqual(limits, [15_000_000n, 240_000n]);
+    }),
+  );
+
+  it.effect("a call that gives up early for want of gas has not gone through", () =>
+    Effect.gen(function* () {
+      // `require(gasleft() > …)`: it fails, and used less than at first
+      const { limits } = yield* finding([
+        (gas) => (gas < 55_000_000n ? { reverts: 3_000n } : 4_000_000n),
+      ]);
+      assert.deepStrictEqual(limits, [BLOCK]);
+    }),
+  );
+
   it.effect("a call that hides a lack of gas is not taken for one of those", () =>
     Effect.gen(function* () {
       // it burns what it has, and succeeds. Its room is above 2^24
@@ -207,6 +246,11 @@ describe("the room of simulated calls", () => {
         const { limits, tried } = yield* finding(calls, { refuses });
         assert.deepStrictEqual(limits, [31_500n, 135_000n]);
         assert.strictEqual(tried.length, refuses);
+      }
+      // nor does an answer with a call less say anything
+      for (const forgets of [1, 2]) {
+        const { limits } = yield* finding(calls, { forgets });
+        assert.deepStrictEqual(limits, [31_500n, 135_000n]);
       }
     }),
   );
