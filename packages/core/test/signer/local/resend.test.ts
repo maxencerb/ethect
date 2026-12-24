@@ -261,6 +261,22 @@ describe("a node that does not answer", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect(
+    "a server that lets nobody in took nothing: it fails at once, and nothing is in doubt",
+    () =>
+      Effect.gen(function* () {
+        for (const status of [401, 403]) {
+          const closed = new TransportError.TransportError({
+            reason: { _tag: "HttpStatus", status, body: "" },
+            message: `HTTP ${status}`,
+          });
+          const shut = node({ send: () => Effect.fail(closed) });
+          assert.strictEqual(yield* Effect.flip(send).pipe(shut.provide), closed);
+          assert.strictEqual(shut.sends.length, 1);
+        }
+      }).pipe(Effect.provide(Alice)),
+  );
+
   describe("a server that is over its rate passed the bytes to no node", () => {
     const busy = new TransportError.TransportError({
       reason: { _tag: "HttpStatus", status: 429, body: "slow down" },
@@ -302,6 +318,51 @@ describe("a node that does not answer", () => {
       }).pipe(Effect.provide(Alice)),
     );
   });
+
+  it.effect("a broadcast to two nodes: what one refuses says nothing of what the other took", () =>
+    Effect.gen(function* () {
+      const poor = refusal("insufficient funds");
+      for (const [one, other] of [
+        [poor, unreachable],
+        [unreachable, poor],
+        [silences[0]!, poor],
+      ] as const) {
+        let answers = 0;
+        const chain = node({ send: (raw) => Effect.succeed(keccak256(raw)) });
+        const both = Tx.Broadcast.of({
+          send: (raw) =>
+            Effect.suspend(() =>
+              answers++ === 0
+                ? Effect.raceAll([Effect.fail(one), Effect.fail(other)])
+                : Eth.sendRawTransaction(raw),
+            ),
+        });
+        const fiber = yield* Effect.forkChild(
+          send.pipe(Effect.provideService(Tx.Broadcast, both), chain.provide),
+        );
+        yield* TestClock.adjust("300 millis");
+        assert.deepStrictEqual((yield* Fiber.join(fiber)).nonces, [0]);
+      }
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("two nodes that refuse: a refusal, and nothing was sent", () =>
+    Effect.gen(function* () {
+      const chain = node({ send: () => Effect.succeed("0x") });
+      const both = Tx.Broadcast.of({
+        send: () =>
+          Effect.raceAll([
+            Effect.fail(refusal("insufficient funds")),
+            Effect.fail(refusal("insufficient funds")),
+          ]),
+      });
+      const error = yield* Effect.flip(send).pipe(
+        Effect.provideService(Tx.Broadcast, both),
+        chain.provide,
+      );
+      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+    }).pipe(Effect.provide(Alice)),
+  );
 
   it.effect("a send that is cut short leaves a doubt too", () =>
     Effect.gen(function* () {

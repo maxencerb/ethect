@@ -252,21 +252,31 @@ const LATE = /time-?out|\btimed? out\b|\bdeadline\b|\bunavailable\b/i;
  */
 export const isUnnamed = (error: RpcError): boolean => !reverted(error) && says(error, refusing);
 
-/** Whether a server takes fewer requests than it was sent: it passed this one to no node. */
-export const isBusy = (error: Error): boolean =>
-  error._tag === "TransportError" &&
-  error.reason._tag === "HttpStatus" &&
-  error.reason.status === 429;
+/** The codes a bundler refuses an operation with (ERC-7769), the revert of its calls included. */
+const isOfBundler = (code: number): boolean =>
+  (code <= -32500 && code >= -32508) || code === -32521;
+
+/** The HTTP status of a server that passed the request to no node, for want of a right or of room. */
+const closed: ReadonlySet<number> = new Set([401, 403, 429]);
+
+const statusOf = (error: Error): number | undefined =>
+  error._tag === "TransportError" && error.reason._tag === "HttpStatus"
+    ? error.reason.status
+    : undefined;
+
+/** Whether a server takes fewer requests than it was sent: this one may pass the next time. */
+export const isBusy = (error: Error): boolean => statusOf(error) === 429;
 
 /**
- * Whether a failure of `eth_sendRawTransaction` says that the transaction was not taken. Any other
- * is no answer: the transaction may be on its way.
+ * Whether a failure of `eth_sendRawTransaction` says that the transaction was not taken, or one of
+ * `eth_sendUserOperation` that the operation was not. Any other is no answer: it may be on its way.
  *
  * ```text
  * a refusal   words that are known, whatever the code
  *             the request never got to the pool: it could not be written, -32700, -32600, -32601,
- *             -32602, -32004, or a server is over its rate: HTTP 429
+ *             -32602, -32004, or the server let nothing in: HTTP 401, 403, 429
  *             -32000, -32003, -32010, 3, and nothing in the words about time
+ *             of a bundler: -32500 to -32508, and -32521
  * no answer   the same four, with "timeout", "timed out", "deadline" or "unavailable"
  *             any other code: -32603, -32002, -32005, -32011 to -32020, and those nobody knows
  *             the node was not reached, or what came back is no JSON-RPC
@@ -276,9 +286,10 @@ export const isBusy = (error: Error): boolean =>
  */
 export const isRefusal = (error: Error): boolean => {
   if (error._tag === "TransportError") {
-    return error.reason._tag === "Unserializable" || isBusy(error);
+    return error.reason._tag === "Unserializable" || closed.has(statusOf(error) ?? 0);
   }
   if (of(error) !== undefined || isUnnamed(error) || unread.has(error.code)) return true;
+  if (isOfBundler(error.code)) return true;
   // the words of a revert are the contract's: the deadline in them is one of its own
   return refusals.has(error.code) && (reverted(error) || !says(error, LATE));
 };

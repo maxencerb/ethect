@@ -188,6 +188,7 @@ describe("signed bytes over several members", () => {
   const poorInternal = rpcError(-32603, "insufficient funds for transfer");
   const broken = transportError({ _tag: "HttpStatus", status: 502, body: "" });
   const busy = transportError({ _tag: "HttpStatus", status: 429, body: "" });
+  const noRight = transportError({ _tag: "HttpStatus", status: 401, body: "" });
   const always = { when: () => true };
 
   /** What the bytes end with, when each member fails with one of these. */
@@ -195,13 +196,14 @@ describe("signed bytes over several members", () => {
     errors: ReadonlyArray<Transport.Error | undefined>,
     merge: typeof Transport.fallback = Transport.fallback,
     options?: Transport.Retrying,
+    method = "eth_sendRawTransaction",
   ) =>
     Effect.gen(function* () {
       const nodes = errors.map((_, index) => node(index + 1));
       return yield* Effect.gen(function* () {
         for (const [index, error] of errors.entries()) nodes[index]!.fails = error;
         const { request } = yield* Transport.Transport;
-        return yield* Effect.result(request("eth_sendRawTransaction", [raw]));
+        return yield* Effect.result(request(method, [raw]));
       }).pipe(
         over(
           merge(
@@ -222,6 +224,8 @@ describe("signed bytes over several members", () => {
     ["two lost answers", [broken, gateway], gateway],
     ["a refusal, after too many requests", [busy, poor], poor],
     ["a refusal, after a member without the method", [rpcError(-32601), poor], poor],
+    ["a session that ended, after a lost answer", [broken, noRight], broken],
+    ["a refusal, after a session that ended", [noRight, poor], poor],
   ] as const) {
     it.effect(`${name}: ${expected.message}`, () =>
       Effect.gen(function* () {
@@ -236,6 +240,20 @@ describe("signed bytes over several members", () => {
     Effect.gen(function* () {
       const outcome = yield* sent([broken, busy, undefined]);
       assert.deepStrictEqual(outcome._tag === "Success" && outcome.success, "0x3");
+    }),
+  );
+
+  it.effect("an operation over two bundlers: the lost answer, and not the fee of the second", () =>
+    Effect.gen(function* () {
+      for (const fee of [rpcError(-32602, "maxFeePerGas is too low"), rpcError(-32500, "fee")]) {
+        for (const errors of [
+          [broken, fee],
+          [fee, broken],
+        ]) {
+          const outcome = yield* sent(errors, Transport.fallback, always, "eth_sendUserOperation");
+          assert.strictEqual(outcome._tag === "Failure" && outcome.failure, broken);
+        }
+      }
     }),
   );
 

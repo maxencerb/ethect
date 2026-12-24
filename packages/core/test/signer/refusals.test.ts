@@ -232,6 +232,11 @@ describe("whether an answer says that the transaction was not taken", () => {
       said(-32603, "x", { message: "underpriced" }),
     ],
     ["too many requests", http(429)],
+    ["a session that ended", http(401)],
+    ["a key without the right", http(403)],
+    ["a bundler, whose entry point refuses", said(-32500, "AA21 didn't pay prefund")],
+    ["a bundler, whose paymaster has too little", said(-32508, "no")],
+    ["a bundler, about calls that revert", said(-32521, "no")],
     ["it was never written", lost("Unserializable")],
     ["a revert, whose words are the contract's", said(3, "execution reverted: deadline passed")],
   ])("it does: %s", (_, error) => assert.isTrue(Refusals.isRefusal(error)));
@@ -255,6 +260,8 @@ describe("whether an answer says that the transaction was not taken", () => {
       said(-32603, "Transaction reverted: invalid signature"),
     ],
     ["HTTP 502", http(502)],
+    ["HTTP 400, of a proxy that read half of it", http(400)],
+    ["a code next to those of a bundler", said(-32509, "no")],
     ["the node was not reached", lost("Unreachable")],
     ["the connection went", lost("ConnectionLost")],
   ])("it does not: %s", (_, error) => assert.isFalse(Refusals.isRefusal(error)));

@@ -10,6 +10,7 @@
  *   a hash                       the hash
  *   no answer                    the same bytes again, for 2 minutes, then the hash, in doubt
  *   too many requests, HTTP 429  the same bytes again, for 2 minutes, then the failure
+ *   no right, HTTP 401 and 403   the failure
  *   "already known"              eth_getTransactionByHash. Not there: the same bytes again, for
  *                                15 seconds, then the hash
  *   "nonce too low"              eth_getTransactionByHash, for 3 seconds: it may be the one that
@@ -23,7 +24,8 @@
  *                                  anything else   the hash, in doubt
  * ```
  */
-import { Data, Duration, Effect, Schedule } from "effect";
+import { Cause, Data, Duration, Effect, Schedule } from "effect";
+import type { CodecError } from "../../errors/CodecError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -47,6 +49,24 @@ const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }));
 
 /** For a node that is late: another one may have mined what it does not have yet. */
 const soon = Schedule.max([pauses, Schedule.recurs(4)]);
+
+/**
+ * Of several failures at once, the one that leaves a doubt: a broadcast to two nodes fails with
+ * what both said, and the refusal of one says nothing of what the other took.
+ */
+const doubtFirst = <A, E extends Transport.Error | CodecError, R>(
+  sending: Effect.Effect<A, E, R>,
+) =>
+  Effect.catchCause(sending, (cause) => {
+    const lost = cause.reasons.find(
+      (reason) =>
+        Cause.isFailReason(reason) &&
+        (reason.error._tag === "CodecError"
+          ? reason.error.on === "result"
+          : !Refusals.isRefusal(reason.error)),
+    );
+    return Effect.failCause(lost === undefined ? cause : Cause.fromReasons([lost]));
+  });
 
 /** Whether the same bytes may be taken the next time: nobody answered, or nobody had the time. */
 const isPassing = (error: Transport.Error): boolean =>
@@ -120,7 +140,7 @@ export const deliver: (signed: {
       return there._tag === "Success" ? yield* error : { hash, doubt: there.failure };
     });
 
-    return yield* ask(send(raw)).pipe(
+    return yield* ask(doubtFirst(send(raw))).pipe(
       Effect.as(sure),
       Effect.tapError((error) =>
         Effect.sync(() => {

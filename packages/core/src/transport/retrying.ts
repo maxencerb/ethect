@@ -14,9 +14,10 @@
  * chain
  * ```
  *
- * One rule more for `eth_sendRawTransaction`. A member that gave no answer may have the bytes, and
- * then what another one refuses says nothing of them: its failure stays the result, unless one
- * after it takes the bytes. `isRefusal` tells a refusal from no answer, here and for the signer.
+ * One rule more for what sends: `eth_sendRawTransaction` and `eth_sendUserOperation`. A member that
+ * gave no answer may have what it was given, and then what another one refuses says nothing of it:
+ * its failure stays the result, unless one after it takes the same. `isRefusal` tells a refusal
+ * from no answer, here and for the signer.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isMismatch, type Strategy } from "./merged.ts";
@@ -27,6 +28,9 @@ import type { Member, Request, Retrying } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
 export type { Retrying } from "./Transport.ts";
+
+/** The methods that hand over something signed, which is paid for once it is taken. */
+const sends: ReadonlySet<string> = new Set(["eth_sendRawTransaction", "eth_sendUserOperation"]);
 
 const defaultCooldown = Duration.seconds(30);
 
@@ -49,7 +53,7 @@ export const retrying = (
     /** Until when each member that failed cools down, in milliseconds. */
     const until = new Map<number, number>();
 
-    /** `lost` is the failure of a member before, which may have the signed bytes it was sent. */
+    /** `lost` is the failure of a member before, which may have what was signed. */
     const asked = (
       order: ReadonlyArray<Member>,
       at: number,
@@ -60,7 +64,7 @@ export const retrying = (
       return member.request(request).pipe(
         Effect.tap(() => Effect.sync(() => until.delete(member.index))),
         Effect.catch((error: Error): Effect.Effect<unknown, Error> => {
-          const isLost = request.method === "eth_sendRawTransaction" && !isRefusal(error);
+          const isLost = sends.has(request.method) && !isRefusal(error);
           const unsure = isLost ? error : lost;
           // A member on another chain is a mistake in the list, and no failure of a node.
           if (isMismatch(error) || !when(error)) return Effect.fail(unsure ?? error);
