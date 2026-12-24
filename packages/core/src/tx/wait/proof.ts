@@ -18,7 +18,8 @@
  *
  * a signer names what took the place of a handle's calls
  *   its receipt                          eth_getTransactionReceipt. None: it proves nothing
- *     as deep as asked, and its block    → those calls are over
+ *     as deep as asked, with a block     → those calls are over. A minute after the first time it
+ *     on top of its own, and that one    was named, one that is in the last block is enough
  *     is the one of the chain
  *     otherwise                          the wait goes on
  * ```
@@ -99,18 +100,22 @@ export const proven: (
 );
 
 /**
- * Whether a transaction is in the chain, as deep as asked. `undefined` when the node has no receipt
- * of it.
+ * Whether a transaction is in the chain, as deep as asked, and `least` blocks deep. `undefined` when
+ * the node has no receipt of it.
  */
 export const isSettled: (
   hash: Hash.Hash,
   confirmations: Confirmations,
-) => Effect.Effect<boolean | undefined, Error, Transport> = Effect.fnUntraced(
-  function* (hash, confirmations) {
-    const receipt = yield* Receipts.of(hash);
-    if (receipt === undefined) return undefined;
-    if (!isDeep(confirmations, receipt, yield* reachOf(confirmations))) return false;
-    const block = yield* ask(getBlockByNumber(receipt.blockNumber, false));
-    return block?.hash === receipt.blockHash;
-  },
-);
+  least: number,
+) => Effect.Effect<boolean | undefined, Error, Transport> = Effect.fnUntraced(function* (
+  hash,
+  confirmations = 1,
+  least,
+) {
+  const receipt = yield* Receipts.of(hash);
+  if (receipt === undefined) return undefined;
+  const depth = typeof confirmations === "number" ? Math.max(confirmations, least) : confirmations;
+  if (!isDeep(depth, receipt, yield* reachOf(depth))) return false;
+  const block = yield* ask(getBlockByNumber(receipt.blockNumber, false));
+  return block?.hash === receipt.blockHash;
+});

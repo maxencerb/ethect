@@ -17,7 +17,7 @@
  * wallet_getCallsStatus   100   a transaction is not in a block yet, or what took its place is in
  *                               one that a reorg may undo
  *                         200   all of it succeeded
- *                         400   something else took its place, 10 blocks deep
+ *                         400   something else took its place, 10 blocks deep and for 15 seconds
  *                         500   all of it failed
  *                         600   some of it succeeded
  * ```
@@ -107,17 +107,23 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
 });
 
 /**
- * How deep what took the place of calls is before their app hears so. It then asks for them again,
- * and a reorg that undoes the other one would have both of them run.
+ * How deep what took the place of calls is before their app hears so, and for how many seconds: a
+ * chain may have five blocks a second. The app then asks for them again, and a reorg that undoes
+ * the other one would have both of them run.
  */
-const SETTLED = 10n;
+const SETTLED = { blocks: 10n, seconds: 15n };
 
 /** Whether the transaction that took the place of calls is there to stay. */
 const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
-  const [head, receipt] = yield* Effect.all([Eth.blockNumber(), Eth.getTransactionReceipt(hash)], {
-    concurrency: "unbounded",
-  });
-  return receipt !== null && head - receipt.blockNumber >= SETTLED;
+  const [head, receipt] = yield* Effect.all(
+    [Eth.getBlockByNumber("latest", false), Eth.getTransactionReceipt(hash)],
+    { concurrency: "unbounded" },
+  );
+  if (!head?.number || receipt === null) return false;
+  if (head.number - receipt.blockNumber < SETTLED.blocks) return false;
+  const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
+  // the receipt may be of a block that a reorg took away
+  return block?.hash === receipt.blockHash && head.timestamp - block.timestamp >= SETTLED.seconds;
 });
 
 /** Where calls that are out stand, as the node has them. */

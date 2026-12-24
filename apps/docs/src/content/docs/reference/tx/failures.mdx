@@ -397,15 +397,16 @@ gives what is `likely`, more often than a reason.
 ## Tx.Dropped
 
 This transaction will never be in a block: another one took its nonce, and that one is in a block
-as deep as asked. Others of the same pending may be in a block, as `receipts` shows. A wait judges
-once every transaction is over or lost, with all the receipts. Sign again only what `receipts` does
-not show as a success.
+as deep as asked. For a handle, its [signer proved it](/reference/signer/#where-a-handle-stands).
+Others of the same pending may be in a block, as `receipts` shows. A wait judges once every
+transaction is over or lost, with all the receipts. Sign again only what `receipts` does not show as
+a success.
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `reason` | `{ _tag }` | why: see below |
 | `transaction` | [`Hash.Hash`](/reference/primitives/hash/), optional | the transaction that will not be mined. Absent for a handle |
-| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce. For a handle, when its signer names it |
+| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce. For a handle, the one that took the place of its calls, when its signer names it |
 | `handle` | `{ kind, id }`, optional | what was submitted, when it is a handle: a wallet batch, a user operation |
 | `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait, those of a revert included |
 | `message` | `string` | built from the reason, and the two hashes or the handle |

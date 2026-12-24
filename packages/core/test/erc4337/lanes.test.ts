@@ -22,7 +22,7 @@ const node = (nonce: bigint, wait: Effect.Effect<void> = Effect.void) =>
 const send = (lanes: Lanes.Lanes, index: number) =>
   lanes.on((lane) =>
     Effect.sync(() => {
-      lanes.sent(hash(index), { lane, nonce: 0n, since: 0n, deploys: false });
+      lanes.sent(hash(index), { lane, nonce: lane.key << 64n, since: 0n, deploys: false });
       return lane.key;
     }),
   );
@@ -121,4 +121,35 @@ it.effect(
       keys.push(yield* send(lanes, 4));
       assert.deepStrictEqual(keys, [0n, 1n, 2n, 2n]);
     }).pipe(Effect.provide(node(0n))),
+);
+
+it.effect("and so does one that was in a block, once a reorganization undid it", () =>
+  Effect.gen(function* () {
+    const lanes = Lanes.make(account, 0n);
+    const keys = [yield* send(lanes, 1)];
+    lanes.settled(hash(1));
+    lanes.settled(hash(1), false);
+    keys.push(yield* send(lanes, 2));
+    // the next look at the first one says the same, and is no reason to leave a lane again
+    lanes.settled(hash(1), false);
+    lanes.settled(hash(2));
+    keys.push(yield* send(lanes, 3));
+    assert.deepStrictEqual(keys, [0n, 1n, 1n]);
+  }).pipe(Effect.provide(node(0n))),
+);
+
+it.effect("a lane that goes on with another key counts from what the chain says of that one", () =>
+  Effect.gen(function* () {
+    // which keys are its own is up to the account: they need not go up
+    const lanes = Lanes.make({ ...account, nonceKey: (lane) => 9n - lane }, 0n);
+    const lane = yield* lanes.on((lane) =>
+      Effect.sync(() => {
+        lanes.sent(hash(1), { lane, nonce: lane.key << 64n, since: 0n, deploys: false });
+        return lane;
+      }),
+    );
+    assert.strictEqual(lane.key, 9n);
+    lanes.settled(hash(1), false);
+    assert.deepStrictEqual([lane.key, yield* lanes.nonce(lane)], [8n, 4n]);
+  }).pipe(Effect.provide(node(4n))),
 );

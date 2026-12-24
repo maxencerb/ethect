@@ -39,6 +39,7 @@ import {
   betweenNode,
   bob,
   bundled,
+  deployed,
   funded,
   giving,
   hurried,
@@ -74,11 +75,12 @@ const ready = (token: Address.Address) =>
   });
 
 /** What a signer says of what it gave. */
-const statusOf = Effect.fnUntraced(function* (pending: Tx.Pending) {
+const lookAt = Effect.fnUntraced(function* (pending: Tx.Pending) {
   assert(pending._tag === "Handle");
   const { status } = yield* Signer.Sender;
-  return (yield* status(pending))._tag;
+  return yield* status(pending);
 });
+const statusOf = (pending: Tx.Pending) => Effect.map(lookAt(pending), ({ _tag }) => _tag);
 
 const increment = Fn.nonpayable<[key: _]>()("incrementNonce", { inputs: [uint192] });
 
@@ -208,6 +210,49 @@ anvil("A payment is made once", (it) => {
       }).pipe(Effect.provide(Mine()), emptied, Effect.provide(TestBundler.layer()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }),
+  );
+
+  it.effect(
+    "when its answer was lost, and another program used its nonce: a reorg may undo it",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const node = yield* Transport.Transport;
+        const { operations, provide } = recorded();
+        const { said, layer } = warnings();
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          yield* Tx.send(giving(token, me, 0n)).pipe(Effect.provide(Owned()));
+          const other = Tx.send(Token(token).transfer(bob, 1n)).pipe(
+            Effect.provide(Owned()),
+            Effect.provideService(Transport.Transport, node),
+            Effect.orDie,
+          );
+          let sent = 0;
+          const overtaken = between((request) => (method, params) => {
+            if (method !== "eth_sendUserOperation") return request(method, params);
+            sent += 1;
+            // this bundler looks at the nonce before it looks at what it has
+            if (sent > 1) return answered(-32500, "AA25 invalid account nonce");
+            return request(method, params).pipe(Effect.andThen(other), Effect.andThen(silence));
+          });
+          const pending = yield* hurried(Tx.submit(Token(token).transfer(bob, 4n))).pipe(
+            Effect.provide(Mine()),
+            provide,
+            overtaken,
+          );
+          // the same bytes twice, and nothing on another nonce
+          assert.lengthOf(operations, 2);
+          assert.deepStrictEqual(operations[1], operations[0]);
+          assert(pending._tag === "Handle");
+          assert.lengthOf(said, 1);
+          assert.include(said[0]!, pending.id);
+          assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+          yield* node.request("anvil_rollback", [1]);
+          yield* bundled;
+          assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+        }).pipe(Effect.provide([Mine(), layer]));
+      }).pipe(Effect.provide(Manual)),
   );
 
   // The bundler has the operation in each, and does not say so.
@@ -763,56 +808,74 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("when another one used its nonce: at the first look, and at each", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      yield* Effect.gen(function* () {
-        const me = yield* funded;
-        const pending = yield* Tx.submit(giving(token, me));
-        // the same account, through a bundler that was not given that operation
-        const [other] = yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
-        const looks = [1, 2, 3].map(() => statusOf(pending));
-        assert.deepStrictEqual(yield* Effect.all(looks), Array(3).fill("dropped"));
-        for (const _ of [1, 2]) {
-          const error = yield* onceReplaced(Effect.flip(Tx.wait(pending)));
-          assert.instanceOf(error, Tx.Dropped);
-          assert.strictEqual(error.replacedBy, other!.transactionHash);
-        }
-      }).pipe(Effect.provide(Mine()));
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
-    }).pipe(Effect.provide(Manual)),
+  /** The same account in another program, whose operations have nonces of their own. */
+  const Elsewhere = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 1_000n }).pipe(
+    Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
   );
 
-  it.effect("and not before that one is as deep as asked: a reorganization may undo it", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const node = yield* Transport.Transport;
-      const clock = aheadOfTime();
-      yield* Effect.gen(function* () {
-        const me = yield* funded;
-        const pending = yield* Tx.submit(giving(token, me));
-        yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
-        assert.strictEqual(yield* statusOf(pending), "dropped");
-        const waiting = yield* Tx.wait(pending, { confirmations: 3 }).pipe(
-          quickly,
-          clock.provide,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* aLook;
-        yield* clock.skip(2 * FIFTEEN_SECONDS);
-        yield* Chain.mine();
-        yield* aLook;
-        assert.isUndefined(waiting.pollUnsafe());
-        // the other one is in no block any more, and the bundler still has this one
-        yield* node.request("anvil_rollback", [2]);
-        assert.strictEqual(yield* Token(token).balanceOf(bob), 0n);
-        yield* bundled;
-        yield* Chain.mine(3);
-        assert.lengthOf(yield* Fiber.join(waiting), 1);
-      }).pipe(Effect.provide(Mine()));
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
-    }).pipe(Effect.provide(Manual)),
-  );
+  for (const [did, isThere, Other] of [
+    ["used its nonce", true, Owned()],
+    ["deployed its account", false, Elsewhere],
+  ] as const) {
+    /** An operation, and the transaction of the other one, after older ones that are no reason. */
+    const overtaken = Effect.fnUntraced(function* (token: Address.Address) {
+      yield* Effect.flatMap(funded, (someone) => Tx.send(giving(token, someone, 0n))).pipe(
+        Effect.provide(Owned(1)),
+      );
+      const me = yield* funded;
+      if (isThere) yield* Tx.send(giving(token, me, 0n)).pipe(Effect.provide(Owned()));
+      const pending = yield* Tx.submit(giving(token, me));
+      const [other] = yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Other));
+      return { pending, replacedBy: other!.transactionHash };
+    });
+
+    it.effect(`when another one ${did}: at the first look, and at each`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        yield* Effect.gen(function* () {
+          const { pending, replacedBy } = yield* overtaken(token);
+          const dropped = { _tag: "dropped", replacedBy } as const;
+          const looks = [1, 2, 3].map(() => lookAt(pending));
+          assert.deepStrictEqual(yield* Effect.all(looks), [dropped, dropped, dropped]);
+          for (const _ of [1, 2]) {
+            const error = yield* onceReplaced(Effect.flip(Tx.wait(pending)));
+            assert.instanceOf(error, Tx.Dropped);
+            assert.strictEqual(error.replacedBy, replacedBy);
+          }
+        }).pipe(Effect.provide(Mine()));
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+      }).pipe(Effect.provide(Manual)),
+    );
+
+    it.effect(`and not before the one that ${did} is as deep as asked: a reorg may undo it`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const node = yield* Transport.Transport;
+        const clock = aheadOfTime();
+        yield* Effect.gen(function* () {
+          const { pending } = yield* overtaken(token);
+          assert.strictEqual(yield* statusOf(pending), "dropped");
+          const waiting = yield* Tx.wait(pending, { confirmations: 3 }).pipe(
+            quickly,
+            clock.provide,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* aLook;
+          yield* clock.skip(2 * FIFTEEN_SECONDS);
+          yield* Chain.mine();
+          yield* aLook;
+          assert.isUndefined(waiting.pollUnsafe());
+          // the other one is in no block any more, and the bundler still has this one
+          yield* node.request("anvil_rollback", [2]);
+          assert.strictEqual(yield* Token(token).balanceOf(bob), 0n);
+          yield* bundled;
+          yield* Chain.mine(3);
+          assert.lengthOf(yield* Fiber.join(waiting), 1);
+        }).pipe(Effect.provide(Mine()));
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
 
   it.effect("and not when its nonce was used by hand, which says nothing of who did", () =>
     Effect.gen(function* () {
@@ -829,25 +892,68 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("when it deploys an account that another program deployed", () =>
+  it.effect("when its account is there, and nobody says who deployed it: 10 blocks later", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const There = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 1_000n }).pipe(
-        Layer.provide(Signer.privateKey(key(0))),
+      const clock = aheadOfTime();
+      // a bundler does not keep what the entry point refuses
+      const forgetting = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationByHash" ? Effect.succeed(null) : request(method, params),
       );
       yield* Effect.gen(function* () {
-        const me = yield* funded;
-        const pending = yield* Tx.submit(giving(token, me));
-        assert.strictEqual(yield* statusOf(pending), "pending");
-        yield* Tx.send(giving(token, me, 1n)).pipe(
-          Effect.provide(There),
-          Effect.provide(TestBundler.layer()),
-        );
-        // AA10, for as long as the account is there
+        const pending = yield* Tx.submit(giving(token, yield* funded));
+        const look = clock.provide(lookAt(pending));
+        yield* deployed();
+        for (let block = 0; block < 10; block++) {
+          assert.deepStrictEqual(yield* look, { _tag: "pending" });
+          yield* clock.skip(TWO_MINUTES);
+          yield* Chain.mine();
+        }
+        for (const _ of [1, 2]) assert.deepStrictEqual(yield* look, { _tag: "dropped" });
+        const error = yield* onceReplaced(Effect.flip(Tx.wait(pending)));
+        assert.instanceOf(error, Tx.Dropped);
+        assert.isUndefined(error.replacedBy);
+      }).pipe(Effect.provide(Mine()), forgetting);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 0n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and the next one runs, when a reorg undid the first and somebody else deployed", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(giving(token, yield* funded));
+        yield* bundled;
+        assert.strictEqual(yield* statusOf(pending), "included");
+        yield* node.request("anvil_rollback", [1]);
+        yield* deployed();
+        yield* Chain.mine(10);
         assert.strictEqual(yield* statusOf(pending), "dropped");
-        assert.strictEqual((yield* onceReplaced(Effect.flip(Tx.wait(pending))))._tag, "TxDropped");
+        // its nonce was used, and is not any more
+        const next = yield* Tx.submit(Token(token).mint(bob, 1n));
+        yield* bundled;
+        assert.strictEqual(yield* statusOf(next), "included");
       }).pipe(Effect.provide(Mine()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and not before: it runs when a reorg takes that account away", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(giving(token, yield* funded));
+        yield* deployed();
+        yield* Chain.mine(8);
+        assert.strictEqual(yield* statusOf(pending), "pending");
+        yield* node.request("anvil_rollback", [9]);
+        yield* bundled;
+        assert.strictEqual(yield* statusOf(pending), "included");
+      }).pipe(Effect.provide(Mine()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(Manual)),
   );
 

@@ -20,7 +20,8 @@
  *                       ones at 3 heads in a row, and for 10 seconds → TxLost
  *   dropped             asked again. The same 2 times in a row, and for 15 seconds → TxDropped,
  *                       once the transaction that took their place is as deep as asked, when the
- *                       signer names it. A reorg can undo that one: the signer then says something
+ *                       signer names it. In the last block, not before another one, or a minute
+ *                       without one. A reorg can undo that one: the signer then says something
  *                       else. The node has no receipt of it: as when it cannot say
  * a handle with hashes  the node and the signer side by side, until one knows how it ended   ofNamed
  *
@@ -53,7 +54,7 @@ import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { isSettled } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
-import { isSure, REPLACED, seen, type Sign, UNNAMED, UNSAID } from "./wait/signs.ts";
+import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
 
 type Options = WaitOptions<Constructors>;
@@ -140,7 +141,7 @@ interface Asked {
 
 /** What a signer said in the answers before, when that was nothing to act on. */
 interface Heard {
-  /** It could not say. */
+  /** It could not say, or the node could not of the transaction it names. */
   readonly unsaid?: Sign | undefined;
   /** In a block, and it names no transaction, or those that are gone. */
   readonly unnamed?: Sign | undefined;
@@ -177,7 +178,7 @@ const heard = Effect.fnUntraced(function* (
   Transport.Transport
 > {
   const now = yield* Clock.currentTimeMillis;
-  const notSaid = (why: SignerError) => {
+  const notSaid = (why: SignerError | Transport.Error) => {
     const unsaid = seen(before.unsaid, now);
     return isSure(unsaid, now, UNSAID)
       ? Effect.fail(why)
@@ -192,9 +193,11 @@ const heard = Effect.fnUntraced(function* (
     const replaced = { by, sign };
     if (!isSure(sign, now, REPLACED)) return [{ replaced }, []];
     if (by === undefined) return [{}, [status]];
-    const isOver = yield* isSettled(by, confirmations);
-    if (isOver === undefined) return yield* notSaid(notThere(handle, by));
-    return isOver ? [{}, [status]] : [{ replaced }, []];
+    const least = isSure(sign, now, TOPMOST) ? 1 : 2;
+    const found = yield* Effect.result(isSettled(by, confirmations, least));
+    if (Result.isFailure(found)) return yield* notSaid(found.failure);
+    if (found.success === undefined) return yield* notSaid(notThere(handle, by));
+    return found.success ? [{}, [status]] : [{ replaced }, []];
   }
   if (!(status.hashes.length === 0 || isGone(status.hashes, gone))) return [{}, [status]];
   const unnamed = seen(before.unnamed, now);

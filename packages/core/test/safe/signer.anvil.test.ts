@@ -175,28 +175,32 @@ anvil("Safe.signer", (it) => {
   it.effect("takes the place of one that waits when it is given its nonce", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      /** Signs one that waits as bob too, and executes it: the transaction that did. */
+      const run = Effect.fnUntraced(function* (pending: Tx.Pending) {
+        const found = (yield* Safe.waiting(safe)).find(
+          ({ safeTxHash }) => safeTxHash === said(pending).safeTxHash,
+        );
+        const sent = yield* Safe.execute(yield* Safe.sign(found!));
+        const [receipt] = yield* Tx.wait(sent);
+        return receipt!.transactionHash;
+      }, as(bob));
       yield* Effect.gen(function* () {
+        // others that are executed: one before it is made, and one at the nonce before its own
+        yield* run(yield* Tx.submit([pay(10n)]));
+        const before = yield* Tx.submit([pay(10n)]);
         const first = yield* Tx.submit([pay(1n)]);
         const { nonce } = said(first);
         const instead = yield* Tx.submit([pay(2n)]).pipe(Tx.fields({ nonce }));
-        expect(said(instead).nonce).toBe(nonce);
-        const found = (yield* Safe.waiting(safe)).find(
-          ({ safeTxHash }) => safeTxHash === said(instead).safeTxHash,
-        );
-        const signed = yield* Safe.sign(found!).pipe(as(bob));
-        const [executed] = yield* Effect.flatMap(Safe.execute(signed).pipe(as(bob)), (pending) =>
-          Tx.wait(pending).pipe(as(bob)),
-        );
+        expect([before, first, instead].map((one) => said(one).nonce)).toEqual([1, 2, 2]);
+        yield* run(before);
+        const replacedBy = yield* run(instead);
         yield* Tx.wait(instead);
         yield* Anvil.mine(10);
         expect(yield* Safe.status(first)).toMatchObject({ _tag: "Replaced" });
         const ended = yield* onceReplaced(Effect.flip(Tx.wait(first)));
-        expect(ended).toMatchObject({
-          _tag: "TxDropped",
-          replacedBy: executed!.transactionHash,
-        });
+        expect(ended).toMatchObject({ _tag: "TxDropped", replacedBy });
       }).pipe(Effect.provide(safeOf(safe, alice)));
-      expect(yield* Eth.getBalance(nobody, "latest")).toBe(2n);
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(22n);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 

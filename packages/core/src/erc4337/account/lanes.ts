@@ -55,7 +55,8 @@ export interface Lanes {
   readonly flight: (hash: Hash.Hash) => Flight | undefined;
   /**
    * It is over: its lane is free. When nobody used its nonce, the bundler may still hold it, and
-   * takes no other with that nonce: the lane goes on with another key.
+   * takes no other with that nonce: the lane goes on with another key. It may have been said to be
+   * in a block before: a reorganization undid that.
    */
   readonly settled: (hash: Hash.Hash, spent?: boolean) => void;
 }
@@ -72,6 +73,7 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
   const flights = new Map<Hash.Hash, Flight>();
   const holding = new Map<Hash.Hash, Flight>();
   const over = Bounded.make<Hash.Hash, Flight>(REMEMBERED);
+  const find = (hash: Hash.Hash) => flights.get(hash) ?? Bounded.get(over, hash);
 
   /** The nonce the chain expects next on a lane: an operation that has a lower one is over. */
   const expected = ({ key }: Lane): Asked<bigint> => nonceOf(entryPoint, address, key);
@@ -134,15 +136,17 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
       flights.set(hash, flight);
       holding.set(hash, flight);
     },
-    flight: (hash) => flights.get(hash) ?? Bounded.get(over, hash),
+    flight: find,
     settled: (hash, spent = true) => {
-      const flight = flights.get(hash);
+      const flight = find(hash);
       if (flight === undefined) return;
+      const { lane, nonce } = flight;
+      // each look says it again: the lane has another key after the first
+      if (!spent && lane.key === nonce >> 64n) Object.assign(lane, { key: newKey(), next: 0n });
       flights.delete(hash);
       Bounded.set(over, hash, flight);
       // another operation may have its lane by now
-      if (!spent) Object.assign(flight.lane, { key: newKey(), next: 0n });
-      if (holding.delete(hash)) flight.lane.taken = false;
+      if (holding.delete(hash)) lane.taken = false;
     },
   };
 };
