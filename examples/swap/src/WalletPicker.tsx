@@ -1,50 +1,46 @@
-import { useState } from "react";
 import { Effect } from "effect";
-import { Address, Connection, Wallets } from "@ethect/core";
-import { run, useStream } from "./ethect.tsx";
+import { useState } from "react";
+import { Address, Connection, type Wallets } from "@ethect/core";
+import { inWords } from "./errors.ts";
+import { run, useWallets } from "./ethect.ts";
 
-export const useWallets = () => useStream(Wallets.changes, []);
-
-export const short = (account: Address.Address) => {
-  const text = Address.checksum(account);
-  return `${text.slice(0, 6)}…${text.slice(-4)}`;
-};
-
-const connect = (wallet: Wallets.Wallet) =>
-  Connection.connect(wallet).pipe(
-    Effect.as(""),
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You declined the connection.")),
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
-
-export function WalletPicker({ connection }: { connection: Connection.State }) {
+export function WalletPicker({ connection }: { readonly connection: Connection.State }) {
   const wallets = useWallets();
-  const [said, setSaid] = useState("");
+  const [error, setError] = useState("");
 
   if (connection.status === "connected" || connection.status === "reconnecting") {
     const [account] = connection.accounts;
     return (
-      <div className="wallet">
-        <span>{account ? short(account) : "Reconnecting…"}</span>
-        <button onClick={() => void run(Connection.disconnect)}>Disconnect</button>
+      <div className="account">
+        <span title={account && Address.checksum(account)}>{account && short(account)}</span>
+        <button onClick={() => run(Connection.disconnect)}>Disconnect</button>
       </div>
     );
   }
-  if (wallets.length === 0)
-    return <p className="wallet">No wallet is installed in this browser.</p>;
+  const connect = (wallet: Wallets.Wallet) =>
+    run(
+      Connection.connect(wallet).pipe(
+        Effect.as(""),
+        Effect.catch((error) => Effect.succeed(inWords(error))),
+        Effect.map(setError),
+      ),
+    );
   return (
-    <div className="wallet">
+    <div className="wallets">
+      {wallets.length === 0 && <p>Install a wallet to begin.</p>}
       {wallets.map((wallet) => (
-        <button
-          key={wallet.id}
-          onClick={() => void run(Effect.map(connect(wallet), (text) => setSaid(text)))}
-        >
-          {wallet.icon && <img src={wallet.icon} alt="" width={18} height={18} />}
-          Connect {wallet.name}
+        <button key={wallet.id} onClick={() => connect(wallet)}>
+          {wallet.icon && <img src={wallet.icon} alt="" />}
+          {wallet.name}
           {connection.status === "connecting" && connection.wallet === wallet.id && "…"}
         </button>
       ))}
-      {said && <p role="alert">{said}</p>}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
+
+const short = (address: Address.Address) => {
+  const text = Address.checksum(address);
+  return `${text.slice(0, 6)}…${text.slice(-4)}`;
+};

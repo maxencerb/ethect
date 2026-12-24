@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {WETH} from "devnet/WETH.sol";
 import {Permit2} from "./Permit2.sol";
-import {Weth} from "./Tokens.sol";
 
 interface IERC20 {
     function balanceOf(address owner) external view returns (uint256);
@@ -109,7 +109,7 @@ contract Quoter {
 contract UniversalRouter {
     Pools private immutable pools;
     Permit2 private immutable permit2;
-    Weth private immutable weth;
+    WETH private immutable weth;
 
     uint256 private constant V3_SWAP_EXACT_IN = 0x00;
     uint256 private constant PERMIT2_PERMIT = 0x0a;
@@ -126,7 +126,7 @@ contract UniversalRouter {
     error InsufficientToken();
     error InsufficientETH();
 
-    constructor(Pools pools_, Permit2 permit2_, Weth weth_) {
+    constructor(Pools pools_, Permit2 permit2_, WETH weth_) {
         pools = pools_;
         permit2 = permit2_;
         weth = weth_;

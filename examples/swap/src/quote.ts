@@ -1,7 +1,6 @@
 import { Effect, Result } from "effect";
-import { type Address, Call, Hex } from "@ethect/core";
-import type { Deployment, Token } from "./config.ts";
-import { Quoter } from "./contracts.ts";
+import { Call, Hex } from "@ethect/core";
+import { Quoter, QUOTER, type Token, WETH } from "./contracts.ts";
 
 export interface Quote {
   /** The pools the swap goes through: `token | fee | token | fee | token`. */
@@ -19,25 +18,25 @@ const FEES = [100, 500, 3000, 10_000];
 const fee = (millionths: number): Hex.Hex => `0x${millionths.toString(16).padStart(6, "0")}`;
 
 /** Every way from one token to the other: through one pool, or through two with WETH between. */
-const paths = (weth: Address.Address, from: Token, to: Token): ReadonlyArray<Hex.Hex> => {
+const paths = (from: Token, to: Token): ReadonlyArray<Hex.Hex> => {
   const direct = FEES.map((first) => Hex.concat(from.address, fee(first), to.address));
-  if (from.address === weth || to.address === weth) return direct;
+  if (from.address === WETH || to.address === WETH) return direct;
   return [
     ...direct,
     ...FEES.flatMap((first) =>
-      FEES.map((second) => Hex.concat(from.address, fee(first), weth, fee(second), to.address)),
+      FEES.map((second) => Hex.concat(from.address, fee(first), WETH, fee(second), to.address)),
     ),
   ];
 };
 
 /** The best quote of every path, or `undefined` when no pool takes the amount. */
-export const bestQuote = (deployment: Deployment, from: Token, to: Token, amountIn: bigint) =>
+export const bestQuote = (from: Token, to: Token, amountIn: bigint) =>
   Effect.gen(function* () {
     if (isWrap(from, to)) return { path: "0x", amountIn, amountOut: amountIn } satisfies Quote;
-    const candidates = paths(deployment.weth, from, to);
+    const candidates = paths(from, to);
     // A path without a pool reverts: it is left out, and the others are answered.
     const answers = yield* Call.all(
-      candidates.map((path) => Quoter(deployment.quoter).quoteExactInput(path, amountIn)),
+      candidates.map((path) => Quoter(QUOTER).quoteExactInput(path, amountIn)),
       { mode: "result" },
     );
     return answers

@@ -92,14 +92,16 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.wallet {
+.account,
+.wallets {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
   margin: 0;
 }
-.wallet img {
+.wallets img {
+  width: 1.1rem;
   vertical-align: middle;
   margin-right: 0.4rem;
 }

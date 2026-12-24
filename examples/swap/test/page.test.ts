@@ -1,105 +1,124 @@
-import { existsSync } from "node:fs";
-import { NodeServices } from "@effect/platform-node";
-import { layer } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { Anvil } from "@ethect/core/rpc";
-import { chromium, type Page } from "playwright";
-import { start } from "../dev/start.ts";
+import { fileURLToPath } from "node:url";
+import { describe } from "vite-plus/test";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
+import { uniswap } from "../contracts/deploy.ts";
+import { QUOTER } from "../src/contracts.ts";
 
-/** A page on the app that `vp run dev` starts, and what its user answers to the next prompts. */
-class Opened extends Context.Service<
-  Opened,
-  {
-    readonly page: Page;
-    readonly user: { accepts: (question: string) => boolean };
-    readonly node: Layer.Layer<Transport.Transport, Transport.UnknownChain>;
-  }
->()("test/Opened") {}
+const fork = process.env["MAINNET_RPC_URL"];
+const test = appTest(fileURLToPath(new URL("..", import.meta.url)), { contracts: uniswap, fork });
 
-const Browser = Layer.effect(
-  Opened,
-  Effect.gen(function* () {
-    const app = yield* start;
-    const browser = yield* Effect.acquireRelease(
-      Effect.promise(() => chromium.launch()),
-      (browser) => Effect.promise(() => browser.close()),
-    );
-    const page = yield* Effect.promise(() => browser.newPage());
-    page.setDefaultTimeout(15_000);
-    const user = { accepts: (_question: string) => true };
-    page.on("dialog", (dialog) =>
-      user.accepts(dialog.message()) ? dialog.accept() : dialog.dismiss(),
-    );
-    yield* Effect.promise(() => page.goto(app.page));
-    const node = Transport.layer(anvil.pipe(Transport.http(app.node))).pipe(
-      Layer.provide(FetchHttpClient.layer),
-    );
-    return { page, user, node };
-  }),
-).pipe(Layer.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer)));
+/** What the page says of the swap. An `<output>`, as the quote is, has the same role. */
+const status = ({ page }: App) => page.locator("p[role=status]");
+const button = ({ page }: App, name: string | RegExp) =>
+  page.getByRole("button", { name, exact: true });
 
-/** Fills the form and swaps. */
-const swap = async (page: Page, amount: string, from: string, to: string) => {
+const connect = async (app: App, wallet: string) => {
+  await expect(button(app, "Connect a wallet")).toBeDisabled();
+  await button(app, wallet).click();
+  await app.approve();
+  await expect(button(app, "Disconnect")).toBeVisible();
+};
+
+const fill = async ({ page }: App, amount: string, from: string, to: string) => {
   await page.getByLabel("Token to pay").selectOption(from);
   await page.getByLabel("Token to receive").selectOption(to);
   await page.getByLabel("You pay").fill(amount);
-  await page.getByRole("button", { name: "Swap", exact: true }).click();
 };
-const says = (page: Page, text: string | RegExp) =>
-  page.getByRole("status").getByText(text).waitFor();
 
-// Playwright's browser is not installed with the packages: `vpx playwright install chromium`.
-const installed = existsSync(chromium.executablePath());
+const swap = async (app: App, amount: string, from: string, to: string) => {
+  await fill(app, amount, from, to);
+  await button(app, "Swap").click();
+};
 
-layer(Browser, { excludeTestServices: true, timeout: "60 seconds" })("the page", (it) => {
-  it.effect.skipIf(!installed)("connects, and swaps a token in three prompts", () =>
-    Effect.gen(function* () {
-      const { page } = yield* Opened;
-      yield* Effect.promise(async () => {
-        await page.getByRole("button", { name: "Connect a wallet" }).waitFor();
-        await page.getByRole("button", { name: "Connect Local wallet" }).click();
-        await swap(page, "1000", "USDC", "WETH");
-        await says(page, /^Swapped 1000 USDC for 0\.\d+ WETH\.$/);
-      });
-    }),
-  );
+describe.concurrent("swap", () => {
+  test("swaps a token in three prompts, or in one", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await swap(app, "1000", "USDC", "WETH");
+    for (const asked of ["Send a transaction", "Sign typed data", "Send a transaction"]) {
+      await expect(app.page.locator("dialog[data-wallet]")).toContainText(asked);
+      await app.approve();
+    }
+    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ WETH$/);
 
-  it.effect.skipIf(!installed)("says what went wrong, and takes the next try", () =>
-    Effect.gen(function* () {
-      const { page, user } = yield* Opened;
-      yield* Effect.promise(async () => {
-        user.accepts = () => false;
-        await swap(page, "1", "ETH", "USDC");
-        await says(page, "You declined in your wallet. Nothing was sent.");
-        user.accepts = () => true;
-        await page.getByRole("button", { name: "Swap", exact: true }).click();
-        await says(page, /^Swapped 1 ETH for/);
-        await page.getByLabel("You pay").fill("99999999");
-        await page.getByRole("button", { name: "Not enough ETH" }).waitFor();
-        await page.getByLabel("Token to pay").selectOption("LONELY");
-        await page.getByLabel("You pay").fill("1");
-        await page.getByRole("button", { name: "No pool for this swap" }).waitFor();
-      });
-    }),
-  );
+    await button(app, "Disconnect").click();
+    await connect(app, "Batching Wallet");
+    await swap(app, "1000", "USDC", "WETH");
+    await app.approve();
+    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ WETH$/);
+  });
 
-  it.effect.skipIf(!installed)("finds its transaction again after a reload", () =>
-    Effect.gen(function* () {
-      const { page, node } = yield* Opened;
-      yield* Effect.provide(Anvil.setIntervalMining(0), node);
-      yield* Effect.provide(Anvil.setAutomine(false), node);
-      yield* Effect.promise(async () => {
-        await swap(page, "2", "ETH", "USDC");
-        await says(page, "Swapping…");
-        await page.reload();
-        await says(page, "Your last transaction is on its way…");
-      });
-      yield* Effect.provide(Anvil.setAutomine(true), node);
-      yield* Effect.provide(Anvil.mine(1), node);
-      yield* Effect.promise(() => says(page, "Your last transaction is done."));
-    }),
-  );
+  test("says what went wrong, and takes the next try", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await swap(app, "1", "ETH", "USDC");
+    await app.reject();
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was sent");
+    await button(app, "Swap").click();
+    await app.approve();
+    await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
+  });
+
+  test("says why it cannot swap an amount", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await expect(button(app, "Enter an amount")).toBeDisabled();
+    for (const typed of ["abc", "0", "1,000", "1e3"]) {
+      await fill(app, typed, "ETH", "USDC");
+      await expect(button(app, "Not an amount of ETH")).toBeDisabled();
+    }
+    await fill(app, "99999999", "ETH", "USDC");
+    await expect(button(app, "Not enough ETH")).toBeDisabled();
+    // Every path reverts, as where no pool has the two tokens.
+    await app.run(Anvil.setCode(QUOTER, "0x5f5ffd"));
+    await fill(app, "1", "ETH", "USDC");
+    await expect(button(app, "No pool for this swap")).toBeDisabled();
+  });
+
+  test("shows no price while the node is silent about it", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await fill(app, "1", "ETH", "USDC");
+    await expect(button(app, "Swap")).toBeEnabled();
+    app.node("down");
+    await expect(app.page.getByText("The network does not answer")).toBeVisible();
+    await expect(button(app, "Looking for a price…")).toBeDisabled();
+    app.node("up");
+    await expect(button(app, "Swap")).toBeEnabled();
+  });
+
+  test("finds its transaction again after a reload", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await app.run(Anvil.setAutomine(false));
+    await swap(app, "2", "ETH", "USDC");
+    await app.approve();
+    await expect(status(app)).toHaveText("Swapping 2 ETH for USDC…");
+    await app.page.reload();
+    await expect(status(app)).toHaveText("Swapping 2 ETH for USDC…");
+    await app.mine();
+    await expect(status(app)).toHaveText("Swapped 2 ETH for USDC");
+  });
+
+  test("says that the user cancelled it in their wallet", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await app.run(Anvil.setAutomine(false));
+    await swap(app, "1", "ETH", "USDC");
+    // The page asks what it carries, to know it again under another hash.
+    const looked = app.page.waitForResponse((response) =>
+      Boolean(response.request().postData()?.includes("eth_getTransactionByHash")),
+    );
+    await app.approve();
+    await looked;
+    const [, bob] = await app.run(Eth.accounts());
+    const nonce = await app.run(Eth.getTransactionCount(bob!, "latest"));
+    await app.run(
+      Eth.sendTransaction({
+        from: bob!,
+        to: bob!,
+        nonce,
+        gas: 21_000n,
+        maxFeePerGas: 10n ** 11n,
+        maxPriorityFeePerGas: 10n ** 10n,
+      }),
+    );
+    const cancelled = "You replaced the transaction in your wallet. Nothing was swapped";
+    while ((await status(app).textContent()) !== cancelled) await app.mine();
+  });
 });

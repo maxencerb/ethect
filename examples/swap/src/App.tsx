@@ -1,37 +1,50 @@
+import { Effect } from "effect";
 import { useState } from "react";
-import { Connection } from "@ethect/core";
+import type { Address } from "@ethect/core";
+import { type Activity, useActivity } from "./activity.ts";
 import { parse, show } from "./amounts.ts";
-import type { Token } from "./config.ts";
-import { chain, deployment, useStream } from "./ethect.tsx";
-import { useBalance, useQuote } from "./market.ts";
-import { leastOf } from "./swap.ts";
-import { useSwap } from "./useSwap.ts";
+import { chain } from "./chain.ts";
+import { type Token, TOKENS } from "./contracts.ts";
+import { useConnection } from "./ethect.ts";
+import { useBalance, usePrice } from "./market.ts";
+import { leastOf, swap } from "./swap.ts";
 import { WalletPicker } from "./WalletPicker.tsx";
-
-const { tokens } = deployment;
 
 /** The two things a trader may set: how far the price may move, and for how long. */
 const SLIPPAGES = [10, 50, 100];
 const MINUTES = [1, 20, 60];
 
 export function App() {
-  const connection = useStream(Connection.changes, { status: "disconnected" });
+  const connection = useConnection();
   const account = connection.status === "connected" ? connection.accounts[0] : undefined;
+  return (
+    <main>
+      <header>
+        <h1>Swap</h1>
+        <WalletPicker connection={connection} />
+      </header>
+      {/* The key: what one account does is not shown to another. */}
+      <Form key={account} account={account} />
+      <footer>On {chain.name}</footer>
+    </main>
+  );
+}
 
-  const [from, setFrom] = useState(tokens[0]!);
-  const [to, setTo] = useState(tokens[2]!);
+function Form({ account }: { readonly account: Address.Address | undefined }) {
+  const [from, setFrom] = useState(TOKENS[0]!);
+  const [to, setTo] = useState(TOKENS[2]!);
   const [typed, setTyped] = useState("");
   const [slippage, setSlippage] = useState(50);
   const [minutes, setMinutes] = useState(20);
 
   const amount = parse(typed, from.decimals);
-  const price = useQuote(from, to, amount);
+  const price = usePrice(from, to, amount);
   const balance = useBalance(from, account);
-  const { state, start } = useSwap(account);
+  const { activity, start, giveUp, busy } = useActivity(account);
 
   const pick = (set: (token: Token) => void, other: Token, setOther: (token: Token) => void) =>
     function (symbol: string) {
-      const token = tokens.find((each) => each.symbol === symbol)!;
+      const token = TOKENS.find((each) => each.symbol === symbol)!;
       if (token === other) setOther(token === from ? to : from);
       set(token);
     };
@@ -51,19 +64,24 @@ export function App() {
             : !quote
               ? "Looking for a price…"
               : undefined;
-  const running = state.status === "running";
+
+  const submit = () => {
+    if (!account || !quote || least === undefined) return;
+    const order = { from, to, quote, least, seconds: minutes * 60 };
+    start((tell) =>
+      Effect.map(swap(order, account, tell), (received) => {
+        const paid = `${show(quote.amountIn, from.decimals)} ${from.symbol}`;
+        return `Swapped ${paid} for ${show(received, to.decimals)} ${to.symbol}`;
+      }),
+    );
+  };
 
   return (
-    <main>
-      <header>
-        <h1>Swap</h1>
-        <WalletPicker connection={connection} />
-      </header>
+    <>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (quote && least !== undefined)
-            start({ from, to, quote, least, seconds: minutes * 60 });
+          submit();
         }}
       >
         <label>
@@ -85,7 +103,7 @@ export function App() {
         </label>
         <TokenSelect label="Token to receive" value={to} onChange={pick(setTo, from, setFrom)} />
         <p className="hint" aria-live="polite">
-          {price.status === "failed" && price.message}
+          {price.status === "offline" && "The network does not answer. Trying again…"}
           {least !== undefined && `At least ${show(least, to.decimals)} ${to.symbol}`}
         </p>
         <fieldset>
@@ -110,17 +128,12 @@ export function App() {
             </select>
           </label>
         </fieldset>
-        <button type="submit" disabled={running || problem !== undefined}>
-          {running ? "Swapping…" : (problem ?? "Swap")}
+        <button type="submit" disabled={busy || problem !== undefined}>
+          {busy ? "Swapping…" : (problem ?? "Swap")}
         </button>
       </form>
-      {state.status !== "idle" && (
-        <p role="status" className={state.status}>
-          {state.text}
-        </p>
-      )}
-      <footer>On {chain.name}</footer>
-    </main>
+      <Status activity={activity} giveUp={giveUp} />
+    </>
   );
 }
 
@@ -131,9 +144,29 @@ function TokenSelect(props: { label: string; value: Token; onChange: (symbol: st
       value={props.value.symbol}
       onChange={(event) => props.onChange(event.target.value)}
     >
-      {tokens.map(({ symbol }) => (
+      {TOKENS.map(({ symbol }) => (
         <option key={symbol}>{symbol}</option>
       ))}
     </select>
   );
+}
+
+function Status({ activity, giveUp }: { activity: Activity; giveUp: () => void }) {
+  switch (activity.status) {
+    case "idle":
+      return null;
+    case "signing":
+      return <p role="status">{activity.doing}: confirm in your wallet</p>;
+    case "pending":
+      return <p role="status">{activity.doing}…</p>;
+    default:
+      return (
+        <p role="status" className={activity.status}>
+          {activity.text}
+          {activity.status === "failed" && activity.stuck && (
+            <button onClick={giveUp}>Forget it</button>
+          )}
+        </p>
+      );
+  }
 }

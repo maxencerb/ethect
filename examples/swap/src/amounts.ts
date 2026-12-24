@@ -1,18 +1,28 @@
-import { BigDecimal, Option } from "effect";
+/** The most digits that `show` gives after the point. */
+const DIGITS = 6;
 
-/** Units to text: `1500000n` at 6 decimals is "1.5". Six digits at most, never rounded up. */
-export const show = (units: bigint, decimals: number) => {
-  const amount = BigDecimal.make(units, decimals);
-  const rounded = BigDecimal.round(amount, { scale: 6, mode: "floor" });
-  return units > 0n && BigDecimal.isZero(rounded) ? "<0.000001" : BigDecimal.format(rounded);
+// Until the library writes amounts: `BigDecimal.format` gives `1.5e+0` for one with 16 decimals.
+/** Units as text, every digit: `1500000n` with 6 decimals is `1.5`. */
+export const exact = (units: bigint, decimals: number): string => {
+  const text = units.toString().padStart(decimals + 1, "0");
+  const point = text.length - decimals;
+  const fraction = text.slice(point).replace(/0+$/, "");
+  return fraction ? `${text.slice(0, point)}.${fraction}` : text.slice(0, point);
 };
 
-/** Text to units: "1.5" at 6 decimals is `1500000n`. `undefined` when it is no amount of the token. */
-export const parse = (text: string, decimals: number) => {
-  const typed = text.trim().replace(",", ".");
-  // What a person types: digits, and a point. `BigDecimal` alone also reads "1e3".
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(typed)) return undefined;
-  const amount = Option.getOrUndefined(BigDecimal.fromString(typed));
-  if (amount === undefined || BigDecimal.normalize(amount).scale > decimals) return undefined;
-  return BigDecimal.scale(amount, decimals).value;
+/** Units as a person reads them: `52,000,000.5`, never rounded up. */
+export const show = (units: bigint, decimals: number): string => {
+  const [whole = "0", fraction = ""] = exact(units, decimals).split(".");
+  const kept = fraction.slice(0, DIGITS).replace(/0+$/, "");
+  if (units > 0n && whole === "0" && kept === "") return `<0.${"1".padStart(DIGITS, "0")}`;
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ",");
+  return kept ? `${grouped}.${kept}` : grouped;
+};
+
+/** What was typed, in units. Nothing when it is no amount of the token: `0`, `1,5`, `1e3`. */
+export const parse = (text: string, decimals: number): bigint | undefined => {
+  const typed = /^(\d*)\.?(\d*?)0*$/.exec(text.trim());
+  const [, whole = "", fraction = ""] = typed ?? [];
+  if (fraction.length > decimals) return undefined;
+  return BigInt(whole + fraction.padEnd(decimals, "0")) || undefined;
 };
