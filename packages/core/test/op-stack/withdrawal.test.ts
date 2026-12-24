@@ -93,6 +93,11 @@ describe("a withdrawal, stored", () => {
     assert.deepStrictEqual(Withdrawal.fromJson(beyond), Option.none());
     // it is written all the same, whatever it is
     assert.include(Withdrawal.toJson({ ...withdrawal, value: 1n }), withdrawal.hash);
+    assert.include(Withdrawal.toJson({ ...withdrawal, value: -5n }), '"value":"-0x5"');
+    const loops: Record<string, unknown> = { ...withdrawal, value: 1n };
+    loops["value"] = loops;
+    const text = Withdrawal.toJson(loops as unknown as Withdrawal.Withdrawal);
+    assert.deepStrictEqual(Withdrawal.fromJson(text), Option.none());
   });
 });
 
