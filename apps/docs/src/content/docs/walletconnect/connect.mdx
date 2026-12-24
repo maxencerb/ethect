@@ -1,0 +1,149 @@
+---
+title: WalletConnect.connect
+description: Makes a code for a wallet to scan. It gives the text of the code, and an effect that waits for the answer of the wallet.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Makes a code for a wallet to scan. It gives the text of the code, `uri`, and `approval`, an effect that
+waits for the wallet's answer.
+
+## Usage
+
+```ts {9,13}
+import { Effect } from "effect";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+// Draws a text as a QR code.
+declare const showQrCode: (text: string) => void;
+
+const program = Effect.gen(function* () {
+  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
+  showQrCode(uri);
+
+  // The user scans the code, and approves on the phone.
+  const session = yield* approval;
+  const { accounts } = yield* session.get;
+  return accounts; // [{ chainId: 1, address: "0x…" }, { chainId: 8453, address: "0x…" }]
+});
+```
+
+### Give up a code
+
+Interrupt `approval`, and the code is over. A wallet that approves it later is told that nobody waits
+any more. If several fibers wait for `approval`, the last one to leave gives the code up.
+
+```ts {10}
+import { Effect } from "effect";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const showQrCode: (text: string) => void;
+
+const program = Effect.gen(function* () {
+  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet] });
+  showQrCode(uri);
+  return yield* approval.pipe(Effect.timeoutOption("1 minute"));
+});
+```
+
+### When the page closes meanwhile
+
+On a phone, the browser may close your page while the user is in the wallet. The code is kept in the
+store for its five minutes. The next page that builds the layer goes on with it: once the wallet
+approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#sessions).
+
+### Tell the wallet more
+
+`sessionProperties` and `scopedProperties` are extra facts for the wallet, sent as they are.
+[CAIP-25](https://chainagnostic.org/CAIPs/caip-25) defines them. A wallet ignores what it does not
+know.
+
+```ts {6-7}
+import { base } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const connected = WalletConnect.connect({
+  chains: [base],
+  sessionProperties: { theme: "dark" },
+  scopedProperties: { "eip155:8453": { paymasterService: { url: "https://example.com" } } },
+});
+```
+
+## Returns
+
+`Effect<WalletConnect.Pairing, WalletConnect.Error | Relay.Error, WalletConnect>`
+
+It is done once the relay has the proposal: a phone that scans the code finds it. If that takes more
+than 10 seconds it fails with `Unreachable`, and there is no code to show.
+`WalletConnect.Pairing` is a code, and the wallet's answer to it.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `uri` | `string` | The text of the code, `wc:…`. It is good for five minutes, and for one wallet. It holds a key: show it, and keep it nowhere. |
+| `approval` | `Effect<Session, SignerRejected \| WalletConnect.Error \| Relay.Error>` | The [session](/walletconnect/session/), once the wallet approves. |
+
+## Parameters
+
+### options
+
+- **Type:** `WalletConnect.ConnectOptions`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `chains` | at least one [chain](/reference/chains/) | | The chains your app works on. The session starts on the first one the wallet approves. |
+| `methods` | `ReadonlyArray<string>` | [what ethect sends to a wallet](#the-default-methods) | The methods your app calls. |
+| `sessionProperties` | `Record<string, string>`, optional | | Told to the wallet as they are. |
+| `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
+
+The wallet must approve an account on one of your chains. It may leave the others out, and it may
+approve chains and methods you did not ask for, then or later. Read
+[`session.get`](/walletconnect/session/#approved) for what it approved.
+
+### The default methods
+
+| For | Methods |
+| --- | --- |
+| signing | `personal_sign`, `eth_signTypedData_v4`, `eth_signTransaction` |
+| sending | `eth_sendTransaction`, `wallet_sendCalls`, `wallet_getCallsStatus`, `wallet_showCallsStatus`, `wallet_getCapabilities` |
+| the account and the chain | `eth_accounts`, `eth_requestAccounts`, `wallet_switchEthereumChain`, `wallet_addEthereumChain`, `wallet_watchAsset` |
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SignerRejected` | | the user refused, or the code was [closed](/walletconnect/wallets/#code) |
+| `WalletConnectError` | `NoAnswer` | no wallet approved in five minutes, or a wallet approved, and never sent its accounts |
+| `WalletConnectError` | `Unsupported` | no account on a chain that was asked, a session that is over already, or the wallet refused for a reason of its own |
+| `WalletConnectError` | `Closed` | the layer was closed first. The code goes on at the next start |
+| `WalletConnectError` | `Storage` | the session could not be kept |
+| `RelayError` | [any](/walletconnect/relay/#errors) | the relay cannot be reached, or refuses |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`connect`">
+    <Request to="program">makes a key for the code and a key pair for the session. The mailbox of the code is the hash of its key</Request>
+    <Request to="other" label="the relay" method="irn_subscribe">listens to that mailbox</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionPropose`, kept for five minutes</Request>
+    <Request to="program" gives="`uri` and `approval`">writes the code to the store, for a page that closes meanwhile</Request>
+  </Phase>
+  <Phase when="`approval`, once the wallet scanned the code">
+    <Request to="wallet" method="wc_sessionPropose">its answer holds its public key. With yours, it gives the key and the mailbox of the session</Request>
+    <Case when="it refuses" fails="`SignerRejected`" />
+    <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the session</Request>
+    <Request to="wallet" method="wc_sessionSettle">the accounts, chains, methods and events it approved</Request>
+    <Case when="no account on a chain that was asked" fails="`Unsupported`">the wallet is told so</Case>
+    <Request to="program">writes the session to the store</Request>
+    <Request to="other" label="the relay" method="irn_publish" gives="the session">`true`: the wallet knows it is connected</Request>
+  </Phase>
+  <Phase when="`approval` is interrupted, or the code is closed">
+    <Request to="program">hides the code, and forgets it</Request>
+    <Case when="a wallet approves it later">
+      <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, with the reason: no session is left in the wallet</Request>
+    </Case>
+  </Phase>
+</Requests>

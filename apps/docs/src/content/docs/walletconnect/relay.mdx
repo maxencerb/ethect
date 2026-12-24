@@ -1,0 +1,162 @@
+---
+title: The relay (Relay)
+description: The server between an app and a wallet, which carries their messages and cannot read them. Reown's, any other over a WebSocket, one in this process, and one shared by the tabs of an app.
+---
+
+import { Case, OneSocket, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The server between an app and a wallet. It carries their messages, keeps those of a side that is away,
+and cannot read them. Each conversation has its own mailbox on the relay, called a topic. `Relay` is a
+service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
+`@ethect/walletconnect/relay`.
+
+```ts {8-11,14}
+import { Layer } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+
+const metadata = { name: "Example", description: "", url: "https://example.com", icons: [] };
+
+// A relay of your own, in place of the one of `WalletConnect.layer`.
+const MyRelay = Relay.webSocket({
+  url: "wss://relay.example.com",
+  requestTimeout: "10 seconds",
+});
+
+const WalletConnectLive = WalletConnect.onRelay({ metadata }).pipe(
+  Layer.provide(Relay.acrossTabs(MyRelay)),
+);
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Relay.reown(options)`](#reown) | layer | Reown's relay, the one every existing wallet is on. |
+| [`Relay.webSocket(options)`](#websocket) | layer | Any other relay that speaks the same protocol. |
+| [`Relay.memory`](#memory) | layer | A relay in this process. |
+| [`Relay.acrossTabs(relay)`](#acrosstabs) | function | One socket for all the tabs of an app. |
+| [`Relay.Options`](#websocket) | type | The options of `webSocket`. |
+| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`. |
+| [`Relay.Outgoing`](#outgoing-and-incoming) | type | A message handed to a relay. |
+| [`Relay.Incoming`](#outgoing-and-incoming) | type | A message a relay hands over. |
+| [`Relay.Error`](#errors) | error | What goes wrong, by `reason`. |
+
+## reown
+
+- **Type:** `(options: { projectId: string }) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
+
+`wss://relay.walletconnect.org`, with the id of your project. `WalletConnect.layer` is already on it:
+name it only to change what is around it.
+
+## webSocket
+
+- **Type:** `(options: Relay.Options) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `url` | `string \| Redacted<string>` | | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
+| `projectId` | `string`, optional | none | Sent when the socket opens, for a relay that asks for one. |
+| `requestTimeout` | a `Duration` input | `"30 seconds"` | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. |
+
+- **The socket opens for the first topic**, and closes when there is nothing left to listen to.
+- **A lost socket is opened again**, for as long as it takes. In a browser, that is at once when the
+  network is back, or when the page is in front again after a sleep.
+- **A message that went out is never given up as lost.** The same message is sent again on the next
+  connection, until the relay says that it has it or its time is over. It then fails with `Unconfirmed`:
+  the other side may have it.
+- **An identity is made once**, and kept in the `KeyValueStore`. The relay knows your app by it.
+
+## memory
+
+- **Type:** `Layer<Relay>`
+
+A relay in this process, for a program that holds both sides. It opens no socket and keeps nothing on
+a disk. It forgets a message when its time is over, as a real one does.
+
+## acrossTabs
+
+- **Type:** `(relay: Layer<Relay, E, R>) => Layer<Relay, E, R>`
+
+Lets all the tabs of an app share one socket. `WalletConnect.layer` already does this.
+
+<OneSocket />
+
+Tabs share a store, so they are one client for the relay. It hands each message to one socket of a
+client: with a socket in each tab, the answer to one tab could go to another, and be lost.
+
+- **A tab that closes loses nothing.** Another one opens the socket, and listens to what the others
+  still want. A message no tab had read comes again.
+- **A tab that sleeps is replaced.** If it does not answer in 3 seconds, the tab that asked takes its
+  place.
+- **Only sealed messages go between tabs**, and no key.
+
+It takes `navigator.locks` and `BroadcastChannel`, which every browser has since 2022, on a page served
+over `https` or from `localhost`. Without them, on an older version of Node for instance, it changes
+nothing. A recent Node has both: there, the layers of a process that share a store share a socket.
+
+## A relay of your own
+
+`Relay.Relay` is the service. A layer that provides it is a relay.
+
+| Member | Type | What it does |
+| --- | --- | --- |
+| `id` | `Effect<string, Relay.Error>` | Who the relay takes this program for. A session goes on under the one it was made with. |
+| `publish` | `(message: Relay.Outgoing) => Effect<void, Relay.Error>` | Done once the relay has the message. A failure says that nothing was sent, except `Unconfirmed`. |
+| `subscribe` | `(topic, receive) => Effect<void, Relay.Error, Scope>` | Runs `receive` for each message of a topic, in order, those that were kept first, until the scope closes. |
+| `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to. It is done before a session says that no answer came. |
+
+A message may come twice, and so may one this program published. `receive` tells them apart.
+
+### Outgoing and Incoming
+
+| Field | On | Type | Holds |
+| --- | --- | --- | --- |
+| `topic` | both | `string` | The mailbox. |
+| `message` | both | `string` | What is sealed. |
+| `tag` | both | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
+| `ttl` | `Relay.Outgoing` | `number` | How long the relay keeps it, in seconds. |
+| `prompt` | `Relay.Outgoing` | `boolean`, optional | Whether to ask for a notification on the phone. |
+| `publishedAt` | `Relay.Incoming` | `number` | When it was published, in seconds since 1970. |
+
+## Errors
+
+`Relay.Error` is `RelayError`, with a `reason` and a `message`.
+
+| Reason | When |
+| --- | --- |
+| `Unreachable` | No connection in 30 seconds, or in your `requestTimeout`. Nothing was sent, and the connection is still being tried. |
+| `Unconfirmed` | The message went out, and the relay never said that it has it. The other side may have it. |
+| `ProjectId` | The relay does not know the project id, or does not allow it on this site. |
+| `Refused` | The relay answered with an error, or refused the token. The message says why: often, the clock of the machine is wrong. |
+| `TooLong` | The message is longer than a relay takes. |
+| `Closed` | The layer of the relay is closed. |
+| `Storage` | The identity of this program could not be read or kept. |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the first topic, or the first message">
+    <Request to="program">reads its identity in the store, or makes one, and signs a token with it</Request>
+    <Request to="other" label="the relay">the socket opens, with the token and the project id</Request>
+    <Case when="it closes with 3000" fails="`ProjectId` or `Refused`">the next call tries again</Case>
+  </Phase>
+  <Phase when="`subscribe`">
+    <Request to="other" label="the relay" method="irn_subscribe">one topic. Several go in `irn_batchSubscribe`, up to 500 in one request</Request>
+    <Case when="it is refused">asked again, for as long as the connection lasts</Case>
+    <Request to="other" label="the relay" method="irn_subscription">a message: `receive` runs, and then it is acknowledged</Request>
+  </Phase>
+  <Phase when="`publish`">
+    <Request to="other" label="the relay" method="irn_publish">`topic`, `message`, `tag`, `ttl` and `prompt`: nothing else is said of it</Request>
+    <Case when="the socket is lost before the relay answers">the same message is sent again on the next one</Case>
+  </Phase>
+  <Phase when="nothing was heard for 30 seconds">
+    <Request to="other" label="the relay">a question. With no answer in 10 seconds, a new socket is opened</Request>
+  </Phase>
+  <Phase when="the machine slept, or the network is back">
+    <Request to="other" label="the relay">a new socket at once: the old one may be dead</Request>
+  </Phase>
+  <Phase when="the socket is lost">
+    <Request to="other" label="the relay">opened again: at once if it had lasted 5 seconds, else after a pause of 5 seconds at most</Request>
+  </Phase>
+</Requests>

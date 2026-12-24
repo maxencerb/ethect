@@ -6,9 +6,9 @@
  *
  * Checkers: `tsc` (TypeScript 7, the workspace compiler), `bun` (`bun check`) and `tsrs` (the
  * Rust port, which `vp check` also runs through its linter).
- * Projects: `@ethect/core` with its tests, and this package's fixtures, which use the built
- * declarations through the `exports` map as an application would, once under Node's module
- * resolution and once under a bundler's. The library has to be built first.
+ * Projects: `@ethect/core` and `@ethect/walletconnect` with their tests, and this package's
+ * fixtures, which use the built declarations through the `exports` map as an application would,
+ * once under Node's module resolution and once under a bundler's. Both have to be built first.
  *
  * Then the declarations: `tsconfig.declarations.json` compiles `src/exported` with
  * `declaration: true`, as a library or a `composite` package of a monorepo is compiled. Each of
@@ -44,6 +44,7 @@ const require = createRequire(join(packageDir, "package.json"));
 /** A project's directory, or its `tsconfig` file when it is not `tsconfig.json`. */
 const PROJECTS = [
   "packages/core",
+  "packages/walletconnect",
   "packages/type-tests",
   "packages/type-tests/tsconfig.bundler.json",
 ];
@@ -182,8 +183,9 @@ const aloneProjectsOf = (): ReadonlyArray<string> =>
     .map((name) => aloneProject(join(repoRoot, ALONE, name)));
 
 const main = (): number => {
-  if (!existsSync(join(repoRoot, "packages/core/dist/index.d.mts"))) {
-    console.error("packages/core/dist is missing: run `vp run -r build` first.");
+  for (const built of ["packages/core/dist", "packages/walletconnect/dist"]) {
+    if (existsSync(join(repoRoot, built, "index.d.mts"))) continue;
+    console.error(`${built} is missing: run \`vp run -r build\` first.`);
     return 1;
   }
   // a checker that cannot run is a failure in CI, where every one of them is installed

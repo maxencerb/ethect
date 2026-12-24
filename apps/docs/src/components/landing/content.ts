@@ -173,9 +173,8 @@ export const status = {
     "Match failures by tag, including a contract’s own errors. Keep keys and private URLs in Redacted values.",
   ],
   lacks: [
-    "No React package or WalletConnect connector. Supply your own provider.",
+    "No React package. The hooks of a wallet picker are a few lines you copy.",
     "Not every chain ships with the package. Define another with Chain.make.",
-    "No automatic retries. Apply a retry policy to the reads that need one.",
   ],
 } as const;
 

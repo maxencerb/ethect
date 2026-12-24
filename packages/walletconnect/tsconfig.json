@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    // `@ethect/core` as its source: nothing here waits for a build of it. A path that is not
+    // listed is read from the built package, which a fresh checkout does not have.
+    "paths": {
+      "@ethect/core": ["../core/src/index.ts"],
+      "@ethect/core/chains": ["../core/src/chains.ts"],
+      "@ethect/core/testing": ["../core/src/testing.ts"],
+      "@ethect/core/Address": ["../core/src/primitives/Address.ts"],
+      "@ethect/core/Chain": ["../core/src/chain/Chain.ts"],
+      "@ethect/core/Connection": ["../core/src/wallets/Connection.ts"],
+      "@ethect/core/Eip1193": ["../core/src/transport/Eip1193.ts"],
+      "@ethect/core/Hex": ["../core/src/primitives/Hex.ts"],
+      "@ethect/core/Signer": ["../core/src/signer/Signer.ts"],
+      "@ethect/core/Wallets": ["../core/src/wallets/Wallets.ts"],
+      "@ethect/core/rpc/Wallet": ["../core/src/rpc/namespaces/Wallet.ts"]
+    }
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}

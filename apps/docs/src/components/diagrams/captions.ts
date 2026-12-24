@@ -22,6 +22,10 @@ export const captions = {
     "What the browser asks for a card of four reads, symbol, decimals, allowance and balanceOf, when it starts and at its next read. With nothing sent, it asks the four in one request, then the balance: 5 calls in 2 requests. Hydrated with what Call.recorded gave at latest, it asks the balance alone each time: 2 calls in 2 requests. Rendered at one block hash with Call.recorded and read at that hash, it asks nothing, then at latest the allowance and the balance in one request: 2 calls in 1 request.",
   WithdrawalDays:
     "A withdrawal is started on the L2, then proved and finalised on Ethereum. In December 2026, one from Base can be finalised 5 days after the claim it is proved with, and at least 1 day after the proof. One from OP Mainnet or Unichain can be finalised 7 days after the proof.",
+  SealedRelay:
+    "The code goes from your app to the phone through its camera, and holds a key: no server sees it. Every message after it goes through the relay, sealed with a key that only your app and the phone have.",
+  OneSocket:
+    "The first tab opens the one socket to the relay. The other tabs ask it to publish and to listen, and hear every message it hears. When that tab closes, one of them takes its place.",
 } as const;
 
 export type DiagramName = keyof typeof captions;

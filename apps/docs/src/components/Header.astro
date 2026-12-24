@@ -14,7 +14,7 @@ import ThemeSelect from './ThemeSelect.astro';
 
 const { entry, hasSidebar } = Astro.locals.starlightRoute;
 const section = sectionFor(entry.id);
-const active = section === 'JSON-RPC' ? 'Reference' : section;
+const active = section === undefined || section === 'Guides' ? section : 'Reference';
 ---
 
 <div class="site-bar">

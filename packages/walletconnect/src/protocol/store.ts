@@ -1,0 +1,82 @@
+/**
+ * What is kept in the `KeyValueStore` of a program, as JSON, each record under a key of its own:
+ *
+ * ```text
+ * walletconnect/relay                 the identity at the relay
+ * walletconnect/app/session/<topic>   a session of an app
+ * walletconnect/app/leaving/<topic>   a session that is over, whose wallet was not told yet
+ * walletconnect/app/code/<topic>      a code that waits for a wallet, for the five minutes it lasts
+ * ```
+ *
+ * One record is written at a time, so two tabs that share a store do not undo each other. A record
+ * holds the key of its session, as text: whoever reads the store can use the session.
+ */
+import { Effect, Option, Schema } from "effect";
+import { type KeyValueStore, KeyValueStoreError } from "effect/persistence/KeyValueStore";
+import { WalletConnectError } from "./errors.ts";
+
+/** A key: text in a store, and `Redacted` as soon as it is read. */
+export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
+
+export interface Collection<A> {
+  /** The names of the records there are. */
+  readonly names: Effect.Effect<ReadonlyArray<string>, WalletConnectError>;
+  readonly has: (name: string) => Effect.Effect<boolean, WalletConnectError>;
+  /** A record, or `undefined` when there is none. One that does not read is removed: it has a key. */
+  readonly get: (name: string) => Effect.Effect<A | undefined, WalletConnectError>;
+  readonly set: (name: string, record: A) => Effect.Effect<void, WalletConnectError>;
+  readonly remove: (name: string) => Effect.Effect<void, WalletConnectError>;
+}
+
+/**
+ * A failure of a store as it can be shown. What a driver gives as its own cause may hold what was to
+ * be written, and that is a key: of it, the name stays, such as `QuotaExceededError`.
+ */
+export const shown = ({ cause, key, message, method }: KeyValueStoreError): KeyValueStoreError =>
+  new KeyValueStoreError({
+    method,
+    message: cause instanceof Error ? `${message} (${cause.name})` : message,
+    ...(key === undefined ? {} : { key }),
+  });
+
+const failed = (what: string) => (error: KeyValueStoreError) =>
+  new WalletConnectError({
+    reason: "Storage",
+    message: `The KeyValueStore could not ${what} the sessions of WalletConnect`,
+    cause: shown(error),
+  });
+
+/** The records under a folder. */
+export const collection = <A>(
+  store: KeyValueStore,
+  folder: string,
+  schema: Schema.Codec<A, unknown>,
+): Collection<A> => {
+  const json = Schema.fromJsonString(schema);
+  const decode = Schema.decodeUnknownOption(json);
+  const encode = Schema.encodeSync(json);
+  const remove = (name: string) => Effect.mapError(store.remove(folder + name), failed("write"));
+  return {
+    names: store.keys.pipe(
+      Effect.map((keys) =>
+        keys.flatMap((key) => (key.startsWith(folder) ? [key.slice(folder.length)] : [])),
+      ),
+      Effect.mapError(failed("list")),
+    ),
+    has: (name) => Effect.mapError(store.has(folder + name), failed("read")),
+    get: (name) =>
+      store.get(folder + name).pipe(
+        Effect.mapError(failed("read")),
+        Effect.flatMap((text) => {
+          if (text === undefined) return Effect.succeed(undefined);
+          return Option.match(decode(text), {
+            onNone: () => Effect.as(remove(name), undefined),
+            onSome: Effect.succeed,
+          });
+        }),
+      ),
+    set: (name, record) =>
+      Effect.mapError(store.set(folder + name, encode(record)), failed("write")),
+    remove,
+  };
+};

@@ -1,0 +1,52 @@
+---
+// The two ways between an app and a phone: the code, which the camera reads, and the relay, which
+// carries everything after it. The first one has no server on it.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="SealedRelay">
+  <div class="ethect-sr">
+    <div class="ethect-sr-lane">
+      <p class="ethect-dg-said ethect-dg-title">first, the code</p>
+      <div class="ethect-sr-row">
+        <span class="ethect-dg-node">your app</span>
+        <span class="ethect-dg-wire"></span>
+        <span class="ethect-dg-node ethect-dg-is-wallet">the phone</span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">it holds a key, and the camera reads it</p>
+    </div>
+    <div class="ethect-sr-lane">
+      <p class="ethect-dg-said ethect-dg-title">then, every message</p>
+      <div class="ethect-sr-row">
+        <span class="ethect-dg-node">your app</span>
+        <span class="ethect-dg-wire is-plain"></span>
+        <span class="ethect-dg-node ethect-sr-relay">the relay</span>
+        <span class="ethect-dg-wire is-plain"></span>
+        <span class="ethect-dg-node ethect-dg-is-wallet">the phone</span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">sealed with a key that only the two ends have</p>
+    </div>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-sr {
+    display: grid;
+    gap: 22px;
+  }
+
+  .ethect-sr-lane {
+    display: grid;
+    gap: 8px;
+  }
+
+  .ethect-sr-row {
+    display: flex;
+    align-items: center;
+  }
+
+  /* It holds what it cannot read. */
+  .ethect-sr-relay {
+    border-style: dashed;
+  }
+</style>

@@ -1,0 +1,127 @@
+---
+title: WalletConnect.wallets
+description: Adds WalletConnect to the list of a wallet picker, for Connection to connect like any other wallet, and gives the code the page has to show meanwhile.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Adds WalletConnect to the list of a wallet picker. A click connects it like any other wallet, while
+your page shows [the code](#code).
+
+## Usage
+
+```ts {9}
+import { Layer } from "effect";
+import { Connection, Signer, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(
+    Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] })),
+  ),
+);
+// It needs `WalletConnect`: provide `WalletConnect.layer`.
+```
+
+[The guide](/guides/walletconnect/#in-a-wallet-picker) has the whole file, and the component that shows
+the code.
+
+## Returns
+
+`Layer<Wallets.Wallets, never, WalletConnect>`
+
+A [source](/reference/wallets/#a-source-of-your-own) of one wallet, for
+[`Wallets.all`](/reference/wallets/#all). Its `id` is `"walletConnect"` and its `name` is
+`"WalletConnect"`. [`Wallets.map`](/reference/wallets/#map) gives it an icon.
+
+It takes the [options of `connect`](/walletconnect/connect/#parameters).
+
+## What the wallet does
+
+| Action | What happens |
+| --- | --- |
+| `Connection.connect` | The last session, if there is one. Else a code, and the wallet that scans it. |
+| `Connection.reconnect` | The last session, with no code. With none, the state is `disconnected`. |
+| `Connection.disconnect` | The code is closed, if one is shown. Every session ends, and their wallets are told. |
+| Two clicks | One code: both wait for the same wallet. |
+| A click on another wallet | The code goes away by itself. The sessions stay. |
+
+A failure is a [`SignerError`](/guides/errors/), whose message is the one of WalletConnect or of the
+relay. [`WalletConnect.reasonOf`](/walletconnect/#reasonof) gives its reason. A refusal and a closed code
+are `SignerRejected`.
+
+## code
+
+- **Type:** `Stream<WalletConnect.Code | undefined, never, WalletConnect>`
+
+The code that waits for a wallet, and `undefined` once it is no longer needed: a wallet approved, the
+user refused, the code was closed, or five minutes went by.
+
+```ts {6}
+import { Effect, Stream } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const render: (code: WalletConnect.Code | undefined) => void;
+
+const watch = WalletConnect.code.pipe(
+  Stream.runForEach((code) => Effect.sync(() => render(code))),
+);
+```
+
+`WalletConnect.Code` is what to draw, and what to run when the user closes it.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `uri` | `string` | The text of the code. |
+| `cancel` | `Effect<void>` | Closes it: `Connection.connect` fails with `SignerRejected`. |
+
+**Run `cancel` when your dialog closes.** Else the click still waits, for five minutes at most. When the
+user picks another wallet, `Connection` runs it for you.
+
+## link
+
+- **Type:** `(wallet: string, uri: string) => string`
+
+The link that opens the app of a wallet on a code. `wallet` is the address the wallet gives for its
+app: a site or a scheme.
+
+```ts
+import { WalletConnect } from "@ethect/walletconnect";
+
+WalletConnect.link("https://wallet.example", "wc:7f3a");
+// https://wallet.example/wc?uri=wc%3A7f3a
+
+WalletConnect.link("example-wallet://", "wc:7f3a");
+// example-wallet://wc?uri=wc%3A7f3a
+```
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`eth_requestAccounts`">
+    <Request to="program">reads the sessions of the store</Request>
+    <Case when="there is one" gives="its accounts">no code, and no request</Case>
+    <Case when="there is none">
+      <Request to="program">[`WalletConnect.connect`](/walletconnect/connect/#under-the-hood): the code is in `WalletConnect.code`</Request>
+      <Request to="wallet" method="wc_sessionSettle" gives="its accounts">a wallet scanned it, and approved</Request>
+    </Case>
+  </Phase>
+  <Phase when="`eth_accounts`">
+    <Request to="program">the accounts of the last session, or none. Nothing is shown</Request>
+  </Phase>
+  <Phase when="`cancel`: the user picked another wallet">
+    <Request to="program">forgets the code. The sessions stay</Request>
+  </Phase>
+  <Phase when="`disconnect`">
+    <Request to="program">forgets the code that is shown, if there is one: `eth_requestAccounts` fails with 4001</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, for each session</Request>
+  </Phase>
+  <Phase when="anything else">
+    <Request to="wallet" method="wc_sessionRequest">what [the session](/walletconnect/session/#what-it-answers) does with it</Request>
+    <Case when="there is no session" fails="4900">`eth_chainId` alone answers, with the first of your chains</Case>
+  </Phase>
+</Requests>

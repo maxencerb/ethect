@@ -1,0 +1,776 @@
+{
+  "about": "Two sides of the official SDK talking through the live relay, recorded in December 2026: ethereum-provider 2.26.2 and walletkit 1.7.0. Each message is as it was before it was sealed, with the tag and the ttl it was published with. Keys and topics are replaced by names; the address is of a key that was thrown away.",
+  "messages": [
+    {
+      "step": "connect",
+      "from": "dapp",
+      "topic": "pairing topic 1",
+      "message": {
+        "id": 1798069190024894,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionPropose",
+        "params": {
+          "requiredNamespaces": {},
+          "optionalNamespaces": {
+            "eip155": {
+              "chains": ["eip155:1", "eip155:10"],
+              "methods": [
+                "eth_accounts",
+                "eth_requestAccounts",
+                "eth_sendRawTransaction",
+                "eth_sign",
+                "eth_signTransaction",
+                "eth_signTypedData",
+                "eth_signTypedData_v3",
+                "eth_signTypedData_v4",
+                "eth_sendTransaction",
+                "personal_sign",
+                "wallet_switchEthereumChain",
+                "wallet_addEthereumChain",
+                "wallet_getPermissions",
+                "wallet_requestPermissions",
+                "wallet_registerOnboarding",
+                "wallet_watchAsset",
+                "wallet_scanQRCode",
+                "wallet_sendCalls",
+                "wallet_getCapabilities",
+                "wallet_getCallsStatus",
+                "wallet_showCallsStatus"
+              ],
+              "events": ["chainChanged", "accountsChanged", "message", "disconnect", "connect"]
+            }
+          },
+          "relays": [
+            {
+              "protocol": "irn"
+            }
+          ],
+          "proposer": {
+            "publicKey": "<dapp public key 1>",
+            "metadata": {
+              "name": "Test dapp",
+              "description": "Test dapp",
+              "url": "https://example.com",
+              "icons": ["https://example.com/icon.png"]
+            }
+          },
+          "expiryTimestamp": 1798069490,
+          "pairingTopic": "<pairing topic 1>",
+          "id": 1798069190024894
+        }
+      }
+    },
+    {
+      "step": "connect",
+      "from": "wallet",
+      "topic": "pairing topic 1",
+      "message": {
+        "id": 1798069190024894,
+        "jsonrpc": "2.0",
+        "result": {
+          "relay": {
+            "protocol": "irn"
+          },
+          "responderPublicKey": "<wallet public key 1>"
+        }
+      }
+    },
+    {
+      "step": "connect",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "message": {
+        "id": 1798069190458907,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionSettle",
+        "params": {
+          "relay": {
+            "protocol": "irn"
+          },
+          "namespaces": {
+            "eip155": {
+              "chains": ["eip155:1"],
+              "accounts": ["eip155:1:0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222"],
+              "methods": [
+                "personal_sign",
+                "eth_sendTransaction",
+                "eth_signTypedData_v4",
+                "wallet_getCapabilities",
+                "wallet_sendCalls",
+                "wallet_switchEthereumChain"
+              ],
+              "events": ["chainChanged", "accountsChanged"]
+            }
+          },
+          "controller": {
+            "publicKey": "<wallet public key 1>",
+            "metadata": {
+              "name": "Test wallet",
+              "description": "Test wallet",
+              "url": "https://example.com",
+              "icons": ["https://example.com/icon.png"]
+            }
+          },
+          "expiry": 1798673990
+        }
+      }
+    },
+    {
+      "step": "connect",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1103,
+      "ttl": 300,
+      "prompt": false,
+      "message": {
+        "id": 1798069190458907,
+        "jsonrpc": "2.0",
+        "result": true
+      }
+    },
+    {
+      "step": "personal_sign",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1108,
+      "ttl": 900,
+      "prompt": true,
+      "message": {
+        "id": 1798069191178263,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionRequest",
+        "params": {
+          "request": {
+            "method": "personal_sign",
+            "params": ["0x68656c6c6f", "0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222"],
+            "expiryTimestamp": 1798070091
+          },
+          "chainId": "eip155:1"
+        }
+      }
+    },
+    {
+      "step": "personal_sign",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1109,
+      "ttl": 900,
+      "prompt": false,
+      "message": {
+        "id": 1798069191178263,
+        "jsonrpc": "2.0",
+        "result": "0xd056aaf47b66ad3ff79023396a8d7dd20fad07587ebeb7da44c7837162aa25f857e234198353eba53b2d7730c1282b4d7dfd56e6a3a4bab7d9a676374589e9d61c"
+      }
+    },
+    {
+      "step": "eth_sendTransaction refused",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1108,
+      "ttl": 900,
+      "prompt": true,
+      "message": {
+        "id": 1798069191323922,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionRequest",
+        "params": {
+          "request": {
+            "method": "eth_sendTransaction",
+            "params": [
+              {
+                "from": "0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222",
+                "to": "0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222",
+                "value": "0x0"
+              }
+            ],
+            "expiryTimestamp": 1798070091
+          },
+          "chainId": "eip155:1"
+        }
+      }
+    },
+    {
+      "step": "eth_sendTransaction refused",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1109,
+      "ttl": 900,
+      "prompt": false,
+      "message": {
+        "id": 1798069191323922,
+        "jsonrpc": "2.0",
+        "error": {
+          "code": 5000,
+          "message": "User rejected."
+        }
+      }
+    },
+    {
+      "step": "wallet_getCapabilities",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1108,
+      "ttl": 900,
+      "prompt": true,
+      "message": {
+        "id": 1798069192388411,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionRequest",
+        "params": {
+          "request": {
+            "method": "wallet_getCapabilities",
+            "params": ["0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222", ["0x1"]],
+            "expiryTimestamp": 1798070092
+          },
+          "chainId": "eip155:1"
+        }
+      }
+    },
+    {
+      "step": "wallet_getCapabilities",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1109,
+      "ttl": 900,
+      "prompt": false,
+      "message": {
+        "id": 1798069192388411,
+        "jsonrpc": "2.0",
+        "result": {
+          "0x1": {
+            "atomic": {
+              "status": "supported"
+            }
+          }
+        }
+      }
+    },
+    {
+      "step": "wallet_sendCalls",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1108,
+      "ttl": 900,
+      "prompt": true,
+      "message": {
+        "id": 1798069193392067,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionRequest",
+        "params": {
+          "request": {
+            "method": "wallet_sendCalls",
+            "params": [
+              {
+                "version": "2.0.0",
+                "from": "0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222",
+                "chainId": "0x1",
+                "atomicRequired": true,
+                "calls": [
+                  {
+                    "to": "0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222",
+                    "value": "0x0"
+                  }
+                ]
+              }
+            ],
+            "expiryTimestamp": 1798070093
+          },
+          "chainId": "eip155:1"
+        }
+      }
+    },
+    {
+      "step": "wallet_sendCalls",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1109,
+      "ttl": 900,
+      "prompt": false,
+      "message": {
+        "id": 1798069193392067,
+        "jsonrpc": "2.0",
+        "result": {
+          "id": "0xabababababababababababababababababababababababababababababababab"
+        }
+      }
+    },
+    {
+      "step": "switch to a chain not approved, wallet refuses",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1108,
+      "ttl": 900,
+      "prompt": true,
+      "message": {
+        "id": 1798069194452260,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionRequest",
+        "params": {
+          "request": {
+            "method": "wallet_switchEthereumChain",
+            "params": [
+              {
+                "chainId": "0x2105"
+              }
+            ],
+            "expiryTimestamp": 1798070094
+          },
+          "chainId": "eip155:1"
+        }
+      }
+    },
+    {
+      "step": "switch to a chain not approved, wallet refuses",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1109,
+      "ttl": 900,
+      "prompt": false,
+      "message": {
+        "id": 1798069194452260,
+        "jsonrpc": "2.0",
+        "error": {
+          "code": 4902,
+          "message": "Unrecognized chain ID."
+        }
+      }
+    },
+    {
+      "step": "update: one more chain",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1104,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069195513860,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionUpdate",
+        "params": {
+          "namespaces": {
+            "eip155": {
+              "chains": ["eip155:1", "eip155:10"],
+              "accounts": [
+                "eip155:1:0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222",
+                "eip155:10:0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222"
+              ],
+              "methods": [
+                "personal_sign",
+                "eth_sendTransaction",
+                "eth_signTypedData_v4",
+                "wallet_getCapabilities",
+                "wallet_sendCalls",
+                "wallet_switchEthereumChain"
+              ],
+              "events": ["chainChanged", "accountsChanged"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "step": "update: one more chain",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1105,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069195513860,
+        "jsonrpc": "2.0",
+        "result": true
+      }
+    },
+    {
+      "step": "event chainChanged",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1110,
+      "ttl": 300,
+      "prompt": true,
+      "message": {
+        "id": 1798069201515103,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionEvent",
+        "params": {
+          "event": {
+            "name": "chainChanged",
+            "data": 10
+          },
+          "chainId": "eip155:10"
+        }
+      }
+    },
+    {
+      "step": "event accountsChanged",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1110,
+      "ttl": 300,
+      "prompt": true,
+      "message": {
+        "id": 1798069202773924,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionEvent",
+        "params": {
+          "event": {
+            "name": "accountsChanged",
+            "data": ["eip155:10:0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222"]
+          },
+          "chainId": "eip155:10"
+        }
+      }
+    },
+    {
+      "step": "extend",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1106,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069204036999,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionExtend",
+        "params": {}
+      }
+    },
+    {
+      "step": "extend",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1107,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069204036999,
+        "jsonrpc": "2.0",
+        "result": true
+      }
+    },
+    {
+      "step": "ping",
+      "from": "dapp",
+      "topic": "session topic 1",
+      "tag": 1114,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069204093041,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionPing",
+        "params": {}
+      }
+    },
+    {
+      "step": "ping",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1115,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069204093041,
+        "jsonrpc": "2.0",
+        "result": true
+      }
+    },
+    {
+      "step": "the dapp loses its socket while the wallet sends an event",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1110,
+      "ttl": 300,
+      "prompt": true,
+      "message": {
+        "id": 1798069204668365,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionEvent",
+        "params": {
+          "event": {
+            "name": "chainChanged",
+            "data": "0x1"
+          },
+          "chainId": "eip155:1"
+        }
+      }
+    },
+    {
+      "step": "delete by the wallet",
+      "from": "wallet",
+      "topic": "session topic 1",
+      "tag": 1112,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069213527464,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionDelete",
+        "params": {
+          "message": "User disconnected.",
+          "code": 6000
+        }
+      }
+    },
+    {
+      "step": "connect refused by the user",
+      "from": "dapp",
+      "topic": "pairing topic 2",
+      "message": {
+        "id": 1798069215124665,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionPropose",
+        "params": {
+          "requiredNamespaces": {},
+          "optionalNamespaces": {
+            "eip155": {
+              "chains": ["eip155:1", "eip155:10"],
+              "methods": [
+                "eth_accounts",
+                "eth_requestAccounts",
+                "eth_sendRawTransaction",
+                "eth_sign",
+                "eth_signTransaction",
+                "eth_signTypedData",
+                "eth_signTypedData_v3",
+                "eth_signTypedData_v4",
+                "eth_sendTransaction",
+                "personal_sign",
+                "wallet_switchEthereumChain",
+                "wallet_addEthereumChain",
+                "wallet_getPermissions",
+                "wallet_requestPermissions",
+                "wallet_registerOnboarding",
+                "wallet_watchAsset",
+                "wallet_scanQRCode",
+                "wallet_sendCalls",
+                "wallet_getCapabilities",
+                "wallet_getCallsStatus",
+                "wallet_showCallsStatus"
+              ],
+              "events": ["chainChanged", "accountsChanged", "message", "disconnect", "connect"]
+            }
+          },
+          "relays": [
+            {
+              "protocol": "irn"
+            }
+          ],
+          "proposer": {
+            "publicKey": "<dapp public key 2>",
+            "metadata": {
+              "name": "Test dapp",
+              "description": "Test dapp",
+              "url": "https://example.com",
+              "icons": ["https://example.com/icon.png"]
+            }
+          },
+          "expiryTimestamp": 1798069515,
+          "pairingTopic": "<pairing topic 2>",
+          "id": 1798069215124665
+        }
+      }
+    },
+    {
+      "step": "connect refused by the user",
+      "from": "wallet",
+      "topic": "pairing topic 2",
+      "tag": 1120,
+      "ttl": 300,
+      "prompt": false,
+      "message": {
+        "id": 1798069215124665,
+        "jsonrpc": "2.0",
+        "error": {
+          "message": "User rejected.",
+          "code": 5000
+        }
+      }
+    },
+    {
+      "step": "delete by the dapp",
+      "from": "dapp",
+      "topic": "session topic 3",
+      "tag": 1112,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069217779303,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionDelete",
+        "params": {
+          "message": "User disconnected.",
+          "code": 6000
+        }
+      }
+    },
+    {
+      "step": "sign-in inside the proposal",
+      "from": "dapp",
+      "topic": "pairing topic 3",
+      "message": {
+        "id": 1798069220057231,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionPropose",
+        "params": {
+          "requiredNamespaces": {},
+          "optionalNamespaces": {
+            "eip155": {
+              "chains": ["eip155:1"],
+              "methods": ["personal_sign"],
+              "events": ["chainChanged", "accountsChanged"]
+            }
+          },
+          "relays": [
+            {
+              "protocol": "irn"
+            }
+          ],
+          "proposer": {
+            "publicKey": "<dapp public key 5>",
+            "metadata": {
+              "name": "Test dapp",
+              "description": "Test dapp",
+              "url": "https://example.com",
+              "icons": ["https://example.com/icon.png"]
+            }
+          },
+          "expiryTimestamp": 1798069520,
+          "pairingTopic": "<pairing topic 3>",
+          "id": 1798069220057231,
+          "requests": {
+            "authentication": [
+              {
+                "domain": "example.com",
+                "chains": ["eip155:1"],
+                "nonce": "0123456789ab",
+                "type": "caip122",
+                "aud": "https://example.com/login",
+                "version": "1",
+                "iat": "2026-12-23T23:40:20.057Z",
+                "statement": "Sign in to the test dapp."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "sign-in inside the proposal",
+      "from": "wallet",
+      "topic": "pairing topic 3",
+      "message": {
+        "id": 1798069220057231,
+        "jsonrpc": "2.0",
+        "result": {
+          "relay": {
+            "protocol": "irn"
+          },
+          "responderPublicKey": "<wallet public key 3>"
+        }
+      }
+    },
+    {
+      "step": "sign-in inside the proposal",
+      "from": "wallet",
+      "topic": "session topic 2",
+      "message": {
+        "id": 1798069220265871,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionSettle",
+        "params": {
+          "relay": {
+            "protocol": "irn"
+          },
+          "namespaces": {
+            "eip155": {
+              "chains": ["eip155:1"],
+              "accounts": ["eip155:1:0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222"],
+              "methods": [
+                "personal_sign",
+                "eth_sendTransaction",
+                "eth_signTypedData_v4",
+                "wallet_getCapabilities",
+                "wallet_sendCalls",
+                "wallet_switchEthereumChain"
+              ],
+              "events": ["chainChanged", "accountsChanged"]
+            }
+          },
+          "controller": {
+            "publicKey": "<wallet public key 3>",
+            "metadata": {
+              "name": "Test wallet",
+              "description": "Test wallet",
+              "url": "https://example.com",
+              "icons": ["https://example.com/icon.png"]
+            }
+          },
+          "expiry": 1798674020,
+          "sessionProperties": {
+            "atomic": "{\"status\":\"supported\"}"
+          },
+          "scopedProperties": {
+            "eip155:1": {
+              "paymasterService": {
+                "supported": true
+              }
+            }
+          },
+          "proposalRequestsResponses": {
+            "authentication": [
+              {
+                "h": {
+                  "t": "caip122"
+                },
+                "p": {
+                  "iss": "did:pkh:eip155:1:0x2A1b27d92e9e5E6981e53a28FAb4d281d70B6222",
+                  "domain": "example.com",
+                  "aud": "https://example.com/login",
+                  "version": "1",
+                  "nonce": "0123456789ab",
+                  "iat": "2026-12-23T23:40:20.057Z",
+                  "statement": "Sign in to the test dapp."
+                },
+                "s": {
+                  "t": "eip191",
+                  "s": "0x90afba63449edff8d67b754c1389c9502c8c6997b67221c0ca82a45e7942288a5607bb857304a4094630b39bb7d1f835e33a999c79dc5767aa6c293df32fabf91c"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "step": "sign-in inside the proposal",
+      "from": "dapp",
+      "topic": "session topic 2",
+      "tag": 1103,
+      "ttl": 300,
+      "prompt": false,
+      "message": {
+        "id": 1798069220265871,
+        "jsonrpc": "2.0",
+        "result": true
+      }
+    },
+    {
+      "step": "delete by the dapp (2)",
+      "from": "dapp",
+      "topic": "session topic 2",
+      "tag": 1112,
+      "ttl": 86400,
+      "prompt": false,
+      "message": {
+        "id": 1798069220476069,
+        "jsonrpc": "2.0",
+        "method": "wc_sessionDelete",
+        "params": {
+          "message": "User disconnected.",
+          "code": 6000
+        }
+      }
+    }
+  ]
+}

@@ -52,9 +52,9 @@ jobs:
 
       - name: Format, lint and type check
         run: vp check
-      - name: Build the package, then the documentation site
+      - name: Build the packages, then the documentation site
         run: vp run -r build
-      # the package, its tests and the fixtures of packages/type-tests, under each checker
+      # the packages, their tests and the fixtures of packages/type-tests, under each checker
       - name: Type check under TypeScript 7, bun check and tsrs
         run: vp run typecheck:checkers
       - name: Documentation snippets type check

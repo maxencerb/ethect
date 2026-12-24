@@ -5,6 +5,7 @@ import { guides } from "./guides.ts";
 import { network } from "./network.ts";
 import { operations } from "./operations.ts";
 import { signing } from "./signing.ts";
+import { walletconnect } from "./walletconnect.ts";
 
 export type Actor =
   | "Program"
@@ -60,6 +61,7 @@ export const traces: Record<string, Trace> = {
   ...network,
   ...operations,
   ...signing,
+  ...walletconnect,
 };
 
 export function traceFor(slug: string): Trace {
