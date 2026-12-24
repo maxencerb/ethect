@@ -803,6 +803,28 @@ describe("one the node lost, and refuses now", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("in words that nobody knows: once it says so for 3 seconds, and not before", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      yield* node.forget(0);
+      let times = 2;
+      node.state.refuses = () => (times-- > 0 ? "a sentence nobody knows" : undefined);
+      const passing = yield* Effect.forkChild(send(open, 1n));
+      yield* TestClock.adjust("600 millis");
+      yield* Fiber.join(passing);
+      assert.deepStrictEqual(node.paid(), [1000n, 1n]);
+
+      yield* node.forget(0, 1);
+      node.state.refuses = () => "a sentence nobody knows";
+      const lasting = yield* Effect.forkChild(refused(open));
+      yield* TestClock.adjust("2999 millis");
+      assert.isUndefined(lasting.pollUnsafe());
+      yield* TestClock.adjust("1 millis");
+      assert.include((yield* Fiber.join(lasting)).message, "(nonce 0), and refuses it now");
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("a replacement that a server let nobody in with: the first one is sent again", () => {
     const node = pool();
     const closed = new TransportError.TransportError({
@@ -825,7 +847,8 @@ describe("one the node lost, and refuses now", () => {
     return Effect.gen(function* () {
       yield* send(set, 1000n);
       yield* node.forget(0);
-      node.state.refuses = (raw) => (valueOf(raw) === 1000n ? "txpool is full" : undefined);
+      node.state.refuses = (raw) =>
+        valueOf(raw) === 1000n ? "transaction pool is full" : undefined;
       yield* refused();
       yield* sent(alice.address, [pay(bob.address, 7n), pay(bob.address, 8n)], {
         fields: [{ ...set, nonce: 0 }, set],
@@ -973,7 +996,7 @@ describe("a nonce nothing of ours is at", () => {
 
       // what it sent is kept all the same, and a refusal of it now is one
       yield* node.forget(0);
-      node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "txpool is full" : undefined);
+      node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "transaction pool is full" : undefined);
       assert.include((yield* refused()).message, "(nonce 0), and refuses it now");
     }).pipe(node.provide, Effect.provide(Signer.privateKey(keyOf(alice), { nonces: shared })));
   });

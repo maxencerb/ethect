@@ -1,10 +1,11 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { anvil as local } from "../../../src/chains.ts";
 import { Transport, Tx } from "../../../src/index.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { anvil } from "../../harness/anvil.ts";
+import { lies } from "../lies.ts";
 import { Alice, alice, bob, mined, pay } from "./kit.ts";
 
 // A gateway in front of a node, over HTTP: the node takes the transaction, and the gateway answers
@@ -58,20 +59,33 @@ const servers = (
   );
 };
 
+const said = ({ code, message }: { readonly code: number; readonly message: string }) =>
+  error(200, code, message);
+
+/** In words that nobody knows, as many times as the same bytes go out. */
+const unknown = Array.from({ length: 5 }, () => error(200, -32000, "a sentence nobody knows"));
+
 const send = Tx.send(pay(bob.address, 7n));
 
-/** Sends one payment through these servers, and says how many transactions the account has made. */
-const through = (
+type Through = readonly [
   connector: Transport.Connector<HttpClient.HttpClient, any>,
   hosts: Parameters<typeof servers>[1],
-) =>
-  Effect.gen(function* () {
-    const { httpUrl } = yield* AnvilNode.AnvilNode;
-    const receipt = yield* send.pipe(
+];
+
+/** Sends one payment through these servers. */
+const sending = (...[connector, hosts]: Through) =>
+  Effect.flatMap(AnvilNode.AnvilNode, ({ httpUrl }) =>
+    send.pipe(
       Effect.provide(
         Transport.layer(local.pipe(connector)).pipe(Layer.provide(servers(httpUrl, hosts))),
       ),
-    );
+    ),
+  );
+
+/** The same, which ends with its receipt: the account made one transaction. */
+const through = (...way: Through) =>
+  Effect.gen(function* () {
+    const receipt = yield* sending(...way);
     assert.strictEqual(receipt.status, "success");
     assert.strictEqual(yield* mined(alice.address), 1);
   }).pipe(Effect.provide(Alice));
@@ -83,6 +97,9 @@ anvil("a gateway that answers for a node", (it) => {
     error(200, -32603, "upstream request timeout"),
     error(200, -32000, "context deadline exceeded"),
     { status: 502, body: "<html>Bad Gateway</html>" },
+    ...lies.map(said),
+    ...[-32502, -32503, -32504].map((code) => error(200, code, "a code of bundlers")),
+    unknown[0]!,
   ]) {
     it.effect(`HTTP ${answer.status} ${answer.body.slice(0, 90)}: paid once`, () =>
       through(Transport.http("http://gateway.test"), {
@@ -107,6 +124,41 @@ anvil("a gateway that answers for a node", (it) => {
           "other.test": { behind: false, answers: [answer] },
         },
       ),
+    );
+  }
+
+  const one = Transport.http("http://gateway.test");
+  const other = Transport.http("http://other.test");
+  const ways = {
+    "one server": one,
+    "a fallback": Transport.fallback([one, other]),
+    "a weighted list": Transport.weighted([
+      [one, 1],
+      [other, 1],
+    ]),
+  };
+  for (const [name, connector] of Object.entries(ways)) {
+    it.effect(`words that nobody knows, each time, over ${name}: paid once`, () =>
+      through(connector, {
+        "gateway.test": { behind: true, answers: [...unknown] },
+        "other.test": { behind: true, answers: [...unknown] },
+      }),
+    );
+
+    it.effect(
+      `words that nobody knows, of a node that refuses, over ${name}: nothing was sent`,
+      () =>
+        Effect.gen(function* () {
+          const hosts = {
+            "gateway.test": { behind: false, answers: [...unknown] },
+            "other.test": { behind: false, answers: [...unknown] },
+          };
+          const [took, failure] = yield* Effect.timed(Effect.flip(sending(connector, hosts)));
+          assert.strictEqual(failure._tag, "RpcError");
+          assert.include(failure.message, "a sentence nobody knows");
+          assert.isBelow(Duration.toMillis(took), 5000);
+          assert.strictEqual(yield* mined(alice.address), 0);
+        }).pipe(Effect.provide(Alice)),
     );
   }
 });

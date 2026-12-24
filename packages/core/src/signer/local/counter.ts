@@ -319,7 +319,7 @@ export const isRefused = (exit: Exit.Exit<unknown, unknown>): boolean =>
     onNone: () => false,
     onSome: (error) =>
       Predicate.isTagged(error, "TransportError")
-        ? Refusals.isRefusal(error as TransportError)
+        ? Refusals.isRefusal(error as TransportError, "eth_sendRawTransaction")
         : Refusals.of(error) !== "nonceTooLow",
   });
 

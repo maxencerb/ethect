@@ -75,6 +75,14 @@ const gasOf = (
         ),
       );
 
+/** The node was asked to send: what is no refusal is no answer. */
+const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
+  Effect.mapError(asked, (cause) =>
+    isRefusal(cause, "eth_sendTransaction")
+      ? cause
+      : new TxLost({ reason: "unanswered", receipts: [], cause }),
+  );
+
 /** A node that did not answer is a signer that cannot be reached. */
 const unreachable = (error: Error) =>
   error._tag === "RpcError"
@@ -99,12 +107,7 @@ const service = (
     Effect.gen(function* () {
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
       const gas = yield* gasOf(request, (data) => new Reverted({ call: 0, data }));
-      return yield* ask(sendTransaction({ ...request, gas })).pipe(
-        // the node was asked to send it: what is no refusal is no answer
-        Effect.mapError((cause) =>
-          isRefusal(cause) ? cause : new TxLost({ reason: "unanswered", receipts: [], cause }),
-        ),
-      );
+      return yield* sending(ask(sendTransaction({ ...request, gas })));
     }).pipe(Effect.mapError(explained));
 
   /** Each call as its own transaction, in order. One refused after others left is a `TxPartial`. */
@@ -156,7 +159,7 @@ const service = (
         (data) => new Reverted(Batch.failure(data)),
         Batch.override(from),
       );
-      const id = yield* batches.send(from, batch, { ...set(fields), gas });
+      const id = yield* batches.send(from, batch, { ...set(fields), gas }, sending);
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
     }).pipe(Effect.mapError(explained));
