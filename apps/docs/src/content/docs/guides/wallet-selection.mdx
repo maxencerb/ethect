@@ -145,7 +145,7 @@ const connect = (wallet: Wallets.Wallet) =>
 // `show` is the `setState` of a line under the picker.
 export const onPick = (wallet: Wallets.Wallet, show: (text: string) => void) =>
   run(connect(wallet)).then((exit) => {
-    if (Exit.isSuccess(exit)) show(exit.value); // not a success: another click took over
+    if (Exit.isSuccess(exit)) show(exit.value); // not a success: cancelled, or another click took over
   });
 ```
 

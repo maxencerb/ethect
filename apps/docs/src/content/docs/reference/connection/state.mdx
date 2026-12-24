@@ -41,7 +41,7 @@ The state is plain data: it has no method and holds no provider. That is what le
 | `status` | Type | Holds | Means |
 | --- | --- | --- | --- |
 | `"disconnected"` | `Connection.Disconnected` | `left` and `asked`, if any | No wallet is connected. |
-| `"connecting"` | `Connection.Connecting` | `wallet`, and `left` and `replaces`, if any | That wallet is being asked for its accounts: its prompt is open, or about to be. |
+| `"connecting"` | `Connection.Connecting` | `wallet`, and `left` and `replaces`, if any | That wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. |
 | `"reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId`, and `host` and `asked`, if any | Read from storage. The wallet has not confirmed it yet. |
 | `"connected"` | `Connection.Connected` | `wallet`, `accounts`, `chainId`, and `host`, if any | The wallet gave these accounts, and is listened to. |
 
@@ -138,7 +138,8 @@ nothing.
   the wallet is asked again before each one.
 - **`connecting` loses nothing.** While another wallet is being asked, the wallet that was connected
   still is, and `replaces` is its state. What it says in the meantime is kept: when
-  the new one refuses, the state is the one the old wallet has by then.
+  the new one refuses, the state is the one the old wallet has by then. A wait on a batch goes on
+  asking the wallet that took it. Nothing is signed meanwhile.
 - **The state has changed when the wallet has said so.** A change of account or of chain
   changes the state before the wallet's own call returns.
 - **A `disconnect` event is checked before it is believed.** It says that the wallet lost its

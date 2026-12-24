@@ -18,16 +18,18 @@ import { useConnection } from "./ethect";
 // Rendered on the server, then again in the browser. Both start from `initial`.
 export function Account({ initial }: { initial: Connection.State }) {
   const connection = useConnection(initial);
-  switch (connection.status) {
+  // While another wallet is asked, the account to show is still the one it would replace.
+  const shown = (connection.status === "connecting" && connection.replaces) || connection;
+  switch (shown.status) {
     case "connected": // the wallet says so. An address is shown in its EIP-55 form
-      return <p>{Address.checksum(connection.accounts[0])}</p>;
+      return <p>{Address.checksum(shown.accounts[0])}</p>;
     case "reconnecting": // the cookie says so, and the wallet has not answered yet
       return (
         <p className="unconfirmed">
-          {connection.accounts[0] ? Address.checksum(connection.accounts[0]) : "…"}
+          {shown.accounts[0] ? Address.checksum(shown.accounts[0]) : "…"}
         </p>
       );
-    case "connecting": // a wallet prompts: one the user picked, or the one the page is open in
+    case "connecting": // the first wallet: one the user picked, or the one the page is open in
       return <p>Connecting…</p>;
     default:
       return <p>Not connected</p>;
@@ -122,6 +124,7 @@ wallet can say that it is connected.
 | the request arrives | server | `reconnecting`, read from the cookie | the address of the cookie |
 | the page hydrates | browser | the same: `initial` came with the HTML | the same HTML |
 | the wallet answers | browser | `connected`, with what the wallet says now | the address, confirmed |
+| a wallet was being asked when the page closed | browser | `connecting`, for up to 2 seconds | the address in `replaces`, or `Connecting…` |
 | the user changed account since | browser | `connected`, with the new account first | the new address |
 | the wallet is gone, or gives no account | browser | `disconnected`. The cookie keeps it, for the next visit | `Not connected` |
 

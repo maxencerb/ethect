@@ -55,8 +55,8 @@ const onLoad = Effect.gen(function* () {
 });
 ```
 
-If the state is `connected` or `connecting`, nothing happens. With no host and no remembered
-wallet, it stays `disconnected`.
+If the state is `connected` or `connecting`, nothing happens. With no host, no remembered wallet and
+none that was being asked, it stays `disconnected`.
 
 | The host | `reconnect` ends as |
 | --- | --- |
@@ -127,8 +127,10 @@ const onDisconnect = Connection.disconnect.pipe(
 
 An installed wallet is asked nothing, and keeps the permission it gave. A wallet that keeps a
 session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
-A `connect` whose prompt is still open is given up, and its wallet ends what it opened too. So does
-a remembered wallet that did not answer at this visit: the next one asks it nothing.
+A `connect` whose prompt is still open is given up, and its wallet ends what it opened too.
+
+A remembered wallet that did not answer at this visit is forgotten too: the next visit does not ask it.
+So an app that calls `disconnect` as a reset also forgets a wallet that was only late.
 
 ## Returns
 
@@ -220,7 +222,8 @@ Only the wallet is asked. The `Transport` of your program is never used.
   <Phase when="`reconnect`">
     <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
     <Case when="a wallet was being asked when the page closed">
-      <Request to="program" gives="`connecting`">waits for it, up to `reconnectTimeout`</Request>
+      <Request to="program">waits for it, up to `reconnectTimeout`</Request>
+      <Request to="program" gives="`connecting`">the state, once it is there</Request>
       <Request to="wallet" method="eth_accounts">no prompt. Every 200 ms until it has an account, up to `reconnectTimeout`</Request>
       <Request to="wallet" method="eth_chainId" />
       <Case when="accounts" gives="`connected`, and listened to" />

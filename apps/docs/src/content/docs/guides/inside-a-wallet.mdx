@@ -91,8 +91,8 @@ A user can refuse the prompt, or click Disconnect later. The state then names th
 
 `reconnect` does not ask that wallet again. A click on your button does, and clears `left`.
 
-`left` is part of the state. With `Connection.layer()` alone, a reload forgets it, and the
-wallet prompts again.
+`left` is part of the state, and [`Connection.remembered`](/reference/connection/remembered/) keeps it
+in the cookie. Without the cookie, a reload forgets it, and `reconnect` prompts again.
 
 ## Which wallets are recognized
 
