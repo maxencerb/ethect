@@ -102,6 +102,12 @@ describe("the signature validator", () => {
       assert.isFalse(yield* answer(Effect.succeed("0x")));
       assert.isFalse(yield* answer(Effect.succeed("0x1626ba7e")));
       assert.isFalse(yield* answer(reverted("0x")));
+      // the four bytes, and then something else in their word
+      for (const rest of ["ff".repeat(28), `${"00".repeat(27)}01`]) {
+        assert.isFalse(yield* answer(Effect.succeed(`0x1626ba7e${rest}` as Hex.Hex)));
+      }
+      // the question itself, which starts with them
+      assert.isFalse(yield* answer(Effect.succeed(Validator.question(digest, "0x"))));
     }),
   );
 

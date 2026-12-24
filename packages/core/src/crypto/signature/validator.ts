@@ -45,12 +45,18 @@ export const deployment = (
 ): Hex.Hex =>
   `${creation}${word(address.slice(2))}${digest.slice(2)}${word("60")}${tail(signature)}`;
 
-/** The selector of `isValidSignature(bytes32,bytes)`, and what an account answers when it is: ERC-1271. */
-const MAGIC = "0x1626ba7e";
+/** The selector of `isValidSignature(bytes32,bytes)` (ERC-1271). */
+const SELECTOR = "0x1626ba7e";
+
+/**
+ * What an account answers for a signature that is its own: those four bytes in a whole word. An
+ * address that answers what it was asked, such as the precompile at `0x…04`, starts with them too.
+ */
+const YES = SELECTOR.padEnd(66, "0");
 
 /** `isValidSignature(digest, signature)`, as the ABI encodes the call. */
 export const question = (digest: Hash.Hash, signature: Hex.Hex): Hex.Hex =>
-  `${MAGIC}${digest.slice(2)}${word("40")}${tail(signature)}`;
+  `${SELECTOR}${digest.slice(2)}${word("40")}${tail(signature)}`;
 
 /** The bytes the validator reads at the end of a signature before anything else. */
 const SUFFIX = 32;
@@ -77,8 +83,8 @@ export const ask: (
         block,
         batch: false,
       });
-      // `bytes4` in a whole word. An address with no code answers nothing.
-      return Hex.size(said) >= 32 && said.startsWith(MAGIC);
+      // The first word, as a contract reads the answer. An address with no code answers nothing.
+      return said.slice(0, 66) === YES;
     }
     const data = deployment(address, digest, signature);
     // One eth_call of its own, asked of the node: a signature needs no reader.
