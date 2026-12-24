@@ -342,9 +342,74 @@ describe("answers recorded from the nodes themselves", () => {
       const [{ index, code }] = created!.codeChanges as [{ index: number; code: Hex.Hex }];
       assert.strictEqual(index, 1);
       assert.isAbove(Hex.size(code), 0);
-      // written again, the names are those of the specification
+      // written again, the names are those of the specification, and it reads as it did
       const written = yield* Schema.encodeEffect(BlockAccessList.schema)(list);
+      assert.notMatch(
+        JSON.stringify(written),
+        /blockAccessIndex|post(Value|Balance|Nonce)|newCode|slot/,
+      );
       assert.deepStrictEqual(written[2]!.nonceChanges, [{ index: "0x1", value: "0x1" }]);
+      assert.deepStrictEqual(
+        yield* Schema.decodeUnknownEffect(BlockAccessList.schema)(written),
+        list,
+      );
+    }),
+  );
+
+  const account = {
+    address: `0x${"ab".repeat(20)}`,
+    storageChanges: [],
+    storageReads: [],
+    balanceChanges: [],
+    nonceChanges: [],
+    codeChanges: [],
+  };
+  const accessList = (fields: object) =>
+    Schema.decodeUnknownEffect(BlockAccessList.schema)([{ ...account, ...fields }]);
+
+  it.effect(
+    "an access list is read struct by struct, each with the names of one or the other",
+    () =>
+      Effect.gen(function* () {
+        const [read] = yield* accessList({
+          storageChanges: [
+            {
+              key: "0x1",
+              slotChanges: undefined,
+              changes: [{ blockAccessIndex: "0x2", postValue: "0x3" }],
+            },
+            { slot: "0x4", slotChanges: [{ index: "0x5", value: "0x6" }] },
+          ],
+          // a field neither knows is left out, as in every answer
+          balanceChanges: [{ index: "0x1", value: "0x2", since: "0x3" }],
+        });
+        const word = (n: number) => `0x${String(n).padStart(64, "0")}`;
+        assert.deepStrictEqual<unknown>(read!.storageChanges, [
+          { key: word(1), changes: [{ index: 2, value: word(3) }] },
+          { key: word(4), changes: [{ index: 5, value: word(6) }] },
+        ]);
+        assert.deepStrictEqual(read!.balanceChanges, [{ index: 1, value: 2n }]);
+      }),
+  );
+
+  it.effect("an access list with a name of another struct, or with half of each, is refused", () =>
+    Effect.gen(function* () {
+      const refused = [
+        { balanceChanges: [{ blockAccessIndex: "0x1", postNonce: "0x1" }] },
+        { nonceChanges: [{ blockAccessIndex: "0x1", postBalance: "0x1" }] },
+        { codeChanges: [{ blockAccessIndex: "0x1", postValue: "0x01" }] },
+        {
+          storageChanges: [
+            { slot: "0x1", slotChanges: [{ blockAccessIndex: "0x1", newCode: "0x1" }] },
+          ],
+        },
+        { balanceChanges: [{ index: "0x1", postBalance: "0x1" }] },
+        { storageChanges: [{ key: "0x1", slotChanges: [] }] },
+      ];
+      for (const fields of refused) {
+        const error = yield* Effect.flip(accessList(fields));
+        assert.strictEqual(error._tag, "SchemaError", JSON.stringify(fields));
+      }
     }),
   );
 
