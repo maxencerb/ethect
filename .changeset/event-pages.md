@@ -31,7 +31,7 @@ What changes:
 - `Ev.pages` waits 30 seconds for a node that is behind the last page saved, then fails, and the message says where both are. It fails too when none of 64 pages in `after` is on the chain. Both were taken for a reorg before.
 - `Ev.pages` and `Ev.watch` no longer end when a node behind a gateway does not have a new block yet ("header not found"): its logs are asked for again, for about two seconds.
 - The limit of nine more nodes is read from their refusal: Nitro, 1RPC, Alchemy, Blast, BlockPI, MEV Blocker, Pocket, Tenderly and Base Azul. They refuse one request, and no longer one for each half. A limit is forgotten after 100 ranges, since another node may answer by then.
-- A refusal that speaks of requests per second or per minute is `LimitExceeded`, whatever else it says.
+- A refusal that speaks of requests per second or per minute is `RateLimited`, whatever else it says.
 - When a node runs out of time over a range, the message of the failure names `maxRange`.
 
 New types: `Ev.Cursor` and `Ev.PagesOptions`.
