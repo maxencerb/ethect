@@ -85,6 +85,7 @@ anvil("Tx.receipt", (it) => {
         "eth_getTransactionByHash",
         "eth_getBlockByHash",
         "eth_call",
+        "eth_call",
       ]);
     }),
   );

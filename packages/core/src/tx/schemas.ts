@@ -6,7 +6,7 @@ import { identity, Schema, SchemaTransformation } from "effect";
 import { asUnknown } from "../contract/internal/error.ts";
 import * as Known from "../contract/internal/known.ts";
 import * as Revert from "../contract/Revert.ts";
-import { rpcError } from "../errors/schemas.ts";
+import { rpcError, transportError } from "../errors/schemas.ts";
 import { ofClass, once } from "../internal/errorSchema.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -14,16 +14,12 @@ import { TxDropped, TxPartial, TxReverted, TxUnexplained, TxUnsupported } from "
 import { schema as pendingSchema } from "./json.ts";
 import type { Transactions } from "./Tx.ts";
 
-export const txUnexplained = once<typeof TxUnexplained>(() =>
-  ofClass(TxUnexplained, "TxUnexplained", { replay: Schema.Literals(["passes", "unanswered"]) }),
-);
-
 /**
- * The reason of a revert, read as one of the errors listed, a plain revert or `Tx.Unexplained`. An error the
- * list does not name is written as a plain revert, `Revert.Unknown`, with the revert data it
+ * What a contract reverted with, read as one of the errors listed or as a plain revert. An error
+ * the list does not name is written as a plain revert, `Revert.Unknown`, with the revert data it
  * was read from: its selector, then its fields.
  */
-const reasonOf = (schemas: ReadonlyArray<Schema.Top>) => {
+const revertOf = (schemas: ReadonlyArray<Schema.Top>, unexplained: ReadonlyArray<Schema.Top>) => {
   const listed = schemas.map((schema) => Schema.is(schema));
   const isListed = (reason: unknown) =>
     reason instanceof Revert.Reason ||
@@ -36,7 +32,7 @@ const reasonOf = (schemas: ReadonlyArray<Schema.Top>) => {
     Known.revertReason(),
     Known.revertPanic(),
     Known.revertUnknown(),
-    txUnexplained(),
+    ...unexplained,
   ]).pipe(
     Schema.decodeTo(
       Schema.Unknown,
@@ -48,13 +44,23 @@ const reasonOf = (schemas: ReadonlyArray<Schema.Top>) => {
   );
 };
 
-/** The Schema of a revert whose reason is one of these errors, or a plain revert. */
+/** The Schema of a revert nobody can say for sure: what is likely is read as a reason is. */
+const txUnexplainedOf = (errors: ReadonlyArray<Schema.Top>): Schema.Top =>
+  ofClass(TxUnexplained, "TxUnexplained", {
+    replay: Schema.Literals(["inconclusive", "unanswered"]),
+    likely: Schema.optionalKey(revertOf(errors, [])),
+    message: Schema.String,
+  });
+
+export const txUnexplained = once<typeof TxUnexplained>(() => txUnexplainedOf([]));
+
+/** The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`. */
 export const txRevertedOf = (errors: ReadonlyArray<Schema.Top>): Schema.Top =>
   ofClass(TxReverted, "TxReverted", {
-    reason: reasonOf(errors),
+    reason: revertOf(errors, [txUnexplainedOf(errors)]),
     call: Schema.optionalKey(Schema.Number),
     receipts: Schema.Array(Receipt.schema),
-    cause: Schema.optionalKey(rpcError()),
+    cause: Schema.optionalKey(Schema.Union([rpcError(), transportError()])),
   });
 
 /** The Schema of a revert that lists no error: every custom error is a plain revert. */

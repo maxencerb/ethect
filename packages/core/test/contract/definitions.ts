@@ -238,15 +238,10 @@ export const Probe = Contract.make({
 
 // --- Window -----------------------------------------------------------------
 
-/** The block a call ran in and the price it paid, as the contract saw them. */
+/** The block a call ran in, as the contract saw it. */
 export class Closed extends Err.make("Closed", {
   number: Abi.uint256,
   time: Abi.uint256,
-  baseFee: Abi.uint256,
-  recipient: Abi.address,
-  randomness: Abi.uint256,
-  gasLimit: Abi.uint256,
-  price: Abi.uint256,
 }) {}
 
 export class Taken extends Err.make("Taken", {}) {}

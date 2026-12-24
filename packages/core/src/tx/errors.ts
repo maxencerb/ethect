@@ -1,8 +1,8 @@
 import { Data, Predicate, type Schema } from "effect";
 import type * as Revert from "../contract/Revert.ts";
-import type { RpcError } from "../errors/RpcError.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type { Error } from "../transport/service.ts";
 import { txRevertedOf } from "./schemas.ts";
 import type { RevertedSchema, Transactions } from "./Tx.ts";
 
@@ -13,30 +13,67 @@ const named = (reason: unknown): string => {
   return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
 };
 
-const unexplained = {
-  passes:
-    "It does not revert when it is run again: what came before it in the block changed the outcome. Simulate it before you send it again",
-  unanswered:
-    "The node could not run it again as in its block, so the reason is not known. Ask a node that has the state of older blocks",
+/** Why running a transaction again gave no sure reason. */
+export interface Unsure {
+  readonly replay: "inconclusive" | "unanswered";
+  /**
+   * What else is known: its receipt says it used all its gas, no transaction came before it in its
+   * block, or the node no longer has the state of its block.
+   */
+  readonly hint?: "gas" | "first" | "state";
+}
+
+const sentences = ({ replay, hint }: Unsure, likely: unknown): ReadonlyArray<string> => {
+  if (replay === "unanswered") {
+    return [
+      `The node could not run it again both before its block and after it, so ${likely === undefined ? "the reason is not known" : "this is not sure"}`,
+      ...(hint === "state" ? ["Ask a node that has the state of older blocks"] : []),
+    ];
+  }
+  if (likely !== undefined) {
+    return ["Run again before its block and after it, it did not do the same, so this is not sure"];
+  }
+  return [
+    "It does not revert when it is run again",
+    ...(hint === "gas" ? ["It used all its gas: give it more"] : []),
+    ...(hint === undefined
+      ? ["A transaction before it in the block may have changed the outcome"]
+      : []),
+    "Simulate it before you send it again",
+  ];
 };
 
 /**
- * A transaction reverted in its block, and running it again did not say why.
+ * A transaction reverted in its block, and nobody can say for sure why. It was run again on the
+ * state before its block and on the state after it: a reason is given when both revert alike.
  *
- * - `"passes"`: run again on the state before its block, it does not revert. What came before it
- *   in that block changed the outcome.
- * - `"unanswered"`: the node could not run it as in its block. It may no longer have that state.
+ * - `"inconclusive"`: the two did not do the same, or neither reverts.
+ * - `"unanswered"`: the node could not run it both times. It may no longer have that state.
  *
- * It is no Schema: `Err.schema(Tx.Unexplained)` is its Schema. `new` checks nothing, and never
- * throws.
+ * It is no Schema: `Err.schema(Tx.Unexplained)` is its Schema, which reads `likely` as a plain
+ * revert. `new` checks nothing, and never throws.
  */
 export class TxUnexplained extends Data.TaggedError("TxUnexplained")<{
-  readonly replay: "passes" | "unanswered";
-}> {
-  override get message(): string {
-    return unexplained[this.replay];
-  }
-}
+  readonly replay: "inconclusive" | "unanswered";
+  /**
+   * What it most likely reverted with, read with the errors of the calls: one of them, or a plain
+   * revert. None when no run reverts.
+   */
+  readonly likely?: { readonly _tag: string; readonly message: string };
+  readonly message: string;
+}> {}
+
+/** A {@link TxUnexplained}, and its sentence: what is likely first. */
+export const unexplained = (unsure: Unsure, likely: unknown): TxUnexplained =>
+  new TxUnexplained({
+    replay: unsure.replay,
+    // an error `Err.decode` gave: each has a tag and a message
+    ...(likely !== undefined && { likely: likely as NonNullable<TxUnexplained["likely"]> }),
+    message: [
+      ...(likely === undefined ? [] : [`Most likely: ${named(likely)}`]),
+      ...sentences(unsure, likely),
+    ].join(". "),
+  });
 
 /**
  * A call reverted: on chain, or before anything was sent.
@@ -49,9 +86,9 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly reason: unknown;
   readonly call?: number;
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
-  readonly cause?: RpcError;
+  readonly cause?: Error;
 }> {
-  /** Why, as one of the errors given, as a plain revert, or that nobody could say. */
+  /** Why, as one of the errors given, as a plain revert, or that it is not sure. */
   declare readonly reason: E | Revert.Revert | TxUnexplained;
   /** Which call, when it is known. */
   declare readonly call?: number;
@@ -59,22 +96,23 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /**
    * What the node said of a call that failed and did not revert, such as one
-   * that ran out of gas, or of a transaction it could not run again.
+   * that ran out of gas, or why a transaction could not be run again.
    */
-  declare readonly cause?: RpcError;
+  declare readonly cause?: Error;
 
   constructor(fields: {
     readonly reason: E | Revert.Revert | TxUnexplained;
     readonly call?: number;
     readonly receipts: ReadonlyArray<Receipt.Receipt>;
-    readonly cause?: RpcError;
+    readonly cause?: Error;
   }) {
     super(fields);
   }
 
   override get message(): string {
     const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
-    const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
+    const who = this.cause?._tag === "TransportError" ? "no answer" : "the node said";
+    const said = this.cause === undefined ? "" : ` (${who}: ${this.cause.message})`;
     return `${call} reverted: ${named(this.reason)}${said}`;
   }
 

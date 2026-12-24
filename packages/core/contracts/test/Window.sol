@@ -4,16 +4,8 @@ pragma solidity ^0.8.24;
 /// A contract that looks at the block it runs in, as an auction, a vesting or a deadline does: for
 /// tests of a transaction that reverted, run again, and of a block that is pretended.
 contract Window {
-    /// The block and the price a call saw.
-    error Closed(
-        uint256 number,
-        uint256 time,
-        uint256 baseFee,
-        address recipient,
-        uint256 randomness,
-        uint256 gasLimit,
-        uint256 price
-    );
+    /// The block a call saw.
+    error Closed(uint256 number, uint256 time);
     error Taken();
 
     /// What came before.
@@ -25,17 +17,7 @@ contract Window {
 
     /// Reverts in a block of this time, and passes in any other.
     function enter(uint256 closedAt) external {
-        if (block.timestamp == closedAt) {
-            revert Closed(
-                block.number,
-                block.timestamp,
-                block.basefee,
-                block.coinbase,
-                block.prevrandao,
-                block.gaslimit,
-                tx.gasprice
-            );
-        }
+        if (block.timestamp == closedAt) revert Closed(block.number, block.timestamp);
         entered++;
     }
 

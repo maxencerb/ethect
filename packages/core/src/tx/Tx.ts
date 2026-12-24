@@ -244,7 +244,7 @@ export interface RevertedEncoded {
   readonly reason: ReasonEncoded;
   readonly call?: number;
   readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
-  readonly cause?: RpcError.Encoded;
+  readonly cause?: RpcError.Encoded | { readonly _tag: "TransportError"; readonly message: string };
 }
 
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
@@ -287,7 +287,7 @@ export interface SimulateOptions {
   readonly from?: Address.Address;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
-  /** Fields of the block to pretend: `{ time }`, `{ number }`. */
+  /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
   readonly blockOverride?: BlockOverride.BlockOverride;
   /**
    * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration.

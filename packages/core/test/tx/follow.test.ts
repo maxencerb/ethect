@@ -601,7 +601,9 @@ describe("Tx.wait: a transaction of a type with no name", () => {
       }).pipe(node.provide);
       node.state.receipts.set(A, { ...receipt(A, block), status: "0x0" });
       node.state.transactions.set(A, strange(A, calls, block));
-      assert.deepStrictEqual(yield* reason, new Tx.Unexplained({ replay: "unanswered" }));
+      const unexplained = yield* reason;
+      assert.instanceOf(unexplained, Tx.Unexplained);
+      assert.strictEqual(unexplained.replay, "unanswered");
       assert.deepStrictEqual(node.asked, [
         "eth_getTransactionReceipt",
         "eth_getTransactionByHash",

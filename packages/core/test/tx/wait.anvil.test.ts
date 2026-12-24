@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { Err, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Err, type Hash, Transport, Revert, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
@@ -400,7 +400,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
     }),
   );
 
-  it.effect("for a reason the block before does not show: Tx.Unexplained, and that it passes", () =>
+  it.effect("for a reason the block before does not show: Tx.Unexplained, and what is likely", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
       yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
@@ -420,7 +420,11 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip, quickly);
       assert.instanceOf(error, Tx.Reverted);
       assert.strictEqual(error.call, 1);
-      assert.deepStrictEqual(error.reason, new Tx.Unexplained({ replay: "passes" }));
+      assert.instanceOf(error.reason, Tx.Unexplained);
+      // no errors are given to the wait: it is read as a plain revert
+      const { likely } = error.reason;
+      assert.instanceOf(likely, Revert.Unknown);
+      assert.strictEqual(likely.selector, "0x79012fb2");
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
