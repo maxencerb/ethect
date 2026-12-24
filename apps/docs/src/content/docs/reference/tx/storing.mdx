@@ -82,8 +82,10 @@ const pay = (call: Call.Call<unknown>) =>
 - **It knows more than the hash.** When another transaction takes the nonce, the wait ends in a
   [`TxDropped`](/reference/tx/failures/#txdropped). `Tx.wait(signed.hash)` finds that only when the
   node still has the first one.
-- **The `fields`, the `contents` and `atomic` are read from the bytes.** Those of a type ethect does
-  not read leave the three out. It never fails.
+- **The `fields`, the `calls`, the `contents` and `atomic` are read from the bytes.** Those of a type
+  ethect does not read leave the four out. It never fails.
+- **It can be sped up and cancelled**, with [`Tx.speedUp`](/reference/tx/speed-up/) and `Tx.cancel`,
+  as what a submit gives.
 - **It sends nothing, and neither does the wait.** When the node forgets the transaction, the wait
   ends in a [`TxLost`](/reference/tx/failures/#txlost) after two minutes. Send the same bytes again:
   they can be mined once.
