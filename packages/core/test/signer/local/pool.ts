@@ -98,7 +98,9 @@ export const pool = () => {
           case "eth_getCode":
             // the contract that a test delegates to is there, and no account runs one
             return Effect.succeed(
-              (params as ReadonlyArray<string>)[0] === simple7702.address ? simple7702.code : "0x",
+              (params as ReadonlyArray<string>)[0]!.toLowerCase() === simple7702.address
+                ? simple7702.code
+                : "0x",
             );
           case "eth_estimateGas":
             return late(() => state.gas, state.measuresIn);
