@@ -2,6 +2,7 @@
  * Sending calls as transactions, in four functions: {@link plan} says how many
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
+ * {@link estimate} says what they cost, before anything is sent.
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
@@ -33,6 +34,7 @@ export {
   TxReverted as Reverted,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
+export { estimate } from "./estimate.ts";
 export { fromJson, toJson } from "./json.ts";
 export { batch, capabilities, confirmations, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
@@ -64,6 +66,31 @@ export interface Fields {
     | "eip7702"
     | (string & {})
     | undefined;
+}
+
+/** Who the cost is for, and what is already decided of the transactions. */
+export interface EstimateOptions {
+  /** The sender of every call. Default the one of `Tx.from`, else the zero address. */
+  readonly from?: Address.Address;
+  /** Fields for every transaction, or one set per call. What is set is kept as it is. */
+  readonly fields?: Fields | ReadonlyArray<Fields>;
+}
+
+/** What calls cost to send, in wei. What they transfer, their `value`, is not in it. */
+export interface Cost {
+  /** What they cost at the price of the latest block. A label shows this one. */
+  readonly fee: bigint;
+  /**
+   * The most they can cost when they are sent with `fields`: the gas limits at the fee caps.
+   * The account has to hold it, beside the `value`.
+   */
+  readonly maxFee: bigint;
+  /**
+   * The fields `maxFee` is counted with, one set per call: the gas limit, the fees, and what
+   * was set. For the `fields` of a send. A signer with a key uses them as they are. A wallet may
+   * show its user other fees, and takes none for several calls as one.
+   */
+  readonly fields: ReadonlyArray<Fields>;
 }
 
 /** How calls are grouped into signatures. */

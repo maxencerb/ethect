@@ -30,7 +30,7 @@ import { Reverted } from "../../signer/Estimate.ts";
 import { Broadcast } from "../../signer/local/broadcast.ts";
 import { deliver, unanswered } from "../../signer/local/deliver.ts";
 import { onChain } from "../../signer/local/onChain.ts";
-import * as Refusals from "../../signer/local/refusals.ts";
+import * as Refusals from "../../signer/refusals.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import type { Capabilities, Sender } from "../../signer/service.ts";
 import { type Error, Transport } from "../../transport/service.ts";
@@ -236,11 +236,10 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     const answer = yield* Effect.result(ask(send(raw)));
     yield* Effect.logDebug(`The node no longer had ${hash}, and was sent it again`);
     // with no answer nothing is known, and the next look asks again
-    return (
-      Result.isSuccess(answer) ||
-      unanswered(answer.failure) ||
-      Refusals.of(answer.failure) !== undefined
-    );
+    if (Result.isSuccess(answer) || unanswered(answer.failure)) return true;
+    const refusal = Refusals.of(answer.failure);
+    // it has it, or a block does: any other refusal says that it does not take it
+    return refusal === "alreadyKnown" || refusal === "nonceTooLow";
   });
 
   /**

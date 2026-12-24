@@ -56,7 +56,7 @@ anvil("the nonces of a local signer", (it) => {
         const refused = yield* Effect.flip(
           submit(alice.address, [pay(bob.address)], { fields: transaction }),
         );
-        assert.strictEqual(refused._tag, "RpcError");
+        assert.strictEqual(refused._tag === "SignerError" && refused.reason, "InsufficientFunds");
         assert.match(refused.message, /insufficient funds/i);
 
         yield* Anvil.setBalance(alice.address, 10n ** 18n);
@@ -138,11 +138,13 @@ anvil("the nonces of a local signer", (it) => {
         const minedOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
           Effect.provideService(Tx.Broadcast, deaf("mined")),
         );
-        // still pending when it is sent again: "already known"
+        assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
+        // still pending when it is sent again: "already known", and the node shows it
         yield* Chain.automine(false);
         const pendingOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
           Effect.provideService(Tx.Broadcast, deaf("pending")),
         );
+        assert.strictEqual(counter.count("eth_getTransactionByHash"), 2);
         yield* Chain.mine();
         assert.deepStrictEqual([minedOne.nonces, pendingOne.nonces], [[0], [1]]);
         yield* receipts(pendingOne);

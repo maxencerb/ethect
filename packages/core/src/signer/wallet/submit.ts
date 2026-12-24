@@ -56,7 +56,7 @@ import type { SignerRejected, SignerError } from "../errors.ts";
 import type { Sender } from "../service.ts";
 import type { IsContract } from "./account.ts";
 import type { Chain } from "./chain.ts";
-import { type Code, refusal } from "./failures.ts";
+import { type Code, failure, refusedToSend } from "./failures.ts";
 import type { Link } from "./link.ts";
 import * as Request from "./request.ts";
 
@@ -104,15 +104,20 @@ const creates = ({ to }: Submission["calls"][number]) => to === undefined;
 const createsNone = (error: Method.Error, { calls }: Submission) =>
   error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod" && calls.some(creates);
 
+const ONE = "send the transaction";
+const AS_ONE = "send the calls as one";
+
 /** What a wallet refused a batch with. `deploys`: one of its calls creates a contract. */
 const refused =
   (deploys: boolean) =>
   (error: Method.Error): Failure => {
+    const known = refusedToSend(AS_ONE, error);
+    if (known !== undefined) return known;
     const code = error._tag === "RpcError" ? error.reason._tag : undefined;
     const row = deploys && code === "InvalidParams" ? "creation" : code && rows[code];
     const reason = unserved(error) ? "atomic" : row;
     return reason === undefined
-      ? refusal("send the calls as one")(error)
+      ? failure(AS_ONE)(error)
       : unsupported(reason, `${explained[reason]}: ${error.message}`);
   };
 
@@ -130,6 +135,8 @@ const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | unde
 const refusedAlone =
   (request: Submission) =>
   (error: Method.Error): Failure => {
+    const known = refusedToSend(ONE, error);
+    if (known !== undefined) return known;
     if (createsNone(error, request)) return noCreation(error);
     const fields = Object.keys(set(fieldsOf(request)[0])).join(", ");
     return fields !== "" && error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod"
@@ -140,7 +147,7 @@ const refusedAlone =
             `The wallet may decide the fields of a transaction itself, and ${fields} is set`,
           ),
         )
-      : refusal("send the transaction")(error);
+      : failure(ONE)(error);
   };
 
 /** Whether nothing is asked that only a batch can carry: no capability, and one call. */

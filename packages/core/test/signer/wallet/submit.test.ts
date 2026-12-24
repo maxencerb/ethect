@@ -456,6 +456,25 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     );
   }
 
+  for (const [code, message, reason] of [
+    [-32000, "insufficient funds for gas * price + value", "InsufficientFunds"],
+    // Besu's code is the one of a method that is missing, which is a row of a batch
+    [-32004, "Upfront gas cost exceeds account balance", "InsufficientFunds"],
+    [-32000, "transaction underpriced", "FeeTooLow"],
+    [-32000, "intrinsic gas too low", "GasTooLow"],
+    [-32000, "replacement transaction underpriced", "ReplacementUnderpriced"],
+    [-32603, "Request already pending for origin https://app.example", "RequestPending"],
+  ] as const) {
+    it.effect(`"${message}" to a batch is SignerError ${reason}`, () =>
+      Effect.gen(function* () {
+        const signer = yield* over(willing({ wallet_sendCalls: refuses(code, message) }));
+        const error = yield* Effect.flip(signer.submit(several));
+        assert.strictEqual(tagged(error), `SignerError ${reason}`);
+        assert.include(error.message, message);
+      }).pipe(node()),
+    );
+  }
+
   it.effect("a wallet with no wallet_sendCalls at all is TxUnsupported atomic", () =>
     Effect.gen(function* () {
       // the mock answers 4200 to a method it has no handler for
@@ -484,7 +503,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     Effect.gen(function* () {
       // a wallet that cannot send a transaction is not one that cannot batch
       const failed = yield* outcome({ eth_sendTransaction: refuses(4200) }, submission);
-      assert.strictEqual(failed.as, "SignerError Unknown");
+      assert.strictEqual(failed.as, "SignerError Unsupported");
       assert.strictEqual(failed.cause, 4200);
     }),
   );
@@ -547,7 +566,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       assert.include(failed.error.message, "nonce is set");
       // fields that are all left to the wallet are no fields
       const unset = yield* outcome(script, { ...submission, fields: { gas: undefined } });
-      assert.strictEqual(unset.as, "SignerError Unknown");
+      assert.strictEqual(unset.as, "SignerError Unsupported");
       const other = yield* outcome(
         { eth_sendTransaction: refuses(-32000) },
         { ...submission, fields },

@@ -142,7 +142,7 @@ describe("Signer.wallet: where a batch stands", () => {
     [4100, "Unauthorized"],
     [4900, "Disconnected"],
     [4901, "Disconnected"],
-    [-32601, "Unknown"],
+    [-32601, "Unsupported"],
     [4001, "Unknown"],
   ] as const) {
     it.effect(`${code} from the wallet is SignerError ${reason}`, () =>

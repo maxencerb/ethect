@@ -120,6 +120,8 @@ for a wallet to add it.
 | `SignerError` | `"Disconnected"` | no wallet is connected, or it answered `4900`, `4901` |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain, and no `Chain` was given. `cause` is the wallet's error |
 | `SignerError` | `"ChainMismatch"` | the wallet said it switched, and is on another chain |
+| `SignerError` | `"RequestPending"` | the wallet is already asking its user something: tell them to open it |
+| `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet does not have the method |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`, or the `CodecError` of an answer that cannot be read |
 
 ## Under the hood

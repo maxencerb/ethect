@@ -175,7 +175,8 @@ A key that has to be written down is a [seed phrase](/guides/seed-phrases/):
 | `Tx.Unsupported` | `"signing"` | a transaction type it does not send: `eip4844`, `eip7702`, or the type of a chain's own |
 | `Signer.Estimate.Reverted` | | a call would revert: nothing was sent. `call` is its index, `data` what it reverted with |
 | `Tx.Partial` | | a call after the first was refused. `sent` holds what went out |
-| `RpcError` | | the node refused the transaction: no funds, a fee too low |
+| `Signer.Error` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"ReplacementUnderpriced"` | the node refused the transaction, while its gas was measured or once it was signed. `cause` is its `RpcError` |
+| `RpcError` | | the node refused for another reason |
 | `TransportError` | | the node did not answer: an estimate, or the transaction for two minutes |
 
 ## Under the hood

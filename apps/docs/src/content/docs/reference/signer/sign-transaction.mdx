@@ -160,6 +160,7 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `"Unauthorized"` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap |
+| `Signer.Error` | `"InsufficientFunds"` | the account cannot pay, found while the gas is estimated |
 | `AbiError` | | the call cannot be encoded |
 | `RpcError` | `ExecutionReverted` | the call would revert: `reason.data` is what it reverted with |
 | `RpcError`, `TransportError` | | the node refused a request, or did not answer |

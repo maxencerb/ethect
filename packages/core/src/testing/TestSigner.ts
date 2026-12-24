@@ -15,6 +15,7 @@ import type * as TransactionRequest from "../rpc/shapes/execution/TransactionReq
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
+import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
@@ -104,7 +105,7 @@ const service = (
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
       const gas = yield* gasOf(request, (data) => lone(new Reverted({ call: 0, data }), alone));
       return yield* ask(sendTransaction({ ...request, gas }));
-    });
+    }).pipe(Effect.mapError(explained));
 
   /** Each call as its own transaction, in order. One refused after others left is a `TxPartial`. */
   const each = (
@@ -160,7 +161,7 @@ const service = (
       const id = yield* batches.send(from, batch, { ...set(fields), gas });
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
-    });
+    }).pipe(Effect.mapError(explained));
 
   const held = Effect.succeed(accounts);
   return {

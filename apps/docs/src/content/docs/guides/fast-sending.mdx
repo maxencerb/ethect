@@ -127,6 +127,14 @@ to `Tx.send(calls)`, the same two calls take three requests more: the fees, and 
 `eth_simulateV1`. The two transactions are not atomic: the second can be mined when the first
 reverted.
 
+## A limit
+
+With every field set, the most one send costs is `gas * maxFeePerGas`: 0.003 ether for the bot
+above. Lower the cap to pay less. When you have time to ask first,
+[`Tx.estimate`](/reference/tx/estimate/#send-at-that-price) gives that number for any call.
+
+On Optimism, Base and similar rollups, a fee for writing to Ethereum comes on top.
+
 ## A relay
 
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is

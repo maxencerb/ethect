@@ -132,6 +132,56 @@ Tx.send(deposit, { fields: { nonce: 1n } });
 // @ts-expect-error a nonce is a number, piped too
 Tx.fields({ nonce: 1n });
 
+// what a node refuses to send is a reason of the signer, the same for a wallet and for a key
+export const refused = one.pipe(
+  Effect.catchTag("SignerError", (error) => {
+    switch (error.reason) {
+      case "InsufficientFunds":
+      case "FeeTooLow":
+      case "GasTooLow":
+      case "AlreadyKnown":
+      case "ReplacementUnderpriced":
+      case "RequestPending":
+      case "Unsupported":
+        return Effect.succeed(error.message);
+      default:
+        return Effect.fail(error);
+    }
+  }),
+);
+// @ts-expect-error a reason that does not exist
+export const misspelt = (error: Signer.Error) => error.reason === "InsufficientFund";
+
+// --- estimate: what calls cost, before they are sent -------------------------------------------
+export const cost = Tx.estimate(calls, { from: me, fields: { maxPriorityFeePerGas: 1n } });
+// a node is enough, and it reads a revert as a send does
+expectType<
+  Same<
+    typeof cost,
+    Effect.Effect<
+      Tx.Cost,
+      Tx.Reverted<Declared> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
+      Transport.Transport
+    >
+  >
+>();
+expectType<Same<Effect.Success<typeof cost>["fee"], bigint>>();
+// its fields are those of a send, given back with no cast
+export const bounded = Effect.flatMap(cost, ({ fields }) => Tx.send(calls, { fields }));
+expectType<Same<Effect.Error<typeof bounded>, Tx.Failure<Declared>>>();
+// piped, for one call, from the account said around it
+export const costPiped = Token(USDC).approve(VAULT, 1n).pipe(Tx.estimate, Tx.from(me));
+expectType<
+  Same<
+    Extract<Effect.Error<typeof costPiped>, { readonly _tag: "TxReverted" }>,
+    Tx.Reverted<InsufficientAllowance>
+  >
+>();
+// @ts-expect-error it sends nothing: there is no depth to wait for
+Tx.estimate(calls, { confirmations: 2 });
+// @ts-expect-error `deposit` is not payable: it takes no value
+Tx.estimate({ to: VAULT, data: Vault.deposit(100n, me), value: 1n });
+
 // --- plan, submit, wait: the same send, with its steps in the open -----------------------------
 export const flow = Effect.gen(function* () {
   const steps = yield* Tx.plan(calls);

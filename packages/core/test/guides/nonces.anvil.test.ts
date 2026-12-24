@@ -96,7 +96,8 @@ anvil("guides/nonces", (it) => {
       // More ether than the account has: the node refuses the transaction.
       const tooMuch = { to, value: 10n ** 30n };
       const refused = yield* Effect.flip(Tx.submit(tooMuch, { fields: { gas: 21_000n } }));
-      assert.strictEqual(refused._tag, "RpcError");
+      assert(refused._tag === "SignerError", refused._tag);
+      assert.strictEqual(refused.reason, "InsufficientFunds");
       const receipt = yield* Tx.send({ to, value: 1n });
       assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
     }).pipe(Effect.provide(Alice), quickly),
@@ -211,8 +212,8 @@ anvil("guides/nonces", (it) => {
         [[0]],
       );
       assert.deepStrictEqual(
-        refused.map((error) => error._tag),
-        ["RpcError"],
+        refused.map((error) => error._tag === "SignerError" && error.reason),
+        ["ReplacementUnderpriced"],
       );
       assert.match(refused[0]!.message, /underpriced/);
     }).pipe(Effect.provide(Alice), quickly),

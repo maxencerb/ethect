@@ -18,6 +18,7 @@ import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender } from "../service.ts";
+import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
@@ -185,7 +186,11 @@ export const sender = (
       }
       yield* onChain(chainId);
       const fields = calls.map((_, index) => (Array.isArray(given) ? given[index] : given) ?? {});
-      const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
+      // a node that measures the gas refuses for the account first: it cannot pay
+      const prepared = yield* Effect.mapError(
+        prepare(chainId, calls, fields, Gas.of(from, calls, fields)),
+        explained,
+      );
 
       const hashes: Array<Hash.Hash> = [];
       const used: Array<number> = [];
@@ -200,6 +205,7 @@ export const sender = (
       });
       for (const [index, transaction] of prepared.entries()) {
         const { hash, nonce } = yield* one(transaction).pipe(
+          Effect.mapError(explained),
           Effect.mapError((error) =>
             index === 0
               ? error
@@ -226,7 +232,10 @@ export const sender = (
       yield* held(asked);
       const chainId = yield* transportChainId;
       const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
-      const [transaction] = yield* prepare(chainId, [call], [fields], gas);
+      const [transaction] = yield* Effect.mapError(
+        prepare(chainId, [call], [fields], gas),
+        explained,
+      );
       if (transaction === undefined) return yield* failed("Unknown", "No call was given");
       // The nonce the next send would take. It is not taken: nothing is sent.
       const nonce =

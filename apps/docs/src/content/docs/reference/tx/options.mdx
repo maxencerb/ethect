@@ -166,8 +166,8 @@ Each option is a function that takes an effect and gives it back, with its sends
 
 ## Behavior
 
-- **Sends follow them, and a simulation takes `Tx.from`.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it)
-  runs from the sender `Tx.from` says. Reads have [their own options](/reference/call/options/),
+- **Sends follow them.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) takes
+  `Tx.from`, [`Tx.estimate`](/reference/tx/estimate/) takes `Tx.from` and `Tx.fields`. Reads have [their own options](/reference/call/options/),
   and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
