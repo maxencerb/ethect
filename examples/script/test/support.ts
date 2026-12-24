@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Call, Erc20 } from "@ethect/core";
-import { AnvilNode } from "@ethect/core/testing";
+import { type Address, Call, Erc20 } from "@ethect/core";
+import { AnvilNode, TestSigner } from "@ethect/core/testing";
 import { Addresses, temporaryFolder } from "@ethect/examples-devnet";
 import { KEY_FILE } from "../contracts/local.ts";
 
@@ -159,8 +159,7 @@ export const holdings = (account: Address.Address) =>
     usdt: Erc20(Addresses.USDT).balanceOf(account),
   });
 
-export const ALICE = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-const BOB = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
+export const [, ALICE, BOB] = TestSigner.accounts;
 export const PAYROLL = `to,amount,token
 alice.eth,100,USDC
 bob.eth,0.5,ETH

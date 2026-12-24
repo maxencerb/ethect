@@ -5,9 +5,8 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { Chain, KEY_FILE, PAYER } from "../contracts/local.ts";
 import { parse } from "../src/file.ts";
-import { holdings, setUp } from "./support.ts";
+import { ALICE, holdings, setUp } from "./support.ts";
 
-const ALICE = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const HEADER = "to,amount,token\n";
 
 describe("the file", () => {

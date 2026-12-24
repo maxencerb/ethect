@@ -37,13 +37,13 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 
 What runs the apps for development and tests. An app never imports it from `src/`.
 
-| Import                            | Gives                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------- |
-| `@ethect/examples-devnet/vite`    | `devnet()`: `vp dev` with a chain, its contracts, and two wallets in the page                |
-| `@ethect/examples-devnet/browser` | `appTest(root)`: a `test` whose `app` is the page in Chromium, on a chain of its own         |
-|                                   | `pageTest(root)`: the same without the chain and the wallets                                 |
-| `@ethect/examples-devnet`         | `Devnet`: the contracts below on a chain. `Local`: an empty chain, several, or a fork        |
-|                                   | `deploy`, `deployToken`, `Addresses`, and `eventually`, that waits for an answer to be right |
+| Import                            | Gives                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `@ethect/examples-devnet/vite`    | `devnet()`: `vp dev` with a chain, its contracts, and two wallets in the page                                       |
+| `@ethect/examples-devnet/browser` | `appTest(root)`: a `test` whose `app` is the page in Chromium, on a chain of its own                                |
+|                                   | `pageTest(root)`: the same without the chain and the wallets                                                        |
+| `@ethect/examples-devnet`         | `Devnet`: the contracts below on a chain. `Local`: an empty chain, several, or a fork                               |
+|                                   | `deploy`, `deployToken`, `deployNames` for ENS, `Addresses`, and `eventually`, that waits for an answer to be right |
 
 The contracts of `devnet/contracts` stand in for WETH, USDC, USDT and Morpho. They have the ABI of the
 real ones and are put at their mainnet addresses, so an app has one set of addresses. Those that one
