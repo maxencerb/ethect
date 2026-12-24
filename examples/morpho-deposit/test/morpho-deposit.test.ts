@@ -117,7 +117,7 @@ describe.concurrent("morpho-deposit", () => {
     await connect(app, "Batching Wallet");
     const [alice, , carol] = await app.run(Eth.accounts());
     await submit(app, "Deposit", STEAKHOUSE, "100");
-    await expect(status(app)).toContainText("confirm in your wallet");
+    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
     await app.run(app.wallets.batching.setAccounts([carol!]));
     await expect(status(app)).toHaveCount(0);
     await app.run(app.wallets.batching.setAccounts([alice!]));
