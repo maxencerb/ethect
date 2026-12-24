@@ -7,3 +7,4 @@ export const info = SafeApp.info;
 export const status = SafeApp.status;
 export const changes = SafeApp.changes;
 export const signedTypedData = SafeApp.signedTypedData;
+export const mistake = (error: SafeApp.Error) => error.reason;

@@ -12,8 +12,8 @@
  * | ---------------------------------- | ------------------------------------------ |
  * | `info`                             | `getSafeInfo`                              |
  * | `balances`                         | `getSafeBalances`                          |
- * | `status`                           | `getTxBySafeTxHash`                        |
- * | `changes`                          | the same, every 5 seconds                  |
+ * | `status`                           | `getSafeInfo`, then `getTxBySafeTxHash`    |
+ * | `changes`                          | the same, the last one every 5 seconds     |
  * | `signedMessage`, `signedTypedData` | `getSafeInfo`, then `getOffChainSignature` |
  */
 import { type Duration, Effect, Layer, type Option, type Result, Schedule, Stream } from "effect";
@@ -35,7 +35,7 @@ import * as Status from "./app/status.ts";
 import { hash as hashOf } from "./message.ts";
 import type * as Safe from "./Safe.ts";
 
-export { SafeAppError, SafeAppError as Error } from "../internal/safeAppError.ts";
+export { SafeAppError as Error } from "../internal/safeAppError.ts";
 export { type Around, SafeApp } from "./app/service.ts";
 export { wallets } from "./app/wallets.ts";
 
@@ -81,7 +81,7 @@ export interface Balance {
   readonly logo?: string;
   readonly amount: bigint;
   /** What it is worth in the currency asked for, as Safe{Wallet} writes it: `"1204.55"`. */
-  readonly value: string;
+  readonly worth: string;
 }
 
 /**
@@ -101,38 +101,44 @@ export const balances = (options?: {
         decimals: tokenInfo.decimals ?? 0,
         ...(tokenInfo.logoUri ? { logo: tokenInfo.logoUri } : {}),
         amount: balance,
-        value: fiatBalance,
+        worth: fiatBalance,
       })),
   );
-
-/** The hash the owners sign, in what a submit gave: the id of a handle, or the hash of a transaction. */
-const idOf = (pending: Tx.Pending) =>
-  pending._tag === "Handle" ? pending.id : (pending.hashes[0] ?? "");
 
 /**
  * Where what was submitted stands: who signed, who has not, and the transaction once there is one.
  * It is asked once, and again when the page around fails to say, four times over 7.5 seconds.
+ *
+ * What another account sent fails with `"Outside"`: the visitor of a page in a Safe may have picked
+ * another wallet. `Tx.wait` follows that one.
  */
 export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppError, SafeApp> =>
-  Status.status(idOf(pending));
+  Status.status(pending);
 
 /**
  * Where what was submitted stands now, then each time it changes: an owner signs, someone
- * executes it. Asked again every 5 seconds, or as often as `every` says. It ends with the last
+ * executes it. Asked again every 5 seconds, or as often as `interval` says. It ends with the last
  * state: executed, failed or replaced.
  *
  * It goes on when Safe{Wallet} cannot say, and asks less and less often, down to once a minute: an
  * outage of its service passes. It says the same of a transaction an owner deleted, which has no
- * last state. So it fails when the page is in no Safe, or when an answer cannot be read.
+ * last state. So it fails when the page is in no Safe, when another account sent it, or when an answer
+ * cannot be read.
  */
 export const changes = (
   pending: Tx.Pending,
-  options?: { readonly every?: Duration.Input },
+  options?: { readonly interval?: Duration.Input },
 ): Stream.Stream<Safe.Status, SafeAppError, SafeApp> =>
-  Stream.fromEffectSchedule(
-    Status.persistently(idOf(pending)),
-    Schedule.spaced(options?.every ?? "5 seconds"),
-  ).pipe(Stream.changes, Stream.takeUntil(Status.isOver));
+  Stream.fromEffect(Status.known(pending)).pipe(
+    Stream.flatMap((safeTxHash) =>
+      Stream.fromEffectSchedule(
+        Status.persistently(safeTxHash),
+        Schedule.spaced(options?.interval ?? "5 seconds"),
+      ),
+    ),
+    Stream.changes,
+    Stream.takeUntil(Status.isOver),
+  );
 
 /** The signature of a digest, which the Safe knows by a hash of its own. */
 const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }>) =>

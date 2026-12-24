@@ -18,7 +18,7 @@ import * as SafeApp from "../safe/SafeApp.ts";
 import type { Transport } from "../transport/service.ts";
 import { open, type Options, type Signing, type TestSafeError } from "./safe/page.ts";
 
-export { type Options, type Signing, TestSafeError as Error, TestSafeError } from "./safe/page.ts";
+export { type Options, type Signing, TestSafeError as Error } from "./safe/page.ts";
 
 /** The page around the app, and the hands of the owners. */
 export interface TestSafe {
