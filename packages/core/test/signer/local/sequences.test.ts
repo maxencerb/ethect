@@ -429,6 +429,15 @@ const run = Effect.fnUntraced(function* (
    * back, unless the two crossed, and a cancellation takes the place of what it cancels, and of
    * nothing else.
    */
+  /**
+   * Whether the program sent something at the nonce of one that was on its way, and that came
+   * first: the nonces of the authorizations of the other one are free then, and it may still arrive.
+   */
+  const isOvertaken = (at: number) => {
+    const { nonce, left } = node.taken[at]!;
+    return node.taken.slice(left, at).some((one) => one.nonce === nonce && chosen.has(one.value));
+  };
+
   const inPlace = () => {
     const last = new Map<number, number>();
     const had = new Set<bigint>();
@@ -461,8 +470,10 @@ const run = Effect.fnUntraced(function* (
         const isTheirs = signedBy.get(other.value) !== signedBy.get(value);
         const isOver = payments.some((one) => one.value === other.value && one.isLost);
         const isBack = node.takenBack.has(nonce) || node.takenBack.has(other.nonce);
+        const arrived = node.taken.findLastIndex(({ hash }) => hash === other.hash);
+        const isCrossed = isOvertaken(index) || isOvertaken(arrived);
         check(
-          isAsked || isTheirs || isOver || isBack,
+          isAsked || isTheirs || isOver || isBack || isCrossed,
           `${value} was given a nonce of ${other.value}, which waits`,
         );
       }
