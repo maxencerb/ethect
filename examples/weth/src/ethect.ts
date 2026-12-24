@@ -1,5 +1,5 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { node } from "./node.ts";
@@ -8,11 +8,7 @@ import { node } from "./node.ts";
 export const chain = node(import.meta.env.DEV ? anvil : mainnet, import.meta.env["VITE_RPC_URL"]);
 
 /** Reads from the node of the chain. */
-const Network = Transport.layer(chain).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  // Until `Transport.http` sends no trace headers: most nodes refuse a page that sends them.
-  Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
-);
+const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** The wallets that are installed, and the one that is connected. */
 const Wallet = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));

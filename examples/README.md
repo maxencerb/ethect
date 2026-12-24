@@ -34,7 +34,6 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 
 | `Until`                                                                | In                                         | Ended by the branch       |
 | ---------------------------------------------------------------------- | ------------------------------------------ | ------------------------- |
-| `Transport.http` sends no trace headers                                | the `ethect.ts` of the pages               | `fix/http-in-a-page`      |
 | `Transport.http` has a time limit                                      | `node.ts`                                  | `feat/patient-transports` |
 | the library writes amounts                                             | `amounts.ts`, `indexer/src/api.ts`         | `feat/values`             |
 | `Erc20` reads the `approve` of USDT                                    | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`         |
