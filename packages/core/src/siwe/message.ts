@@ -13,6 +13,12 @@ import type { Fields, Message } from "./Siwe.ts";
 
 const WANTS = " wants you to sign in with your Ethereum account:";
 
+/**
+ * The most characters a message has: twenty times a long page of terms, and room for a ReCap of
+ * a hundred grants. What is longer is refused before it is read.
+ */
+const MAX_TEXT = 65_536;
+
 /** What each field is, as it reads after "The nonce of a sign-in message is". */
 const expected = {
   scheme: "the scheme of a URL, such as https",
@@ -33,10 +39,11 @@ const expected = {
 type Field = keyof typeof expected;
 
 /** How a field is called in a sentence: `expirationTime` is "expiration time". */
-const called = (field: Field) => field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+export const called = (field: Field) =>
+  field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 
 /** What was given, quoted and cut short: it goes in a message, and anyone can send a text. */
-const quoted = (value: string) =>
+export const quoted = (value: string) =>
   JSON.stringify(value.length > 100 ? `${value.slice(0, 100)}…` : value);
 
 const malformed = (field: SiweMalformed["field"], message: string) =>
@@ -50,7 +57,7 @@ const wrong = (field: Field, value: string) =>
 
 /** The value of a field when its rule reads it. */
 const checked = (field: Field, is: (value: string) => boolean, value: string) =>
-  is(value) ? Result.succeed(value) : wrong(field, value);
+  value.length <= MAX_TEXT && is(value) ? Result.succeed(value) : wrong(field, value);
 
 const read = <A>(field: Field, value: string, by: (value: string) => Option.Option<A>) =>
   Option.match(by(value), { onNone: () => wrong(field, value), onSome: (a) => Result.succeed(a) });
@@ -58,6 +65,16 @@ const read = <A>(field: Field, value: string, by: (value: string) => Option.Opti
 /** {@link parse} as a `Result`, for code that is not inside an `Effect`. */
 export const parseResult = (text: string): Result.Result<Message, SiweMalformed> =>
   Result.gen(function* () {
+    // A server is sent anything: the body of a request is `any`.
+    if (typeof text !== "string") {
+      return yield* malformed("message", `A sign-in message is a text: got ${typeof text}`);
+    }
+    if (text.length > MAX_TEXT) {
+      return yield* malformed(
+        "message",
+        `A sign-in message has ${MAX_TEXT} characters at most: got ${text.length}`,
+      );
+    }
     const lines = text.split("\n");
     const structure = (at: number, line: string) =>
       malformed(

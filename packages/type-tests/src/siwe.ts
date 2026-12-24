@@ -63,6 +63,16 @@ expectType<
 Siwe.verify(signed, {});
 // @ts-expect-error a check says which site it is for
 Siwe.verify(signed);
+// @ts-expect-error a setting that may be missing is no rule
+Siwe.verify(signed, { domain: "app.example.com" as string | undefined });
+declare const accountOf: (cookie: string) => Address.Address | undefined;
+// @ts-expect-error a session that may be over is no account
+Siwe.verify(signed, { domain: "app.example.com", address: accountOf("session=1") });
+export const confirmed = Siwe.verify(signed, {
+  domain: "app.example.com",
+  address: user,
+  statement: "Delete the project X.",
+});
 
 // Nonces are kept somewhere, or the program does not compile.
 const Node = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));

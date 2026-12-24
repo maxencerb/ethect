@@ -6,8 +6,11 @@ import type { Fields } from "./Siwe.ts";
  * `Siwe.Malformed`.
  */
 export class SiweMalformed extends Data.TaggedError("SiweMalformed")<{
-  /** The field that is not as EIP-4361 writes it. `"message"`: the lines around the fields. */
-  readonly field: keyof Fields | "version" | "message";
+  /**
+   * The field that is not as EIP-4361 writes it. `"message"`: the lines around the fields, or
+   * the text as a whole. `"signature"`: what came with it is no signature.
+   */
+  readonly field: keyof Fields | "version" | "message" | "signature";
   readonly message: string;
 }> {}
 
@@ -16,7 +19,7 @@ export class SiweRefused extends Data.TaggedError("SiweRefused")<{
   /**
    * The rule that failed:
    *
-   * - `"Domain"`, `"Scheme"`, `"Uri"`, `"Address"`: signed for another one than expected
+   * - `"Domain"`, `"Scheme"`, `"Uri"`, `"Address"`, `"Statement"`: another one than expected
    * - `"Chain"`: signed for another chain than expected, or by a contract of another chain
    *   than the one the transport is on
    * - `"Expired"`, `"NotYetValid"`: past its expiration time, or before its `notBefore`
@@ -29,6 +32,7 @@ export class SiweRefused extends Data.TaggedError("SiweRefused")<{
     | "Uri"
     | "Address"
     | "Chain"
+    | "Statement"
     | "Expired"
     | "NotYetValid"
     | "Signature"

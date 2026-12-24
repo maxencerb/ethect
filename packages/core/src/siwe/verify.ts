@@ -3,8 +3,10 @@
  *
  * ```text
  * the text             parses                                    or SiweMalformed
+ * the signature        is bytes, and not too many                or SiweMalformed
  * domain, scheme, uri  are the expected ones                     "Domain", "Scheme", "Uri"
  * address, chain id    are the expected ones                     "Address", "Chain"
+ * statement            is the expected one                       "Statement"
  * the times            the Clock is between them                 "NotYetValid", "Expired"
  * the signature        a key: recovered here, no request
  *                      a contract: the node is on its chain      "Chain"
@@ -19,28 +21,40 @@ import * as Signature from "../crypto/Signature.ts";
 import { recoverable } from "../crypto/signature/recoverable.ts";
 import { chainId as chainOfTransport } from "../internal/chainId.ts";
 import type * as Transport from "../transport/Transport.ts";
-import { type SiweMalformed, type SiweNoncesError, SiweRefused } from "./errors.ts";
-import { parse } from "./message.ts";
+import { SiweMalformed, type SiweNoncesError, SiweRefused } from "./errors.ts";
+import { called, parse, quoted } from "./message.ts";
 import { Nonces } from "./nonces.ts";
+import { isSignature, MAX_SIGNATURE } from "./signed.ts";
 import type { Expected, Message as SignInMessage, Signed } from "./Siwe.ts";
 
 const refuse = (reason: SiweRefused["reason"], message: string) =>
   new SiweRefused({ reason, message });
 
+/** A value as a refusal says it. */
+const said = (value: string | number | undefined) =>
+  typeof value === "string" ? quoted(value) : (value ?? "none");
+
 /** The first field that is not the expected one. */
 const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | undefined => {
   const rules = [
-    ["Domain", "the domain", message.domain, expected.domain],
-    ["Scheme", "the scheme", message.scheme ?? "https", expected.scheme],
-    ["Uri", "the URI", message.uri, expected.uri],
-    ["Address", "the address", message.address, expected.address],
-    ["Chain", "the chain", message.chainId, expected.chainId],
+    ["Domain", "domain", message.domain],
+    ["Scheme", "scheme", message.scheme ?? "https"],
+    ["Uri", "uri", message.uri],
+    ["Address", "address", message.address],
+    ["Chain", "chainId", message.chainId],
+    ["Statement", "statement", message.statement],
   ] as const;
-  for (const [reason, what, signed, wanted] of rules) {
-    if (wanted !== undefined && signed !== wanted) {
+  for (const [reason, field, signed] of rules) {
+    if (field !== "domain" && !(field in expected)) continue;
+    const wanted = expected[field];
+    // A setting that is missing, or a session that is over: a rule never turns itself off.
+    if (wanted === undefined) {
+      return refuse(reason, `The ${called(field)} to expect is undefined: no message has it`);
+    }
+    if (signed !== wanted) {
       return refuse(
         reason,
-        `The message is signed for ${what} ${signed}, and ${wanted} is expected`,
+        `The ${called(field)} of the message is ${said(signed)}, and ${said(wanted)} is expected`,
       );
     }
   }
@@ -91,7 +105,15 @@ export const verify: (
   Nonces | Transport.Transport
 > = Effect.fnUntraced(function* (signed, expected) {
   const nonces = yield* Nonces;
-  const message = yield* parse(signed.message);
+  // The body of a request is `any`: what came may be nothing of what it should.
+  const { message: text, signature } = (signed ?? {}) as Signed;
+  const message = yield* parse(text);
+  if (!isSignature(signature)) {
+    return yield* new SiweMalformed({
+      field: "signature",
+      message: `A signature is 0x and the hex of ${MAX_SIGNATURE} bytes at most`,
+    });
+  }
   const other = mismatch(message, expected);
   if (other !== undefined) return yield* other;
 
@@ -107,7 +129,7 @@ export const verify: (
     return yield* refuse("Expired", `The message expired at ${DateTime.formatIso(expirationTime)}`);
   }
 
-  if (!(yield* isSigned(message, signed.signature))) {
+  if (!(yield* isSigned(message, signature))) {
     return yield* refuse("Signature", `The signature is not one of ${address} for this message`);
   }
   if (!(yield* nonces.take(message.nonce))) {

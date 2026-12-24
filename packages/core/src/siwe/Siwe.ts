@@ -73,16 +73,22 @@ export interface Signed {
   readonly signature: Hex.Hex;
 }
 
-/** What a server expects of a sign-in. A rule that is left out is not checked. */
+/**
+ * What a server expects of a sign-in. A rule that is left out is not checked. One that is there
+ * is, whatever it holds: `undefined`, from a setting that is missing or a session that is over,
+ * refuses every message.
+ */
 export interface Expected {
-  /** The host of your site, with its port when it has one. Write it down: never read it from the request. */
+  /** The host of your site, with its port when it has one. It comes from your settings, never from the request. */
   readonly domain: string;
   /** What the user signs in to. */
-  readonly uri?: string | undefined;
+  readonly uri?: string;
   /** The scheme of your site. A message without one is for `https`. */
-  readonly scheme?: string | undefined;
+  readonly scheme?: string;
   /** The account, when it is known: an account of yours that confirms an action. */
-  readonly address?: Address.Address | undefined;
+  readonly address?: Address.Address;
   /** The chain of the session. */
-  readonly chainId?: number | undefined;
+  readonly chainId?: number;
+  /** The whole sentence the user read, the words of a ReCap included. */
+  readonly statement?: string;
 }

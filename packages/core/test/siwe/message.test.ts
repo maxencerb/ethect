@@ -134,6 +134,8 @@ describe("Siwe.make", () => {
         [{ domain: "https://example.com" }, "domain"],
         [{ domain: "example.com/login" }, "domain"],
         [{ domain: "example.com\n" }, "domain"],
+        [{ domain: "[::1:2:3:4:5:6:7:8]" }, "domain"],
+        [{ domain: "[1:2:3:4::5:6:7:8]" }, "domain"],
         [{ scheme: "1http" }, "scheme"],
         [{ scheme: "https://" }, "scheme"],
         [{ address: "0x1234" as Address.Address }, "address"],
@@ -228,8 +230,28 @@ describe("Siwe.parse", () => {
     );
   });
 
-  it("reads a text of any length in one pass", () => {
-    const long = "a%41".repeat(250_000);
+  it("refuses a text of more than 65,536 characters before it reads it", () => {
+    const { text } = Effect.runSync(Siwe.make({ ...most, requestId: "a" }));
+    const long = (length: number) =>
+      text.replace("Request ID: a", `Request ID: ${"a".repeat(length - text.length + 1)}`);
+    assert.strictEqual(long(65_536).length, 65_536);
+    assert.isTrue(Result.isSuccess(Siwe.parseResult(long(65_536))));
+    assert.strictEqual(refusal(long(65_537)), "message");
+    // a host this long overflows the stack of a regular expression
+    const host = "a".repeat(9_000_000);
+    assert.strictEqual(refusal(`${host}${text}`), "message");
+    const made = Effect.runSync(Effect.flip(Siwe.make({ ...most, domain: host })));
+    assert.strictEqual(made.field, "domain");
+  });
+
+  it("refuses what is no text", () => {
+    for (const body of [undefined, null, 1, {}, ["a text"]]) {
+      assert.strictEqual(refusal(body as never), "message");
+    }
+  });
+
+  it("reads the longest text in one pass", () => {
+    const long = "a%41".repeat(16_000);
     const { text } = Effect.runSync(Siwe.make({ ...most, domain: "service.org" }));
     const started = performance.now();
     assert.strictEqual(refusal(text.replace(/URI: .*/, `URI: a:${long}é`)), "uri");

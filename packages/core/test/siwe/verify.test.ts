@@ -1,9 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Layer, Redacted, Ref } from "effect";
+import { Cause, DateTime, Effect, Exit, Layer, Redacted, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { privateKeyToAccount } from "viem/accounts";
-import { Hex, Signing, Transport, TransportError } from "../../src/index.ts";
-import { Siwe } from "../../src/siwe.ts";
+import { type Address, Hex, Signing, Transport, TransportError } from "../../src/index.ts";
+import { Recap, Siwe } from "../../src/siwe.ts";
 import { accounts } from "../crypto/keys.ts";
 import * as Vectors from "./vectors/index.ts";
 
@@ -141,6 +141,10 @@ describe("Siwe.verify", () => {
         [{}, { address: bob.address }, "Address"],
         [{ chainId: 10 }, { chainId: 10 }, undefined],
         [{ chainId: 10 }, { chainId: 1 }, "Chain"],
+        [{ statement: "Welcome." }, { statement: "Welcome." }, undefined],
+        [{ statement: "Welcome." }, { statement: "Delete the project X." }, "Statement"],
+        [{}, { statement: "Delete the project X." }, "Statement"],
+        [{ statement: "Welcome." }, {}, undefined],
         // the chain of a key's message is no matter of the node's
         [{ chainId: 10 }, {}, undefined],
       ];
@@ -153,6 +157,103 @@ describe("Siwe.verify", () => {
       }
     }).pipe(server()),
   );
+
+  it.effect("lets nobody in on a server whose domain is not set", () =>
+    Effect.gen(function* () {
+      // The visitor of another site signs in there, with a nonce that site asked for here.
+      const signed = yield* signedBy(alice, { domain: "evil.example" });
+      const domain = process.env["SITE_DOMAIN_THAT_IS_NOT_SET"]!;
+      const error = yield* Effect.flip(Siwe.verify(signed, { domain }));
+      assert.strictEqual(error._tag === "SiweRefused" && error.reason, "Domain");
+      assert.strictEqual(error.message, "The domain to expect is undefined: no message has it");
+      const nothing = {} as Siwe.Expected;
+      assert.strictEqual(yield* reasonOf(Siwe.verify(signed, nothing)), "Domain");
+    }).pipe(server()),
+  );
+
+  it.effect("lets nobody confirm for a session that is over", () =>
+    Effect.gen(function* () {
+      const sessions = new Map<string, Address.Address>();
+      const accountOf = (cookie: string) => sessions.get(cookie)!;
+      const signed = yield* signedBy(bob, { statement: "Delete the project X." });
+      const confirmed = Siwe.verify(signed, {
+        domain: "app.example.com",
+        address: accountOf("session=expired"),
+        statement: "Delete the project X.",
+      });
+      assert.strictEqual(yield* reasonOf(confirmed), "Address");
+    }).pipe(server()),
+  );
+
+  it.effect("refuses a rule that is there and holds undefined, whichever it is", () =>
+    Effect.gen(function* () {
+      const signed = yield* signedBy(alice);
+      const reasons = {
+        scheme: "Scheme",
+        uri: "Uri",
+        address: "Address",
+        chainId: "Chain",
+        statement: "Statement", // the message has none either, and that is no match
+      };
+      for (const [field, reason] of Object.entries(reasons)) {
+        const unset = { ...expected, [field]: undefined } as Siwe.Expected;
+        assert.strictEqual(yield* reasonOf(Siwe.verify(signed, unset)), reason);
+      }
+      yield* Siwe.verify(signed, expected);
+    }).pipe(server()),
+  );
+
+  it.effect("compares the statement with the words of a ReCap in it", () =>
+    Effect.gen(function* () {
+      const files = { att: { "https://api.example.com": { "files/read": [{}] } } };
+      const asked = yield* Recap.fields(files, { statement: "Sign in to Example." });
+      const signed = yield* signedBy(alice, asked);
+      const own = { ...expected, statement: "Sign in to Example." };
+      assert.strictEqual(yield* reasonOf(Siwe.verify(signed, own)), "Statement");
+      yield* Siwe.verify(signed, { ...expected, statement: asked.statement });
+    }).pipe(server()),
+  );
+
+  it.effect("ends in SiweMalformed whatever comes in, and asks the node nothing", () =>
+    Effect.gen(function* () {
+      const { message, signature } = yield* signedBy(alice);
+      const bodies: ReadonlyArray<unknown> = [
+        undefined,
+        null,
+        "",
+        1,
+        [],
+        {},
+        { message },
+        { signature },
+        { message: 1, signature },
+        { message: [message], signature },
+        { message, signature: null },
+        { message, signature: { r: 1n, s: 1n, yParity: 0 } },
+        { message, signature: signature.slice(2) },
+        { message, signature: `${signature}0` },
+        { message, signature: `0x${"0".repeat(65_538)}` },
+        { message: message.padEnd(65_537, " "), signature },
+        { message: `${"a".repeat(9_000_000)}${message}`, signature },
+      ];
+      for (const [index, body] of bodies.entries()) {
+        const exit = yield* Effect.exit(Siwe.verify(body as any, expected));
+        const error = Exit.isFailure(exit) && Cause.squash(exit.cause);
+        assert.instanceOf(error, Siwe.Malformed, `body ${index}`);
+      }
+      yield* Siwe.verify({ message, signature }, expected);
+    }).pipe(server()),
+  );
+
+  it.effect("sends the node a signature of the length a contract may want", () => {
+    const asked: Array<string> = [];
+    return Effect.gen(function* () {
+      const { message } = yield* signedBy(alice);
+      const long = { message, signature: `0x${"ab".repeat(32_768)}` as const };
+      assert.strictEqual(yield* reasonOf(Siwe.verify(long, expected)), "Signature");
+      assert.include(asked, "eth_call");
+    }).pipe(server(on(1, asked)));
+  });
 
   it.effect("holds the times of the message to the Clock", () =>
     Effect.gen(function* () {
@@ -275,7 +376,7 @@ describe("Siwe.verify, on the vectors of the reference", () => {
     "domain binding": "Domain",
     "custom time": "Expired",
     "custom nonce": "Nonce",
-    "malformed signature": "Signature",
+    "malformed signature": "SiweMalformed",
     "wrong signature": "Signature",
     "not yet valid": "NotYetValid",
     "invalid issuedAt": "SiweMalformed",
