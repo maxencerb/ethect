@@ -21,6 +21,7 @@ export {
   coinbasePasskey,
 } from "./account/coinbase.ts";
 export { signer, sponsored } from "./account/signer.ts";
+export { simple7702, simple7702Delegated, type Simple7702Options } from "./account/simple7702.ts";
 
 /** How the operations of an account are numbered. */
 export interface Options {
@@ -45,8 +46,8 @@ export interface Signing extends UserOperation.On {
 }
 
 /**
- * A smart account: a value, that says how one contract takes calls and signatures. `coinbase`
- * makes one, and one of your own is written by hand.
+ * A smart account: a value, that says how one contract takes calls and signatures. `coinbase` and
+ * `simple7702` make one, and one of your own is written by hand.
  */
 export interface SmartAccount {
   readonly address: Address.Address;
