@@ -120,6 +120,8 @@ export const estimate: <
     : [input];
   const fields = calls.map((_, index) => set(Array.isArray(asked) ? asked[index] : asked));
   const encoded = yield* Effect.forEach(calls, Call.encode);
+  const chain = chainOf(yield* Transport.Transport)?.id;
+  yield* Gas.measurable(chain, fields);
   const market = yield* Fees.market;
   const { gas, prices } = yield* Effect.all(
     {
@@ -129,7 +131,7 @@ export const estimate: <
     { concurrency: "unbounded" },
   ).pipe(Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(calls, found))));
   // where the limit is what is paid, and it is known: the chain the transport was given for
-  const whole = chargesLimit(chainOf(yield* Transport.Transport)?.id);
+  const whole = chargesLimit(chain);
   const sum = (of: (gas: Gas.Measured, price: (typeof prices)[number]) => bigint) =>
     gas.reduce((total, each, index) => total + of(each, prices[index]!), 0n);
   return {

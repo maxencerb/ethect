@@ -1,8 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { type Address, Chain, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+import { Effect, Redacted } from "effect";
+import {
+  type Address,
+  Chain,
+  RpcError,
+  Signer,
+  Transport,
+  TransportError,
+  Tx,
+} from "../../src/index.ts";
 import { mainnet } from "../../src/chains.ts";
 import { register } from "../../src/internal/chain.ts";
+import { accounts } from "../crypto/keys.ts";
 
 const poor = `0x${"9d".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
@@ -253,6 +262,23 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
       assert.deepStrictEqual(asked.asked, []);
     }),
+  );
+
+  it.effect("a signer on Monad refuses several once it knows its chain, and asks no more", () =>
+    Effect.gen(function* () {
+      const answering = node({ eth_chainId: () => Effect.succeed("0x8f") });
+      const submit = (fields: Tx.Fields) =>
+        Effect.flatMap(Tx.plan([pay, pay]), ([step]) => Tx.submit(step!, { fields }));
+      const error = yield* answering.provide(Effect.flip(submit({})));
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.deepStrictEqual(answering.asked, ["eth_chainId"]);
+
+      // with the gas of each, nothing is to be measured: it goes on to what is left to ask
+      const set = yield* answering.provide(Effect.flip(submit({ gas: 21_000n })));
+      assert.notStrictEqual(set._tag, "TxUnsupported");
+      assert.notInclude(answering.asked, "eth_simulateV1");
+      assert.include(answering.asked, "eth_getBlockByNumber");
+    }).pipe(Effect.provide(Signer.privateKey(Redacted.make(accounts[0]!.hex)))),
   );
 
   it.effect("an account that cannot pay is told a limit within a small block too", () =>

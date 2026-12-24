@@ -94,9 +94,10 @@ export const sender = (
    * Every transaction with all but its nonce: what `fields` set, and the
    * node's suggestion for the rest.
    *
-   * What the fields make impossible to sign is found first, before the node is
-   * asked anything: a type this library does not serialise, a tip above its
-   * cap. Each transaction is tried with nothing for what is still to be asked.
+   * What is impossible is found first, before the node is asked anything: a
+   * type this library does not serialise, a tip above its cap, several calls on
+   * a chain that measures none together. Each transaction is tried with nothing
+   * for what is still to be asked.
    */
   const prepare = Effect.fnUntraced(function* <E, R>(
     chainId: number,
@@ -117,6 +118,7 @@ export const sender = (
         chainId,
         gas: gas[index] ?? 0n,
       }));
+    yield* Gas.measurable(chainId, fields);
     const drafts = assemble(
       yield* feesOn(Fees.nothing),
       fields.map(({ gas }) => gas),
@@ -127,8 +129,7 @@ export const sender = (
     );
     const market = yield* Fees.market;
     const asked = yield* Effect.all(
-      // the gas first: calls that cannot be measured are refused before the fees are asked
-      { gas: measure(market.blockGas), fees: feesOn(market) },
+      { fees: feesOn(market), gas: measure(market.blockGas) },
       { concurrency: "unbounded" },
     );
     return assemble(asked.fees, asked.gas);

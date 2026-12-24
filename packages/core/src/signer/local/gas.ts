@@ -7,7 +7,6 @@ import { Effect, Predicate } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
-import { chainOf } from "../../internal/chain.ts";
 import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
@@ -17,7 +16,6 @@ import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
-import * as TransportService from "../../transport/service.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -105,6 +103,18 @@ const unsupported = (why: string) =>
     message: `The gas of several calls sent together is measured with eth_simulateV1, since a call may depend on the one before it: ${why}. Set the gas of each call, or send them one at a time`,
   });
 
+/**
+ * Refuses several calls whose gas would have to be measured together where nothing measures it: a
+ * chain that charges for the limit, Monad, gives that limit as what each simulated call used.
+ */
+export const measurable = (
+  chainId: number | undefined,
+  fields: ReadonlyArray<Tx.Fields>,
+): Effect.Effect<void, TxUnsupported> =>
+  chargesLimit(chainId) && fields.length > 1 && fields.some(({ gas }) => gas === undefined)
+    ? Effect.fail(unsupported("on this chain it gives the limit of a call as what the call used"))
+    : Effect.void;
+
 /** A simulated call that succeeded, or why it failed. */
 const succeeded = (
   call: Simulate.Call,
@@ -122,17 +132,11 @@ const succeeded = (
   );
 };
 
-/**
- * Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. Where a
- * chain charges for the limit, Monad, that method measures nothing, and is not asked.
- */
+/** Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. */
 const several = Effect.fnUntraced(function* (
   requests: ReadonlyArray<Request>,
   stateOverrides: StateOverride.StateOverride | undefined,
 ) {
-  if (chargesLimit(chainOf(yield* TransportService.Transport)?.id)) {
-    return yield* unsupported("on this chain it gives the limit of a call as what the call used");
-  }
   const simulated = { calls: requests, ...(stateOverrides !== undefined && { stateOverrides }) };
   const [block] = yield* ask(simulateV1({ blockStateCalls: [simulated] })).pipe(
     Effect.mapError((error) =>
