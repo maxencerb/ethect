@@ -122,6 +122,8 @@ const run = Effect.fnUntraced(function* (
   const presses: Array<{ readonly value: bigint; readonly after: number }> = [];
   /** How much the node had taken when a wait last said that a nonce is lost. */
   const lost = new Map<number, number>();
+  /** How much the node had taken at each reload. */
+  const reloads: Array<number> = [];
   /** The nonces another program used. */
   const outside = new Set<number>();
   /** The waits that go on beside the steps, and how each ended. */
@@ -378,18 +380,33 @@ const run = Effect.fnUntraced(function* (
       if (old !== value && !isLost && !cut.has(old) && !cut.has(nonce)) {
         check(value === 0n || !had.has(value), `${value} came back in the place of ${old}`);
         const replaced = payments.find((payment) => payment.value === old);
-        const isAsked = value !== 0n || replaced === undefined || replaced.isCancelled;
+        // After a reload, nobody knows of what the node forgot there: the nonce may be filled.
+        const now = reloads.filter((taken) => taken <= index).length;
+        const isFilled = replaced !== undefined && replaced.program < now && waited === undefined;
+        const isAsked = value !== 0n || replaced === undefined || replaced.isCancelled || isFilled;
         check(isAsked, `${old} was cancelled, and nobody asked for it`);
       }
       had.add(value);
     }
   };
 
+  /**
+   * Whether another program had its nonce, in a block that was taken back since. The node may have
+   * the bytes of ours still, and nobody can take back what a wait said.
+   */
+  const isBack = (payment: Payment) => {
+    const isTheirs = ({ nonce, value }: Ledger.Entry) =>
+      nonce === nonceOf(payment) && value >= 1_000_000n;
+    return outside.has(nonceOf(payment)) && !node.chain().some(isTheirs);
+  };
+
   const holds = () => {
     const chain = node.chain();
-    for (const { value, told } of payments) {
+    for (const payment of payments) {
+      const { value, told } = payment;
       const isPaid = chain.some((entry) => entry.value === value);
-      if (told === "over") check(!isPaid, `${value} is paid, after a wait said that it is over`);
+      if (told === "over" && !isBack(payment))
+        check(!isPaid, `${value} is paid, after a wait said that it is over`);
     }
     for (let call = 0; call < calls; call++) {
       const paid = signed.filter(
@@ -398,7 +415,8 @@ const run = Effect.fnUntraced(function* (
       // What was cut has no pending. Signed again while the node has it, they are two payments.
       const isOnce = paid.slice(1).every(({ there }, index) => {
         const first = paid[index]!.value;
-        return cut.has(first) && there.has(first);
+        const payment = payments.find(({ value }) => value === first);
+        return (cut.has(first) && there.has(first)) || (payment !== undefined && isBack(payment));
       });
       check(isOnce, `paid twice: ${paid.map(({ value }) => value).join(" and ")}`);
     }
@@ -437,6 +455,7 @@ const run = Effect.fnUntraced(function* (
     else if (step === "reload") {
       for (const { fiber } of beside.splice(0)) yield* Fiber.interrupt(fiber);
       program++;
+      reloads.push(node.taken.length);
       transport = { ...transport };
     } else if (payment === undefined) continue;
     else if (step === "waitBeside") {
