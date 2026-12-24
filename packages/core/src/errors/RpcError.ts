@@ -103,17 +103,21 @@ const revertData = (data: unknown): Hex.Hex | undefined => {
 // QuickNode, BlockRazor), or in words alone, under a code of its own or one that means something
 // else: Base has -32011 and -32007, OnFinality -32029, and most -32005, which is any limit. The
 // words are all there is on a socket. "request limit" alone is said of a range of blocks too,
-// and what is about a range comes first: it may link the page of the limits, and be a 429.
+// and what is about a range comes before it: it may link the page of the limits, and be a 429.
+// Requests in a given time are a rate, whatever else is said.
+const requestsPerTime = /\brequests (?:per|a) (?:second|minute|hour|day|month)\b|\brequests\/s/i;
+
 const rateWords =
-  /\brate.?limit|\brequest rate\b|\brequest limit (?:reached|exceeded)|\btoo many requests\b|\brequests per second\b/i;
+  /\brate.?limit|\brequest rate\b|\brequest limit (?:reached|exceeded)|\btoo many requests\b/i;
 
 const rangeWords =
   /\b(?:block|query|requested) range\b|\branges over\b|\brange \d+ exceeds\b|_getlogs is limited\b/i;
 
 const isRateLimit = ({ code, message, data }: Wire, http: Http | undefined): boolean =>
+  requestsPerTime.test(message) ||
   // Tenderly says it in the data of its error
-  !rangeWords.test(Predicate.isString(data) ? `${message} ${data}` : message) &&
-  (http?.status === 429 || code === 429 || rateWords.test(message));
+  (!rangeWords.test(Predicate.isString(data) ? `${message} ${data}` : message) &&
+    (http?.status === 429 || code === 429 || rateWords.test(message)));
 
 const classify = (error: Wire, http: Http | undefined): Reason =>
   isRevert(error)

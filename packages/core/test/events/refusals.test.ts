@@ -45,7 +45,7 @@ describe("what a node means by refusing a range of blocks", () => {
     for (const { name, source } of answers) {
       assert.match(
         source,
-        /^\/\/ (recorded from \S+ on \d{4}-\d{2}-\d{2}|not recorded: written from the source of )/,
+        /^\/\/ (recorded from \S+ on \d{4}-\d{2}-\d{2}|not recorded: (written from the source of |quoted in https:))/,
         name,
       );
     }
@@ -100,6 +100,29 @@ describe("what a node means by refusing a range of blocks", () => {
     assert.deepStrictEqual(refused("rpc error: query exceeds max block range 500 (tip 9)"), {
       limit: 500n,
     });
+  });
+
+  it("reads a limit written in thousands", () => {
+    assert.deepStrictEqual(refused("eth_getLogs is limited to 10k blocks"), { limit: 10_000n });
+    assert.deepStrictEqual(refused("exceed maximum block range: 2K"), { limit: 2000n });
+  });
+
+  it("reads a limit on requests, or on anything else, as no limit on blocks", () => {
+    for (const message of [
+      "eth_getLogs is limited to 10 requests per second",
+      "eth_getLogs is limited to 5 - requests per minute for your plan",
+      "eth_getLogs is limited to 0 - 5 requests per second",
+    ]) {
+      const error = RpcError.fromWire({ code: -32000, message });
+      assert.strictEqual(error.reason._tag, "RateLimited", message);
+      assert.isUndefined(Refusals.of(error), message);
+    }
+    assert.isUndefined(refused("eth_getLogs is limited to 1 address"));
+    assert.isUndefined(refused("You can make eth_getLogs requests with up to a 4 topic filter"));
+    // a rate that names a range is still a rate
+    assert.isUndefined(
+      refused("block range exceeds limit of 100 blocks at more than 5 requests per second"),
+    );
   });
 
   it("gives no limit when the node says none", () => {
