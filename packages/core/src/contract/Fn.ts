@@ -331,7 +331,10 @@ export const decodeCall = <const Functions extends ReadonlyArray<Any>>(
   | AbiError
   | (Functions[number] extends infer Each
       ? Each extends Fn<string, any, any, any, any, infer F>
-        ? F
+        ? // `any` is that of `Fn.Any`, for a list built at run time: it would hide `AbiError`
+          0 extends 1 & F
+          ? never
+          : F
         : never
       : never)
 > => effectOf(() => calledOf(functions, data)) as never;

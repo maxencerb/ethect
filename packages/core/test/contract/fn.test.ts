@@ -354,6 +354,20 @@ describe("Fn.decodeCall", () => {
     }),
   );
 
+  it.effect("two functions of one selector: the first listed is the one called", () =>
+    Effect.gen(function* () {
+      // both are 0xa9059cbb
+      const other = Fn.nonpayable()("many_msg_babbage", { inputs: [Abi.bytes1] });
+      assert.strictEqual(other.selector, Erc20.transfer.selector);
+      const data = yield* Fn.encode(Erc20.transfer(bob, 5n));
+      const first = yield* Fn.decodeCall([Erc20.transfer, other], data);
+      assert.strictEqual<string>(first.name, "transfer");
+      // no other is tried when the arguments are not those of the first
+      const second = yield* Effect.flip(Fn.decodeCall([other, Erc20.transfer], data));
+      assert.match(second.message, /^many_msg_babbage: /);
+    }),
+  );
+
   it.effect("fails on a call of any other function, and names those it knows", () =>
     Effect.gen(function* () {
       const data = yield* Fn.encode(Erc721.ownerOf(1n));

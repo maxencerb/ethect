@@ -159,6 +159,10 @@ export const received = Effect.map(called, (call) => {
   }
   return undefined;
 });
+// a list built at run time: any function, and still a typed failure
+declare const functions: ReadonlyArray<Fn.Any>;
+const anyCalled = Fn.decodeCall(functions, data);
+expectType<Same<Effect.Error<typeof anyCalled>, AbiError.AbiError>>();
 // @ts-expect-error an event is no function
 export const notCalled = () => Fn.decodeCall([Transfer], data);
 
