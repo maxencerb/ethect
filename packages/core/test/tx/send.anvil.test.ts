@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
-import { type Address, Call, Err, Fn, Revert, RpcError, Signer, Tx } from "../../src/index.ts";
+import { Abi, type Address, Call, Err, Fn, Revert, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
@@ -452,6 +452,34 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.deepStrictEqual(error.receipts, []);
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+anvil("Tx.send: a key, and calls that are not estimated", (it) => {
+  it.effect("one that reverts in its block is read with its own errors first", () =>
+    Effect.gen(function* () {
+      const { alice, vault } = yield* setup;
+      // the error of the vault, as another contract has it
+      class Elsewhere extends Err.make("ERC4626ExceededMaxDeposit", {
+        receiver: Abi.address,
+        assets: Abi.uint256,
+        max: Abi.uint256,
+      }) {}
+      const to = `0x${"9b".repeat(20)}` as Address.Address;
+      const calls = [
+        { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [Elsewhere] })() },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
+      const error = yield* Tx.send(calls, { fields: { gas: 300_000n } }).pipe(Effect.flip);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.strictEqual(error.call, 1);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => receipt.status),
+        ["success", "reverted"],
+      );
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+      assert.notInstanceOf(error.reason, Elsewhere);
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

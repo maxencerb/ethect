@@ -278,6 +278,51 @@ describe("Tx.submit: what the signer answers", () => {
     }),
   );
 
+  it.effect("one call is the one that would revert, and an index of no call says nothing", () =>
+    Effect.gen(function* () {
+      const refusing = <const Calls extends ReadonlyArray<typeof transfer | typeof deposit>>(
+        calls: Calls,
+        call?: number,
+      ) =>
+        Tx.submit(calls).pipe(
+          Effect.flip,
+          scripted({
+            capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+            submit: () =>
+              Effect.fail(new Reverted({ data: overTheCap, ...(call !== undefined && { call }) })),
+          }).provide,
+          onChain(1),
+          Effect.map((error) => {
+            assert.instanceOf(error, Tx.Reverted);
+            assert.instanceOf(error.reason, ExceededMaxDeposit);
+            return "call" in error ? error.call : "none";
+          }),
+        );
+      assert.strictEqual(yield* refusing([deposit]), 0);
+      assert.strictEqual(yield* refusing([deposit], 3), 0);
+      assert.strictEqual(yield* refusing([transfer, deposit], 1), 1);
+      assert.strictEqual(yield* refusing([transfer, deposit], 2), "none");
+      assert.strictEqual(yield* refusing([transfer, deposit], -1), "none");
+    }),
+  );
+
+  it.effect("a signer that cannot say which call names none: the errors of all are read", () =>
+    Effect.gen(function* () {
+      const signer = scripted({
+        capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+        submit: () => Effect.fail(new Reverted({ data: overTheCap })),
+      });
+      const error = yield* Tx.submit([transfer, deposit]).pipe(
+        Effect.flip,
+        signer.provide,
+        onChain(1),
+      );
+      assert.instanceOf(error, Tx.Reverted);
+      assert.isFalse("call" in error);
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+    }),
+  );
+
   it.effect("a revert the node gave no data for is a plain one, with no data", () =>
     Effect.gen(function* () {
       const signer = scripted({
