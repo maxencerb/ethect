@@ -177,10 +177,13 @@ const handler =
           return json(await Effect.runPromise(safe.state));
         case "ask": {
           const { method, params } = await body(request);
-          return json({
-            success: true,
-            data: await Effect.runPromise(safe.answer(method, params)),
-          });
+          const answered = safe.answer(method, params).pipe(
+            Effect.map((data) => ({ success: true, data })),
+            Effect.catchReason("SafeAppError", "Refused", ({ answer }, { message }) =>
+              Effect.succeed({ success: false, error: answer ?? message }),
+            ),
+          );
+          return json(await Effect.runPromise(answered));
         }
         case "click": {
           const { button, id, owner } = await body(request);
@@ -191,8 +194,7 @@ const handler =
           return response.end(html);
       }
     } catch (error) {
-      const { answer, message } = error as { answer?: string; message: string };
-      json({ success: false, error: answer ?? message });
+      json({ success: false, error: (error as Error).message });
     }
   };
 
