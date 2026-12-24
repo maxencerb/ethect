@@ -96,7 +96,7 @@ export const resolver = (
  * yield* Tx.send(records.setText("url", "https://alice.example"))
  * ```
  *
- * It fails with an `EnsError` `"Resolver"` for a name that has no resolver, and for one whose
+ * It fails with an `EnsError` `Resolver` for a name that has no resolver, and for one whose
  * resolver has no function this can write with.
  *
  * ```text

@@ -155,7 +155,7 @@ anvil("Tx.estimate: the fields of a send", (it) => {
       // one wei more is one too many, and the node is not what says it to the program
       yield* Anvil.setBalance(alice, value + maxFee);
       const error = yield* Effect.flip(Tx.send({ to: poor, value: value + 1n }, { fields }));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -186,7 +186,7 @@ anvil("a send the node refuses", (it) => {
         Effect.map(Effect.flip(Tx.send({ to: bob, value }, { fields })), (error) => {
           assert(error._tag === "SignerError", error._tag);
           assert.strictEqual(error.cause?._tag, "RpcError");
-          return error.reason;
+          return error.reason._tag;
         });
       const more = 10n ** 30n;
       // refused while its gas is measured, and refused once it is signed
@@ -207,7 +207,7 @@ anvil("a send the node refuses", (it) => {
   it.effect("is the same Signer.Error for the wallet of the tests", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Tx.send({ to: bob, value: 10n ** 30n }));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(TestSigner.layer())),
   );
 
@@ -234,7 +234,7 @@ anvil("a send the node refuses", (it) => {
       ).pipe(Call.stateOverride({ [place]: { code: ProbeCode.runtime } }), Effect.flip);
       assert.isTrue(error._tag === "TxReverted" && error.reason instanceof Failed);
       const [listed] = [yield* Effect.flip(Tx.estimate(call, { from: poor, fields: [{}, {}] }))];
-      assert.strictEqual(listed._tag === "TxUnsupported" && listed.reason, "signing");
+      assert.strictEqual(listed._tag === "TxUnsupported" && listed.reason._tag, "Signing");
     }),
   );
 });

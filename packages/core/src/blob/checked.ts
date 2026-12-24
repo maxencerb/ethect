@@ -17,7 +17,7 @@ export const checked = <E, R>(source: Layer.Layer<Source, E, R>): Layer.Layer<So
           const blobs = yield* from.blobs(wanted);
           if (blobs.length !== hashes.length) {
             return yield* new BlobError({
-              reason: "Unreachable",
+              reason: { _tag: "Unreachable" },
               message: `The source gave ${blobs.length} blobs for ${hashes.length} names`,
             });
           }
@@ -28,7 +28,7 @@ export const checked = <E, R>(source: Layer.Layer<Source, E, R>): Layer.Layer<So
             );
             if (name !== hashes[index]!.toLowerCase()) {
               return yield* new BlobError({
-                reason: "InvalidBlob",
+                reason: { _tag: "InvalidBlob" },
                 message: `The source gave another blob than the one that was asked for: ${name}, and not ${hashes[index]}`,
               });
             }

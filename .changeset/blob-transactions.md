@@ -13,7 +13,7 @@ const receipt = yield* Tx.send({ to: inbox }, { fields: { sidecar } });
 
 You install the KZG library, `c-kzg` or `micro-eth-signer`: see [Send blobs](https://ethect.dev/guides/blobs/).
 
-**Breaking: `fields` that are of one transaction are refused when they are given once for several.** A `nonce` given once for two calls signed both at that nonce. A list of `fields` has one set for each call, `{}` for a call with nothing to set. Anything else fails with `Tx.Unsupported` `"signing"`, before anything goes out.
+**Breaking: `fields` that are of one transaction are refused when they are given once for several.** A `nonce` given once for two calls signed both at that nonce. A list of `fields` has one set for each call, `{}` for a call with nothing to set. Anything else fails with `Tx.Unsupported` `Signing`, before anything goes out.
 
 ```ts
 // before
@@ -22,4 +22,4 @@ Tx.send([approve, deposit], { fields: { nonce } });
 Tx.send([approve, deposit], { fields: [{ nonce }, { nonce: nonce + 1 }] });
 ```
 
-**Breaking for `TestSigner` with `atomic: "supported"`:** a list of `fields` for calls that run as one is refused with `"atomic"`. It took the first set and dropped the others.
+**Breaking for `TestSigner` with `atomic: "supported"`:** a list of `fields` for calls that run as one is refused with `Atomic`. It took the first set and dropped the others.

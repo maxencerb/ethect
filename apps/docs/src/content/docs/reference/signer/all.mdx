@@ -91,13 +91,13 @@ of them hold.
 - **`from` picks the signer.** Each signer is asked in turn for its accounts, and the first
   that holds the sender signs.
 - **An address held twice goes to the first.** The others are never asked to sign for it.
-- **An account nobody holds is refused** with `"Unauthorized"`.
+- **An account nobody holds is refused** with `Unauthorized`.
 - **A signer that cannot say what it holds is passed over** when another holds the sender. A
   wallet that is not connected does not stop a key from signing. When nobody else holds the
   sender, the failure is that signer's own.
 - **An authorization is signed by the signers that can**, and so is a digest. For an account only
   a wallet holds, [`Signer.signAuthorization`](/reference/signer/sign-authorization/) fails with
-  `"Unauthorized"`.
+  `Unauthorized`.
 - **A handle goes back to the signer of its account.** [`Tx.wait`](/reference/tx/wait/) asks the
   signer that gave it.
 - **Each signer keeps its own way with nonces.** Signers of the same account on the same
@@ -107,7 +107,7 @@ of them hold.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Signer.Error` | `"Unauthorized"` | no signer holds the account asked for |
+| `Signer.Error` | `Unauthorized` | no signer holds the account asked for |
 | what a signer fails with | | building it, listing its accounts, or signing with it |
 
 ## Under the hood

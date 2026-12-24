@@ -1,14 +1,14 @@
 /**
  * A signer that follows the connection of an app.
  *
- * | The state            | `accounts`                     | Everything else                                   |
- * | -------------------- | ------------------------------ | ------------------------------------------------- |
- * | `connected`          | the state's accounts           | the signer of that wallet, built for its provider |
- * | `reconnecting`       | the state's accounts           | as below                                          |
- * | a `reconnect` runs   | waits for it, then as it ended | the same                                          |
- * | the user connects    | `SignerError` `"Disconnected"` | the same. The wallet that is still connected      |
- * | another wallet       |                                | says what became of what it sent: `status`        |
- * | anything else        | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"`                    |
+ * | The state          | `accounts`                     | Everything else                                   |
+ * | ------------------ | ------------------------------ | ------------------------------------------------- |
+ * | `connected`        | the state's accounts           | the signer of that wallet, built for its provider |
+ * | `reconnecting`     | the state's accounts           | as below                                          |
+ * | a `reconnect` runs | waits for it, then as it ended | the same                                          |
+ * | the user connects  | `SignerError` `Disconnected`   | the same. The wallet that is still connected      |
+ * | another wallet     |                                | says what became of what it sent: `status`        |
+ * | anything else      | `SignerError` `Disconnected`   | `SignerError` `Disconnected`                      |
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
 import type { Address } from "../primitives/Address.ts";

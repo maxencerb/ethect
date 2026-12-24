@@ -115,7 +115,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
 
 /**
  * A source whose blobs are compared with the names they were asked by: another blob is an
- * {@link Error} with the reason `"InvalidBlob"`. It computes the commitment of each blob, and no
+ * {@link Error} with the reason `InvalidBlob`. It computes the commitment of each blob, and no
  * proof.
  *
  * ```text
@@ -125,7 +125,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
 export const checked = <E, R>(source: Layer.Layer<Source, E, R>): Layer.Layer<Source, E, R | Kzg> =>
   checkedOf(source);
 
-const absent = (message: string) => new BlobError({ reason: "NotFound", message });
+const absent = (message: string) => new BlobError({ reason: { _tag: "NotFound" }, message });
 
 /**
  * The blobs of a mined transaction, in its order. What the source gives is believed:

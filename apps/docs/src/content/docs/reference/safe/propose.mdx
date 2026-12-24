@@ -108,10 +108,10 @@ with [`Safe.describe`](/reference/safe/waiting/#describe).
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeError` | `"NotEnough"` | `Safe.propose` of a transaction nobody signed |
-| `SafeError` | `"Signature"` | a signature it has is not of the owner it names |
-| `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields. For a text: it was changed on its way |
-| `SafeError` | `"Unreadable"` | `Safe.fromJson`: the text is no transaction of a Safe |
+| `SafeError` | `NotEnough` | `Safe.propose` of a transaction nobody signed |
+| `SafeError` | `Signature` | a signature it has is not of the owner it names |
+| `SafeError` | `Mismatch` | the hash, or the calls, are not those of the fields. For a text: it was changed on its way |
+| `SafeError` | `Unreadable` | `Safe.fromJson`: the text is no transaction of a Safe |
 | `SafeQueueError` | | the queue failed: see [its reasons](/reference/safe/queue/#failures) |
 
 ## Under the hood

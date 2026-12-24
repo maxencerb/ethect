@@ -12,14 +12,14 @@
  *   the code of the account                      eth_getCode(from, "latest")
  *     that of the delegate                       a transaction to itself
  *     none                                       the same, and it delegates in it, once
- *     anything else                              TxUnsupported "atomic". It is not replaced
+ *     anything else                              TxUnsupported Atomic. It is not replaced
  *   a delegation of the account is on its way    it delegates again: the code may change before
  *                                                the batch is mined
  *   the delegate, once per chain                 eth_call of supportsExecutionMode for ERC-7821,
  *                                                eth_getCode for any other
  * ```
  *
- * What it refuses with `"atomic"`, `Tx.send` sends as one transaction per call under `"auto"`.
+ * What it refuses with `Atomic`, `Tx.send` sends as one transaction per call under `"auto"`.
  */
 import { Context, Effect, Layer, Option } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -42,7 +42,7 @@ import { delegating } from "./request.ts";
 
 type Request = Parameters<Sender["Service"]["submit"]>[0];
 
-const refused = (message: string) => new TxUnsupported({ reason: "atomic", message });
+const refused = (message: string) => new TxUnsupported({ reason: { _tag: "Atomic" }, message });
 
 /**
  * Why calls cannot be one transaction of the account to itself, before the chain is asked anything.
@@ -149,7 +149,9 @@ const through = (
 
   /** The call of the account to itself that runs these calls. */
   const asOne = (calls: ReadonlyArray<Execution>) =>
-    Effect.mapError(encoded(delegate, calls), ({ message }) => failed("Unknown", message));
+    Effect.mapError(encoded(delegate, calls), ({ message }) =>
+      failed({ _tag: "Unknown" }, message),
+    );
 
   /**
    * One call of the account to itself, sent as it is. An account that runs another contract is
@@ -186,7 +188,7 @@ const through = (
         ),
         // the node leaves the authorization out: the calls may still go one by one
         Effect.catchIf(
-          (error) => error instanceof TxUnsupported && error.reason === "gas",
+          (error) => error instanceof TxUnsupported && error.reason._tag === "Gas",
           ({ message }) => Effect.fail(refused(message)),
         ),
       );

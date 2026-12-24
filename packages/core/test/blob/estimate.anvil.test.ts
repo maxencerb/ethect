@@ -130,7 +130,10 @@ anvil("the estimate of a transaction that carries blobs", (it) => {
         );
         const sent = yield* Effect.flip(Tx.submit(call, { fields }));
         assert(priced._tag === "TxUnsupported" && sent._tag === "TxUnsupported");
-        assert.deepStrictEqual([priced.reason, priced.message], [sent.reason, sent.message]);
+        assert.deepStrictEqual(
+          [priced.reason._tag, priced.message],
+          [sent.reason._tag, sent.message],
+        );
         assert.lengthOf(counter.requests, 0);
       }
       const delegating = yield* Effect.flip(

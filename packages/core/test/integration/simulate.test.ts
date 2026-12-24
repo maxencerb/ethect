@@ -115,7 +115,7 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         const picked = yield* Effect.result(Tx.simulate(calls, { from: sender, stateOverride }));
         if (Result.isFailure(picked)) {
           assert.instanceOf(picked.failure, Tx.Unsupported);
-          assert.strictEqual(picked.failure.reason, "simulation");
+          assert.strictEqual(picked.failure.reason._tag, "Simulation");
           return void report.notes.add(`neither way: ${picked.failure.message}`);
         }
         const { results, gas } = picked.success;

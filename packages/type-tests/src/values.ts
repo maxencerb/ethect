@@ -6,7 +6,10 @@ import { expectType, type Same } from "./assert.js";
 const made = Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 expectType<Same<typeof made, Effect.Effect<Address.Address, Address.InvalidAddressError>>>();
 expectType<
-  Same<Address.InvalidAddressError["reason"], "Length" | "Characters" | "Checksum" | "Nonce">
+  Same<
+    Address.InvalidAddressError["reason"]["_tag"],
+    "Length" | "Characters" | "Checksum" | "Nonce"
+  >
 >();
 
 // A constant at the top of a file: an address at once, with no effect to run.

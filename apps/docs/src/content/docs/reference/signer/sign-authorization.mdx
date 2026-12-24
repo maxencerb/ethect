@@ -131,9 +131,9 @@ given one.
 | Error | `reason` | When |
 | --- | --- | --- |
 | `Signer.Rejected` | | the account refused, such as a device whose button says no |
-| `Signer.Error` | `"Unauthorized"` | the signer does not hold `from` |
-| `Signer.Error` | `"InvalidKey"` | the signature is not one of the account |
-| `Signer.Error` | `"Unknown"` | `nonce` is not a valid nonce |
+| `Signer.Error` | `Unauthorized` | the signer does not hold `from` |
+| `Signer.Error` | `InvalidKey` | the signature is not one of the account |
+| `Signer.Error` | `Unknown` | `nonce` is not a valid nonce |
 | `RpcError`, `TransportError` | | the node refused, or did not answer |
 
 ## Under the hood

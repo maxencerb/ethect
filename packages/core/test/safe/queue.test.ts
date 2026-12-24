@@ -218,7 +218,7 @@ describe("SafeQueue.layer", () => {
       const refused = yield* Effect.flip(
         queue.use((it) => it.waiting({ safe, chainId: 1 })).pipe(over(service)),
       );
-      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Unreadable" });
+      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Unreadable" } });
     }),
   );
 
@@ -227,13 +227,13 @@ describe("SafeQueue.layer", () => {
       const service = Service.make([alice.address]);
       const long = yield* signedBy([alice], {}, { note: "a".repeat(201) });
       const tooLong = yield* Effect.flip(Safe.propose(long).pipe(over(service)));
-      expect(tooLong).toMatchObject({ _tag: "SafeQueueError", reason: "Refused" });
+      expect(tooLong).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Refused" } });
       expect(tooLong.message).toContain("at most 200 characters");
       const notOwner = yield* Effect.flip(Safe.propose(yield* signedBy([bob])).pipe(over(service)));
-      expect(notOwner).toMatchObject({ reason: "Refused" });
+      expect(notOwner).toMatchObject({ reason: { _tag: "Refused" } });
       expect(notOwner.message).toContain("is not an owner");
       expect(yield* Effect.flip(getting(long).pipe(over(service)))).toMatchObject({
-        reason: "NotFound",
+        reason: { _tag: "NotFound" },
       });
     }),
   );
@@ -245,7 +245,7 @@ describe("SafeQueue.layer", () => {
       });
       const transaction = yield* signedBy([alice]);
       const wanted = yield* Effect.flip(getting(transaction).pipe(over(service)));
-      expect(wanted).toMatchObject({ _tag: "SafeQueueError", reason: "Unauthorized" });
+      expect(wanted).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Unauthorized" } });
       expect(wanted.message).toContain("wants an API key");
       const refused = yield* Effect.flip(
         getting(transaction).pipe(over(service, { apiKey: Redacted.make("old") })),
@@ -299,14 +299,14 @@ describe("SafeQueue.layer", () => {
       for (const nothing of ["nothing", "never"] as const) {
         const silent = Service.make(owners, { before: () => nothing });
         const refused = yield* Effect.flip(getting(transaction).pipe(patiently, over(silent)));
-        expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Unavailable" });
+        expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Unavailable" } });
         expect(silent.received).toHaveLength(3);
       }
       const down = Service.make(owners, {
         before: () => new Response(JSON.stringify({ detail: "Safe unavailable" }), { status: 503 }),
       });
       const refused = yield* Effect.flip(getting(transaction).pipe(patiently, over(down)));
-      expect(refused).toMatchObject({ reason: "Unavailable" });
+      expect(refused).toMatchObject({ reason: { _tag: "Unavailable" } });
       expect(refused.message).toContain("503: Safe unavailable");
     }),
   );
@@ -333,8 +333,11 @@ describe("SafeQueue.layer", () => {
       const now = yield* DateTime.now;
       const long = Service.make(owners, { before: () => tooMany("3600") });
       const refused = yield* Effect.flip(getting(transaction).pipe(over(long)));
-      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "RateLimited" });
-      expect(refused.retryAt).toEqual(DateTime.add(now, { hours: 1 }));
+      expect(refused).toMatchObject({ _tag: "SafeQueueError" });
+      expect(refused.reason).toEqual({
+        _tag: "RateLimited",
+        retryAt: DateTime.add(now, { hours: 1 }),
+      });
       expect(refused.message).toContain("With an API key");
       expect(long.received).toHaveLength(1);
 
@@ -344,7 +347,7 @@ describe("SafeQueue.layer", () => {
       expect(always.received).toHaveLength(4);
       const mute = Service.make(owners, { before: () => tooMany() });
       const unknown = yield* Effect.flip(getting(transaction).pipe(over(mute)));
-      expect(unknown.retryAt).toBeUndefined();
+      expect(unknown.reason).toStrictEqual({ _tag: "RateLimited" });
     }),
   );
 
@@ -408,7 +411,10 @@ describe("SafeQueue.layer", () => {
           before: ({ method }) => (method === "POST" ? answer() : undefined),
         });
         const failed = yield* Effect.flip(Safe.propose(transaction).pipe(over(without)));
-        expect(failed, name).toMatchObject({ _tag: "SafeQueueError", reason: "Unreadable" });
+        expect(failed, name).toMatchObject({
+          _tag: "SafeQueueError",
+          reason: { _tag: "Unreadable" },
+        });
         expect(failed.message).toContain("does not have it");
         expect(failed).not.toHaveProperty("mayHaveIt");
         // it kept it, and says so when it is asked
@@ -426,7 +432,7 @@ describe("SafeQueue.layer", () => {
         before: () => new Response(null, { status: 301, headers: { location: "https://a.b" } }),
       });
       const away = yield* Effect.flip(Safe.propose(transaction).pipe(over(moved)));
-      expect(away).toMatchObject({ reason: "Refused" });
+      expect(away).toMatchObject({ reason: { _tag: "Refused" } });
       expect(away.message).toContain("at another address");
     }),
   );
@@ -481,7 +487,7 @@ describe("SafeQueue.layer", () => {
         // and another transaction under this hash is none
         lie = { value: "1" };
         const refused = yield* Effect.flip(Safe.propose(all));
-        expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Unreadable" });
+        expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Unreadable" } });
         expect(refused.message).toContain("another transaction than");
       }).pipe(over(service));
       // one that takes it and never has it is told so, and is not asked for ever
@@ -493,7 +499,7 @@ describe("SafeQueue.layer", () => {
         yield* Safe.propose({ ...all, confirmations: [first] });
         return yield* Effect.flip(Safe.propose(all));
       }).pipe(over(deaf));
-      expect(lost).toMatchObject({ reason: "Refused" });
+      expect(lost).toMatchObject({ reason: { _tag: "Refused" } });
       expect(lost.message).toContain(`does not keep the signature of ${bob.address}`);
       expect(deaf.received.filter(({ path }) => path.endsWith("/signatures"))).toHaveLength(3);
     }),
@@ -536,7 +542,7 @@ describe("SafeQueue.layer", () => {
       const refused = yield* Effect.flip(
         Safe.propose(transaction).pipe(over(service, { url: "/safe" })),
       );
-      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Refused" });
+      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Refused" } });
       expect(refused.message).toContain("/safe: outside of a page it has to be absolute");
       expect(service.received).toEqual([]);
       const secret = yield* observed(
@@ -561,7 +567,7 @@ describe("SafeQueue.layer", () => {
     Effect.gen(function* () {
       const service = Service.make(owners, { before });
       const refused = yield* Effect.flip(getting(yield* signedBy([alice])).pipe(over(service)));
-      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Unreadable" });
+      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Unreadable" } });
     }),
   );
 
@@ -637,7 +643,7 @@ describe("SafeQueue.memory", () => {
       expect((yield* it.get(all)).confirmations).toEqual([first, second]);
       for (const other of others) {
         expect(yield* it.waiting(other)).toEqual([]);
-        expect(yield* Effect.flip(it.get(other))).toMatchObject({ reason: "NotFound" });
+        expect(yield* Effect.flip(it.get(other))).toMatchObject({ reason: { _tag: "NotFound" } });
         yield* it.put(other);
         expect(yield* it.waiting(other)).toHaveLength(1);
       }
@@ -653,13 +659,13 @@ describe("Safe.propose", () => {
       const unsigned = yield* signedBy([]);
       expect(yield* Effect.flip(Safe.propose(unsigned).pipe(over(service)))).toMatchObject({
         _tag: "SafeError",
-        reason: "NotEnough",
+        reason: { _tag: "NotEnough" },
       });
       const [of] = (yield* signedBy([alice], { nonce: 9 })).confirmations;
       const wrong = { ...unsigned, confirmations: [of!] };
       expect(yield* Effect.flip(Safe.propose(wrong).pipe(over(service)))).toMatchObject({
         _tag: "SafeError",
-        reason: "Signature",
+        reason: { _tag: "Signature" },
       });
       expect(service.received).toEqual([]);
     }),
@@ -690,10 +696,10 @@ describe("Safe.hash", () => {
         const refused = yield* Effect.flip(
           Safe.hash({ safe, chainId: 1, fields: { ...plain, ...fields } }),
         );
-        expect(refused).toMatchObject({ _tag: "SafeError", reason: "Unreadable" });
+        expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Unreadable" } });
       }
       expect(yield* Effect.flip(Safe.hash({ safe, chainId: 0.1, fields: plain }))).toMatchObject({
-        reason: "Unreadable",
+        reason: { _tag: "Unreadable" },
       });
     }),
   );

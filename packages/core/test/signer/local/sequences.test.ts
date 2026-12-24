@@ -278,12 +278,16 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       check(isAsked, `${payment.value} was replaced, and nobody asked for it`);
       payment.told = "over";
       if (isLast(payment)) yield* over(submit(payment.call), 60);
-    } else if (error._tag === "TxLost" && error.nonce !== undefined) {
+    } else if (
+      error._tag === "TxLost" &&
+      error.reason._tag === "UnknownTransaction" &&
+      error.reason.nonce !== undefined
+    ) {
       check(!isWell(payment), `${payment.value} is lost, and nothing lost it`);
       if (payment.told !== "over") payment.told = "lost";
       check(!isOut, `${payment.value} is lost, and the node still has it, or what replaced it`);
       lost.set(nonceOf(payment), taken);
-      if (isLast(payment)) yield* over(submit(payment.call, { nonce: error.nonce }), 60);
+      if (isLast(payment)) yield* over(submit(payment.call, { nonce: error.reason.nonce }), 60);
     }
   });
 

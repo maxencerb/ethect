@@ -347,13 +347,13 @@ describe("Safe.toJson and Safe.fromJson", () => {
         expect(given).not.toBe(text);
         expect(yield* Effect.flip(Safe.fromJson(given))).toMatchObject({
           _tag: "SafeError",
-          reason,
+          reason: { _tag: reason },
         });
       }
       // what is no transaction is written all the same, and refused when it is read
       const never = { ...(yield* made({})), chainId: 0.5 };
       expect(yield* Effect.flip(Safe.fromJson(Safe.toJson(never)))).toMatchObject({
-        reason: "Unreadable",
+        reason: { _tag: "Unreadable" },
       });
     }),
   );
@@ -416,7 +416,7 @@ describe("Safe.pack", () => {
       for (const confirmations of wrong) {
         expect(yield* Effect.flip(Safe.pack(confirmations))).toMatchObject({
           _tag: "SafeError",
-          reason: "Signature",
+          reason: { _tag: "Signature" },
         });
       }
     }),
@@ -445,7 +445,7 @@ describe("a new Safe", () => {
         for (const refused of [Safe.predict(setup), Safe.deploy(setup)]) {
           expect(yield* Effect.flip(refused as Effect.Effect<unknown, unknown>)).toMatchObject({
             _tag: "SafeError",
-            reason: "Setup",
+            reason: { _tag: "Setup" },
           });
         }
       }

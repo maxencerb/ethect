@@ -75,14 +75,14 @@ A read such as `eth_call` is not among them: it goes to your node, through a
 | What stops a request | Code | For ethect |
 | --- | --- | --- |
 | the user refused | `4001` | `SignerRejected` |
-| the wallet did not approve the method | `4200` | `SignerError` `"Unknown"`, with a message that says so |
-| a switch to a chain that was not approved | `4901` | `SignerError` `"Disconnected"`, with the message "Connect again with this chain" |
-| the session is over, its layer is closed, or the relay is away | `4900` | `SignerError` `"Disconnected"` |
-| the wallet did not answer in 15 minutes | `-32603` | `SignerError` `"Unknown"`, and [`Tx.Lost`](/reference/tx/failures/) for a transaction |
+| the wallet did not approve the method | `4200` | `SignerError` `Unknown`, with a message that says so |
+| a switch to a chain that was not approved | `4901` | `SignerError` `Disconnected`, with the message "Connect again with this chain" |
+| the session is over, its layer is closed, or the relay is away | `4900` | `SignerError` `Disconnected` |
+| the wallet did not answer in 15 minutes | `-32603` | `SignerError` `Unknown`, and [`Tx.Lost`](/reference/tx/failures/) for a transaction |
 
 Any other error of the wallet is given as it is. In the last two rows,
-[`WalletConnect.reasonOf`](/walletconnect/#reasonof) says which it was: `"Ended"`, `"Closed"`,
-`"Unreachable"`, `"NoAnswer"`.
+[`WalletConnect.reasonOf`](/walletconnect/#reasonof) says which it was: `Ended`, `Closed`,
+`Unreachable`, `NoAnswer`.
 
 :::caution[Who may have paid]
 - **The request never went out:** the session is over, the relay was not reached, or it refused. `Tx.send`

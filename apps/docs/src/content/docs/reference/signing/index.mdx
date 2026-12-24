@@ -97,7 +97,7 @@ Every constructor gives a layer that provides the
 `Signer.Authorizer`, for [`Signer.signAuthorization`](/reference/signer/sign-authorization/), and
 [`Signer.Digests`](/reference/signer/#signerdigests). A wallet does not.
 
-`Signing.privateKey` fails with `SignerError` `"InvalidKey"` when the value is no key, and
+`Signing.privateKey` fails with `SignerError` `InvalidKey` when the value is no key, and
 `Signing.connected` needs the [`Connection`](/reference/connection/layer/) it follows. The others
 need nothing and cannot fail.
 

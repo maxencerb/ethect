@@ -161,7 +161,7 @@ anvil("A Safe, one step at a time", (it) => {
         notYet: [erin.address],
       });
       const early = yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger)));
-      expect(early).toMatchObject({ _tag: "SafeError", reason: "NotEnough" });
+      expect(early).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotEnough" } });
       expect(early.message).toContain(erin.address);
 
       // and the one who sends it, when they say so
@@ -189,7 +189,7 @@ anvil("A Safe, one step at a time", (it) => {
       expect(
         yield* Effect.flip(Safe.sign(again).pipe(Effect.provide(contractOf(account, bob)))),
       ).toMatchObject({
-        reason: "Signature",
+        reason: { _tag: "Signature" },
       });
     }).pipe(quickly),
   );
@@ -204,7 +204,7 @@ anvil("A Safe, one step at a time", (it) => {
         const refused = yield* Effect.flip(
           Safe.sign(prepared).pipe(Effect.provide(contractOf(account))),
         );
-        expect(refused).toMatchObject({ _tag: "SafeError", reason: "Contract" });
+        expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Contract" } });
         expect(refused.message).toContain("approveHash");
       }),
   );
@@ -226,7 +226,7 @@ anvil("A Safe, one step at a time", (it) => {
         });
         expect(
           yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger))),
-        ).toMatchObject({ reason: "NotEnough" });
+        ).toMatchObject({ reason: { _tag: "NotEnough" } });
       }).pipe(Effect.provide(SafeQueue.memory)),
   );
 
@@ -254,7 +254,7 @@ anvil("A Safe, one step at a time", (it) => {
         confirmedBy: [alice.address],
       });
       expect(yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger)))).toMatchObject({
-        reason: "NotEnough",
+        reason: { _tag: "NotEnough" },
       });
     }).pipe(Effect.provide(SafeQueue.memory)),
   );
@@ -264,7 +264,7 @@ anvil("A Safe, one step at a time", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const prepared = yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]);
       const refused = yield* Effect.flip(Safe.execute(prepared).pipe(as(alice)));
-      expect(refused).toMatchObject({ _tag: "SafeError", reason: "NotEnough" });
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotEnough" } });
       expect(refused.message).toContain("Safe.sign");
     }),
   );
@@ -295,7 +295,7 @@ anvil("A Safe, one step at a time", (it) => {
         for (const refused of asked) {
           expect(yield* Effect.flip(refused as Effect.Effect<unknown, unknown>)).toMatchObject({
             _tag: "SafeError",
-            reason: "Mismatch",
+            reason: { _tag: "Mismatch" },
           });
         }
       }
@@ -307,14 +307,14 @@ anvil("A Safe, one step at a time", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const later = yield* Safe.sign(yield* Safe.prepare(safe, [], { nonce: 1 }));
       const early = yield* Effect.flip(Safe.execute(later));
-      expect(early).toMatchObject({ reason: "Nonce" });
+      expect(early).toMatchObject({ reason: { _tag: "Nonce" } });
       expect(early.message).toContain("the nonce 0 comes before");
 
       yield* run(safe, []);
       yield* Tx.wait(yield* Safe.execute(later));
-      expect(yield* Effect.flip(Safe.execute(later))).toMatchObject({ reason: "Nonce" });
+      expect(yield* Effect.flip(Safe.execute(later))).toMatchObject({ reason: { _tag: "Nonce" } });
       expect(yield* Effect.flip(Safe.prepare(safe, [], { nonce: 1 }))).toMatchObject({
-        reason: "Nonce",
+        reason: { _tag: "Nonce" },
       });
     }).pipe(quickly, as(alice)),
   );
@@ -474,7 +474,7 @@ anvil("A Safe, one step at a time", (it) => {
       expect(after.modules).toEqual(newest.filter((_, index) => index !== 0 && index !== 2));
       expect(after.fallbackHandler).toBeUndefined();
       expect(yield* Effect.flip(Safe.previous(ABC, dan.address))).toMatchObject({
-        reason: "Setup",
+        reason: { _tag: "Setup" },
       });
     }).pipe(quickly, as(alice)),
   );
@@ -500,7 +500,7 @@ anvil("A Safe, one step at a time", (it) => {
         >;
         for (const refused of asked) {
           const error = yield* Effect.flip(refused as Effect.Effect<unknown, unknown>);
-          expect(error).toMatchObject({ _tag: "SafeError", reason: "NotASafe" });
+          expect(error).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotASafe" } });
           expect((error as Error).message).toContain(address);
         }
       }
@@ -515,7 +515,7 @@ anvil("A Safe, one step at a time", (it) => {
       ];
       const { safe } = yield* Safes.make({ owners: ABC, missing: ["multiSendCallOnly"] });
       expect(yield* Effect.flip(Safe.prepare(safe, several))).toMatchObject({
-        reason: "NoMultiSend",
+        reason: { _tag: "NoMultiSend" },
       });
       yield* Safes.published("1.3.0");
       yield* run(safe, several);
@@ -527,7 +527,7 @@ anvil("A Safe, one step at a time", (it) => {
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
       const created = yield* Effect.flip(Safe.prepare(safe, [{ data: ProbeCode.creation }]));
-      expect(created).toMatchObject({ _tag: "TxUnsupported", reason: "creation" });
+      expect(created).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Creation" } });
 
       const prepared = yield* Safe.prepare(safe, []);
       const elsewhere = { ...prepared, chainId: 1 };
@@ -547,11 +547,11 @@ anvil("A Safe, one step at a time", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const prepared = yield* Safe.prepare(safe, []);
       const refused = yield* Effect.flip(Safe.sign(prepared).pipe(as(dan)));
-      expect(refused).toMatchObject({ _tag: "SafeError", reason: "NotAnOwner" });
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotAnOwner" } });
       expect(refused.message).toContain(alice.address);
       expect(
         yield* Effect.flip(Safe.sign(prepared, { owner: bob.address }).pipe(as(alice))),
-      ).toMatchObject({ reason: "NotAnOwner" });
+      ).toMatchObject({ reason: { _tag: "NotAnOwner" } });
     }),
   );
 });

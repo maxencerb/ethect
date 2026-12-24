@@ -525,7 +525,7 @@ export const layer = (
         yield* wallet.answered(chainId);
         if (chainId !== asked) {
           return yield* new SignerError({
-            reason: "ChainMismatch",
+            reason: { _tag: "ChainMismatch" },
             message: `The wallet said it switched to chain ${asked}, and it is on chain ${chainId}`,
           });
         }

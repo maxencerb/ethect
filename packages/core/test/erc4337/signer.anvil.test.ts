@@ -113,7 +113,10 @@ anvil("A smart account: what a program is given", (it) => {
       const handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from, chainId: 31337 } as const;
       const error = yield* Effect.flip(Tx.wait(handle));
       assert(error._tag === "TxLost" && error.cause?._tag === "SignerError");
-      assert.deepStrictEqual([error.reason, error.cause.reason], ["unknownBatch", "UnknownBatch"]);
+      assert.deepStrictEqual(
+        [error.reason._tag, error.cause.reason._tag],
+        ["UnknownBatch", "UnknownBatch"],
+      );
     }).pipe(Effect.provide(Owned())),
   );
 
@@ -364,7 +367,7 @@ anvil("A smart account: what is refused", (it) => {
       const { token } = yield* setup;
       const me = yield* Signer.address;
       const { error, refusal } = yield* refused(Tx.send(giving(token, me)));
-      assert.deepStrictEqual([refusal.reason, refusal.code], ["CannotPay", "AA21"]);
+      assert.deepStrictEqual([refusal.reason._tag, refusal.code], ["CannotPay", "AA21"]);
       assert.match(
         error.message,
         new RegExp(
@@ -395,7 +398,7 @@ anvil("A smart account: what is refused", (it) => {
         Effect.gen(function* () {
           const me = yield* Signer.address;
           const { error, refusal } = yield* refused(Tx.send(giving(token, me)));
-          assert.strictEqual(refusal.reason, "CannotPay");
+          assert.strictEqual(refusal.reason._tag, "CannotPay");
           return error.message.replace(me, "A").split(" (the")[0]!;
         }).pipe(Effect.provide(Mine()), strict(estimates));
       assert.match(
@@ -419,7 +422,7 @@ anvil("A smart account: what is refused", (it) => {
         ),
       );
       const error = yield* Effect.flip(Effect.provide(elsewhere, Owned()));
-      assert.deepStrictEqual(error._tag === "SignerError" && [error.reason, error.message], [
+      assert.deepStrictEqual(error._tag === "SignerError" && [error.reason._tag, error.message], [
         "ChainMismatch",
         "The calls are for chain 1, and the bundler is on chain 31337",
       ]);
@@ -450,12 +453,12 @@ anvil("A smart account: what is refused", (it) => {
       const { refusal } = yield* refused(Tx.send(Token(token).transfer(bob, 1n))).pipe(
         Effect.provide(Owned(1, { existing: { address: me, ownerIndex: 0 } })),
       );
-      assert.deepStrictEqual([refusal.reason, refusal.code], ["Signature", "AA24"]);
+      assert.deepStrictEqual([refusal.reason._tag, refusal.code], ["Signature", "AA24"]);
       // said before anything is asked: this key is not in the address
       const error = yield* Effect.flip(
         Effect.provide(Signer.address, Owned(1, { owners: [accounts[0]!.address] })),
       );
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
     }),
   );
 
@@ -477,8 +480,8 @@ anvil("A smart account: what is refused", (it) => {
         yield* Effect.flip(Signer.signTransaction(one)),
       ];
       assert.deepStrictEqual(
-        reasons.map((error) => error._tag === "TxUnsupported" && error.reason),
-        ["creation", "signing", "signing", "capability", "signing"],
+        reasons.map((error) => error._tag === "TxUnsupported" && error.reason._tag),
+        ["Creation", "Signing", "Signing", "Capability", "Signing"],
       );
     }).pipe(Effect.provide(Owned())),
   );
@@ -498,8 +501,8 @@ anvil("A smart account: what is refused", (it) => {
           yield* Effect.flip(Tx.send(calls, { capabilities: paid })),
         ];
         assert.deepStrictEqual(
-          refused.map((error) => error._tag === "TxUnsupported" && error.reason),
-          ["creation", "signing", "signing", "capability"],
+          refused.map((error) => error._tag === "TxUnsupported" && error.reason._tag),
+          ["Creation", "Signing", "Signing", "Capability"],
         );
       }).pipe(Effect.provide(Mine()), provide);
       assert.strictEqual(operations.length, 0);
@@ -516,7 +519,7 @@ anvil("A smart account: what is refused", (it) => {
         const fields = [{ gas: 111_111n }, { gas: 222_222n }];
         yield* Tx.send(calls, { fields });
         const error = yield* Effect.flip(Tx.send(calls, { fields, batch: "atomic" }));
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
       }).pipe(Effect.provide(Mine()), provide);
       assert.deepStrictEqual(
         operations.map(({ callGasLimit }) => Number(callGasLimit)),

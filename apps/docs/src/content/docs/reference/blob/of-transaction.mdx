@@ -29,7 +29,7 @@ Ethereum node does not keep blobs, and a beacon node keeps them for 18 days.
 ### Check them
 
 The source is trusted for what is in the blobs. `Blob.checked(source)` compares each one with its
-name on chain, and fails with `"InvalidBlob"` when it is another blob.
+name on chain, and fails with `InvalidBlob` when it is another blob.
 
 ```ts {6-8}
 import { Layer } from "effect";
@@ -52,7 +52,7 @@ computes no proof, which is the slow part.
 
 Ask an archive when the beacon node does not have them any more.
 
-```ts {10-13}
+```ts {10-12}
 import { Effect, type Layer } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
@@ -62,9 +62,8 @@ declare const Archive: Layer.Layer<Blob.Source>;
 const read = (hash: Hash.Hash) =>
   Blob.ofTransaction(hash).pipe(
     Effect.provide(Beacon),
-    Effect.catchIf(
-      (error) => error._tag === "BlobError" && error.reason === "NotFound",
-      () => Blob.ofTransaction(hash).pipe(Effect.provide(Archive)),
+    Effect.catchReason("BlobError", "NotFound", () =>
+      Blob.ofTransaction(hash).pipe(Effect.provide(Archive)),
     ),
   );
 ```
@@ -108,14 +107,14 @@ const Beacon = Layer.unwrap(
 **Most beacon nodes keep a part of each blob**, since the Fusaka upgrade in December 2025. They
 answer that they do not have it. Ask your provider for a node that serves whole blobs.
 
-Each request has 30 seconds to be answered. After that, the read fails with `"Unreachable"`.
+Each request has 30 seconds to be answered. After that, the read fails with `Unreachable`.
 
 ## Source
 
 The service that has the blobs of mined transactions. Provide your own for an archive, or for a
 test. Here it is over [anvil](/rpc/anvil/blobs/), which keeps the blobs it was sent:
 
-```ts {8-14}
+```ts {8-17}
 import { Effect, Layer } from "effect";
 import { Blob, Transport } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -128,7 +127,8 @@ const OfAnvil = Layer.effect(Blob.Source)(
         Anvil.getBlobsByTransactionHash(transaction).pipe(
           Effect.provideService(Transport.Transport, node),
           Effect.mapError(
-            ({ message }) => new Blob.Error({ reason: "Unreachable", message }),
+            ({ message }) =>
+              new Blob.Error({ reason: { _tag: "Unreachable" }, message }),
           ),
           Effect.map((blobs) => blobs ?? []),
         ),
@@ -151,11 +151,11 @@ It gives one blob for each of `hashes`, in the same order.
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| [`Blob.Error`](/reference/blob/#failures) | `"NotFound"` | the node knows no such transaction, it is in no block yet, or it carries no blobs |
-| `Blob.Error` | `"NotFound"` | the beacon node does not have a blob: it is too old, or the node keeps a part of it. Or the node is of another chain |
-| `Blob.Error` | `"Unreachable"` | the beacon node did not answer in 30 seconds, or its answer cannot be read |
-| `Blob.Error` | `"InvalidBlob"` | with [`Blob.checked`](#check-them): the source gave another blob |
-| `Blob.Error` | `"Kzg"` | with `Blob.checked`: the KZG library failed |
+| [`Blob.Error`](/reference/blob/#failures) | `NotFound` | the node knows no such transaction, it is in no block yet, or it carries no blobs |
+| `Blob.Error` | `NotFound` | the beacon node does not have a blob: it is too old, or the node keeps a part of it. Or the node is of another chain |
+| `Blob.Error` | `Unreachable` | the beacon node did not answer in 30 seconds, or its answer cannot be read |
+| `Blob.Error` | `InvalidBlob` | with [`Blob.checked`](#check-them): the source gave another blob |
+| `Blob.Error` | `Kzg` | with `Blob.checked`: the KZG library failed |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | your node refused, or did not answer |
 
 `message` says which node, and which blob.

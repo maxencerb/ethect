@@ -69,7 +69,10 @@ describe("the types of Ens", () => {
     );
     expectTypeOf(handled).toEqualTypeOf<
       Effect.Effect<
-        Option.Option<Address.Address> | "InvalidName" | "Gateway" | "Resolver",
+        | Option.Option<Address.Address>
+        | { readonly _tag: "InvalidName" }
+        | { readonly _tag: "Gateway" }
+        | { readonly _tag: "Resolver" },
         RpcError.RpcError | TransportError.TransportError,
         Ens.Ens
       >

@@ -230,7 +230,7 @@ anvil("a transaction that carries blobs", (it) => {
       }).pipe(counter.provide);
       // the account would have to delegate in the same transaction
       const error = yield* Effect.flip(send);
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Signing");
       assert.include(error.message, "delegate first, in a transaction of its own");
       yield* Delegation.set(simple7702.address);
       const nonce = yield* mined(alice.address);
@@ -314,7 +314,7 @@ anvil("a transaction that carries blobs", (it) => {
       ] as const;
       for (const [hash, message] of cases) {
         const error = yield* Effect.flip(Blob.ofTransaction(hash));
-        assert.strictEqual(error._tag === "BlobError" && error.reason, "NotFound", message);
+        assert.strictEqual(error._tag === "BlobError" && error.reason._tag, "NotFound", message);
         assert.include(error.message, message);
         assert.include(error.message, hash);
       }
@@ -324,14 +324,16 @@ anvil("a transaction that carries blobs", (it) => {
 
 anvil("what is of one transaction, given once for several calls,", (it) => {
   /** A signer that takes calls alone, and refuses them together for this reason. */
-  const refusing = (reason: Tx.Unsupported["reason"]) =>
+  const refusing = (reason: Tx.Unsupported["reason"]["_tag"]) =>
     Effect.updateService(Signer.Sender, (sender) =>
       Signer.Sender.of({
         ...sender,
         submit: (request) =>
           request.calls.length === 1
             ? sender.submit(request)
-            : Effect.fail(new Tx.Unsupported({ reason, message: "Not these together" })),
+            : Effect.fail(
+                new Tx.Unsupported({ reason: { _tag: reason }, message: "Not these together" }),
+              ),
       }),
     );
 
@@ -339,10 +341,10 @@ anvil("what is of one transaction, given once for several calls,", (it) => {
     Effect.gen(function* () {
       const sidecar = yield* sidecarOf(first);
       const cases = [
-        ["atomic", "sidecar", { sidecar }],
-        ["upgradeRejected", "sidecar", { sidecar }],
-        ["gas", "sidecar", { sidecar }],
-        ["atomic", "nonce", { nonce: 0 }],
+        ["Atomic", "sidecar", { sidecar }],
+        ["UpgradeRejected", "sidecar", { sidecar }],
+        ["Gas", "sidecar", { sidecar }],
+        ["Atomic", "nonce", { nonce: 0 }],
       ] as const;
       for (const [reason, name, fields] of cases) {
         const counter = Counting.make();
@@ -351,7 +353,7 @@ anvil("what is of one transaction, given once for several calls,", (it) => {
           Effect.flip,
           counter.provide,
         );
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing", reason);
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Signing", reason);
         assert.strictEqual(
           error.message,
           `${name} is of one transaction, and these calls take 3: give fields as a list, with it at the place of its call. They do not go as one: Not these together`,
@@ -361,7 +363,7 @@ anvil("what is of one transaction, given once for several calls,", (it) => {
       }
       // at the place of its call, it goes out with that one
       const receipts = yield* Tx.send([pay, pay], { fields: [{}, { sidecar }] }).pipe(
-        refusing("atomic"),
+        refusing("Atomic"),
       );
       assert.deepStrictEqual(
         receipts.map(({ type }) => type),
@@ -376,38 +378,38 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
   const cases: ReadonlyArray<
     readonly [
       what: string,
-      reason: Tx.Unsupported["reason"],
+      reason: Tx.Unsupported["reason"]["_tag"],
       message: string,
       submit: (sidecar: Blob.Sidecar) => Effect.Effect<unknown, { readonly message: string }, any>,
     ]
   > = [
     [
       "with each of several calls",
-      "signing",
+      "Signing",
       "sidecar is of one transaction, and these calls take 2: give fields as a list",
       (sidecar) => Tx.submit([pay, pay], { fields: { sidecar } }),
     ],
     [
       "with each of several calls that go one by one",
-      "signing",
+      "Signing",
       "sidecar is of one transaction, and these calls take 2: give fields as a list",
       (sidecar) => Tx.send([pay, pay], { batch: "never", fields: { sidecar } }),
     ],
     [
       "beside another type",
-      "signing",
+      "Signing",
       "and no gasPrice: leave out type",
       (sidecar) => Tx.submit(pay, { fields: { sidecar, type: "eip1559" } }),
     ],
     [
       "beside the price of an older transaction",
-      "signing",
+      "Signing",
       "and no gasPrice: leave out gasPrice",
       (sidecar) => Tx.submit(pay, { fields: { sidecar, gasPrice: 1n } }),
     ],
     [
       "when a commitment has another size",
-      "signing",
+      "Signing",
       "commitments[0] is not 48 bytes of hex",
       ({ blobs, proofs }) =>
         Tx.submit(pay, {
@@ -416,7 +418,7 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
     ],
     [
       "when a proof has another size",
-      "signing",
+      "Signing",
       "proofs[127] is not 48 bytes of hex",
       ({ blobs, commitments, proofs }) =>
         Tx.submit(pay, {
@@ -431,31 +433,31 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
     ],
     [
       "when what was stored is no sidecar",
-      "signing",
+      "Signing",
       "blobs, commitments and proofs are three lists",
       () => Tx.submit(pay, { fields: { sidecar: new Blob.Sidecar({} as Blob.Sidecar) } }),
     ],
     [
       "with a deployment",
-      "creation",
+      "Creation",
       "or blobs (EIP-4844) deploys no contract",
       (sidecar) => Tx.submit({ data: "0x5f5ff3" }, { fields: { sidecar, gas: 100_000n } }),
     ],
     [
       "beside authorizations",
-      "signing",
+      "Signing",
       "and not both",
       (sidecar) => Tx.submit(pay, { fields: { sidecar, authorizationList: [] } }),
     ],
     [
       "beside a delegation of the account",
-      "signing",
+      "Signing",
       "and not both",
       (sidecar) => Tx.submit(pay, { fields: { sidecar } }).pipe(Tx.delegate(simple7702.address)),
     ],
     [
       "when a proof is missing",
-      "signing",
+      "Signing",
       "1 commitments and 127 proofs for 1 blobs",
       ({ blobs, commitments, proofs }) =>
         Tx.submit(pay, {
@@ -466,7 +468,7 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
     ],
     [
       "when a blob is no blob",
-      "signing",
+      "Signing",
       "blobs[0] is not 131072 bytes of hex",
       ({ commitments, proofs }) =>
         Tx.submit(pay, {
@@ -475,7 +477,7 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
     ],
     [
       "when there are more than six",
-      "signing",
+      "Signing",
       "from 1 to 6 blobs, and these are 7",
       ({ blobs, commitments, proofs }) => {
         const seven = <A>(list: ReadonlyArray<A>) => Array.from({ length: 7 }, () => list).flat();
@@ -496,7 +498,7 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
       const counter = Counting.make();
       const error = yield* Effect.flip(submit(yield* sidecar)).pipe(counter.provide);
       assert.strictEqual((error as Tx.Unsupported)._tag, "TxUnsupported", error.message);
-      assert.strictEqual((error as Tx.Unsupported).reason, reason);
+      assert.strictEqual((error as Tx.Unsupported).reason._tag, reason);
       assert.include(error.message, message);
       assert.deepStrictEqual(
         [...new Set(counter.requests.map(({ method }) => method))],
@@ -525,7 +527,7 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
           Effect.flip(send).pipe(answeringFee(answer)),
         );
         for (const error of errors) {
-          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Signing");
           assert.include(error.message, "The node gives no blob fee");
         }
         assert.strictEqual(yield* mined(alice.address), 0);

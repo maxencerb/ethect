@@ -35,7 +35,7 @@ const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error):
     case "TransportError":
       return "The network does not answer. Try again in a moment";
     case "SignerError":
-      return error.reason === "InsufficientFunds"
+      return error.reason._tag === "InsufficientFunds"
         ? "Keep some ether to pay for the gas"
         : error.message;
     default:

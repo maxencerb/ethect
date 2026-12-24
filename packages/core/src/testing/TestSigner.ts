@@ -99,7 +99,7 @@ const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
   Effect.mapError(asked, (cause) =>
     isRefusal(cause, "eth_sendTransaction")
       ? cause
-      : new TxLost({ reason: "unanswered", receipts: [], cause }),
+      : new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause }),
   );
 
 /** The receipts of those that are in a block, as far as the node says. */
@@ -113,7 +113,7 @@ const minedOf = (hashes: ReadonlyArray<Hash.Hash>) =>
 
 const noKey = (what: string) =>
   new SignerError({
-    reason: "Unknown",
+    reason: { _tag: "Unknown" },
     message: `TestSigner holds no key, so it signs no ${what}. Use Signer.privateKey with a key of the node, or Signer.wallet over a TestWallet`,
   });
 
@@ -177,7 +177,10 @@ const service = (
   ) =>
     Effect.gen(function* () {
       if (atomic === "unsupported") {
-        return yield* unsupported("atomic", "This TestSigner runs no several calls as one");
+        return yield* unsupported(
+          { _tag: "Atomic" },
+          "This TestSigner runs no several calls as one",
+        );
       }
       const refused = listed(fields);
       if (refused !== undefined) return yield* refused;
@@ -209,18 +212,21 @@ const service = (
         Effect.gen(function* () {
           if (delegate !== undefined) {
             return yield* unsupported(
-              "signing",
+              { _tag: "Signing" },
               "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
             );
           }
           const lacking = Batch.required(capabilities);
           if (lacking !== undefined) {
-            return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
+            return yield* unsupported(
+              { _tag: "Capability" },
+              `TestSigner has no capability "${lacking}"`,
+            );
           }
           const fields = ofEach(calls, given);
           if (fields.some(blobbed)) {
             return yield* unsupported(
-              "signing",
+              { _tag: "Signing" },
               "TestSigner sends no blobs: send them with Signer.privateKey",
             );
           }
@@ -237,7 +243,7 @@ const service = (
         Effect.gen(function* () {
           if (handle.kind !== KIND) {
             return yield* new SignerError({
-              reason: "UnknownBatch",
+              reason: { _tag: "UnknownBatch" },
               message: `TestSigner gave no handle of the kind "${handle.kind}"`,
             });
           }
@@ -248,7 +254,7 @@ const service = (
           if (standing === "pending") return { _tag: standing };
           if (standing === "dropped") {
             return yield* new SignerError({
-              reason: "UnknownBatch",
+              reason: { _tag: "UnknownBatch" },
               message: `The node does not know the transaction ${handle.id}: it forgot it, or it was started again`,
             });
           }
@@ -262,7 +268,10 @@ const service = (
         ),
       signTransaction: () =>
         Effect.fail(
-          unsupported("signing", "TestSigner holds no key: it signs nothing without sending"),
+          unsupported(
+            { _tag: "Signing" },
+            "TestSigner holds no key: it signs nothing without sending",
+          ),
         ),
     },
   };

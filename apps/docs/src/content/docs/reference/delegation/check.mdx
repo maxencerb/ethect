@@ -41,15 +41,18 @@ A chain passes over an authorization it does not take. The transaction is mined,
 
 ### Say why
 
-```ts {7-8}
+```ts {7-12}
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 import type { Authorization } from "@ethect/core/rpc";
 
 const explained = (authorization: Authorization.Authorization) =>
   Delegation.check(authorization).pipe(
-    Effect.catchTag("DelegationSkipped", (error) =>
-      Effect.succeed(error.reason === "nonce" ? "sign again" : error.message),
+    Effect.catchReason(
+      "DelegationSkipped",
+      "Nonce",
+      () => Effect.succeed("sign again"),
+      (_, { message }) => Effect.succeed(message),
     ),
   );
 ```
@@ -74,12 +77,12 @@ What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives.
 
 | `reason` | The chain would pass over it because |
 | --- | --- |
-| `"signature"` | the signature is not valid |
-| `"chain"` | it is for another chain |
-| `"code"` | the account is a contract |
-| `"nonce"` | the account is not at that nonce: it has sent something since, or not enough yet |
+| `Signature` | the signature is not valid |
+| `Chain` | it is for another chain |
+| `Code` | the account is a contract |
+| `Nonce` | the account is not at that nonce: it has sent something since, or not enough yet |
 
-`authority` is the account that signed, left out for `"signature"`. `message` says the whole.
+`authority` is the account that signed, left out for `Signature`. `message` says the whole.
 [`Err.schema(Delegation.Skipped)`](/reference/err/schema/) is its Schema, to send it from a
 server.
 

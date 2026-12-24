@@ -13,7 +13,7 @@ const vault = yield* deployVault(token, 100n).pipe(Tx.send, Effect.flatMap(Deplo
 
 `Deploy.deterministic` gives it an address known before, the same on every chain. See [Deploy a contract](https://ethect.dev/guides/deploy/).
 
-**Breaking: a deployment, a call without `to`, goes in no batch of a wallet.** It is a signature of its own, and with `batch: "atomic"` it fails with `Tx.Unsupported` `"creation"`, with `TestSigner` too, which said `"atomic"`.
+**Breaking: a deployment, a call without `to`, goes in no batch of a wallet.** It is a signature of its own, and with `batch: "atomic"` it fails with `Tx.Unsupported` `Creation`, with `TestSigner` too, which said `Atomic`.
 
 ```ts
 // before: in one batch

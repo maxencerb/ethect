@@ -220,8 +220,8 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual(
-        [error.reason, error.transaction, error.replacedBy, error.receipts],
-        ["cancelled", hash, cancel, []],
+        [error.reason._tag, error.transaction, error.replacedBy, error.receipts],
+        ["Cancelled", hash, cancel, []],
       );
       assert.strictEqual(
         error.message,
@@ -249,7 +249,7 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       yield* later;
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["nonceTaken", bumped]);
+      assert.deepStrictEqual(error.reason, { _tag: "NonceTaken", replacedBy: bumped });
       // it might be of a type whose nonces are not the account's: the node would have it still
       assert.strictEqual(requests.count("eth_getTransactionByHash"), 1);
     }),
@@ -275,7 +275,7 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       const contents = [contentOf({ to: bob, data: "0x", value: 2n })];
       const error = yield* Effect.flip(afterwards(Tx.wait({ ...pending, contents })));
       assert.instanceOf(error, Tx.Dropped);
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", bumped]);
+      assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", bumped]);
       // and with nothing kept but its hash, the node does not know it: nobody can say
       assert.isNull(yield* Eth.getTransactionByHash(hash));
     }),
@@ -313,8 +313,8 @@ anvil("Tx.wait: what a wallet sent, waited for after a reload", (it) => {
         assert.instanceOf(error, Tx.Lost);
         assert.isFalse(Tx.isOutcome(error));
         assert.deepStrictEqual(
-          [error.reason, error.transaction],
-          ["unknownTransaction", pending.hashes[0]],
+          [error.reason._tag, error.transaction],
+          ["UnknownTransaction", pending.hashes[0]],
         );
         assert.include(error.message, "look in the wallet before you sign again");
       }),
@@ -359,7 +359,10 @@ anvil("Tx.wait: a hash nobody knows", (it) => {
       yield* Chain.mine();
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", nobody]);
+      assert.deepStrictEqual(
+        [error.reason._tag, error.transaction],
+        ["UnknownTransaction", nobody],
+      );
       assert.include(error.message, "look in the wallet before you sign again");
     }),
   );
@@ -615,7 +618,7 @@ anvil("Tx.wait: a transaction that went to a private relay", (it) => {
       yield* Chain.mine();
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", other]);
+      assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Cancelled", other]);
     }).pipe(requests.provide);
   });
 });

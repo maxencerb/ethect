@@ -368,7 +368,7 @@ anvil("Deploy: in a wallet", (it) => {
         return [planned, sent, submitted, paid];
       });
       for (const error of yield* refused.pipe(sign)) {
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "creation");
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Creation");
         assert.include(error.message, "Deploy.deterministic");
       }
       assert.deepStrictEqual(yield* signed, []);

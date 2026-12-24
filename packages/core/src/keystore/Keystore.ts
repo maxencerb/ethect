@@ -20,7 +20,7 @@ const failed = (reason: KeystoreError["reason"], message: string) =>
   new KeystoreError({ reason, message });
 
 /** Its message is the same for any key: it quotes nothing. */
-const invalidKey = () => failed("InvalidKey", new Secp256k1.InvalidKey().message);
+const invalidKey = () => failed({ _tag: "InvalidKey" }, new Secp256k1.InvalidKey().message);
 
 /**
  * The text of a password. What is no string is a defect: a variable that is not set would
@@ -73,7 +73,7 @@ export const decrypt = (
       Effect.gen(function* () {
         if (macOf(derived, ciphertext) !== mac)
           return yield* failed(
-            "WrongPassword",
+            { _tag: "WrongPassword" },
             "The password is not the one of this file, or the file was changed since it was written",
           );
         return yield* wiping(yield* aes(subtle, derived, iv, ciphertext), (held) =>
@@ -82,7 +82,7 @@ export const decrypt = (
               const owner = yield* addressOf(key);
               if (address !== undefined && address !== owner)
                 return yield* failed(
-                  "AddressMismatch",
+                  { _tag: "AddressMismatch" },
                   "The address the file names is not the one of the key it holds",
                 );
               return Redacted.make<string>(Hex.fromBytes(key));
@@ -102,7 +102,7 @@ const digits = (bytes: Uint8Array): string => Hex.fromBytes(bytes).slice(2);
 /**
  * The text of a new keystore that holds a private key, for {@link decrypt}, geth, Foundry and
  * ethers to read. Its salt is new each time, so the same key and password never give the same
- * file. Fails with `"InvalidKey"` on what is no key.
+ * file. Fails with `InvalidKey` on what is no key.
  */
 export const encrypt = (
   key: Redacted.Redacted<string>,

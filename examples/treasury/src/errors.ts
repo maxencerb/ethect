@@ -37,7 +37,7 @@ const reverted = (reason: Tx.Reverted<never>["reason"]) =>
     : "who gets it refuses it, and does not say why";
 
 const refused = ({ reason, message }: Signer.Error): string => {
-  switch (reason) {
+  switch (reason._tag) {
     case "InsufficientFunds":
       return "There is not enough ether for the payments and the network fee";
     case "RequestPending":

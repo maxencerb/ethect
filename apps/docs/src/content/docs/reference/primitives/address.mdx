@@ -421,10 +421,10 @@ wrong, and `message` says it in words that can go beside the field where the add
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
-| `reason` | `"Length"` | there are more or fewer than 40 characters after `0x` |
-| | `"Characters"` | it does not start with `0x`, or a character after that is not one of `0` to `9` and `a` to `f` |
-| | `"Checksum"` | its capital letters are not those of its checksum: a character is mistyped |
-| | `"Nonce"` | of `fromCreate` alone: the nonce is not a whole number from 0 |
+| `reason` | `Length` | there are more or fewer than 40 characters after `0x` |
+| | `Characters` | it does not start with `0x`, or a character after that is not one of `0` to `9` and `a` to `f` |
+| | `Checksum` | its capital letters are not those of its checksum: a character is mistyped |
+| | `Nonce` | of `fromCreate` alone: the nonce is not a whole number from 0 |
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it, for the person who typed it |
 
@@ -437,7 +437,7 @@ import { Address } from "@ethect/core";
  * of your own. The others have those of ethect.
  */
 const wrong = ({ reason, message }: Address.InvalidAddressError) => {
-  switch (reason) {
+  switch (reason._tag) {
     case "Checksum":
       return "One character of this address is wrong. Paste it again";
     case "Length":
@@ -458,12 +458,12 @@ The messages of ethect:
 
 | Input | `reason` | `message` |
 | --- | --- | --- |
-| `0x1234` | `"Length"` | `An address has 40 characters after 0x, and 0x1234 has 4` |
-| a private key | `"Length"` | `An address has 40 characters after 0x, and this text has 64` |
-| nothing | `"Length"` | `An address is 0x and 40 characters, and this is empty` |
-| `ada.eth` | `"Characters"` | `An address starts with 0x, and ada.eth does not` |
-| `0x12O4…` | `"Characters"` | `An address has the digits 0 to 9 and the letters a to f after 0x, and 0x12O4… has “O”` |
-| `0xF39Fd6…` | `"Checksum"` | `A character of 0xF39Fd6… is wrong: its capital letters are not those of its checksum. Copy it again` |
+| `0x1234` | `Length` | `An address has 40 characters after 0x, and 0x1234 has 4` |
+| a private key | `Length` | `An address has 40 characters after 0x, and this text has 64` |
+| nothing | `Length` | `An address is 0x and 40 characters, and this is empty` |
+| `ada.eth` | `Characters` | `An address starts with 0x, and ada.eth does not` |
+| `0x12O4…` | `Characters` | `An address has the digits 0 to 9 and the letters a to f after 0x, and 0x12O4… has “O”` |
+| `0xF39Fd6…` | `Checksum` | `A character of 0xF39Fd6… is wrong: its capital letters are not those of its checksum. Copy it again` |
 
 - **A text longer than an address is not quoted.** It can be a private key in the wrong field, so
   the message says how long it is. `value` holds the whole text, and so does the error printed as

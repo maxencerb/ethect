@@ -19,7 +19,7 @@ describe("a keystore stays secret", () => {
         open(marked((file) => ({ ...file, crypto: { ...file.crypto, ...change(file.crypto) } })));
       const address = "70997970c51812dc3a010c7d01b50e0d17dc79c8";
       const failures: ReadonlyArray<
-        readonly [Keystore.Error["reason"], Effect.Effect<unknown, Keystore.Error>]
+        readonly [Keystore.Error["reason"]["_tag"], Effect.Effect<unknown, Keystore.Error>]
       > = [
         // a secret given where the file goes: what the parser says of it quotes it
         ["InvalidFile", open(marker)],
@@ -42,7 +42,7 @@ describe("a keystore stays secret", () => {
       ];
       for (const [reason, failure] of failures) {
         const seen = yield* observed(Effect.withSpan(failure, "open"));
-        assert.strictEqual(seen.error.reason, reason);
+        assert.strictEqual(seen.error.reason._tag, reason);
         assertSealed(seen);
         const all = seen.written + seen.logs + seen.spans;
         // nor what else those hold

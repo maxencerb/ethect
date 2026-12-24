@@ -13,7 +13,10 @@ const first = (holds: Holds): Effect.Effect<Address.Address, SignerError> =>
   Effect.flatMap(holds.accounts, ([first]) =>
     first === undefined
       ? Effect.fail(
-          new SignerError({ reason: "Unauthorized", message: "The signer holds no account" }),
+          new SignerError({
+            reason: { _tag: "Unauthorized" },
+            message: "The signer holds no account",
+          }),
         )
       : Effect.succeed(first),
   );

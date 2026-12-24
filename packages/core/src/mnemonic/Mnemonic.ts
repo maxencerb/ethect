@@ -112,7 +112,7 @@ export const path = (index: number): string => `m/44'/60'/0'/0/${index}`;
  * The private key at a path of a seed, as `Signer.privateKey` and `Signing.privateKey` take it. Of
  * a phrase: `Mnemonic.privateKey(yield* Mnemonic.toSeed(phrase), Mnemonic.path(0))`.
  *
- * Fails with `"InvalidPath"` on what is no path, and with `"InvalidSeed"` on a seed that BIP-32
+ * Fails with `InvalidPath` on what is no path, and with `InvalidSeed` on a seed that BIP-32
  * does not take: one of {@link toSeed} never is.
  */
 export const privateKey = (
@@ -133,7 +133,7 @@ export const privateKey = (
 /**
  * The accounts of a phrase as one signer: each path is an account, `from` picks one, and the
  * first is the one that signs when nothing says. What it provides is what `Signer.privateKey`
- * does, and `nonces` is its option too. Fails with `"InvalidPath"` on what is no path.
+ * does, and `nonces` is its option too. Fails with `InvalidPath` on what is no path.
  */
 export const signer = (
   mnemonic: Mnemonic,

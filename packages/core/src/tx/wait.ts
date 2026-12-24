@@ -9,7 +9,7 @@
  * a handle              the signer: Sender.status(handle) first, then at every head
  *   pending             asked again at the next head, or after 4 seconds without one
  *   cannot say          the same. 3 answers in a row, the first included, and for a minute
- *                       → that SignerError. "UnknownBatch", a wallet that does not know it, or
+ *                       → that SignerError. UnknownBatch, a wallet that does not know it, or
  *                       gave up on it: → TxLost, at once
  *   included, reverted  its transactions are waited for on the node, for the receipts and the depth
  *                       It may say which logs are of these calls: the receipt has those alone
@@ -115,8 +115,13 @@ interface Gone {
 const goneOf = (hashes: ReadonlyArray<Hash.Hash>, { lost, dropped }: Ended): Gone | undefined => {
   if (lost !== undefined) return { hashes, lost };
   if (dropped === undefined) return undefined;
-  const known = Struct.pick(dropped, ["transaction", "replacedBy", "receipts"]);
-  return { hashes, lost: new TxLost({ reason: "nonceTaken", sameCalls: false, ...known }) };
+  const reason = {
+    _tag: "NonceTaken",
+    ...Struct.pick(dropped, ["replacedBy"]),
+    sameCalls: false,
+  } as const;
+  const known = Struct.pick(dropped, ["transaction", "receipts"]);
+  return { hashes, lost: new TxLost({ reason, ...known }) };
 };
 
 /** Whether a signer names the transactions that are gone, and no other. */
@@ -133,7 +138,7 @@ interface Heard {
 
 const notNamed = ({ id }: Handle) =>
   new SignerError({
-    reason: "Unknown",
+    reason: { _tag: "Unknown" },
     message: `The signer says the calls of ${id} are in a block, and names no transaction: there is no receipt to read`,
   });
 
@@ -180,8 +185,10 @@ const bySigner = Effect.fnUntraced(function* (
     receipts: ReadonlyArray<Receipt.Receipt>,
   ): Effect.Effect<Answer, TxLost, Transport.Transport> =>
     Effect.flatMap(Effect.result(signer.status(handle)), (result) =>
-      Result.isFailure(result) && result.failure.reason === "UnknownBatch"
-        ? Effect.fail(new TxLost({ reason: "unknownBatch", receipts, cause: result.failure }))
+      Result.isFailure(result) && result.failure.reason._tag === "UnknownBatch"
+        ? Effect.fail(
+            new TxLost({ reason: { _tag: "UnknownBatch" }, receipts, cause: result.failure }),
+          )
         : Effect.succeed(result),
     );
   // The heads are watched from the first one needed to the end of the wait: the stream of the
@@ -220,7 +227,11 @@ const bySigner = Effect.fnUntraced(function* (
     status = yield* atHeads({}, gone);
   }
   const { kind, id } = handle;
-  return yield* new TxDropped({ reason: "replaced", handle: { kind, id }, receipts: mined });
+  return yield* new TxDropped({
+    reason: { _tag: "Replaced" },
+    handle: { kind, id },
+    receipts: mined,
+  });
 }, Effect.scoped);
 
 /** A signer's word against the chain's. Whoever signed again on it could pay twice. */
@@ -231,8 +242,8 @@ const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {
       ? `the transaction ${first} it names is a success`
       : `the transactions ${[first, ...others].join(", ")} it names are successes`;
   const message = `it says that the calls reverted, and ${named}`;
-  const cause = new SignerError({ reason: "Unknown", message });
-  return new TxLost({ reason: "unknownBatch", receipts, cause });
+  const cause = new SignerError({ reason: { _tag: "Unknown" }, message });
+  return new TxLost({ reason: { _tag: "UnknownBatch" }, receipts, cause });
 };
 
 /** The receipts of a handle whose transactions are all in a block, or its revert. */
@@ -311,7 +322,7 @@ const ofNamed = Effect.fnUntraced(function* (
       if (isOthers(ended, handle.from)) return yield* signer;
       const gone = goneOf(hashes, ended);
       if (gone === undefined) return yield* settledAs({ _tag: "included", hashes }, ended, source);
-      if (gone.lost.reason === "nonceTaken") {
+      if (gone.lost.reason._tag === "NonceTaken") {
         const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
         return yield* Option.isSome(another) ? signer : gone.lost;
       }
@@ -333,12 +344,12 @@ const ofHandle = (handle: Handle, source: Source, confirmations: Options["confir
     ? bySigner(handle, source, confirmations)
     : ofNamed(handle, handle.hashes, source, confirmations);
 
-/** The nonce to send a lost transaction again at, when its signer is not here to say it. */
-const ownNonce = (pending: Pending, { reason, transaction, nonce }: TxLost) => {
-  if (nonce !== undefined || reason !== "unknownTransaction") return {};
+/** With the nonce to send a lost transaction again at, when its signer is not here to say it. */
+const withNonce = (pending: Pending, { reason, transaction }: TxLost) => {
+  if (reason._tag !== "UnknownTransaction" || reason.nonce !== undefined) return {};
   if (pending._tag !== "Transactions" || transaction === undefined) return {};
   const said = nonceAt(pending, pending.hashes.indexOf(transaction));
-  return said === undefined ? {} : { nonce: said };
+  return said === undefined ? {} : { reason: { ...reason, nonce: said } };
 };
 
 /**
@@ -361,7 +372,7 @@ export const settled = (
       : ofHashes(pending, source, confirmations);
   // what is lost can be waited for again
   return Effect.catchTag(ended, "TxLost", (lost) =>
-    Effect.fail(changed(lost, { pending, ...ownNonce(pending, lost) })),
+    Effect.fail(changed(lost, { pending, ...withNonce(pending, lost) })),
   );
 };
 

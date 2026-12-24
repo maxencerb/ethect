@@ -103,7 +103,7 @@ cannot express, such as the sign of a `bigint`.
   since JSON drops it: it is read as if it were left out. Nothing is ever encoded as
   `undefined`.
 - **A wallet's answer is the cause of a `SignerError`.** What a [signer](/reference/signer/)
-  cannot read of a wallet's answer fails with a `SignerError` `"Unknown"` whose `cause` is this
+  cannot read of a wallet's answer fails with a `SignerError` `Unknown` whose `cause` is this
   error, and whose message names the method.
 - **A result error is often a chain difference.** A chain whose blocks or transactions lack a
   field the schema requires fails here. Define the method again with a schema of that chain:

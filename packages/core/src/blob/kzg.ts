@@ -6,7 +6,7 @@ import { BlobError } from "./errors.ts";
 import { Kzg, type KzgLibrary } from "./services.ts";
 import { CELLS, countOf, POINT, Sidecar } from "./sidecar.ts";
 
-const failed = (message: string) => new BlobError({ reason: "Kzg", message });
+const failed = (message: string) => new BlobError({ reason: { _tag: "Kzg" }, message });
 
 /** What a library computes, with what it throws as a failure. */
 const computed = <A>(compute: () => A): Effect.Effect<A, BlobError> =>
@@ -82,7 +82,7 @@ export const sidecar: (blobs: ReadonlyArray<Hex.Hex>) => Effect.Effect<Sidecar, 
   Effect.fnUntraced(function* (blobs) {
     const problem = countOf(blobs);
     if (problem !== undefined) {
-      return yield* new BlobError({ reason: "InvalidSidecar", message: problem });
+      return yield* new BlobError({ reason: { _tag: "InvalidSidecar" }, message: problem });
     }
     const made = yield* Effect.forEach(blobs, proven);
     return new Sidecar({

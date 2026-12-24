@@ -99,10 +99,10 @@ describe("bundle", { timeout: 60_000 }, () => {
       probe: `import { Schema } from "effect";
         export const zero = "0x0000000000000000000000000000000000000000";
         export class ProbeError extends Schema.TaggedError<ProbeError>()("ProbeError", {
-          reason: Schema.Literals(["Refused", "Lost"]),
+          reason: Schema.Struct({ _tag: Schema.Literals(["Refused", "Lost"]) }),
           message: Schema.String,
         }) {
-          constructor(fields: { readonly reason: "Refused" | "Lost"; readonly message: string }) {
+          constructor(fields: { readonly reason: { readonly _tag: "Refused" | "Lost" }; readonly message: string }) {
             super(fields, { disableChecks: true });
           }
         }`,
@@ -121,13 +121,13 @@ describe("bundle", { timeout: 60_000 }, () => {
     // Used, the class ships whole, and it is still a class whose base is its Schema.
     const using = `import { Schema } from "effect";
       import { ProbeError } from "probe";
-      const error = new ProbeError({ reason: "Lost", message: "The socket closed" });
+      const error = new ProbeError({ reason: { _tag: "Lost" }, message: "The socket closed" });
       globalThis.probed = JSON.stringify({
         tag: error._tag,
         message: error.message,
         isError: error instanceof Error,
         encoded: Schema.encodeUnknownSync(ProbeError)(error),
-        decoded: Schema.decodeUnknownSync(ProbeError)({ _tag: "ProbeError", reason: "Refused", message: "No" }) instanceof ProbeError,
+        decoded: Schema.decodeUnknownSync(ProbeError)({ _tag: "ProbeError", reason: { _tag: "Refused" }, message: "No" }) instanceof ProbeError,
       });`;
     const code = await bundled(using, { modules, external: false });
     assert.include(code, "ProbeError");
@@ -138,7 +138,7 @@ describe("bundle", { timeout: 60_000 }, () => {
       tag: "ProbeError",
       message: "The socket closed",
       isError: true,
-      encoded: { _tag: "ProbeError", reason: "Lost", message: "The socket closed" },
+      encoded: { _tag: "ProbeError", reason: { _tag: "Lost" }, message: "The socket closed" },
       decoded: true,
     });
   });

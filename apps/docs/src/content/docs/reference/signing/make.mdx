@@ -77,7 +77,7 @@ methods use `this` works: they are called on the account.
 ## Behavior
 
 - **Every signature is checked against the address.** One that does not recover it fails with
-  `"InvalidKey"`: a device on the wrong account signs nothing that goes out.
+  `InvalidKey`: a device on the wrong account signs nothing that goes out.
 - **A refusal is `Signer.Rejected`.** It is passed on as it is.
 - **The account is asked once for each signature.** Nothing is asked again.
 - **Nothing is asked of a node.** The program needs no `Transport`.
@@ -88,9 +88,9 @@ methods use `this` works: they are called on the account.
 | --- | --- | --- |
 | `Signer.Rejected` | | the account refused to sign |
 | what the account failed with | | any other `Signer.Error` it gives |
-| `Signer.Error` | `"InvalidKey"` | the signature is not 64 or 65 bytes, or does not recover the address |
-| `Signer.Error` | `"Unauthorized"` | `from` is not the address of the account |
-| `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: nothing is asked of the account |
+| `Signer.Error` | `InvalidKey` | the signature is not 64 or 65 bytes, or does not recover the address |
+| `Signer.Error` | `Unauthorized` | `from` is not the address of the account |
+| `Signer.Error` | `Unknown` | the typed data cannot be hashed: nothing is asked of the account |
 
 ## Under the hood
 

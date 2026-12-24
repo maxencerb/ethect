@@ -400,7 +400,7 @@ A signature can move everything the Safe holds.
 - **Look for another transaction with the same nonce.** Only one of them will run. If you sign both,
   whoever executes first chooses.
 - **The hash is computed here.** `Safe.waiting` and `Safe.sign` hash the fields again. A service that
-  names another hash than theirs fails with `"Mismatch"`, before the owner is asked for anything.
+  names another hash than theirs fails with `Mismatch`, before the owner is asked for anything.
 :::
 
 ```ts title="review.ts" {9,12-14,25-28,33-34,38-39}

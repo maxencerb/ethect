@@ -95,8 +95,8 @@ const senderOf = (raw: Hex.Hex) =>
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Transaction.Error` | `"InvalidBytes"` | the bytes are no transaction, or one that is not signed |
-| `Transaction.Error` | `"UnsupportedType"` | its type is none of [the five](/reference/transaction/#types) |
+| `Transaction.Error` | `InvalidBytes` | the bytes are no transaction, or one that is not signed |
+| `Transaction.Error` | `UnsupportedType` | its type is none of [the five](/reference/transaction/#types) |
 | `Signature.Error` | | no key gives this signature, or its `s` is one no chain takes |
 
 ## Under the hood

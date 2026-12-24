@@ -64,7 +64,7 @@
       "deposited": 80
     },
     "atomic": {
-      "ended": "TxUnsupported atomic"
+      "ended": "TxUnsupported Atomic"
     },
     "batchReverts": {
       "ended": "TxReverted ERC4626ExceededMaxDeposit",
@@ -76,7 +76,7 @@
       "deposited": 40
     },
     "unknownBatch": {
-      "ended": "TxLost unknownBatch"
+      "ended": "TxLost UnknownBatch"
     },
     "elsewhere": {
       "signatures": 2,

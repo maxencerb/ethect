@@ -93,7 +93,11 @@ import { Safe, SafeQueue } from "@ethect/core/safe";
 
 // `mayHaveIt`: a `put` that failed may have kept some of the signatures.
 const failed = ({ message }: { message: string }) =>
-  new SafeQueue.Error({ reason: "Unavailable", message, mayHaveIt: true });
+  new SafeQueue.Error({
+    reason: { _tag: "Unavailable" },
+    message,
+    mayHaveIt: true,
+  });
 
 // One row for each signature: two owners who
 // sign at the same moment both keep theirs.
@@ -137,7 +141,7 @@ export const Stored = Layer.effect(SafeQueue.SafeQueue)(
         return (
           found ??
           (yield* new SafeQueue.Error({
-            reason: "NotFound",
+            reason: { _tag: "NotFound" },
             message: safeTxHash,
           }))
         );
@@ -200,7 +204,7 @@ yours, as [this one does](#a-queue-of-your-own).
 | Field | Type | Does |
 | --- | --- | --- |
 | `put` | `(entry: SafeQueue.Entry) => Effect<void, SafeQueue.Error>` | keeps a transaction, or adds the signatures that are new to the one it has. A failure says that it does not have it. When it may, say it with `mayHaveIt: true` |
-| `get` | `({ safe, chainId, safeTxHash }) => Effect<SafeQueue.Entry, SafeQueue.Error>` | the transaction of a hash, or `"NotFound"` |
+| `get` | `({ safe, chainId, safeTxHash }) => Effect<SafeQueue.Entry, SafeQueue.Error>` | the transaction of a hash, or `NotFound` |
 | `waiting` | `({ safe, chainId }) => Effect<ReadonlyArray<SafeQueue.Entry>, SafeQueue.Error>` | those that were not executed. It may give more: `Safe.waiting` asks the Safe |
 
 A queue does not have to be trusted: [what it gives is checked](/reference/safe/sign/#behavior).
@@ -216,12 +220,12 @@ What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without wha
 
 | `reason` | When | What to do |
 | --- | --- | --- |
-| `"Unauthorized"` | the service wants a key, or refuses yours | give one, or a new one |
-| `"RateLimited"` | too many requests, after the waits it asked for | ask again after `retryAt`, a `DateTime.Utc` |
-| `"NotFound"` | it has no transaction of this hash | |
-| `"Refused"` | it takes no such transaction, or signature. The message has its own words | |
-| `"Unavailable"` | it did not answer, or answered that it is broken, three times | try later. A given nonce goes on without it |
-| `"Unreadable"` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
+| `Unauthorized` | the service wants a key, or refuses yours | give one, or a new one |
+| `RateLimited` | too many requests, after the waits it asked for | ask again after the `retryAt` of the reason, a `DateTime.Utc`. Absent when the service did not say |
+| `NotFound` | it has no transaction of this hash | |
+| `Refused` | it takes no such transaction, or signature. The message has its own words | |
+| `Unavailable` | it did not answer, or answered that it is broken, three times | try later. A given nonce goes on without it |
+| `Unreadable` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
 
 `mayHaveIt` is `true` when a transaction was given and an answer was lost: the queue has it, or not.
 [`Safe.propose`](/reference/safe/propose/#behavior) and `Tx.submit` then give the handle.
@@ -229,7 +233,7 @@ What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without wha
 The class is no Schema: [`Err.schema(SafeQueue.Error)`](/reference/err/schema/) is its Schema.
 
 Safe's service takes a `note` of 200 characters, and an `origin` with a name of 100 and a URL of 200.
-Longer ones are `"Refused"`.
+Longer ones are `Refused`.
 
 ## Under the hood
 
@@ -247,7 +251,7 @@ Longer ones are `"Refused"`.
     <Request to="other" label="the queue" method="GET …/{safeTxHash}" />
   </Phase>
   <Phase when="`waiting`">
-    <Request to="other" label="the queue" method="GET …/queue?safes={safe}:{chainId}" repeat="per 100 transactions">by nonce. More than 2000 is `"Unreadable"`, and never a part of them</Request>
+    <Request to="other" label="the queue" method="GET …/queue?safes={safe}:{chainId}" repeat="per 100 transactions">by nonce. More than 2000 is `Unreadable`, and never a part of them</Request>
   </Phase>
 </Requests>
 

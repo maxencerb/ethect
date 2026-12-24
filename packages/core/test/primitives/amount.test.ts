@@ -47,7 +47,7 @@ describe("Amount", () => {
   });
 
   it("says why a text is no amount", () => {
-    for (const text of ["", " ", "\t"]) assert.strictEqual(refused(text, 6).reason, "Empty");
+    for (const text of ["", " ", "\t"]) assert.strictEqual(refused(text, 6).reason._tag, "Empty");
     for (const text of [
       "abc",
       ".",
@@ -61,17 +61,17 @@ describe("Amount", () => {
       "1 000",
       "--1",
     ]) {
-      assert.strictEqual(refused(text, 6).reason, "NotANumber", text);
+      assert.strictEqual(refused(text, 6).reason._tag, "NotANumber", text);
     }
     for (const text of ["-1", "-0.5", "-0"]) {
-      assert.strictEqual(refused(text, 6).reason, "Negative", text);
+      assert.strictEqual(refused(text, 6).reason._tag, "Negative", text);
     }
     for (const [text, decimals] of [
       ["1.1234567", 6],
       ["0.1", 0],
       ["0.0000001", 6],
     ] as const) {
-      assert.strictEqual(refused(text, decimals).reason, "TooManyDecimals", text);
+      assert.strictEqual(refused(text, decimals).reason._tag, "TooManyDecimals", text);
     }
     const error = refused(" 1.1234567", 6);
     assert.strictEqual(error._tag, "AmountError");
@@ -84,7 +84,7 @@ describe("Amount", () => {
       assert.strictEqual(yield* Amount.parse("2.5", 18), (5n * Amount.ether) / 2n);
       const error = yield* Effect.flip(Amount.parse("two", 18));
       assert.instanceOf(error, Amount.Error);
-      assert.strictEqual(error.reason, "NotANumber");
+      assert.strictEqual(error.reason._tag, "NotANumber");
     }),
   );
 
@@ -144,7 +144,7 @@ describe("Amount", () => {
     for (const decimals of [...numbers, ...untyped]) {
       for (const text of ["100", "7.5", "", "abc"]) {
         const error = refused(text, decimals);
-        assert.strictEqual(error.reason, "InvalidDecimals");
+        assert.strictEqual(error.reason._tag, "InvalidDecimals");
         assert.include(error.message, "a whole number from 0 to 255");
       }
       // no error to give: what is shown is no amount, and Intl shows it as none
@@ -223,7 +223,7 @@ describe("Amount", () => {
   it("reads a text of a million digits in no time", () => {
     // the slow part was quadratic: a hundred thousand zeros took three seconds
     const started = performance.now();
-    assert.strictEqual(refused(`0.${"0".repeat(1_000_000)}1`, 18).reason, "TooManyDecimals");
+    assert.strictEqual(refused(`0.${"0".repeat(1_000_000)}1`, 18).reason._tag, "TooManyDecimals");
     assert.strictEqual(parsed(`1.${"0".repeat(1_000_000)}`, 18), Amount.ether);
     assert.isBelow(performance.now() - started, 1_000);
   });

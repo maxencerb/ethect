@@ -89,7 +89,7 @@ interface Open {
 const PROPOSING = "10 seconds";
 
 const silent = new WalletConnectError({
-  reason: "NoAnswer",
+  reason: { _tag: "NoAnswer" },
   message:
     "The app that shows this code says nothing: the code was used already, or its page is closed. Show a new code in the app",
 });
@@ -98,13 +98,13 @@ const silent = new WalletConnectError({
 const REACHING = "10 seconds";
 
 const away = new RelayError({
-  reason: "Unreachable",
+  reason: { _tag: "Unreachable" },
   message:
     "The relay cannot be reached: it did not answer in 10 seconds. Nothing was sent. The code may still be good: read it again once the network is back",
 });
 
 const ended = new WalletConnectError({
-  reason: "Ended",
+  reason: { _tag: "Ended" },
   message:
     "This proposal is over: it was answered, or its code is too old. Show a new code in the app",
 });
@@ -155,7 +155,7 @@ export const make = ({
     ) {
       const sending = channel.answer(room, request, outcome).pipe(
         Effect.retry({
-          while: (error) => error._tag === "RelayError" && error.reason === "Unreachable",
+          while: (error) => error._tag === "RelayError" && error.reason._tag === "Unreachable",
           schedule: pauses,
         }),
         Effect.timeoutOption(Messages.PROPOSAL_TTL * 1000),
@@ -228,7 +228,7 @@ export const make = ({
         Effect.tapError((error) =>
           // The app may have what went out, and nobody said so: it is told that there is no
           // session.
-          error._tag === "RelayError" && error.reason === "Unconfirmed"
+          error._tag === "RelayError" && error.reason._tag === "Unconfirmed"
             ? sessions.end(session)
             : sessions.forget(session),
         ),

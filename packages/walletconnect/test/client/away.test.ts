@@ -129,7 +129,7 @@ describe("a payment", () => {
       assert.strictEqual(error.code, 4900);
       assert.deepStrictEqual(error.data, {
         _tag: "RelayError",
-        reason: "Unreachable",
+        reason: { _tag: "Unreachable" },
         sent: false,
       });
       assert.include(error.message, "Nothing was sent");

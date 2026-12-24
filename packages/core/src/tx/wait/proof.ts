@@ -36,7 +36,7 @@ import type { Followed } from "./standing.ts";
 /** A lost transaction, or the same one on its way when the node has it after all. */
 const again = Effect.fnUntraced(function* (tx: Followed, waited: number) {
   const { hash, sent, lost } = tx;
-  if (lost?.reason !== "unknownTransaction") return tx;
+  if (lost?.reason._tag !== "UnknownTransaction") return tx;
   yield* Lookout.quiet(sent?.from);
   if (yield* isKnown(tx)) return { hash, sent, heard: waited };
   return (yield* isHeld(tx)) ? { hash, sent } : tx;

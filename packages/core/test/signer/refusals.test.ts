@@ -71,7 +71,7 @@ describe("what a node means by refusing a transaction", () => {
     assert.strictEqual(Refusals.of(error), refusal);
     assert.isTrue(isRefusal(error));
     const failure = unsent(error);
-    assert.strictEqual(failure?.reason, reason);
+    assert.strictEqual(failure?.reason._tag, reason);
     if (failure === undefined) return;
     // what the node said is not lost: in the message for a log, and whole as the cause
     assert.strictEqual(failure.cause, error);
@@ -353,7 +353,7 @@ const outcomes: Readonly<Record<string, string>> = {
   "replacement-underpriced": "SignerError ReplacementUnderpriced",
   "request-pending": "SignerError RequestPending",
   "chain-mismatch": "SignerError ChainMismatch",
-  "unsupported-signing": "TxUnsupported signing",
+  "unsupported-signing": "TxUnsupported Signing",
   "unsupported-watch-asset": "SignerError Unsupported",
   unknown: "SignerError Unknown",
   rejected: "SignerRejected",
@@ -390,7 +390,7 @@ describe("what a wallet means by its answer", () => {
                 : refusal("connect")(RpcError.fromWire(error));
       // what may have been sent, and what the network has already: never "nothing was sent"
       const isLost = method === "eth_sendTransaction" && /^(unknown|already-known)/.test(file);
-      assert.strictEqual(tagged(failure), isLost ? "TxLost unanswered" : named(file, outcomes));
+      assert.strictEqual(tagged(failure), isLost ? "TxLost Unanswered" : named(file, outcomes));
       // the words of the wallet stay, but for a refusal: that is the user's
       if (failure._tag !== "SignerRejected") assert.include(failure.message, error.message);
     }).pipe(node()),

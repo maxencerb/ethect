@@ -9,19 +9,25 @@ import type { CodecError } from "../errors/CodecError.ts";
 /**
  * The page around did not give what it was asked for.
  *
- * - `"Outside"`: the page is in no Safe, as far as is known, or in another one than the account
+ * - `Outside`: the page is in no Safe, as far as is known, or in another one than the account
  *   that sent what it was asked about.
- * - `"NoAnswer"`: it is, and this question was not answered in time.
- * - `"Refused"`: the answer is an error, whose text is `answer`.
- * - `"Unreadable"`: the answer has another shape. The `CodecError` holds it, as its `value`.
+ * - `NoAnswer`: it is, and this question was not answered in time.
+ * - `Refused`: the answer is an error, whose text is its `answer`.
+ * - `Unreadable`: the answer has another shape. The `CodecError` holds it, as its `value`.
  *
  * It is no Schema: `Err.schema(SafeApp.Error)` is its Schema. `new` checks nothing, and never
  * throws.
  */
 export class SafeAppError extends Data.TaggedError("SafeAppError")<{
-  readonly reason: "Outside" | "NoAnswer" | "Refused" | "Unreadable";
+  readonly reason:
+    | { readonly _tag: "Outside" }
+    | { readonly _tag: "NoAnswer" }
+    | {
+        readonly _tag: "Refused";
+        /** The text the page around refused with: `"Transaction was rejected"`. */
+        readonly answer?: string;
+      }
+    | { readonly _tag: "Unreadable" };
   readonly message: string;
-  /** The text the page around refused with: `"Transaction was rejected"`. */
-  readonly answer?: string;
   readonly cause?: CodecError;
 }> {}

@@ -107,7 +107,7 @@ beside the fees of each send, and while a [`Tx.wait`](/reference/tx/wait/) runs.
 | a transaction it sent | sends the same bytes again | sees one line in the log, at the debug level |
 | a transaction it sent, which the node refuses now | sends nothing behind it | sees the send fail with [the refusal](#refused-now) |
 | a transaction that ended in a `Tx.Lost` | never sends it again, nor a raise of it | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
-| nothing it sent, below something it sent | sends nothing | sees the send fail with [`"MissingNonce"`](#a-missing-nonce) |
+| nothing it sent, below something it sent | sends nothing | sees the send fail with [`MissingNonce`](#a-missing-nonce) |
 
 The bytes are in memory, and what is mined is kept 64 nonces deep: a program that restarted has
 nothing to send again. A payment that another program cancelled, and that no wait of yours
@@ -116,7 +116,7 @@ followed, may be sent again after a reorg.
 ### Refused now
 
 The account has no funds left, or the pool is full. The send fails as if the node had refused it: a
-[`Signer.Error`](/reference/signer/#failures) such as `"InsufficientFunds"`, or an `RpcError`. Its
+[`Signer.Error`](/reference/signer/#failures) such as `InsufficientFunds`, or an `RpcError`. Its
 message names the transaction in front:
 
 ```text wrap
@@ -131,9 +131,10 @@ A `Tx.wait` for the lost transaction ends too. Once the refusal lasts two minute
 
 ### A missing nonce
 
-`Signer.Error` with the `reason` `"MissingNonce"` says which one, in `nonce`. Nothing was sent.
-Another program sent a transaction there and the node lost it, or you set a nonce too high. Send
-something at it, as [How nonces are managed](/guides/nonces/#when-it-goes-wrong) does.
+Your send fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing was sent. The
+reason has the `nonce` that is missing. Another program sent a transaction there and the node lost
+it, or you set a nonce too high. Send something at it, as
+[How nonces are managed](/guides/nonces/#when-it-goes-wrong) does.
 
 When another program on the same key sent the missing one, ask that program first: it may be about
 to send it again.
@@ -349,7 +350,7 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
 | --- | --- | --- |
 | what `send` failed with | `use` | the send failed: the nonce is given back |
 | `RpcError`, `TransportError` | `use` | the account's count could not be read |
-| `Signer.Error` `"MissingNonce"` | a send | [a nonce below is missing](#a-missing-nonce): nothing was sent |
+| `Signer.Error` `MissingNonce` | a send | [a nonce below is missing](#a-missing-nonce): nothing was sent |
 | `RpcError` | a send | the node lost an earlier transaction, and [refuses it now](#refused-now): nothing was sent |
 | `Transport.Error` | `reset` | the transport was asked for its chain, and did not answer |
 
@@ -375,7 +376,7 @@ Only the `Transport` in context is asked.
     <Case when="this signer sent a transaction at it, more than ten seconds ago">
       <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops. In words that nobody knows: once it says so for 3 seconds</Request>
     </Case>
-    <Case when="it has nothing to send at it" fails='`"MissingNonce"`'>after three seconds: a node may only be late</Case>
+    <Case when="it has nothing to send at it" fails='`MissingNonce`'>after three seconds: a node may only be late</Case>
   </Phase>
   <Phase when="after a refusal in words that nobody knows">
     <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, four times in 3 seconds</Request>

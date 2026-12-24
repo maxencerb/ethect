@@ -45,7 +45,7 @@ const expected: Siwe.Expected = { domain: "app.example.com" };
 /** The rule a sign-in fails. */
 const reasonOf = <R>(verified: Effect.Effect<Siwe.Message, unknown, R>) =>
   Effect.map(Effect.flip(verified), (error) =>
-    error instanceof Siwe.Refused ? error.reason : (error as { readonly _tag: string })._tag,
+    error instanceof Siwe.Refused ? error.reason._tag : (error as { readonly _tag: string })._tag,
   );
 
 const server = (node: Layer.Layer<Transport.Transport> = silent) =>
@@ -102,7 +102,7 @@ describe("Siwe.verify", () => {
           Siwe.verify(signed, expected).pipe(
             Effect.andThen(Ref.update(verified, (count) => count + 1)),
             Effect.catchTag("SiweRefused", ({ reason }) =>
-              Effect.sync(() => assert.strictEqual(reason, "Nonce")),
+              Effect.sync(() => assert.strictEqual(reason._tag, "Nonce")),
             ),
           ),
         ),
@@ -164,7 +164,7 @@ describe("Siwe.verify", () => {
       const signed = yield* signedBy(alice, { domain: "evil.example" });
       const domain = process.env["SITE_DOMAIN_THAT_IS_NOT_SET"]!;
       const error = yield* Effect.flip(Siwe.verify(signed, { domain }));
-      assert.strictEqual(error._tag === "SiweRefused" && error.reason, "Domain");
+      assert.strictEqual(error._tag === "SiweRefused" && error.reason._tag, "Domain");
       assert.strictEqual(error.message, "The domain to expect is undefined: no message has it");
       const nothing = {} as Siwe.Expected;
       assert.strictEqual(yield* reasonOf(Siwe.verify(signed, nothing)), "Domain");

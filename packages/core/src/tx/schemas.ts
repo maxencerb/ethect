@@ -6,8 +6,9 @@ import { identity, Schema, SchemaTransformation } from "effect";
 import { asUnknown } from "../contract/internal/error.ts";
 import * as Known from "../contract/internal/known.ts";
 import * as Revert from "../contract/Revert.ts";
-import { rpcError, transportError } from "../errors/schemas.ts";
+import { bare, rpcError, transportError } from "../errors/schemas.ts";
 import { ofClass, once } from "../internal/errorSchema.ts";
+import { absent } from "../internal/schema.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -81,7 +82,7 @@ export const txReverted = once<typeof TxReverted>(() => txRevertedOf([]));
 
 export const txDropped = once<typeof TxDropped>(() =>
   ofClass(TxDropped, "TxDropped", {
-    reason: Schema.Literals(["replaced", "cancelled"]),
+    reason: bare<TxDropped["reason"]["_tag"]>(["Replaced", "Cancelled"]),
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
     handle: Schema.optionalKey(Schema.Struct({ kind: Schema.String, id: Schema.String })),
@@ -91,12 +92,16 @@ export const txDropped = once<typeof TxDropped>(() =>
 
 export const txLost = once<typeof TxLost>(() =>
   ofClass(TxLost, "TxLost", {
-    reason: Schema.Literals(["unanswered", "unknownTransaction", "nonceTaken", "unknownBatch"]),
+    reason: Schema.Union([
+      Schema.TaggedStruct("UnknownTransaction", { nonce: absent(Schema.Number) }),
+      Schema.TaggedStruct("NonceTaken", {
+        replacedBy: absent(Hash.schema),
+        sameCalls: absent(Schema.Literal(false)),
+      }),
+      bare<TxLost["reason"]["_tag"]>(["Unanswered", "UnknownBatch"]),
+    ]),
     pending: Schema.optionalKey(pendingSchema),
     transaction: Schema.optionalKey(Hash.schema),
-    replacedBy: Schema.optionalKey(Hash.schema),
-    nonce: Schema.optionalKey(Schema.Number),
-    sameCalls: Schema.optionalKey(Schema.Literal(false)),
     receipts: Schema.Array(Receipt.schema),
     cause: Schema.optionalKey(Schema.Union([rpcError(), transportError(), Known.signerError()])),
   }),
@@ -104,15 +109,15 @@ export const txLost = once<typeof TxLost>(() =>
 
 export const txUnsupported = once<typeof TxUnsupported>(() =>
   ofClass(TxUnsupported, "TxUnsupported", {
-    reason: Schema.Literals([
-      "atomic",
-      "upgradeRejected",
-      "capability",
-      "gas",
-      "signing",
-      "simulation",
-      "creation",
-      "replacement",
+    reason: bare<TxUnsupported["reason"]["_tag"]>([
+      "Atomic",
+      "UpgradeRejected",
+      "Capability",
+      "Gas",
+      "Signing",
+      "Simulation",
+      "Creation",
+      "Replacement",
     ]),
     message: Schema.String,
   }),

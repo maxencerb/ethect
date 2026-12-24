@@ -185,12 +185,12 @@ export const make = ({
       const left = Math.max(LATE, record.expiry - (yield* seconds));
       yield* channel.answer(session, request, outcome).pipe(
         Effect.retry({
-          while: (error) => error._tag === "RelayError" && error.reason === "Unreachable",
+          while: (error) => error._tag === "RelayError" && error.reason._tag === "Unreachable",
           schedule: pauses,
         }),
         Effect.timeoutOption(left * 1000),
         Effect.catchIf(
-          (error) => error._tag === "RelayError" && error.reason === "TooLong",
+          (error) => error._tag === "RelayError" && error.reason._tag === "TooLong",
           () => {
             const why = `The wallet did what ${record.method} asks, and its answer is too long for the relay`;
             return channel.answer(session, request, Result.fail(internal(why)));

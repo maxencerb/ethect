@@ -3,15 +3,15 @@
  * passes over one it does not take, and the transaction goes on without the code it was to give:
  * one the chain is sure not to take fails here.
  *
- * | The authorization is                       | `TxUnsupported` `"signing"` says                 |
- * | ------------------------------------------ | ------------------------------------------------ |
- * | for another chain than the transaction's   | both chains                                      |
- * | signed by nobody                           | what is wrong with the signature                 |
- * | at the nonce 2^64 - 1                      | that the chain takes none there                  |
- * | the second of an account at a nonce, in    | the account and the nonce                        |
- * | all the transactions of a send             |                                                  |
- * | of the account that sends, at a nonce that | which nonce it has to be signed for, and that    |
- * | does not follow the transaction's          | `Tx.delegate` signs it for that one              |
+ * | The authorization is                       | `TxUnsupported` `Signing` says                |
+ * | ------------------------------------------ | --------------------------------------------- |
+ * | for another chain than the transaction's   | both chains                                   |
+ * | signed by nobody                           | what is wrong with the signature              |
+ * | at the nonce 2^64 - 1                      | that the chain takes none there               |
+ * | the second of an account at a nonce, in    | the account and the nonce                     |
+ * | all the transactions of a send             |                                               |
+ * | of the account that sends, at a nonce that | which nonce it has to be signed for, and that |
+ * | does not follow the transaction's          | `Tx.delegate` signs it for that one           |
  *
  * The nonce of another account is not checked: only the chain knows it. `Delegation.check` asks.
  */
@@ -28,7 +28,7 @@ const LAST = 2n ** 64n - 1n;
 const refused = (index: number, why: string) =>
   Result.fail(
     new TxUnsupported({
-      reason: "signing",
+      reason: { _tag: "Signing" },
       message: `authorizationList[${index}] ${why}`,
     }),
   );

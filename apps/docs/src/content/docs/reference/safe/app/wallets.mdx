@@ -88,7 +88,7 @@ library works with it unchanged.
   and the others have not. That signature is kept:
   [`SafeApp.signedMessage`](/reference/safe/app/signed-message/) finds it.
 - **One prompt at a time.** Safe\{Wallet} has one window. With one open, the next prompt fails
-  with `SignerError` `"RequestPending"`: nothing was sent, and the message says to finish or close
+  with `SignerError` `RequestPending`: nothing was sent, and the message says to finish or close
   the first. `Tx.submit` waits for its turn when the one before it is a `Tx.submit` too.
 - **Two windows close without a word:** the one of a signature made with a transaction, and one
   whose owner chose "Add to batch". What was asked goes on waiting: give it an `Effect.timeout`, or
@@ -127,7 +127,7 @@ library works with it unchanged.
   refused before the owner is asked, and says to activate the Safe first.
 - **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message
   than yours. Both are refused before the owner is asked.
-- **A deployment is refused**, with `TxUnsupported` `"creation"`: a Safe calls contracts, and
+- **A deployment is refused**, with `TxUnsupported` `Creation`: a Safe calls contracts, and
   creates none. Call a factory contract.
 
 ## Under the hood
@@ -140,7 +140,7 @@ library works with it unchanged.
     <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">is the Safe on the chain? Asked until it is</Request>
     <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="`safeTxHash`">the owner signs</Request>
     <Case when='"Transaction was rejected"' fails="`SignerRejected`" />
-    <Case when="another prompt is open, for less than a minute" fails='`SignerError` `"RequestPending"`'>nothing is sent</Case>
+    <Case when="another prompt is open, for less than a minute" fails='`SignerError` `RequestPending`'>nothing is sent</Case>
   </Phase>
   <Phase when="`Tx.wait(handle)`, at each new block">
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most">where it stands</Request>

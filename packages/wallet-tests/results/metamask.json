@@ -70,7 +70,7 @@
       "ended": "included in one"
     },
     "batchReverts": {
-      "ended": "TxLost unknownBatch",
+      "ended": "TxLost UnknownBatch",
       "approvalKept": false
     },
     "batchReload": {
@@ -79,7 +79,7 @@
       "deposited": 40
     },
     "unknownBatch": {
-      "ended": "TxLost unknownBatch"
+      "ended": "TxLost UnknownBatch"
     },
     "elsewhere": {
       "signatures": 2,

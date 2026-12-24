@@ -97,11 +97,11 @@ const approve = ({ safe, safeTxHash }: Safe.Transaction) =>
 
 What comes before an address in the list the contract keeps. `removeOwner`, `swapOwner` and
 `disableModule` ask for it. The list is the `owners` or the `modules` of `Safe.info`, as it gives
-them. An address that is not in it fails with `"Setup"`.
+them. An address that is not in it fails with `Setup`.
 
 ## Behavior
 
-- **A Safe that is not deployed yet is no Safe.** It fails with `"NotASafe"`, as any address with no
+- **A Safe that is not deployed yet is no Safe.** It fails with `NotASafe`, as any address with no
   code.
 - **Versions before 1.3.0 are refused.** What their owners sign has another form.
 - **Every module is read**, 50 at a time.
@@ -110,7 +110,7 @@ them. An address that is not in it fails with `"Setup"`.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeError` | `"NotASafe"` | nothing at this address answers as a Safe, on this chain |
+| `SafeError` | `NotASafe` | nothing at this address answers as a Safe, on this chain |
 | `RpcError`, `TransportError` | | the node refused, or did not answer |
 
 ## Under the hood

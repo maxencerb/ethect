@@ -11,10 +11,16 @@ export class WalletConnectError extends Data.TaggedError("WalletConnectError")<{
    * - `Closed`: the layer this comes from is closed: the program that built it is over.
    * - `Storage`: the `KeyValueStore` could not be read or written: see `cause`.
    */
-  readonly reason: "NoAnswer" | "Unsupported" | "InvalidUri" | "Ended" | "Closed" | "Storage";
+  readonly reason:
+    | { readonly _tag: "NoAnswer" }
+    | { readonly _tag: "Unsupported" }
+    | { readonly _tag: "InvalidUri" }
+    | { readonly _tag: "Ended" }
+    | { readonly _tag: "Closed" }
+    | { readonly _tag: "Storage" };
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 
 export const unsupported = (message: string): WalletConnectError =>
-  new WalletConnectError({ reason: "Unsupported", message });
+  new WalletConnectError({ reason: { _tag: "Unsupported" }, message });

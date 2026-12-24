@@ -42,7 +42,7 @@ const indexesOf = (path: string): Result.Result<ReadonlyArray<number>, MnemonicE
     ? Result.succeed(indexes.map(({ index, hardened }) => (hardened ? HARDENED + index : index)))
     : Result.fail(
         invalid(
-          "InvalidPath",
+          { _tag: "InvalidPath" },
           `Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got ${LIKE_A_PATH_REGEXP.test(path) ? path : "text with other characters"}`,
         ),
       );
@@ -86,16 +86,19 @@ const child = ({ key, chainCode }: Node, index: number): Node | undefined => {
 const root = (seed: Uint8Array): Result.Result<Node, MnemonicError> => {
   if (seed.length < 16 || seed.length > 64)
     return Result.fail(
-      invalid("InvalidSeed", `Expected a seed of 16 to 64 bytes, got ${seed.length}`),
+      invalid({ _tag: "InvalidSeed" }, `Expected a seed of 16 to 64 bytes, got ${seed.length}`),
     );
   if (seed.every((byte) => byte === 0))
     return Result.fail(
-      invalid("InvalidSeed", "Every byte of the seed is zero: it was wiped, or never filled"),
+      invalid(
+        { _tag: "InvalidSeed" },
+        "Every byte of the seed is zero: it was wiped, or never filled",
+      ),
     );
   const [key, chainCode] = halves(new TextEncoder().encode("Bitcoin seed"), seed);
   return secp256k1.utils.isValidSecretKey(key)
     ? Result.succeed({ key, chainCode })
-    : Result.fail(invalid("InvalidSeed", "The seed gives no key: take another one"));
+    : Result.fail(invalid({ _tag: "InvalidSeed" }, "The seed gives no key: take another one"));
 };
 
 /** The private key at `path`. The caller wipes it. */
@@ -107,7 +110,10 @@ export const derived = (seed: Uint8Array, path: string): Result.Result<Uint8Arra
       const next = child(node, index);
       wipe(node.key, node.chainCode);
       node = yield* Result.fromNullishOr(next, () =>
-        invalid("InvalidPath", `There is no key at ${path}: BIP-32 says to take the next index`),
+        invalid(
+          { _tag: "InvalidPath" },
+          `There is no key at ${path}: BIP-32 says to take the next index`,
+        ),
       );
     }
     wipe(node.chainCode);

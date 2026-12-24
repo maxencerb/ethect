@@ -32,12 +32,7 @@ const byCode = new Map<number, Code>(
  * // compiles, and never runs
  * Tx.send(call).pipe(Effect.catchReason("RpcError", "InsufficientFunds", notEnough))
  * // runs
- * Tx.send(call).pipe(
- *   Effect.catchIf(
- *     (error) => error._tag === "SignerError" && error.reason === "InsufficientFunds",
- *     notEnough,
- *   ),
- * )
+ * Tx.send(call).pipe(Effect.catchReason("SignerError", "InsufficientFunds", notEnough))
  * ```
  */
 export type Reason =
@@ -59,7 +54,7 @@ export interface Http {
  * when the answer came with an HTTP error status.
  *
  * A transaction the node refused is a `Signer.Error` when its words are known: its `reason` says
- * why (`"InsufficientFunds"`, `"FeeTooLow"`, …) and its `cause` is this error.
+ * why (`InsufficientFunds`, `FeeTooLow`, …) and its `cause` is this error.
  *
  * It is no Schema: `Err.schema(RpcError)` is its Schema, which writes `data` as the JSON the
  * node sent. `new` checks nothing, and never throws.

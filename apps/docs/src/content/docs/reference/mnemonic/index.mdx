@@ -89,11 +89,11 @@ it is.
 
 | `reason` | From | Means |
 | --- | --- | --- |
-| `"WordCount"` | `make` | not 12, 15, 18, 21 or 24 words |
-| `"UnknownWord"` | `make` | a word that is not in the list. `message` says which one by its place |
-| `"Checksum"` | `make` | every word is in the list, and they are not a phrase together: one is another word of the list, or two are swapped |
-| `"InvalidPath"` | `signer`, `privateKey` | not a path of BIP-32, such as `m/44'/60'/0'/0/0` |
-| `"InvalidSeed"` | `privateKey` | not the 16 to 64 bytes BIP-32 derives from, or all of them zero, as in a seed that was wiped |
+| `WordCount` | `make` | not 12, 15, 18, 21 or 24 words |
+| `UnknownWord` | `make` | a word that is not in the list. `message` says which one by its place |
+| `Checksum` | `make` | every word is in the list, and they are not a phrase together: one is another word of the list, or two are swapped |
+| `InvalidPath` | `signer`, `privateKey` | not a path of BIP-32, such as `m/44'/60'/0'/0/0` |
+| `InvalidSeed` | `privateKey` | not the 16 to 64 bytes BIP-32 derives from, or all of them zero, as in a seed that was wiped |
 
 ## Under the hood
 

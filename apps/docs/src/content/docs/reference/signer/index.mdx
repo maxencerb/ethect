@@ -159,10 +159,10 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 
 | In the request | Is there when | A sender that cannot |
 | --- | --- | --- |
-| `atomic: true` | the calls have to be one transaction | fails with `"atomic"` |
-| `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `"signing"` |
-| `fields.authorizationList` | the program gives signed authorizations | fails with `"signing"` |
-| `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `"signing"` |
+| `atomic: true` | the calls have to be one transaction | fails with `Atomic` |
+| `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `Signing` |
+| `fields.authorizationList` | the program gives signed authorizations | fails with `Signing` |
+| `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `Signing` |
 
 ### Where a handle stands
 
@@ -174,14 +174,14 @@ wait asks.
 | `{ _tag: "pending" }` | goes on, and asks again |
 | `{ _tag: "included", hashes, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
 | `{ _tag: "reverted", hashes, call?, data?, undone?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
-| `{ _tag: "dropped" }` | fails with `TxDropped` `"replaced"` |
+| `{ _tag: "dropped" }` | fails with `TxDropped` `Replaced` |
 
 - **Say `"dropped"` only when a chain proves it**: something else took the nonce of a user
   operation, or of a Safe transaction. The user is then told to sign again. A signer that gave up,
-  or that forgot, fails with `SignerError` `"UnknownBatch"`: the wait ends with
+  or that forgot, fails with `SignerError` `UnknownBatch`: the wait ends with
   [`TxLost`](/reference/tx/failures/#txlost).
 - **Name the transactions.** With no hash, `"included"` and `"reverted"` are asked about again. After
-  three answers and 10 seconds the wait fails with `SignerError` `"Unknown"`.
+  three answers and 10 seconds the wait fails with `SignerError` `Unknown`.
 - **Give `hashes` in the handle only when the account sends the transaction itself.** A bundle can
   succeed while your calls failed. A wait does not believe the receipt of another account, and asks
   you.
@@ -222,7 +222,7 @@ import { type Signer, Tx } from "@ethect/core";
 const replace: Signer.Sender["Service"]["replace"] = () =>
   Effect.fail(
     new Tx.Unsupported({
-      reason: "replacement",
+      reason: { _tag: "Replacement" },
       message: "Speed it up or cancel it on the page of the service",
     }),
   );
@@ -238,7 +238,7 @@ One that decides them sends it:
 | `replaces` | what may wait at that nonce, each as in the [`contents`](/reference/tx/wait/#txtransactions) of a pending. With something else there, send nothing |
 
 It gives the hash of what it sent, or `undefined` when it sent nothing, because the nonce is used.
-Fail with `Signer.Error` `"ReplacementUnderpriced"` when the node asks for more: without `fees`, you
+Fail with `Signer.Error` `ReplacementUnderpriced` when the node asks for more: without `fees`, you
 are asked once more with a higher tip.
 
 ## Failures
@@ -253,35 +253,35 @@ Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerEr
 a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is written as its own class, an
 [`RpcError`](/reference/errors/rpc-error/#as-a-schema) or a
 [`CodecError`](/reference/errors/codec-error/#as-a-schema):
-`{ "_tag": "SignerError", "reason": "UnknownChain", "message": "…", "cause": { "_tag": "RpcError", "code": 4902, … } }`.
+`{ "_tag": "SignerError", "reason": { "_tag": "UnknownChain" }, "message": "…", "cause": { "_tag": "RpcError", "code": 4902, … } }`.
 
 | `Signer.Error` `reason` | Means |
 | --- | --- |
-| `"Unauthorized"` | the signer does not hold the account, or holds none |
-| `"ChainMismatch"` | the wallet is on another chain than the transaction is for |
-| `"UnknownChain"` | the wallet does not know the chain. [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) offers to add it |
-| `"Disconnected"` | no wallet is connected, or it cannot be reached. From a send, the wallet may have sent it |
-| `"InvalidKey"` | what was given as a key is not one |
-| `"MissingNonce"` | an earlier nonce of a local key is missing, so what you send would wait for good. `nonce` says [which one to fill](/reference/signer/nonces/#a-missing-nonce) |
-| `"UnknownBatch"` | the signer does not know the batch it is asked about: it did not take it, it has forgotten it, or it gave up on it. The batch may still be mined: a wait gives it as the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
-| `"InsufficientFunds"` | the account cannot pay the value and the gas |
-| `"FeeTooLow"` | the fee is below what the network takes |
-| `"GasTooLow"` | the gas limit is below what the transaction costs before it runs |
-| `"AlreadyKnown"` | the network says it has this very transaction. A send never fails with it: a key sees a success, and with a wallet it is the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
-| `"ReplacementUnderpriced"` | another transaction waits at that nonce, and this one does not pay enough more to take its place |
-| `"RequestPending"` | the wallet is already asking its user something |
-| `"Unsupported"` | the wallet, or the network it uses, does not have the method: `4200`, `-32601`, `-32004` |
-| `"Unknown"` | anything else. `cause` holds the answer |
+| `Unauthorized` | the signer does not hold the account, or holds none |
+| `ChainMismatch` | the wallet is on another chain than the transaction is for |
+| `UnknownChain` | the wallet does not know the chain. [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) offers to add it |
+| `Disconnected` | no wallet is connected, or it cannot be reached. From a send, the wallet may have sent it |
+| `InvalidKey` | what was given as a key is not one |
+| `MissingNonce` | an earlier nonce of a local key is missing, so what you send would wait for good. Its `nonce` is [the one to fill](/reference/signer/nonces/#a-missing-nonce) |
+| `UnknownBatch` | the signer does not know the batch it is asked about: it did not take it, it has forgotten it, or it gave up on it. The batch may still be mined: a wait gives it as the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
+| `InsufficientFunds` | the account cannot pay the value and the gas |
+| `FeeTooLow` | the fee is below what the network takes |
+| `GasTooLow` | the gas limit is below what the transaction costs before it runs |
+| `AlreadyKnown` | the network says it has this very transaction. A send never fails with it: a key sees a success, and with a wallet it is the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
+| `ReplacementUnderpriced` | another transaction waits at that nonce, and this one does not pay enough more to take its place |
+| `RequestPending` | the wallet is already asking its user something |
+| `Unsupported` | the wallet, or the network it uses, does not have the method: `4200`, `-32601`, `-32004` |
+| `Unknown` | anything else. `cause` holds the answer |
 
-From `"InsufficientFunds"` to `"ReplacementUnderpriced"`, a node refused the transaction. A
+From `InsufficientFunds` to `ReplacementUnderpriced`, a node refused the transaction. A
 wallet and a key give the same reasons, and `cause` is the node's `RpcError`.
 [When a send fails](/guides/send-errors/) has a sentence to show for each.
 
 From [`Tx.submit`](/reference/tx/submit/) and [`Tx.send`](/reference/tx/send/), a `Signer.Error`
 says that nothing was sent. A signer of your own that was not answered fails with
-[`Tx.Lost`](/reference/tx/failures/#txlost), `"unanswered"`.
+[`Tx.Lost`](/reference/tx/failures/#txlost), `Unanswered`.
 
-The `cause` of an `"Unknown"` is the refusal of the wallet, an `RpcError`. For an answer that
+The `cause` of an `Unknown` is the refusal of the wallet, an `RpcError`. For an answer that
 cannot be read it is a `CodecError`, with the answer as its `value`. For
 [a Safe](/reference/safe/signer/#errors), it is a `SafeQueueError`.
 

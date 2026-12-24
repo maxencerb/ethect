@@ -152,7 +152,7 @@ const summary = ({
 - **The account signs, the signer serialises.** The signature is put in the transaction, whose
   bytes and hash the signer computes.
 - **Every signature is checked against the address.** One that does not recover it fails with
-  `"InvalidKey"`, before a node sees a transaction: a device on the wrong account sends
+  `InvalidKey`, before a node sees a transaction: a device on the wrong account sends
   nothing.
 - **A refusal is `Signer.Rejected`.** It is passed on as it is. The nonce the transaction took
   is given back.
@@ -167,7 +167,7 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Rejected` | | the account refused to sign |
-| `Signer.Error` | `"InvalidKey"` | the signature is not 64 or 65 bytes, or does not recover the address |
+| `Signer.Error` | `InvalidKey` | the signature is not 64 or 65 bytes, or does not recover the address |
 
 ## Under the hood
 

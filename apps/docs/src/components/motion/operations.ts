@@ -1768,7 +1768,7 @@ export const operations = {
           ["Node", "Say that this one is in a block. It took the nonce.", "Nonce taken"],
           [
             "Program",
-            '`Tx.wait` fails with `Tx.Dropped`, reason `"cancelled"`. Nothing was paid.',
+            "`Tx.wait` fails with `Tx.Dropped`, reason `Cancelled`. Nothing was paid.",
             "Cancelled",
           ],
         ],

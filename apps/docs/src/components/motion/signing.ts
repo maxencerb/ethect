@@ -1415,7 +1415,7 @@ export const signing = {
           ],
           [
             "Program",
-            "Fail with `TxUnsupported` reason `signing` without broadcasting.",
+            "Fail with `TxUnsupported` reason `Signing` without broadcasting.",
             "TxUnsupported",
           ],
         ],
@@ -3206,7 +3206,7 @@ export const signing = {
           ["Program", "The signature is still the one of the account.", "Address match"],
           [
             "Service",
-            'The nonce was taken the first time: `SiweRefused`, with the reason `"Nonce"`.',
+            "The nonce was taken the first time: `SiweRefused`, with the reason `Nonce`.",
             "SiweRefused",
           ],
         ],
@@ -3491,7 +3491,7 @@ export const signing = {
           ["Program", "Read the text. Its form is right.", "Read the message"],
           [
             "Program",
-            'Fail with `SiweRefused`, whose `reason` is `"Domain"`. The nonce is not taken.',
+            "Fail with `SiweRefused`, whose `reason` is `Domain`. The nonce is not taken.",
             "SiweRefused",
           ],
         ],
@@ -4398,7 +4398,7 @@ export const signing = {
           ["Node", "Say that the account is at nonce 9.", "2 requests"],
           [
             "Program",
-            'Fail with the reason `"nonce"`. The chain would mine it and say nothing.',
+            "Fail with the reason `Nonce`. The chain would mine it and say nothing.",
             "Delegation.Skipped",
           ],
         ],
@@ -4689,7 +4689,7 @@ export const signing = {
         names: ["Hash", "Compare", "Stop"],
         steps: [
           ["Program", "Hash the fields the queue gave.", "EIP-712 hash"],
-          ["Program", "It is not the hash the queue names.", 'SafeError "Mismatch"'],
+          ["Program", "It is not the hash the queue names.", "SafeError Mismatch"],
           ["Program", "The owner is asked for nothing.", "Nothing is signed"],
         ],
       },
@@ -4748,7 +4748,7 @@ export const signing = {
         names: ["Read", "Hash", "Stop"],
         steps: [
           ["Program", "Read the text by its Schema.", "Schema"],
-          ["Program", "The fields have another hash than the text says.", 'SafeError "Mismatch"'],
+          ["Program", "The fields have another hash than the text says.", "SafeError Mismatch"],
           ["Program", "There is no transaction to sign.", "Nothing is given"],
         ],
       },

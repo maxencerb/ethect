@@ -7,12 +7,16 @@ import type * as Address from "../primitives/Address.ts";
  */
 export class DelegationSkipped extends Data.TaggedError("DelegationSkipped")<{
   /**
-   * - `"chain"`: it is signed for another chain
-   * - `"signature"`: nobody signed it
-   * - `"code"`: the account is a contract
-   * - `"nonce"`: the account is not at its nonce
+   * - `Chain`: it is signed for another chain
+   * - `Signature`: nobody signed it
+   * - `Code`: the account is a contract
+   * - `Nonce`: the account is not at its nonce
    */
-  readonly reason: "chain" | "nonce" | "code" | "signature";
+  readonly reason:
+    | { readonly _tag: "Chain" }
+    | { readonly _tag: "Nonce" }
+    | { readonly _tag: "Code" }
+    | { readonly _tag: "Signature" };
   /** The account that signed it. Left out when the signature gives none. */
   readonly authority?: Address.Address;
   readonly message: string;

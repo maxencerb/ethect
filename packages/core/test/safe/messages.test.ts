@@ -42,7 +42,7 @@ describe("the handshake", () => {
         assert.strictEqual(yield* app.around, "other");
         assert.deepStrictEqual(yield* Stream.runCollect(app.changes), ["other"]);
         const error = yield* Effect.flip(app.request("getSafeInfo"));
-        assert.strictEqual(error.reason, "Outside");
+        assert.strictEqual(error.reason._tag, "Outside");
       }
       yield* TestClock.adjust("1 minute");
       assert.deepStrictEqual(stranger.sent, []);
@@ -95,7 +95,7 @@ describe("the handshake", () => {
       yield* TestClock.adjust("1999 millis");
       assert.strictEqual(yield* app.around, "asking");
       const early = yield* failing(app.request("sendTransactions"), "1 millis");
-      assert.strictEqual(early.reason, "Outside");
+      assert.strictEqual(early.reason._tag, "Outside");
       yield* TestClock.adjust("2 seconds");
       page.answer("getSafeInfo", {});
       yield* turn;
@@ -277,13 +277,13 @@ describe("a request", () => {
       assert.isUndefined(late.pollUnsafe());
       yield* TestClock.adjust("1 millis");
       const error = yield* Fiber.join(late);
-      assert.strictEqual(error.reason, "NoAnswer");
+      assert.strictEqual(error.reason._tag, "NoAnswer");
       assert.strictEqual(error.message, "Safe{Wallet} did not answer a in time");
       // an answer nobody waits for any more
       page.answer("a", 1);
 
       const sooner = yield* failing(app.request("b", [], { timeout: "1 second" }), "1 second");
-      assert.strictEqual(sooner.reason, "NoAnswer");
+      assert.strictEqual(sooner.reason._tag, "NoAnswer");
 
       const prompt = yield* Effect.forkChild(app.request("c", [], { timeout: "Infinity" }), {
         startImmediately: true,
@@ -319,14 +319,16 @@ describe("a request", () => {
           return yield* Fiber.join(asking);
         });
       const said = yield* refused("Transaction was rejected");
-      assert.strictEqual(said.reason, "Refused");
-      assert.strictEqual(said.answer, "Transaction was rejected");
+      assert.deepStrictEqual(said.reason, {
+        _tag: "Refused",
+        answer: "Transaction was rejected",
+      });
       assert.strictEqual(
         said.message,
         "Safe{Wallet} refused sendTransactions: Transaction was rejected",
       );
       const silent = yield* refused({ code: 1 });
-      assert.isUndefined(silent.answer);
+      assert.deepStrictEqual(silent.reason, { _tag: "Refused" });
       assert.strictEqual(
         silent.message,
         "Safe{Wallet} refused sendTransactions: it does not say why",
@@ -338,7 +340,7 @@ describe("a request", () => {
     Effect.gen(function* () {
       const { app, page } = yield* inside;
       const error = yield* Effect.flip(app.request("rpcCall", { on: () => undefined }));
-      assert.strictEqual(error.reason, "Refused");
+      assert.strictEqual(error.reason._tag, "Refused");
       assert.include(error.message, "plain data");
       assert.deepStrictEqual(page.asked(), []);
     }),

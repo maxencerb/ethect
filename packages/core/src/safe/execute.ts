@@ -130,7 +130,7 @@ const isNext = (
     ? Effect.void
     : Effect.fail(
         new SafeError({
-          reason: "Nonce",
+          reason: { _tag: "Nonce" },
           message:
             nonce < now.nonce
               ? `The nonce ${nonce} of ${safe} is used: this transaction was executed, or another took its place`
@@ -179,7 +179,7 @@ const enough: (
         : `. ${from}, which sends it, is one of them: \`approve: true\` makes sending it its approval`
       : "";
     return yield* new SafeError({
-      reason: "NotEnough",
+      reason: { _tag: "NotEnough" },
       message: `${safeTxHash} has ${has} of the ${threshold} signatures it needs. These owners did not sign, with Safe.sign: ${missing().join(", ")}${hint}`,
     });
   }

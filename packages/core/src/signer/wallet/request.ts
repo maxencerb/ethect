@@ -32,7 +32,7 @@ export const transaction = (
  */
 export const unauthorized = () =>
   new TxUnsupported({
-    reason: "signing",
+    reason: { _tag: "Signing" },
     message:
       "A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or ask the wallet for an atomic batch",
   });
@@ -42,7 +42,7 @@ export const refused = (fields: Tx.Fields = {}): TxUnsupported | undefined => {
   if (fields.authorizationList !== undefined || fields.type === "eip7702") return unauthorized();
   return blobbed(fields)
     ? new TxUnsupported({
-        reason: "signing",
+        reason: { _tag: "Signing" },
         message: "A wallet takes no blobs from a program (EIP-4844): send them with a key",
       })
     : undefined;

@@ -12,7 +12,10 @@ const mismatch = (what: string, asked: number, { chainId }: Service) =>
   asked === chainId
     ? Effect.void
     : Effect.fail(
-        failed("ChainMismatch", `${what} chain ${asked}, and the bundler is on chain ${chainId}`),
+        failed(
+          { _tag: "ChainMismatch" },
+          `${what} chain ${asked}, and the bundler is on chain ${chainId}`,
+        ),
       );
 
 /** Whether the calls are for its chain. */

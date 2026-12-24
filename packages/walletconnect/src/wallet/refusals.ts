@@ -1,19 +1,19 @@
 /**
  * What an app is told when the signer did not do what it asked.
  *
- * | The signer fails with                              | The app is told                         |
- * | -------------------------------------------------- | --------------------------------------- |
- * | `Signer.Rejected`                                  | 4001                                    |
- * | `Tx.Unsupported` `"atomic"`                        | 5760                                    |
- * | `Tx.Unsupported` `"upgradeRejected"`               | 5750                                    |
- * | `Tx.Unsupported` `"capability"`                    | 5700                                    |
- * | `Tx.Unsupported`, any other                        | 4200                                    |
- * | a call would revert                                | 3, with the revert data, as a node does |
- * | `Signer.Error`, what the transaction lacks         | -32000, in the words nodes have for it  |
- * | `Signer.Error` `"Unauthorized"`                    | 4100                                    |
- * | `Signer.Error` `"UnknownChain"`, `"ChainMismatch"` | 4901                                    |
- * | anything else                                      | -32603, with `{ sent: false }`          |
- * | `Tx.Lost`                                          | -32603, and that it may have been sent  |
+ * | The signer fails with                          | The app is told                         |
+ * | ---------------------------------------------- | --------------------------------------- |
+ * | `Signer.Rejected`                              | 4001                                    |
+ * | `Tx.Unsupported` `Atomic`                      | 5760                                    |
+ * | `Tx.Unsupported` `UpgradeRejected`             | 5750                                    |
+ * | `Tx.Unsupported` `Capability`                  | 5700                                    |
+ * | `Tx.Unsupported`, any other                    | 4200                                    |
+ * | a call would revert                            | 3, with the revert data, as a node does |
+ * | `Signer.Error`, what the transaction lacks     | -32000, in the words nodes have for it  |
+ * | `Signer.Error` `Unauthorized`                  | 4100                                    |
+ * | `Signer.Error` `UnknownChain`, `ChainMismatch` | 4901                                    |
+ * | anything else                                  | -32603, with `{ sent: false }`          |
+ * | `Tx.Lost`                                      | -32603, and that it may have been sent  |
  *
  * All rows but the last one say that nothing was sent: that is what a failure of `Sender.submit`
  * means. Nobody can say it of the last one, and an app that reads "refused" has its user pay again.
@@ -42,10 +42,18 @@ type Failure =
   | InstanceType<typeof Tx.Lost>
   | Transport.Error;
 
-const unable: Readonly<Record<string, readonly [code: number, told: string]>> = {
-  atomic: [codes.atomicityNotSupported, "The wallet cannot do these calls as one"],
-  capability: [codes.unsupportedCapability, "The wallet lacks a capability this asks for"],
-  upgradeRejected: [
+/** The reasons an app is told something of its own for. */
+const unable: Readonly<
+  Partial<
+    Record<
+      InstanceType<typeof Tx.Unsupported | typeof Signer.Error>["reason"]["_tag"],
+      readonly [code: number, told: string]
+    >
+  >
+> = {
+  Atomic: [codes.atomicityNotSupported, "The wallet cannot do these calls as one"],
+  Capability: [codes.unsupportedCapability, "The wallet lacks a capability this asks for"],
+  UpgradeRejected: [
     codes.upgradeRejected,
     "The user refused the upgrade of the account that this needs",
   ],
@@ -78,9 +86,11 @@ const refusalOf = (error: Failure): Refusal => {
     case "EstimateReverted":
       return refusal(codes.reverted, "execution reverted: the call would revert", error.data);
     case "TxUnsupported":
-      return refusal(...(unable[error.reason] ?? [codes.unsupported, "The wallet cannot do this"]));
+      return refusal(
+        ...(unable[error.reason._tag] ?? [codes.unsupported, "The wallet cannot do this"]),
+      );
     case "SignerError": {
-      const why = unable[error.reason];
+      const why = unable[error.reason._tag];
       if (why !== undefined) return refusal(...why);
       break;
     }

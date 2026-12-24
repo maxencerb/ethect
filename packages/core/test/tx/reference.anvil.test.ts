@@ -273,7 +273,10 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
       assert.deepStrictEqual([receipt?.to, receipt?.status], [me, "success"]);
       const error = yield* Effect.flip(afterwards(Tx.wait(pending)));
       assert.instanceOf(error, Tx.Dropped);
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", hashOf(cancelled)]);
+      assert.deepStrictEqual(
+        [error.reason._tag, error.replacedBy],
+        ["Cancelled", hashOf(cancelled)],
+      );
       assert.strictEqual(yield* balance(to), 0n);
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -317,7 +320,7 @@ anvil("reference: the failures of Tx", (it) => {
             SignerRejected: () => Effect.succeed("You refused to sign"),
             TxReverted: (error) =>
               Effect.succeed(`Reverted, after ${error.receipts.length} receipts`),
-            TxDropped: (error) => Effect.succeed(`Will not be mined: ${error.reason}`),
+            TxDropped: (error) => Effect.succeed(`Will not be mined: ${error.reason._tag}`),
             TxLost: () => Effect.succeed("Nobody knows: look in your wallet"),
             TxPartial: (error) => Effect.succeed(`Stopped at call ${error.failedAt}`),
           }),
@@ -332,7 +335,8 @@ anvil("reference: the failures of Tx", (it) => {
       const refusal = yield* outcome([approve]).pipe(
         Effect.provideService(Signer.Sender, {
           ...(yield* Signer.Sender),
-          submit: () => Effect.fail(new Signer.Error({ reason: "Disconnected", message: "gone" })),
+          submit: () =>
+            Effect.fail(new Signer.Error({ reason: { _tag: "Disconnected" }, message: "gone" })),
         }),
       );
       assert.strictEqual(refusal, "gone");

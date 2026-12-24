@@ -10,17 +10,17 @@ pr: #150
 
 ```ts
 const replace: Signer.Sender["Service"]["replace"] = () =>
-  Effect.fail(new Tx.Unsupported({ reason: "replacement", message: "Do it in the service" }));
+  Effect.fail(new Tx.Unsupported({ reason: { _tag: "Replacement" }, message: "Do it in the service" }));
 ```
 
-- `submit` may be given a `delegate`, and an `authorizationList` or a `sidecar` in its `fields`. Refuse with `Tx.Unsupported` `"signing"` what you do not send: ignored, the calls go out without it. `submit` may fail with `Tx.Lost`.
+- `submit` may be given a `delegate`, and an `authorizationList` or a `sidecar` in its `fields`. Refuse with `Tx.Unsupported` `Signing` what you do not send: ignored, the calls go out without it. `submit` may fail with `Tx.Lost`.
 - `status` says `"dropped"` only when a chain proves that the calls will never be made, since the user is told to sign again. When you gave up, fail:
 
 ```ts
 // before
 Effect.succeed({ _tag: "dropped" });
 // after
-Effect.fail(new Signer.Error({ reason: "UnknownBatch", message: "The service gave up on it" }));
+Effect.fail(new Signer.Error({ reason: { _tag: "UnknownBatch" }, message: "The service gave up on it" }));
 ```
 
 - `status` `"reverted"` takes two new fields: `call`, the index of the call that reverted, and `data`, what it reverted with. Give one when the transactions themselves are a success, or the wait ends in `Tx.Lost`. With no hash it is asked again, then fails with a `SignerError`: it was a `TxReverted`.
@@ -33,4 +33,4 @@ use: (account, chainId, send) => withRow(account, chainId, send),
 use: (account, chainId, send, count = 1) => withRow(account, chainId, count, send),
 ```
 
-`TestSigner` follows the same rule: the `status` of a batch whose transaction the node lost fails with `"UnknownBatch"`, where it said `"dropped"`. `call` of `Signer.Estimate.Reverted` may be `undefined`.
+`TestSigner` follows the same rule: the `status` of a batch whose transaction the node lost fails with `UnknownBatch`, where it said `"dropped"`. `call` of `Signer.Estimate.Reverted` may be `undefined`.

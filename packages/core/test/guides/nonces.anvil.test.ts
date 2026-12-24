@@ -97,7 +97,7 @@ anvil("guides/nonces", (it) => {
       const tooMuch = { to, value: 10n ** 30n };
       const refused = yield* Effect.flip(Tx.submit(tooMuch, { fields: { gas: 21_000n } }));
       assert(refused._tag === "SignerError", refused._tag);
-      assert.strictEqual(refused.reason, "InsufficientFunds");
+      assert.strictEqual(refused.reason._tag, "InsufficientFunds");
       const receipt = yield* Tx.send({ to, value: 1n });
       assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
     }).pipe(Effect.provide(Alice), quickly),
@@ -119,7 +119,7 @@ anvil("guides/nonces", (it) => {
       assert.strictEqual(receipt?.transactionHash, raised.hashes[0]);
       const gone = yield* Effect.flip(Tx.wait(cancelled));
       assert.instanceOf(gone, Tx.Dropped);
-      assert.strictEqual(gone.reason, "cancelled");
+      assert.strictEqual(gone.reason._tag, "Cancelled");
       // one transfer went through, not two
       assert.strictEqual(yield* Eth.getBalance(to, "latest"), balance + 1n);
     }).pipe(Effect.provide(Alice), quickly),
@@ -133,13 +133,8 @@ anvil("guides/nonces", (it) => {
       /** Sends a call. A nonce that is missing below it is taken first, by nothing sent to yourself. */
       const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
         Tx.submit(call).pipe(
-          Effect.catchTag("SignerError", (error) =>
-            error.reason === "MissingNonce"
-              ? Effect.andThen(
-                  Tx.submit({ to: me }, { fields: { nonce: error.nonce } }),
-                  Tx.submit(call),
-                )
-              : Effect.fail(error),
+          Effect.catchReason("SignerError", "MissingNonce", ({ nonce }) =>
+            Effect.andThen(Tx.submit({ to: me }, { fields: { nonce } }), Tx.submit(call)),
           ),
         );
 
@@ -192,7 +187,7 @@ anvil("guides/nonces", (it) => {
         [[0]],
       );
       assert.deepStrictEqual(
-        refused.map((error) => error._tag === "SignerError" && error.reason),
+        refused.map((error) => error._tag === "SignerError" && error.reason._tag),
         ["ReplacementUnderpriced"],
       );
       assert.match(refused[0]!.message, /underpriced/);

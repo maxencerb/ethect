@@ -106,9 +106,9 @@ type a resolver knows the chain by: `60` for Ethereum, `0x80000000 + chainId` fo
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"Gateway"` | a gateway of an offchain name did not answer |
-| `EnsError` | `"Resolver"` | the Universal Resolver reverted, answered what does not decode, or there is no contract at its address |
-| `EnsError` | `"Resolver"` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
+| `EnsError` | `Gateway` | a gateway of an offchain name did not answer |
+| `EnsError` | `Resolver` | the Universal Resolver reverted, answered what does not decode, or there is no contract at its address |
+| `EnsError` | `Resolver` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 

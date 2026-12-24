@@ -944,7 +944,7 @@ anvil("TestWallet: a user who takes their time", (it) => {
           until: (requests) => requests.length > 0,
         });
         const error = yield* Effect.flip(Connection.connect(wallet.wallet));
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "RequestPending");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "RequestPending");
         yield* Deferred.succeed(answer, true);
         yield* Fiber.join(first);
       }).pipe(Effect.provide(Layer.provideMerge(Connection.layer(), Wallets.of([wallet.wallet]))));

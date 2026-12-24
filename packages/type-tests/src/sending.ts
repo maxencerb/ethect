@@ -139,7 +139,7 @@ Tx.fields({ nonce: 1n });
 // what a node refuses to send is a reason of the signer, the same for a wallet and for a key
 export const refused = one.pipe(
   Effect.catchTag("SignerError", (error) => {
-    switch (error.reason) {
+    switch (error.reason._tag) {
       case "InsufficientFunds":
       case "FeeTooLow":
       case "GasTooLow":
@@ -154,7 +154,7 @@ export const refused = one.pipe(
   }),
 );
 // @ts-expect-error a reason that does not exist
-export const misspelt = (error: Signer.Error) => error.reason === "InsufficientFund";
+export const misspelt = (error: Signer.Error) => error.reason._tag === "InsufficientFund";
 
 // --- estimate: what calls cost, before they are sent -------------------------------------------
 export const cost = Tx.estimate(calls, { from: me, fields: { maxPriorityFeePerGas: 1n } });

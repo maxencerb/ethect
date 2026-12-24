@@ -111,9 +111,9 @@ redirect is followed.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
-| `EnsError` | `"Gateway"` | a gateway of an offchain name did not answer, for the record |
-| `EnsError` | `"Resolver"` | the record is not text, the Universal Resolver reverted, or there is no contract at its address |
+| `EnsError` | `InvalidName` | the name does not normalise: nothing was sent |
+| `EnsError` | `Gateway` | a gateway of an offchain name did not answer, for the record |
+| `EnsError` | `Resolver` | the record is not text, the Universal Resolver reverted, or there is no contract at its address |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered the read of the record with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached for the record |
 

@@ -43,7 +43,7 @@ const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, u
 
 const notAsOne = (batch: PlanOptions["batch"]) =>
   new TxUnsupported({
-    reason: "atomic",
+    reason: { _tag: "Atomic" },
     message: `${batch === "never" ? 'batch: "never" takes' : "The signer takes"} these calls one signature at a time: submit each step of Tx.plan, or send them with Tx.send`,
   });
 

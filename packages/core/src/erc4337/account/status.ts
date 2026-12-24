@@ -14,7 +14,7 @@
  *                                                   (the next look starts where this one ended)
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
  *                                                   it does not: 3 looks in a row, and for two
- *                                                   minutes                             → "UnknownBatch"
+ *                                                   minutes                             → UnknownBatch
  * ```
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
@@ -148,7 +148,7 @@ export const statusOf: (
     if (Result.isFailure(said)) return yield* said.failure;
     if (named === undefined && (yield* isForgotten(hash, unknown))) {
       return yield* new SignerError({
-        reason: "UnknownBatch",
+        reason: { _tag: "UnknownBatch" },
         message: `The bundler does not know the operation ${hash}, and the chain does not show that it ran`,
       });
     }

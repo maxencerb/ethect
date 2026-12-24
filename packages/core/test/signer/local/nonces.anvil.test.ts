@@ -56,7 +56,10 @@ anvil("the nonces of a local signer", (it) => {
         const refused = yield* Effect.flip(
           submit(alice.address, [pay(bob.address)], { fields: transaction }),
         );
-        assert.strictEqual(refused._tag === "SignerError" && refused.reason, "InsufficientFunds");
+        assert.strictEqual(
+          refused._tag === "SignerError" && refused.reason._tag,
+          "InsufficientFunds",
+        );
         assert.match(refused.message, /insufficient funds/i);
 
         yield* Anvil.setBalance(alice.address, 10n ** 18n);

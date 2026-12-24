@@ -188,8 +188,9 @@ describe("types of the local signers", () => {
     expectTypeOf(Signer.Nonces.reset(Address.zero)).toEqualTypeOf<
       Effect.Effect<void, Transport.Error, Transport.Transport>
     >();
-    // the nonce that is missing is on the failure
-    expectTypeOf<Signer.Error["nonce"]>().toEqualTypeOf<number | undefined>();
+    // the nonce that is missing is on the reason of the failure
+    type Missing = Extract<Signer.Error["reason"], { readonly _tag: "MissingNonce" }>;
+    expectTypeOf<Missing["nonce"]>().toEqualTypeOf<number>();
   });
 
   it("how signed bytes go out is a reference: one function, replaced for what is inside", () => {

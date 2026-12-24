@@ -115,8 +115,8 @@ export const read = (field: string) =>
     Effect.mapError(({ reason, message }) => {
       // "Word 3 of 12 is not in the English word list":
       // it never repeats the word
-      if (reason === "UnknownWord") return message;
-      if (reason === "WordCount")
+      if (reason._tag === "UnknownWord") return message;
+      if (reason._tag === "WordCount")
         return "A phrase has 12, 15, 18, 21 or 24 words.";
       return "Not a phrase: a word is wrong, or two are swapped.";
     }),

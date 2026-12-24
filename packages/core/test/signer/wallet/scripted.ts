@@ -97,9 +97,11 @@ export const ambire = {
   }),
 };
 
-/** A failure by its tag, and by its reason when that is a word: `SignerError Unknown`. */
-export const tagged = (error: { readonly _tag: string; readonly reason?: unknown }): string =>
-  typeof error.reason === "string" ? `${error._tag} ${error.reason}` : error._tag;
+/** A failure by its tag, and by the one of its reason when it has one: `SignerError Unknown`. */
+export const tagged = (error: {
+  readonly _tag: string;
+  readonly reason?: { readonly _tag: string };
+}): string => (error.reason === undefined ? error._tag : `${error._tag} ${error.reason._tag}`);
 
 /** The methods the wallet was asked, in order. */
 export const asked = (provider: MockProvider.MockProvider): ReadonlyArray<string> =>

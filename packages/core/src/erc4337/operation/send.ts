@@ -67,7 +67,7 @@ const isLost = (error: UserOperationRefused | Transport.Error): boolean =>
 
 /** What an operation that ran is refused with: its nonce is used, or its account is there. */
 export const isSpent = (error: UserOperationRefused | RpcError) =>
-  error._tag === "UserOperationRefused" && (error.reason === "Nonce" || error.code === "AA10");
+  error._tag === "UserOperationRefused" && (error.reason._tag === "Nonce" || error.code === "AA10");
 
 const isKnown = ({ message }: RpcError): boolean => /already known/i.test(message);
 

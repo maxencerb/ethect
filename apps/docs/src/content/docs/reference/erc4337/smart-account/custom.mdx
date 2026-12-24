@@ -14,7 +14,7 @@ This page is for a contract with an address of its own.
 
 `SimpleAccount`, of the authors of ERC-4337, for entry point 0.8:
 
-```ts title="simple-account.ts" {30,32-42}
+```ts title="simple-account.ts" {33,35-45}
 import { Effect } from "effect";
 import { type _, Abi, type Address, Contract, Fn, Signer } from "@ethect/core";
 import { EntryPoint, type SmartAccount } from "@ethect/core/erc4337";
@@ -37,7 +37,10 @@ const executeBatch = Fn.nonpayable<[calls: _]>()("executeBatch", {
 });
 const refuses = () =>
   Effect.fail(
-    new Signer.Error({ reason: "Unknown", message: "It signs no message" }),
+    new Signer.Error({
+      reason: { _tag: "Unknown" },
+      message: "It signs no message",
+    }),
   );
 
 export const simpleAccount = (factory: Address.Address) =>

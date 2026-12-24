@@ -119,7 +119,7 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
         TxReverted: (error) => Effect.succeed(reverted(error)),
         TxDropped: () => minedOf(note),
         // A node that has it no more says nothing of its nonce: it is sent again when its time is up.
-        TxLost: ({ reason }) => (reason === "nonceTaken" ? minedOf(note) : Effect.never),
+        TxLost: ({ reason }) => (reason._tag === "NonceTaken" ? minedOf(note) : Effect.never),
       }),
       // A node that is down says nothing of the transaction: the wait starts again.
       Effect.tapError(nodeFails),

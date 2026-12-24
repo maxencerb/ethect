@@ -143,7 +143,7 @@ export interface WalletOptions {
   /**
    * What happens when a signature is for another chain than the one the wallet
    * is on: `"switch"` (the default) asks the wallet to change chain first,
-   * `"fail"` fails with `SignerError` `"ChainMismatch"`.
+   * `"fail"` fails with `SignerError` `ChainMismatch`.
    */
   readonly onWrongChain?: "switch" | "fail";
   /**

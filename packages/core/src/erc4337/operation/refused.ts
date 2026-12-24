@@ -37,17 +37,17 @@ import type { On, Unsigned } from "../UserOperation.ts";
  * - `Other`: anything else. The message says what the bundler said.
  */
 export type Reason =
-  | "CannotPay"
-  | "Signature"
-  | "Nonce"
-  | "Deployment"
-  | "Validation"
-  | "Expired"
-  | "Paymaster"
-  | "Gas"
-  | "Fees"
-  | "Rules"
-  | "Other";
+  | { readonly _tag: "CannotPay" }
+  | { readonly _tag: "Signature" }
+  | { readonly _tag: "Nonce" }
+  | { readonly _tag: "Deployment" }
+  | { readonly _tag: "Validation" }
+  | { readonly _tag: "Expired" }
+  | { readonly _tag: "Paymaster" }
+  | { readonly _tag: "Gas" }
+  | { readonly _tag: "Fees" }
+  | { readonly _tag: "Rules" }
+  | { readonly _tag: "Other" };
 
 /**
  * An operation was refused, by the bundler, by the entry point it was tried on, by the paymaster,
@@ -65,7 +65,7 @@ export class UserOperationRefused extends Data.TaggedError("UserOperationRefused
   readonly cause?: RpcError;
 }> {}
 
-const byCode: Readonly<Record<string, Reason>> = {
+const byCode: Readonly<Record<string, Reason["_tag"]>> = {
   AA10: "Deployment",
   AA13: "Deployment",
   AA14: "Deployment",
@@ -91,7 +91,7 @@ const byCode: Readonly<Record<string, Reason>> = {
   AA95: "Gas",
 };
 
-const byAnswer: Partial<Record<RpcError["reason"]["_tag"], Reason>> = {
+const byAnswer: Partial<Record<RpcError["reason"]["_tag"], Reason["_tag"]>> = {
   PaymasterRejected: "Paymaster",
   ForbiddenOpcode: "Rules",
   OperationExpired: "Expired",
@@ -106,7 +106,7 @@ const byAnswer: Partial<Record<RpcError["reason"]["_tag"], Reason>> = {
  * code of the answer: Rundler has one code for fees that are too low and for an account it
  * throttles.
  */
-const byNumber: ReadonlyArray<readonly [Reason, RegExp]> = [
+const byNumber: ReadonlyArray<readonly [Reason["_tag"], RegExp]> = [
   ["CannotPay", /sender balance/i],
   ["Nonce", /underpriced|account nonce/i],
   ["Gas", /verificationGas|callGas|gas limit/i],
@@ -114,7 +114,7 @@ const byNumber: ReadonlyArray<readonly [Reason, RegExp]> = [
 ];
 
 /** What they write of the rest, where the code of the answer says nothing. */
-const byWords: ReadonlyArray<readonly [Reason, RegExp]> = [
+const byWords: ReadonlyArray<readonly [Reason["_tag"], RegExp]> = [
   ["Paymaster", /paymaster/i],
   ["Deployment", /initCode|factory|is not a contract/i],
   ["Signature", /signature/i],
@@ -123,13 +123,16 @@ const byWords: ReadonlyArray<readonly [Reason, RegExp]> = [
   ["Other", /precheck failed/i],
 ];
 
-const matching = (rows: typeof byWords, message: string): Reason | undefined =>
+const matching = (rows: typeof byWords, message: string): Reason["_tag"] | undefined =>
   rows.find(([, words]) => words.test(message))?.[0];
 
 const codeIn = (message: string): string | undefined => /\bAA\d\d\b/.exec(message)?.[0];
 
 /** What is wrong, by what a bundler is known to say. `undefined` when it says something else. */
-const reasonOf = ({ message, reason }: RpcError, code: string | undefined): Reason | undefined =>
+const tagOf = (
+  { message, reason }: RpcError,
+  code: string | undefined,
+): Reason["_tag"] | undefined =>
   (code === undefined ? undefined : byCode[code]) ??
   matching(byNumber, message) ??
   byAnswer[reason._tag] ??
@@ -175,7 +178,7 @@ const said = ({ reason, code }: Said, about: About, held: bigint | undefined): s
   const { operation, chain, chainId } = about;
   const { sender, nonce, factory, paymaster } = operation;
   const where = chain?.name ?? `chain ${chainId}`;
-  switch (reason) {
+  switch (reason._tag) {
     case "CannotPay": {
       const most = mostOf(operation);
       const has = held === undefined ? undefined : amount(held, "floor", chain);
@@ -219,7 +222,7 @@ type Said = Pick<UserOperationRefused, "reason" | "code">;
 /** The refusal an answer is, once it is known to be one. */
 export const read = (cause: RpcError, about: About, held?: bigint): UserOperationRefused => {
   const code = codeIn(cause.message);
-  const reason = reasonOf(cause, code) ?? "Other";
+  const reason: Reason = { _tag: tagOf(cause, code) ?? "Other" };
   const data = revertedWith(cause);
   return new UserOperationRefused({
     reason,
@@ -282,7 +285,7 @@ class SignerRefused extends SignerError {
   readonly refusal: UserOperationRefused;
   constructor(refusal: UserOperationRefused) {
     const { message, cause } = refusal;
-    super({ reason: "Unknown", message, ...(cause !== undefined && { cause }) });
+    super({ reason: { _tag: "Unknown" }, message, ...(cause !== undefined && { cause }) });
     this.refusal = refusal;
   }
 }

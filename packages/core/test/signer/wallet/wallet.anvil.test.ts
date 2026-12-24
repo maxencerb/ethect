@@ -170,7 +170,7 @@ anvil("Signer.wallet: one call", (it) => {
       assert.strictEqual(tagged(yield* transfer(bob)), "SignerError Unauthorized");
       yield* wallet.disconnect;
       assert.strictEqual(tagged(yield* transfer(alice)), "SignerError Disconnected");
-      assert.strictEqual((yield* Effect.flip(signer.accounts)).reason, "Disconnected");
+      assert.strictEqual((yield* Effect.flip(signer.accounts)).reason._tag, "Disconnected");
     }),
   );
 });
@@ -318,7 +318,7 @@ anvil("Signer.wallet: several calls", (it) => {
       const error = yield* Effect.flip(
         signer.submit({ calls: twoCalls(probe), atomic: true, from: alice, chainId: ANVIL }),
       );
-      assert.strictEqual(tagged(error), "TxUnsupported upgradeRejected");
+      assert.strictEqual(tagged(error), "TxUnsupported UpgradeRejected");
       assert.deepStrictEqual(declining.prompts, ["upgrade"]);
       assert.strictEqual((yield* Txpool.status()).pending, 0);
     }),
@@ -335,7 +335,7 @@ anvil("Signer.wallet: several calls", (it) => {
         const error = yield* Effect.flip(
           signer.submit({ calls: twoCalls(probe), atomic: true, from: alice, chainId: ANVIL }),
         );
-        assert.strictEqual(tagged(error), "TxUnsupported atomic");
+        assert.strictEqual(tagged(error), "TxUnsupported Atomic");
         // the wallet was asked, and said no
         assert.deepStrictEqual(yield* asked(wallet), [
           "wallet_getCapabilities",
@@ -359,7 +359,7 @@ anvil("Signer.wallet: several calls", (it) => {
           chainId: ANVIL,
           capabilities: { paymasterService: { url: "https://paymaster.example", optional } },
         });
-      assert.strictEqual(tagged(yield* Effect.flip(sponsored(false))), "TxUnsupported capability");
+      assert.strictEqual(tagged(yield* Effect.flip(sponsored(false))), "TxUnsupported Capability");
       const pending = yield* sponsored(true);
       assert.strictEqual(pending._tag, "Handle");
     }),

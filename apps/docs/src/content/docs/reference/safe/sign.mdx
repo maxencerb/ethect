@@ -81,7 +81,7 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 ## Behavior
 
 - **The hash and the calls are checked first.** When they are not those of the fields, it fails with
-  `"Mismatch"`, and the owner is asked for nothing.
+  `Mismatch`, and the owner is asked for nothing.
 - **What was checked is what is signed.** It works on a copy: changing the transaction meanwhile changes
   nothing.
 - **A refund is refused**, unless you say that you expect it. A program that signs by itself reads no
@@ -89,7 +89,7 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 - **A signature that is there under the name of this owner is checked.** One that is not theirs gives its
   place to a true one.
 - **The signature is checked before you have it.** It has to be of the owner, for this hash. A wallet
-  that signs with another account fails with `"Signature"`.
+  that signs with another account fails with `Signature`.
 - **An owner can be a contract**, such as another Safe. Its signature is checked with the contract
   itself ([ERC-1271](https://eips.ethereum.org/EIPS/eip-1271)). Only a Safe of version 1.5.0 takes
   one: see [`approveHash`](/reference/safe/info/#approve-on-chain) for the others.
@@ -98,12 +98,12 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields |
-| `SafeError` | `"Refund"` | the Safe would also pay whoever executes it. The message says how much |
-| `SafeError` | `"NoMultiSend"` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
-| `SafeError` | `"NotAnOwner"` | no account of the signer owns the Safe. The message lists both |
-| `SafeError` | `"Contract"` | the owner is a contract, and the Safe is older than 1.5.0 |
-| `SafeError` | `"Signature"` | the signer answered with a signature that is not of the owner |
+| `SafeError` | `Mismatch` | the hash, or the calls, are not those of the fields |
+| `SafeError` | `Refund` | the Safe would also pay whoever executes it. The message says how much |
+| `SafeError` | `NoMultiSend` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
+| `SafeError` | `NotAnOwner` | no account of the signer owns the Safe. The message lists both |
+| `SafeError` | `Contract` | the owner is a contract, and the Safe is older than 1.5.0 |
+| `SafeError` | `Signature` | the signer answered with a signature that is not of the owner |
 | `SignerRejected` | | the user refused |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
 

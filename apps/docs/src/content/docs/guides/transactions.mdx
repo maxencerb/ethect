@@ -131,7 +131,7 @@ export const Script = Layer.unwrap(
 ```
 
 A file of geth or of ethers opens the same way. A wrong password fails the layer with
-`KeystoreError`, before anything is sent: its `reason` is `"WrongPassword"`.
+`KeystoreError`, before anything is sent: its `reason` is `WrongPassword`.
 
 ## Under the hood
 
@@ -230,7 +230,7 @@ const outcome = (
 | `SignerRejected` | The user refused in the wallet. Nothing was sent | Nothing. Let them click again |
 | `TxReverted` | A call reverted. With a key it is found before anything is sent | Catch its reason, or read `error.reason`: the error of the contract, typed. `error.call` says which call |
 | `TxDropped` | Another transaction took its nonce | It is over: send again if it is still wanted. `error.reason` says why |
-| `TxLost` | Nobody knows how it ended. It may still be mined | With a `pending` and the reason `"unanswered"`, wait for it again. With a key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce). Otherwise look in the wallet before you send again |
+| `TxLost` | Nobody knows how it ended. It may still be mined | With a `pending` and the reason `Unanswered`, wait for it again. With a key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce). Otherwise look in the wallet before you send again |
 | `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |
 | `TxNoContract` | There is no contract at `error.to`. That call was not sent | Check the address, and the chain in `error.chainId` |
 | `TxPartial` | A list stopped half way. `error.cause` says why | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |

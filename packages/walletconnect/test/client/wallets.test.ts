@@ -378,7 +378,7 @@ describe("WalletConnect as a wallet of the list", () => {
     Effect.gen(function* () {
       const relay = yield* memory;
       const away = { yes: false };
-      const unreachable = new Relay.Error({ reason: "Unreachable", message: "Away" });
+      const unreachable = new Relay.Error({ reason: { _tag: "Unreachable" }, message: "Away" });
       const flaky: Relay.Relay["Service"] = {
         ...relay,
         publish: (message) => (away.yes ? Effect.fail(unreachable) : relay.publish(message)),
@@ -387,7 +387,7 @@ describe("WalletConnect as a wallet of the list", () => {
         away.yes = true;
         const offline = yield* Effect.flip(connect);
         assert(offline._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(offline), "Unreachable");
+        assert.strictEqual(WalletConnect.reasonOf(offline)?._tag, "Unreachable");
         assert.include(offline.message, "Away");
         away.yes = false;
 
@@ -396,7 +396,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* TestClock.adjust("305 seconds");
         const nobody = yield* Fiber.join(waiting);
         assert(nobody._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(nobody), "NoAnswer");
+        assert.strictEqual(WalletConnect.reasonOf(nobody)?._tag, "NoAnswer");
 
         const connecting = yield* Effect.forkChild(connect);
         const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
@@ -416,7 +416,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* TestClock.adjust("905 seconds");
         const late = yield* Fiber.join(signing);
         assert(late._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(late), "NoAnswer");
+        assert.strictEqual(WalletConnect.reasonOf(late)?._tag, "NoAnswer");
         assert.include(late.message, "The wallet may have it: look in it first");
       }).pipe(Effect.provide(page(flaky, yield* store)));
     }),

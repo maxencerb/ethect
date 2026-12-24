@@ -50,7 +50,7 @@ describe("TestSigner: a node that does not take a transaction", () => {
     Effect.gen(function* () {
       const error = yield* refused({ code: -32002, message: "request timed out" });
       assert(error._tag === "TxLost");
-      assert.strictEqual(error.reason, "unanswered");
+      assert.strictEqual(error.reason._tag, "Unanswered");
     }),
   );
 
@@ -77,7 +77,7 @@ describe("TestSigner: a node that does not take a transaction", () => {
           { fields: [{ nonce: 5 }, { nonce: 9, maxFeePerGas: 1n }] },
         ),
       );
-      assert.deepInclude(error, { _tag: "TxUnsupported", reason: "atomic" });
+      assert.deepInclude(error, { _tag: "TxUnsupported", reason: { _tag: "Atomic" } });
       assert.include(error.message, "fields of its own");
     }).pipe(
       Effect.provide(TestSigner.layer({ accounts: [alice], atomic: "supported" })),
@@ -90,7 +90,7 @@ describe("TestSigner: a node that does not take a transaction", () => {
       for (const lie of [...lies, { code: -32603, message: "Internal error" }]) {
         const error = yield* asOne(lie);
         assert(error._tag === "TxLost", lie.message);
-        assert.strictEqual(error.reason, "unanswered");
+        assert.strictEqual(error.reason._tag, "Unanswered");
       }
       const refusal = yield* asOne({ code: -32000, message: "insufficient funds" });
       assert.strictEqual(refusal._tag, "SignerError");

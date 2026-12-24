@@ -48,7 +48,7 @@ type Request = Pick<Parameters<Sender["Service"]["submit"]>[0], "delegate" | "fi
 
 /** Refused as it would be alone: a list that holds it is not sent one by one, up to it. */
 const unsupported = (message: string) =>
-  Result.fail(new TxUnsupported({ reason: "signing", message }));
+  Result.fail(new TxUnsupported({ reason: { _tag: "Signing" }, message }));
 
 /** What a unit of blob gas costs now, or `null` where the node does not say. */
 const current = ask(blobBaseFee()).pipe(Effect.catchIf(unserved, () => Effect.succeed(null)));
@@ -226,7 +226,9 @@ export class Sidecar {
           Rlp.encode([body, Uint8Array.of(VERSION), ...parts], Uint8Array.of(ENVELOPE)),
         ),
       ),
-      Result.mapError(({ message }) => new BlobError({ reason: "InvalidSidecar", message })),
+      Result.mapError(
+        ({ message }) => new BlobError({ reason: { _tag: "InvalidSidecar" }, message }),
+      ),
     );
   }
 }

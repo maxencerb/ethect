@@ -363,8 +363,8 @@ export const send = (
   are merged before `plan`. The argument wins.
 - **The one rule.** Under `batch: "auto"`, a step of several calls that cannot go together becomes
   one step per call, for the same account and the same chain. The loop goes on with those.
-- **What the rule covers.** `TxUnsupported` with one of three reasons: `"atomic"`,
-  `"upgradeRejected"` and `"gas"`. A batch the wallet finds too large, or transaction fields set
+- **What the rule covers.** `TxUnsupported` with one of three reasons: `Atomic`,
+  `UpgradeRejected` and `Gas`. A batch the wallet finds too large, or transaction fields set
   on one. An upgrade the user declines. A node that cannot measure calls sent together.
 - **Any other refusal ends the send, and nothing of that step went out.** One by one, that call would be
   refused too, after the ones before it were sent.
@@ -407,7 +407,7 @@ export const send = (
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | `submit`, `wait` | nobody knows how it ended: wait for its `pending` again, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) with a local key, or look in the wallet before you send again |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | a list was stopped half way: `sent` went out, and `cause` says why it stopped |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
-| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `"InsufficientFunds"`, `"FeeTooLow"`… |
+| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `InsufficientFunds`, `FeeTooLow`… |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | `plan`, `submit` | the node refused a request for another reason, or could not be reached. Nothing was sent |
 
 [When a send fails](/guides/send-errors/) has what to tell the person who clicked, reason by

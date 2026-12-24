@@ -86,7 +86,7 @@ const hashOf = (raw: Hex.Hex) => Effect.map(Hex.toBytes(raw), Hash.keccak256);
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Transaction.Error` | `"InvalidField"`, `"UnsupportedType"` | the transaction cannot be written: see [`serialize`](/reference/transaction/serialize/#errors) |
+| `Transaction.Error` | `InvalidField`, `UnsupportedType` | the transaction cannot be written: see [`serialize`](/reference/transaction/serialize/#errors) |
 
 ## Under the hood
 

@@ -43,7 +43,7 @@ export const of = (
   }));
 };
 
-const mismatch = (message: string) => new SafeError({ reason: "Mismatch", message });
+const mismatch = (message: string) => new SafeError({ reason: { _tag: "Mismatch" }, message });
 
 const isSame = (a: Safe.Action, b: Safe.Action | undefined) =>
   b !== undefined &&
@@ -142,7 +142,7 @@ const batching = Effect.fnUntraced(function* (safe: Address.Address, version: st
     if (yield* isThere(address)) return address;
   }
   return yield* new SafeError({
-    reason: "NoMultiSend",
+    reason: { _tag: "NoMultiSend" },
     message: `The chain of ${safe} has no MultiSendCallOnly of Safe, which runs several calls as one: prepare each call on its own`,
   });
 });
@@ -161,7 +161,7 @@ export const canRun = ({
           ? Effect.void
           : Effect.fail(
               new SafeError({
-                reason: "NoMultiSend",
+                reason: { _tag: "NoMultiSend" },
                 message: `The transaction ${safeTxHash} would do nothing: its calls are run by ${fields.to}, and there is no contract there on this chain. Prepare it again`,
               }),
             ),
@@ -173,7 +173,7 @@ const actionOf = ({ to, value, data }: Call.Encoded) =>
   to === undefined
     ? Effect.fail(
         new TxUnsupported({
-          reason: "creation",
+          reason: { _tag: "Creation" },
           message: "A Safe creates no contract: deploy through a factory contract",
         }),
       )
@@ -191,7 +191,7 @@ export const make: (
 > = Effect.fnUntraced(function* (safe, calls, { standing, nonce, note }) {
   if (nonce < standing.nonce) {
     return yield* new SafeError({
-      reason: "Nonce",
+      reason: { _tag: "Nonce" },
       message: `The nonce ${nonce} of ${safe} is used: its next one is ${standing.nonce}`,
     });
   }

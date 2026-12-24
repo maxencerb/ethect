@@ -231,7 +231,7 @@ const open = Effect.fnUntraced(function* (salt: Hash.Hash) {
 | Among several calls | A plain deployment | A deterministic one |
 | --- | --- | --- |
 | a wallet that batches | a signature of its own, with the calls before it and after it in others | in the batch |
-| the same, with `batch: "atomic"` | `TxUnsupported`, `"creation"`: nothing is signed | in the batch |
+| the same, with `batch: "atomic"` | `TxUnsupported`, `Creation`: nothing is signed | in the batch |
 | a local key | sent with the others | sent with the others |
 
 ## Try it first

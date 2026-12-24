@@ -182,19 +182,19 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 - **With a sidecar, `raw` holds the blobs too**, as a node takes them. `hash` is that of the
   transaction alone, and [`Blob.detach`](/reference/blob/attach/#detach) gives its bytes.
 - **Most browser wallets cannot.** They sign only what they send, and fail with
-  `Tx.Unsupported`, reason `"signing"`.
+  `Tx.Unsupported`, reason `Signing`.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Tx.Unsupported` | `"signing"` | the signer signs nothing it does not send, or the type is one a local signer does not send |
-| `Tx.Unsupported` | `"capability"` | a capability is asked with `Tx.capabilities`, and is not `optional` |
-| `Tx.Unsupported` | `"creation"` | a deployment, with `Tx.delegate` or an `authorizationList` |
+| `Tx.Unsupported` | `Signing` | the signer signs nothing it does not send, or the type is one a local signer does not send |
+| `Tx.Unsupported` | `Capability` | a capability is asked with `Tx.capabilities`, and is not `optional` |
+| `Tx.Unsupported` | `Creation` | a deployment, with `Tx.delegate` or an `authorizationList` |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
-| `Signer.Error` | `"Unauthorized"` | the signer does not hold `from`, or holds no account |
-| `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap |
-| `Signer.Error` | `"InsufficientFunds"` | the account cannot pay, found while the gas is estimated |
+| `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
+| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap |
+| `Signer.Error` | `InsufficientFunds` | the account cannot pay, found while the gas is estimated |
 | `AbiError` | | the call cannot be encoded |
 | `RpcError` | `ExecutionReverted` | the call would revert: `reason.data` is what it reverted with |
 | `RpcError`, `TransportError` | | the node refused a request, or did not answer |

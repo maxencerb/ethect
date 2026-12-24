@@ -211,10 +211,10 @@ describe("secrets", () => {
           submit: () =>
             Effect.fail(
               new Tx.Lost({
-                reason: "unanswered",
+                reason: { _tag: "Unanswered" },
                 receipts: [],
                 cause: new Signer.Error({
-                  reason: "Disconnected",
+                  reason: { _tag: "Disconnected" },
                   message: "https://rpc.example.com/v2/marker did not answer",
                 }),
               }),

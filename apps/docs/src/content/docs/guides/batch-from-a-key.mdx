@@ -316,7 +316,7 @@ The first batch of an account, with `Delegation.simple7702`:
     <Request to="node" method='eth_getCode(USDC, "pending")'>is there a contract at the first call? Once per contract</Request>
     <Request to="node" method='eth_getCode(account, "latest")'>none: the account has to delegate</Request>
     <Case when="the code of the delegate">it does not: a transaction as any other</Case>
-    <Case when="any other code" fails='`Tx.Unsupported` `"atomic"`'>it is left as it is</Case>
+    <Case when="any other code" fails='`Tx.Unsupported` `Atomic`'>it is left as it is</Case>
     <Request to="node" method='eth_getCode(delegate, "latest")'>the contract is on this chain. Asked once</Request>
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
     <Request to="node" method="eth_estimateGas({ executeBatch, authorizationList })">the gas, for an account that runs the contract. The authorization in it is signed by nobody</Request>
@@ -333,7 +333,7 @@ The first batch of an account, with `Delegation.simple7702`:
 - **Nothing is signed before the calls are known to pass.** The node measures them with the code
   the account is about to have.
 - **The gas is asked twice.** Some nodes ignore the authorization and say nothing, and then give
-  the same answer twice. The batch is refused with `Tx.Unsupported` `"atomic"`.
+  the same answer twice. The batch is refused with `Tx.Unsupported` `Atomic`.
 - **Under `"auto"`, the default, each of these refusals sends the calls one by one.** Only
   `batch: "atomic"` fails instead.
 - **The first batch takes two nonces**, one for the transaction and one for the authorization.

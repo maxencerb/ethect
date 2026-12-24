@@ -311,7 +311,7 @@ export const propose: (
 
 /**
  * What the owners of a Safe still have to sign or execute, by nonce. Each is hashed again: a queue
- * that gives another transaction than the hash it names fails with `"Mismatch"`. A signature that
+ * that gives another transaction than the hash it names fails with `Mismatch`. A signature that
  * is not of an owner is left out.
  */
 export const waiting: (

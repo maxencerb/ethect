@@ -134,7 +134,7 @@ anvil("TestSafe, read as a Safe", (it) => {
         const [transaction] = yield* Safe.waiting(page.address);
         const { queue } = page;
         const proposed = yield* Effect.flip(Safe.propose(transaction!));
-        assert.deepInclude(proposed, { _tag: "SafeQueueError", reason: "Refused" });
+        assert.deepInclude(proposed, { _tag: "SafeQueueError", reason: { _tag: "Refused" } });
         yield* Effect.gen(function* () {
           const asked = yield* SafeQueue.SafeQueue;
           const { safe, chainId, safeTxHash } = transaction!;
@@ -144,7 +144,7 @@ anvil("TestSafe, read as a Safe", (it) => {
             { safe: bob, chainId, safeTxHash },
             { safe, chainId, safeTxHash: `0x${"11".repeat(32)}` as typeof safeTxHash },
           ]) {
-            assert.strictEqual((yield* Effect.flip(asked.get(of))).reason, "NotFound");
+            assert.strictEqual((yield* Effect.flip(asked.get(of))).reason._tag, "NotFound");
           }
         }).pipe(Effect.provide(queue));
       }).pipe(opened(page));

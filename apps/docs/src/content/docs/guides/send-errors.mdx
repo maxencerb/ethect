@@ -100,7 +100,7 @@ export const say = (error: Failure): string => {
 
 /** The wallet or the network refused: nothing was sent. */
 const refused = (reason: Signer.Error["reason"]): string => {
-  switch (reason) {
+  switch (reason._tag) {
     case "InsufficientFunds":
       return "You do not have enough ETH to pay the network fee";
     case "FeeTooLow":
@@ -142,12 +142,12 @@ most ask nothing more of your page. These do:
 
 | `reason` | What happened | Your page then |
 | --- | --- | --- |
-| `"ChainMismatch"` | the wallet did not switch | shows a button for [`Connection.switchChain`](/reference/connection/switch-chain/). The send already asked once |
-| `"UnknownChain"` | the wallet does not have the network | calls `Connection.switchChain(base)`, which offers to add it |
-| `"Unauthorized"`, `"Disconnected"` | the wallet does not give this account to the page, or is gone | shows the [wallet picker](/guides/wallet-selection/) |
-| `"Unsupported"` | the wallet, or its node, lacks the method | shows the wallet picker |
-| `"GasTooLow"` | the `gas` you set is too low | logs it. Leave `gas` out |
-| `"MissingNonce"` | only with a key: an [earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) | logs it |
+| `ChainMismatch` | the wallet did not switch | shows a button for [`Connection.switchChain`](/reference/connection/switch-chain/). The send already asked once |
+| `UnknownChain` | the wallet does not have the network | calls `Connection.switchChain(base)`, which offers to add it |
+| `Unauthorized`, `Disconnected` | the wallet does not give this account to the page, or is gone | shows the [wallet picker](/guides/wallet-selection/) |
+| `Unsupported` | the wallet, or its node, lacks the method | shows the wallet picker |
+| `GasTooLow` | the `gas` you set is too low | logs it. Leave `gas` out |
+| `MissingNonce` | only with a key: an [earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) | logs it |
 | anything else | the wallet refused in a way that is not known | logs `error.message`, which has the wallet's words |
 
 - **On a chain whose coin is not ETH,** use its name: `chain.nativeCurrency.symbol`.
@@ -202,7 +202,7 @@ Knowing why takes no request: the reason is read in what the wallet or the node 
   </Phase>
   <Phase when="the click, `Tx.submit` with a wallet">
     <Request to="node" method="eth_getCode">the first time: is there a contract at the address?</Request>
-    <Request to="wallet" method="eth_chainId">another chain, and no switch: `"ChainMismatch"`</Request>
+    <Request to="wallet" method="eth_chainId">another chain, and no switch: `ChainMismatch`</Request>
     <Request to="wallet" method="eth_sendTransaction">its error is the reason: by its code, or else by its words</Request>
   </Phase>
   <Phase when="on its way, `Tx.wait`">
