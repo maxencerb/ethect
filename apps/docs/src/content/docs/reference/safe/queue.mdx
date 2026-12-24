@@ -44,7 +44,7 @@ looked for.
 
 | Option | Type | Is |
 | --- | --- | --- |
-| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global) |
+| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes few requests: enough to try, not for production |
 | `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. `https://api.safe.global/queue` by default |
 | `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
 
@@ -59,7 +59,7 @@ looked for.
 - **Type:** `Layer<SafeQueue>`
 
 Kept by this program, and gone with it. It is for a Safe with a threshold of one, for signatures you
-[pass by hand](/reference/safe/json/), and for a test.
+[pass by hand](/reference/safe/propose/#pass-it-by-hand), and for a test.
 
 ```ts {6}
 import { Layer, type Redacted } from "effect";
@@ -81,8 +81,7 @@ yours.
 | `get` | `({ safe, chainId, safeTxHash }) => Effect<SafeQueue.Entry, SafeQueue.Error>` | the transaction of a hash, or `"NotFound"` |
 | `waiting` | `({ safe, chainId }) => Effect<ReadonlyArray<SafeQueue.Entry>, SafeQueue.Error>` | those that were not executed. It may give more: `Safe.waiting` asks the Safe |
 
-A queue does not have to be trusted. The functions of `Safe` hash each transaction it gives again, and
-check each signature.
+A queue does not have to be trusted: [what it gives is checked](/reference/safe/sign/#behavior).
 
 ### SafeQueue.Entry
 

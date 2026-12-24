@@ -1,12 +1,15 @@
 ---
 title: Safe.predict
-description: The address of a new Safe, before it is there and the same on every chain. Safe.deploy is the call that puts it there.
+description: The address of a new Safe, before it is there. It is the same on every chain where Safe published its factory. Safe.deploy is the call that puts it there.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-The address a new Safe has, before it is there. It is the same on every chain, and it can receive
-funds at once. [`Safe.deploy`](#deploy) is the call that puts the Safe there.
+The address of a new Safe, before it is there. It is the same on every chain where Safe published its
+factory. [`Safe.deploy`](#deploy) is the call that puts the Safe there.
+
+**Send nothing to it before you know that the factory is on that chain**: without it, nobody can move
+the funds. zkSync Era and its family compute addresses in another way: do not use this address there.
 
 ## Usage
 
@@ -58,8 +61,8 @@ of Safe, which has to be on that chain. A second one, for a Safe that is there a
 
 ## Behavior
 
-- **The chain needs the factory of Safe.** The address is the same everywhere, also on a chain where
-  Safe published nothing. What is sent to it there waits until the Safe can be deployed.
+- **It does not look at the chain.** It gives the address also for a chain where Safe published
+  nothing. `Safe.deploy` goes to an empty address there, and makes no Safe.
 - **It is the address other tools of Safe give** for the same setup and the same salt: it was compared
   with Safe's `protocol-kit`. Safe\{Wallet} adds a mark of its own to the Safes it makes, so its
   addresses differ.

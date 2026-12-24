@@ -1,12 +1,15 @@
 ---
 title: Send from a Safe
-description: Make a Safe the signer of your program. One of its owners signs, the transaction waits for the others, and Tx.wait gives the receipt whoever executes it.
+description: Send from a Safe (Gnosis Safe), a multisig account. Your program signs as one of its owners, the others sign what it proposed, and Tx.wait gives the receipt whoever executes it.
 ---
 
 import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
-A Safe is an account that several owners sign for. `Safe.signer` makes it the signer of your
-program: `Tx.submit` signs as one of its owners, and leaves the transaction to the others.
+A Safe (once Gnosis Safe) is a multisig: an account with several owners. A transaction runs once
+enough of them have signed it. That number is the **threshold**.
+
+`Safe.signer` makes a Safe the signer of your program. `Tx.submit` signs as one of its owners, and
+leaves the transaction to the others. It goes after those that already wait.
 
 ```ts title="payroll.ts" {16-18,28}
 import { Config, Effect, Layer } from "effect";
@@ -46,19 +49,53 @@ const payroll = Effect.gen(function* () {
 await payroll.pipe(Effect.provide(Treasury), Effect.runPromise);
 ```
 
-What the submit does depends on how many owners have to sign.
+**A second run proposes the salaries a second time.** Store
+[`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) under the month, and look there before you submit.
+
+Get an API key at [developer.safe.global](https://developer.safe.global). Without one, Safe's service
+takes few requests: enough to try, not for production.
+
+:::caution[Try it with a small amount first]
+The queue has not been tried with Safe's live service yet. The transactions were tested on Safe's own
+contracts.
+:::
+
+What the submit does depends on the threshold, and on what waits already.
 
 | The Safe needs | `Tx.submit` | `Tx.wait` |
 | --- | --- | --- |
-| one signature | the owner sends the transaction, and pays its gas | waits for the block |
-| more | the owner signs, and the transaction waits in the queue. Nothing is sent, and no gas is paid | waits for the other owners, for days if they take days |
+| one signature, and nothing waits | the owner sends the transaction, and pays its gas | waits for the block |
+| one signature, and others wait first | the owner signs, and the transaction waits in the queue | waits until somebody executes it |
+| more | the owner signs, and the transaction waits in the queue. No gas is paid | waits for the other owners |
 
-You write the same program for both, and a Safe that changes its threshold changes nothing in it.
-The API key is one Safe gives you, at [developer.safe.global](https://developer.safe.global).
+You write the same program for all three, and a Safe that changes its threshold changes nothing in it.
+
+### Propose, and never execute
+
+`Safe.proposer` signs and leaves the transaction to the others, even when one signature is enough. It
+sends nothing, so its owner needs no ether, and can be a key in a KMS (a service that keeps the key
+and signs for you).
+
+```ts {8-9}
+import { Layer, type Redacted } from "effect";
+import { type Address, Signing } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+type Keys = { owner: Redacted.Redacted<string>; apiKey: Redacted.Redacted<string> };
+
+const bot = (treasury: Address.Address, { owner, apiKey }: Keys) =>
+  Safe.proposer(treasury).pipe(
+    Layer.provide(Signing.privateKey(owner)), // it only signs
+    Layer.provideMerge(SafeQueue.layer({ apiKey })),
+  );
+```
+
+Its key still counts as one owner: keep it as safe as any other.
 
 ## Its place in the queue
 
-A Safe runs its transactions one after the other, in the order of their nonces.
+Each transaction of a Safe has a number, its **nonce**. The Safe runs them in that order, one at a
+time: number 43 waits until 42 has run. Those that wait are the **queue**.
 
 **By default, yours goes last**: after everything that waits already. Nothing that somebody else
 proposed is displaced.
@@ -78,13 +115,13 @@ const corrected = (usdc: Address.Address, to: Address.Address) =>
 ```
 
 [`Safe.submitted(pending)`](/reference/safe/signer/#submitted) gives the nonce of what you
-submitted, and [`Safe.waiting(safe)`](/reference/safe/propose/#waiting) lists what waits. To cancel
+submitted, and [`Safe.waiting(safe)`](/reference/safe/waiting/) lists what waits. To cancel
 one and put nothing instead, sign [`Safe.rejection`](/reference/safe/prepare/#rejection) of it.
 
 ## Show a link before it is executed
 
-`Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle), in both cases of the table. What
-it holds is read without asking anything.
+`Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle), in every case of the table. What it
+holds is read without asking anything.
 
 ```ts title="link.ts" {7,9-10}
 import { Option } from "effect";
@@ -100,10 +137,13 @@ export const linkOf = (pending: Tx.Pending): Option.Option<string> =>
   );
 ```
 
-- **`safeTxHash` is what the owners sign**, and what they compare on the screen of a hardware
-  wallet. No node knows it, so no explorer does.
+- **`safeTxHash` is the hash the owners sign.** It is not a transaction hash, so no explorer knows it.
 - **The wait outlives the program.** Keep [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson), and wait
-  again after a restart. The node alone says what became of it, whoever executed it.
+  again after a restart, with the same `Safe.signer` layer. The queue may have forgotten the
+  transaction: the node still knows.
+- **For a wait of days, wait again after a failure.** `Tx.wait` fails when your node does not answer
+  three times in a row, and the transaction waits still.
+  [`Safe.changes`](/reference/safe/status/#changes) goes on by itself while a service is down.
 
 ## In a page
 
@@ -113,7 +153,7 @@ In a page, the owner is the connected wallet. The person picks one of the Safes 
 <Files>
 ```ts title="treasury.ts" {23}
 import { Array, Effect, Stream } from "effect";
-import { type Address, type Call, Tx } from "@ethect/core";
+import { Address, type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 // Those of the saved Safes that this account owns. One that is not on this chain is left out.
@@ -136,8 +176,9 @@ export const payFrom = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
 ) => Tx.submit(calls).pipe(Effect.provide(Safe.signer(safe)));
 
-const sentence = ({ _tag, confirmedBy, required }: Safe.Status): string => {
-  if (_tag === "Confirming") return `${confirmedBy.length} of ${required} signed`;
+const sentence = ({ _tag, confirmedBy, notYet, required }: Safe.Status): string => {
+  if (_tag === "Confirming")
+    return `${confirmedBy.length} of ${required} signed. Not yet: ${notYet.map(Address.checksum).join(", ")}`;
   if (_tag === "Confirmed") return "Signed. An owner has to execute it";
   if (_tag === "Executed") return "Paid";
   if (_tag === "Failed") return "The payment reverted, and nobody was paid";
@@ -197,7 +238,8 @@ export function Pay({ owner, saved, calls }: Props) {
   );
 }
 
-// "1 of 2 signed", then "Signed. An owner has to execute it", then "Paid"
+// "1 of 2 signed. Not yet: 0x7099…", then "Paid". "Signed. An owner has to execute it" comes
+// between, when the last owner signs without executing.
 function Progress({ pending }: { pending: Tx.Pending }) {
   const sentences = useMemo(() => progress(pending), [pending]);
   return <p>{useStream(sentences, "…")}</p>;
@@ -254,21 +296,29 @@ export async function safeQueue(request: Request, apiKey: string): Promise<Respo
   const { pathname, search } = new URL(request.url);
   const path = pathname.replace(/^\/safe/, "");
   if (!path.startsWith(TRANSACTIONS)) return new Response(null, { status: 404 });
+  // Check your own session here first: every request counts for your key.
   const answer = await fetch(`${QUEUE}${path}${search}`, {
     method: request.method,
     headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
     ...(request.method === "POST" && { body: await request.text() }),
   });
-  return new Response(answer.body, { status: answer.status });
+  const reset = answer.headers.get("x-ratelimit-reset"); // how long to wait after a 429
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: reset === null ? {} : { "x-ratelimit-reset": reset },
+  });
 }
 ```
 </Files>
 
-- **Ask the person for the address of their Safe, and keep it.** The queue has no list of the Safes
-  an account owns. `Safe.info` then says whether this account can sign.
+- **Keep what was submitted.** Store `Tx.toJson(pending)`, as
+  [An app inside Safe\{Wallet}](/guides/inside-a-safe/#show-who-has-signed) does. Without it, a reload
+  forgets the payment, and the person may pay twice.
+- **Ask the person for the address of their Safe, and keep it.** Safe has a service that lists the
+  Safes of an owner. ethect does not call it. `Safe.info` says whether this account can sign.
 - **Keep the API key on your server.** Whatever is in a page is public. `server.ts` adds the key to
   each request, and `SafeQueue.layer({ url })` asks your route in place of Safe's. Let only your
-  users call it: what they ask counts for your key.
+  users call it.
 - **If your app is also opened in Safe\{Wallet}**, the Safe is there without any of this. See
   [An app inside Safe\{Wallet}](/guides/inside-a-safe/).
 
@@ -277,52 +327,61 @@ export async function safeQueue(request: Request, apiKey: string): Promise<Respo
 The other owners find the transaction in Safe\{Wallet}, and can sign it there. A program can do it
 too: it lists what waits, says what each one does, and signs once a person agrees.
 
-```ts title="review.ts" {8,11,23-24,26}
-import { Effect } from "effect";
-import { Address, Erc20 } from "@ethect/core";
+:::caution[Read it all before you sign]
+A signature can move everything the Safe holds.
+
+- **Show every line of [`Safe.describe`](/reference/safe/waiting/#describe).** A call your program does
+  not know says `UNKNOWN`, with its address, its amount and its data. Let nobody sign it on trust.
+- **A call to the Safe itself changes who controls it.** `addOwnerWithThreshold`, `changeThreshold`,
+  `enableModule` and `setGuard` deserve a second look.
+- **`DANGER` is the code of another contract, run as the Safe itself** (a `delegatecall`). It can take
+  all the Safe has. The one that runs a batch of calls is opened for you: you see the calls inside.
+- **`REFUND` is what the Safe pays beside the calls**, to whoever executes the transaction or to an
+  address. `Safe.prepare` never asks for one. Do not sign a refund you did not expect.
+- **Look for another transaction with the same nonce.** Only one of them will run. If you sign both,
+  whoever executes first chooses.
+- **The hash is computed here.** `Safe.waiting` and `Safe.sign` hash the fields again. A service that
+  names another hash than theirs fails with `"Mismatch"`, before the owner is asked for anything.
+:::
+
+```ts title="review.ts" {8,11,18,23-24,28}
+import { Array, Effect } from "effect";
+import { type Address, Erc20, type Hash } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// "#42 transfer(0x7099…, 2000000000) on 0xA0b8…", for each transaction that waits
+// "#42", then "transfer(0x7099…, 2000000000) on 0xA0b8…", for each transaction that waits
 export const waiting = (safe: Address.Address, usdc: Address.Address) =>
   Effect.gen(function* () {
     const transactions = yield* Safe.waiting(safe);
     return transactions.map((transaction) => {
-      // the calls, with the names of the contracts you know
-      const lines = Safe.describe(transaction, [Erc20(usdc)]).map((call) =>
-        call.name === undefined
-          ? `UNKNOWN ${call.operation} on ${Address.checksum(call.to)}`
-          : `${call.name}(${call.args.join(", ")}) on ${Address.checksum(call.to)}`,
-      );
-      return { transaction, says: `#${transaction.fields.nonce} ${lines.join(", ")}` };
+      // all it does and pays, with the names of the contracts you know
+      const lines = Safe.describe(transaction, [Erc20(usdc)]).map(({ text }) => text);
+      return { transaction, says: [`#${transaction.fields.nonce}`, ...lines].join("\n") };
     });
   });
 
-// The person read it and agrees. When theirs is the last signature, they also execute it.
+// The hash is the last part of a link of Safe{Wallet}: …&id=multisig_<safe>_<hash>
+export const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
+  Effect.map(Safe.waiting(safe), Array.findFirst((one) => one.safeTxHash === safeTxHash));
+
+// The person read it and agrees.
 export const approve = (transaction: Safe.Transaction) =>
   Effect.gen(function* () {
     const signed = yield* Safe.sign(transaction);
-    yield* Safe.propose(signed); // adds the signature to the queue
+    yield* Safe.propose(signed); // from here, the signature is in the queue
     const { _tag } = yield* Safe.status(signed);
-    if (_tag === "Confirmed") yield* Safe.execute(signed);
+    const { nonce } = yield* Safe.info(signed.safe);
+    // enough signatures, and its turn: this owner executes it, and pays the gas
+    if (_tag === "Confirmed" && signed.fields.nonce === nonce) yield* Safe.execute(signed);
   });
 ```
 
-Both run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in a
-page.
+All three run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in
+a page.
 
-A transaction runs once those before it have. Until then `Safe.execute` fails with `"Nonce"`, and the
-signature is in the queue already: any owner can execute it later.
-
-:::caution[Read the calls before you sign]
-A signature can move everything the Safe holds.
-
-- **The hash is computed here.** `Safe.waiting` and `Safe.sign` hash the fields of the transaction
-  again. A service that names another hash than theirs fails with `"Mismatch"`, before the owner is
-  asked for anything.
-- **An unknown call has no `name`.** Show its address and its data, and let nobody sign it on trust.
-- **A `delegatecall` runs the code of `to` as the Safe itself**, and can take all it holds. The one
-  that runs a batch of calls is opened for you: you see the calls inside.
-:::
+- **`find` gives none** for a transaction that was executed, replaced, or never proposed.
+- **A transaction runs only after those before it.** When it is not its turn, `approve` saves the
+  signature and stops. Any owner can execute it later.
 
 ## Without a service
 
@@ -371,16 +430,16 @@ export const finish = (text: string) =>
 ```
 </Files>
 
-Everybody has to prepare the next transaction after this one is executed, or give it the nonce that
-follows: with no queue to look at, `Safe.prepare` takes the next one the Safe executes.
+`Safe.prepare` takes the next nonce the Safe runs. To prepare a second transaction before the first
+has run, give it the nonce that follows.
 
 ## What else changes
 
 | With a Safe | So |
 | --- | --- |
-| **The owner pays the gas**, from its own account | an owner that holds no ether, such as a key in a KMS, signs only: use [`Safe.proposer`](/reference/safe/signer/#proposer) in place of `Safe.signer` |
+| **The owner pays the gas**, from its own account | an owner that holds no ether only signs: use [`Safe.proposer`](/reference/safe/signer/#proposer) in place of `Safe.signer` |
 | **A transaction runs later**, maybe with other prices | [`Tx.fields`](/reference/tx/options/#fields) takes a nonce, and nothing else. A gas or a fee fails with `TxUnsupported` |
-| **Calls may revert at the time they run** | the whole transaction reverts and its nonce is free: the state stays `Confirmed`, and an owner can try again |
+| **Calls may revert at the time they run** | nothing of them is kept. What the owners signed stays `Confirmed`, and an owner can try again. What your program sent at once is `Failed`: [what to do then](/reference/safe/#safestatus) |
 | **A Safe deploys nothing itself** | a deployment fails with `TxUnsupported`. Call a factory contract |
 | **One owner cannot sign a message for all** | `Signer.signMessage` works with a threshold of one. For more, each owner signs [`Safe.messageTypedData`](/reference/safe/message/) |
 | **An owner may be another Safe** | give `Safe.signer(parent)` as its owner: [A Safe that a Safe owns](/reference/safe/signer/#a-safe-that-a-safe-owns) |
@@ -388,6 +447,29 @@ follows: with no queue to look at, `Safe.prepare` takes the next one the Safe ex
 A new Safe is one call, and its address is known before: see
 [`Safe.predict`](/reference/safe/deploy/). To add or remove an owner, call the Safe from itself, with
 [`Safe.Contract`](/reference/safe/info/#contract).
+
+## Coming from Safe's SDK
+
+The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the first four for you.
+
+| Safe's SDK | ethect |
+| --- | --- |
+| `createTransaction` | [`Safe.prepare`](/reference/safe/prepare/) |
+| `getTransactionHash` | `transaction.safeTxHash` |
+| `signTransaction` | [`Safe.sign`](/reference/safe/sign/) |
+| `proposeTransaction` | [`Safe.propose`](/reference/safe/propose/) |
+| `confirmTransaction` | `Safe.sign`, then `Safe.propose` |
+| `executeTransaction` | [`Safe.execute`](/reference/safe/execute/) |
+| `getPendingTransactions` | [`Safe.waiting`](/reference/safe/waiting/) |
+| `getTransaction` | [`Safe.status`](/reference/safe/status/) |
+| `decodeData` | [`Safe.describe`](/reference/safe/waiting/#describe), with the contracts you know |
+| `createRejectionTransaction` | [`Safe.rejection`](/reference/safe/prepare/#rejection) |
+| `approveTransactionHash` | [`Safe.Contract(safe).approveHash`](/reference/safe/info/#approve-on-chain) |
+| `getOwners`, `getThreshold`, `getNonce`, `getModules` | [`Safe.info`](/reference/safe/info/) |
+| `createAddOwnerTx`, `createSwapOwnerTx`, `createChangeThresholdTx`… | [`Safe.Contract(safe)`](/reference/safe/info/#contract), with `Safe.previous` |
+| `getAddress` of a Safe not deployed yet, `createSafeDeploymentTransaction` | [`Safe.predict`, `Safe.deploy`](/reference/safe/deploy/) |
+| `createMessage`, `signMessage` | [`Safe.messageTypedData`, `Safe.pack`](/reference/safe/message/) |
+| `deleteTransaction`, delegates, `getSafesByOwner`, the history | not in ethect |
 
 ## Test it
 
@@ -408,11 +490,8 @@ export const treasury = (owners: ReadonlyArray<Address.Address>) =>
   });
 ```
 
-:::note[Not tried with Safe's live service]
-The transactions run on the contracts Safe publishes, of versions 1.3.0, 1.4.1 and 1.5.0. The queue
-is written from the published description of its service, and is tested against one played in memory.
-Try yours with a small amount first.
-:::
+ethect tests its own on the contracts Safe publishes, of versions 1.3.0, 1.4.1 and 1.5.0, and the queue
+against a service played in memory.
 
 ## Under the hood
 

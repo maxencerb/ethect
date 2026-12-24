@@ -1,18 +1,18 @@
 ---
-title: Safe.describe
-description: What a transaction of a Safe does, with the names and the arguments of the functions it calls, for an owner who confirms what somebody else proposed.
+title: Safe.waiting
+description: What the owners of a Safe still have to sign or execute. Safe.describe says what each transaction does and pays, for the owner who is about to sign it.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-What a transaction does, with the names and the arguments of the functions it calls. It is for an
-owner who confirms what somebody else proposed. It asks nothing, and never fails.
+What the owners of a Safe still have to sign or execute, by nonce. [`Safe.describe`](#describe) says
+what each one does and pays, for the owner who is about to sign it.
 
 ## Usage
 
 Give the contracts your program knows, each at its address.
 
-```ts {10,12-14}
+```ts {10,12}
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -21,61 +21,136 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const VAULT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 const review = Effect.fnUntraced(function* (safe: Address.Address) {
+  // on the queue and the node in context
   for (const transaction of yield* Safe.waiting(safe)) {
-    for (const call of Safe.describe(transaction, [Erc20(USDC), Erc4626(VAULT)])) {
-      // the arguments are typed by the name: here, an address and an amount
-      if (call.name === "transfer") yield* Effect.log(`${call.args[1]} to ${call.args[0]}`);
-      else if (call.name !== undefined) yield* Effect.log(call.name, call.args);
-      else yield* Effect.log(`UNKNOWN ${call.operation} on ${call.to}`, call.data);
+    yield* Effect.log(`#${transaction.fields.nonce}`);
+    for (const { text } of Safe.describe(transaction, [Erc20(USDC), Erc4626(VAULT)])) {
+      yield* Effect.log(text); // every line: one of them may be a refund
     }
   }
 });
+// #42
+// approve(0x5FbD…, 5000000) on 0xA0b8…
+// deposit(5000000, 0x7099…) on 0x5FbD…
 ```
+
+An owner who agrees goes on with [`Safe.sign`](/reference/safe/sign/).
+[Sign what somebody else proposed](/guides/send-from-a-safe/#sign-what-somebody-else-proposed) has the
+whole of it, from a link to the execution.
 
 ## Returns
 
-`ReadonlyArray<Safe.Described>`
+`Effect<ReadonlyArray<Safe.Transaction>, Safe.Error | SafeQueue.Error | Transport.Error, SafeQueue | Call.Reader | Transport>`
 
-One entry per call, in the order they run. A batch gives the calls inside it. `Safe.Described` is a
-[`Safe.Action`](/reference/safe/#safeaction), and two fields more when the function is known:
-
-| Field | Type | Holds |
-| --- | --- | --- |
-| `name` | the names of the functions of your contracts, or `undefined` | the function it calls |
-| `args` | the arguments of that function, by name | decoded |
+Each is a [`Safe.Transaction`](/reference/safe/#safetransaction), with the signatures of its owners.
+Two of them with one nonce ask for the same place: only one will run.
 
 ## Parameters
 
-### transaction
+### safe
 
-- **Type:** [`Safe.Transaction`](/reference/safe/#safetransaction)
+- **Type:** `Address.Address`
 
-Of `Safe.waiting`, `Safe.fromJson` or `Safe.prepare`. Only its `safe` and its `calls` are read.
+The Safe, on the chain of the `Transport`.
 
-### contracts (optional)
+## describe
 
-- **Type:** `ReadonlyArray<object>`
+- **Type:** `(transaction: Safe.Transaction, contracts?: ReadonlyArray<object>) => ReadonlyArray<Safe.Described>`
 
-Contracts at an address: `Erc20(USDC)`, or one of your own made with
+What a transaction does and pays. It asks nothing, and never fails. The calls come first, in the order
+they run: a batch gives the calls inside it. A refund, when somebody asked for one, is the last entry.
+
+`contracts` are contracts at an address: `Erc20(USDC)`, or one of your own made with
 [`Contract.make`](/reference/contract/#make). The functions of the Safe itself are always known, such
 as `addOwnerWithThreshold` and `changeThreshold`.
 
+### Safe.Described
+
+Every entry has a `text`: all of it in one line, with the addresses in EIP-55. Show it, or make your
+own from the other fields.
+
+| `_tag` | Is | Its `text` | It has |
+| --- | --- | --- | --- |
+| `"Call"` | a call of a function you know | `transfer(0x7099…, 5) on 0xA0b8…` | a [`Safe.Action`](/reference/safe/#safeaction), with `name` and `args` |
+| `"Call"` | ether sent | `1.5 ether to 0x7099…` | a `Safe.Action`. `name` is `undefined` |
+| `"Call"` | any other call | `UNKNOWN call to 0xbad0…, with 1 ether. Its data: 0x…` | the same |
+| `"Delegatecall"` | the code of another contract, run as the Safe itself | `DANGER: the code of 0xbad0… runs as the Safe itself, and can take all it has. Its data: 0x…` | the same |
+| `"Refund"` | what the Safe pays beside its calls | `REFUND: the Safe also pays 0xbad0…, up to 500100000 units of the token 0xA0b8…` | a [`Safe.Refund`](#saferefund) |
+
+The arguments are typed by the name:
+
+```ts {8-9}
+import { type Address, Erc20 } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const paid = (transaction: Safe.Transaction, token: Address.Address): bigint => {
+  let total = 0n;
+  for (const entry of Safe.describe(transaction, [Erc20(token)])) {
+    // an address and an amount
+    if (entry._tag === "Call" && entry.name === "transfer") total += entry.args[1];
+    if (entry._tag === "Refund" && entry.token === token) total += entry.atMost;
+  }
+  return total;
+};
+```
+
+### Safe.Refund
+
+A transaction can have the Safe pay whoever executes it, or an address, for the gas. It is paid
+whether the calls succeed or fail. `Safe.prepare` never asks for one: **do not sign a refund you did
+not expect**.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `atMost` | `bigint` | the most that is paid, in wei or in the smallest unit of `token` |
+| `token` | `Address.Address`, optional | the token it is paid in. Absent for the coin of the chain |
+| `to` | `Address.Address`, optional | who gets it. Absent for whoever executes the transaction |
+
+`atMost` is `(safeTxGas + baseGas + 100,000) * gasPrice`. The calls have `safeTxGas` and no more when
+there is a refund, and the 100,000 are for making them.
+
 ## Behavior
 
-- **A name is the one of a contract you gave, at its own address.** A `transfer` of another token has
-  no name.
+- **Nothing the queue says is taken as true.** Each transaction is
+  [hashed again](/reference/safe/sign/#behavior). When one is not what its hash says, `Safe.waiting`
+  gives none of them, and fails with `"Mismatch"`.
+- **A signature that is not of an owner is left out**, whoever put it there. So is one of a former
+  owner.
+- **What was executed or replaced is left out.** The nonce of the Safe says it, on the node.
+- **`note`, `origin` and `proposedBy` are what the queue says.** Nobody signed them. Show them as
+  such.
+- **A name is the one of a contract you gave, at its own address.** A `transfer` of another token is
+  `UNKNOWN`.
 - **A name is said only when it is exact.** The arguments are encoded again. When the bytes are not
-  the same, the call has data its function does not write, and has no name.
-- **A `delegatecall` has no name.** It runs the code of `to` as the Safe itself, and can take all it
-  holds. Show it as what it is.
+  the same, the call has data its function does not write, and is `UNKNOWN`.
+- **A text in an argument stays between its quotes, on its line.** It cannot pass for another line.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `"Mismatch"` | the queue gave another transaction than the hash it names |
+| `SafeError` | `"NotASafe"` | no Safe at this address |
+| `SafeQueueError` | | the queue failed: see [its reasons](/reference/safe/queue/#failures) |
 
 ## Under the hood
 
 <Trace />
 
 <Requests>
+  <Phase when="`Safe.waiting(safe)`">
+    <Request to="node" method="eth_call">the owners and the nonce of the Safe</Request>
+    <Request to="other" label="the queue" method="SafeQueue.waiting">all that was not executed</Request>
+    <Request to="program">hashes each transaction, and recovers each owner</Request>
+    <Case when="an owner is a contract">
+      <Request to="node" method="eth_call">`isValidSignature`, of that contract</Request>
+    </Case>
+  </Phase>
   <Phase when="`Safe.describe(transaction, contracts)`">
     <Request to="program">finds the contract at the address of each call, then the function by the first four bytes</Request>
-    <Request to="program" gives="`name` and `args`">decodes the arguments, encodes them again, and compares</Request>
+    <Request to="program">decodes the arguments, encodes them again, and compares</Request>
+    <Case when="`gasPrice` is not 0">
+      <Request to="program">adds the refund, with the most it can be</Request>
+    </Case>
   </Phase>
 </Requests>

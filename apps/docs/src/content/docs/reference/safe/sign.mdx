@@ -27,8 +27,8 @@ const approve = (transaction: Safe.Transaction) =>
 
 `Effect<Safe.Transaction, Safe.Error | Signer.Rejected | Signer.Error | Transport.UnknownChain | Transport.Error, Signer | Call.Reader | Transport>`
 
-The same transaction, with one [`Safe.Confirmation`](/reference/safe/#safeconfirmation) more. It is
-as it was when this owner had signed already, and nobody is asked.
+The same transaction, with one [`Safe.Confirmation`](/reference/safe/#safeconfirmation) more. When this
+owner has signed already, the transaction comes back unchanged, and nobody is asked.
 
 ## Parameters
 

@@ -14,29 +14,34 @@ With a threshold of one, `Signer.signMessage` does it all under
 
 ## Usage
 
-```ts {13,21}
+```ts {20,27}
 import { Effect } from "effect";
-import { type Address, type Hash, Signer } from "@ethect/core";
+import { type Address, Hash, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+// What a wallet hashes for a text (EIP-191).
+const digestOf = (message: string) => {
+  const text = bytes(message);
+  return Hash.keccak256(
+    new Uint8Array([...bytes(`\x19Ethereum Signed Message:\n${text.length}`), ...text]),
+  );
+};
 
 // Each owner runs this one, with its own signer.
 export const signAs = (
   owner: Address.Address,
-  safe: Address.Address,
-  chainId: number,
-  digest: Hash.Hash, // the hash of the message: see below
+  { safe, chainId, message }: { safe: Address.Address; chainId: number; message: string },
 ) =>
   Effect.gen(function* () {
-    const data = Safe.messageTypedData({ safe, chainId, digest });
+    const data = Safe.messageTypedData({ safe, chainId, digest: digestOf(message) });
     const confirmation: Safe.Confirmation = { owner, signature: yield* Signer.signTypedData(data) };
     return confirmation;
   });
 
 // The signatures of enough owners are the one of the Safe.
 export const ofTheSafe = (first: Safe.Confirmation, second: Safe.Confirmation) =>
-  Effect.gen(function* () {
-    return yield* Safe.pack([first, second]);
-  });
+  Safe.pack([first, second]);
 ```
 
 [`Signature.verifyMessage({ address: safe, message, signature })`](/reference/signature/verify-message/)

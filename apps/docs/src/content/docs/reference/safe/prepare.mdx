@@ -1,6 +1,6 @@
 ---
 title: Safe.prepare
-description: Calls as a transaction of a Safe, at a nonce, with the hash its owners sign. Nothing is signed or stored. Safe.rejection cancels one that waits.
+description: Calls as a transaction of a Safe, at a nonce, with the hash its owners sign. Safe.nextNonce is the place after what waits, and Safe.rejection cancels one.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -11,14 +11,16 @@ before it is signed, or to give it a note.
 
 ## Usage
 
-```ts {7-9}
+```ts {7-11}
 import { Effect } from "effect";
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 const invoice = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
+    const nonce = yield* Safe.nextNonce(safe); // after everything that waits
     const transaction = yield* Safe.prepare(safe, [Erc20(usdc).transfer(to, 2_000_000_000n)], {
+      nonce,
       note: "Invoice 1207", // the other owners read it beside the transaction
     });
     const signed = yield* Safe.sign(transaction); // as one owner
@@ -26,20 +28,8 @@ const invoice = (safe: Address.Address, usdc: Address.Address, to: Address.Addre
   });
 ```
 
-### After what waits
-
-The nonce is the next one the Safe executes, whatever waits in the queue. To go last, ask the queue.
-
-```ts {7}
-import { Effect } from "effect";
-import type { Address, Call } from "@ethect/core";
-import { Safe } from "@ethect/core/safe";
-
-const last = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
-  Effect.gen(function* () {
-    return yield* Safe.prepare(safe, calls, { nonce: yield* Safe.nextNonce(safe) });
-  });
-```
+**Without a `nonce`, the transaction takes the next place, even when another one waits there.** Only
+one of the two will run. To go last, use [`Safe.nextNonce`](#nextnonce).
 
 ## Returns
 
@@ -64,15 +54,25 @@ call of the Safe to itself, which only uses the nonce.
 
 ### options (optional)
 
-- `nonce`: its place in the queue. The default is the next one the Safe executes.
+- `nonce`: its place in the queue. The default is the next one the Safe executes, which asks no queue.
 - `note`: a line for the other owners. Nobody signs it: a note proves nothing.
+
+## nextNonce
+
+- **Type:** `(safe: Address.Address) => Effect<number, Safe.Error | SafeQueue.Error | Transport.Error, SafeQueue | Call.Reader | Transport>`
+
+The nonce after the last transaction that waits in the [queue](/reference/safe/queue/), or the next
+one of the Safe when none does. It is where `Safe.signer` puts a transaction.
 
 ## rejection
 
 - **Type:** `(transaction: Safe.Transaction) => Effect<Safe.Transaction, Safe.Error>`
 
 An empty transaction with the nonce of another. Once it is executed, the other never can be. The
-owners sign it as any transaction: a Safe has no other way to cancel.
+owners sign it as any transaction.
+
+Safe's service can also delete a proposal. That does not cancel it: whoever kept the signatures can
+still execute it. Only another transaction with its nonce does.
 
 ```ts {5}
 import { Effect } from "effect";
@@ -87,8 +87,8 @@ const cancel = (transaction: Safe.Transaction) =>
 
 ## Behavior
 
-- **The Safe pays nobody.** `safeTxGas`, `baseGas`, `gasPrice`, `gasToken` and `refundReceiver` are
-  zero: whoever executes the transaction pays for it.
+- **It asks for no [refund](/reference/safe/waiting/#saferefund).** `safeTxGas`, `baseGas`, `gasPrice`,
+  `gasToken` and `refundReceiver` are zero: whoever executes the transaction pays for it.
 - **Several calls run through a contract of Safe**, `MultiSendCallOnly`, by `delegatecall`. It is the
   one of the version of the Safe, or that of another version when the chain has no other. It refuses
   a call that is itself a `delegatecall`.
@@ -103,6 +103,7 @@ const cancel = (transaction: Safe.Transaction) =>
 | `SafeError` | `"NoMultiSend"` | several calls, on a chain where Safe did not publish the contract that runs them |
 | `TxUnsupported` | `"creation"` | a call that deploys a contract. Call a factory contract |
 | `AbiError` | | an argument is not what its Solidity type takes |
+| `SafeQueueError` | | `Safe.nextNonce`: the queue failed, see [its reasons](/reference/safe/queue/#failures) |
 
 ## Under the hood
 

@@ -39,6 +39,10 @@ const pay = Tx.submit([
 **`Tx.fields({ nonce })` replaces one that waits**: two transactions have the same place, the first
 one to be executed takes it, and the other never runs.
 
+**When you gave a nonce, give the same one to submit again.** The owner signed for that nonce. If the
+transaction reverts, anyone can take the signature from it, and execute it later. With the same nonce,
+only one of the two can run.
+
 ```ts {6}
 import { Effect, Option } from "effect";
 import { type Call, Tx } from "@ethect/core";
@@ -121,9 +125,12 @@ Safe.
 
 - **Type:** `(safe: Address.Address, options?: Safe.SignerOptions) => Layer<Signer | Sender, never, Signer | SafeQueue | Call.Reader | Transport>`
 
-The same, for an owner that sends nothing: a key in a KMS, or one that holds no ether. Every
-transaction is signed and left in the queue, also when one signature is enough. It needs a `Signer`,
-and no `Sender`.
+The same, for an owner that only signs, such as a key in a KMS. It never sends a transaction and needs
+no ether: each one is left in the queue, also when one signature is enough. It needs a `Signer`, and no
+`Sender`.
+
+**The key must be one of the owners.** Safe's service also lets a delegate propose, who is not an owner:
+ethect does not support this yet.
 
 ```ts {6}
 import { Layer } from "effect";
@@ -159,14 +166,13 @@ const hashOf = (pending: Tx.Pending) =>
 | `nonce` | `number` | its place in the queue |
 | `since` | `bigint` | the block from which its execution is looked for |
 | `execution` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what the owner sent, when one signature was enough |
+| `signedBy` | `Address.Address`, optional | the owner who signed what was sent at once. Absent when sending it was the approval |
 
 ## Behavior
 
 - **One submit at a time.** Two at once, through the same layer, take two nonces in a row.
 - **The owner sends, and pays the gas.** When no account of the `Sender` is an owner, its first one
   sends and pays.
-- **The hash is computed here.** The owner is asked to sign the hash of the calls you gave. Nothing
-  the queue says goes into it.
 - **A send at once may run at a later nonce**, when another transaction gets in just before. It is
   still yours. Give a nonce for that one or none.
 - **A revert has its call and its reason.** The one of the call that fails inside, typed as with any
@@ -174,8 +180,12 @@ const hashOf = (pending: Tx.Pending) =>
 - **`Signer.signMessage` and `Signer.signTypedData` sign as the Safe**, with a threshold of one. The
   signature is for [`Signature.verifyMessage`](/reference/signature/verify-message/), which asks the
   Safe. With more owners, see [`Safe.messageTypedData`](/reference/safe/message/).
-- **`Tx.wait` needs no queue.** The execution is in the logs of the Safe. After a restart,
-  [`Tx.fromJson`](/reference/tx/wait/#txfromjson) and a node are enough.
+- **The queue may forget a transaction, and the node still knows.** The execution is in the logs of the
+  Safe. After a restart, read what you kept with [`Tx.fromJson`](/reference/tx/wait/#txfromjson), and
+  wait with the same `Safe.signer` layer.
+- **A wait of days may end with a failure**, when the node does not answer three times in a row. The
+  transaction waits still: wait again. [`Safe.changes`](/reference/safe/status/#changes) goes on by
+  itself.
 
 ## Errors
 
@@ -200,7 +210,7 @@ const hashOf = (pending: Tx.Pending) =>
   <Phase when="`Tx.submit(calls)`">
     <Request to="node" method="eth_call">`VERSION`, `getOwners`, `getThreshold` and `nonce`, at one block</Request>
     <Request to="other" label="the queue" method="SafeQueue.waiting">for the next nonce. Not asked when you give one</Request>
-    <Request to="node" method="eth_getCode">for several calls: the `MultiSendCallOnly` of Safe, which runs them as one</Request>
+    <Request to="node" method="eth_getCode">for several calls: is `MultiSendCallOnly` there, Safe's contract that runs them as one?</Request>
     <Case when="one signature is enough, for the next nonce">
       <Request to="signer" label="the owner" method="Sender.submit" gives="a `Tx.Handle`">`execTransaction(…)`, one transaction of the owner. Its gas and its fees are estimated as usual</Request>
     </Case>

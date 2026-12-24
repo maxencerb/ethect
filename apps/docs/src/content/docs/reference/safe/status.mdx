@@ -59,9 +59,12 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
     ),
   );
 // "Confirming, 1 of 2"
-// "Confirmed, 2 of 2"
+// "Confirmed, 2 of 2", when the last owner signs without executing
 // "Executed, 2 of 2"
 ```
+
+An owner who executes approves by sending. The status then goes from `Confirming` to `Executed`, and
+`confirmedBy` does not have that owner: show the count while it is `Confirming`.
 
 `every` is how often it is asked. The default is 15 seconds.
 
@@ -73,7 +76,8 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
   hash on chain counts too.
 - **`Replaced` is said 10 blocks after another transaction took the nonce.** A program sends again
   when it reads it, so the logs get the time to say otherwise.
-- **An execution that reverts leaves it `Confirmed`.** Nothing is used up, and it can be tried again.
+- **An execution that reverts leaves it `Confirmed`** when the owners signed it: it can be tried again.
+  One your program sent at once is `Failed`. See [what you can do then](/reference/safe/#safestatus).
 - **`changes` goes on through an outage.** When the queue or the node does not answer, it asks less and
   less often, down to once a minute.
 
@@ -99,7 +103,7 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
       <Request to="node" method="eth_getLogs">`ExecutionSuccess` and `ExecutionFailure` of the Safe, from the block it was made at</Request>
     </Case>
     <Case when="an owner sent it at once">
-      <Request to="node" method="eth_getTransactionReceipt">of that transaction</Request>
+      <Request to="node" method="eth_getTransactionReceipt">of that transaction. When it reverted, the logs say if the Safe ran it later</Request>
     </Case>
   </Phase>
   <Phase when="then, for the owners who did not sign">

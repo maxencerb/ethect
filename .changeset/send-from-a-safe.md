@@ -12,17 +12,17 @@ const Treasury = Safe.signer(TREASURY).pipe(
   Layer.provideMerge(SafeQueue.layer({ apiKey })), // where the others find it
 );
 
-const pending = yield* Tx.submit([usdc.transfer(alice, 2_000n), usdc.transfer(bob, 1_500n)]);
+const pending = yield* Tx.submit([usdc.transfer(alice, 2_000_000_000n), usdc.transfer(bob, 1_500_000_000n)]);
 yield* Tx.wait(pending); // the receipt, whoever executes it, and whenever
 ```
 
 - **One transaction, whatever the number of calls.** When one signature is enough, the owner sends it at once. `Safe.submitted(pending)` gives its hash, and the hash the owners sign.
 - **It goes after the transactions that wait.** `Tx.fields({ nonce })` takes the place of one of them.
 - **The hash an owner signs is computed from the calls**, and is never the one of the service. A service that names another one is refused before the key signs.
-- `Safe.waiting` lists what the owners still have to sign, and `Safe.describe` says what each call does, with the contracts the program knows. `Safe.sign`, `Safe.propose` and `Safe.execute` are the steps of a second owner.
+- `Safe.waiting` lists what the owners still have to sign. `Safe.describe` says what each transaction does, with the contracts the program knows, and what it pays: a refund to whoever executes it has a line of its own. `Safe.sign`, `Safe.propose` and `Safe.execute` are the steps of a second owner.
 - `Safe.status` and `Safe.changes` say who has signed, and the transaction once there is one. They find an execution on the node, whoever sent it.
 - `Safe.prepare`, `Safe.rejection`, `Safe.nextNonce`, `Safe.hash` and `Safe.typedData` are for a program that does it step by step. `Safe.toJson` and `Safe.fromJson` pass a transaction from one owner to the next with no service, and `SafeQueue.memory` is a queue in the program.
-- `Safe.proposer` is for an owner that sends nothing, such as a key in a KMS.
+- `Safe.proposer` is for an owner that only signs, such as a key in a KMS.
 - `Safe.info` reads a Safe, `Safe.Contract` has its functions and its events, and `Safe.predict` and `Safe.deploy` make a new one, at an address known before.
 - `Safe.messageTypedData` and `Safe.pack` make the signature of a Safe from those of several owners.
 - `Safe.Error` and `SafeQueue.Error` are its failures. `Err.schema` has a Schema for both.

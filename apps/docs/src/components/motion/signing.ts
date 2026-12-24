@@ -2946,9 +2946,29 @@ export const signing = {
       },
     ],
   },
-  "reference/safe/describe": {
-    question: "How does a call get its name?",
+  "reference/safe/waiting": {
+    question: "How does an owner know what they are about to sign?",
     paths: [
+      {
+        label: "Waiting",
+        summary: "List what the owners still have to sign, each one checked.",
+        demo: {
+          api: "Safe.waiting(safe)",
+          moves: [
+            ["Node", "eth_call", "Next nonce", "42"],
+            ["Queue", "waiting", "Found", "3"],
+            ["hash", ["#41", "#42", "#43"], "Found", "3, each right"],
+            ["test", ["#41", "next is 42"], "Found", "2, still waiting"],
+          ],
+        },
+        names: ["Read", "List", "Hash", "Keep"],
+        steps: [
+          ["Node", "Read the owners and the nonce of the Safe.", "eth_call"],
+          ["Service", "Give all that it holds as not executed.", "SafeQueue.waiting"],
+          ["Program", "Hash each one again, and check who signed.", "EIP-712 hash"],
+          ["Program", "Leave out 41: the Safe is past it.", "By nonce"],
+        ],
+      },
       {
         label: "Known",
         summary: "Name the function and its arguments, when they are exact.",
@@ -2982,7 +3002,25 @@ export const signing = {
         steps: [
           ["Program", "The call goes to another address.", "Another address"],
           ["Program", "It has no name, even if its data looks like a transfer.", "name: undefined"],
-          ["Program", "The person sees the address and the data.", "Show the data"],
+          ["Program", "Its line has the address, the amount and the data.", "UNKNOWN call"],
+        ],
+      },
+      {
+        label: "Refund",
+        summary: "Say what the Safe pays beside the calls, and to whom.",
+        demo: {
+          api: "Safe.describe(transaction, [Erc20(USDC)])",
+          moves: [
+            ["test", ["gasPrice", "0"], "Refund", "Asked for", true],
+            ["pack", ["gas", "gasPrice"], "At most", "500.1 USDC"],
+            ["store", "last line", "Shown", "REFUND"],
+          ],
+        },
+        names: ["Price", "Most", "Show"],
+        steps: [
+          ["Program", "The price of the gas is not 0: somebody asked to be paid.", "gasPrice"],
+          ["Program", "Multiply it by all the gas that can be counted.", "atMost"],
+          ["Program", "It is the last line, after the calls.", "Safe.Refund"],
         ],
       },
     ],
@@ -3052,23 +3090,39 @@ export const signing = {
         ],
       },
       {
-        label: "Waiting",
-        summary: "List what the owners still have to sign, each one checked.",
+        label: "As text",
+        summary: "Read what another owner sent by hand, and check it.",
         demo: {
-          api: "Safe.waiting(safe)",
+          api: "Safe.fromJson(text)",
           moves: [
-            ["Node", "eth_call", "Next nonce", "42"],
-            ["Queue", "waiting", "Found", "3"],
-            ["hash", ["#41", "#42", "#43"], "Found", "3, each right"],
-            ["test", ["#41", "next is 42"], "Found", "2, still waiting"],
+            ["decode", "text", "Fields", "10"],
+            ["test", ["hash of the fields", "safeTxHash"], "Hash", "The same"],
+            ["test", ["signature", "owner"], "Signature", "Of the owner"],
           ],
         },
-        names: ["Read", "List", "Hash", "Keep"],
+        names: ["Read", "Hash", "Signers"],
         steps: [
-          ["Node", "Read the owners and the nonce of the Safe.", "eth_call"],
-          ["Service", "Give all that it holds as not executed.", "SafeQueue.waiting"],
-          ["Program", "Hash each one again, and check who signed.", "EIP-712 hash"],
-          ["Program", "Leave out 41: the Safe is past it.", "By nonce"],
+          ["Program", "Read the text by its Schema.", "Schema"],
+          ["Program", "Hash the fields: it is the hash of the text.", "EIP-712 hash"],
+          ["Program", "Each signature is of the owner it names.", "Recover the owner"],
+        ],
+      },
+      {
+        label: "Changed on its way",
+        summary: "Refuse a text whose amount somebody raised.",
+        demo: {
+          api: "Safe.fromJson(text)",
+          moves: [
+            ["decode", "text", "Fields", "10"],
+            ["test", ["hash of the fields", "safeTxHash"], "Hash", "Mismatch", true],
+            ["store", "nothing", "Transaction", "None"],
+          ],
+        },
+        names: ["Read", "Hash", "Stop"],
+        steps: [
+          ["Program", "Read the text by its Schema.", "Schema"],
+          ["Program", "The fields have another hash than the text says.", 'SafeError "Mismatch"'],
+          ["Program", "There is no transaction to sign.", "Nothing is given"],
         ],
       },
     ],
@@ -3143,7 +3197,7 @@ export const signing = {
         label: "Replaced",
         summary: "Say that another transaction took the nonce, once it is sure.",
         demo: {
-          api: "Safe.status(pending)",
+          api: "Safe.changes(pending)",
           moves: [
             ["Node", "nonce = 43", "Nonce 42", "Used"],
             ["Node", "eth_getLogs", "Logs", "Not there"],
@@ -3155,7 +3209,7 @@ export const signing = {
         steps: [
           ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
           ["Node", "No execution in the logs of the Safe has this hash.", "eth_getLogs"],
-          ["Service", "Give the logs of the node 10 blocks to say otherwise.", "10 blocks"],
+          ["Program", "Ask again for 10 blocks, in case the node was late.", "10 blocks"],
           ["Program", "It never will be executed: a program can send again.", "Replaced"],
         ],
       },
@@ -3170,7 +3224,7 @@ export const signing = {
         demo: {
           api: "Safe.info(safe)",
           moves: [
-            ["pack", ["owners", "nonce", "…7"], "Request", "eth_call"],
+            ["pack", ["owners", "nonce", "5 more"], "Request", "eth_call"],
             ["Node", "eth_call", "Answers", "7"],
             ["decode", "7 answers", "Info", "2 of 3, #42"],
           ],
@@ -3227,47 +3281,6 @@ export const signing = {
           ["Signer", "The second owner signs the same.", "Signer.signTypedData"],
           ["Program", "Sort the signatures by owner, and join them.", "Safe.pack"],
           ["Node", "The contract of the Safe says that it is right.", "Signature.verifyMessage"],
-        ],
-      },
-    ],
-  },
-  "reference/safe/json": {
-    question: "What is checked when a transaction comes as text?",
-    paths: [
-      {
-        label: "As it was sent",
-        summary: "Read the text, and hold it to what it says.",
-        demo: {
-          api: "Safe.fromJson(text)",
-          moves: [
-            ["decode", "text", "Fields", "10"],
-            ["test", ["hash of the fields", "safeTxHash"], "Hash", "The same"],
-            ["test", ["signature", "owner"], "Signature", "Of the owner"],
-          ],
-        },
-        names: ["Read", "Hash", "Signers"],
-        steps: [
-          ["Program", "Read the text by its Schema.", "Schema"],
-          ["Program", "Hash the fields: it is the hash of the text.", "EIP-712 hash"],
-          ["Program", "Each signature is of the owner it names.", "Recover the owner"],
-        ],
-      },
-      {
-        label: "Changed on its way",
-        summary: "Refuse a text whose amount somebody raised.",
-        demo: {
-          api: "Safe.fromJson(text)",
-          moves: [
-            ["decode", "text", "Fields", "10"],
-            ["test", ["hash of the fields", "safeTxHash"], "Hash", "Mismatch", true],
-            ["store", "nothing", "Transaction", "None"],
-          ],
-        },
-        names: ["Read", "Hash", "Stop"],
-        steps: [
-          ["Program", "Read the text by its Schema.", "Schema"],
-          ["Program", "The fields have another hash than the text says.", 'SafeError "Mismatch"'],
-          ["Program", "There is no transaction to sign.", "Nothing is given"],
         ],
       },
     ],
@@ -3366,7 +3379,11 @@ export const signing = {
         names: ["Ask", "Wait", "Again"],
         steps: [
           ["Service", "Say in how many seconds it takes requests again.", "429"],
-          ["Service", "Wait for that long. A longer one is a failure, with `retryAt`.", "Wait 3 s"],
+          [
+            "Program",
+            "Wait 3 seconds, as the service asked. More than 30 is a failure, with `retryAt`.",
+            "Wait 3 s",
+          ],
           ["Service", "Give what waits.", "GET"],
         ],
       },
