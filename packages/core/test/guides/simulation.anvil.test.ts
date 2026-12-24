@@ -175,7 +175,7 @@ anvil("guides/simulation", (it) => {
         Eth.getTransactionByHash(receipt.transactionHash),
       );
       assert.deepStrictEqual(
-        sent.map((transaction) => transaction!.gas),
+        sent.map((transaction) => transaction!.gas!),
         gas,
       );
     }).pipe(Effect.provide(Alice), quickly),

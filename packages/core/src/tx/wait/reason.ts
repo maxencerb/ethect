@@ -5,69 +5,71 @@
  * ```text
  * eth_getTransactionByHash(hash)                           what was sent
  * eth_call({ from, to, data, value, gas }, block - 1)      run again, on the block before its own
- *   it reverts          → the revert data, read with the errors given
+ *   it reverts          → the revert data                                    declared.ts reads it
  *   anything else       → a revert with no data
  * ```
+ *
+ * A transaction that does not say what it carries, of a type this library does not know, cannot
+ * be run again: it is a revert with no data.
  */
 import { Effect } from "effect";
-import * as Err from "../../contract/Err.ts";
-import { about } from "../../contract/internal/error.ts";
 import { ask } from "../../internal/ask.ts";
-import type { Calls, Constructors } from "../../internal/calls.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
-import { TxReverted } from "../errors.ts";
+import * as Declared from "../declared.ts";
+import type { TxReverted } from "../errors.ts";
+import { carriedBy } from "./carried.ts";
 
-/** A revert nothing is known of. */
-const unknown = () => Err.decode([], "0x");
+/** The data of a revert nothing is known of. */
+const unknown = (): Hex.Hex => "0x";
 
 /** A reverted transaction, run again on the block before its own: it fails as that run does. */
 const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
-  if (sent === null) return unknown();
-  const { from, to, input, value, gas } = sent;
-  const request = { from, data: input, value, gas, ...(to !== null && { to }) };
+  const carried = sent === null ? undefined : carriedBy(sent);
+  if (sent === null || carried === undefined) return unknown();
+  const { from, gas } = sent;
+  const { to, input, value } = carried;
+  const request = {
+    from,
+    data: input,
+    value,
+    ...(gas !== undefined && { gas }),
+    ...(to !== null && { to }),
+  };
   return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
 });
 
 /**
- * What a reverted transaction reverted with: one of `errors`, or a plain revert. It never
- * fails. A run that does not revert again, a node that no longer has that state and a node that
- * does not answer all leave the reason unknown: the receipt has said what matters.
+ * The data a reverted transaction reverted with. It never fails. A run that does not revert
+ * again, a node that no longer has that state and a node that does not answer all leave it empty:
+ * the receipt has said what matters.
  */
-export const reasonOf = (
-  receipt: Receipt.Receipt,
-  errors: Constructors,
-): Effect.Effect<unknown, never, Transport> =>
+const dataOf = (receipt: Receipt.Receipt): Effect.Effect<Hex.Hex, never, Transport> =>
   ranAgain(receipt).pipe(
     Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-      Effect.succeed(Err.decode(errors, data ?? "0x")),
+      Effect.succeed(data ?? unknown()),
     ),
     Effect.catch(() => Effect.succeed(unknown())),
   );
 
-/** The call sent, when there is one alone. */
-export const only = (calls: Calls) => (calls.length === 1 ? calls[0] : undefined);
-
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
- * receipt that is given is always of a transaction that succeeded. Which call it was is said
- * when the transactions are one per call, in order. `calls` are those sent, when they are known.
+ * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
+ * transaction was, by its place among them, when that is known.
  */
 export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
-  errors: Constructors,
-  perCall: boolean,
-  calls?: Calls,
+  source: Declared.Source,
+  callOf: (transaction: number) => number | undefined,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
-  Effect.fnUntraced(function* (receipts, errors, perCall, calls = []) {
-    const call = receipts.findIndex((receipt) => receipt.status === "reverted");
-    const reverted = receipts[call];
+  Effect.fnUntraced(function* (receipts, source, callOf) {
+    const index = receipts.findIndex((receipt) => receipt.status === "reverted");
+    const reverted = receipts[index];
     if (reverted === undefined) return receipts;
-    const reason = yield* reasonOf(reverted, errors);
-    const failure = new TxReverted({ reason, receipts, ...(perCall && { call }) });
-    // the only call sent is the one that reverted, however it was sent
-    return yield* about(failure, perCall ? calls[call] : only(calls));
+    const known = { call: callOf(index), data: yield* dataOf(reverted) };
+    return yield* Declared.reverted(known, source, receipts);
   });

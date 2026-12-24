@@ -253,6 +253,82 @@ describe("answers recorded from the nodes themselves", () => {
     }),
   );
 
+  it.effect("Tempo: a transaction that holds a list of calls has no target, value or input", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("tempo/eth_getTransactionByHash-batch.io");
+      const batch = (yield* read(Eth.getTransactionByHash, answer))!;
+      assert.strictEqual(batch.type, "0x76");
+      assert.typeOf(batch.gas, "bigint");
+      for (const key of ["to", "value", "input", "r", "s"]) assert.notProperty(batch, key);
+      const receipt = yield* read(
+        Eth.getTransactionReceipt,
+        recordedFrom("tempo/eth_getTransactionReceipt-batch.io"),
+      );
+      assert.deepStrictEqual([receipt!.type, receipt!.status], ["0x76", "success"]);
+    }),
+  );
+
+  it.effect("the OP Stack's own record at the end of a block has no nonce and no target", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("op-reth/eth_getTransactionByHash-post-exec.io");
+      const record = (yield* read(Eth.getTransactionByHash, answer))!;
+      assert.strictEqual(record.type, "0x7d");
+      for (const key of ["nonce", "to", "r", "s"]) assert.notProperty(record, key);
+      assert.deepStrictEqual(
+        [record.gas, record.value, record.input],
+        [0n, 0n, "0xcc0184043bccb6c5c4028209c4"],
+      );
+      const block = yield* read(
+        blockByNumber,
+        recordedFrom("op-reth/eth_getBlockByNumber-post-exec.io"),
+      );
+      assert.deepStrictEqual(
+        block!.transactions.map(({ type }) => type),
+        ["0x7e", "eip1559", "eip1559", "0x7d"],
+      );
+      assert.deepStrictEqual(block!.transactions.at(-1), record);
+      // its receipt names the zero address, and no contract was created
+      const receipt = yield* read(
+        Eth.getTransactionReceipt,
+        recordedFrom("op-reth/eth_getTransactionReceipt-post-exec.io"),
+      );
+      assert.strictEqual(receipt!.to, `0x${"00".repeat(20)}`);
+      assert.isUndefined(receipt!.contractAddress);
+    }),
+  );
+
+  it.effect("a frame transaction: each client leaves out its own fields, and all are read", () =>
+    Effect.gen(function* () {
+      const absent = {
+        // geth writes what the type does not have: no target, no data, no value
+        geth: ["r", "s", "v"],
+        reth: ["to", "input", "value", "gas", "r", "s", "v"],
+        ethrex: ["to", "input", "value", "gas", "r", "s", "v"],
+      };
+      for (const [client, keys] of Object.entries(absent)) {
+        const answer = recordedFrom(`${client}/eth_getTransactionByHash-frames.io`);
+        const transaction = (yield* read(Eth.getTransactionByHash, answer))!;
+        assert.deepStrictEqual([transaction.type, transaction.nonce], ["0x6", 0]);
+        for (const key of keys) assert.notProperty(transaction, key);
+        if (client === "geth")
+          assert.deepStrictEqual([transaction.to, transaction.input], [null, "0x"]);
+        const receipt = yield* read(
+          Eth.getTransactionReceipt,
+          recordedFrom(`${client}/eth_getTransactionReceipt-frames.io`),
+        );
+        assert.deepStrictEqual([receipt!.type, receipt!.to], ["0x6", null]);
+      }
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("reth/eth_getBlockByNumber-frames.io"),
+      ))!;
+      assert.include(
+        block.transactions.map(({ type }) => type),
+        "0x6",
+      );
+    }),
+  );
+
   it.effect("Arbitrum: a chain without blobs has no blob base fee", () =>
     Effect.gen(function* () {
       assert.isNull(

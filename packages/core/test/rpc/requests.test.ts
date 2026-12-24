@@ -38,7 +38,7 @@ describe("what a call sends", () => {
       const transaction = (yield* Schema.decodeUnknownEffect(Eth.getTransactionByHash.result)(
         recorded,
       ))!;
-      assert.isAbove(transaction.input.length, 2);
+      assert.isAbove(transaction.input!.length, 2);
 
       const { calls, run } = recording();
       yield* run(Eth.call(transaction, "latest"));

@@ -128,11 +128,12 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 
 | From | When | `call` | `receipts` |
 | --- | --- | --- | --- |
-| `Tx.submit` | a local signer estimates, and a call would revert | its index | empty |
+| `Tx.submit` | a signer estimates, and a call would revert | its index, when the signer says it, as a local key does, or when there is one call | empty |
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
-| `Tx.wait`, on a hash or a handle | the same | none | every receipt of the wait |
+| `Tx.wait`, on a handle | its signer says that it reverted | the index its signer gives. A wallet gives none | every receipt of the wait |
+| `Tx.wait`, on a hash | the transaction is in a block, reverted | none | its receipt |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
-| `Tx.send` | either of the two | its index among the calls sent | those of the signatures before, then the above |
+| `Tx.send` | `Tx.submit` or `Tx.wait` fails so, for one of the signatures | its index among the calls sent, when it is known | those of the signatures before, then the above |
 | `Tx.simulate` | a call fails as the calls are run | its index | empty |
 
 `call` counts among the calls given to the function that failed. `Tx.wait(pending)` is given
@@ -156,7 +157,7 @@ The call at index 1, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted withou
 ```
 
 The function and the contract are said where the calls are known: by `Tx.send`, `Tx.submit` and
-`Tx.simulate`. [`Call.askedOf(error)`](/reference/call/#callaskedof) gives them as data. A
+`Tx.simulate`, a handle whose signer says which call reverted included. [`Call.askedOf(error)`](/reference/call/#callaskedof) gives them as data. A
 `Tx.wait` is given hashes and no call: its message has the index alone.
 
 ### Tx.Reverted.schema

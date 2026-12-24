@@ -58,8 +58,8 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | | `signTypedData(account, data)` | Signs typed data. |
 | `Signer.Sender` | `accounts` | The accounts it sends from. |
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
-| | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. |
-| | `status(handle)` | Where a `Tx.Handle` it gave stands: a `Tx.Handle.Status`, with hashes and no receipts. |
+| | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
+| | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](/reference/tx/wait/#txhandle), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 
 Which functions need which:

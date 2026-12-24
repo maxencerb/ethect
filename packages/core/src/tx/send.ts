@@ -5,7 +5,8 @@
  * steps = Tx.plan(calls, options)
  * for each step
  *   pending  = Tx.submit(step, options)
- *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) })
+ *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
+ *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport
  *
  * One rule on top. Under batch "auto", a step of several calls that the signer refuses
@@ -14,7 +15,6 @@
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
-import * as Err from "../contract/Err.ts";
 import type * as Fn from "../contract/Fn.ts";
 import { callOf } from "../contract/internal/asked.ts";
 import { about } from "../contract/internal/error.ts";
@@ -52,8 +52,9 @@ const held = <Fields>(error: Error): Fields =>
 
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
- * first call sent, and its receipts come after those of the signatures before it. It says the
- * call it is of, the one at its place in the `step`. Whatever else the failure holds, it keeps.
+ * first call sent, and its receipts come after those of the signatures before it. It names the
+ * call at its place in the `step`, also where a signer of your own made the failure. Whatever
+ * else the failure holds, it keeps.
  */
 const placed =
   ({ calls }: Step<unknown, unknown>, first: number, before: ReadonlyArray<Receipt.Receipt>) =>
@@ -86,10 +87,9 @@ const sign = Effect.fnUntraced(
     const { confirmations, fields: set } = options;
     const fields = fieldsOf(set, first, step);
     const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
-    const errors = Err.of(step.calls);
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
-    receipts.push(...(yield* settled(pending, { ...depth, errors }, step.calls)));
+    receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
   },
   // the receipts of the signatures before it, as they are when this one is asked for
   (signed, _options, receipts, step, first) =>

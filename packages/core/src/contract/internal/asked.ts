@@ -21,13 +21,16 @@ export const nameOf = ({ data = "0x" }: Any): string =>
 /** The most a message shows of one argument: a hash is shown whole. */
 const LONGEST = 66;
 
-const cut = (text: string): string =>
-  text.length > LONGEST ? `${text.slice(0, LONGEST - 1)}…` : text;
+/** An argument inside a message, a long one cut. */
+const brief = (arg: unknown): string => {
+  const text = shown(arg, LONGEST);
+  return text.length > LONGEST ? `${text.slice(0, LONGEST - 1)}…` : text;
+};
 
 /** `transfer(0x…, 5)`: the function with its arguments, a long one cut. */
 const called = (call: Any): string =>
   typeof call.data === "object"
-    ? `${call.data.fn.name}(${call.data.args.map((arg) => cut(shown(arg))).join(", ")})`
+    ? `${call.data.fn.name}(${call.data.args.map(brief).join(", ")})`
     : nameOf(call);
 
 /** `transfer(0x…, 5) at 0x…`: a call, inside a sentence. */
