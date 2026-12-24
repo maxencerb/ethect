@@ -64,7 +64,7 @@ interface Connection {
   /** Shows a wallet as connecting, and connects it with its answer. */
   readonly ask: <E>(
     wallet: Listed,
-    answer: Effect.Effect<Answer, E>,
+    answer: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
   ) => Effect.Effect<Fiber.Fiber<Connected, E>>;
 }
 
@@ -128,25 +128,30 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     );
 
   /** Asks the host as a click does. A refusal is remembered: the next page would ask again. */
-  const prompting = (from: Disconnected | Reconnecting, host: Listed, provider: Eip1193.Provider) =>
-    answer(host, provider, Wallet.requestAccounts(), patience).pipe(
-      Effect.tapErrorTag("SignerRejected", () => settle(from, { ...disconnected, left: host.id })),
-    );
+  const prompting =
+    (from: Disconnected | Reconnecting, host: Listed, provider: Eip1193.Provider) =>
+    (answered: Effect.Effect<void>) =>
+      answer(host, provider, Effect.tap(Wallet.requestAccounts(), answered), patience).pipe(
+        Effect.tapErrorTag("SignerRejected", () =>
+          settle(from, { ...disconnected, left: host.id }),
+        ),
+      );
 
   /** Done when the host has answered, or when the user did something else meanwhile. */
-  const asked = <E>(host: Listed, given: Effect.Effect<Answer, E>) =>
-    Effect.asVoid(Effect.flatMap(ask(host, given), Fiber.await));
+  const asked = <E>(
+    host: Listed,
+    given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
+  ) => Effect.asVoid(Effect.flatMap(ask(host, given), Fiber.await));
 
   /** Connects a host, unless the user said otherwise: in this page, or in one before. */
   const enter = (from: Disconnected | Reconnecting, host: Listed) =>
     Effect.suspend(() =>
       acted || isLeft(from, host)
         ? Effect.void
-        : asked(
-            host,
+        : asked(host, (answered) =>
             Effect.flatMap(silently(host), ({ provider, connected }) =>
               connected === undefined
-                ? prompting(from, host, provider)
+                ? prompting(from, host, provider)(answered)
                 : Effect.succeed({ provider, connected }),
             ),
           ),
@@ -161,9 +166,13 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
             open(wallet, { provider, connected }, (now) => now.settled === from),
           );
         }
-        const prompted = prompting(disconnected, wallet, provider);
         return wallet.host && !acted
-          ? asked(wallet, Effect.andThen(settle(from, disconnected), prompted))
+          ? asked(wallet, (answered) =>
+              Effect.andThen(
+                settle(from, disconnected),
+                prompting(disconnected, wallet, provider)(answered),
+              ),
+            )
           : settle(from, disconnected);
       }),
       Effect.catch(() => settle(from, disconnected)),
