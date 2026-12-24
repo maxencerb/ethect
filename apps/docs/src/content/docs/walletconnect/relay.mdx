@@ -10,8 +10,9 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {8-11,14}
+```ts {9-12,15}
 import { Layer } from "effect";
+import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 
@@ -23,7 +24,7 @@ const MyRelay = Relay.webSocket({
   requestTimeout: "10 seconds",
 });
 
-const WalletConnectLive = WalletConnect.onRelay({ metadata }).pipe(
+const WalletConnectLive = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
   Layer.provide(Relay.acrossTabs(MyRelay)),
 );
 ```
@@ -127,7 +128,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `Unconfirmed` | The message went out, and the relay never said that it has it. The other side may have it. |
 | `ProjectId` | The relay does not know the project id, or does not allow it on this site. |
 | `Refused` | The relay answered with an error, or refused the token. The message says why: often, the clock of the machine is wrong. |
-| `TooLong` | The message is longer than a relay takes. |
+| `TooLong` | The message is longer than the relay takes. Reown's takes 399,000 characters for a request, once sealed, and 106,496 for anything else, the answer to a request included. |
 | `Closed` | The layer of the relay is closed. |
 | `Storage` | The identity of this program could not be read or kept. |
 

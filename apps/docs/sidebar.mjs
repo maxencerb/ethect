@@ -9,7 +9,7 @@
 //   Reference       the API of `@ethect/core`, in sections named after what a program does:
 //                   Contracts, Reading and sending, Wallets and signing, Smart accounts for
 //                   `@ethect/core/erc4337`, Nodes and chains, Values and errors, and Testing for `@ethect/core/testing`
-//   WalletConnect   the package `@ethect/walletconnect`, by side: an app, and the relay
+//   WalletConnect   the package `@ethect/walletconnect`, by side: an app, a wallet, and the relay
 //   JSON-RPC        the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
 //                   definitions and its wire types
 //
@@ -92,6 +92,7 @@ export const parts = [
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "Connect with WalletConnect", slug: "guides/walletconnect" },
+              { label: "Make a WalletConnect wallet", slug: "guides/walletconnect-wallet" },
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
               { label: "Coinbase Wallet with a passkey", slug: "guides/coinbase-wallet" },
               { label: "Sign in with Ethereum", slug: "guides/sign-in" },
@@ -640,6 +641,15 @@ export const parts = [
           { label: "connect", slug: "walletconnect/connect" },
           { label: "Session", slug: "walletconnect/session" },
           { label: "wallets", slug: "walletconnect/wallets" },
+        ],
+      },
+      {
+        label: "WalletConnect in a wallet",
+        items: [
+          { label: "Overview", badge: "Wallet", slug: "walletconnect/wallet" },
+          { label: "Proposal", slug: "walletconnect/wallet/proposal" },
+          { label: "Request", slug: "walletconnect/wallet/request" },
+          { label: "Session", slug: "walletconnect/wallet/session" },
         ],
       },
       {
