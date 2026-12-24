@@ -137,6 +137,20 @@ describe("Recap.encode and Recap.decode", () => {
     }),
   );
 
+  it.effect("hold a restriction of 100 levels, and no more", () =>
+    Effect.gen(function* () {
+      const levels = (count: number): Recap.Recap => {
+        let restriction = {};
+        for (let level = 1; level < count; level++) restriction = { inner: restriction };
+        return { att: { "https://example.com": { "files/read": [restriction] } } };
+      };
+      const uri = yield* Recap.encode(levels(100));
+      assert.deepStrictEqual(yield* Recap.decode(uri), levels(100));
+      assert.match((yield* Effect.flip(Recap.encode(levels(101)))).message, /100 levels/);
+      assert.match((yield* Effect.flip(Recap.decode(uriOf(levels(101))))).message, /100 levels/);
+    }),
+  );
+
   it.effect("fail on a URI that holds no ReCap", () =>
     Effect.gen(function* () {
       const wrong = [

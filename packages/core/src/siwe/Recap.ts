@@ -58,7 +58,7 @@ const flaw = ({ att }: Recap): string | undefined => {
     if (wrong !== undefined) {
       return `An action of a ReCap is written namespace/name, in letters, digits and .*_+-: got ${JSON.stringify(wrong)}`;
     }
-    if (isDeeper(actions, MAX_DEPTH)) {
+    if (Object.values(actions).some((all) => all.some((one) => isDeeper(one, MAX_DEPTH)))) {
       return `A restriction of a ReCap has ${MAX_DEPTH} levels at most: one on ${resource} has more`;
     }
   }
