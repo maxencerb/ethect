@@ -43,7 +43,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`](/reference/tx/options/) | function | The options of a send, piped around what they hold for: one send, or a whole program. |
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
-| [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send, for an account that cannot pay it too. Sends nothing and needs no signer. |
+| [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.GasMargin`](/reference/tx/gas-margin/) | reference | How much more gas a transaction asks for than was measured. A fifth by default. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |

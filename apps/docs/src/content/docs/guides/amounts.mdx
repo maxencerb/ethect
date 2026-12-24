@@ -107,7 +107,7 @@ import { type Address, Call, Signer, Tx } from "@ethect/core";
 export const sendAll = (to: Address.Address) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    // 1 wei: the amount does not change what a transfer costs
+    // Measured with 1 wei: a transfer to a person costs the same whatever the amount.
     const { maxFee, fields } = yield* Tx.estimate({ to, value: 1n }, { from: me });
     const value = (yield* Call.balance(me)) - maxFee;
     if (value <= 0n) return "There is not enough for the network fee";
@@ -116,11 +116,13 @@ export const sendAll = (to: Address.Address) =>
   });
 ```
 
-- **It is exact with a key.** The key signs `fields` as they are. A little stays behind: the
-  fee is most often below its cap.
+- **With a key, on Ethereum, it always goes through.** The key signs `fields` as they are. A
+  little stays behind: the fee is most often below its cap.
 - **`maxFee` counts all the gas the transaction asks for.** A contract that receives ether runs
   code, and the transaction then asks for [a fifth more](/reference/tx/gas-margin/) than was
   measured. The account has to hold it, even though what is not used is not paid.
+- **On Optimism, Base and similar rollups, leave more.** They add a fee that `maxFee` does not
+  have.
 - **A wallet picks its own fees.** They may be above `maxFee`, and the wallet then says that the
   account is short. In a browser, leave more: take twice `maxFee`.
 - **A token needs none of this.** Its fee is paid in ether: send the whole `balanceOf`.

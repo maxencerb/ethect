@@ -81,12 +81,34 @@ What the node answers to a send decides what becomes of its nonce.
 | does not answer | is kept | sends the same bytes again, for two minutes. Then it fails with a `TransportError` |
 
 - **A nonce is never used again on a guess.** A send that got no answer may have arrived. The
-  same bytes sent twice are safe: the node says "already known", which counts as accepted.
-  Another transaction at that nonce would not be.
-- **A refusal after a lost answer is checked.** The node is asked for the transaction by its
-  hash first: one that is mined can be refused for want of funds.
-- **"nonce too low" may be about your own transaction.** After a lost answer, the node is
-  asked for the transaction by its hash. When it has it, the send succeeded.
+  same bytes sent twice are safe. Another transaction at that nonce would not be.
+- **After a lost answer, a refusal is not believed.** A transaction already mined has spent the
+  funds, and some nodes then answer "insufficient funds". The node is asked for the transaction
+  by its hash. When it has it, the send succeeded. When it does not, the send fails with the
+  `TransportError` of the lost answer, and nothing is signed again.
+- **After that `TransportError`, wait before you send again.** The transaction may still be
+  mined. When it never arrived, the next send takes its nonce. Send again once the count of the
+  account moved, or after a few minutes.
+
+One refusal is worth trying again by itself: a fee that went up between the estimate and the
+send.
+
+```ts {8-10}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const send = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
+    Effect.retry({
+      // The fees are read again at each try.
+      while: (error) => error._tag === "SignerError" && error.reason === "FeeTooLow",
+      times: 2,
+    }),
+  );
+```
+
+A cap that is too low may not fail. Geth, Erigon and Nethermind take a transaction whose cap is
+below the base fee, and keep it waiting.
 
 ## More at once
 
