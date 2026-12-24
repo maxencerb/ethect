@@ -127,6 +127,54 @@ to `Tx.send(calls)`, the same two calls take three requests more: the fees, and 
 `eth_simulateV1`. The two transactions are not atomic: the second can be mined when the first
 reverted.
 
+## A limit, and a budget
+
+A bot that runs alone needs a price above which it does not send, and a sum it does not spend
+more than. [`Tx.estimate`](/reference/tx/estimate/) gives the most a send can cost, `maxFee`,
+and the `fields` that hold the send to it.
+
+```ts title="budget.ts" {14-19,21}
+import { Data, Effect, Ref } from "effect";
+import { type Call, Signer, Tx } from "@ethect/core";
+
+/** Not sent: it could cost more than the limit, or than what is left. */
+export class TooExpensive extends Data.TaggedError("TooExpensive")<{ readonly maxFee: bigint }> {}
+
+/** Sends when it costs at most `limit`, and takes what it paid from the budget, in wei. */
+export const spend = (call: Call.Call<unknown, unknown>, limit: bigint, budget: Ref.Ref<bigint>) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    const { maxFee, fields } = yield* Tx.estimate(call, { from: me });
+
+    // The most it can cost is taken first: two sends at once cannot share the same ether.
+    const taken = yield* Ref.modify(budget, (left) =>
+      maxFee <= limit && maxFee <= left
+        ? ([true, left - maxFee] as const)
+        : ([false, left] as const),
+    );
+    if (!taken) return yield* new TooExpensive({ maxFee });
+
+    const receipt = yield* Tx.send(call, { fields }); // nothing is estimated again
+    const { gasUsed, effectiveGasPrice } = receipt;
+    // What it did not use goes back.
+    const paid = effectiveGasPrice === undefined ? maxFee : gasUsed * effectiveGasPrice;
+    yield* Ref.update(budget, (left) => left + maxFee - paid);
+    return receipt;
+  });
+```
+
+- **`spend(call, limit, budget)`** is one estimate, then a send that is held to it. Make the
+  budget once, for the whole bot: `Ref.make(10n ** 17n)` is 0.1 ether.
+- **A send that fails keeps what was taken.** It may still be mined, or have reverted and paid.
+  When [the failure](/guides/send-errors/) says that nothing was sent, give it back.
+- **`value` is not a fee.** What the call sends is not in `maxFee`: count it too if it leaves
+  the same budget.
+- **On a rollup, leave room.** Optimism, Base and others add a fee for the data they write to
+  Ethereum, and the estimate does not have it.
+
+To react within a block there is no time to estimate. Set `gas` and `maxFeePerGas` yourself, as
+the bot above does: their product is the most one send costs.
+
 ## A relay
 
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is

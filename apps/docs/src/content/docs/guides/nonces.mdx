@@ -76,13 +76,15 @@ What the node answers to a send decides what becomes of its nonce.
 | The node | The nonce | Your send |
 | --- | --- | --- |
 | accepts the transaction | is used: the counter moves on | goes on to wait for its receipt |
-| refuses it: no funds, a fee too low | is given back: the next send takes it | fails with the node's `RpcError` |
+| refuses it: no funds, a fee too low | is given back: the next send takes it | fails with a [`Signer.Error`](/guides/send-errors/), whose `reason` says why |
 | says "nonce too low" | was used elsewhere | is tried once more, after the count is read again |
 | does not answer | is kept | sends the same bytes again, for two minutes. Then it fails with a `TransportError` |
 
 - **A nonce is never used again on a guess.** A send that got no answer may have arrived. The
   same bytes sent twice are safe: the node says "already known", which counts as accepted.
   Another transaction at that nonce would not be.
+- **A refusal after a lost answer is checked.** The node is asked for the transaction by its
+  hash first: one that is mined can be refused for want of funds.
 - **"nonce too low" may be about your own transaction.** After a lost answer, the node is
   asked for the transaction by its hash. When it has it, the send succeeded.
 
@@ -122,7 +124,7 @@ Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` t
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
 | in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |
-| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with an `RpcError` |
+| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `"ReplacementUnderpriced"` |
 | pending, and yours pays a tenth more | takes yours in its place | the other process's transaction is gone |
 
 Use one key per process. Or share the counter: a strategy is one function, and a row lock in

@@ -153,7 +153,7 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | `TxDropped` | The transaction left the mempool, or another one took its nonce | Look at `error.replacedBy`, then send again if nothing took its place |
 | `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |
 | `TxPartial` | With a key: a first transaction went out, then one was refused | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |
-| `SignerError` | The key or the wallet cannot sign: wrong chain, unknown account, no wallet | Show `error.message`. `error.reason` says which |
+| `SignerError` | The key or the wallet cannot sign: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low | `error.reason` says which. [Here](/guides/send-errors/) is what to tell the person, for each |
 | `AbiError` | An argument is not a value of its type. Nothing was signed | Fix the argument |
 | `RpcError`, `TransportError` | The node refused, or did not answer | The transaction may be out: wait for it again before you send it again |
 

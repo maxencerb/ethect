@@ -126,6 +126,35 @@ The `eth_simulateV1` codes are those of the execution API specification, which d
 for [`Eth.simulateV1`](/rpc/eth/simulate-v1/). The EIP-7966 ones are answered by
 [`Eth.sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/).
 
+**A send never fails with `InsufficientFunds`, `BaseFeeTooLow` or `IntrinsicGasTooLow`.** A
+transaction that a node or a wallet refuses is a [`Signer.Error`](/reference/signer/#failures),
+whose `reason` is a string, and whose `cause` is the `RpcError`.
+
+```ts {8,14}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+declare const call: Call.Call<unknown, unknown>;
+
+// Compiles, and never runs.
+const never = Tx.send(call).pipe(
+  Effect.catchReason("RpcError", "InsufficientFunds", () => Effect.succeed("Not enough ETH")),
+);
+
+// Runs.
+const runs = Tx.send(call).pipe(
+  Effect.catchIf(
+    (error) => error._tag === "SignerError" && error.reason === "InsufficientFunds",
+    () => Effect.succeed("Not enough ETH"),
+  ),
+);
+```
+
+[When a send fails](/guides/send-errors/) has each reason, and what to tell the person who
+clicked.
+
+Several reasons of a call you make yourself are caught at once:
+
 ```ts {6-9}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";

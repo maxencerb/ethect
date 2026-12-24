@@ -49,6 +49,9 @@ class.
 `new` checks nothing: with fields of their types, it never throws. A `Tx.Reverted` reads its
 reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
 
+A `Signer.Error` says why the node or the wallet refused: `"InsufficientFunds"`, `"FeeTooLow"`,
+`"RequestPending"`. [When a send fails](/guides/send-errors/) has a sentence for each.
+
 A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
 signer has then given its nonce back, or sent the same bytes again for two minutes: see
 [`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered). From `wait`, it means the
@@ -63,8 +66,10 @@ Whether to sign again depends on what the failure says of what was sent.
 | --- | --- | --- |
 | `Tx.Reverted`, `Tx.Dropped` | it is over: in a block and reverted, or never to be in one. Nothing is still on its way | sign again, if it is still wanted |
 | `Signer.Rejected`, `Tx.Unsupported` | nothing was sent | sign again, or another way |
+| `Signer.Error` `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"ReplacementUnderpriced"`, `"RequestPending"` | nothing was sent. A wait never fails with these | change [what the reason says](/guides/send-errors/), then sign again |
+| `Signer.Error` `"AlreadyKnown"` | the network has this very transaction | do not sign again |
 | `Tx.Partial` | a part was sent: the transactions in `sent` | wait for `sent`, then send the calls from `failedAt` on |
-| `RpcError`, `TransportError`, `Transport.UnknownChain`, `Signer.Error`, from a wait | nobody could say where it stands. It may still be mined | wait again. Do not sign again |
+| `RpcError`, `TransportError`, `Transport.UnknownChain`, any other `Signer.Error`, from a wait | nobody could say where it stands. It may still be mined | wait again. Do not sign again |
 
 A wallet that does not know a batch is of the last kind: `Signer.Error` `"UnknownBatch"`. It is
 not the wallet that took the batch, or it has forgotten it, and neither says the batch is over.

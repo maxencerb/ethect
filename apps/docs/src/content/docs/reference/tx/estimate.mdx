@@ -1,0 +1,183 @@
+---
+title: Tx.estimate
+description: What calls cost to send, before they are sent. It sends nothing, needs no signer, and gives the cost to an account that cannot pay it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+What calls cost to send, before they are sent. It sends nothing, needs no signer, and gives the
+cost to an account that cannot pay it.
+
+## Usage
+
+```ts {11-14}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const program = Effect.gen(function* () {
+  const { fee, maxFee } = yield* Tx.estimate(
+    Erc20(USDC).transfer(TO, 1_000_000n),
+    { from: USER },
+  );
+  return `about ${fee} wei, ${maxFee} at most`;
+});
+
+const label = await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+```
+
+Give `from`: what a call costs depends on who sends it. The examples below leave the transport
+out.
+
+### Several calls
+
+Each call is measured after the ones before it: a deposit sees the approval it needs. The cost
+is for all of them, each as its own transaction.
+
+```ts {6-9}
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
+
+const cost = (usdc: Address.Address, vault: Address.Address, me: Address.Address, amount: bigint) =>
+  Tx.estimate(
+    [
+      Erc20(usdc).approve(vault, amount),
+      Erc4626(vault).deposit(amount, me),
+    ],
+    { from: me },
+  );
+```
+
+### Send at that price
+
+`fields` holds the gas limits and the fee caps `maxFee` is counted with. Given to the send, they
+make `maxFee` the most a signer with a key can pay.
+
+```ts {7-9}
+import { Effect } from "effect";
+import { type Call, Signer, Tx } from "@ethect/core";
+
+const sendUnder = (call: Call.Call<unknown, unknown>, limit: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    const { maxFee, fields } = yield* Tx.estimate(call, { from: me });
+    if (maxFee > limit) return "too expensive now";
+    return yield* Tx.send(call, { fields });
+  });
+```
+
+The send then estimates nothing. [Send fast](/guides/fast-sending/#a-limit-and-a-budget) takes
+the cost from a budget, and [Amounts](/guides/amounts/#send-everything) sends all an account has.
+
+## An account that cannot pay
+
+The cost is asked most often by someone who cannot pay it, and that is when a node refuses to
+measure: "insufficient funds". The same measure is then asked once more, with a balance that
+pays anything as a state override. The override lives for that one request.
+
+| The node | Gives |
+| --- | --- |
+| Geth, reth, Erigon, Nethermind, Besu, anvil | the cost |
+| the public nodes of Gnosis, Optimism, Base, Arbitrum, Polygon, BSC, Avalanche, Celo, Linea and zkSync | the cost |
+| Rootstock | the cost: it measures without looking at the balance |
+| Scroll | [`Signer.Error`](/reference/signer/#failures) `"InsufficientFunds"`: it takes no override |
+
+- **The real balance comes first.** A contract may read it, and cost more or less with it.
+- **Only ether is pretended.** A transfer of more tokens than the account holds reverts, as it
+  would when sent: `Tx.Reverted`.
+
+## Returns
+
+`Effect<Tx.Cost, Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError | Transport.Error, Transport>`
+
+A `Tx.Cost`, in wei:
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `fee` | `bigint` | what the calls would cost in the next block. A label shows this one |
+| `maxFee` | `bigint` | the most they can cost with `fields`: the gas limits at the fee caps. The account has to hold it, beside the `value` |
+| `fields` | [`ReadonlyArray<Tx.Fields>`](/reference/tx/submit/#txfields) | one set per call: the gas limit, the fees, and what you set. For the `fields` of a send |
+
+What the calls transfer, their `value`, is in neither number.
+
+## Parameters
+
+`options` is a `Tx.EstimateOptions`. Every field of it is optional.
+
+### calls
+
+- **Type:** `Call.Call<A, E>`, or an array of them
+
+One [call](/reference/call/) or several, as [`Tx.send`](/reference/tx/send/) takes them.
+
+### options.from (optional)
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+- **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
+  the zero address
+
+The sender of every call.
+
+### options.fields (optional)
+
+- **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields), or an array with one set per call
+- **Default:** those of [`Tx.fields`](/reference/tx/options/#fields) piped around it, else none
+
+What is set is kept as it is. With `gas` set, `fee` and `maxFee` are both counted with that
+limit, and nothing says that the call fits in it: a send would.
+
+## Behavior
+
+- **It counts as a key sends.** The gas limits and the fees are the ones
+  [`Signer.privateKey`](/reference/signer/private-key/) would fill in.
+- **A wallet decides for itself.** It may show other fees. Use `fee` for a label, and do not
+  give `fields` to a wallet for several calls: a batch has no place for them, so `Tx.send`
+  asks for one signature per call instead.
+- **A batch is not measured.** Several calls are counted as one transaction each. What a wallet
+  pays to run them as one, the wallet says.
+- **It is a price now.** The base fee moves at each block. `maxFee` leaves room for it.
+- **A rollup charges more.** Optimism, Base and others add a fee for the data they write to
+  Ethereum. It is not counted.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `call` says which, `reason` is typed |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"gas"` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock |
+| [`Signer.Error`](/reference/signer/#failures) | `"InsufficientFunds"` | the account cannot pay, on a node that takes no override |
+| [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the gas">
+    <Case when="one call">
+      <Request to="node" method="eth_estimateGas" />
+    </Case>
+    <Case when="several calls">
+      <Request to="node" method="eth_simulateV1">each call sees the ones before it</Request>
+    </Case>
+    <Case when="the node refuses, or a call reverts and says nothing">
+      <Request to="node" method="the same">once more, with a balance that pays anything</Request>
+    </Case>
+  </Phase>
+  <Phase when="the fees, at the same time">
+    <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+    <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+  </Phase>
+</Requests>
+
+With `gas` set, the gas is not asked for. With `maxFeePerGas` and `maxPriorityFeePerGas` set, the
+tip is not. The block still is: it says what gas costs now.

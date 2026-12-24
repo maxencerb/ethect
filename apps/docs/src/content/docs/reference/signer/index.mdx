@@ -109,7 +109,19 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `"Disconnected"` | no wallet is connected, or it cannot be reached |
 | `"InvalidKey"` | what was given as a key is not one |
 | `"UnknownBatch"` | the wallet does not know the batch it is asked about: it is not the wallet that took it, or it has forgotten it. The batch may still be mined |
+| `"InsufficientFunds"` | the account cannot pay the value and the gas |
+| `"FeeTooLow"` | the fee is below what the network takes |
+| `"GasTooLow"` | the gas limit is below what the transaction costs before it runs |
+| `"AlreadyKnown"` | the network has this very transaction. A key sees a success instead |
+| `"ReplacementUnderpriced"` | another transaction waits at that nonce, and this one does not pay enough more to take its place |
+| `"RequestPending"` | the wallet is already asking its user something |
+| `"Unsupported"` | the wallet does not have the method, or not for this: `4200`, `-32601`, `-32004` |
 | `"Unknown"` | anything else. `cause` holds what the wallet answered: its refusal, an `RpcError`, or a `CodecError` for an answer that cannot be read, with the answer as its `value` |
+
+From `"InsufficientFunds"` to `"ReplacementUnderpriced"`, a node refused the transaction. The
+reasons are the same for a wallet and for a key, whichever client answered, and `cause` is its
+`RpcError`. They are never reasons [of the `RpcError`](/reference/errors/rpc-error/#reasons)
+itself. [When a send fails](/guides/send-errors/) has what to tell the person who clicked.
 
 ## Under the hood
 

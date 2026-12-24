@@ -137,7 +137,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
 | `TxPartial` | a send | With a key: some calls went out before one was refused. `sent` has them |
 | `SignerRejected` | a send, a signature, a connection | The user refused in the wallet |
-| `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. `reason` says which |
+| `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low. `reason` says [which](/guides/send-errors/) |
 | `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
 | `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |

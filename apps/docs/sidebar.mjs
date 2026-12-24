@@ -89,6 +89,7 @@ export const parts = [
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "A button with steps", slug: "guides/transaction-button" },
+              { label: "When a send fails", slug: "guides/send-errors" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
@@ -246,6 +247,7 @@ export const parts = [
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
               { label: "simulate", slug: "reference/tx/simulate" },
+              { label: "estimate", slug: "reference/tx/estimate" },
             ],
           },
           { label: "Blocks", badge: "Block", slug: "reference/block" },
