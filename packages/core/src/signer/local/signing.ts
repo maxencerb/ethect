@@ -51,8 +51,9 @@ export const signTransaction: (
 
 /**
  * Signs that an account runs the code of `delegate` as its own (EIP-7702), for a transaction
- * someone else sends. It is plain data: `JSON.stringify` writes it. In a transaction the account
- * sends itself, `Tx.delegate` signs it, for another nonce.
+ * someone else sends. To hand it over as JSON, encode it with `Authorization.schema` of
+ * `@ethect/core/rpc`. In a transaction the account sends itself, `Tx.delegate` signs it, for
+ * another nonce.
  *
  * ```text
  * service   Authorizer, Transport

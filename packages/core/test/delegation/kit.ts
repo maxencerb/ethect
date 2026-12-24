@@ -45,8 +45,8 @@ export interface Delegated {
   readonly input: Hex.Hex;
   readonly authorizationList?: ReadonlyArray<{
     readonly address: Address.Address;
-    readonly chainId: number;
-    readonly nonce: number;
+    readonly chainId: bigint;
+    readonly nonce: bigint;
   }>;
 }
 

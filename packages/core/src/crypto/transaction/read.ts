@@ -11,7 +11,7 @@ import * as Bytes from "../bytes.ts";
 import { TransactionError } from "../errors.ts";
 import type * as Rlp from "../Rlp.ts";
 import type { Unsigned } from "../Transaction.ts";
-import type { Field } from "./layouts.ts";
+import { BLOB_VERSION, type Field } from "./layouts.ts";
 
 /** Reads an item. `name` is the field it is, for the failure that names it. */
 type Reader<A> = (name: string, item: Rlp.Item) => Result.Result<A, TransactionError>;
@@ -23,15 +23,22 @@ export const unreadable = (message: string) =>
 const bytes: Reader<Uint8Array> = (name, item) =>
   item instanceof Uint8Array ? Result.succeed(item) : unreadable(`${name} is a list`);
 
-export const uint: Reader<bigint> = (name, item) =>
-  Result.flatMap(bytes(name, item), (bytes) => {
-    if (bytes[0] === 0) return unreadable(`${name} is a number that starts with a zero byte`);
-    return bytes.length > 32
-      ? unreadable(`${name} is a number of ${bytes.length} bytes: 32 is the most`)
-      : Result.succeed(Bytes.toUint(bytes));
-  });
+/** An integer, in a field that has room for `size` bytes. */
+const unsigned =
+  (size: number): Reader<bigint> =>
+  (name, item) =>
+    Result.flatMap(bytes(name, item), (bytes) => {
+      if (bytes[0] === 0) return unreadable(`${name} is a number that starts with a zero byte`);
+      return bytes.length > size
+        ? unreadable(`${name} is a number of ${bytes.length} bytes: ${size} is the most`)
+        : Result.succeed(Bytes.toUint(bytes));
+    });
 
-/** A number held as one: a nonce, a chain id. */
+export const uint = unsigned(32);
+const uint64 = unsigned(8);
+const uint8 = unsigned(1);
+
+/** What is held as a `number`: the nonce and the chain id of the transaction. */
 const count: Reader<number> = (name, item) =>
   Result.flatMap(uint(name, item), (value) =>
     value > BigInt(Number.MAX_SAFE_INTEGER)
@@ -50,6 +57,14 @@ const sized =
 
 const address = sized<Address.Address>(20);
 const word = sized<Hash.Hash>(32);
+
+/** The name of a blob: 32 bytes, the first of them its version (EIP-4844). */
+const versioned: Reader<Hash.Hash> = (name, item) =>
+  Result.flatMap(word(name, item), (hash) =>
+    hash.startsWith(BLOB_VERSION)
+      ? Result.succeed(hash)
+      : unreadable(`${name} is no versioned hash, which starts with ${BLOB_VERSION}: ${hash}`),
+  );
 
 /** An integer as hex, the way a node writes the `r` and `s` of an authorization. */
 const scalar: Reader<Hex.Hex> = (name, item) =>
@@ -96,7 +111,7 @@ export const readers: { readonly [F in Field]: Reader<Unsigned[F]> } = {
   gasPrice: uint,
   maxPriorityFeePerGas: uint,
   maxFeePerGas: uint,
-  gas: uint,
+  gas: uint64,
   // no byte at all is a deployment
   to: (name, item) =>
     item instanceof Uint8Array && item.length === 0
@@ -111,13 +126,14 @@ export const readers: { readonly [F in Field]: Reader<Unsigned[F]> } = {
     ]),
   ),
   maxFeePerBlobGas: uint,
-  blobVersionedHashes: list(word),
+  blobVersionedHashes: list(versioned),
+  // as wide as a node reads them: a chain mines what no account signed, and passes over it
   authorizationList: list(
     members<Entry<"authorizationList">>([
-      ["chainId", count],
+      ["chainId", uint],
       ["address", address],
-      ["nonce", count],
-      ["yParity", count],
+      ["nonce", uint64],
+      ["yParity", (name, item) => Result.map(uint8(name, item), Number)],
       ["r", scalar],
       ["s", scalar],
     ]),

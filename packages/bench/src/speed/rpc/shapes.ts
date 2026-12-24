@@ -221,8 +221,8 @@ export const shapes = ({ primitives: p, typeFirst, sentinel = false }: Options) 
     storageKeys: Schema.Array(p.hash),
   });
   const authorization = Schema.Struct({
-    chainId: p.quantityNumber,
-    nonce: p.quantityNumber,
+    chainId: p.quantity,
+    nonce: p.quantity,
     address: p.address,
     yParity: p.quantityNumber,
     r: p.hex,

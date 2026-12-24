@@ -7,6 +7,7 @@ import type * as Hex from "../../primitives/Hex.ts";
 import { SignatureError } from "../errors.ts";
 import * as Secp256k1 from "../Secp256k1.ts";
 import type { Signature } from "../Signature.ts";
+import { isUpper } from "./upper.ts";
 
 /** `r` and `s`, and the last byte of the signature when it has 65. */
 export interface Parsed {
@@ -31,7 +32,7 @@ const digits = (scalar: bigint) => scalar.toString(16).padStart(64, "0");
  * has the other parity.
  */
 const canonical = (signature: Signature): Signature =>
-  signature.s > Secp256k1.order / 2n
+  isUpper(signature.s)
     ? {
         r: signature.r,
         s: Secp256k1.order - signature.s,

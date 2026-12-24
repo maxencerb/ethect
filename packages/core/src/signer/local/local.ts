@@ -18,6 +18,7 @@ import type { TransactionError } from "../../crypto/errors.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
+import { beyond, set } from "../../internal/fields.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -48,22 +49,30 @@ const capabilities: Capabilities = { atomic: "unsupported", unattended: true, al
 /** The gas of a transfer to an account without code: what an empty transaction costs. */
 const TRANSFER_GAS = 21_000n;
 
-const unsendable = (message: string) => new TxUnsupported({ reason: "signing", message });
+const unsendable = (type: string | undefined) =>
+  new TxUnsupported({
+    reason: "signing",
+    message: `A local signer sends no transaction of type ${type}`,
+  });
 
-/** A transaction as bytes. A type this library does not serialise is one the signer cannot sign. */
+/** A transaction as bytes. */
 const serialised = <A>(result: Result.Result<A, TransactionError>) =>
-  Effect.mapError(Effect.fromResult(result), (error) =>
-    error.reason === "UnsupportedType"
-      ? unsendable(error.message)
-      : failed("Unknown", error.message),
-  );
+  Effect.mapError(Effect.fromResult(result), ({ message }) => failed("Unknown", message));
+
+/**
+ * The fields a transaction is sent with, unless they are of one that is not sent from here. Only
+ * what `Tx.Fields` names is taken: the call is the one that was given.
+ */
+const sendable = (fields: Tx.Fields): Effect.Effect<Tx.Fields, TxUnsupported> => {
+  const type = beyond(fields);
+  return type === undefined ? Effect.succeed(set(fields)) : Effect.fail(unsendable(type));
+};
 
 /** A transaction as it would be signed, for whether it can be: its bytes are not kept. */
 const signable = (transaction: Unsigned) =>
-  // no field of a call gives its blobs
-  transaction.type === "eip4844"
-    ? Effect.fail(unsendable("A local signer sends no transaction of type eip4844"))
-    : serialised(Encode.encode(transaction));
+  Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
+    reason === "UnsupportedType" ? unsendable(transaction.type) : failed("Unknown", message),
+  );
 
 /** A transaction is for the chain of the transport it is sent on. */
 const onChain = (chainId: number) =>
@@ -83,30 +92,8 @@ const onChain = (chainId: number) =>
  * the nonce it took, its gas, its fees, its authorizations, and the access list
  * or the type that were set. A field it does not have is left out.
  */
-const sentWith = (
-  {
-    gas,
-    maxFeePerGas,
-    maxPriorityFeePerGas,
-    gasPrice,
-    accessList,
-    authorizationList,
-    type,
-  }: Prepared,
-  nonce: number,
-): Tx.Fields =>
-  Object.fromEntries(
-    Object.entries({
-      nonce,
-      gas,
-      maxFeePerGas,
-      maxPriorityFeePerGas,
-      gasPrice,
-      accessList,
-      authorizationList,
-      type,
-    }).filter(([, value]) => value !== undefined),
-  );
+const sentWith = (transaction: Prepared, nonce: number): Tx.Fields =>
+  set({ ...transaction, nonce });
 
 /** The `Sender` of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
 export const sender = (
@@ -225,7 +212,7 @@ export const sender = (
       chainId,
       capabilities: asked,
       delegate: wanted,
-      fields: set,
+      fields: given,
     }) {
       yield* held(from);
       if (atomic && calls.length > 1) {
@@ -243,8 +230,8 @@ export const sender = (
         });
       }
       yield* onChain(chainId);
-      const fields = calls.map(
-        (_, index): Tx.Fields => (Array.isArray(set) ? set[index] : set) ?? {},
+      const fields = yield* Effect.forEach(calls, (_, index) =>
+        sendable((Array.isArray(given) ? given[index] : given) ?? {}),
       );
       const own = yield* Effect.forEach(fields, (fields) =>
         Effect.fromResult(ownOf(address, chainId, fields)),
@@ -320,8 +307,9 @@ export const sender = (
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),
-    signTransaction: Effect.fnUntraced(function* (asked, call, fields) {
+    signTransaction: Effect.fnUntraced(function* (asked, call, given) {
       yield* held(asked);
+      const fields = yield* sendable(given);
       const chainId = yield* transportChainId;
       const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
       yield* possible(chainId, [call], [fields]);

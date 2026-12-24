@@ -47,7 +47,7 @@ export const check: (
     const skipped = (reason: Skipped["reason"], message: string) =>
       new Skipped({ reason, authority, message });
     const here = yield* chainId;
-    if (authorization.chainId !== 0 && authorization.chainId !== here) {
+    if (authorization.chainId !== 0n && authorization.chainId !== BigInt(here)) {
       return yield* skipped(
         "chain",
         `The authorization is signed for chain ${authorization.chainId}, and this is chain ${here}`,
@@ -64,7 +64,7 @@ export const check: (
         `${authority} is a contract: only an account without code of its own takes that of another`,
       );
     }
-    if (nonce !== authorization.nonce) {
+    if (BigInt(nonce) !== authorization.nonce) {
       return yield* skipped(
         "nonce",
         `The authorization is signed for the nonce ${authorization.nonce}, and ${authority} is at ${nonce}`,

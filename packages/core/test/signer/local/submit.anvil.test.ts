@@ -8,6 +8,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
+import { beyond, fields, parsed } from "../parsed.ts";
 import {
   Alice,
   alice,
@@ -84,6 +85,31 @@ anvil("a local signer sends", (it) => {
       assert.strictEqual(mined!.gas, 30_000n);
       assert.strictEqual(mined!.maxFeePerGas, 3n * 10n ** 9n);
       assert.strictEqual(mined!.maxPriorityFeePerGas, 7n);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("the call, with the fees of a transaction that was read and given whole", () =>
+    Effect.gen(function* () {
+      const pending = yield* sent(alice.address, [pay(bob.address, 5n)], { fields: parsed });
+      const [mined] = yield* transactions(pending);
+      const { to, value, input, chainId, maxFeePerGas, maxPriorityFeePerGas, gas, nonce } = mined!;
+      // the call that was given, on the chain of the transport
+      assert.deepStrictEqual(
+        { to, value, input, chainId },
+        { to: bob.address, value: 5n, input: "0x", chainId: ANVIL },
+      );
+      assert.deepStrictEqual(
+        { ...fields, maxFeePerGas, maxPriorityFeePerGas, gas, nonce: Number(nonce) },
+        fields,
+      );
+      // and what it went out with holds nothing of the other call
+      assert.deepStrictEqual(pending.fields, [fields]);
+
+      // the same when it is only signed
+      const signed = yield* Signer.Sender.use((signer) =>
+        signer.signTransaction(alice.address, pay(bob.address, 5n), parsed),
+      );
+      assert.strictEqual(signed.hash, pending.hashes[0]);
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -345,6 +371,47 @@ anvil("a local signer sends nothing", (it) => {
         capabilities: optional,
       });
       assert.deepStrictEqual(pending.nonces, [0]);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("for a transaction of blobs, whether it says its type or not", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const refused = yield* Effect.forEach(beyond, ([, fields]) =>
+        Effect.all([
+          Effect.flip(submit(alice.address, [pay(bob.address)], { fields })),
+          Effect.flip(
+            Signer.Sender.use((signer) =>
+              signer.signTransaction(alice.address, pay(bob.address), fields),
+            ),
+          ),
+        ]),
+      ).pipe(counter.provide);
+      assert.deepStrictEqual(
+        refused.map((errors) => errors.map(({ message }) => message)),
+        beyond.map(([type]) => {
+          const message = `A local signer sends no transaction of type ${type}`;
+          return [message, message];
+        }),
+      );
+      for (const error of refused.flat()) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      }
+      // before the node is asked for a fee, a gas limit or a nonce
+      assert.deepStrictEqual(
+        [...new Set(counter.requests.map((request) => request.method))],
+        ["eth_chainId"],
+      );
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("for a type it does not know, and it names no other", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        submit(alice.address, [pay(bob.address)], { fields: { type: "0x7e" } }),
+      );
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      assert.strictEqual(error.message, "A local signer sends no transaction of type 0x7e");
     }).pipe(Effect.provide(Alice)),
   );
 

@@ -9,6 +9,7 @@ import {
   Signature,
   Signer,
   Signing,
+  Transaction,
   Transport,
   Tx,
 } from "../../src/index.ts";
@@ -124,7 +125,7 @@ anvil("an account that delegates", (it) => {
       );
       yield* Tx.wait(pending);
       const [sent] = yield* found(pending as Tx.Transactions);
-      assert.strictEqual(sent!.authorizationList![0]!.nonce, nonce + 1);
+      assert.strictEqual(sent!.authorizationList![0]!.nonce, BigInt(nonce + 1));
       const next = (yield* Tx.submit(pay)) as Tx.Transactions;
       assert.deepStrictEqual(next.nonces, [nonce + 2]);
     }).pipe(Effect.provide(Alice), quickly),
@@ -145,7 +146,7 @@ anvil("an account that delegates in the transaction of another", (it) => {
     Effect.gen(function* () {
       const probe = yield* deploy(ProbeCode);
       const authorization = yield* signedByBob(probe);
-      assert.deepStrictEqual([authorization.chainId, authorization.nonce], [ANVIL, 0]);
+      assert.deepStrictEqual([authorization.chainId, authorization.nonce], [BigInt(ANVIL), 0n]);
       const before = yield* Eth.getBalance(bob.address, "latest");
 
       assert.strictEqual(yield* Delegation.check(authorization), bob.address);
@@ -175,16 +176,44 @@ anvil("an account that delegates in the transaction of another", (it) => {
             privateKey: bob.hex,
           });
           if (r.startsWith("0x0") || s.startsWith("0x0")) {
-            return { address: probe, chainId, nonce, r, s, yParity: yParity! };
+            const held = { address: probe, chainId: BigInt(chainId), nonce: BigInt(nonce) };
+            return { ...held, r, s, yParity: yParity! };
           }
         }
       });
-      yield* Anvil.setNonce(bob.address, signed.nonce);
+      yield* Anvil.setNonce(bob.address, Number(signed.nonce));
       assert.strictEqual(yield* Delegation.check(signed), bob.address);
       const fields = { authorizationList: [signed] };
       yield* Tx.send({ to: bob.address, data: Probe.set(1n) }, { fields });
       assert.strictEqual(yield* delegateOf(bob.address), probe);
     }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect(
+    "the authorizations of a transaction that was read go with the call it is given to",
+    () =>
+      Effect.gen(function* () {
+        const authorization = yield* signedByBob(simple7702.address);
+        const { transaction } = yield* Effect.flatMap(
+          Transaction.serialize({
+            chainId: 1,
+            to: alice.address,
+            value: 999n,
+            data: "0xdeadbeef",
+            nonce: yield* nonceOf(alice.address),
+            gas: 200_000n,
+            maxFeePerGas: 3n * 10n ** 9n,
+            maxPriorityFeePerGas: 7n,
+            authorizationList: [authorization],
+          }),
+          Transaction.parse,
+        );
+        const receipt = yield* Tx.send({ to: carol.address, value: 1n }, { fields: transaction });
+        const sent = (yield* Eth.getTransactionByHash(receipt.transactionHash))!;
+        assert.deepStrictEqual([sent.to, sent.value, sent.input], [carol.address, 1n, "0x"]);
+        assert.deepStrictEqual(sent.type === "eip7702" && sent.authorizationList, [authorization]);
+        assert.strictEqual(yield* delegateOf(bob.address), simple7702.address);
+      }).pipe(Effect.provide(Alice), quickly),
   );
 
   it.effect("what the chain would pass over is said before it is sent", () =>
@@ -210,7 +239,7 @@ anvil("an account that delegates in the transaction of another", (it) => {
       assert.deepStrictEqual(counter.requests, []);
 
       const elsewhere = yield* Signer.Authorizer.use((authorizer) =>
-        authorizer.signAuthorization(bob.address, { ...good, chainId: 1 }),
+        authorizer.signAuthorization(bob.address, { address: good.address, nonce: 0, chainId: 1 }),
       ).pipe(Effect.provide(Signing.privateKey(keyOf(bob))));
       const chainId = yield* skipped(elsewhere);
       assert.deepStrictEqual([chainId?.reason, chainId?.authority], ["chain", bob.address]);
@@ -222,7 +251,7 @@ anvil("an account that delegates in the transaction of another", (it) => {
 
       // one for every chain is taken here
       const every = yield* signedByBob(simple7702.address, { everyChain: true });
-      assert.strictEqual(every.chainId, 0);
+      assert.strictEqual(every.chainId, 0n);
       assert.strictEqual(yield* Delegation.check(every), bob.address);
       // and one of an account that delegates already
       yield* Anvil.setCode(bob.address, Delegation.toCode(basic.address));
@@ -315,7 +344,7 @@ anvil("what an authorization cannot be sent with", (it) => {
       const [legacy, type] = yield* refusal({ ...list, type: "eip1559" });
       assert.strictEqual(legacy, "Unknown");
       assert.match(type, /authorizationList/);
-      const [other, chain] = yield* refusal({ authorizationList: [{ ...signed, chainId: 5 }] });
+      const [other, chain] = yield* refusal({ authorizationList: [{ ...signed, chainId: 5n }] });
       assert.strictEqual(other, "signing");
       assert.match(chain, /chain 5/);
       const [nobody] = yield* refusal({ authorizationList: [{ ...signed, yParity: 7 }] });
@@ -382,7 +411,7 @@ anvil("a program that signs authorizations", (it) => {
       const counter = Counting.make();
       yield* Anvil.setNonce(bob.address, 6);
       const authorization = yield* signedByBob(simple7702.address).pipe(counter.provide);
-      assert.strictEqual(authorization.nonce, 6);
+      assert.strictEqual(authorization.nonce, 6n);
       assert.deepStrictEqual(
         counter.requests.map(({ method, params }) => [method, (params as Array<unknown>)[1]]),
         [

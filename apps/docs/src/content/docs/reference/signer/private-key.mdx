@@ -131,8 +131,8 @@ once.
   fails with `Signer.Estimate.Reverted`, which holds the revert data.
 - **Several calls are several transactions**, with nonces in a row. They are not atomic: a
   call after the first can be refused, and `Tx.Partial` then says what went out.
-- **A transaction that cannot be signed is found first.** A type it does not send, or a
-  tip above its cap, fails before the node is asked anything.
+- **A transaction that cannot be signed is found first.** A type this signer does not
+  send, or a tip above its cap, fails before the node is asked anything.
 - **It signs for the chain of the transport.** Calls for another chain fail with
   `"ChainMismatch"`.
 - **It gives transaction hashes, never a handle.** Any node says where they stand.

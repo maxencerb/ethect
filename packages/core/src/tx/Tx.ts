@@ -43,7 +43,12 @@ export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
 export { wait } from "./wait.ts";
 
-/** Transaction fields to set, instead of leaving them to the wallet or to an estimate. */
+/**
+ * Transaction fields to set, instead of leaving them to the wallet or to an estimate.
+ *
+ * A transaction that `Transaction.parse` read can be given whole, to send a call with its fees and
+ * its nonce: these fields are taken, and the call decides where it goes, its value and its data.
+ */
 export interface Fields {
   readonly nonce?: number | undefined;
   readonly gas?: bigint | undefined;

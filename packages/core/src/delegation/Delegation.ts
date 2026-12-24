@@ -60,12 +60,15 @@ export const toCode = (delegate: Address.Address): Hex.Hex => Code.toCode(delega
 
 /** {@link digest} as a `Result`, for code that is not inside an `Effect`. */
 export const digestResult = (
-  authorization: UnsignedAuthorization,
+  authorization: UnsignedAuthorization | Authorization.Authorization,
 ): Result.Result<Hash.Hash, TransactionError> => Signed.digest(authorization);
 
-/** The 32 bytes an account signs to authorize: `keccak256(0x05 ‖ rlp([chainId, address, nonce]))`. */
+/**
+ * The 32 bytes an account signs to authorize: `keccak256(0x05 ‖ rlp([chainId, address, nonce]))`.
+ * It takes an authorization to sign, and one that is signed.
+ */
 export const digest = (
-  authorization: UnsignedAuthorization,
+  authorization: UnsignedAuthorization | Authorization.Authorization,
 ): Effect.Effect<Hash.Hash, TransactionError> => Effect.fromResult(digestResult(authorization));
 
 /**

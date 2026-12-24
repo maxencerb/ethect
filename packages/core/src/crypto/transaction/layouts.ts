@@ -13,7 +13,7 @@
  * A `type` that is set is the one used.
  */
 import { Result } from "effect";
-import { TransactionError } from "../errors.ts";
+import { quoted, TransactionError } from "../errors.ts";
 import type { Unsigned } from "../Transaction.ts";
 
 /** A field a transaction of some type lists. */
@@ -33,6 +33,9 @@ export type Field =
   | "authorizationList";
 
 export type Type = "legacy" | "eip2930" | "eip1559" | "eip4844" | "eip7702";
+
+/** What the name of a blob starts with: the version of its commitment. EIP-4844 has this one. */
+export const BLOB_VERSION = "0x01";
 
 interface Layout {
   /** The byte before the list (EIP-2718). A legacy transaction starts with its list. */
@@ -70,6 +73,13 @@ export const layouts: Readonly<Record<Type, Layout>> = {
   eip7702: { envelope: Uint8Array.of(4), fields: [...capped, "authorizationList"] },
 };
 
+/** The type the first byte of a transaction says (EIP-2718), or `undefined` for none of these. */
+export const typeOfByte = (first: number): Type | undefined =>
+  // a legacy transaction starts with its list
+  first >= 0xc0
+    ? "legacy"
+    : (Object.keys(layouts) as Array<Type>).find((type) => layouts[type].envelope[0] === first);
+
 /** The fields that some types have and others do not. */
 const optional = [
   "gasPrice",
@@ -89,7 +99,7 @@ export const unsupported = (type: string, what: "serialised" | "read") =>
   Result.fail(
     new TransactionError({
       reason: "UnsupportedType",
-      message: `A transaction of type ${type} cannot be ${what}: only ${Object.keys(layouts).join(", ")} can`,
+      message: `A transaction of type ${quoted(type)} cannot be ${what}: only ${Object.keys(layouts).join(", ")} can`,
     }),
   );
 
@@ -122,7 +132,7 @@ export const problemOf = (type: Type, transaction: Unsigned): string | undefined
     // before EIP-155, a signature was good for every chain
     if (type !== "legacy") return `chainId is missing: a transaction of type ${type} has one`;
   } else if (!Number.isSafeInteger(chainId) || chainId <= 0) {
-    return `chainId is not a positive integer: ${chainId}`;
+    return `chainId is not a positive integer: ${quoted(chainId)}`;
   }
   if (type === "eip4844" || type === "eip7702") {
     const list = needed[type];
@@ -132,6 +142,6 @@ export const problemOf = (type: Type, transaction: Unsigned): string | undefined
   return maxFeePerGas !== undefined &&
     maxPriorityFeePerGas !== undefined &&
     maxPriorityFeePerGas > maxFeePerGas
-    ? `maxPriorityFeePerGas, ${maxPriorityFeePerGas}, is above maxFeePerGas, ${maxFeePerGas}`
+    ? `maxPriorityFeePerGas, ${quoted(maxPriorityFeePerGas)}, is above maxFeePerGas, ${maxFeePerGas}`
     : undefined;
 };

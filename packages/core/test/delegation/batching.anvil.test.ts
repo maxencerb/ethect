@@ -47,7 +47,7 @@ anvil("a signer that batches", (it) => {
           chainId,
           nonce,
         })),
-        [{ address: simple7702.address, chainId: ANVIL, nonce: nonce + 1 }],
+        [{ address: simple7702.address, chainId: BigInt(ANVIL), nonce: BigInt(nonce + 1) }],
       );
       assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
       // the transaction took a nonce, and the authorization another
@@ -367,7 +367,7 @@ anvil("a batch and the nonces of its account", (it) => {
       // the batch takes two: the transaction after it starts past both
       assert.deepStrictEqual([pending.nonces, after.nonces], [[nonce + 1], [nonce + 3]]);
       const [sent] = yield* found(pending);
-      assert.strictEqual(sent!.authorizationList![0]!.nonce, nonce + 2);
+      assert.strictEqual(sent!.authorizationList![0]!.nonce, BigInt(nonce + 2));
       yield* Chain.mine();
       yield* Tx.wait(pending);
       assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);

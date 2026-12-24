@@ -54,10 +54,12 @@ describe("an authorization", () => {
           signAuthorization({ ...authorization, privateKey: account.hex }),
         );
         // the same signature: viem writes its numbers on 32 bytes, a node without zeros in front
+        const { chainId, address, nonce } = authorization;
+        const held = { chainId: BigInt(chainId), address, nonce: BigInt(nonce) };
         assert.deepStrictEqual(
           { ...ours, r: BigInt(ours.r), s: BigInt(ours.s) },
           {
-            ...authorization,
+            ...held,
             yParity: theirs.yParity!,
             r: BigInt(theirs.r),
             s: BigInt(theirs.s),
@@ -65,12 +67,14 @@ describe("an authorization", () => {
         );
         assert.strictEqual(yield* Signature.recoverAuthorization(ours), account.address);
         const read = yield* Effect.promise(() =>
-          recoverAuthorizationAddress({ authorization: ours }),
+          recoverAuthorizationAddress({ authorization: { ...ours, chainId, nonce } }),
         );
         assert.strictEqual(read.toLowerCase(), account.address);
+        // one that is signed has the hash it was signed by
+        assert.strictEqual(yield* Delegation.digest(ours), hashAuthorization(authorization));
         // and one viem signed is read here, zeros and all
         const { r, s, yParity } = theirs;
-        const padded = { ...authorization, r, s, yParity: yParity! };
+        const padded = { ...held, r, s, yParity: yParity! };
         assert.strictEqual(ok(Signature.recoverAuthorizationResult(padded)), account.address);
       }),
   );
@@ -104,19 +108,21 @@ describe("an authorization", () => {
           refused({ r: "0x" }),
           refused({ s: "0x0" }),
           refused({ r: "no hex" as Hex.Hex }),
-          refused({ nonce: -1 }),
+          refused({ nonce: -1n }),
+          refused({ nonce: 2n ** 64n }),
         ]),
         [
-          "s is in the upper half of the order of the curve: a chain takes the lower one",
+          "The s of the signature is in the upper half of the order of the curve: a chain takes the lower one",
           "yParity is neither 0 nor 1: 27",
           "No key gave this signature for this digest",
           "No key gave this signature for this digest",
           "No key gave this signature for this digest",
           "nonce is not an unsigned integer its field can hold: -1",
+          "nonce is not an unsigned integer its field can hold: 18446744073709551616",
         ],
       );
       // another nonce is another digest: it gives an account, and not the one that signed
-      const other = yield* Signature.recoverAuthorization({ ...authorization, nonce: 8 });
+      const other = yield* Signature.recoverAuthorization({ ...authorization, nonce: 8n });
       assert.notStrictEqual(other, bob.address);
     }),
   );
@@ -136,8 +142,8 @@ describe("an authorization", () => {
 
   it("is sent with the numbers a node takes, and read as the node wrote them", () => {
     const padded = {
-      chainId: 1,
-      nonce: 0,
+      chainId: 1n,
+      nonce: 0n,
       address: delegate,
       yParity: 0,
       r: `0x${"00".repeat(2)}${"ab".repeat(30)}`,
@@ -168,11 +174,14 @@ describe("Signer.signAuthorization", () => {
       const { chainId, address, nonce } = authorization;
       assert.deepStrictEqual(
         { chainId, address, nonce },
-        { chainId: 10, address: delegate, nonce: 3 },
+        { chainId: 10n, address: delegate, nonce: 3n },
       );
       assert.strictEqual(yield* Signature.recoverAuthorization(authorization), bob.address);
-      // plain data: it goes to whoever sends it as text, and comes back the same
-      assert.deepStrictEqual(JSON.parse(JSON.stringify(authorization)), authorization);
+      // it goes to whoever sends it as text, written as a node writes it, and comes back the same
+      const Text = Schema.fromJsonString(Authorization.schema);
+      const text = yield* Schema.encodeEffect(Text)(authorization);
+      assert.include(text, '"chainId":"0xa","nonce":"0x3"');
+      assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(Text)(text), authorization);
     }).pipe(Effect.provide(Signing.privateKey(key)), onChain(10)),
   );
 
@@ -180,9 +189,9 @@ describe("Signer.signAuthorization", () => {
     Effect.gen(function* () {
       const options = { nonce: 0, everyChain: true };
       const authorization = yield* Signer.signAuthorization(delegate, options);
-      assert.strictEqual(authorization.chainId, 0);
+      assert.strictEqual(authorization.chainId, 0n);
       const here = yield* Signer.signAuthorization(delegate, { nonce: 0, everyChain: false });
-      assert.strictEqual(here.chainId, 10);
+      assert.strictEqual(here.chainId, 10n);
     }).pipe(Effect.provide(Signing.privateKey(key)), onChain(10)),
   );
 

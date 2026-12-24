@@ -10,13 +10,15 @@ import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
+import type { UnsignedAuthorization } from "../signer/Signer.ts";
 import { SignatureError, type TransactionError } from "./errors.ts";
 import * as Rlp from "./Rlp.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
+import { isUpper, refusedUpper } from "./signature/upper.ts";
 import { quantity, sized } from "./transaction/write.ts";
 
-/** What is signed of an authorization. */
-type Unsigned = Pick<Authorization.Authorization, "chainId" | "address" | "nonce">;
+/** What is signed of an authorization: one to sign holds numbers, and one that is signed bigints. */
+type Unsigned = UnsignedAuthorization | Authorization.Authorization;
 
 /** The byte before the list: no transaction starts with it, so none can be signed by mistake. */
 const MAGIC = Uint8Array.of(5);
@@ -30,7 +32,7 @@ export const digest = ({
     Result.all([
       quantity("chainId", chainId),
       sized("address", address, 20),
-      quantity("nonce", nonce),
+      quantity("nonce", nonce, 8),
     ]),
     (items) => Hash.keccak256(Rlp.encode(items, MAGIC)),
   );
@@ -50,9 +52,7 @@ export const recover = (
   const { yParity } = signed;
   if (yParity !== 0 && yParity !== 1) return refused(`yParity is neither 0 nor 1: ${yParity}`);
   const [r, s] = [scalar(signed.r), scalar(signed.s)];
-  if (s > Secp256k1.order / 2n) {
-    return refused("s is in the upper half of the order of the curve: a chain takes the lower one");
-  }
+  if (isUpper(s)) return Result.fail(refusedUpper());
   return Result.mapError(
     Result.flatMap(digest(signed), (digest) => Secp256k1.recover(digest, { r, s, yParity })),
     ({ message }) => new SignatureError({ message }),

@@ -124,9 +124,9 @@ export const authorizer = (signatures: Authorizations): Authorizer["Service"] =>
       const { r, s, yParity } = yield* signatures.authorization(authorization, digest);
       const { chainId, address: delegate, nonce } = authorization;
       return {
-        chainId,
+        chainId: BigInt(chainId),
         address: delegate,
-        nonce,
+        nonce: BigInt(nonce),
         yParity,
         // numbers, as a node writes them: no zero in front
         r: `0x${r.toString(16)}`,

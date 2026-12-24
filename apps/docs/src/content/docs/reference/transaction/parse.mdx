@@ -37,7 +37,7 @@ it in the signature.
 
 ### Check what a signer gave back
 
-What was signed is read from the bytes, not from what was asked for.
+A wallet can change the fees before it signs. Read the bytes to know what was signed.
 
 ```ts {6-7}
 import { Effect } from "effect";
@@ -47,8 +47,8 @@ const signed = (call: Call.Call<unknown>) =>
   Effect.gen(function* () {
     const { raw } = yield* Signer.signTransaction(call);
     const { transaction } = yield* Transaction.parse(raw);
-    const { gas = 0n, maxFeePerGas = 0n, value } = transaction;
-    return { raw, costsAtMost: value + gas * maxFeePerGas };
+    const { gas = 0n, gasPrice, maxFeePerGas = 0n, value } = transaction;
+    return { raw, costsAtMost: value + gas * (gasPrice ?? maxFeePerGas) };
   });
 ```
 
@@ -56,8 +56,8 @@ const signed = (call: Call.Call<unknown>) =>
 
 `Effect<Transaction.Parsed, Transaction.Error>`
 
-[`Transaction.serialize(transaction, signature)`](/reference/transaction/serialize/) of what it
-gives is the same bytes again.
+The transaction, and its signature. Pass both to
+[`Transaction.serialize`](/reference/transaction/serialize/) and you get the same bytes back.
 
 ## Parameters
 
@@ -65,7 +65,7 @@ gives is the same bytes again.
 
 - **Type:** [`Hex.Hex`](/reference/primitives/hex/)
 
-The bytes of one transaction, and nothing after them.
+The bytes of one transaction, and nothing after them. Two hex digits for each byte.
 
 ## Parsed
 
@@ -98,14 +98,16 @@ const isTransaction = (raw: Hex.Hex) =>
   zero byte, a length written in too many bytes, or bytes after the end are refused, as a node
   refuses them.
 - **The signature is read, not checked.** [`sender`](/reference/transaction/sender/) fails when
-  no key gives it.
+  no key gives it. The signatures of an
+  [`authorizationList`](/rpc/types/authorization/) are not checked either.
 - **`to` is `undefined` when the transaction creates a contract.** Addresses are lowercase.
 - **`chainId` is `undefined` in the oldest transactions.** Until EIP-155, in 2016, a signature
   did not name its chain, and was good on every one.
-- **The blobs of a transaction are not read.** An `eip4844` transaction on its way to a node
-  carries its blobs next to its fields. The one in a block has only their hashes: that is what
-  is read, and the other fails with `"InvalidBytes"`.
-- **A nonce or a chain id above 2^53 is refused.** They are a `number`. No chain has one.
+- **Blobs are not read.** Bytes that carry blobs, as sent to a node, fail with
+  `"InvalidBytes"`. An `eip4844` transaction from a block has only their hashes, and is read.
+- **A nonce or a chain id of 2^53 or more is refused.** Both are a `number`, which is exact up
+  to there. Those of an [`Authorization`](/rpc/types/authorization/) are `bigint`, and read
+  whatever they hold.
 
 ## Errors
 
@@ -121,5 +123,5 @@ const isTransaction = (raw: Hex.Hex) =>
 <Trace />
 
 <Requests>
-  <Request to="program">no request: the bytes are read as RLP, then each item as its field</Request>
+  <Request to="program">no request: the bytes are read as RLP, the encoding Ethereum uses for lists of bytes, then each item as its field</Request>
 </Requests>

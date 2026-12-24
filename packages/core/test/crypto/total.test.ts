@@ -57,9 +57,9 @@ const Garbage = Schema.Struct({
   authorizationList: Schema.UndefinedOr(
     Schema.Array(
       Schema.Struct({
-        chainId: Schema.Number,
+        chainId: Schema.BigInt,
         address: Text,
-        nonce: Schema.Number,
+        nonce: Schema.BigInt,
         yParity: Schema.Number,
         r: Text,
         s: Text,

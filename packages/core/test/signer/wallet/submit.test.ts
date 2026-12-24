@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Random } from "effect";
 import type { Hex } from "../../../src/index.ts";
+import { beyond, parsed } from "../parsed.ts";
 import {
   alice,
   asked,
@@ -82,7 +83,7 @@ describe("Signer.wallet: one call", () => {
       const provider = willing();
       const signer = yield* over(provider);
       const authorizationList = [
-        { chainId: 1, address: bob, nonce: 0, yParity: 0, r: "0x01", s: "0x02" } as const,
+        { chainId: 1n, address: bob, nonce: 0n, yParity: 0, r: "0x01", s: "0x02" } as const,
       ];
       const authorize = () => Effect.die("never asked");
       for (const more of [
@@ -90,6 +91,7 @@ describe("Signer.wallet: one call", () => {
         // an empty one too: no chain takes it
         { fields: { authorizationList: [] } },
         { fields: [{ authorizationList }] },
+        { fields: { type: "eip7702" } },
         { delegate: { address: bob, authorize } },
         { calls: [approve, transfer], fields: [{}, { authorizationList }] },
         { calls: [approve, transfer], delegate: { address: bob, authorize } },
@@ -245,6 +247,49 @@ describe("Signer.wallet: several calls, or capabilities", () => {
       // fields that are all left to the wallet are no fields
       const pending = yield* signer.submit({ ...several, fields: { gas: undefined } });
       assert.strictEqual(pending._tag, "Handle");
+    }).pipe(node()),
+  );
+});
+
+describe("Signer.wallet: a transaction that was read, given whole as the fields", () => {
+  it.effect("gives its fees and its nonce, and nothing of its own call", () =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      yield* signer.submit({ ...submission, fields: parsed });
+      assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
+        [
+          {
+            from: wire.alice,
+            to: wire.bob,
+            data: "0x",
+            value: "0x1",
+            type: "0x2",
+            nonce: "0x0",
+            gas: "0xc350",
+            maxFeePerGas: "0xb2d05e00",
+            maxPriorityFeePerGas: "0x7",
+            accessList: [],
+          },
+        ],
+      ]);
+    }).pipe(node()),
+  );
+
+  it.effect.each(beyond)("is refused when it is %s, before the wallet is asked", ([type, fields]) =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      const refused = yield* Effect.all([
+        Effect.flip(signer.submit({ ...submission, fields })),
+        Effect.flip(signer.submit({ ...several, fields: [{}, fields] })),
+        Effect.flip(signer.signTransaction(alice, transfer, fields)),
+      ]);
+      for (const error of refused) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+        assert.strictEqual(error.message, `A wallet is asked for no transaction of type ${type}`);
+      }
+      assert.deepStrictEqual(asked(provider), []);
     }).pipe(node()),
   );
 });

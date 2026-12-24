@@ -26,10 +26,16 @@ const scalar: Hex.schema = Schema.String.pipe(
   ),
 );
 
-/** A signed authorization. A `chainId` of 0 is valid on every chain. */
+/**
+ * A signed authorization. A `chainId` of 0 is valid on every chain.
+ *
+ * It is what an account claims, and no rule of the protocol bounds it: a chain mines a
+ * transaction with an authorization for chain 2^255, and passes over it. So the chain id is a
+ * `bigint`, of up to 32 bytes, and the nonce one of up to 8.
+ */
 export const schema = Schema.Struct({
-  chainId: Quantity.numberSchema,
-  nonce: Quantity.numberSchema,
+  chainId: Quantity.schema,
+  nonce: Quantity.schema,
   address: Address.wireSchema,
   yParity: Quantity.numberSchema,
   r: scalar,

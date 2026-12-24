@@ -10,7 +10,6 @@ import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../transport/service.ts";
 import type * as Tx from "../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "./errors.ts";
@@ -81,12 +80,15 @@ export interface Account {
 
 /**
  * What an account signs to run the code of the contract at `address` as its own (EIP-7702).
- * `nonce` is the one the account has when the chain reads it. `chainId` 0 is every chain.
+ * Signed, it is an `Authorization` of `@ethect/core/rpc`, whose chain id and nonce are `bigint`.
  */
-export type UnsignedAuthorization = Pick<
-  Authorization.Authorization,
-  "chainId" | "address" | "nonce"
->;
+export interface UnsignedAuthorization {
+  /** The chain it is for, such as `mainnet.id`. 0 is every chain. */
+  readonly chainId: number;
+  readonly address: Address.Address;
+  /** The nonce the account has when the chain reads it. */
+  readonly nonce: number;
+}
 
 /** An {@link Account} that signs authorizations too (EIP-7702): the same 65 bytes, or 64. */
 export interface AuthorizingAccount extends Account {

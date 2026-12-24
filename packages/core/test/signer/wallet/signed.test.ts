@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { hexToBytes, parseTransaction, type TransactionSerializable } from "viem";
+import {
+  hexToBytes,
+  parseTransaction,
+  serializeTransaction,
+  type TransactionSerializable,
+} from "viem";
 import { Hex } from "../../../src/index.ts";
 import * as Signed from "../../../src/signer/wallet/signed.ts";
 import { accounts } from "../../crypto/keys.ts";
@@ -56,7 +61,9 @@ describe("reading what a wallet signed", () => {
         for (const transaction of ofEachType(fields)) {
           const raw = yield* sign(transaction);
           const { chainId, nonce } = parseTransaction(raw);
-          assert.deepStrictEqual(read(raw), { nonce, chainId }, transaction.type);
+          assert.deepStrictEqual(read(raw), { nonce: nonce!, chainId }, transaction.type);
+          // the same without its signature is not what was asked of the wallet
+          assert.strictEqual(read(serializeTransaction(transaction)), "unsigned");
         }
       }),
   );
@@ -80,6 +87,24 @@ describe("reading what a wallet signed", () => {
       assert.deepStrictEqual(read(raw), { nonce: 9, chainId: undefined });
     }),
   );
+
+  it("reads a type only one chain has, as one that starts with its chain and its nonce", () => {
+    // Celo's 0x7b: nothing is known of what follows, its signature included
+    assert.deepStrictEqual(read("0x7bc482a4ec05"), { nonce: 5, chainId: 42220 });
+  });
+
+  it("says unsigned of a transaction whose signature is empty, or was never there", () => {
+    const legacy = { type: "legacy", nonce: 9, gasPrice: 1n } as const;
+    assert.strictEqual(read(serializeTransaction({ ...legacy, chainId: 1 })), "unsigned");
+    assert.strictEqual(read(serializeTransaction(legacy)), "unsigned");
+    // the fields of an EIP-1559 one, then its parity, its r and its s
+    const ending = (end: string) => read(`0x02cc0105808080808080c0${end}` as Hex.Hex);
+    assert.strictEqual(ending("800180"), "unsigned");
+    assert.strictEqual(ending("808001"), "unsigned");
+    assert.deepStrictEqual(ending("800101"), { nonce: 5, chainId: 1 });
+    // one item is neither
+    assert.strictEqual(read("0x02ca0105808080808080c080"), undefined);
+  });
 
   it.effect("reads nothing from bytes that are no transaction", () =>
     Effect.gen(function* () {

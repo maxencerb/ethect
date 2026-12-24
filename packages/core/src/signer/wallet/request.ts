@@ -1,5 +1,5 @@
 import type * as Call from "../../call/Call.ts";
-import { set } from "../../internal/fields.ts";
+import { beyond, set } from "../../internal/fields.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
@@ -29,3 +29,15 @@ export const unauthorized = () =>
     message:
       "A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or ask the wallet for an atomic batch",
   });
+
+/** Why a wallet is not asked for a transaction with these fields, or `undefined` when it is. */
+export const refused = (fields: Tx.Fields = {}): TxUnsupported | undefined => {
+  if (fields.authorizationList !== undefined || fields.type === "eip7702") return unauthorized();
+  const type = beyond(fields);
+  return type === undefined
+    ? undefined
+    : new TxUnsupported({
+        reason: "signing",
+        message: `A wallet is asked for no transaction of type ${type}`,
+      });
+};

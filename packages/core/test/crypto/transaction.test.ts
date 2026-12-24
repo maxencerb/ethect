@@ -8,22 +8,27 @@ import {
 } from "viem";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
+import type * as Signature from "../../src/crypto/Signature.ts";
 import * as Transaction from "../../src/crypto/Transaction.ts";
 import { type Address, type Hash, Hex, type Signer } from "../../src/index.ts";
 import { Account, accounts, ok } from "./keys.ts";
 import * as mined from "./mined.fixtures.ts";
 
 const MAX_UINT256 = 2n ** 256n - 1n;
+const MAX_UINT64 = 2n ** 64n - 1n;
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
-const Uint256 = Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum: MAX_UINT256 }));
+const upTo = (maximum: bigint) =>
+  Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum }));
+const Uint256 = upTo(MAX_UINT256);
+const Uint64 = upTo(MAX_UINT64);
 const Counter = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_SAFE }));
 
 /** Every field a transaction of some type has. Each type takes the ones it lists. */
 const Fields = Schema.Struct({
   chainId: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_SAFE })),
   nonce: Counter,
-  gas: Uint256,
+  gas: Uint64,
   // a deployment has no `to`
   to: Schema.UndefinedOr(Hex.sized(20)),
   value: Uint256,
@@ -39,9 +44,9 @@ const Fields = Schema.Struct({
   blobHashes: Schema.NonEmptyArray(Hex.sized(31)),
   authorizationList: Schema.NonEmptyArray(
     Schema.Struct({
-      chainId: Counter,
+      chainId: Uint256,
       address: Hex.sized(20),
-      nonce: Counter,
+      nonce: Uint64,
       yParity: Schema.Literals([0, 1]),
       r: Hex.sized(32),
       s: Hex.sized(32),
@@ -80,10 +85,17 @@ const typed = (fields: Fields): ReadonlyArray<Transaction.Unsigned & { readonly 
 const ofEachType = (fields: Fields): ReadonlyArray<Transaction.Unsigned> =>
   typed(fields).flatMap(({ type, ...found }) => [{ ...found, type }, found]);
 
+/**
+ * The transaction as viem takes it. The chain id and the nonce of an authorization are numbers
+ * there. It writes a bigint as well, and only then the greatest ones exactly.
+ */
+const toViem = (transaction: Transaction.Unsigned) =>
+  transaction as unknown as TransactionSerializable;
+
 /** Serialised, hashed and signed, a transaction is byte for byte what viem makes of it. */
 const equalsViem = (transaction: Transaction.Unsigned, account: (typeof accounts)[number]) =>
   Effect.gen(function* () {
-    const viem = transaction as TransactionSerializable;
+    const viem = toViem(transaction);
     const unsigned = serializeTransaction(viem);
     assert.strictEqual(ok(Transaction.serializeResult(transaction)), unsigned);
     const digest = ok(Transaction.digestResult(transaction));
@@ -120,9 +132,9 @@ const least: Fields = {
   blobHashes: [`0x${"00".repeat(31)}`],
   authorizationList: [
     {
-      chainId: 0,
+      chainId: 0n,
       address: `0x${"00".repeat(20)}`,
-      nonce: 0,
+      nonce: 0n,
       yParity: 0,
       r: `0x${"00".repeat(32)}`,
       s: `0x${"00".repeat(32)}`,
@@ -134,7 +146,7 @@ const least: Fields = {
 const greatest: Fields = {
   chainId: MAX_SAFE,
   nonce: MAX_SAFE,
-  gas: MAX_UINT256,
+  gas: MAX_UINT64,
   to: `0x${"ff".repeat(20)}`,
   value: MAX_UINT256,
   data: "0xff",
@@ -145,9 +157,9 @@ const greatest: Fields = {
   blobHashes: [`0x${"ff".repeat(31)}`, `0x${"ff".repeat(31)}`],
   authorizationList: [
     {
-      chainId: MAX_SAFE,
+      chainId: MAX_UINT256,
       address: `0x${"ff".repeat(20)}`,
-      nonce: MAX_SAFE,
+      nonce: MAX_UINT64,
       yParity: 1,
       r: `0x${"ff".repeat(32)}`,
       s: `0x${"ff".repeat(32)}`,
@@ -161,9 +173,9 @@ const only = {
   blobVersionedHashes: [`0x01${"00".repeat(31)}` as Hash.Hash],
   authorizationList: [
     {
-      chainId: 0,
+      chainId: 0n,
       address: someone,
-      nonce: 1,
+      nonce: 1n,
       yParity: 1,
       r: "0x1" as Hex.Hex,
       s: "0x02" as Hex.Hex,
@@ -315,6 +327,7 @@ describe("Transaction", () => {
     ["a negative value", { ...fees, value: -1n }, "value"],
     ["a value above 256 bits", { ...fees, value: MAX_UINT256 + 1n }, "value"],
     ["a negative gas limit", { ...fees, gas: -1n }, "gas"],
+    ["a gas limit above 64 bits", { ...fees, gas: MAX_UINT64 + 1n }, "gas"],
     ["a fee cap above 256 bits", { ...fees, maxFeePerGas: MAX_UINT256 + 1n }, "maxFeePerGas"],
     ["a negative gas price", { gasPrice: -1n }, "gasPrice"],
     ["a to of 19 bytes", { ...fees, to: `0x${"11".repeat(19)}` as Address.Address }, "to is not"],
@@ -358,6 +371,11 @@ describe("Transaction", () => {
       "blobVersionedHashes[0]",
     ],
     [
+      "a versioned hash of another version",
+      { ...fees, ...blobs, blobVersionedHashes: [`0x02${"01".repeat(31)}` as Hash.Hash] },
+      "blobVersionedHashes[0] is no versioned hash, which starts with 0x01",
+    ],
+    [
       "a cap for blob gas and no blob",
       { ...fees, maxFeePerBlobGas: 1n },
       "maxFeePerBlobGas is not",
@@ -376,8 +394,23 @@ describe("Transaction", () => {
     ],
     [
       "an authorization with a negative nonce",
-      { ...fees, authorizationList: [entry!, { ...entry!, nonce: -1 }] },
+      { ...fees, authorizationList: [entry!, { ...entry!, nonce: -1n }] },
       "authorizationList[1].nonce",
+    ],
+    [
+      "an authorization with a nonce above 64 bits",
+      { ...fees, authorizationList: [{ ...entry!, nonce: MAX_UINT64 + 1n }] },
+      "authorizationList[0].nonce",
+    ],
+    [
+      "an authorization for a chain above 256 bits",
+      { ...fees, authorizationList: [{ ...entry!, chainId: MAX_UINT256 + 1n }] },
+      "authorizationList[0].chainId",
+    ],
+    [
+      "an authorization with a parity above 8 bits",
+      { ...fees, authorizationList: [{ ...entry!, yParity: 256 }] },
+      "authorizationList[0].yParity",
     ],
     [
       "an authorization whose r is longer than 32 bytes",
@@ -405,9 +438,44 @@ describe("Transaction", () => {
     for (const scalars of [
       { r: -1n, s: 1n },
       { r: 1n, s: MAX_UINT256 + 1n },
+      // none is zero: a legacy transaction with both is one that is not signed yet
+      { r: 0n, s: 1n },
+      { r: 1n, s: 0n },
+      { r: 0n, s: 0n },
     ]) {
-      const result = Transaction.serializeResult(transaction, { ...scalars, yParity: 0 });
-      assert.strictEqual(failure(result).reason, "InvalidField");
+      const signature = { ...scalars, yParity: 0 } as const;
+      for (const result of [
+        Transaction.serializeResult(transaction, signature),
+        Transaction.serializeResult({ ...transfer, gasPrice: 1n }, signature),
+        Transaction.hashResult(transaction, signature),
+      ]) {
+        assert.strictEqual(failure(result).reason, "InvalidField");
+      }
+    }
+  });
+
+  it("quotes the first hundred characters of what it refuses, and no more", () => {
+    const long = `0x${"zz".repeat(10_000)}` as Hex.Hex;
+    for (const result of [
+      Transaction.parseResult(long),
+      Transaction.parseResult(`0x${"1".repeat(20_001)}`),
+      Transaction.serializeResult({ ...transfer, ...fees, to: long as Address.Address }),
+      Transaction.serializeResult({ ...transfer, ...fees, value: 10n ** 10_000n }),
+      Transaction.serializeResult({ ...transfer, ...fees, type: long }),
+      Transaction.serializeResult({
+        ...transfer,
+        ...fees,
+        maxPriorityFeePerGas: 10n ** 10_000n,
+      }),
+      Transaction.serializeResult({
+        ...transfer,
+        ...fees,
+        authorizationList: [{ ...entry!, r: long }],
+      }),
+    ]) {
+      const { message } = failure(result);
+      assert.isBelow(message.length, 300);
+      assert.include(message, "…");
     }
   });
 
@@ -585,6 +653,7 @@ describe("Transaction.parse", () => {
   it.each<readonly [name: string, raw: Hex.Hex, why: string]>([
     ["no byte", "0x", "no bytes"],
     ["what is not hex", "0xzz", "hex"],
+    ["half a byte", "0x2c0", "two digits for each byte, got 0x2c0"],
     ["a type with nothing after it", "0x02", "no bytes"],
     ["bytes that are no list", "0x0283646f67", "bytes"],
     ["a first byte that is no type and no list", "0x83646f67", "neither a type nor a list"],
@@ -602,8 +671,14 @@ describe("Transaction.parse", () => {
     ["a to of 19 bytes", of(2, capped.with(5, to.subarray(1))), "to is 19 bytes"],
     ["a chain id of zero", of(2, capped.with(0, none)), "chainId is not a positive integer"],
     ["a tip above its cap", of(2, capped.with(2, byte(9))), "is above maxFeePerGas"],
+    ["a gas limit of 9 bytes", of(2, capped.with(4, new Uint8Array(9).fill(1))), "8 is the most"],
     ["a parity of 2", of(2, [...capped, byte(2), byte(1), byte(1)]), "yParity is 2"],
     ["a v no signature has", of(undefined, [...legacy, byte(29), byte(1), byte(1)]), "v is 29"],
+    ["a signature whose r is zero", of(2, [...capped, none, none, byte(1)]), "is zero"],
+    ["a signature whose s is zero", of(2, [...capped, none, byte(1), none]), "is zero"],
+    ["a signature of two zeros", of(2, [...capped, none, none, none]), "is zero"],
+    ["a v and an s without r", of(undefined, [...legacy, byte(37), none, byte(1)]), "is zero"],
+    ["a v and an r without s", of(undefined, [...legacy, byte(37), byte(1), none]), "is zero"],
     ["a v for the chain zero", of(undefined, [...legacy, byte(35), byte(1), byte(1)]), "chainId"],
     ["an access list with a bare address", of(2, capped.with(8, [to])), "accessList[0] is not"],
     [
@@ -614,6 +689,21 @@ describe("Transaction.parse", () => {
     ["no blob", of(3, [...capped, byte(1), list()]), "blobVersionedHashes is empty"],
     ["no authorization", of(4, [...capped, list()]), "authorizationList is empty"],
     ["an authorization of 5", of(4, [...capped, [tuple.slice(1)]]), "authorizationList[0] is not"],
+    [
+      "an authorization with a nonce of 9 bytes",
+      of(4, [...capped, [tuple.with(2, new Uint8Array(9).fill(1))]]),
+      "authorizationList[0].nonce is a number of 9 bytes",
+    ],
+    [
+      "an authorization with a parity of 2 bytes",
+      of(4, [...capped, [tuple.with(3, new Uint8Array(2).fill(1))]]),
+      "authorizationList[0].yParity is a number of 2 bytes",
+    ],
+    [
+      "a versioned hash of another version",
+      of(3, [...capped, byte(1), [new Uint8Array(32).fill(2)]]),
+      "blobVersionedHashes[0] is no versioned hash, which starts with 0x01",
+    ],
     [
       "authorizations that create a contract",
       of(4, [...capped.with(5, none), [tuple]]),
@@ -644,6 +734,51 @@ describe("Transaction.parse", () => {
     );
     assert.strictEqual(error._tag === "TransactionError" && error.reason, "InvalidBytes");
     assert.include(error.message, "not signed");
+  });
+
+  /** The same signature with its other `s`: the same key gives both. */
+  const mirrored = ({ r, s, yParity }: Signature.Signature): Signature.Signature => ({
+    r,
+    s: Secp256k1.order - s,
+    yParity: yParity === 0 ? 1 : 0,
+  });
+
+  it.each(Object.entries(mined).filter(([type]) => type !== "frontier"))(
+    "finds none when s is in the upper half, which no block takes: %s",
+    (_, { raw }) => {
+      const { signature, transaction } = ok(Transaction.parseResult(raw));
+      const other = ok(Transaction.serializeResult(transaction, mirrored(signature!)));
+      const error = ok(Result.flip(Transaction.senderResult(other)));
+      assert.strictEqual(error._tag, "SignatureError");
+      assert.include(error.message, "upper half");
+      // the bytes are read all the same, for whoever wants to know what they say
+      assert.deepStrictEqual(ok(Transaction.parseResult(other)).transaction, transaction);
+    },
+  );
+
+  it("finds it in a transaction without a chain, whichever s it has", () => {
+    // a block from before Homestead may hold the upper one
+    const { from, raw } = mined.frontier;
+    const { signature, transaction } = ok(Transaction.parseResult(raw));
+    const half = Secp256k1.order / 2n;
+    const other = mirrored(signature!);
+    assert.notStrictEqual(signature!.s > half, other.s > half);
+    for (const each of [signature!, other]) {
+      const bytes = ok(Transaction.serializeResult(transaction, each));
+      assert.strictEqual(ok(Transaction.senderResult(bytes)), from);
+    }
+  });
+
+  it("finds it when s is the greatest a chain takes", () => {
+    // half of the order is in the lower half, and one more is not
+    const at = (s: bigint) => {
+      const signature = { r: 1n, s, yParity: 0 } as const;
+      return Transaction.senderResult(
+        ok(Transaction.serializeResult({ ...transfer, ...fees }, signature)),
+      );
+    };
+    assert.isTrue(Result.isSuccess(at(Secp256k1.order / 2n)));
+    assert.include(ok(Result.flip(at(Secp256k1.order / 2n + 1n))).message, "upper half");
   });
 
   it("finds none in a signature no key gave", () => {

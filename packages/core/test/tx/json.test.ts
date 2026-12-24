@@ -75,7 +75,7 @@ const ofABatch: Tx.Transactions = {
       maxFeePerGas: 20_000_000_000n,
       maxPriorityFeePerGas: 10n ** 9n,
       authorizationList: [
-        { chainId: 1, address: alice, nonce: 8, yParity: 1, r: hashOf("a1"), s: "0x2c" },
+        { chainId: 1n, address: alice, nonce: 8n, yParity: 1, r: hashOf("a1"), s: "0x2c" },
       ],
     },
   ],

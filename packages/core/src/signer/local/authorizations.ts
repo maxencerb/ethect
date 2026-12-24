@@ -39,7 +39,7 @@ export const ownOf = (
 ): Result.Result<Authorization.List, TxUnsupported> => {
   const own: Array<Authorization.Authorization> = [];
   for (const [index, authorization] of authorizationList.entries()) {
-    if (authorization.chainId !== 0 && authorization.chainId !== chainId) {
+    if (authorization.chainId !== 0n && authorization.chainId !== BigInt(chainId)) {
       return refused(
         index,
         `is signed for chain ${authorization.chainId}, and the transaction is for chain ${chainId}: the chain would pass over it`,
@@ -60,7 +60,7 @@ export const ownOf = (
       );
     }
     const expected = nonce + 1 + own.length;
-    if (authorization.nonce !== expected) {
+    if (authorization.nonce !== BigInt(expected)) {
       return refused(
         index,
         `is of the account that sends the transaction at the nonce ${nonce}, and signed for ${authorization.nonce} rather than ${expected}: the chain would pass over it. Tx.delegate signs it for the right one`,
@@ -75,7 +75,14 @@ export const ownOf = (
 export const unsigned = (
   address: Address.Address,
   chainId: number,
-): Authorization.Authorization => ({ chainId, address, nonce: 0, yParity: 0, r: "0x1", s: "0x1" });
+): Authorization.Authorization => ({
+  chainId: BigInt(chainId),
+  address,
+  nonce: 0n,
+  yParity: 0,
+  r: "0x1",
+  s: "0x1",
+});
 
 /** The fields with one more authorization, read after those they have. */
 export const carrying = (
