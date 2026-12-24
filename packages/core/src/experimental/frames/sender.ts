@@ -28,11 +28,12 @@ import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { Broadcast } from "../../signer/local/broadcast.ts";
-import { deliver, unanswered } from "../../signer/local/deliver.ts";
+import { deliver, heardAgain, isLost } from "../../signer/local/deliver.ts";
 import { onChain } from "../../signer/local/onChain.ts";
 import * as Refusals from "../../signer/refusals.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import type { Capabilities, Sender } from "../../signer/service.ts";
+import { isGone, isRateLimited } from "../../transport/failures.ts";
 import { type Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -241,10 +242,12 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   const again = Effect.fnUntraced(function* ({ raw, hash }: Sent) {
     if (raw === undefined) return false;
     const { send } = yield* Broadcast;
-    const answer = yield* Effect.result(ask(send(raw)));
+    const answer = yield* Effect.result(heardAgain(ask(send(raw))));
     yield* Effect.logDebug(`The node no longer had ${hash}, and was sent it again`);
+    if (Result.isSuccess(answer)) return true;
     // with no answer nothing is known, and the next look asks again
-    if (Result.isSuccess(answer) || unanswered(answer.failure)) return true;
+    if (isLost(answer.failure) || isRateLimited(answer.failure) || isGone(answer.failure))
+      return true;
     const refusal = Refusals.of(answer.failure);
     // it has it, or a block does: any other refusal says that it does not take it
     return refusal === "alreadyKnown" || refusal === "nonceTooLow";
@@ -323,9 +326,9 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     const sent: Sent = { hash, chainId, nonce, until, raw: undefined };
     mine.sent.set(hash, sent);
     if (last === undefined || last.chainId !== chainId || last.nonce <= nonce) mine.last = sent;
-    yield* Effect.tapError(deliver({ raw, hash }), (error) =>
+    // a failure says that nothing went out. In doubt, the hash: a wait says what became of it
+    yield* Effect.tapError(deliver({ raw, hash }), () =>
       Effect.sync(() => {
-        if (unanswered(error)) return;
         mine.sent.delete(hash);
         mine.last = last;
         for (const { each, raw } of others) {

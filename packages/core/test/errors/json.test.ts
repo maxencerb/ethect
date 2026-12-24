@@ -233,7 +233,12 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Tx.Partial",
     Err.schema(Tx.Partial),
-    new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" }),
+    new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    }),
   ],
   [
     "Ens.Error",
@@ -394,7 +399,7 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Tx.Partial": [
-    '{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0xabababababababababababababababababababababababababababababababab"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800"}],"from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","chainId":1},"failedAt":1,"message":"The second call was refused"}',
+    '{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0xabababababababababababababababababababababababababababababababab"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800"}],"from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","chainId":1},"receipts":[],"failedAt":1,"cause":{"_tag":"SignerRejected","message":"The user said no"}}',
     "same",
   ],
   "Ens.Error": ['{"_tag":"EnsError","reason":"InvalidName","message":"A label is empty"}', "same"],

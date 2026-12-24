@@ -86,13 +86,14 @@ export const txDropped = once<typeof TxDropped>(() =>
 
 export const txLost = once<typeof TxLost>(() =>
   ofClass(TxLost, "TxLost", {
-    reason: Schema.Literals(["unknownTransaction", "nonceTaken", "unknownBatch"]),
+    reason: Schema.Literals(["unanswered", "unknownTransaction", "nonceTaken", "unknownBatch"]),
+    pending: Schema.optionalKey(pendingSchema),
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
     nonce: Schema.optionalKey(Schema.Number),
     sameCalls: Schema.optionalKey(Schema.Literal(false)),
     receipts: Schema.Array(Receipt.schema),
-    cause: Schema.optionalKey(Schema.Union([rpcError(), Known.signerError()])),
+    cause: Schema.optionalKey(Schema.Union([rpcError(), transportError(), Known.signerError()])),
   }),
 );
 
@@ -116,7 +117,16 @@ export const txPartial = once<typeof TxPartial>(() =>
     sent: pendingSchema.pipe(
       Schema.refine((pending): pending is Transactions => pending._tag === "Transactions"),
     ),
+    receipts: Schema.Array(Receipt.schema),
     failedAt: Schema.Number,
-    message: Schema.String,
+    cause: Schema.Union([
+      Known.signerRejected(),
+      Known.signerError(),
+      txUnsupported(),
+      txReverted(),
+      Known.abiError(),
+      rpcError(),
+      transportError(),
+    ]),
   }),
 );

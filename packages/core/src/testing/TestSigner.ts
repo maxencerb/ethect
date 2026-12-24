@@ -4,7 +4,6 @@ import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { beyond, set, uncreatable } from "../internal/fields.ts";
-import { callAt } from "../internal/place.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -14,9 +13,11 @@ import type * as TransactionRequest from "../rpc/shapes/execution/TransactionReq
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
+import { isRefusal } from "../signer/refusals.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
-import { creation, TxPartial, TxUnsupported } from "../tx/errors.ts";
+import { reverted } from "../tx/declared.ts";
+import { creation, TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 
@@ -89,6 +90,14 @@ const gasOf = (
         ),
       );
 
+/** The node was asked to send: what is no refusal is no answer. */
+const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
+  Effect.mapError(asked, (cause) =>
+    isRefusal(cause, "eth_sendTransaction")
+      ? cause
+      : new TxLost({ reason: "unanswered", receipts: [], cause }),
+  );
+
 /** A node that did not answer is a signer that cannot be reached. */
 const unreachable = (error: Error) =>
   error._tag === "RpcError"
@@ -118,7 +127,7 @@ const service = (
     Effect.gen(function* () {
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
       const gas = yield* gasOf(request, (data) => lone(new Reverted({ call: 0, data }), alone));
-      return yield* ask(sendTransaction({ ...request, gas }));
+      return yield* sending(ask(sendTransaction({ ...request, gas })));
     }).pipe(Effect.mapError(explained));
 
   /** Each call as its own transaction, in order. One refused after others left is a `TxPartial`. */
@@ -133,15 +142,15 @@ const service = (
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
         const hash = yield* one(from, call, fields(index), calls.length === 1).pipe(
-          Effect.mapError((error) =>
-            index === 0
-              ? error
-              : new TxPartial({
-                  sent: sent(),
-                  failedAt: index,
-                  message: `${callAt(index)} was refused after ${index} went out: ${error.message}`,
-                }),
-          ),
+          Effect.mapError((error) => {
+            // of one that nobody answered for, no `pending`: the calls before it are not the list
+            if (index === 0 || error._tag === "TxLost") return error;
+            const cause =
+              error._tag === "EstimateReverted"
+                ? reverted({ call: 0, data: error.data, alone: true }, { errors: [] }, [])
+                : error;
+            return new TxPartial({ sent: sent(), receipts: [], failedAt: index, cause });
+          }),
         );
         hashes.push(hash);
       }
@@ -167,7 +176,7 @@ const service = (
         (data) => new Reverted(Batch.failure(data)),
         Batch.override(from),
       );
-      const id = yield* batches.send(from, batch, { ...set(fields), gas });
+      const id = yield* batches.send(from, batch, { ...set(fields), gas }, sending);
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
     }).pipe(Effect.mapError(explained));

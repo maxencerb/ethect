@@ -107,6 +107,7 @@ const agreeAndPay = (transaction: Safe.Transaction) =>
 | `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields |
 | `TxReverted` | | a call inside reverts |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
+| `TxLost` | `"unanswered"` | the wallet of who pays did not say whether it sent it. `Safe.status(transaction)` says whether the Safe ran it |
 | `SignerRejected`, `SignerError` | | as for [any submit](/reference/tx/submit/) |
 
 ## Under the hood

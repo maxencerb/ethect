@@ -278,7 +278,7 @@ or it has forgotten it, and the batch may still be mined.
 A wallet that says it gave up proves nothing either. Ambire answers 400 for a batch that was not
 mined in 30 minutes. MetaMask answers 500 for one whose transaction was sped up, and mined under
 another hash. A person who signs again on that answer may pay twice. See
-[After a failure](/reference/tx/failures/#after-a-failure).
+[Tx.Lost](/reference/tx/failures/#txlost).
 
 ### The transactions of a batch
 
@@ -393,6 +393,21 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability |
 | `TxUnsupported` | `"creation"` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
+
+**A wallet can fail after it sent.** Once it was asked to send, only a clear refusal is one of the
+failures above. Anything else is [`Tx.Lost`](/reference/tx/failures/#txlost), `"unanswered"`, with
+that failure as its `cause`: tell the person to look at the activity of their wallet.
+
+| Asked to send, the wallet answers | The failure |
+| --- | --- |
+| `4001`, `5000`, or a refusal of its node that is known: no funds, a fee too low | `SignerRejected`, `SignerError` |
+| `4100`, `4200`, `4901`, `4902`, `-32004`, `-32600`, `-32601`, `-32602` | the request was not taken: `SignerError`, or `TxUnsupported` for a batch |
+| the revert of a call | [`TxReverted`](/reference/tx/failures/#txreverted) |
+| `4900`, `-32000`, `-32603`, `-32700`, any other code, or what cannot be read | `TxLost` |
+| that the network has this transaction already | `TxLost` |
+
+For a batch, that `Tx.Lost` has a `pending`: the id the wallet was given. Give it to
+[`Tx.wait`](/reference/tx/wait/). A wallet that never took the batch says so.
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
 `capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no

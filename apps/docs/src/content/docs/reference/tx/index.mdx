@@ -89,7 +89,7 @@ const atOnce = Tx.send(calls);
 | `Tx.Dropped` | `"TxDropped"` | built from `reason`, `transaction` and `replacedBy`, or from the `handle` |
 | `Tx.Lost` | `"TxLost"` | built from `reason`, the hashes and the `cause`. It ends with what to do |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
-| `Tx.Partial` | `"TxPartial"` | given by the signer |
+| `Tx.Partial` | `"TxPartial"` | built from `failedAt` and the `cause` |
 
 Sending also fails with [`Signer.Rejected`](/reference/signer/),
 [`Signer.Error`](/reference/signer/), [`AbiError`](/reference/errors/abi-error/) and

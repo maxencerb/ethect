@@ -33,14 +33,14 @@ export const why = (
 
 /** The failure of calls that were measured on the latest block, and not sent: one of them reverts. */
 export const measured = (
-  { call, data }: Pick<Declared.Known, "call" | "data">,
+  { call, data, cause }: Pick<Declared.Known, "call" | "data" | "cause">,
   calls: Calls,
   encoded: ReadonlyArray<Encoded>,
   from: Address.Address,
   stateOverride?: StateOverride.StateOverride,
 ): Effect.Effect<never, TxReverted<unknown>, Transport> => {
   const source = { calls };
-  const found = { call, data };
+  const found = { call, data, ...(cause && { cause }) };
   const at = Declared.placeOf(found, source);
   // which call it was is not known: nothing is asked of the node
   if (at === undefined) return Effect.fail(Declared.reverted(found, source, []));

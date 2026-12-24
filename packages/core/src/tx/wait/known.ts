@@ -24,11 +24,6 @@ export interface Sent {
   readonly nonce: number;
   /** What it carries, when it is known. */
   readonly content?: Content | undefined;
-  /**
-   * Whether its signer said so, and not a node. It may have gone where the node does not see it:
-   * a node that does not have it is then no sign that it was lost.
-   */
-  readonly signed?: boolean;
 }
 
 /** Whether a type has no name here: it is its byte. */

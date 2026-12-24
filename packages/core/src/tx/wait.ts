@@ -42,7 +42,7 @@ import { Sender } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
-import { TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
@@ -67,18 +67,23 @@ const judged = Effect.fnUntraced(function* (
   return dropped === undefined ? receipts : yield* dropped;
 });
 
+/** The nonce a pending says that a transaction has: a signer that signs in the program says it. */
+const nonceAt = ({ nonces, fields }: Transactions, index: number): number | undefined =>
+  nonces?.[index] ?? fields?.[index]?.nonce;
+
 /** Transactions by their hashes, one per call or one for all: only the node is asked. */
 const ofHashes = (
-  { hashes, nonces, fields, contents, from, atomic }: Transactions,
+  pending: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
+  const { hashes, contents, from, atomic } = pending;
   const transactions = hashes.map((hash, index) => {
     // What its signer says of it, which no node is asked for.
-    const nonce = nonces?.[index] ?? fields?.[index]?.nonce;
+    const nonce = nonceAt(pending, index);
     if (nonce === undefined) return { hash };
     const content = contents?.[index];
-    const sent = { from, nonce, signed: true };
+    const sent = { from, nonce };
     return { hash, sent: content ? { ...sent, content: { hash: content, whole: true } } : sent };
   });
   return Effect.flatMap(follow(transactions, confirmations), (ended) =>
@@ -319,6 +324,14 @@ const ofHandle = (handle: Handle, source: Source, confirmations: Options["confir
     ? bySigner(handle, source, confirmations)
     : ofNamed(handle, handle.hashes, source, confirmations);
 
+/** The nonce to send a lost transaction again at, when its signer is not here to say it. */
+const ownNonce = (pending: Pending, { reason, transaction, nonce }: TxLost) => {
+  if (nonce !== undefined || reason !== "unknownTransaction") return {};
+  if (pending._tag !== "Transactions" || transaction === undefined) return {};
+  const said = nonceAt(pending, pending.hashes.indexOf(transaction));
+  return said === undefined ? {} : { nonce: said };
+};
+
 /**
  * What a signer answered, waited for on the transport in context, whichever chain it is on:
  * `Tx.send` waits this way for what it has just submitted there, and reads a revert with the
@@ -332,10 +345,16 @@ export const settled = (
   ReadonlyArray<Receipt.Receipt>,
   TxReverted<unknown> | TxDropped | TxLost | SignerError | Transport.Error,
   Sender | Transport.Transport
-> =>
-  pending._tag === "Handle"
-    ? ofHandle(pending, source, confirmations)
-    : ofHashes(pending, source, confirmations);
+> => {
+  const ended: ReturnType<typeof settled> =
+    pending._tag === "Handle"
+      ? ofHandle(pending, source, confirmations)
+      : ofHashes(pending, source, confirmations);
+  // what is lost can be waited for again
+  return Effect.catchTag(ended, "TxLost", (lost) =>
+    Effect.fail(changed(lost, { pending, ...ownNonce(pending, lost) })),
+  );
+};
 
 /** Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. */
 export const wait: {

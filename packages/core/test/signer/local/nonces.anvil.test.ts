@@ -104,8 +104,9 @@ anvil("the nonces of a local signer", (it) => {
       }).pipe(counter.provide);
       // nonce 0, then nonce 1 refused, then nonce 2
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 3);
-      // the refused one is not the signer's own, mined after an answer that was lost
-      assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
+      // the refused one is not the signer's own, mined after an answer that was lost: a node may
+      // be late to show it, and is asked for three seconds
+      assert.strictEqual(counter.count("eth_getTransactionByHash"), 5);
       // the account's count was read at first, and again after the refusal
       assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 3);
@@ -245,10 +246,7 @@ anvil("the nonces of a local signer", (it) => {
           maxPriorityFeePerGas: left!.maxPriorityFeePerGas,
         },
       ]);
-      assert.match(
-        message,
-        /^The second call was refused after 1 went out: .*transaction underpriced/,
-      );
+      assert.match(message, /^1 call went out, and the second did not: .*transaction underpriced/);
       yield* receipts(went);
       const after = yield* sent(alice.address, [pay(bob.address)]);
       assert.deepStrictEqual(after.nonces, [1]);

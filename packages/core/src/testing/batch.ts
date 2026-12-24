@@ -22,7 +22,7 @@ import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import { estimateGas } from "../rpc/namespaces/eth/execution.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
-import { getCode } from "../rpc/namespaces/eth/state.ts";
+import { getCode, getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
@@ -124,12 +124,16 @@ export interface Batches {
    * Sends the calls as one transaction of `from`, on the transport in
    * context, and gives its hash. The account has `Batch.sol`'s code from then
    * on, until {@link Batches.settle} finds the transaction mined or dropped.
+   * `sending` is given the one request that sends.
    */
-  readonly send: (
+  readonly send: <E>(
     from: Address.Address,
     calls: ReadonlyArray<Packed>,
-    fields?: Partial<TransactionRequest.TransactionRequest>,
-  ) => Effect.Effect<Hash.Hash, Error, Transport>;
+    fields: Partial<TransactionRequest.TransactionRequest>,
+    sending: (
+      asked: Effect.Effect<Hash.Hash, Error, Transport>,
+    ) => Effect.Effect<Hash.Hash, E, Transport>,
+  ) => Effect.Effect<Hash.Hash, Error | E, Transport>;
   /**
    * Puts back the code of every account whose batches are all mined or dropped. One that reverted
    * in the last block is followed by an empty block first. When blocks are mined by hand, the code
@@ -233,19 +237,30 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
       return true;
     });
 
+  /** Whether something of the account is not in a block yet. */
+  const waits = (account: Address.Address) =>
+    Effect.zipWith(
+      ask(getTransactionCount(account, "pending")),
+      ask(getTransactionCount(account, "latest")),
+      (pending, mined) => pending > mined,
+      { concurrent: true },
+    );
+
   const settleOne = (entry: Placed) =>
     Effect.gen(function* () {
       const reverted: Array<bigint> = [];
       for (const hash of entry.pending) {
         const stands = yield* standing(hash);
         if (stands === "pending") return;
+        // sped up by its user: the one in its place runs the same calls, and needs the same code
+        if (stands === "dropped" && (yield* waits(entry.account))) return;
         if (stands !== "dropped" && stands.status === "reverted") reverted.push(stands.blockNumber);
         else entry.pending.delete(hash);
       }
       if (!entry.held && (yield* isPast(reverted))) yield* restore(entry);
     }).pipe(Effect.provideService(Transport, entry.transport));
 
-  const send: Batches["send"] = (from, calls, fields) =>
+  const send: Batches["send"] = (from, calls, fields, sending) =>
     Transport.use((transport) =>
       Effect.gen(function* () {
         // The batches before may be over, or gone with the blocks they were in (`evm_revert`): the
@@ -253,7 +268,9 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
         const before = there(transport, from);
         if (before !== undefined) yield* settleOne(before);
         const entry = yield* placedAt(transport, from);
-        const hash = yield* ask(sendTransaction({ ...fields, ...request(from, calls) })).pipe(
+        const hash = yield* sending(
+          ask(sendTransaction({ ...fields, ...request(from, calls) })),
+        ).pipe(
           // Nothing left to run: the code has no reason to stay.
           Effect.tapError(() =>
             entry.pending.size === 0 && !entry.held ? Effect.ignore(restore(entry)) : Effect.void,

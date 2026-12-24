@@ -12,7 +12,9 @@
  *     accepted, "already known", "nonce too     the node has something there. The next nonce
  *     low", "replacement underpriced",
  *     one in flight at a time (EIP-7702)
- *     refused in any other way                  a gap
+ *     refused in any other way                  a gap. In words that nobody knows: once they were
+ *                                               said for 3 seconds
+ *     an error that is no refusal               the look ends with it: it says nothing of the bytes
  *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
  *   taken by an authorization in one of ours    nothing: it goes with that one
  *   nothing of ours                             a gap: another program sent it, or a nonce above it
@@ -28,7 +30,7 @@
  *
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Exit } from "effect";
 import { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { type Place, together } from "../../internal/together.ts";
@@ -39,14 +41,8 @@ import { isRateLimited } from "../../transport/failures.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { SignerError } from "../errors.ts";
 import * as Counter from "./counter.ts";
+import { heardAgain } from "./deliver.ts";
 import * as Refusals from "../refusals.ts";
-
-/** A nonce the node has nothing at, below one of ours, or below one that is known to be mined. */
-export interface Gap {
-  readonly nonce: number;
-  /** What was accepted at it, and why the node refuses it now. */
-  readonly refused?: { readonly hash: Hash.Hash; readonly error: RpcError };
-}
 
 /** How many times a gap is looked at again before it is one, and how long apart. */
 const AGAIN = 6;
@@ -70,11 +66,12 @@ const again = (
   nonce: number,
   raw: Hex.Hex,
 ): Effect.Effect<"there" | "taken" | RpcError, Error, Transport> =>
-  ask(sendRawTransaction(raw)).pipe(
+  heardAgain(ask(sendRawTransaction(raw))).pipe(
     Effect.as("there" as const),
     Effect.catchTag("RpcError", (error): Effect.Effect<"there" | "taken" | RpcError, RpcError> => {
-      // too many requests: the node said nothing of the transaction
-      if (isRateLimited(error)) return Effect.fail(error);
+      // too many requests, or no time: the node said nothing of the transaction
+      const isSaid = Refusals.isRefusal(error, "eth_sendRawTransaction") && !isRateLimited(error);
+      if (!isSaid && !Refusals.isUnknown(error)) return Effect.fail(error);
       const refusal = Refusals.of(error);
       if (refusal === "nonceTooLow") {
         Counter.mined(counter, nonce);
@@ -86,16 +83,18 @@ const again = (
         refusal === "nonceTooLow" || refusal === "replacementUnderpriced" || refusal === "busy";
       return Effect.succeed(isTaken ? "taken" : error);
     }),
+    // nobody says whether the node has it now: the next send looks before it leaves
+    Effect.tapError(() => Effect.sync(() => Counter.doubt(counter))),
   );
 
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
-): Effect.fn.Return<ReadonlyArray<Gap>, Error, Transport> {
+): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
   const now = yield* Clock.currentTimeMillis;
   counter.looked = now;
   const count = yield* Counter.read(counter);
   const end = counter.next;
-  const gaps: Array<Gap> = [];
+  const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
   for (let nonce = count; nonce < end; nonce++) {
     if (counter.taken.has(nonce)) continue;
@@ -117,23 +116,30 @@ const search = Effect.fnUntraced(function* (
     );
   }
   const [first] = gaps;
-  if (first?.nonce !== counter.missing?.nonce) {
-    counter.missing = first && { nonce: first.nonce, warned: Number.NEGATIVE_INFINITY };
-  }
+  const { missing } = counter;
+  const warned = first?.nonce === missing?.nonce ? missing?.warned : undefined;
+  counter.missing = first && { ...first, warned: warned ?? Number.NEGATIVE_INFINITY };
   return gaps;
 });
 
 /** The gaps of an account, once what can be sent again was. Those who look at once share one look. */
 export const look = (
   counter: Counter.Counter,
-): Effect.Effect<ReadonlyArray<Gap>, Error, Transport> => {
-  const place: Place<ReadonlyArray<Gap>, Error> = {
-    get: () => counter.looking as ReturnType<Place<ReadonlyArray<Gap>, Error>["get"]>,
+): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> => {
+  const place: Place<ReadonlyArray<Counter.Gap>, Error> = {
+    get: () => counter.looking as ReturnType<Place<ReadonlyArray<Counter.Gap>, Error>["get"]>,
     set: (looking) => {
       counter.looking = looking;
     },
   };
   const inTime = search(counter).pipe(
+    // the node did not say: what it refused at the look before says nothing any more
+    Effect.onExit((exit) =>
+      Effect.sync(() => {
+        if (Exit.isSuccess(exit) || counter.missing === undefined) return;
+        counter.missing = Counter.unexplained(counter.missing);
+      }),
+    ),
     Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
   );
   return together(place, inTime, () => false);
@@ -144,14 +150,15 @@ export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
   Effect.suspend(() => Effect.ignore(counter.looking ?? Effect.void));
 
 /** What a gap means, and what to do. */
-const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Gap) => {
+const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
   if (refused !== undefined) {
-    const { code, data, message, reason } = refused.error;
+    const { code, data, reason } = refused.error;
+    const said = refused.error.message.replace(/\.+$/, "");
     return new RpcError({
       code,
       reason,
       ...(data !== undefined && { data }),
-      message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${message}`,
+      message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${said}. Send something else with fields: { nonce: ${nonce} } to give it up`,
     });
   }
   const fill = `send something at it, with fields: { nonce: ${nonce} }`;
@@ -168,8 +175,8 @@ const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused 
 /** The first gap that `matters`, once a node had time to hear of what another one has. */
 const lasting = Effect.fnUntraced(function* (
   counter: Counter.Counter,
-  matters: (gap: Gap) => boolean,
-): Effect.fn.Return<Gap | undefined, Error, Transport> {
+  matters: (gap: Counter.Gap) => boolean,
+): Effect.fn.Return<Counter.Gap | undefined, Error, Transport> {
   for (let tries = 0; ; tries++) {
     const gap = (yield* look(counter)).find(matters);
     if (gap === undefined || gap.refused !== undefined || tries === AGAIN) return gap;
@@ -196,7 +203,7 @@ export const before = (
     Effect.flatMap((gap) => (gap === undefined ? Effect.void : Effect.fail(failure(counter, gap)))),
   );
 
-const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Gap) {
+const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Counter.Gap) {
   const now = yield* Clock.currentTimeMillis;
   const { missing } = counter;
   if (missing === undefined || now - missing.warned < WARNED_FOR) return;

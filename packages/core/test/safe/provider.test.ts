@@ -94,7 +94,7 @@ const opened = Effect.fnUntraced(function* (script: Script = {}) {
   const request = (method: string, ...params: ReadonlyArray<unknown>) =>
     Effect.tryPromise({
       try: () => provider.request({ method, params }),
-      catch: (error) => error as Error & { readonly code: number },
+      catch: (error) => error as Error & { readonly code: number; readonly data?: unknown },
     });
   /** What the page around was asked, by method, with the params. */
   const asked = (method: string) =>
@@ -334,9 +334,10 @@ describe("the provider of a Safe", () => {
         ["eth_signTypedData_v4", account, JSON.stringify(order)],
       ] as const) {
         const error = yield* Effect.flip(request(method, ...params));
-        // nothing was asked of anybody: it is the request that is no good
-        assert.strictEqual(error.code, -32600);
+        assert.strictEqual(error.code, -32003);
         assert.include(error.message, "activate it in Safe{Wallet} first");
+        // a signer reads there that a payment was not sent
+        assert.deepStrictEqual(error.data, { sent: false });
       }
       // it is asked each time: the owner may activate it meanwhile
       assert.deepStrictEqual(page.asked(), ["rpcCall", "rpcCall", "rpcCall", "rpcCall"]);
