@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Random } from "effect";
-import type { Hex, Tx } from "../../../src/index.ts";
+import { type Hex, Signer, Tx } from "../../../src/index.ts";
 import {
   alice,
   asked,
@@ -220,6 +220,45 @@ describe("Signer.wallet: several calls, or capabilities", () => {
   );
 });
 
+describe("Signer.wallet: a wallet took a batch, and says something else beside its id", () => {
+  for (const [what, capabilities, hashes] of [
+    ["a list", [], undefined],
+    ["a text", "none", undefined],
+    ["`null`", null, undefined],
+    ["a number", 1, undefined],
+    ["a list under `caip345`, as CAIP-345 has it", { caip345: [{ url: "wss://a.example" }] }],
+    ["a text under `caip345`", { caip345: "eip155:1" }],
+    ["`null` under `caip345`", { caip345: null }],
+    ["a number under `caip345`", { caip345: 1 }],
+    [
+      "one it cannot read beside the transactions",
+      { atomic: true, caip345: { caip2: "eip155:1", transactionHashes: [HASH] } },
+      [HASH],
+    ],
+  ] as const) {
+    it.effect(`${what}: the id is not lost`, () =>
+      Effect.gen(function* () {
+        const provider = willing({
+          eth_accounts: gives([alice]),
+          wallet_getCapabilities: gives({ "0x1": { atomic: { status: "supported" } } }),
+          wallet_sendCalls: gives({ id: "0xba7c", capabilities }),
+        });
+        const pending = yield* Tx.submit([{ to: bob }, { to: alice }]).pipe(
+          Effect.provide(Signer.wallet(provider)),
+        );
+        assert.deepStrictEqual(pending, {
+          _tag: "Handle",
+          kind: "eip5792",
+          id: "0xba7c",
+          ...(hashes !== undefined && { hashes }),
+          from: alice,
+          chainId: 1,
+        });
+      }).pipe(node()),
+    );
+  }
+});
+
 describe("Signer.wallet: the transactions a wallet names as it takes a batch", () => {
   const OTHER: Hex.Hex = `0x${"0d".repeat(32)}`;
 
@@ -252,6 +291,11 @@ describe("Signer.wallet: the transactions a wallet names as it takes a batch", (
         ...handle,
         hashes: [OTHER, HASH],
       });
+      // said twice, it is one transaction
+      assert.deepStrictEqual(
+        yield* handleOf({ caip2: "eip155:8453", transactionHashes: [HASH, OTHER, HASH] }),
+        { ...handle, hashes: [HASH, OTHER] },
+      );
       // hashes compare with `===`: they are lowercase, however the wallet writes them
       const upper = `0x${"7E".repeat(32)}`;
       assert.deepStrictEqual(
@@ -268,7 +312,7 @@ describe("Signer.wallet: the transactions a wallet names as it takes a batch", (
     ["no transaction", { caip2: "eip155:8453", transactionHashes: [] }],
     ["something that is no hash", { caip2: "eip155:8453", transactionHashes: [HASH, "0x7e"] }],
     ["one hash that is not in a list", { caip2: "eip155:8453", transactionHashes: HASH }],
-    ["a service of the wallet, as CAIP-345 has it", { methods: [], url: "https://example.com" }],
+    ["a service of the wallet", { methods: [], url: "https://example.com" }],
   ] as const) {
     it.effect(`${what}: the handle has its id, and no hash`, () =>
       Effect.gen(function* () {

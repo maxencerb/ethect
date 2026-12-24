@@ -7,9 +7,9 @@
  * { id, capabilities: { caip345: { caip2: "eip155:8453", transactionHashes: ["0x…"] } } }
  * ```
  *
- * The convention has the name of CAIP-345, which itself says nothing of hashes. It does not say
- * that there is one per call, nor in which order they come, so nothing is read from their order
- * or their number.
+ * The convention has the name of CAIP-345, which itself says nothing of hashes, and has a list
+ * there. It does not say that there is one per call, nor in which order they come, so nothing is
+ * read from their order or their number.
  *
  * No hash is given when the wallet names another chain than the one asked, no transaction, or
  * something that is no hash. The batch has its id all the same, and the wallet is asked.
@@ -32,6 +32,6 @@ export const named = (
 ): ReadonlyArray<Hash.Hash> | undefined =>
   read(capabilities?.["caip345"]).pipe(
     Option.filter(({ caip2 }) => caip2 === `eip155:${chainId}`),
-    Option.map(({ transactionHashes }) => transactionHashes),
+    Option.map(({ transactionHashes }) => [...new Set(transactionHashes)]),
     Option.getOrUndefined,
   );

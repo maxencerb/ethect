@@ -217,6 +217,23 @@ describe("Signer.wallet: a status as wallets answer it", () => {
     }).pipe(node()),
   );
 
+  // The batch is on its way or mined: nothing beside where it stands costs the answer.
+  for (const other of [null, 1, "2", [], { list: [1] }]) {
+    it.effect(`${JSON.stringify(other)} in place of what is not needed is left out`, () =>
+      Effect.gen(function* () {
+        const beside = {
+          version: other,
+          id: other,
+          chainId: other,
+          atomic: other,
+          capabilities: other,
+        };
+        const answer = { ...beside, status: 200, receipts: [receipt(HASH)] };
+        assert.deepStrictEqual(yield* reading(answer), { _tag: "included", hashes: [HASH] });
+      }).pipe(node()),
+    );
+  }
+
   it.effect("EIP-5792 v1's words: PENDING is 100, CONFIRMED is 200", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* reading({ status: "PENDING" }), { _tag: "pending" });
