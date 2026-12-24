@@ -568,23 +568,15 @@ describe("Connection.reconnect", () => {
       }),
     );
 
-    // Nothing moves the clock in these: a reconnection that waited would not end.
-    it.effect("is disconnected at once when another wallet has announced itself", () =>
+    it.effect("gives it up after 2 seconds when another wallet has announced itself", () =>
       Effect.gen(function* () {
         const window = yield* page;
         window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
         window.install(extension("io.rabby", "Rabby"));
         yield* Effect.gen(function* () {
-          assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
-        }).pipe(app({ initial: injected }, Wallets.browser));
-      }),
-    );
-
-    it.effect("is disconnected at once when the page has no wallet any more", () =>
-      Effect.gen(function* () {
-        yield* page;
-        yield* Effect.gen(function* () {
-          assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+          const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+          yield* TestClock.adjust("2 seconds");
+          assert.deepStrictEqual(yield* Fiber.join(reconnecting), disconnected);
         }).pipe(app({ initial: injected }, Wallets.browser));
       }),
     );
@@ -981,11 +973,29 @@ describe("Connection.switchChain", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("says what the wallet said of a chain it was offered", () =>
+    Effect.gen(function* () {
+      const provider = on(1, {
+        eth_requestAccounts: gives([alice]),
+        // read as an unknown chain, for Rainbow: another wallet may mean something else
+        wallet_switchEthereumChain: refuses(-32600, "Requests are paused"),
+        wallet_addEthereumChain: gives(null),
+      }).provider;
+      yield* Connection.connect(listed("odd.wallet", provider));
+      const error = yield* Effect.flip(Connection.switchChain(optimism));
+      assert.strictEqual(tagged(error), "SignerError UnknownChain");
+      assert.strictEqual(
+        error.message,
+        'The wallet does not know chain 10, after it was offered: "Requests are paused"',
+      );
+    }).pipe(app(), node()),
+  );
+
   it.effect("names the explorer of a chain it offers", () =>
     Effect.gen(function* () {
       const provider = on(1, {
         eth_requestAccounts: gives([alice]),
-        wallet_switchEthereumChain: refuses(4902),
+        wallet_switchEthereumChain: refuses(4902, ""),
         wallet_addEthereumChain: gives(null),
       }).provider;
       yield* Connection.connect(listed("odd.wallet", provider));

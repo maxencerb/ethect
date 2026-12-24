@@ -99,6 +99,27 @@ describe("Wallets.browser", () => {
     }),
   );
 
+  it.effect("replaces a wallet that says its name or its icon again, and lists it once", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(metamask);
+      window.install(rabby);
+      yield* Effect.gen(function* () {
+        const { provider } = metamask;
+        // the same object each time: only what the wallet says of itself is new
+        window.announce({ info: { ...metamask.info, name: "MetaMask Flask" }, provider });
+        const [renamed, ...others] = yield* Wallets.get;
+        assert.strictEqual(renamed?.name, "MetaMask Flask");
+        assert.deepStrictEqual(ids(others), ["io.rabby"]);
+        const icon = "data:image/svg+xml,<svg/>";
+        window.announce({ info: { ...metamask.info, icon }, provider });
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask", "io.rabby"]);
+        assert.deepStrictEqual([wallets[0]?.name, wallets[0]?.icon], ["MetaMask", icon]);
+      }).pipe(browser);
+    }),
+  );
+
   it.effect("adds window.ethereum as the wallet `injected`, after one turn", () =>
     Effect.gen(function* () {
       const window = yield* page;

@@ -94,7 +94,7 @@ export const switchTo = (
           message:
             typeof chain === "number"
               ? `The wallet does not know chain ${id}: give the chain itself, and it is offered to the wallet`
-              : `The wallet does not know chain ${id}, after it was offered`,
+              : `The wallet does not know chain ${id}, after it was offered${cause.message === "" ? "" : `: "${cause.message}"`}`,
           cause,
         }),
       ),

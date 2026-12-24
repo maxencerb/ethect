@@ -18,13 +18,15 @@
  */
 import { Effect, Layer, Option, Predicate, Schema, Stream, SubscriptionRef } from "effect";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import { INJECTED, type Wallet, Wallets } from "./service.ts";
+import { type Wallet, Wallets } from "./service.ts";
 import { of } from "./sources.ts";
 
 const ANNOUNCE = "eip6963:announceProvider";
 const REQUEST = "eip6963:requestProvider";
+/** The id of `window.ethereum`, listed while no wallet has announced itself. */
+const INJECTED = "injected";
 
-/** A wallet with the object it gave: the same object under two names is one wallet. */
+/** A wallet, and the object it gave: another object under the same id is a change of the list. */
 interface Found {
   readonly wallet: Wallet;
   readonly provider: Eip1193.Provider;

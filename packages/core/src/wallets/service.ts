@@ -4,9 +4,6 @@ import type { Wallet } from "./Wallets.ts";
 // Declared in the file of its module, `Wallets`.
 export type { Wallet } from "./Wallets.ts";
 
-/** The id of `window.ethereum`, listed while no wallet of the page has announced itself. */
-export const INJECTED = "injected";
-
 /** Where the wallets come from. */
 export class Wallets extends Context.Service<
   Wallets,
