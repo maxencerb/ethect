@@ -23,8 +23,9 @@ export const api = (): Plugin => ({
     vite.httpServer?.on("close", () => void runtime.dispose());
     const start = () =>
       runtime.runPromise(
-        Effect.flatMap(HttpRouter.toHttpEffect(Api(new URL(vite.resolvedUrls!.local[0]!))), (app) =>
-          NodeHttpServer.makeHandler(app, { scope: runtime.scope }),
+        Effect.flatMap(
+          HttpRouter.toHttpEffect(Api(new URL(vite.resolvedUrls!.local[0]!), anvil.id)),
+          (app) => NodeHttpServer.makeHandler(app, { scope: runtime.scope }),
         ).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
       );
     let handler: ReturnType<typeof start> | undefined; // made once the page has its URL

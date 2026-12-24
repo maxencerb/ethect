@@ -31,7 +31,9 @@ const start = (file: string) =>
     const context = yield* Layer.build(
       Layer.merge(Store.layer(file), Layer.effectContext(Effect.context<Transport.Transport>())),
     );
-    const { handler, dispose } = HttpRouter.toWebHandler(Api(site), { disableLogger: true });
+    const { handler, dispose } = HttpRouter.toWebHandler(Api(site, anvil.id), {
+      disableLogger: true,
+    });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
     return (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
       Effect.promise(async () => {

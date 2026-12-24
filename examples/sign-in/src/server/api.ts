@@ -6,7 +6,7 @@ import {
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
-import { Address, Transport } from "@ethect/core";
+import { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 import { Session } from "../shared.ts";
 import { DAY, Store } from "./Store.ts";
@@ -53,11 +53,14 @@ const following = (change: "follow" | "unfollow") =>
     return yield* answer(account);
   });
 
-/** The routes, for the page at `site`: an address of your settings, never one of a request. */
-export const Api = (site: URL) => {
+/**
+ * The routes, for the page at `site`: an address of your settings, never one of a request.
+ * `chainId` is the chain this server reads.
+ */
+export const Api = (site: URL, chainId: number) => {
   const nonce = Effect.gen(function* () {
     // A contract account is asked on the chain this server reads: the page signs for that one.
-    const chainId = yield* Transport.chainId;
+    // The id is not read from the node: a key signs in while the node is away.
     return yield* HttpServerResponse.json({ nonce: yield* Siwe.nonce, chainId });
   });
 

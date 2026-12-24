@@ -156,7 +156,7 @@ const readChain = (
         holdings: [],
         silent: [],
         problem:
-          error._tag === "TransportUnknownChain"
+          error._tag === "TransportError" && error.reason._tag === "WrongChain"
             ? `${name} is not where its node is.`
             : `${name} does not answer.`,
       }),

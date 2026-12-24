@@ -17,7 +17,9 @@ const Main = Effect.gen(function* () {
   const database = yield* Config.String("DATABASE").pipe(Config.withDefault("data/sign-in.db"));
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000));
   mkdirSync(dirname(database), { recursive: true });
-  return HttpRouter.serve(Layer.merge(Api(site), HttpStaticServer.layer({ root: "dist" }))).pipe(
+  return HttpRouter.serve(
+    Layer.merge(Api(site, mainnet.id), HttpStaticServer.layer({ root: "dist" })),
+  ).pipe(
     Layer.provide(Store.layer(database)),
     Layer.provide(Transport.layer(node(mainnet, rpc))),
     Layer.provide(NodeHttpServer.layer(createServer, { port })),
