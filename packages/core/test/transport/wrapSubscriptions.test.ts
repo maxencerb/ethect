@@ -215,7 +215,10 @@ describe("Transport.wrapSubscriptions", () => {
             ),
           ),
         );
-        assert.deepStrictEqual(seen.slice(2), [
+        assert.deepStrictEqual(seen, [
+          // the chain is asked first, and a subscription waits for it
+          "outer eth_chainId",
+          "inner eth_chainId",
           "outer subscribes newHeads",
           "inner subscribes newHeads",
           // the call of the subscription is a request: through the wraps of requests, under both

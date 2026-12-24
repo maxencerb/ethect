@@ -15,10 +15,30 @@
  * every subscription each time.
  */
 import { Effect, Stream } from "effect";
+import type { Here } from "./here.ts";
 import * as Liveness from "./liveness.ts";
+import { isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
 import { remade, remaking } from "./through.ts";
+
+/** `pusher`, whose subscriptions are taken once its chain is known to be the right one. */
+export const onceHere = (
+  pusher: Subscriptions["Service"],
+  here: Here,
+): Subscriptions["Service"] => {
+  const after = <A>(stream: Stream.Stream<A, Error>) => Stream.unwrap(Effect.as(here, stream));
+  return Liveness.mark(
+    remaking(
+      {
+        opened: (params) => after(pusher.opened(params)),
+        subscribe: (params) => after(pusher.subscribe(params)),
+      },
+      (through) => onceHere(remade(pusher, through), here),
+    ),
+    Liveness.of(pusher),
+  );
+};
 
 /** One `Subscriptions` over those of the members that can push, in the order of the list. */
 export const heldBy = (
@@ -52,8 +72,9 @@ export const heldBy = (
           return pusher.opened(params).pipe(
             Stream.interruptWhen(Liveness.of(pusher).down),
             Stream.catch((error) => {
-              // What another node answers the same way is the answer.
-              if (!isNodeFailure(error)) return Stream.fail(error);
+              // What another node answers the same way is the answer, and a member on another
+              // chain is a mistake.
+              if (!isNodeFailure(error) || isMismatch(error)) return Stream.fail(error);
               closed.set(index, error);
               last = error;
               return Stream.empty;

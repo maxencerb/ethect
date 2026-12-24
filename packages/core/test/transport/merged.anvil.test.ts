@@ -80,7 +80,7 @@ anvil("several transports as one, against a node", (it) => {
         assert.strictEqual(yield* Eth.blockNumber(), before + 4n);
       }).pipe(Effect.provide(merged));
       assert.deepStrictEqual(asked, [
-        // the layer asks which chain the whole is on, and that goes where the route says
+        // which chain the whole is on is asked with the first request, and goes where the route says
         "eth_chainId to 0",
         "anvil_mine to 1",
         "eth_blockNumber to 0",
@@ -90,15 +90,18 @@ anvil("several transports as one, against a node", (it) => {
     }),
   );
 
-  it.effect("a member on another chain is refused when the layer is built", () =>
+  it.effect("a member on another chain fails the request, and is not moved on from", () =>
     Effect.gen(function* () {
       const built = over(
         (node) => Transport.fallback([Transport.http(node.httpUrl), nowhere]),
         mainnet,
       );
       const error = yield* Eth.blockNumber().pipe(Effect.provide(built), Effect.flip);
-      assert.strictEqual(error._tag, "TransportUnknownChain");
-      assert.strictEqual(error.message, "The transport given for chain 1 is on chain 31337");
+      assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+      assert.match(
+        error.message,
+        /^The transport fallback\(.*\) given for chain 1 is on chain 31337$/,
+      );
     }),
   );
 });

@@ -15,7 +15,8 @@
  * ```
  */
 import { Clock, Duration, Effect, Option } from "effect";
-import { isMismatch, type Strategy } from "./merged.ts";
+import type { Strategy } from "./merged.ts";
+import { isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";

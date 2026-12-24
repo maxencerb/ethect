@@ -274,7 +274,7 @@ live(
     const { urls, usdc, alice } = yield* setup;
     const balance = Erc20(usdc.base).balanceOf(alice);
 
-    // An app on one chain: its node is asked its chain when the layer is built.
+    // An app on one chain: its node is asked its chain with the first request.
     const sent: Array<string> = [];
     const outcome = yield* Effect.gen(function* () {
       // the node is the one of Base: the check passes, and the read is the one of Base
@@ -286,27 +286,25 @@ live(
     }).pipe(Effect.provide(Transport.layer(base.pipe(counted(urls.base, sent)))));
     assert.strictEqual(outcome.held, 7_000_000n);
     assert.deepStrictEqual(outcome.refused, new WrongChain({ expected: 1, actual: 8453 }));
-    // the node was asked its chain once, by the layer: neither check asked anything
+    // the node was asked its chain once, with the read: neither check asked anything
     assert.deepStrictEqual(sent, ["eth_chainId", "eth_call"]);
 
-    // Under `Transport.on`, the node was asked when its chain was first used: the check is free.
+    // Under `Transport.on`, the chain is the one of the entry: the check asks nothing.
     const onBase: Array<string> = [];
     const Chains = Transport.chains([base.pipe(counted(urls.base, onBase))]);
     yield* Effect.gen(function* () {
       yield* onlyOn(8453).pipe(Transport.on(8453));
-      assert.deepStrictEqual(onBase, ["eth_chainId"]);
-      yield* onlyOn(8453).pipe(Transport.on(8453));
-      assert.deepStrictEqual(onBase, ["eth_chainId"]);
+      assert.deepStrictEqual(onBase, []);
       const refused = yield* onlyOn(1).pipe(Transport.on(8453), Effect.flip);
       assert.deepStrictEqual(refused, new WrongChain({ expected: 1, actual: 8453 }));
     }).pipe(Effect.provide(Chains));
 
-    // A node given for a chain it is not on is refused before anything is read on it.
+    // A node given for a chain it is not on gives no answer: what it said is not passed on.
     const wrong: Array<string> = [];
     const Wrong = Transport.chains([base.pipe(counted(urls.mainnet, wrong))]);
     const error = yield* balance.pipe(Transport.on(8453), Effect.provide(Wrong), Effect.flip);
-    assert.strictEqual(error._tag, "TransportUnknownChain");
-    assert.strictEqual(error.message, "The transport given for chain 8453 is on chain 1");
-    assert.deepStrictEqual(wrong, ["eth_chainId"]);
+    assert.strictEqual(error._tag, "TransportError");
+    assert.include(error.message, "given for chain 8453 is on chain 1");
+    assert.deepStrictEqual(wrong, ["eth_chainId", "eth_call"]);
   }),
 );

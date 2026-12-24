@@ -116,7 +116,7 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
     }).pipe(Effect.scoped),
   );
 
-  it.effect("given to a chain, it is asked no more than its check", () =>
+  it.effect("given to a chain, it is not asked which one", () =>
     Effect.gen(function* () {
       const current = { node: FakeNode.make({ chainId: 10 }) };
       const provider = walletOver(current);
@@ -125,7 +125,7 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
         Effect.provide(Transport.bare(ten)),
       );
       assert.deepStrictEqual(ids, [10, 10, 10]);
-      assert.deepStrictEqual(methodsOf(provider), ["eth_chainId"]);
+      assert.deepStrictEqual(methodsOf(provider), []);
     }).pipe(Effect.scoped),
   );
 });
