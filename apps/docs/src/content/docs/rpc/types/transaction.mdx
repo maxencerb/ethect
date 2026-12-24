@@ -164,14 +164,14 @@ It has no `hash`, `from`, `blockHash`, `blockNumber`, `blockTimestamp`, `transac
 A transaction whose type byte has no name, such as the deposit transaction of a rollup,
 decodes to `Transaction.Unknown`: the common fields, and `type` as the byte the node sent.
 
-A chain defines such a type as it likes, so it may not have every common field. These are the
-ones a node leaves out today:
+A chain defines such a type as it likes, so it may not have every common field. What each type
+leaves out today:
 
 | Type | Where | What it is | Absent |
 | --- | --- | --- | --- |
 | `0x76` | Tempo | a list of calls in one transaction | `to`, `value`, `input`, `r`, `s` |
 | `0x6` | test networks | a [frame transaction](https://eips.ethereum.org/EIPS/eip-8141) | `r`, `s`, and with most clients `to`, `value`, `input`, `gas` |
-| `0x7d` | OP Stack, from the Lagoon upgrade | what the sequencer adds at the end of a block | `nonce`, `to`, `r`, `s` |
+| `0x7d` | OP Stack, from the Lagoon upgrade | a record the sequencer adds at the end of a block: the gas it gives back. Nobody sends it | with op-reth, `nonce`, `to`, `r`, `s` |
 | `0xff` | zkSync Era | a transaction sent from L1 | `r`, `s` |
 | `0x7e` | OP Stack | a deposit from L1 | nothing |
 | `0x7b` | Celo | fees paid in a token | nothing |
@@ -192,8 +192,10 @@ const moved = (block: Block.Full): bigint =>
 ```
 
 `to` keeps two meanings apart. `null` is what the node sent, as for a deposit that creates a
-contract. `undefined` is a type that has no single target. Geth is the exception: it writes
-`to: null`, `input: "0x"` and `value: "0x0"` for a frame transaction.
+contract. `undefined` is a type that has no single target.
+
+Geth and op-geth write placeholders instead: `to: null` with `input: "0x"` for a frame
+transaction, `to: null` and `nonce: "0x0"` for a `0x7d`.
 
 The fields a chain adds of its own are not in the result:
 
