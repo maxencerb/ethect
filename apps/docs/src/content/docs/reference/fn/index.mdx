@@ -43,6 +43,7 @@ const program = Effect.gen(function* () {
 | [`Fn.firstOf(functions, options?)`](/reference/fn/first-of/) | function | Several functions that give the same information, read as one: the answer of the first that answers. |
 | [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
 | [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
+| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decode` the other way. |
 | [`Fn.decodeCall(functions, data)`](/reference/fn/decode-call/) | function | Which function calldata calls, and with what. |
 | [`Fn.Called`](/reference/fn/decode-call/#called) | type | A call read back: `name`, `fn` and `args`. |
 | [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |

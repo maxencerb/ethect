@@ -138,6 +138,10 @@ const input = Fn.encode(deposit(100n, user));
 expectType<Same<typeof input, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
 const output = Fn.decode(position, data);
 expectType<Same<typeof output, Effect.Effect<Position, AbiError.AbiError>>>();
+export const answered = (held: Position) => Fn.encodeOutput(position, held);
+expectType<Same<ReturnType<typeof answered>, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+// @ts-expect-error the value is the one the function returns
+export const wrongOutput = () => Fn.encodeOutput(position, 1n);
 // @ts-expect-error the arguments are those of the function
 export const tooFew = () => deposit(100n);
 
@@ -341,6 +345,10 @@ expectType<Same<typeof error._tag, "ERC4626ExceededMaxDeposit">>();
 expectType<Same<typeof error.max, bigint>>();
 expectType<Same<typeof error.message, string>>();
 export const yieldable: Cause.YieldableError = error;
+const revertData = Err.encode(error);
+expectType<Same<typeof revertData, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+// what is decoded is encoded again, a plain revert included
+export const again = () => Err.encode(Err.decode([ExceededMaxDeposit, NonexistentToken], data));
 
 const reverted = Err.decode([ExceededMaxDeposit, NonexistentToken], data);
 expectType<Same<typeof reverted, ExceededMaxDeposit | NonexistentToken | Revert.Revert>>();
@@ -364,6 +372,19 @@ export const partial = () => new ExceededMaxDeposit({ receiver: user, assets: 1n
 // --- events -------------------------------------------------------------------
 const transfers = Ev.decode(Transfer, logs);
 expectType<Same<typeof transfers, ReadonlyArray<Transfer>>>();
+// the log of an event, from a decoded one or from its fields: where it is, is not asked for
+export const emittedAgain = (event: Transfer) => Ev.encode(Transfer, event);
+expectType<
+  Same<
+    ReturnType<typeof emittedAgain>,
+    Effect.Effect<
+      { readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex },
+      AbiError.AbiError
+    >
+  >
+>();
+// @ts-expect-error a field is missing
+export const partialEvent = () => Ev.encode(Transfer, { from: user });
 const mixed = Ev.decode([Transfer, Deposit], logs);
 expectType<Same<typeof mixed, ReadonlyArray<Transfer | Deposit>>>();
 const sorted = Ev.decode({ transfers: Transfer, deposited: Deposit }, logs);

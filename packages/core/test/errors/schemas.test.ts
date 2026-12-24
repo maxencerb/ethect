@@ -892,6 +892,19 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       assert.isTrue(Equal.equals(Err.decode([ExceededMaxDeposit], unknown.data), exceeded));
       assert.match(back.message, /^A call reverted with data no declared error matches/);
     }
+    // one whose fields do not encode has its selector alone, and no wrong byte
+    class Tagged extends Err.make("Tagged", { _tag: Abi.string }) {}
+    for (const reason of [
+      new ExceededMaxDeposit({ receiver: Address.makeUnsafe(BOB), assets: -1n, max: 5n }),
+      new Tagged({ _tag: "a value" }),
+    ]) {
+      const { selector } = reason.constructor as typeof ExceededMaxDeposit;
+      const written = acrossJson(
+        Err.schema(Tx.Reverted),
+        new Tx.Reverted({ reason, receipts: [] }),
+      );
+      assert.deepInclude((written as Tx.Reverted).reason, { selector, data: selector });
+    }
     // what no Err.make class built has no revert data
     const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });
     const back = acrossJson(Err.schema(Tx.Reverted), odd) as Tx.Reverted;

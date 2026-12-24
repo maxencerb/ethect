@@ -119,13 +119,7 @@ type Order = {
 type TooLate = InstanceType<typeof contract.TooLate>;
 
 /** A function of a contract that is only known when the program runs. */
-type LooseFn = Fn.Fn<
-  string,
-  ReadonlyArray<unknown>,
-  unknown,
-  { readonly _tag: string },
-  Fn.Mutability
->;
+type LooseFn = Fn.Fn<string, ReadonlyArray<unknown>, unknown, InstanceType<Err.Any>, Fn.Mutability>;
 
 // The assertions are checked by `vp check`: what runs here builds values and reads no node.
 describe("the types of Abi.fromJson", () => {
@@ -281,7 +275,7 @@ describe("the types of Abi.fromJson", () => {
       expectTypeOf(one.name).toEqualTypeOf<string>();
       expectTypeOf(one).toBeCallableWith(1n, "anything", { value: 1n });
       expectTypeOf(one).returns.toEqualTypeOf<
-        Fn.Data<unknown, { readonly _tag: string }, Fn.Mutability>
+        Fn.Data<unknown, InstanceType<Err.Any>, Fn.Mutability>
       >();
     }
     if (Ev.is(one)) {

@@ -27,3 +27,8 @@ export const polled = Ev.polling;
 export const pastOf = <const E extends Ev.Events>(events: E) => Ev.logs(events);
 export const liveOf = <const E extends Ev.Events>(events: E) => Ev.watch(events);
 export const pagesOf = <const E extends Ev.Events>(events: E) => Ev.pages(events);
+
+// the log of an event, from its fields
+export const emitted = Ev.encode(Transfer, { from: user, to: VAULT, value: 1n });
+export const emittedOf = <E extends Ev.Any>(event: E, fields: Parameters<typeof Ev.encode<E>>[1]) =>
+  Ev.encode(event, fields);

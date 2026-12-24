@@ -882,6 +882,139 @@ export const operations = {
       },
     ],
   },
+  "reference/fn/encode-output": {
+    question: "How does a test answer `balanceOf` with 7?",
+    paths: [
+      {
+        label: "One value",
+        summary: "Encode what the function returns, and answer the read with it.",
+        demo: {
+          api: "Fn.encodeOutput(Erc20.balanceOf, 7n)",
+          moves: [
+            ["pack", ["uint256", "7n"], "Bytes", "0x00…07"],
+            ["Mock", "0x70a08231…", "Reply", "0x00…07"],
+            ["decode", "0x00…07", "Balance", "7n"],
+          ],
+        },
+        names: ["Encode", "Answer", "Decode"],
+        steps: [
+          ["Program", "Encode the value with the output type of `balanceOf`.", "Encode the output"],
+          ["Service", "The mock answers the `eth_call` of the read with these bytes.", "eth_call"],
+          ["Program", "The read decodes them, as it does those of a node.", "Decode the output"],
+        ],
+      },
+      {
+        label: "A value refused",
+        summary: "Give a value the function cannot return.",
+        demo: {
+          api: "Fn.encodeOutput(Erc20.balanceOf, -1n)",
+          moves: [
+            ["test", ["uint256", "-1n"], "Fits", "No", true],
+            ["store", "balanceOf: …", "Error", "AbiError", true],
+          ],
+        },
+        names: ["Check", "Fail"],
+        steps: [
+          ["Program", "A `uint256` is not negative.", "Check the value"],
+          [
+            "Program",
+            "The effect fails before any byte is written. The message names the function.",
+            "Refuse the value",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/err/encode": {
+    question: "How does a test revert with an error of the contract?",
+    paths: [
+      {
+        label: "A custom error",
+        summary: "Encode the error, and refuse the read with it.",
+        demo: {
+          api: "Err.encode(new NonexistentToken({ tokenId: 7n }))",
+          moves: [
+            ["pack", ["0x7e273289", "7n"], "Data", "0x7e27…07"],
+            ["Mock", "eth_call", "Reply", "revert", true],
+            ["decode", "0x7e27…07", "Error", "tokenId: 7n"],
+          ],
+        },
+        names: ["Encode", "Revert", "Decode"],
+        steps: [
+          ["Program", "Write the selector of the error, then its fields.", "Encode the error"],
+          ["Service", "The mock refuses the `eth_call`: code 3, with the data.", "eth_call"],
+          [
+            "Program",
+            "The read fails with the error its function declares, its fields read back.",
+            "Decode the revert",
+          ],
+        ],
+      },
+      {
+        label: "Another error",
+        summary: "Give an error that no contract raises.",
+        demo: {
+          api: "Err.encode(txReverted)",
+          moves: [
+            ["test", ["TxReverted", "selector"], "Error", "AbiError", true],
+            ["pack", ["reason", "its fields"], "Data", "0x7e27…07"],
+          ],
+        },
+        names: ["Check", "Reason"],
+        steps: [
+          ["Program", "A `TxReverted` has no selector: the effect fails.", "Refuse the error"],
+          [
+            "Program",
+            "Its `reason` is the error of the contract. Give that one.",
+            "Encode its reason",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/ev/encode": {
+    question: "Which part of the log holds each field of a `Transfer`?",
+    paths: [
+      {
+        label: "Transfer",
+        summary: "Encode a transfer of 7 from Alice to Bob.",
+        demo: {
+          api: "Ev.encode(Erc20.Transfer, { from, to, value: 7n })",
+          moves: [
+            ["hash", "Transfer(…)", "Topics", "0xddf2…"],
+            ["pack", ["Alice", "Bob"], "Topics", "3 words"],
+            ["pack", ["uint256", "7n"], "Data", "0x00…07"],
+          ],
+        },
+        names: ["Topic", "Indexed", "Data"],
+        steps: [
+          [
+            "Program",
+            "The first topic is the hash of `Transfer(address,address,uint256)`.",
+            "Hash the signature",
+          ],
+          ["Program", "`from` and `to` are indexed: one topic each.", "Encode the indexed"],
+          ["Program", "`value` is not: it goes in the data.", "Encode the others"],
+        ],
+      },
+      {
+        label: "An indexed string",
+        summary: "Encode an event whose indexed field is a text.",
+        demo: {
+          api: "Ev.encode(Named, { name: hash })",
+          moves: [
+            ["hash", "alice", "Name", "0x9c02…"],
+            ["pack", "0x9c02…", "Topics", "2 words"],
+          ],
+        },
+        names: ["Hash", "Indexed"],
+        steps: [
+          ["Program", 'Hash the text yourself: `Hash.keccak256Utf8("alice")`.', "Hash the text"],
+          ["Program", "The topic holds the hash. The text is nowhere in the log.", "Encode it"],
+        ],
+      },
+    ],
+  },
   "reference/tx/options": {
     question: "Which confirmations does a send wait for?",
     paths: [
