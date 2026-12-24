@@ -92,8 +92,9 @@ export interface Opened {
 }
 
 /**
- * Where a node is. A plain string says the URL is not a secret. A `Redacted` one (a URL
- * with an API key in it) is never written anywhere: not in a failure, a log or a span.
+ * Where a node is. A `Redacted` URL is a secret, such as one with an API key in it: nothing
+ * of it is written in a failure, a log or a span. A plain string is written by its host in a
+ * failure, and whole in the spans of the HTTP client.
  */
 export type Url = string | Redacted.Redacted<string>;
 
@@ -109,6 +110,12 @@ export interface HttpOptions {
     readonly window?: Duration.Input;
     readonly maxSize?: number;
   };
+  /**
+   * Whether each request carries the trace it is part of, the span of its call, in the headers
+   * `traceparent` and `b3`: for a node of your own that records traces. `false` by default.
+   * From a page, most nodes refuse a request that has them.
+   */
+  readonly traceHeaders?: boolean;
 }
 
 /** How a socket transport behaves over the life of its connection. */
