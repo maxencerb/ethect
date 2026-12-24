@@ -105,6 +105,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },
   ],
   [
+    Tx.Unsupported,
+    new Tx.Unsupported({ reason: "creation", message: "It creates no contract" }),
+    { _tag: "TxUnsupported", reason: "creation", message: "It creates no contract" },
+  ],
+  [
     Ens.Error,
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     { _tag: "EnsError", reason: "InvalidName", message: "A label is empty" },

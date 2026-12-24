@@ -312,6 +312,8 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 - **What the rule covers.** A user who declines the upgrade a batch needs. A node that cannot
   measure the gas of calls sent together. A batch the wallet finds too large. Transaction
   fields set on a wallet batch, which has no place for them.
+- **What it leaves out.** The reason `"creation"`: a signer that creates no contract would refuse
+  the deployment alone too, once the calls before it are sent. So nothing is sent.
 - **Each signature waits for the one before it.** A step is submitted once the step before it
   is in a block, as deep as `confirmations` asks.
 - **A send does not fail with `TransportUnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)

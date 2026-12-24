@@ -11,6 +11,8 @@
  *
  * One rule on top. Under batch "auto", a step of several calls that the signer refuses
  * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
+ * Not for the reason "creation": a signer that creates no contract refuses that call alone too,
+ * once those before it are sent.
  * ```
  */
 import { Effect } from "effect";
@@ -92,7 +94,10 @@ const sign = Effect.fnUntraced(
     Effect.mapError(signed, placed(first, [...receipts])),
 );
 
-/** The one rule: calls the signer refuses to take together are planned again, one each. */
+/**
+ * The one rule: calls the signer refuses to take together are planned again, one each. A signer
+ * that creates no contract would refuse the deployment alone too, after it sent those before it.
+ */
 const signOrSplit = (
   options: SendOptions,
   receipts: Array<Receipt.Receipt>,
@@ -103,7 +108,7 @@ const signOrSplit = (
     ? sign(options, receipts, step, first)
     : Effect.catchIf(
         sign(options, receipts, step, first),
-        (error) => error instanceof TxUnsupported,
+        (error) => error instanceof TxUnsupported && error.reason !== "creation",
         () =>
           Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
             run(options, receipts, each, first),

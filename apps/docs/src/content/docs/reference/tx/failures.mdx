@@ -260,6 +260,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
+| `"creation"` | the signer creates no contract, and a call has no `to` | call a factory |
 
 ## Tx.Partial
 
