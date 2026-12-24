@@ -1576,7 +1576,7 @@ export const signing = {
             ["queue", ["r:32", "s:32", "v:1"], "Bytes", "65"],
             ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
             ["decode", "v = 0x1b", "Parity", "0"],
-            ["pack", ["r", "s", "0"], "Parity", "yParity: 0"],
+            ["pack", ["r", "s", "0"], "Parity", "r · s · yParity"],
           ],
         },
         names: ["Split", "Check", "Parity", "Give"],

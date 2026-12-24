@@ -1122,17 +1122,18 @@ export const guides = {
     paths: [
       {
         label: "Permit",
-        summary: "Supply 1 USDC to Aave with one signature and one transaction.",
+        summary: "Supply 100 USDC to Aave with one signature and one transaction.",
         demo: {
-          api: "supply(USDC, AAVE, 1_000_000n)",
+          api: "supply(USDC, AAVE, 100_000_000n)",
           moves: [
             ["Node", "USDC × 7", "Nonce", "0n"],
             ["Wallet", "sign Permit", "Signature", "v · r · s"],
-            ["pack", ["1000000n", "v · r · s"], "Supply", "One call"],
+            ["Node", "permit, not sent", "Signature", "Accepted"],
+            ["pack", ["100000000n", "v · r · s"], "Supply", "One call"],
             ["Node", "supplyWithPermit", "Supply", "Mined #105"],
           ],
         },
-        names: ["Prepare", "Sign", "Fill", "Supply"],
+        names: ["Prepare", "Sign", "Check", "Fill", "Supply"],
         steps: [
           [
             "Node",
@@ -1140,6 +1141,7 @@ export const guides = {
             "Permit.prepare",
           ],
           ["Wallet", "Show the permit. The user signs, and pays nothing.", "Permit.sign"],
+          ["Node", "Ask USDC whether it takes the signature. Nothing is sent.", "eth_call"],
           ["Program", "Put the signature in the call of the pool.", "supplyWithPermit"],
           [
             "Node",

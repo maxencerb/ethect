@@ -1,14 +1,14 @@
 ---
-title: Approve by signature (Permit)
+title: Token permit (Permit)
 description: An allowance given by a signature (ERC-2612). Ask the token what it wants signed, ask the user, and give the signature to a contract or send it.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-An allowance given by a signature (ERC-2612). `Permit` asks the token what it wants signed,
-asks the user, and gives the parts of the signature a contract takes.
+An allowance given by a signature (ERC-2612), with no transaction from the owner. `Permit` asks
+the token what it wants signed, asks the user, and gives the `v`, `r` and `s` a contract takes.
 
-```ts {11-17,18}
+```ts {10-16,17}
 import { Effect } from "effect";
 import { Address, Call, Permit, Signer } from "@ethect/core";
 
@@ -35,7 +35,7 @@ tokens that have no permit.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Permit.prepare(allowance)`](#prepare) | function | Asks the token for the nonce and the domain. |
-| [`Permit.sign(permit)`](#sign) | function | Asks the owner to sign. |
+| [`Permit.sign(permit)`](#sign) | function | Asks the owner to sign, then the token whether it takes the signature. |
 | [`Permit.call(signed)`](#call) | function | The call that gives the allowance. |
 | [`Permit.typedData(permit)`](#typeddata) | function | What `sign` signs, as data. |
 | [`Permit.Unsupported`](#permitunsupported) | error | The token, or the account, has no permit that would work. |
@@ -56,30 +56,36 @@ yet.
 | `owner` | `Address.Address` | the account that signs |
 | `spender` | `Address.Address` | who may move the tokens |
 | `value` | `bigint` | how much, in the smallest unit |
-| `deadline` | `bigint` | the last second the signature is good for, in the time of the chain |
+| `deadline` | `bigint` | the last second the signature can be sent, in seconds and in the time of the chain. The allowance itself does not end |
 | `domain` (optional) | [`TypedData.Domain`](/reference/signer/typed-data/#domain) | for a token whose domain cannot be found |
 
 ### How the domain is found
 
-A signature for the wrong domain looks right to the user, and is refused on chain. Few tokens
-say what their domain is. `prepare` tries, in this order:
+The domain says which token, on which chain, a signature is for. Few tokens publish theirs, and
+a signature for the wrong one is refused on chain. `prepare` tries, in this order:
 
 1. the one the token publishes, with `eip712Domain` (ERC-5267);
-2. its `name`, with the `version` it says, then with `"1"`, with `"2"`, and with none.
+2. its `name`, with the `version` it says, then with `"1"`, with `"2"`, and with none;
+3. its `name` and `version`, with the `salt` it says.
 
-It takes the one whose hash is the `DOMAIN_SEPARATOR` of the token, and no other. These
-domains were compared with their tokens on mainnet, Base and Arbitrum:
+It takes the one whose hash is the `DOMAIN_SEPARATOR` of the token, and no other. For example:
 
 | Token | Version | Found by |
 | --- | --- | --- |
 | USDC | `"2"` | its `version` |
 | USDS | `"1"` | its `version` |
-| wstETH, ARB, USDT0 | `"1"` | the tries: they have no `version` |
-| stETH | `"2"` | the tries: its `eip712Domain` is not the standard one |
+| wstETH, ARB, USDT0 | `"1"` | trying `"1"`: they do not say their version |
+| stETH | `"2"` | trying `"2"`: its `eip712Domain` is not the standard one |
+| crvUSD | `"v1.0.0"` | its `version` and its `salt` |
 | UNI | | nothing: it has no `DOMAIN_SEPARATOR`. Give its `domain` |
 
-A `domain` you give is checked against the `DOMAIN_SEPARATOR` too. A token that has none takes
-it as it is.
+- **What a token says of itself is not believed.** A domain it publishes that names another
+  contract, or another chain, is not signed for: a token could ask that way for a signature that
+  is good for another one.
+- **A `domain` you give is your word.** It is checked against the `DOMAIN_SEPARATOR` of a token
+  that has one. For a token that has none, it is signed for as it is.
+- **On a fork with a chain id of its own**, a token that wrote its separator down when it was
+  deployed keeps the one of the first chain. `prepare` then fails with `"domain"`.
 
 ```ts {5-9,12}
 import { Address, Permit, type TypedData } from "@ethect/core";
@@ -98,13 +104,19 @@ const prepare = (allowance: Omit<Permit.Allowance, "token">) =>
 
 ## sign
 
-Asks the owner to sign the permit. They see what they allow, and pay nothing.
+Asks the owner to sign the permit, then asks the token whether it takes the signature. The owner
+sees what they allow, and pays nothing.
 
-- **Returns:** `Effect<Permit.Signed, Permit.Unsupported | Signer.Rejected | Signer.Error, Signer.Signer>`
+- **Returns:** `Effect<Permit.Signed, Permit.Unsupported | Signer.Rejected | Signer.Error, Signer.Signer | Transport.Transport>`
 
-A token takes the 65 bytes a key gives. `prepare` refuses an owner that is a contract. One that
-is not deployed yet looks like a key until it signs: `sign` then fails with the reason
-`"signature"`, and nothing is sent.
+Only the signature of a key works here. `prepare` refuses an owner that is a contract. A smart
+account that is not deployed yet is found out later: `sign` fails with the reason `"signature"`,
+and nothing is sent.
+
+- **A signature the token refuses fails with `"signature"`.** The `message` has the reason the
+  token gave. Nothing is sent: send an approval in its place.
+- **A node that does not answer refuses nothing.** The user signed, so the signature is given
+  back unchecked.
 
 ## call
 
@@ -118,8 +130,9 @@ import { Permit, Tx } from "@ethect/core";
 const relay = (signed: Permit.Signed) => Tx.send(Permit.call(signed));
 ```
 
-Most contracts take the parts themselves, as `supplyWithPermit(…, deadline, v, r, s)`. Then
-there is nothing to send with `Permit.call`.
+A contract with a function such as `supplyWithPermit(…, deadline, v, r, s)` takes the parts
+itself: do not send `Permit.call` then. For one without, `Permit.call` is a transaction of its
+own.
 
 ## typedData
 
@@ -141,10 +154,10 @@ the `token` and a `message`.
 
 | `reason` | From | When |
 | --- | --- | --- |
-| `"none"` | `prepare` | the token has no permit, or no `nonces` to read: USDT, WETH, AAVE |
-| `"other"` | `prepare` | it has one of its own: DAI on mainnet |
+| `"none"` | `prepare` | the token has no permit, or no `nonces`, which is what `Permit` reads: USDT, WETH, AAVE |
+| `"other"` | `prepare` | it has one of its own: DAI on mainnet and on Polygon |
 | `"domain"` | `prepare` | nothing says which domain it checks signatures with, or the one you gave is not it |
-| `"signature"` | `prepare`, `sign` | the account is a contract, and a permit takes the signature of a key |
+| `"signature"` | `prepare`, `sign` | the account is a contract, or the token refuses what it signed |
 
 ## The three types
 
@@ -158,6 +171,9 @@ Each one holds the one above it. They are plain data.
 
 ## Behavior
 
+- **The allowance outlives the deadline.** The deadline is for the signature. Once mined, the
+  allowance stays until it is spent, or set to zero with `approve`.
+- **`value` is what can be lost.** Ask for the amount of the call, never for more.
 - **Nothing is sent.** Only `Tx.send` sends, with `Permit.call` or a call of your own.
 - **A permit is used once.** The nonce goes up when it is mined. A second permit prepared
   before that has the same nonce, and only one of the two is taken.
@@ -166,9 +182,10 @@ Each one holds the one above it. They are plain data.
   without the permit.
 - **DAI on mainnet is refused.** Its permit allows everything or nothing, so an amount cannot
   be kept to. DAI on Arbitrum has the standard one.
-- **An account with code of its own (EIP-7702) can sign.** It is still a key.
-- **It adds 6.7 kB to a program that sends**, 2.4 kB gzipped. A program that does not name it
-  ships none of it.
+- **An account with code of its own (EIP-7702)** is asked of the token before anything is sent.
+  `prepare` lets it through, and it signs with its key. Some tokens, USDC among them, then ask
+  the code of the account. If that code does not accept signatures (ERC-1271), `sign` fails with
+  `"signature"`.
 
 ## Errors
 
@@ -185,13 +202,15 @@ Each one holds the one above it. They are plain data.
 
 <Requests>
   <Phase when="`Permit.prepare(allowance)`">
-    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([…]) })">`nonces`, `DOMAIN_SEPARATOR`, `PERMIT_TYPEHASH`, `eip712Domain`, `name`, `version` and the chain id, in one request. A token may lack any but the first</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([…]) })">`nonces`, `DOMAIN_SEPARATOR`, `PERMIT_TYPEHASH`, `eip712Domain`, `name`, `version`, `salt` and the chain id, in one request. A token may lack any but the first</Request>
     <Request to="node" method="eth_getCode(owner)">beside it: is the owner a contract?</Request>
     <Request to="program">hash each domain it may have, and keep the one of the token</Request>
   </Phase>
   <Phase when="`Permit.sign(permit)`">
+    <Request to="wallet" method="eth_chainId">is it on the chain of the domain?</Request>
     <Request to="wallet" method="eth_signTypedData_v4(owner, permit)">with a wallet. A local key signs in the process</Request>
     <Request to="program">read `v`, `r` and `s` from its 65 bytes</Request>
+    <Request to="node" method="eth_call({ from: owner, to: token, data: permit(…, v, r, s) })">does the token take the signature? Nothing is sent</Request>
   </Phase>
   <Phase when="`Permit.call(signed)`, `Permit.typedData(permit)`">
     <Request to="program">no request: both are arithmetic</Request>

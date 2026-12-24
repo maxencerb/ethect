@@ -142,8 +142,8 @@ export const parts = [
           { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },
           { label: "ERC-4626 vault", badge: "Erc4626", slug: "reference/standards/erc4626" },
+          { label: "Token permit", badge: "Permit", slug: "reference/standards/permit" },
           { label: "ERC-2612 permit", badge: "Erc2612", slug: "reference/standards/erc2612" },
-          { label: "Approve by signature", badge: "Permit", slug: "reference/standards/permit" },
           {
             label: "Functions",
             badge: "Fn",

@@ -13,6 +13,7 @@ import {
   Tx,
   TypedData,
 } from "../../src/index.ts";
+import { TestWallet } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as LenderCode from "../fixtures/contracts/Lender.ts";
 import * as Permit2Code from "../fixtures/contracts/Permit2.ts";
@@ -30,23 +31,25 @@ import { quickly, sendNow } from "../tx/kit.ts";
 // whose functions, errors and typed data are those of the pool of Aave, of Permit2 and of the
 // Universal Router.
 
-// --- `supply.ts` --------------------------------------------------------------------------------
+// --- `pool.ts` ----------------------------------------------------------------------------------
 
 const Pool = Abi.parse([
   "function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode)",
   "function supplyWithPermit(address asset, uint256 amount, address onBehalfOf, uint16 referralCode, uint256 deadline, uint8 permitV, bytes32 permitR, bytes32 permitS)",
 ]);
 
+// --- `supply.ts` --------------------------------------------------------------------------------
+
 const supply = (token: Address.Address, pool: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    // Asks the token for its nonce and its domain. The user sees nothing yet.
+    // Reads what the token wants signed. The user sees nothing yet.
     const permit = yield* Permit.prepare({
       token,
       owner: me,
-      spender: pool,
-      value: amount,
-      deadline: (yield* Call.timestamp) + 1800n,
+      spender: pool, // who may take the token
+      value: amount, // this deposit, and no more
+      deadline: (yield* Call.timestamp) + 1800n, // half an hour to send it
     });
     // The user signs. Nothing is sent.
     const { deadline, v, r, s } = yield* Permit.sign(permit);
@@ -57,17 +60,23 @@ const supply = (token: Address.Address, pool: Address.Address, amount: bigint) =
 // --- `fallback.ts` ------------------------------------------------------------------------------
 
 const supplyAny = (token: Address.Address, pool: Address.Address, amount: bigint) =>
-  supply(token, pool, amount).pipe(
-    Effect.catchTag("PermitUnsupported", () =>
-      Effect.gen(function* () {
-        const [, supplied] = yield* Tx.send([
-          Erc20(token).approve(pool, amount),
-          Pool(pool).supply(token, amount, yield* Signer.address, 0),
-        ]);
-        return supplied;
-      }),
-    ),
-  );
+  Effect.gen(function* () {
+    const approved = Tx.send([
+      Erc20(token).approve(pool, amount),
+      Pool(pool).supply(token, amount, yield* Signer.address, 0),
+    ]).pipe(Effect.map(([, supplied]) => supplied));
+
+    const { atomic } = yield* Signer.capabilities();
+    if (atomic === "supported") return yield* approved; // one prompt, one transaction
+    return yield* supply(token, pool, amount).pipe(
+      Effect.catchTag("PermitUnsupported", () => approved),
+    );
+  });
+
+// --- `revoke.ts` --------------------------------------------------------------------------------
+
+const revoke = (token: Address.Address, spender: Address.Address) =>
+  Tx.send(Erc20(token).approve(spender, 0n));
 
 // --- `permit2.ts` -------------------------------------------------------------------------------
 
@@ -192,6 +201,28 @@ anvil("guides/signed-approvals", (it) => {
       yield* supplyAny(usdt, pool, 40n).pipe(counting.provide);
       assert.strictEqual(counting.count("eth_sendRawTransaction"), 2);
       assert.strictEqual(yield* Lender(pool).supplied(alice.address), 40n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("sends one batch on a wallet that takes one, and asks for no signature", () =>
+    Effect.gen(function* () {
+      const usdc = yield* token(WITH_PERMIT);
+      const pool = yield* deploy(LenderCode);
+      const wallet = yield* TestWallet.make({ accounts: [alice.address], atomic: "supported" });
+      yield* supplyAny(usdc, pool, 40n).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+      assert.strictEqual(yield* Lender(pool).supplied(alice.address), 40n);
+      const asked = (yield* wallet.requests).map(({ method }) => method);
+      assert.include(asked, "wallet_sendCalls");
+      assert.notInclude(asked, "eth_signTypedData_v4");
+    }).pipe(quickly),
+  );
+
+  it.effect("takes an allowance back", () =>
+    Effect.gen(function* () {
+      const usdc = yield* token(WITH_PERMIT);
+      yield* Tx.send(Erc20(usdc).approve(alice.address, 7n));
+      yield* revoke(usdc, alice.address);
+      assert.strictEqual(yield* Erc20(usdc).allowance(alice.address, alice.address), 0n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

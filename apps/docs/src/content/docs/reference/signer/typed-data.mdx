@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 Declare a struct of EIP-712 typed data once. The compiler checks each message you sign, and the
 same struct encodes the argument of the contract that checks the signature.
 
-```ts {4-9,13-16}
+```ts {4-9,16-19}
 import { Effect } from "effect";
 import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
@@ -19,13 +19,16 @@ const Order = TypedData.make("Order", {
   expiry: Abi.uint48,
 });
 
-const sign = (exchange: Address.Address, sell: Address.Address, amount: bigint) =>
+const EXCHANGE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const sign = (sell: Address.Address, amount: bigint, expiry: number) =>
   Effect.gen(function* () {
-    const typedData = Order({
-      domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: exchange },
-      message: { maker: yield* Signer.address, sell, amount, expiry: 1_900_000_000 },
-    });
-    return yield* Signer.signTypedData(typedData);
+    return yield* Signer.signTypedData(
+      Order({
+        domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: EXCHANGE },
+        message: { maker: yield* Signer.address, sell, amount, expiry },
+      }),
+    );
   });
 ```
 
@@ -89,8 +92,8 @@ with Permit2 and the router of Uniswap.
 
 ## Domain
 
-What a signature is for, so that it is good for nothing else. The contract says which fields it
-has: one you leave out is not in the hash.
+Ties a signature to one app, one chain and one contract, so that it cannot be used elsewhere.
+Give exactly the fields the contract has: with one more or one less, it refuses the signature.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -107,9 +110,11 @@ has: one you leave out is not in the hash.
   user is asked. The message names the field.
 - **A struct inside another needs a name.** EIP-712 writes it, so declare it with
   `TypedData.make`, and not `Abi.struct`.
-- **Two structs of one name have the same fields.** With others, signing refuses them: a wallet
-  would show one as the other.
-- **A type that can fail is no field.** One of [`Abi.mapOrFail`](/reference/abi/#abimaporfail) does not
+- **Two structs with one name must have the same fields.** If they differ, signing fails: a
+  wallet would show one as the other. A struct inside another needs a name of its own too.
+- **The fields are those `Abi.struct` takes.** Signing fails for a struct with no field, or with
+  a field whose name is not one of Solidity's.
+- **A type that can fail cannot be a field.** One of [`Abi.mapOrFail`](/reference/abi/#abimaporfail) does not
   compile. One of [`Abi.map`](/reference/abi/#abimap) is written as the type it maps from.
 
 ## Under the hood
@@ -118,5 +123,6 @@ has: one you leave out is not in the hash.
 
 <Requests apart>
   <Request to="program" label="Order({ domain, message })">no request: it writes the data to sign</Request>
-  <Request to="wallet" label="Signer.signTypedData(data)" method="eth_signTypedData_v4(account, data as JSON)">with a wallet. A local key signs in the process</Request>
+  <Request to="wallet" label="Signer.signTypedData(data)" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
+  <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)">with a wallet. A local key signs in the process</Request>
 </Requests>

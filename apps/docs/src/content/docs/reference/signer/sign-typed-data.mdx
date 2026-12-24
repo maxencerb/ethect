@@ -10,7 +10,7 @@ is sent.
 
 ## Usage
 
-```ts {6-11,17}
+```ts {6-11,18}
 import { Config, Effect, Layer } from "effect";
 import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
@@ -26,35 +26,31 @@ const Order = TypedData.make("Order", {
 const EXCHANGE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-const program = Effect.gen(function* () {
-  return yield* Signer.signTypedData(
-    Order({
-      domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: EXCHANGE },
-      message: {
-        maker: yield* Signer.address,
-        sell: USDC,
-        amount: 1_000_000n,
-        expiry: 1_900_000_000,
-      },
-    }),
-  );
-});
+const sell = (amount: bigint, expiry: number) =>
+  Effect.gen(function* () {
+    return yield* Signer.signTypedData(
+      Order({
+        domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: EXCHANGE },
+        message: { maker: yield* Signer.address, sell: USDC, amount, expiry },
+      }),
+    );
+  });
 
-const signature = await program.pipe(Effect.provide(Script), Effect.runPromise);
+const inAnHour = Math.floor(Date.now() / 1000) + 3600;
+const signature = await sell(1_000_000n, inAnHour).pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
 It needs a signer and no node. [`TypedData.make`](/reference/signer/typed-data/) declares the
 struct, and the compiler checks the message. To approve a token with a signature, use
 [`Permit`](/reference/standards/permit/).
 
-Typed data that comes as JSON is signed as it is:
+Typed data that comes as JSON goes to `Signer.signTypedData` as it is.
 
-```ts {4}
-import { Signer } from "@ethect/core";
-
-/** What a server or another app wants signed. */
-const sign = (data: Signer.TypedData) => Signer.signTypedData(data);
-```
+:::caution[Read what you sign]
+Typed data from elsewhere can be a permit that gives your tokens away. A wallet shows it to its
+user. A local key signs without asking: check `domain.verifyingContract`, `primaryType` and the
+message first.
+:::
 
 ## Returns
 
@@ -114,5 +110,6 @@ The account that signs.
   <Request to="program" label="a local key">signed in the process: no request</Request>
   <Request to="other" label="Signer.fromSign">one call of your `sign`, with the EIP-712 digest</Request>
   <Request to="other" label="Signer.make">one call of the account's `signTypedData`, with the data</Request>
-  <Request to="wallet" label="a wallet" method="eth_signTypedData_v4(account, data as JSON)" />
+  <Request to="wallet" label="a wallet" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
+  <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)" />
 </Requests>

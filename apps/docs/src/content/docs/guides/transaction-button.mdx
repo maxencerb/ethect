@@ -159,6 +159,9 @@ export const resume = (account: Address.Address | undefined) =>
 If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
 for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
 
+A token with a permit can skip the approval: see
+[Approve with a signature](/guides/signed-approvals/).
+
 ## The hook
 
 `useFlow` is the three functions `Tx.send` is made of, with a state between them. The plan

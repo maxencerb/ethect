@@ -5,15 +5,15 @@ description: The functions of a token with a permit, built in. nonces, DOMAIN_SE
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-The functions a token with a permit has, on top of those of
-[`Erc20`](/reference/standards/erc20/): the three of
-[ERC-2612](https://eips.ethereum.org/EIPS/eip-2612), and `eip712Domain` of
-[ERC-5267](https://eips.ethereum.org/EIPS/eip-5267).
+The functions of a token that takes approvals by signature: `permit`, `nonces` and
+`DOMAIN_SEPARATOR` of [ERC-2612](https://eips.ethereum.org/EIPS/eip-2612), and `eip712Domain` of
+[ERC-5267](https://eips.ethereum.org/EIPS/eip-5267). They come on top of
+[`Erc20`](/reference/standards/erc20/).
 
 To approve with a signature, use [`Permit`](/reference/standards/permit/): it reads these
 functions, finds the domain and asks the user.
 
-```ts {7,10,11}
+```ts {7,11,12}
 import { Effect } from "effect";
 import { Address, Contract, Erc20, Erc2612 } from "@ethect/core";
 
@@ -40,7 +40,7 @@ then `nonces(owner).at(USDC)`.
 | `Erc2612.nonces(owner)` | `view` | `bigint`: the nonce of the next permit of an owner |
 | `Erc2612.DOMAIN_SEPARATOR()` | `view` | `Hex.Hex`: the hash of the domain signatures are checked with |
 | `Erc2612.eip712Domain()` | `view` | the domain itself: `fields`, `name`, `version`, `chainId`, `verifyingContract`, `salt`, `extensions` |
-| `Erc2612.permit(owner, spender, value, deadline, v, r, s)` | `nonpayable` | nothing: it sets the allowance |
+| `Erc2612.permit(owner, spender, value, deadline, v, r, s)` | `nonpayable` | nothing. It sets the allowance, which stays after `deadline` |
 
 ## What it declares
 

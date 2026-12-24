@@ -1278,14 +1278,15 @@ export const network = {
             ["hash", ["USD Coin", "version 2", "chain 1"], "Separator", "0x06c3…e335 ✓"],
             ["Wallet", "sign Permit", "Signature", "65 bytes"],
             ["decode", "65 bytes", "Signature", "v · r · s"],
+            ["Node", "permit, not sent", "Signature", "Accepted"],
           ],
         },
-        names: ["Read", "Prove", "Sign", "Split"],
+        names: ["Read", "Prove", "Sign", "Split", "Check"],
         steps: [
           [
             "Node",
             "One Multicall3 read gives the nonce, the separator, the name and the version.",
-            "Seven reads",
+            "One request",
           ],
           [
             "Program",
@@ -1296,18 +1297,19 @@ export const network = {
           [
             "Program",
             "Read `v`, `r` and `s` from the signature, as a token takes them.",
-            "Permit.Signed",
+            "v · r · s",
           ],
+          ["Node", "Ask USDC whether it takes the signature. Nothing is sent.", "Permit.Signed"],
         ],
       },
       {
         label: "No version",
-        summary: "wstETH does not say its version. Two are tried, and the hash decides.",
+        summary: 'wstETH does not say its version. `"1"` is tried first, and its hash fits.',
         demo: {
           api: "Permit.prepare({ token: wstETH, … })",
           moves: [
             ["Node", "wstETH × 7", "Version", "Reverted"],
-            ["hash", ["wstETH", "version 1", "chain 1"], "Domain", "Found"],
+            ["hash", ["its name", "version 1", "chain 1"], "Domain", "Found"],
             ["store", 'version "1"', "Permit", "Ready"],
           ],
         },
@@ -1331,7 +1333,7 @@ export const network = {
         },
         names: ["Read", "Fail", "Approve"],
         steps: [
-          ["Node", "`nonces` reverts: the token has no permit.", "No nonces"],
+          ["Node", "`nonces` reverts, so there is no permit to prepare.", "No nonces"],
           ["Program", 'Fail with `PermitUnsupported`, reason `"none"`.', "PermitUnsupported"],
           ["Program", "Catch it, and send an approval in its place.", "Erc20.approve"],
         ],
