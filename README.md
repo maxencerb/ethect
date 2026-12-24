@@ -216,7 +216,7 @@ vp run ready     # all of the above, then the type checkers and the documentatio
 vp run dev       # serve the documentation site
 ```
 
-Two checks are run apart:
+Three checks are run apart:
 
 - **Three type checkers.** After a build, `vp run typecheck:checkers` checks the package, its
   tests and the fixtures of `packages/type-tests` under TypeScript 7, `bun check` and tsrs.
@@ -226,6 +226,9 @@ Two checks are run apart:
   `ETHECT_WS_URL` adds a subscription, and `ETHECT_RPC_PAUSE=500` slows it for a rate-limited
   endpoint. An answer that does not decode is a defect: record it under
   `packages/core/test/fixtures/clients/`, so that the tests keep it fixed without the network.
+- **Frame transactions.** From `packages/core`, `vp run test:frames` runs them on geth, reth and
+  ethrex, each a chain of its own in Docker. A workflow runs it every week, and says when the text
+  of EIP-8141 changed since the commit the code follows.
 
 ## Continuous integration
 
