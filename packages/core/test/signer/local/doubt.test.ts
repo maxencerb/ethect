@@ -2,8 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, type Scope } from "effect";
 import { keccak256 } from "viem";
 import { type Hex, RpcError, type Signer, type Transport, Tx } from "../../../src/index.ts";
+import { TestClock } from "effect/testing";
 import { written } from "../../harness/leaks.ts";
 import * as MockPool from "../../harness/mockPool.ts";
+import { sendAll } from "../../guides/failures.ts";
+import { lies } from "../lies.ts";
 import { Alice, alice, bob, pay } from "./kit.ts";
 
 // The answer to a transaction is lost: it may be on its way, or never have arrived. What a program
@@ -52,7 +55,7 @@ describe("the answer to a transaction is lost", () => {
   );
 
   // Once an answer is lost, a refusal proves nothing: another node may have the bytes.
-  for (const refusal of ["validation prefix execution failed", "Nonce for account too low"]) {
+  for (const refusal of ["exceeds block gas limit", "transaction underpriced"]) {
     it.effect(`and it never arrived ("${refusal}"): the wait sends the same bytes again`, () =>
       on((node) =>
         Effect.gen(function* () {
@@ -70,7 +73,7 @@ describe("the answer to a transaction is lost", () => {
   it.effect("and it never arrived: the next send sends it first, then takes the next nonce", () =>
     on((node) =>
       Effect.gen(function* () {
-        node.state.fates = ["never", "a sentence nobody knows"];
+        node.state.fates = ["never", "exceeds block gas limit"];
         const first = yield* over(node, submit);
         assert(first._tag === "Success");
         assert.deepStrictEqual(first.success.nonces, [0]);
@@ -192,30 +195,101 @@ describe("the node refuses what it lost", () => {
   );
 });
 
-describe("a list, and a node that goes away half way", () => {
-  /** The receipts, and the calls that are left to send: as the page on failures says it. */
-  const sendAll = (calls: ReadonlyArray<ReturnType<typeof pay>>) =>
-    Tx.send(calls, { fields }).pipe(
-      Effect.map((receipts) => ({ receipts, left: [] })),
-      Effect.catchTags({
-        TxPartial: ({ sent, failedAt }) =>
-          Effect.map(Tx.wait(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
-        TxLost: (lost) =>
-          lost.reason === "unanswered" && lost.pending !== undefined
-            ? Effect.map(Tx.wait(lost.pending), (receipts) => ({
-                receipts,
-                left: calls.slice(lost.receipts.length + receipts.length),
-              }))
-            : Effect.fail(lost),
-      }),
+describe("the node takes it, and says something else each time", () => {
+  for (const lie of lies) {
+    it.effect(`${lie.code} ${lie.message}: signed once, and mined`, () =>
+      on((node) =>
+        Effect.gen(function* () {
+          node.state.always = RpcError.fromWire(lie);
+          const ended = yield* over(node, send);
+          assert(ended._tag === "Success");
+          assert.strictEqual(ended.success.transactionHash, keccak256(node.sends[0]!));
+          assert.strictEqual(distinct(node.sends).length, 1);
+        }),
+      ),
     );
+  }
+
+  const unknown = RpcError.fromWire({ code: -32000, message: "a sentence nobody knows" });
+
+  it.effect("in words that nobody knows: the same bytes for 3 seconds, then it is looked for", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.stuck = true;
+        node.state.always = unknown;
+        const sending = yield* Effect.forkChild(submit);
+        yield* TestClock.adjust("2999 millis");
+        assert.isUndefined(sending.pollUnsafe());
+        yield* TestClock.adjust("1 millis");
+        const pending = yield* Fiber.join(sending);
+        assert.deepStrictEqual(pending.hashes, [keccak256(node.sends[0]!)]);
+        assert.deepStrictEqual([node.sends.length, distinct(node.sends).length], [5, 1]);
+        assert.strictEqual(node.count("eth_getTransactionByHash"), 1);
+      }),
+    ),
+  );
+
+  it.effect("and it did not take it: the refusal after 3 seconds, and the nonce is free", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.always = unknown.message;
+        const sending = yield* Effect.forkChild(Effect.flip(submit));
+        yield* TestClock.adjust("3 seconds");
+        const refused = yield* Fiber.join(sending);
+        assert.strictEqual(refused._tag, "RpcError");
+        assert.strictEqual(refused.message, unknown.message);
+        node.state.always = undefined;
+        assert.deepStrictEqual((yield* submit).nonces, [0]);
+      }),
+    ),
+  );
+
+  for (const [what, then] of [
+    ["a refusal that is known", "insufficient funds"],
+    ["a nonce that is used", "nonce too low"],
+  ] as const) {
+    it.effect(`${what}, after words that nobody knows: it may have been taken`, () =>
+      on((node) =>
+        Effect.gen(function* () {
+          // another node has it: the one that is asked does not show it
+          node.state.hides = "hashes";
+          node.state.stuck = true;
+          node.state.fates = [unknown, then];
+          const sending = yield* Effect.forkChild(submit);
+          yield* TestClock.adjust("200 millis");
+          const pending = yield* Fiber.join(sending);
+          assert.deepStrictEqual(pending.hashes, [keccak256(node.sends[0]!)]);
+        }),
+      ),
+    );
+  }
+
+  it.effect("a node nobody reaches counts before one whose words nobody knows", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const both = Tx.Broadcast.of({
+          send: () => Effect.raceAll([Effect.fail(unknown), Effect.fail(MockPool.unreachable)]),
+        });
+        const sending = yield* Effect.forkChild(
+          submit.pipe(Effect.provideService(Tx.Broadcast, both)),
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.isUndefined(sending.pollUnsafe(), "it gave up");
+        yield* node.until(sending);
+        assert.strictEqual((yield* Fiber.join(sending)).hashes.length, 1);
+      }),
+    ),
+  );
+});
+
+describe("a list, and a node that goes away half way", () => {
   const three = [1n, 2n, 3n].map((value) => pay(bob.address, value));
 
   it.effect("what is left is known: the calls behind the one in doubt", () =>
     on((node) =>
       Effect.gen(function* () {
         node.state.always = "never";
-        const sending = yield* Effect.forkChild(sendAll(three));
+        const sending = yield* Effect.forkChild(sendAll(three, { fields }));
         yield* node.until(sending, 13);
         node.state.always = undefined;
         yield* node.until(sending);
@@ -229,7 +303,7 @@ describe("a list, and a node that goes away half way", () => {
     on((node) =>
       Effect.gen(function* () {
         node.state.stuck = true;
-        const sending = yield* Effect.forkChild(sendAll(three));
+        const sending = yield* Effect.forkChild(sendAll(three, { fields }));
         yield* node.until(sending, 1);
         node.state.drops = 1;
         yield* node.until(sending, 2);

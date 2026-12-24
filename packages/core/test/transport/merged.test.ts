@@ -190,6 +190,17 @@ describe("signed bytes over several members", () => {
   const busy = transportError({ _tag: "HttpStatus", status: 429, body: "" });
   const noRight = transportError({ _tag: "HttpStatus", status: 401, body: "" });
   const always = { when: () => true };
+  /** What nobody knows, and the words of a lost connection, with the code of a refusal. */
+  const unknown = rpcError(-32000, "a sentence nobody knows");
+  const other = rpcError(-32010, "another one");
+  const proxied = rpcError(-32000, "502 Bad Gateway");
+
+  /** A weighted list of members that weigh the same. */
+  const evenly: typeof Transport.fallback = (members, options) =>
+    Transport.weighted(
+      [[members[0]!, 1], ...members.slice(1).map((member) => [member, 1] as const)],
+      options,
+    );
 
   /** What the bytes end with, when each member fails with one of these. */
   const sent = (
@@ -226,6 +237,12 @@ describe("signed bytes over several members", () => {
     ["a refusal, after a member without the method", [rpcError(-32601), poor], poor],
     ["a session that ended, after a lost answer", [broken, noRight], broken],
     ["a refusal, after a session that ended", [noRight, poor], poor],
+    ["a refusal, after the words of a lost connection", [proxied, poor], proxied],
+    ["a refusal, after words that nobody knows", [unknown, poor], unknown],
+    ["words that nobody knows, after a refusal", [busy, unknown], unknown],
+    ["words that nobody knows, after a lost answer", [broken, unknown], broken],
+    ["a lost answer, after words that nobody knows", [unknown, broken], broken],
+    ["words that nobody knows, twice", [unknown, other], unknown],
   ] as const) {
     it.effect(`${name}: ${expected.message}`, () =>
       Effect.gen(function* () {
@@ -238,8 +255,43 @@ describe("signed bytes over several members", () => {
 
   it.effect("a member that takes them is the answer, after any failure", () =>
     Effect.gen(function* () {
-      const outcome = yield* sent([broken, busy, undefined]);
-      assert.deepStrictEqual(outcome._tag === "Success" && outcome.success, "0x3");
+      for (const merge of [Transport.fallback, evenly]) {
+        for (const errors of [
+          [broken, busy, undefined],
+          [unknown, proxied, undefined],
+        ]) {
+          const outcome = yield* sent(errors, merge);
+          assert.deepStrictEqual(outcome._tag === "Success" && outcome.success, "0x3");
+        }
+      }
+    }),
+  );
+
+  it.effect("words that nobody knows put no member after the others: it answers", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        a.fails = unknown;
+        assert.strictEqual(yield* request("eth_sendRawTransaction", [raw]), "0x2");
+        a.fails = undefined;
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+
+  it.effect("a `when` of your own says whether the next one is asked", () =>
+    Effect.gen(function* () {
+      const outcome = yield* sent([unknown, undefined], Transport.fallback, { when: () => false });
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, unknown);
+    }),
+  );
+
+  it.effect("the code of a bundler says nothing of a transaction", () =>
+    Effect.gen(function* () {
+      const paymaster = rpcError(-32504, "no");
+      const outcome = yield* sent([paymaster, poor]);
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, paymaster);
     }),
   );
 
