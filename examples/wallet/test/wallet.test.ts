@@ -1,5 +1,7 @@
 import { describe } from "vite-plus/test";
+import { Address, Amount } from "@ethect/core";
 import { base } from "@ethect/core/chains";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import {
   connect,
   expect,
@@ -12,6 +14,8 @@ import {
   unlock,
   type World,
 } from "./support.ts";
+
+const SOMEONE = Address.makeUnsafe("0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc");
 
 const status = (page: World["wallet"]) => page.getByRole("status");
 const title = (wallet: World["wallet"]) => question(wallet).getByRole("heading");
@@ -146,6 +150,24 @@ describe.concurrent("the wallet and the shop", () => {
     }
     await expect(activity(two)).toHaveCount(3);
     await expect(two.getByLabel("Account").locator("strong")).toHaveText(/^9\.96/);
+  });
+
+  test("loses no payment when two tabs send before the next block", async ({ world }) => {
+    const app = await world.app();
+    await fund(world.wallet);
+    await connect(world.wallet, app.uri);
+    const other = await world.tab();
+    await unlock(other);
+    await world.run(Anvil.setAutomine(false));
+    for (const tab of [world.wallet, other, world.wallet]) {
+      const call = { from: world.address, to: SOMEONE, value: `0x${Amount.ether.toString(16)}` };
+      const sent = app.ask("eth_sendTransaction", [call]);
+      await say(tab, "Send");
+      expect(await sent).toMatch(/^0x/);
+    }
+    const before = await world.run(Eth.getBalance(SOMEONE));
+    await world.run(Anvil.mine());
+    expect(await world.run(Eth.getBalance(SOMEONE))).toBe(before + 3n * Amount.ether);
   });
 
   test("says that it cannot pay, and offers no yes", async ({ world }) => {

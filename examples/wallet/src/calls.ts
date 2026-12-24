@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { Address, Amount, Call, Transport, Tx } from "@ethect/core";
+import { Address, Amount, Call, type Chain, Transport, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import type { Wallet } from "@ethect/walletconnect/wallet";
 import { amountOf, isKnown, isUnlimited, nameOf } from "./tokens.ts";
@@ -73,6 +73,7 @@ const effects = (
     ]);
   }
   const parts = [
+    ...(calls.some(({ to }) => to === undefined) ? ["put a new contract on the chain"] : []),
     ...(gives.length > 0 ? [`give ${gives.join(" and ")}`] : []),
     ...approvals.map(allows),
   ];
@@ -97,7 +98,8 @@ const priced = Effect.fnUntraced(function* (ask: Asked, limits: ReadonlyArray<bi
 export const calls = (ask: Asked, chainId: number) =>
   Effect.gen(function* () {
     const list = ask._tag === "Calls" ? ask.calls : [ask.call];
-    const coin = chainOf(chainId)!.nativeCurrency.symbol;
+    const chain = chainOf(chainId)!; // a session has no other
+    const coin = chain.nativeCurrency.symbol;
     const spent = total(list);
     const plain = list.every(({ data }) => data === "0x");
     const targets = list.map(({ to, value }, index) => {
@@ -162,20 +164,25 @@ export const calls = (ask: Asked, chainId: number) =>
     const words: Words = {
       title:
         parts.length > 0
-          ? sentence(parts)
+          ? sentence(parts) + (isWhole ? "" : ", and nobody can say what else")
           : isWhole
             ? "Run a contract that moves nothing we can see"
             : "Nobody can say what this does",
       warnings,
-      facts: [...targets, ...facts, ["Fee, at most", `${feeOf(fee)} ${coin}`]],
+      facts: [...targets, ...facts, feeOf(fee, ask._tag === "Calls", chain)],
       ...quote,
       yes: isWhole ? "Send" : "Send anyway",
     };
     return { ask: asked, words };
   }).pipe(Transport.on(chainId));
 
-/** Rounded up: it is the most, and not less than the most. */
-const feeOf = (wei: bigint) => {
+/** The fee, rounded up. That of several calls is set by the signer, later: it cannot be promised. */
+const feeOf = (wei: bigint, isGuess: boolean, chain: Chain.Any) => {
   const step = 10n ** 12n;
-  return Amount.format(((wei + step - 1n) / step) * step, 18);
+  const amount = Amount.format(((wei + step - 1n) / step) * step, 18);
+  const more = chain.opStack ? `, and what ${chain.name} takes to publish it` : "";
+  return [
+    isGuess ? "Fee, about" : "Fee, at most",
+    `${amount} ${chain.nativeCurrency.symbol}${more}`,
+  ] as const;
 };
