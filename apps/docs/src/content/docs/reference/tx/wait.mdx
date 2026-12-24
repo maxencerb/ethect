@@ -379,10 +379,10 @@ transport, only the node can say.
   wait fails with `TxLost`.
 - **A smart account or a Safe can prove that something took the place of your calls.** It is asked
   again for 15 seconds, and until the transaction it names is as deep as `confirmations`, with a
-  block on top of its own: a reorg before that can still put your calls in a block. On a chain that
-  makes no other block, it waits a minute more. The wait then fails with `TxDropped`, with that
-  transaction in `replacedBy`. When there is none to name, they say so once their proof is 10 blocks
-  deep, whatever `confirmations` is.
+  block on top of its own: a reorg before that can still put your calls in a block. With one
+  confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
+  with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
+  once their proof is 10 blocks deep, whatever `confirmations` is.
 - **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
   a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it

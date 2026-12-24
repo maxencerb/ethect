@@ -88,16 +88,20 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
 
   /**
    * Whether a reorganization undid the last operation of a lane: a block as high as the one that
-   * used its nonce does not have it used. A node that is behind that one, or refuses, says nothing.
+   * used its nonce does not have it used. A node that is behind that one says nothing.
    */
-  const isUndone = Effect.fnUntraced(
-    function* ({ key, next, usedAt }: Lane) {
-      if (usedAt === undefined) return false;
-      const at = yield* ask(blockNumber());
-      return at >= usedAt && (yield* nonceOf(entryPoint, address, key, at)) < next;
-    },
-    Effect.catch(() => Effect.succeed(false)),
-  );
+  const isUndone = Effect.fnUntraced(function* ({ key, next, usedAt }: Lane) {
+    if (usedAt === undefined) return false;
+    const at = yield* ask(blockNumber());
+    if (at < usedAt) return false;
+    // another machine of the node may not have that block yet: it refuses it, or reads nothing
+    const behind = () => Effect.succeed(next);
+    const read = yield* Effect.catchTags(nonceOf(entryPoint, address, key, at), {
+      RpcError: behind,
+      AbiError: behind,
+    });
+    return read < next;
+  });
 
   /**
    * A lane nothing is on. When there is none, the oldest operation may be over without anybody
@@ -136,11 +140,15 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
 
   return {
     nonce: Effect.fnUntraced(function* (lane) {
+      const { key } = lane;
       const read = yield* expected(lane);
-      if (read >= lane.next) return read;
-      // the next one of that key may never run: it waits for one that nobody may send again
-      if (!(yield* isUndone(lane))) return lane.next;
-      renew(lane);
+      const goesOn = read >= lane.next || !(yield* isUndone(lane));
+      // somebody who looked at its last operation may have given it another key meanwhile
+      if (lane.key === key) {
+        if (goesOn) return read > lane.next ? read : lane.next;
+        // the next one of that key may never run: it waits for one that nobody may send again
+        renew(lane);
+      }
       return yield* expected(lane);
     }),
     on: (use, passing) =>
@@ -160,7 +168,12 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
       for (const lane of lanes) lane.next = 0n;
     },
     sent: (hash, flight) => {
-      Object.assign(flight.lane, { next: flight.nonce + 1n, usedAt: undefined });
+      const { lane, nonce } = flight;
+      Object.assign(lane, {
+        key: nonce >> 64n,
+        next: nonce + 1n,
+        usedAt: undefined,
+      } satisfies Partial<Lane>);
       flights.set(hash, flight);
       holding.set(hash, flight);
     },

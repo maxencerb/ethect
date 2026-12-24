@@ -1085,6 +1085,50 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
+  it.effect("one already sent behind it is lost after two minutes, though the bundler has it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      const clock = aheadOfTime();
+      const { operations, provide } = recorded();
+      let isBack = false;
+      const asIf = betweenNode((request) => (method, params) => {
+        // for one look, the block of the first one is there again
+        const isUsed = isBack && method === "eth_call";
+        return isUsed ? Effect.succeed(`0x${"1".padStart(64, "0")}`) : request(method, params);
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* Tx.submit(giving(token, yield* funded));
+        yield* bundled;
+        yield* Tx.wait(first);
+        const behind = yield* Tx.submit(Token(token).transfer(bob, 1n));
+        const look = Effect.map(clock.provide(lookAt(behind)), ({ _tag }) => _tag);
+        yield* node.request("anvil_rollback", [1]);
+        // somebody else deploys the account: the first one can never run, nor can the one behind it
+        yield* deployed();
+        const looks = [yield* look, yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        isBack = true;
+        looks.push(yield* look);
+        isBack = false;
+        // its two minutes start again
+        looks.push(yield* look, yield* look);
+        assert.deepStrictEqual(looks, Array(5).fill("pending"));
+        yield* clock.skip(TWO_MINUTES);
+        const error = yield* Effect.flip(clock.provide(Tx.wait(behind)));
+        assert.instanceOf(error, Tx.Lost);
+        assert.deepStrictEqual([error.reason._tag, error.pending], ["UnknownBatch", behind]);
+        assert.include(error.message, "the one before it");
+        // the next one does not wait behind them
+        yield* Tx.submit(Token(token).mint(bob, 1n));
+        assert.deepStrictEqual(
+          operations.map(({ nonce }) => BigInt(nonce)),
+          [0n, 1n, 1n << 64n],
+        );
+      }).pipe(Effect.provide(Mine()), provide, asIf);
+    }).pipe(Effect.provide(Manual)),
+  );
+
   it.effect("and not before: it runs when a reorg takes that account away", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;

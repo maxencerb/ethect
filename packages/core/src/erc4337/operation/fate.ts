@@ -3,6 +3,7 @@
  *
  * ```text
  * eth_call getNonce(sender, key)            not used yet                       → open
+ *                                           nor is the one before it           → open, and behind
  *   the operation deploys its account, and there is code there already: the
  *   entry point refuses it (AA10) for as long as there is
  *     eth_getLogs(AccountDeployed, sender)  deployed by another one            → over, and where
@@ -51,8 +52,11 @@ export interface Given {
 }
 
 export type Fate =
-  /** `seen`: its nonce is used, and no block up to that one says by whom. */
-  | { readonly _tag: "open"; readonly seen?: bigint }
+  /**
+   * `seen`: its nonce is used, and no block up to that one says by whom. `isBehind`: the chain does
+   * not have the one before it in its series, and it cannot run without that one.
+   */
+  | { readonly _tag: "open"; readonly seen?: bigint; readonly isBehind?: boolean }
   /**
    * Its account is there without it, and not for long: it is refused, and runs all the same if a
    * reorganization takes that away.
@@ -143,7 +147,11 @@ export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Tra
       ],
       { concurrency: "unbounded" },
     );
-    if (next <= nonce) return isThere && at !== undefined ? yield* deployedBy(given, at) : open;
+    if (next <= nonce) {
+      return isThere && at !== undefined
+        ? yield* deployedBy(given, at)
+        : { _tag: "open", isBehind: next < nonce };
+    }
     return yield* Effect.gen(function* () {
       // read before the logs: they have every block up to that one
       const seen = at ?? (yield* ask(blockNumber()));

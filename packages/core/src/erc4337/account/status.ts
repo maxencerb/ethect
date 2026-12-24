@@ -17,9 +17,11 @@
  *                                                   and less than that                  → pending
  *                                                   nobody says                         → below
  *                                                   (the next look starts where this one ended)
+ *                                                   the chain does not have the one before it in
+ *                                                   its series any more                 → as unknown
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
- *                                                   it does not: 3 looks in a row, and for two
- *                                                   minutes                             → UnknownBatch
+ *                                                   it does not                         → unknown
+ *   unknown at 3 looks in a row, and for two minutes                                    → UnknownBatch
  * ```
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
@@ -113,16 +115,20 @@ const inside = Effect.fnUntraced(function* (
 });
 
 /**
- * Whether nobody knows an operation, and has not for two minutes. A bundler may have lost it, or
- * never got it: the chain says nothing of it either, so it may still run.
+ * Whether nothing says that an operation will run, and nothing has for two minutes. Its bundler
+ * lost it, or never got it. Or it is behind one that a reorganization took out of its block, and
+ * that nobody sends again: a bundler may keep it for good. The chain does not say that it is over,
+ * so it may still run.
  */
-const isForgotten = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
-  const known = yield* Effect.result(ask(answered(getUserOperationByHash(hash))));
-  // a bundler that does not say proves nothing
-  if (Result.isFailure(known)) return false;
-  if (known.success !== null) {
-    unknown.delete(hash);
-    return false;
+const isLost = Effect.fnUntraced(function* (hash: Hash.Hash, isBehind: boolean, unknown: Unknown) {
+  if (!isBehind) {
+    const known = yield* Effect.result(ask(answered(getUserOperationByHash(hash))));
+    // a bundler that does not say proves nothing
+    if (Result.isFailure(known)) return false;
+    if (known.success !== null) {
+      unknown.delete(hash);
+      return false;
+    }
   }
   const now = yield* Clock.currentTimeMillis;
   const sign = seen(unknown.get(hash), now);
@@ -130,7 +136,7 @@ const isForgotten = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unkno
   return isSure(sign, now, FORGOTTEN);
 });
 
-/** The operations the bundler did not know at the last look, and since when. */
+/** The operations that nothing said will run at the last look, and since when. */
 export type Unknown = Map<Hash.Hash, Sign>;
 
 /** What a signer keeps of its operations: each look at one of them is told to it. */
@@ -150,6 +156,7 @@ export const statusOf: (
     const named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
     const flight = lanes.flight(hash);
     let found = named && (yield* inside(account, named, hash));
+    let isBehind = false;
     if (found === undefined && flight !== undefined) {
       const fate = yield* fateOf({ entryPoint, sender, hash, ...flight });
       switch (fate._tag) {
@@ -170,6 +177,7 @@ export const statusOf: (
           break;
         case "open":
           if (fate.seen !== undefined) flight.since = fate.seen;
+          isBehind = fate.isBehind === true;
       }
     }
     if (found !== undefined) {
@@ -181,10 +189,12 @@ export const statusOf: (
     }
     // the node has nothing of it yet: what the bundler could not say may be the reason
     if (Result.isFailure(said)) return yield* said.failure;
-    if (named === undefined && (yield* isForgotten(hash, unknown))) {
+    if (named === undefined && (yield* isLost(hash, isBehind, unknown))) {
       return yield* new SignerError({
         reason: { _tag: "UnknownBatch" },
-        message: `The bundler does not know the operation ${hash}, and the chain does not show that it ran`,
+        message: isBehind
+          ? `The operation ${hash} waits for the one before it in its series, which the chain does not have any more`
+          : `The bundler does not know the operation ${hash}, and the chain does not show that it ran`,
       });
     }
     return pending;
