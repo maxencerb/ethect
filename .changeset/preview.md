@@ -16,7 +16,7 @@ const { changes, approvals, unread } = yield* Tx.preview(
 ```
 
 - **`changes`** has ether, ERC-20, ERC-721, ERC-1155 and ERC-6909, each balance read before the calls and after them in one `eth_simulateV1`. A token that keeps a fee is right: nothing is summed from events.
-- **`approvals`** has what a spender may take after the calls and could not before: an amount of a token, one NFT, or all of them. An approval that the calls use up is not in it.
+- **`approvals`** has what a spender may take after the calls and could not before: an amount of a token, one NFT, or all there is in a contract. An approval that the calls use up is not in it.
 - **`unread`** has what the calls lead to and could not be read. An empty list of changes is only complete when this one is empty too.
 - **The tokens are found** in the events of the calls and in their targets. Name those you expect in `tokens` and it takes one request, two otherwise.
 - **`metadata: true`** reads the symbol and the decimals too, in the same request.
