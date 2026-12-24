@@ -162,6 +162,17 @@ const simulated = (from: Address.Address, standing: Standing | undefined) =>
   });
 
 /**
+ * Whether a call after the first carries authorizations, and its gas is not set. Calls refused
+ * with `"gas"` are tried one by one, which promises that each can be measured alone. That one may
+ * not be: a node that leaves authorizations out would refuse it after the calls before it went out.
+ */
+const late = (fields: ReadonlyArray<Tx.Fields>): boolean =>
+  fields.some(
+    ({ authorizationList, gas }, index) =>
+      index > 0 && authorizationList !== undefined && gas === undefined,
+  );
+
+/**
  * The gas limit of each call, in order: the one its fields set, or the node's.
  * Nothing is asked when every limit is set. `standing` is that of the account at the first
  * transaction, given when one of them carries an authorization of the account that sends them.
@@ -187,6 +198,12 @@ export const of: (
     const asked = yield* authorized(
       calls.map((call, index) => request(from, call, fields[index] ?? {})),
       simulated(from, standing),
+    ).pipe(
+      Effect.mapError((error) =>
+        error instanceof TxUnsupported && late(fields)
+          ? new TxUnsupported({ reason: "signing", message: error.message })
+          : error,
+      ),
     );
     return asked.map((gas, index) => set[index] ?? gas);
   });

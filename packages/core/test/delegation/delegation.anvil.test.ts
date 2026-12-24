@@ -21,6 +21,7 @@ import { basic, simple7702 } from "../fixtures/delegates.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
+import * as Refusing from "../harness/refusing.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly } from "../tx/kit.ts";
@@ -494,6 +495,9 @@ const dropping = Effect.updateService(Transport.Transport, (inner) =>
   }),
 );
 
+/** The authorization bob signs next. */
+const again = Effect.map(signedByBob(basic.address), (signed) => ({ authorizationList: [signed] }));
+
 anvil("the gas of a transaction that authorizes", (it) => {
   it.effect("is not that of a node that passes over the list", () =>
     Effect.gen(function* () {
@@ -515,6 +519,36 @@ anvil("the gas of a transaction that authorizes", (it) => {
         dropping,
       );
       assert.strictEqual(receipt.type, "eip7702");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("nor of one that cannot measure several: a list after another call is not split", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const authorization = yield* signedByBob(simple7702.address);
+      const nonce = yield* nonceOf(alice.address);
+      const list = { authorizationList: [authorization] };
+      // the second call may be refused alone too: the first would then be paid for nothing
+      const later = Tx.send([pay, pay], { fields: [{}, list] });
+      const priced = Tx.send([pay, pay], { fields: [{ gas: 30_000n }, list] });
+      const old = Refusing.over({ methods: ["eth_simulateV1"] });
+      for (const refused of [later.pipe(old), later.pipe(dropping), priced.pipe(old)]) {
+        const error = yield* Effect.flip(refused);
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      }
+      assert.strictEqual(yield* nonceOf(alice.address), nonce);
+      // in the first call it is found before anything is sent: such a node may measure it alone
+      const receipts = yield* Tx.send([pay, pay], { fields: [list, {}] }).pipe(old);
+      const types = receipts.map(({ type }) => type);
+      assert.deepStrictEqual(types, ["eip7702", "eip1559"]);
+      const delegated = yield* Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address), old);
+      assert.strictEqual(delegated.length, 2);
+      assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
+      // and nothing is asked of it when the gas of the second is set
+      const set = yield* Tx.send([pay, pay], {
+        fields: [{ gas: 30_000n }, { ...(yield* again), gas: 100_000n }],
+      }).pipe(old);
+      assert.strictEqual(set.length, 2);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
