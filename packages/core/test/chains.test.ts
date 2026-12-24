@@ -4,10 +4,12 @@ import * as viem from "viem/chains";
 import { address as MULTICALL3 } from "../src/call/batching/multicall3.ts";
 import * as chains from "../src/chains.ts";
 import { Chain } from "../src/index.ts";
+import { deployedAt, make as remember } from "../src/call/batching/memory.ts";
 
 const names = [
   "mainnet",
   "sepolia",
+  "hoodi",
   "base",
   "baseSepolia",
   "optimism",
@@ -15,8 +17,32 @@ const names = [
   "arbitrum",
   "arbitrumSepolia",
   "polygon",
+  "polygonAmoy",
+  "bsc",
+  "bscTestnet",
+  "avalanche",
+  "avalancheFuji",
+  "gnosis",
+  "linea",
+  "lineaSepolia",
+  "scroll",
+  "mantle",
+  "celo",
+  "celoSepolia",
+  "worldchain",
+  "ink",
+  "soneium",
+  "zora",
+  "katana",
+  "berachain",
+  "sonic",
+  "monad",
+  "hyperEvm",
+  "plasma",
   "anvil",
 ] as const;
+
+const ENS = chains.mainnet.contracts!.ensUniversalResolver!.address;
 
 /** What viem says of a chain, in the words of this package. A field viem leaves out is left out. */
 const ported = (chain: viem.Chain) => {
@@ -24,6 +50,8 @@ const ported = (chain: viem.Chain) => {
   for (const name of ["multicall3", "ensUniversalResolver"] as const) {
     const contract = chain.contracts?.[name];
     if (contract !== undefined && "address" in contract && contract.blockCreated !== undefined) {
+      // Linea and Berachain have a registry of their own, and a resolver that is not that of ENS
+      if (name === "ensUniversalResolver" && contract.address.toLowerCase() !== ENS) continue;
       contracts[name] = {
         address: contract.address.toLowerCase(),
         blockCreated: BigInt(contract.blockCreated),
@@ -49,18 +77,132 @@ const ported = (chain: viem.Chain) => {
 };
 
 /**
- * Where this package says what viem does not: each is measured by `vp run verify:chains`, but
- * `local`, which says what the library does with the answers read on the chain.
+ * Where this package does not say what viem says. What a node can tell, a URL that answers and
+ * the time between two blocks, is measured by `vp run verify:chains`. The names, the symbols and
+ * the explorers are those of the documentation of each chain, or of `ethereum-lists/chains`.
+ * `local` says what the library does with the answers read on the chain.
  */
 const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
-  // viem gives Sepolia no block time. Its slots are those of Ethereum.
+  // viem gives neither testnet a block time. Their slots are those of Ethereum.
   sepolia: { blockTime: Duration.seconds(12) },
+  hoodi: { blockTime: Duration.seconds(12) },
+  polygonAmoy: {
+    // the node viem names alone times out on most `eth_getLogs`
+    rpc: {
+      http: ["https://polygon-amoy-bor-rpc.publicnode.com", "https://polygon-amoy.drpc.org"],
+      webSocket: ["wss://polygon-amoy.drpc.org"],
+    },
+    blockTime: Duration.seconds(1),
+  },
+  bsc: {
+    // the node viem names refuses most requests, and those of BNB Chain every `eth_getLogs`
+    rpc: {
+      http: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org"],
+      webSocket: ["wss://bsc-rpc.publicnode.com"],
+    },
+    blockTime: Duration.millis(450),
+  },
+  bscTestnet: {
+    rpc: {
+      http: [
+        "https://bsc-prebsc-dataseed.bnbchain.org",
+        "https://bsc-testnet-dataseed.bnbchain.org",
+      ],
+    },
+    blockTime: Duration.millis(450),
+  },
+  avalanche: {
+    explorers: [{ name: "SnowScan", url: "https://snowscan.xyz" }],
+    blockTime: Duration.seconds(1),
+  },
+  avalancheFuji: {
+    nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
+    rpc: {
+      http: ["https://api.avax-test.network/ext/bc/C/rpc"],
+      webSocket: ["wss://api.avax-test.network/ext/bc/C/ws"],
+    },
+    blockTime: Duration.millis(1500),
+  },
+  linea: {
+    name: "Linea",
+    // the WebSocket viem names does not open
+    rpc: { http: ["https://rpc.linea.build"] },
+    explorers: [{ name: "Lineascan", url: "https://lineascan.build" }],
+    blockTime: Duration.seconds(9),
+    sourceId: 1,
+  },
+  lineaSepolia: {
+    name: "Linea Sepolia",
+    rpc: { http: ["https://rpc.sepolia.linea.build"] },
+    explorers: [{ name: "Lineascan", url: "https://sepolia.lineascan.build" }],
+    blockTime: Duration.seconds(4),
+    sourceId: 11_155_111,
+  },
+  scroll: {
+    rpc: { http: ["https://rpc.scroll.io"] },
+    blockTime: Duration.seconds(2),
+    sourceId: 1,
+  },
+  mantle: {
+    nativeCurrency: { name: "Mantle", symbol: "MNT", decimals: 18 },
+    rpc: { http: ["https://rpc.mantle.xyz"], webSocket: ["wss://wss.mantle.xyz"] },
+    explorers: [{ name: "Mantlescan", url: "https://mantlescan.xyz" }],
+    blockTime: Duration.seconds(2),
+    sourceId: 1,
+  },
+  celo: {
+    rpc: { http: ["https://forno.celo.org"], webSocket: ["wss://forno.celo.org/ws"] },
+    explorers: [{ name: "Celoscan", url: "https://celoscan.io" }],
+    sourceId: 1,
+  },
+  celoSepolia: {
+    name: "Celo Sepolia",
+    nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+    explorers: [{ name: "Blockscout", url: "https://celo-sepolia.blockscout.com" }],
+    sourceId: 11_155_111,
+  },
+  ink: {
+    rpc: {
+      http: ["https://rpc-gel.inkonchain.com", "https://rpc-qnd.inkonchain.com"],
+      webSocket: ["wss://rpc-qnd.inkonchain.com"],
+    },
+    blockTime: Duration.seconds(1),
+  },
+  soneium: { name: "Soneium" },
+  zora: { rpc: { http: ["https://rpc.zora.energy"] } },
+  katana: {
+    explorers: [{ name: "KatanaScan", url: "https://katanascan.com" }],
+    blockTime: Duration.seconds(1),
+    sourceId: 1,
+  },
+  sonic: {
+    explorers: [{ name: "SonicScan", url: "https://sonicscan.org" }],
+    blockTime: Duration.seconds(2),
+  },
+  hyperEvm: {
+    // the node viem names answers for any past block with the state of the latest one
+    rpc: {
+      http: ["https://hyperliquid-rpc.publicnode.com", "https://rpc.hyperliquid.xyz/evm"],
+    },
+    blockTime: Duration.seconds(1),
+  },
   // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
   anvil: { local: true },
 };
 
+/** Where Multicall3 is in the state the chain started from. */
+const fromTheStart: ReadonlyArray<Chain.Chain> = [
+  chains.celoSepolia,
+  chains.worldchain,
+  chains.ink,
+  chains.soneium,
+  chains.katana,
+  chains.berachain,
+  chains.plasma,
+];
+
 describe("the chains of @ethect/core/chains", () => {
-  it("are these ten", () => {
+  it("are these", () => {
     assert.deepStrictEqual(Object.keys(chains).sort(), [...names].sort());
   });
 
@@ -81,13 +223,21 @@ describe("the chains of @ethect/core/chains", () => {
     assert.doesNotThrow(() => structuredClone({ ...chain, blockTime: undefined }));
   });
 
-  it("have each an id of their own, and a first URL that needs no key", () => {
+  it("have each an id of their own, and URLs that need no key", () => {
     const all = Object.values(chains);
     assert.strictEqual(new Set(all.map((chain) => chain.id)).size, all.length);
     for (const chain of all) {
-      const first = new URL(chain.rpc.http[0]!);
-      assert.strictEqual(first.protocol, chain === chains.anvil ? "http:" : "https:", chain.name);
-      assert.strictEqual(first.username + first.password + first.search, "", chain.name);
+      const { http, webSocket = [] } = chain.rpc;
+      assert.isAbove(http.length, 0, chain.name);
+      for (const [urls, protocol] of [
+        [http, chain === chains.anvil ? "http:" : "https:"],
+        [webSocket, chain === chains.anvil ? "ws:" : "wss:"],
+      ] as const) {
+        for (const url of urls.map((url) => new URL(url))) {
+          assert.strictEqual(url.protocol, protocol, chain.name);
+          assert.strictEqual(url.username + url.password + url.search, "", chain.name);
+        }
+      }
     }
   });
 
@@ -99,8 +249,22 @@ describe("the chains of @ethect/core/chains", () => {
       }
       const multicall3 = chain.contracts?.multicall3;
       assert.strictEqual(multicall3?.address, MULTICALL3, chain.name);
-      // a block before which nothing is asked of it
-      assert.isAbove(Number(multicall3?.blockCreated), 0, chain.name);
+      // a block before which nothing is asked of it, or none
+      assert.strictEqual(multicall3?.blockCreated === 0n, fromTheStart.includes(chain), chain.name);
+    }
+  });
+
+  it("read the first block through a Multicall3 that is there from the start", () => {
+    const { blockCreated } = chains.ink.contracts!.multicall3!;
+    assert.isTrue(deployedAt(remember(blockCreated), "earliest"));
+    assert.isTrue(deployedAt(remember(blockCreated), 0n));
+    assert.isFalse(deployedAt(remember(chains.base.contracts!.multicall3!.blockCreated), 0n));
+  });
+
+  it("have explorers whose URL a path can follow", () => {
+    for (const chain of Object.values(chains)) {
+      if (chain === chains.anvil) continue;
+      assert.match(chain.explorers?.[0]?.url ?? "", /^https:\/\/[^/]+$/, chain.name);
     }
   });
 
@@ -114,7 +278,7 @@ describe("the chains of @ethect/core/chains", () => {
         .filter((chain) => chain.testnet === true)
         .map((chain) => chain.id)
         .sort((a, b) => a - b),
-      [84_532, 421_614, 11_155_111, 11_155_420],
+      [97, 43_113, 59_141, 80_002, 84_532, 421_614, 560_048, 11_142_220, 11_155_111, 11_155_420],
     );
   });
 });

@@ -25,9 +25,41 @@ expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" |
 // for two things: the blocks a program watches, and the shape of a block on the wire
 expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, "Block">>();
 
-// a few chains, each a constant of its own: a program ships the ones it names
-type Mainnets = "mainnet" | "base" | "optimism" | "arbitrum" | "polygon";
-type Testnets = "sepolia" | "baseSepolia" | "optimismSepolia" | "arbitrumSepolia";
+// the chains, each a constant of its own: a program ships the ones it names
+type Mainnets =
+  | "mainnet"
+  | "base"
+  | "optimism"
+  | "arbitrum"
+  | "polygon"
+  | "bsc"
+  | "avalanche"
+  | "gnosis"
+  | "linea"
+  | "scroll"
+  | "mantle"
+  | "celo"
+  | "worldchain"
+  | "ink"
+  | "soneium"
+  | "zora"
+  | "katana"
+  | "berachain"
+  | "sonic"
+  | "monad"
+  | "hyperEvm"
+  | "plasma";
+type Testnets =
+  | "sepolia"
+  | "hoodi"
+  | "baseSepolia"
+  | "optimismSepolia"
+  | "arbitrumSepolia"
+  | "polygonAmoy"
+  | "bscTestnet"
+  | "avalancheFuji"
+  | "lineaSepolia"
+  | "celoSepolia";
 expectType<Same<keyof typeof Chains, Mainnets | Testnets | "anvil">>();
 expectType<Same<(typeof Chains)[keyof typeof Chains], Core.Chain.Chain>>();
 // the chains are an entry of their own: the main one has the module that makes one
