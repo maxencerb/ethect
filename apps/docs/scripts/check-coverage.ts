@@ -5,19 +5,21 @@
  *
  * What is public is read from the built package, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`,
- *   `./rpc/Log`): TypeScript names the types of the module through it in a declaration it emits;
+ *   `./chains`, `./ens`, `./mnemonic`, `./rpc`, `./testing`), and those of the word lists
+ *   (`./mnemonic/english`). Any other path is that of one module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
  *   on it is one of its exports;
- * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain;
+ * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain. Nor does
+ *   a word list: it is one value, `english` of `@ethect/core/mnemonic/english`;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/rpc` under `rpc/`,
+ *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/mnemonic` and its word lists under
+ *   `reference/mnemonic/`, `@ethect/core/rpc` under `rpc/`,
  *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
  *   `reference/chains/`;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
@@ -58,7 +60,7 @@
  * - a type an entry point exports on its own (`_`) has a place, written alone, on a page of
  *   that entry point;
  * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) has one
- *   the same way. Only the entry points of {@link ENTRIES_OF_VALUES} may export one: anywhere
+ *   the same way. Only the entry points of {@link holdsValues} may export one: anywhere
  *   else a value belongs to a module;
  * - every module has a path of its own: the one of its entry point followed by its name, and it
  *   opens the file of the module. It has no place of its own on the site: the pages of the
@@ -88,16 +90,28 @@ const coreRoot = dirname(fileURLToPath(import.meta.resolve("@ethect/core/package
 const PACKAGE = "@ethect/core";
 
 /** Where the modules of each entry point are documented: the slug prefix of their pages. */
-const HOME_OF_ENTRY: Record<string, string> = {
+const HOMES: Record<string, string> = {
   ".": "reference/",
   "./chains": "reference/chains/",
   "./ens": "reference/ens/",
+  "./mnemonic": "reference/mnemonic/",
   "./rpc": "rpc/",
   "./testing": "reference/testing/",
 };
 
-/** The entry points that export values on their own, and no module: one constant per chain. */
-const ENTRIES_OF_VALUES = new Set(["./chains"]);
+/** The path of a word list, `./mnemonic/english`, opens a file of this folder. */
+const WORDLISTS = "./dist/mnemonic/wordlists/";
+
+/**
+ * Whether an entry point exports values on their own, and no module: one constant per chain, or
+ * the one list of words.
+ */
+const holdsValues = ({ subpath, file }: Entry) =>
+  subpath === "./chains" || file.startsWith(WORDLISTS);
+
+/** Where an entry point is documented. The word lists are on the pages of the seed phrases. */
+const homeOf = ({ subpath, file }: Entry): string | undefined =>
+  HOMES[file.startsWith(WORDLISTS) ? "./mnemonic" : subpath];
 
 // --- the documentation -----------------------------------------------------
 
@@ -422,6 +436,8 @@ interface Entry {
   subpath: string;
   /** What a program imports it by: `@ethect/core`, `@ethect/core/rpc`. */
   specifier: string;
+  /** What it opens: `./dist/rpc.mjs`. */
+  file: string;
   declarations: string;
 }
 
@@ -429,8 +445,11 @@ const manifest = JSON.parse(await readFile(join(coreRoot, "package.json"), "utf8
   exports: Record<string, string>;
 };
 const opened = Object.entries(manifest.exports).filter(([subpath]) => subpath !== "./package.json");
-/** An entry point gathers modules, and is built at the root of `dist`: `./dist/rpc.mjs`. */
-const isEntry = (file: string) => /^\.\/dist\/[^/]+$/.test(file);
+/**
+ * An entry point gathers modules, and is built at the root of `dist`: `./dist/rpc.mjs`. A word
+ * list is one too, wherever it is built: no entry point exports it.
+ */
+const isEntry = (file: string) => /^\.\/dist\/[^/]+$/.test(file) || file.startsWith(WORDLISTS);
 /** The other paths, each with the file it opens: `./Abi` opens `./dist/abi/Abi.mjs`. */
 const modulePaths = new Map(opened.filter(([, file]) => !isEntry(file)));
 const specifierOf = (subpath: string) =>
@@ -440,11 +459,12 @@ const entries: Entry[] = opened
   .map(([subpath, file]) => ({
     subpath,
     specifier: specifierOf(subpath),
+    file,
     declarations: join(coreRoot, file.replace(/\.mjs$/, ".d.mts")),
   }));
-for (const { subpath } of entries) {
-  if (HOME_OF_ENTRY[subpath] === undefined) {
-    fail(`the entry point "${subpath}" has no place on the site: add it to HOME_OF_ENTRY`);
+for (const entry of entries) {
+  if (homeOf(entry) === undefined) {
+    fail(`the entry point "${entry.subpath}" has no place on the site: add it to HOMES`);
   }
 }
 
@@ -547,7 +567,7 @@ function modulesOf(entry: Entry): Map<string, string[]> {
       continue;
     }
     if (!(target.flags & ts.SymbolFlags.Module)) {
-      if (!ENTRIES_OF_VALUES.has(entry.subpath)) {
+      if (!holdsValues(entry)) {
         throw new Error(`${entry.specifier} exports "${exported.name}", which is not a module`);
       }
       valuesOfEntry.set(entry.subpath, [
@@ -689,7 +709,7 @@ function checkModule(
   values: Record<string, unknown>,
 ) {
   moduleCount++;
-  const home = HOME_OF_ENTRY[entry.subpath] ?? "";
+  const home = homeOf(entry) ?? "";
   const isNamespace = Object.values(values).some(
     (value) => wireName(value, "method") !== undefined,
   );
@@ -759,7 +779,7 @@ for (const entry of entries) {
     }
   }
   for (const [name, exported] of modules) checkModule(entry, name, exported, values[name] ?? {});
-  const home = HOME_OF_ENTRY[entry.subpath] ?? "";
+  const home = homeOf(entry) ?? "";
   const pagesOfEntry = pages.filter((page) => under(page, home));
   const where = `the pages under ${home}`;
   for (const type of typesOfEntry.get(entry.subpath) ?? []) {
@@ -771,7 +791,7 @@ for (const entry of entries) {
     checkPlace(`${entry.specifier}: ${value}`, pagesOfEntry, [], "", value, where);
   }
   summary.push(
-    ENTRIES_OF_VALUES.has(entry.subpath)
+    holdsValues(entry)
       ? `${entry.specifier}: ${own.length} values`
       : `${entry.specifier}: ${modules.size} modules`,
   );
@@ -930,7 +950,7 @@ console.log(
     `${moduleCount} modules (${contractCount} of them contracts), ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
-    `${constants} values of an entry point (chains)`,
+    `${constants} values of an entry point (chains, word lists)`,
     `places of their own: ${placed.title} page titles, ${placed.heading} headings, ${placed.cell} table cells, ${placed.link} links to one`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),

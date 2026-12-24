@@ -20,6 +20,7 @@ import { Signer } from "@ethect/core";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Signer.privateKey(key, options?)`](/reference/signer/private-key/) | layer | A local key. Always a `Redacted`: a plain string does not compile. |
+| [`Signer.generatePrivateKey`](/reference/signer/private-key/#signergenerateprivatekey) | effect | A new private key each time it is run, as `Signer.privateKey` takes it. |
 | [`Signer.fromSign(account, options?)`](/reference/signer/from-sign/) | layer | Anything that signs a digest: a KMS, an HSM. |
 | [`Signer.make(account, options?)`](/reference/signer/make/) | layer | An account that signs transactions, messages and typed data itself. |
 | [`Signer.all(...signers)`](/reference/signer/all/) | layer | Several signers as one: `from` picks the account. |
@@ -43,6 +44,9 @@ import { Signer } from "@ethect/core";
 | [`Signer.Account`](/reference/signer/make/#signeraccount) | type | What `Signer.make` takes: an `address` and the three functions that sign. |
 | [`Signer.Unsigned`](/reference/signer/make/#unsigned) | type | A transaction with every field decided, as an `Account` signs it. |
 | [`Signer.LocalOptions`](/reference/signer/nonces/#localoptions) | type | The options of a signer that signs here: `nonces`. |
+
+The accounts of a seed phrase are a signer too, with an import of its own:
+[`Mnemonic.signer`](/reference/mnemonic/signer/).
 
 ## The services
 

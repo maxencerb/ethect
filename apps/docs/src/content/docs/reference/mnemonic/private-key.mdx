@@ -1,0 +1,107 @@
+---
+title: Mnemonic.privateKey
+description: The private key at one path of a seed phrase, for a program that needs the key itself. With the seed it is derived from, and the usual paths.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The private key at one path of a seed phrase, for a program that needs the key itself. With
+the seed it is derived from, and the usual paths.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Mnemonic.privateKey(seed, path)`](#privatekey) | function | The private key at a path. |
+| [`Mnemonic.toSeed(mnemonic, options?)`](#toseed) | function | The seed of a phrase: 64 bytes, all its keys are derived from. |
+| [`Mnemonic.path(index)`](#path) | function | `m/44'/60'/0'/0/<index>`. |
+
+## Usage
+
+[`Mnemonic.signer`](/reference/mnemonic/signer/) does these steps for a program that sends. One
+that only signs, a login or a permit, takes them one by one and gives the key to
+[`Signing.privateKey`](/reference/signing/private-key/): it ships none of the code that sends.
+
+```ts title="login.ts" {10-12}
+import { Config, Effect, Layer } from "effect";
+import { Signer, Signing } from "@ethect/core";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+// The third account of the phrase, as a signer that sends nothing.
+const Third = Layer.unwrap(
+  Effect.gen(function* () {
+    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    const seed = yield* Mnemonic.toSeed(phrase);
+    const key = yield* Mnemonic.privateKey(seed, Mnemonic.path(2));
+    return Signing.privateKey(key);
+  }),
+);
+
+const signature = Signer.signMessage("Sign in to Example").pipe(Effect.provide(Third));
+```
+
+## privateKey
+
+`Mnemonic.privateKey(seed, path)` gives `Effect<Redacted<string>, Mnemonic.Error>`: the key as
+[`Signer.privateKey`](/reference/signer/private-key/) and
+[`Signing.privateKey`](/reference/signing/private-key/) take it.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `seed` | `Redacted<Uint8Array>` | 16 to 64 bytes: what `toSeed` gives, or a seed of your own. |
+| `path` | `string` | `m`, then indexes below 2^31, a hardened one with `'` after it: `m/44'/60'/0'/0/0`. |
+
+## toSeed
+
+`Mnemonic.toSeed(mnemonic, { passphrase? })` gives `Effect<Redacted<Uint8Array>>`: the 64 bytes
+all the keys of the phrase are derived from. It takes about 5 ms, by design: guessing a
+passphrase has to be slow. A program that derives many keys makes the seed once.
+
+```ts {9,12}
+import { Effect } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+
+declare const phrase: Mnemonic.Mnemonic;
+
+/** The keys of the first hundred accounts. */
+const keys = Effect.gen(function* () {
+  // once: the slow part
+  const seed = yield* Mnemonic.toSeed(phrase);
+  const indexes = Array.from({ length: 100 }, (_, index) => index);
+  return yield* Effect.forEach(indexes, (index) =>
+    Mnemonic.privateKey(seed, Mnemonic.path(index)),
+  );
+});
+```
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `mnemonic` | `Mnemonic.Mnemonic` | A phrase that was checked, or a new one. |
+| `options.passphrase` (optional) | `Redacted<string>` | The "25th word". Another one is another seed: nothing can say that it is wrong. |
+
+## path
+
+`Mnemonic.path(index)` gives the string `m/44'/60'/0'/0/<index>`: where Foundry and viem derive
+the account at `index`, and MetaMask its accounts in order. Paths of other wallets are
+[in the guide](/guides/seed-phrases/#which-account-is-at-which-path).
+
+It checks nothing: a negative index gives a string that is no path, and `privateKey` says so.
+
+## Errors
+
+| Error | Reason | From | When |
+| --- | --- | --- | --- |
+| `Mnemonic.Error` | `"InvalidPath"` | `privateKey` | `path` is not one of BIP-32 |
+| `Mnemonic.Error` | `"InvalidSeed"` | `privateKey` | the seed is not 16 to 64 bytes. One of `toSeed` always is |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`toSeed`">
+    <Request to="program">PBKDF2 of the phrase and the passphrase: 2048 rounds of HMAC-SHA512</Request>
+  </Phase>
+  <Phase when="`privateKey`">
+    <Request to="program">one HMAC-SHA512 for the root, then one per index of the path. No request</Request>
+  </Phase>
+</Requests>

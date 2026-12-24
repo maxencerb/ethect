@@ -50,6 +50,12 @@ A program that signs and sends builds its signer with
 [`Signer.privateKey`](/reference/signer/private-key/): one layer provides both services. Two
 layers over the same key are not needed.
 
+### A key of a seed phrase
+
+[`Mnemonic.privateKey`](/reference/mnemonic/private-key/) gives the key at a path of a phrase,
+as this function takes it. A new key is
+[`Signer.generatePrivateKey`](/reference/signer/private-key/#signergenerateprivatekey).
+
 ## Returns
 
 `Layer<Signer.Signer, Signer.Error>`

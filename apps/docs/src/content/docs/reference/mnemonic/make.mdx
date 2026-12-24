@@ -1,0 +1,93 @@
+---
+title: Mnemonic.make
+description: "Checks a seed phrase someone gives: how many words it has, that each is of the list, and that the checksum holds."
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Checks a seed phrase someone gives: how many words it has, that each is of the list, and that
+the checksum holds.
+
+## Usage
+
+```ts {7}
+import { Config, Effect } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+const program = Effect.gen(function* () {
+  const typed = yield* Config.Redacted("MNEMONIC");
+  const phrase = yield* Mnemonic.make(typed, english);
+  return Mnemonic.signer(phrase);
+});
+```
+
+### What was typed in a form
+
+Each reason has its own answer for the person who typed the words. `message` is written for
+them too: it says which word is wrong by its place, and never repeats it.
+
+```ts title="import.ts" {8,11}
+import { Effect, Redacted } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+export const check = (field: string) =>
+  // the text of the field is a secret from here on
+  Mnemonic.make(Redacted.make(field), english).pipe(
+    Effect.map((phrase) => ({ phrase, problem: undefined })),
+    Effect.catchTag("MnemonicError", ({ message }) =>
+      // "Word 3 of 12 is not in the English word list"
+      Effect.succeed({ phrase: undefined, problem: message }),
+    ),
+  );
+```
+
+## Returns
+
+`Effect<Mnemonic.Mnemonic, Mnemonic.Error>`
+
+The phrase as its list writes it, in a `Redacted`. It is what
+[`Mnemonic.signer`](/reference/mnemonic/signer/) and
+[`Mnemonic.toSeed`](/reference/mnemonic/private-key/#toseed) take.
+
+## Parameters
+
+### phrase
+
+- **Type:** `Redacted<string>`
+
+The words, with any space between them. A plain string does not compile.
+
+### wordlist
+
+- **Type:** `Mnemonic.Wordlist`
+
+The list the words are of: see [the word lists](/reference/mnemonic/#the-word-lists).
+
+## Behavior
+
+- **Capitals and spaces are put right.** A line break between two words, a space at the end,
+  a first letter in capitals: each is common in what is pasted. Accents may be written in
+  either form of Unicode.
+- **Nothing else is.** A word that is not in the list is not replaced by one that looks like
+  it, and the four first letters of a word are not the word.
+- **A checksum finds most mistakes, not all.** For 12 words, one wrong phrase in 16 passes it.
+  For 24 words, one in 256. Show the address before anything is sent to it.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Mnemonic.Error` | `"WordCount"` | there are not 12, 15, 18, 21 or 24 words |
+| `Mnemonic.Error` | `"UnknownWord"` | a word is not in the list. The first one is said, by its place |
+| `Mnemonic.Error` | `"Checksum"` | every word is in the list, and the checksum is wrong |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">the words are counted, then each is looked up in the list</Request>
+  <Request to="program">the checksum is made again, with one SHA-256, and compared. No request</Request>
+</Requests>

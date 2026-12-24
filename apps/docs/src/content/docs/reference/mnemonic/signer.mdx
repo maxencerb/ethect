@@ -1,0 +1,131 @@
+---
+title: Mnemonic.signer
+description: The accounts of a seed phrase as one signer. Each path is an account, and the sender of a transaction says which one signs it.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The accounts of a seed phrase as one signer. Each path is an account, and the sender of a
+transaction says which one signs it.
+
+## Usage
+
+```ts title="accounts.ts" {11,16,18}
+import { Config, Effect, Layer } from "effect";
+import { Signer } from "@ethect/core";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+// The phrase is read from the environment as a secret, and checked.
+const Accounts = Layer.unwrap(
+  Effect.gen(function* () {
+    const typed = yield* Config.Redacted("MNEMONIC");
+    const phrase = yield* Mnemonic.make(typed, english);
+    return Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] });
+  }),
+);
+
+const program = Effect.gen(function* () {
+  const [first, second] = yield* Signer.accounts;
+  // the first account signs when nothing says
+  const mine = yield* Signer.signMessage("from the first");
+  const theirs = yield* Signer.signMessage("from the second", { from: second! });
+  return { first, mine, theirs };
+}).pipe(Effect.provide(Accounts));
+```
+
+It is what [`Tx`](/reference/tx/) sends through, as
+[`Signer.privateKey`](/reference/signer/private-key/) is. Beside a wallet or another key, put
+it in [`Signer.all`](/reference/signer/all/).
+
+### With a passphrase
+
+The passphrase of BIP-39, the "25th word", is part of what the keys are derived from. Another
+one gives other accounts, and nothing can say that it is wrong: check the address.
+
+```ts {9}
+import { Config, Effect, Layer } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+const Behind = Layer.unwrap(
+  Effect.gen(function* () {
+    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    return Mnemonic.signer(phrase, {
+      passphrase: yield* Config.Redacted("MNEMONIC_PASSPHRASE"),
+    });
+  }),
+);
+```
+
+## Returns
+
+`Layer<Signer.Signer | Signer.Sender, Mnemonic.Error>`
+
+A layer that provides what `Signer.privateKey` provides, with one account per path, in the
+order of `paths`.
+
+## Parameters
+
+### mnemonic
+
+- **Type:** `Mnemonic.Mnemonic`
+
+A phrase that was checked, by [`Mnemonic.make`](/reference/mnemonic/make/), or a new one, of
+[`Mnemonic.generate`](/reference/mnemonic/generate/). A `Redacted<string>` that was not checked
+does not compile.
+
+### options.paths (optional)
+
+- **Type:** `ReadonlyArray<string>`
+- **Default:** `[Mnemonic.path(0)]`
+
+One account per path, in order. [`Mnemonic.path(index)`](/reference/mnemonic/private-key/#path)
+is the path of the usual accounts, and any other path of BIP-32 is a string:
+`"m/44'/60'/1'/0/0"`.
+
+### options.passphrase (optional)
+
+- **Type:** `Redacted<string>`
+- **Default:** none
+
+### options.nonces (optional)
+
+- **Type:** [`Signer.Nonces`](/reference/signer/nonces/)
+- **Default:** `Signer.Nonces.serial`
+
+How nonces are handed out. Each account has a counter of its own.
+
+## Behavior
+
+- **Everything is derived when the layer is built.** The seed is made once for all the paths.
+  After that a signature costs what it costs with a private key.
+- **A path that is wrong fails the layer.** Nothing is signed.
+- **No secret is written.** No failure, message, log or span holds the phrase, the passphrase,
+  the seed or a key.
+- **Everything else is `Signer.privateKey`**: what is asked of the node, how nonces are kept,
+  what a send can fail with.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Mnemonic.Error` | `"InvalidPath"` | a path is not one of BIP-32: the layer is not built |
+
+Signing and sending fail as they do with
+[`Signer.privateKey`](/reference/signer/private-key/#errors).
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">the seed of the phrase and the passphrase: 2048 rounds of HMAC-SHA512, about 5 ms</Request>
+    <Request to="program">the key at each path, and its address. No request</Request>
+  </Phase>
+  <Phase when="a signature, a send">
+    <Request to="program">the account of `from` is found, or the first. Its key signs, here</Request>
+    <Request to="node" method="eth_sendRawTransaction">to send, after the fees, the gas and the nonce of that account</Request>
+  </Phase>
+</Requests>
