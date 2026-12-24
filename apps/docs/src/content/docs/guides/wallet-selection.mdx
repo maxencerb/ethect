@@ -109,6 +109,8 @@ that nothing asks for until the user clicks.
 - **The list starts empty and grows.** Installed wallets answer at once, and one that loads
   later is added when it does. A component that mounts late gets the whole list.
 - **Listing asks the wallets nothing.** No request, no prompt, no permission.
+- **In a wallet's own browser there is nothing to pick.**
+  [One effect connects it](/guides/inside-a-wallet/) when the page opens.
 
 ## Connecting
 
@@ -166,8 +168,6 @@ the state changes, and every component that calls `useConnection` renders again.
 - **`chainId` is where the wallet is.** Your reads still go to your node. A button brings
   the wallet back: [`Connection.switchChain(1)`](/reference/connection/switch-chain/).
 - **A reload forgets the connection.** [A cookie keeps it](/guides/ssr/#the-setup), server or not.
-- **In a wallet's own browser there is nothing to pick.**
-  [One effect connects it](/guides/inside-a-wallet/) when the page opens.
 - **Signing names no wallet.** `run(Tx.send(call))` goes to the connected one: see
   [A button with steps](/guides/transaction-button/).
 

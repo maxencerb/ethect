@@ -56,8 +56,8 @@ const onLoad = Effect.gen(function* () {
 });
 ```
 
-A disconnection is stored as well. The state then names the wallet the user left, and `reconnect`
-does not connect it again.
+A disconnection is stored as well. It names the wallet the user left, and `reconnect` does not
+connect that one.
 
 See [`Connection.toCookie`](/reference/connection/cookie/) for the cookie,
 [`Connection.toJson`](/reference/connection/json/) for what it holds, and
@@ -122,25 +122,28 @@ What storage held, usually the result of
 | --- | --- |
 | `reconnecting`, or `connected` | `reconnecting`, with the same wallet, accounts and chain |
 | `disconnected` | the same, with the wallet the user `left` if there is one |
-| `connecting`, or not given | `disconnected` |
+| `connecting` | `disconnected`, with the wallet the user `left` before if there is one |
+| not given | `disconnected` |
 
 ### options.reconnectTimeout (optional)
 
 - **Type:** `Duration.Input`
 - **Default:** `"2 seconds"`
 
-How long [`reconnect`](/reference/connection/connect/#reconnect) waits for each of these. A
-number is milliseconds.
+How long each wait of [`reconnect`](/reference/connection/connect/#reconnect) may last. A number
+is milliseconds.
 
 | It waits for | Up to | Past it |
 | --- | --- | --- |
-| the [host](/guides/inside-a-wallet/) of the page to answer `eth_accounts` | `reconnectTimeout` | goes on with the remembered wallet |
+| the [host](/guides/inside-a-wallet/) of the page to answer without a prompt | `reconnectTimeout` | goes on with the remembered wallet |
+| the user to answer the prompt of the host | no limit | |
+| the host to say its chain, after the prompt | `reconnectTimeout` | goes on with the remembered wallet |
 | the remembered wallet to be among the `Wallets` | `reconnectTimeout` | `disconnected` |
 | then that wallet's provider and its answer, together | `reconnectTimeout` again | `disconnected` |
 
-So the remembered wallet takes twice `reconnectTimeout` at most: four seconds by default. A send
-that waits for it cannot wait without end. The prompt of a host has no time limit: a person
-answers it.
+Outside a wallet, a reconnection takes twice `reconnectTimeout` at most: four seconds by default.
+Inside one, the prompt has no time limit. A send that waits for the reconnection waits for the
+user too.
 
 The first wait is only for a list that may still grow. Over
 [`Wallets.of`](/reference/wallets/#of), or `Wallets.browser` where there is no `window`, a

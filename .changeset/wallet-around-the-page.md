@@ -11,8 +11,8 @@ runtime.runFork(Connection.reconnect);
 
 - `Wallet.host` is set for a page in an app made with React Native, in Coinbase Wallet, and in Trust Wallet on a phone.
 - `Wallets.map(change)` changes the wallets of a source: to mark another host, or none.
-- `Wallet.disconnect` ends what a wallet keeps open for the app, such as a session with a phone. `Connection.disconnect` runs it.
-- `Connection.Disconnected` has `left`, the `id` of the wallet the user disconnected, or refused when the page asked by itself. It is stored, and `reconnect` does not connect that wallet again: a click does.
+- `Wallet.disconnect` ends what a wallet keeps open for the app, such as a session with a phone. `Connection.disconnect` runs it, for the connected wallet and for one that is still being asked. A `Connection.connect` to the same wallet waits for it to end.
+- `Connection.Disconnected` has `left`, the `id` of the wallet the user disconnected, or refused when the page asked by itself. It is stored, and `reconnect` does not connect that wallet again: a click does. `Connection.Connecting` has it too, until the new wallet is connected.
 - `Wallets.all` keeps the errors and the requirements of its sources in its type.
 
 Breaking changes:

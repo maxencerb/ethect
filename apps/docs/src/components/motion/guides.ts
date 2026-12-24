@@ -838,7 +838,7 @@ export const guides = {
             ["select", ["host", "last wallet"], "Wallet", "host"],
             ["Wallet", "eth_accounts", "Accounts", "[]"],
             ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
-            ["Wallet", "eth_chainId", "State", "Connected"],
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
           ],
         },
         names: ["Find", "Ask", "Prompt", "Connect"],
@@ -863,7 +863,7 @@ export const guides = {
         demo: {
           api: "Connection.reconnect → 4001",
           moves: [
-            ["Wallet", "accounts?", "Answer", "4001"],
+            ["Wallet", "accounts?", "Answer", "4001", true],
             ["store", "host", "Left", "host"],
             ["test", ["host", "left"], "Next visit", "No prompt"],
           ],
@@ -874,7 +874,7 @@ export const guides = {
           ["Program", "Set `disconnected`, with the wallet as `left`.", "State: disconnected"],
           [
             "Program",
-            "`reconnect` finds the host in `left`. It asks nothing until a click.",
+            "With the state in a cookie, `reconnect` finds the host in `left`. It asks nothing until a click.",
             "Wait for a click",
           ],
         ],

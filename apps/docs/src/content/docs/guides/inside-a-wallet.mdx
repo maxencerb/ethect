@@ -3,23 +3,30 @@ title: Inside a wallet's browser
 description: A page opened in the app of a wallet has no wallet to pick. One effect connects it when it opens, and the same effect restores the last connection in any other browser.
 ---
 
-import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 People open your page in the browser of their wallet's app: Coinbase Wallet, MetaMask, Rainbow.
 There is no wallet to pick there, and they expect to be connected.
-[`Connection.reconnect`](/reference/connection/connect/#reconnect) does it. Run it once, when the
-page opens.
+Run [`Connection.reconnect`](/reference/connection/connect/#reconnect) once, when the page opens:
+it connects them.
 
-<Files>
-```tsx title="main.tsx" {6} uses="guides/wallet-selection/ethect.tsx"
+```ts {6} uses="guides/ssr/ethect.tsx"
 import { Connection } from "@ethect/core";
 import { runtime } from "./ethect";
 
-// Where your app starts. The wallet around the page, or else the one of the last visit.
-// Neither: the page stays disconnected, and shows its picker.
+// When the page opens. In a wallet's browser, it connects that wallet.
+// Elsewhere, it restores the last connection.
 runtime.runFork(Connection.reconnect);
 ```
-```tsx title="Account.tsx" {9,17-20} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
+
+Take the `ethect.tsx` of [Render on the server](/guides/ssr/#the-setup), with or without a server:
+it already ends with this line. It also keeps the connection in a cookie, so a user who said no is
+not asked again at the next visit.
+
+`Account` then shows the connection. Its `WalletPicker.tsx` is the one of
+[Let the user pick a wallet](/guides/wallet-selection/).
+
+```tsx title="Account.tsx" {8,17,21-24} uses="guides/ssr/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
 import { Address, Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
 import { WalletPicker } from "./WalletPicker";
@@ -27,28 +34,26 @@ import { WalletPicker } from "./WalletPicker";
 export function Account() {
   const connection = useConnection({ status: "disconnected" });
   // The wallet the page runs inside, if there is one.
-  const wallets = useWallets();
-  const host = wallets.find((wallet) => wallet.host);
+  const host = useWallets().find((wallet) => wallet.host);
 
   if (connection.status === "connecting" || connection.status === "reconnecting") {
     return <p>Connecting…</p>;
   }
   if (connection.status === "connected") {
-    return <p>{Address.checksum(connection.accounts[0])}</p>;
+    return (
+      <p>
+        {Address.checksum(connection.accounts[0])}{" "}
+        <button onClick={() => void run(Connection.disconnect)}>Disconnect</button>
+      </p>
+    );
   }
-  // Disconnected inside a wallet: the user said no, or left. One button, and no list.
+  // The user said no, or left. One button, and no list.
   if (host) {
     return <button onClick={() => void run(Connection.connect(host))}>Connect {host.name}</button>;
   }
   return <WalletPicker />;
 }
 ```
-</Files>
-
-`ethect.tsx` and `WalletPicker.tsx` are the files of
-[Let the user pick a wallet](/guides/wallet-selection/). Nothing in them changes. If your page is
-rendered on a server, it already runs `Connection.reconnect`: see
-[Render on the server](/guides/ssr/).
 
 ## When the page opens
 
@@ -57,13 +62,14 @@ The wallet the page runs inside is its **host**. In the list of wallets, it has 
 | The page | `Connection.reconnect` |
 | --- | --- |
 | is in a wallet that already gave it an account | connects it, with no prompt |
-| is in a wallet for the first time | asks for an account: the wallet prompts, once |
+| is in a wallet for the first time | asks for an account: the wallet prompts |
+| is in a wallet its user left | asks nothing: the state stays `disconnected` |
 | is in a wallet, and remembers another one | connects the wallet it is in |
 | is in a browser, and remembers a wallet | connects the remembered wallet, with no prompt |
 | is in a browser, and remembers none | does nothing: the state is `disconnected` |
 
-While the host is asked, the state is `connecting`. Show that, and no button: there is nothing to
-click yet.
+While the host is asked, the state is `connecting`, or still `reconnecting` when the host is also
+the wallet of the last visit. Show that instead of a button.
 
 :::note[The prompt]
 Outside a wallet, `reconnect` never prompts. Inside one it has to: MetaMask, Rabby and Rainbow
@@ -72,12 +78,13 @@ give a new page no account before their user agrees.
 
 ## When the user says no
 
-A user who refuses the prompt, or who clicks Disconnect, has left the wallet. The state says which
-one: `{ status: "disconnected", left: "io.metamask.mobile" }`.
+A user can refuse the prompt, or click Disconnect later. The state then names the wallet they left:
+`{ status: "disconnected", left: "io.metamask.mobile" }`.
 
-The page does not connect that wallet by itself again. A click does, and the wallet is then no
-longer left. To remember it on the next visit, store the state in a cookie, as
-[Render on the server](/guides/ssr/#the-setup) does.
+`reconnect` does not ask that wallet again. A click on your button does, and clears `left`.
+
+`left` is part of the state. Without [the cookie](/guides/ssr/#the-setup), a reload forgets it, and
+the wallet prompts again.
 
 ## Which wallets are recognized
 
@@ -95,8 +102,8 @@ strict on purpose: a browser extension taken for a host would prompt as the page
 
 ### Add one
 
-[`Wallets.map`](/reference/wallets/#map) changes the wallets of a source. Give the result to your
-app in place of `Wallets.browser`.
+[`Wallets.map`](/reference/wallets/#map) changes the wallets of a list. In `ethect.tsx`, write
+`Layer.provideMerge(Sources)` where it has `Layer.provideMerge(Wallets.browser)`.
 
 ```ts {4-8}
 import { Wallets } from "@ethect/core";
@@ -114,32 +121,51 @@ const Sources = Wallets.browser.pipe(
 
 With no host, `reconnect` only restores the last connection, and never prompts.
 
-```ts {3}
+```ts {4}
 import { Wallets } from "@ethect/core";
 
-const Sources = Wallets.browser.pipe(Wallets.map((wallet) => ({ ...wallet, host: false })));
+const Sources = Wallets.browser.pipe(
+  Wallets.map((wallet) => ({ ...wallet, host: false })),
+);
 ```
 
 ## Test it
 
-Mark a [`TestWallet`](/reference/testing/test-wallet/) as the host. It is asked like a real one.
-It answers from a node, so run this with the layer of a local one, as
-[Testing](/guides/testing/) does.
+A [`MockProvider`](/reference/testing/mock-provider/) plays the wallet's app. This one does not
+know the page yet, and its user says no.
 
-```ts {10}
+```ts title="host.test.ts" {17,24,26-29}
+import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { type Address, Connection, Wallets } from "@ethect/core";
-import { TestWallet } from "@ethect/core/testing";
+import { Connection, Wallets } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+import { MockProvider } from "@ethect/core/testing";
 
-declare const alice: Address.Address;
+const provider = MockProvider.make([
+  MockProvider.handler(Wallet.accounts, () => Effect.succeed([])),
+  MockProvider.handler(Wallet.requestAccounts, () =>
+    Effect.fail({ code: 4001, message: "User rejected the request" }),
+  ),
+]);
+const host: Wallets.Wallet = {
+  id: "com.example.wallet",
+  name: "Example",
+  provider: Effect.succeed(provider),
+  host: true,
+};
+const App = Connection.layer().pipe(Layer.provide(Wallets.of([host])));
 
-const opened = Effect.gen(function* () {
-  const { wallet } = yield* TestWallet.make({ accounts: [alice] });
-  return yield* Connection.reconnect.pipe(
-    Effect.provide(Connection.layer().pipe(Layer.provide(Wallets.of([{ ...wallet, host: true }])))),
-  );
-  // { status: "connected", wallet: "test.wallet", accounts: [alice], chainId: 31337 }
-});
+it.effect("a user who refuses is not asked again", () =>
+  Effect.gen(function* () {
+    const refused = yield* Connection.reconnect;
+    assert.deepStrictEqual(refused, { status: "disconnected", left: "com.example.wallet" });
+    yield* Connection.reconnect;
+    assert.deepStrictEqual(
+      provider.requests.map((request) => request.method),
+      ["eth_accounts", "eth_requestAccounts"],
+    );
+  }).pipe(Effect.provide(App)),
+);
 ```
 
 ## Under the hood
@@ -159,13 +185,14 @@ const opened = Effect.gen(function* () {
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
   </Phase>
-  <Phase when="the wallet fails, or does not answer `eth_accounts` in 2 s">
+  <Phase when="the wallet fails, or does not answer in 2 s without a prompt">
     <Request to="program">goes on with the remembered wallet, as in any browser</Request>
   </Phase>
 </Requests>
 
-Some apps give the page its wallet late, once it has loaded. `reconnect` has ended by then, and
-the wallet is connected all the same, unless the user connected or disconnected one meanwhile.
+Some apps announce their wallet after the page has loaded. It is connected when it does, unless the
+user connected or disconnected a wallet meanwhile. A host that did not answer, and gives another
+provider later, waits for a click.
 
 `host` says which wallet to ask. It proves nothing about the user or the app, since any page or
 extension can set these marks. What an account may do is proved by a
