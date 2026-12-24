@@ -31,8 +31,8 @@ const sendAll = (calls: ReadonlyArray<Call.Call>, suffix: Hex.Hex) =>
   Tx.send(calls.map(Call.suffix(suffix)));
 ```
 
-[Say which app sent it](/guides/transactions/#say-which-app-sent-it) does this for every signer
-an app meets.
+[Say which app sent it](/guides/transactions/#say-which-app-sent-it) does this for all an app
+sends, and leaves it to a wallet that can add the code itself.
 
 ## attribution
 
@@ -93,8 +93,9 @@ you do not know.
 ## Behavior
 
 - **A smart account needs the wallet's capability.** It wraps your calls in its own calldata, and
-  a suffix counts at the end of that. Ask the wallet with
-  [`Tx.capabilities`](/reference/tx/options/#capabilities).
+  a suffix counts at the end of that alone. Ask the wallet for `dataSuffix` with
+  [`Tx.capabilities`](/reference/tx/options/#capabilities). With one that
+  lacks it, the code does not count.
 - **Use the suffix or the capability, not both.** With both, the bytes are paid for twice. They
   count once.
 - **A deployment is left as it is.** What follows its code is read by its constructor.
@@ -102,4 +103,3 @@ you do not know.
   the last suffix is read: give all your codes to one `Call.attribution`.
 - **It goes before or after [`Tx.value`](/reference/tx/options/), and before the verb.** It
   changes a call, so it is not an option of `Tx.send`.
-- **A read takes one too.** The node runs it with the bytes, and the answer is the same.

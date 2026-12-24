@@ -199,8 +199,9 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 A code after the calldata says which app a transaction came from (ERC-8021). On Base it is your
 Builder Code. Only a wallet knows where a smart account keeps it, so one that has the capability
-`dataSuffix` is asked to add it. For any other signer, [`Call.suffix`](/reference/call/suffix/)
-adds it to each call.
+`dataSuffix` is asked to add it. For any other signer that sends an ordinary transaction,
+[`Call.suffix`](/reference/call/suffix/) adds it to each call. In a smart account whose wallet
+lacks `dataSuffix`, the code does not count.
 
 ```ts {16,17}
 import { Effect, Schema } from "effect";
@@ -213,7 +214,7 @@ const takesSuffix = Schema.is(
   Schema.Struct({ dataSuffix: Schema.Struct({ supported: Schema.Literal(true) }) }),
 );
 
-/** `Tx.send`, for this app: every transaction says where it came from. */
+/** `Tx.send`, for this app: its transactions say where they came from. */
 export const send = <C extends Call.Call<any, any, any>>(calls: ReadonlyArray<C>) =>
   Effect.gen(function* () {
     const { all } = yield* Signer.capabilities();
