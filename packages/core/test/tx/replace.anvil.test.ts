@@ -7,7 +7,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { Alice, alice, bob, type Sent, transactions } from "../signer/local/kit.ts";
-import { afterwards, aLook, eventually, quickly } from "./kit.ts";
+import { afterwards, aheadOfTime, aLook, eventually, quickly, TEN_SECONDS } from "./kit.ts";
 
 const gwei = 10n ** 9n;
 
@@ -302,6 +302,30 @@ anvil("Tx.wait: one of several at a nonce", (it) => {
       assert.isUndefined(waiting.pollUnsafe());
       yield* Chain.mine();
       yield* says(which, winner, Fiber.join(waiting));
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a reorg after the wait: the cancellation goes again, and never the payment", () =>
+    Effect.gen(function* () {
+      const before = yield* balance;
+      const first = yield* pays(5n);
+      const last = yield* Tx.cancel(first);
+      const cancellation = last.others![0]!.at(-1)!;
+      yield* Chain.mine();
+      const said = { reason: "cancelled", replacedBy: cancellation } as const;
+      assert.deepStrictEqual(yield* end(last), said);
+      // the node has neither any more
+      yield* Chain.reorg(1);
+      assert.isNull(yield* seen(cancellation));
+      const clock = aheadOfTime();
+      yield* clock.skip(TEN_SECONDS);
+      const waiting = yield* Effect.forkChild(end(last).pipe(clock.provide));
+      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), {
+        until: () => waiting.pollUnsafe() !== undefined,
+        times: 60,
+      });
+      assert.deepStrictEqual(yield* Fiber.join(waiting), said);
+      assert.strictEqual(yield* balance, before);
     }).pipe(Effect.provide(Alice)),
   );
 

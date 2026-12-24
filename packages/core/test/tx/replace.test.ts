@@ -172,6 +172,20 @@ describe("Tx.speedUp: a payment that is over", () => {
     ),
   );
 
+  it.effect("lost, and refused there: the nonce is the next send's", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.forget(0);
+        yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+        node.state.refuses = (raw) => (valueOf(raw) === 7n ? "transaction underpriced" : undefined);
+        yield* Effect.flip(Tx.speedUp(first, { fees }));
+        assert.deepStrictEqual((yield* send(set, 3n)).nonces, [0]);
+        assert.deepStrictEqual(node.paid(), [3n]);
+      }),
+    ),
+  );
+
   it.effect("the nonce is used: nothing is sent, whatever the words of the node", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -203,6 +217,20 @@ describe("Tx.speedUp and Tx.cancel of a list", () => {
         assert.deepStrictEqual(calls.slice(error.failedAt), []);
         assert.strictEqual(error.cause._tag, "SignerError");
         assert.include(error.message, "Some of the transactions were replaced, and one was not");
+      }),
+    ),
+  );
+
+  it.effect("a raise goes first to last, and a cancellation last to first", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n), pay(bob.address, 3n)];
+        const first = yield* sent(alice.address, calls, { fields: set });
+        node.state.count = 0;
+        const raised = yield* Tx.speedUp(first, { fees });
+        yield* Tx.cancel(raised, { fees: { maxFeePerGas: 2n * 10n ** 12n } });
+        const nonces = node.sends.map((raw) => parseTransaction(raw).nonce ?? 0);
+        assert.deepStrictEqual(nonces.slice(3), [0, 1, 2, 2, 1, 0]);
       }),
     ),
   );
