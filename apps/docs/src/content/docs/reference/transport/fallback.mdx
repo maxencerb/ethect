@@ -320,8 +320,9 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
   member, after a pause.
 - **When one of them said nothing, `Timeout` counts**, whatever the others said. It is not asked
   again: each round would wait for that member as long.
-- **A silent member is left after [`Transport.Timeout`](/reference/transport/retries/#timeout).**
-  With a second node, a shorter one, such as `"5 seconds"`, reaches it sooner.
+- **A silent member is left after its own [`timeout`](/reference/transport/http/#less-time-or-more).**
+  `Transport.http(url, { timeout: "5 seconds" })` reaches the next node sooner than the default
+  of 30 seconds.
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)
   above the merged transport, and a JSON-RPC [batch](/rpc/guides/batching/) is made inside
   each HTTP member.

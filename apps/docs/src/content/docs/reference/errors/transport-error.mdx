@@ -33,7 +33,7 @@ const head = Eth.blockNumber().pipe(
 | Reason | Fields | Means | Raised by |
 | --- | --- | --- | --- |
 | `Unreachable` | `unsent` (optional) | No connection could be made. Over HTTP, also one that was cut before the end of the answer. `unsent` is `true` when the request certainly did not leave: a socket knows that it has no connection. | every transport |
-| `Timeout` | | The node did not answer within [`Transport.Timeout`](/reference/transport/retries/#timeout), 30 seconds by default. | HTTP, WebSocket, IPC |
+| `Timeout` | | The node did not answer in time: 30 seconds, or [what you gave it](/reference/transport/retries/#timeout). | HTTP, WebSocket, IPC |
 | `WrongChain` | `expected`, `actual` | The node is on chain `actual`, and the transport was given for `expected`. Its answers are not used, and no transaction is sent to it. | the layer of a chain, a merged transport |
 | `HttpStatus` | `status`, `body`, `retryAfter` (optional) | The server answered with a non-2xx status and a body that is not JSON-RPC. `retryAfter` is the wait it asks for, a `Duration`. | HTTP |
 | `ConnectionLost` | | The socket closed while the call was in flight. | WebSocket, IPC |

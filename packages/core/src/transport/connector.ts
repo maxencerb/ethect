@@ -3,9 +3,10 @@
  * a transport: `base.pipe(Transport.http(url))`. Alone it is no layer, so a transport that
  * was not told its chain does not compile where a layer is wanted.
  */
-import { Effect, Layer } from "effect";
+import { type Duration, Effect, Layer } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import type { Subscriptions, Transport } from "./service.ts";
+import type { Node } from "./timeout.ts";
 import type { Connected, Connector } from "./Transport.ts";
 import { TransportUnknownChain } from "./unknownChain.ts";
 import { named as nameOfUrl, type Url, wrongWith } from "./url.ts";
@@ -13,21 +14,22 @@ import { named as nameOfUrl, type Url, wrongWith } from "./url.ts";
 // Declared in the file of their module, `Transport`.
 export type { Connected, Connector } from "./Transport.ts";
 
-/** Where each transport goes, as a failure or a member of a merged transport names it. */
-const names = new WeakMap<Layer.Layer<never, any, any>, string>();
+/** Where each transport goes. */
+const nodes = new WeakMap<Layer.Layer<never, any, any>, Node>();
 
-/** A transport with the name of where it goes: a host, never a secret. */
+/** A transport with the node it goes to. */
 export const named = <Transports extends Layer.Layer<never, any, any>>(
   transport: Transports,
-  name: string,
+  node: Node,
 ): Transports => {
-  names.set(transport, name);
+  nodes.set(transport, node);
   return transport;
 };
 
-/** The name of the transport of a chain. One of your own has none: it is `custom`. */
-export const nameOf = (chain: Connected<any, any>): string =>
-  names.get(chain.transport) ?? "custom";
+const custom: Node = { name: "custom" };
+
+/** The node of the transport of a chain. One of your own does not say its name: it is `custom`. */
+export const nodeOf = (chain: Connected<any, any>): Node => nodes.get(chain.transport) ?? custom;
 
 /** Whether a chain was given a transport. One that was not is reached at its public URL. */
 export const isConnected = (chain: Chain.Any): chain is Connected<unknown, Transport> =>
@@ -87,6 +89,7 @@ export const located =
   <R, Provided>(
     url: Url | URL,
     transport: Layer.Layer<Provided, never, R>,
+    timeout?: Duration.Input,
   ): Connector<R, Provided> =>
   (chain) => {
     const checked = Layer.unwrap(
@@ -98,7 +101,7 @@ export const located =
       }),
     );
     // its failure is in the type of a layer made of a chain, and of no transport
-    return connect(chain, named(checked as typeof transport, nameOfUrl(url)));
+    return connect(chain, named(checked as typeof transport, { name: nameOfUrl(url), timeout }));
   };
 
 /**

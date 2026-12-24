@@ -10,3 +10,5 @@
 | `Amount.format(99n, 6, { digits: 2 })` | `"0"` | `"0.000099"` |
 
 From one up nothing changes, and `digits: 0` still keeps the whole part alone.
+
+**A transport says how long its node has to answer:** `Transport.http(url, { timeout: "10 seconds" })`, and the same for `Transport.webSocket` and `Transport.ipc`. It holds for every request to that node, the first `eth_chainId` included, and for each member of a `Transport.fallback` on its own. `Transport.Timeout`, provided to a call, comes before it.

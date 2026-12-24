@@ -7,7 +7,7 @@ import { Reader } from "../call/Reader.ts";
 import { register } from "../internal/chain.ts";
 import { checked } from "./checked.ts";
 import { closedOf } from "./closed.ts";
-import { type Connected, isConnected, nameOf, nowhere } from "./connector.ts";
+import { type Connected, isConnected, nodeOf, nowhere } from "./connector.ts";
 import { checking, type Here, hereOf } from "./here.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
@@ -89,7 +89,7 @@ const onChain = (
       const own = hereOf(inner);
       const { through, here } =
         own === undefined
-          ? yield* checked(given, nameOf(given), request)
+          ? yield* checked(given, nodeOf(given), request)
           : { through: (send: typeof request) => send, here: checkedOnce(sent, own) };
       const service = checking(Transport.of({ request: through(request) }), here);
       register(service, given);

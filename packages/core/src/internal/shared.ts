@@ -1,11 +1,11 @@
-import { Deferred, Effect, type Exit } from "effect";
+import { Context, Deferred, Effect, type Exit } from "effect";
 import { Retries } from "../transport/retries.ts";
-import { Timeout, standard } from "../transport/timeout.ts";
+import { Timeout } from "../transport/timeout.ts";
 
 /**
  * One question that several ask at once. The first one sends it, and it is nobody's own: who
- * gives up does not take the answer from the others, and it has the default time and tries,
- * whatever the first one was given. An answer that `keeps` is given to all who come after. With
+ * gives up does not take the answer from the others, and it has the time of the node and the
+ * default tries, whatever the first one was given. An answer that `keeps` is given to all who come after. With
  * any other, the next one asks again.
  *
  * It gives what waits for the answer, once the question has left.
@@ -22,7 +22,7 @@ export const shared = <A, E, R>(
     answer = waiting;
     return question.pipe(
       Effect.provideService(Retries, {}),
-      Effect.provideService(Timeout, standard),
+      Effect.updateContext((context: Context.Context<R>) => Context.omit(Timeout)(context)),
       Effect.onExit((exit) => {
         if (!keeps(exit)) answer = undefined;
         return Deferred.done(said, exit);
