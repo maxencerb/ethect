@@ -1,24 +1,22 @@
 import { Effect } from "effect";
 import { type FormEvent, useState } from "react";
 import { Address, Amount, Connection, Signer, Tx, type Wallets } from "@ethect/core";
-import { WalletConnect } from "@ethect/walletconnect";
 import { Asking } from "./Asking.tsx";
 import { type Failure, inWords } from "./errors.ts";
-import { chain, run, type Services, useStream } from "./ethect.ts";
+import { chain, run, type Services } from "./ethect.ts";
 
 interface Props {
   readonly connection: Connection.Connected;
   readonly wallets: ReadonlyArray<Wallets.Wallet>;
+  /** The user picks another wallet. */
+  readonly onChange: () => void;
 }
 
 /** The account, one signature, and one payment. */
-export function Account({ connection, wallets }: Props) {
-  const [session] = useStream(WalletConnect.changes, []);
+export function Account({ connection, wallets, onChange }: Props) {
   const [status, setStatus] = useState("");
   const [asking, setAsking] = useState(false);
-  const wallet = wallets.find(({ id }) => id === connection.wallet);
-  // Of a phone, the list only knows WalletConnect: its session has the name of the wallet.
-  const name = (connection.wallet === "walletConnect" ? session?.peer.name : wallet?.name) ?? "";
+  const { id, name = "" } = wallets.find(({ id }) => id === connection.wallet) ?? {};
 
   /** One thing at a time: `asking` while the wallet has to be looked at. */
   const act = (action: Effect.Effect<string, Failure, Services>) => {
@@ -38,7 +36,7 @@ export function Account({ connection, wallets }: Props) {
         value: yield* Amount.parse(amount, 18),
       });
       setAsking(false);
-      setStatus(wallet?.id === "safe" ? "Waiting for the owners of the Safe…" : "Sent…");
+      setStatus(id === "safe" ? "Waiting for the owners of the Safe…" : "Sent…");
       yield* Tx.wait(pending);
       return `Paid ${amount} ether`;
     });
@@ -54,6 +52,7 @@ export function Account({ connection, wallets }: Props) {
         <span title={Address.checksum(connection.accounts[0])}>
           {short(connection.accounts[0])} in {name}
         </span>
+        {!connection.host && <button onClick={onChange}>Change wallet</button>}
         <button onClick={() => run(Connection.disconnect)}>Disconnect</button>
       </header>
       {connection.chainId !== chain.id && (
@@ -69,7 +68,7 @@ export function Account({ connection, wallets }: Props) {
         <input name="amount" aria-label="Ether" placeholder="0.01" autoComplete="off" required />
         <button disabled={asking}>Pay</button>
       </form>
-      <Asking wallet={asking ? name : undefined} />
+      {asking && <Asking wallet={{ id: connection.wallet, name }} />}
       {status && <p role="status">{status}</p>}
     </>
   );

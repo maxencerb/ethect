@@ -5,7 +5,7 @@
   "description": "One page that connects every kind of wallet",
   "type": "module",
   "scripts": {
-    "predev": "vp run @ethect/walletconnect#build",
+    "predev": "vp run @ethect/core#build && vp run @ethect/walletconnect#build",
     "dev": "vp dev",
     "build": "vp build",
     "test": "vp test",

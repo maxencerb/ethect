@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Safe, for a test</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      body > :not(iframe) {
+        display: none !important; /* what `vp dev` adds is in the frame too */
+      }
+      iframe {
+        border: 0;
+        width: 100%;
+        height: 100vh;
+      }
+    </style>
+    <script type="module" src="./safe.ts"></script>
+  </head>
+  <body>
+    <iframe src="/" title="The app"></iframe>
+  </body>
+</html>

@@ -16,18 +16,19 @@ export function Picker({ wallets, asked, error, onPick, onCancel, onClose }: Pro
   const wallet = wallets.find(({ id }) => id === asked);
   // Inside a wallet there is one to connect: the one around the page.
   const hosts = wallets.filter(({ host }) => host);
-  const listed = hosts.length > 0 ? hosts : wallets;
   return (
     <dialog ref={(dialog) => dialog?.showModal()} onClose={onClose}>
       <header>
         <h2>{wallet ? wallet.name : "Connect a wallet"}</h2>
         <button onClick={onClose}>Close</button>
       </header>
-      <Asking wallet={wallet?.name} />
       {wallet ? (
-        <button onClick={onCancel}>Back</button>
+        <>
+          <Asking wallet={wallet} connecting />
+          <button onClick={onCancel}>Back</button>
+        </>
       ) : (
-        listed.map((wallet) => (
+        (hosts.length > 0 ? hosts : wallets).map((wallet) => (
           <button key={wallet.id} onClick={() => onPick(wallet)}>
             {wallet.icon && <img src={wallet.icon} alt="" />}
             {wallet.name}
