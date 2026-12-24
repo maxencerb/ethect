@@ -345,15 +345,18 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | `{ _tag: "reverted", hashes, call?, data? }` | reads the receipts, and fails with `TxReverted` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` |
 
-A receipt says that a transaction reverted, and neither which of its calls did nor why. A signer
-that knows says it with the status, and what it does not know it leaves out.
+A receipt says that a transaction reverted. It does not say which call did, nor why. A signer
+that knows adds it to the status, and leaves out what it does not know.
 
-| Field | Holds | The `TxReverted` |
+| Field | Holds | In the `TxReverted` |
 | --- | --- | --- |
-| `call` | the call that reverted, by its place among those submitted | has it as its `call` |
-| `data` | what that call reverted with. `"0x"` is a revert with no data | has it as its `reason`, read with the `errors`. Without it, the transaction is run again to find why |
+| `call` | the index of the call that reverted, in the `calls` given to `submit`. The first is `0` | its `call` |
+| `data` | the revert data of that call alone, without what the code that ran the batch puts around it. `"0x"` when there is none | its `reason`, read with the `errors`. Absent: a transaction that reverted is run again to find why |
 
-A wallet gives neither: EIP-5792 has no place for them.
+The transaction itself may have succeeded: a user operation can revert inside one that did. Its
+receipt then says `"success"`. Without `data`, the reason is a `Revert.Unknown`.
+
+A wallet gives neither field: EIP-5792 has no place for them.
 
 A signer that could not say gives no status. That may pass, so it is asked again at the next
 head: an answer that did not read, a wallet that did not answer, or no wallet connected yet.
@@ -402,12 +405,11 @@ mined.
 - **Every transaction is waited for before the wait judges.** When all are as deep as asked,
   one that reverted fails the wait, with all the receipts.
 - **The reason of a revert is found by running the transaction again**, with `eth_call` on the
-  block before its own. The signer of a handle may give the reason itself, and then nothing is
-  run. A run that does not revert again, or a node that no longer has that
-  state, leaves a `Revert.Unknown` with no data.
-- **A handle names a call when its signer does.** Its transactions are not one per call, so its
-  receipts do not say which one reverted. A wallet does not say either: the `TxReverted` of a
-  wallet batch has no `call`. A hash from anywhere has none.
+  block before its own. A run that does not revert again, or a node that no longer has that
+  state, leaves a `Revert.Unknown` with no data. When the signer of a handle gives the reason,
+  nothing is run.
+- **Only its signer knows which call of a handle reverted.** A wallet does not say, so the
+  `TxReverted` of a wallet batch has no `call`. A hash from anywhere has none.
 - **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
   transaction among its hashes: among the calls of one step, not of a whole plan.
 - **The reason of a batch is what the wallet's code reverted with.** A wallet runs a batch with

@@ -508,6 +508,55 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
     }).pipe(quickly),
   );
 
+  /** What `Tx.send` fails with when each signature is a handle, and the one named reverts so. */
+  const failing = Effect.fnUntraced(function* (
+    calls: ReadonlyArray<(typeof poke)[number]>,
+    atomic: "supported" | "unsupported",
+    said: { readonly call?: number },
+    at = 0,
+  ) {
+    const { transactionHash } = yield* Chain.transfer;
+    const hashes = [transactionHash];
+    let signed = 0;
+    const signer = scripted({
+      capabilities: () => Effect.succeed({ atomic, unattended: false, all: {} }),
+      submit: () => Effect.sync(() => ({ ...handle, id: `${signed++}` })),
+      status: ({ id }) =>
+        Effect.succeed(
+          id === `${at}`
+            ? { _tag: "reverted", hashes, data: paused, ...said }
+            : { _tag: "included", hashes },
+        ),
+    });
+    const error = yield* Tx.send(calls).pipe(Effect.flip, signer.provide, quickly);
+    assert.instanceOf(error, Tx.Reverted);
+    return error;
+  });
+
+  it.effect("a call alone in its signature is the one that reverted, named or not", () =>
+    Effect.gen(function* () {
+      const one = yield* failing([poke[1]], "supported", {});
+      assert.deepStrictEqual([one.call, one.message.startsWith("The call at index 0")], [0, true]);
+      const third = yield* failing([poke[0], poke[0], poke[1]], "unsupported", {}, 2);
+      assert.strictEqual(third.call, 2);
+      assert.instanceOf(third.reason, PausedThere);
+      // whatever the signer says of it
+      assert.strictEqual((yield* failing(poke, "unsupported", { call: 1 }, 1)).call, 1);
+    }),
+  );
+
+  it.effect("an index that is no call of the signature is not known", () =>
+    Effect.gen(function* () {
+      for (const call of [2, 99, -1, -2, 0.5, Number.NaN]) {
+        const error = yield* failing(poke, "supported", { call });
+        assert.isFalse("call" in error, `${call}`);
+        // read as when nothing is said: with the errors of the calls, in their order
+        assert.instanceOf(error.reason, PausedHere);
+        assert.include(error.message, "A call reverted");
+      }
+    }),
+  );
+
   it.effect("its call is counted among all those sent, whatever the steps", () =>
     Effect.gen(function* () {
       const { transactionHash } = yield* Chain.transfer;
