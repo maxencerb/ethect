@@ -117,11 +117,9 @@ const sign = (step: Tx.Step, update: Update) =>
     yield* keep(sent); // for a reload while it is on its way
     yield* check(sent, step.calls, update);
   }).pipe(
-    // the wallet failed, and may have sent it before it did
-    Effect.catchTag("SignerError", (error) =>
-      Effect.sync(() => update({ status: "unsure", error })),
-    ),
-    // refused by the user, or before the wallet was asked: nothing was sent
+    // the wallet did not say whether it sent it
+    Effect.catchTag("TxLost", (error) => Effect.sync(() => update({ status: "unsure", error }))),
+    // anything else: nothing was sent
     Effect.catch((error) =>
       Effect.andThen(
         forget(step.from),
@@ -227,7 +225,8 @@ export const settled = (pending: Tx.Pending, calls: Calls) =>
 </Files>
 
 If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
-for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
+for one signature or two and waits for the blocks. It keeps what was sent too: a `TxLost` has it
+in `pending`, and a `TxPartial` in `sent`. See [Failures](/reference/tx/failures/).
 
 ## When can the user press again?
 
@@ -244,9 +243,10 @@ A deposit signed twice is paid twice. Let the user sign again only when the firs
 line. `settled` forgets the pending there, and keeps it for the other two. It asks a node that
 does not answer again by itself, every 5 seconds for a minute.
 
-**A wallet can fail after it sent.** A `SignerError` from `Tx.submit` does not say that nothing
-was signed, so the row is `unsure` too. For a batch, a click asks the wallet for its id. For one
-transaction there is no hash to ask about: only the user can say.
+**A wallet can fail after it sent.** `Tx.submit` then fails with `TxLost`, and the row is
+`unsure` too. For a batch, a click asks the wallet for its id. For one transaction there is no
+hash to ask about: only the user can say. After any other failure of `Tx.submit`, nothing was
+sent.
 
 ## The hook
 

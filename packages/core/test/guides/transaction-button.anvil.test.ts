@@ -136,11 +136,9 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       yield* keep(sent); // for a reload while it is on its way
       yield* check(sent, step.calls, update);
     }).pipe(
-      // the wallet failed, and may have sent it before it did
-      Effect.catchTag("SignerError", (error) =>
-        Effect.sync(() => update({ status: "unsure", error })),
-      ),
-      // refused by the user, or before the wallet was asked: nothing was sent
+      // the wallet did not say whether it sent it
+      Effect.catchTag("TxLost", (error) => Effect.sync(() => update({ status: "unsure", error }))),
+      // anything else: nothing was sent
       Effect.catch((error) =>
         Effect.andThen(
           forget(step.from),
@@ -835,7 +833,7 @@ anvil("guide: a button with steps", (it) => {
       );
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve: unsure", "deposit: todo"]);
-      assert.strictEqual(flow.rows![0]!.error?._tag, "SignerError");
+      assert.strictEqual(flow.rows![0]!.error?._tag, "TxLost");
       // it was sent, and there is no hash to ask about
       assert.strictEqual(yield* Erc20(usdc).allowance(alice, vault), 40n);
       assert.isUndefined(stored(alice));

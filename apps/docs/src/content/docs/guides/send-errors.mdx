@@ -30,9 +30,9 @@ export function DepositButton({ vault, me, amount }: Props) {
     );
     setText("Your deposit is on its way");
     yield* Tx.wait(pending).pipe(
-      // Reverted or dropped: it is over. Anything else says nothing of it: ask again.
+      // Over, or lost: asking again changes nothing. Otherwise nobody answered: ask again.
       Effect.retry({
-        while: (error) => !Tx.isOutcome(error),
+        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
         schedule: Schedule.spaced("5 seconds"),
       }),
     );
@@ -66,8 +66,6 @@ export const say = (error: Failure): string => {
       return ""; // they said no themselves
     case "SignerError":
       return refused(error.reason);
-    case "TimeoutError":
-      return "Your wallet did not answer. Look at its activity before you try again";
     case "TxReverted":
       return "The vault did not accept this deposit. Your tokens did not move";
     case "TxDropped":
@@ -84,6 +82,7 @@ export const say = (error: Failure): string => {
   }
 };
 
+/** The wallet or the network refused: nothing was sent. */
 const refused = (reason: Signer.Error["reason"]): string => {
   switch (reason) {
     case "InsufficientFunds":
@@ -94,23 +93,17 @@ const refused = (reason: Signer.Error["reason"]): string => {
       return "Your wallet has a request open. Answer it there, then try again";
     case "ReplacementUnderpriced":
       return "You have a transaction still pending. Speed it up or cancel it in your wallet, then try again";
-    case "AlreadyKnown":
-      return "This deposit may already be sent. Look at the activity of your wallet";
     case "ChainMismatch":
       return "Switch your wallet to Base, then try again";
     case "UnknownChain":
       return "Your wallet does not have Base yet. Add it, then try again";
     case "Unauthorized":
+    case "Disconnected":
       return "Connect your wallet to continue";
     case "Unsupported":
       return "This wallet cannot make this deposit. Try another wallet";
-    case "UnknownBatch":
-      return "This wallet does not know your deposit. Open the wallet you sent it with";
-    case "GasTooLow":
-    case "MissingNonce":
-      return "Something went wrong on our side. Nothing was sent";
     default:
-      return "We could not tell whether your wallet sent this. Look at its activity before you try again";
+      return "Something went wrong. Nothing was sent";
   }
 };
 ```
@@ -119,12 +112,14 @@ const refused = (reason: Signer.Error["reason"]): string => {
 The button submits, then waits. Once `Tx.submit` succeeds, the deposit is on its way: the page
 keeps asking how it ended, and never signs twice.
 
-When `Tx.submit` fails, nothing was sent, with two exceptions. After `"Unknown"`,
-`"Disconnected"` or a timeout the wallet may have sent it, so the person looks there first.
+When `Tx.submit` fails, nothing was sent, and the person can try again. When nobody can say, the
+failure is a `TxLost`, or your own timeout: they look in their wallet first.
+[Failures](/reference/tx/failures/) has the whole rule.
 
 ## What to say, for each reason
 
-`say` has the sentences. This is what a `reason` of `SignerError` asks of your page.
+`say` has the sentences. This is what a `reason` of `SignerError` asks of your page. Nothing was
+sent for any of them.
 
 | `reason` | What happened | Your page then |
 | --- | --- | --- |
@@ -132,15 +127,13 @@ When `Tx.submit` fails, nothing was sent, with two exceptions. After `"Unknown"`
 | `"FeeTooLow"` | the fee is below what the network takes | nothing: the next click reads the fees again |
 | `"RequestPending"` | the wallet is already asking something | nothing |
 | `"ReplacementUnderpriced"` | an earlier transaction waits at the same nonce | nothing |
-| `"AlreadyKnown"` | the network says it has this transaction | does not send it again |
 | `"ChainMismatch"` | the wallet did not switch | shows a button for [`Connection.switchChain`](/reference/connection/switch-chain/). The send already asked once |
 | `"UnknownChain"` | the wallet does not have the network | calls `Connection.switchChain(base)`, which offers to add it |
-| `"Unauthorized"` | the wallet does not give this account to the page | shows the [wallet picker](/guides/wallet-selection/) |
+| `"Unauthorized"`, `"Disconnected"` | the wallet does not give this account to the page, or is gone | shows the [wallet picker](/guides/wallet-selection/) |
 | `"Unsupported"` | the wallet, or its node, lacks the method | shows the wallet picker |
-| `"UnknownBatch"` | the wallet does not know what it is asked about | does not sign again: it may still be mined |
 | `"GasTooLow"` | the `gas` you set is too low | logs it. Leave `gas` out |
 | `"MissingNonce"` | only with a key: an [earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) | logs it |
-| `"Disconnected"`, `"Unknown"` | nobody knows: it may have been sent | logs `error.message`, which has the wallet's words |
+| anything else | the wallet refused in a way that is not known | logs `error.message`, which has the wallet's words |
 
 - **On a chain whose coin is not ETH,** use its name: `chain.nativeCurrency.symbol`.
 - **To say why the vault said no,** read `error.reason` of a `TxReverted`: see

@@ -50,14 +50,13 @@ becomes of that nonce.
 | said "nonce too low" | was used elsewhere | the count is read again, and the send is tried once more |
 | said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
-| still did not answer, or refused it after a lost answer | is kept | the send fails with the `TransportError`, and the count is read again before the next nonce is handed out |
+| still did not answer, or refused it after a lost answer | is kept | the send gives its hash, for a wait to say what became of it. The count is read again before the next nonce is handed out |
 
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.
   Sending them again is safe. Signing something else at that nonce is not.
 - **A refusal after a lost answer may be about your own transaction, mined.** The node is
   asked for it by its hash (`eth_getTransactionByHash`). When it has it, the send succeeded.
-  When it does not, the node may be behind: the send fails with the `TransportError` of the
-  lost answer.
+  When it does not, the node may be behind: the send gives the hash all the same.
 - **"already known" is checked too.** Nethermind says it, until the next block, of a
   transaction it has just refused.
 
@@ -88,7 +87,7 @@ next.
 | --- | --- |
 | nothing yet: it is the next one to hand out | goes on |
 | a transaction it sent | sends the same bytes again, and logs a warning |
-| a transaction it sent, which the node refuses now | fails the send with `Signer.Error` `"MissingNonce"`. `cause` is the refusal |
+| a transaction it sent, which the node refuses now | fails the send with `Signer.Error` `"MissingNonce"`. `cause` is the refusal. A `Tx.wait` for that transaction fails with `TxLost` once this lasts two minutes |
 | nothing it sent: another program did, or you set a nonce above it | fails the send with `"MissingNonce"` |
 | a transaction that went through a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours | goes on: the node was never given it |
 

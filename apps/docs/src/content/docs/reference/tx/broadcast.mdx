@@ -103,7 +103,8 @@ What `send` answers is what the signer acts on. The whole table is on
 - **An `RpcError` means refused.** The nonce is given back, unless the message says
   "already known", which is accepted, or "nonce too low".
 - **A `TransportError` means no answer.** `send` is called again with the same bytes: 200 ms
-  later, then twice as long each time up to 5 s, for 2 minutes. Make `send` safe to call twice
+  later, then twice as long each time up to 5 s, for 2 minutes. Then the signer gives the hash:
+  the transaction may be on its way. Make `send` safe to call twice
   with the same bytes: a node answers "already known", which is fine.
 - **A `CodecError` is read as a `TransportError`.** An answer that is no hash is no answer:
   the same bytes are sent again. Bytes that could not be written never left, and are not.
@@ -124,8 +125,8 @@ transaction is refused, a `TransportError` when nobody answered, a
 [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) is a `send` as it is. What a relay
 says in another way has to be turned into one of the three.
 
-The signer that sends fails with a [`Transport.Error`](/reference/transport/#types) alone: a
-`CodecError` reaches you as a `TransportError`, with the `CodecError` as its `cause`.
+The signer that sends fails with the `RpcError` of a refusal. No answer is no failure: it gives
+the hash, and a wait says what became of the transaction.
 
 ## Under the hood
 

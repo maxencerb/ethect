@@ -258,7 +258,7 @@ or it has forgotten it, and the batch may still be mined.
 A wallet that says it gave up proves nothing either. Ambire answers 400 for a batch that was not
 mined in 30 minutes. MetaMask answers 500 for one whose transaction was sped up, and mined under
 another hash. A person who signs again on that answer may pay twice. See
-[After a failure](/reference/tx/failures/#after-a-failure).
+[Tx.Lost](/reference/tx/failures/#txlost).
 
 ## Behavior
 
@@ -341,6 +341,18 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
+
+**A wallet can fail after it sent.** Once it was asked to send, only a clear refusal is one of the
+failures above. Anything else is [`Tx.Lost`](/reference/tx/failures/#txlost), `"unanswered"`, with
+that failure as its `cause`: tell the person to look at the activity of their wallet.
+
+| Asked to send, the wallet answers | The failure |
+| --- | --- |
+| `4001`, or a refusal of its node that is known: no funds, a fee too low | `SignerRejected`, `SignerError` |
+| `4100`, `4200`, `4901`, `4902`, `-32004`, `-32600`, `-32601`, `-32602`, `-32700` | the request was not taken: `SignerError`, or `TxUnsupported` for a batch |
+| the revert of a call | [`TxReverted`](/reference/tx/failures/#txreverted) |
+| `4900`, `-32000`, `-32603`, any other code, or what cannot be read | `TxLost` |
+| that the network has this transaction already | `TxLost` |
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
 `capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no
