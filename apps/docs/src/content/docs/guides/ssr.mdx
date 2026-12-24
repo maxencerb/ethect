@@ -88,7 +88,74 @@ if (typeof document !== "undefined") {
   runtime.runFork(Connection.reconnect);
 }
 ```
+```ts title="server.ts" {13-21,23,26-28,32-35,54-56}
+import { Config, Effect, Layer, ManagedRuntime, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Connection, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+// A name can lead to a server that its owner chose: no redirect is followed.
+const Client = FetchHttpClient.layer.pipe(
+  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+);
+
+// 1. As long as the server: its nodes, and the names, on the same mainnet.
+const Nodes = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("MAINNET_RPC_URL");
+    return Ens.layer().pipe(
+      Layer.provide(Transport.fromChains(mainnet)),
+      Layer.provideMerge(Transport.chains([mainnet.pipe(Transport.http(url)), base])),
+    );
+  }),
+).pipe(Layer.provide(Client));
+
+const server = ManagedRuntime.make(Nodes);
+
+// 2. As long as a request: its visitor. The cookie is the state, and there is no wallet.
+const Visitor = (cookies: string | null) =>
+  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
+    Layer.provideMerge(Wallets.of([])),
+  );
+
+/** What the page can do without: a second to answer, and no failure stops the page. */
+const optional = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  read.pipe(
+    Effect.timeout("1 second"),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+// The account of the cookie, its name and what it holds, or nothing.
+const header = Effect.gen(function* () {
+  const state = yield* Connection.get;
+  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
+  if (account === undefined) return undefined;
+  const [name, onMainnet, onBase] = yield* Effect.all(
+    [
+      optional(Ens.name(account)),
+      optional(Call.balance(account).pipe(Transport.on(mainnet))),
+      optional(Call.balance(account).pipe(Transport.on(base))),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return { account, name: name && Option.getOrUndefined(name), onMainnet, onBase };
+});
+
+export const load = (request: Request) =>
+  server.runPromise(header.pipe(Effect.provide(Visitor(request.headers.get("cookie")))), {
+    signal: request.signal,
+  });
+```
 </Files>
+
+:::caution[One user must never see the account of another]
+`ethect.tsx` holds one connection: it is for the browser. Never run an effect on its `runtime` on a
+server, where every visitor would share it.
+
+On a server, **the nodes live as long as the server**, and **the connection lives as long as one
+request**. `server.ts` has both, and [Reading on the server](#reading-on-the-server) explains them.
+:::
 
 `Account` uses a hook: under React Server Components it is a client component, in a file of
 its own that starts with `"use client"`.
@@ -151,78 +218,32 @@ wallet can say that it is connected.
 
 ## Reading on the server
 
-To render more than the address, read for it on the server. The runtime of `ethect.tsx` holds one
-connection: on a server it would be every visitor's. A server has two kinds of layers instead.
-
-```ts title="server.ts" {13-23,26-29,48-53}
-import { Config, Effect, Layer, ManagedRuntime, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Call, Connection, Transport, Wallets } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { Ens } from "@ethect/core/ens";
-
-// A name can lead to a server that its owner chose: no redirect is followed.
-const Client = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-);
-
-// 1. As long as the server: its nodes, and the names, on the same mainnet.
-const Nodes = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Ens.layer().pipe(
-      Layer.provide(Transport.fromChains(mainnet)),
-      Layer.provideMerge(Transport.chains([mainnet.pipe(Transport.http(url)), base])),
-    );
-  }),
-).pipe(Layer.provide(Client));
-
-const server = ManagedRuntime.make(Nodes);
-
-// 2. As long as a request: its visitor. The cookie is the state, and there is no wallet.
-const Visitor = (cookies: string | null) =>
-  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
-    Layer.provideMerge(Wallets.of([])),
-  );
-
-// The account of the cookie, its name and what it holds, or nothing.
-const header = Effect.gen(function* () {
-  const state = yield* Connection.get;
-  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-  if (account === undefined) return undefined;
-  const [name, onMainnet, onBase] = yield* Effect.all(
-    [
-      Ens.name(account).pipe(Effect.orElseSucceed(() => Option.none<string>())),
-      Call.balance(account).pipe(Transport.on(mainnet)),
-      Call.balance(account).pipe(Transport.on(base)),
-    ],
-    { concurrency: "unbounded" },
-  );
-  return { account, name: Option.getOrUndefined(name), onMainnet, onBase };
-});
-
-export const load = (request: Request) =>
-  server.runPromise(
-    header.pipe(
-      Effect.provide(Visitor(request.headers.get("cookie"))),
-      Effect.orElseSucceed(() => undefined), // a node did not answer: render without it
-    ),
-  );
-```
+To render more than the address, read for it on the server. `server.ts`, at the top of this page, has
+two kinds of layers.
 
 | | `Nodes` | `Visitor` |
 | --- | --- | --- |
 | Lives as long as | the server | one request |
 | Built | once, at the first request | for each request, from its cookie |
 | Holds | the nodes, their HTTP client, the chain id they answered | the connection of one visitor |
-| Shared by visitors | yes: nothing in it is about one of them | never |
+| Shared by visitors | yes: it holds no connection | never |
+
+Call `load(request)` in your loader, and give its result to the page. The balances are `bigint`,
+which `JSON.stringify` refuses. To send them as JSON, and to follow them in the browser:
+[With React](/guides/hydrate/#with-react).
 
 - **Do not build the nodes for each request.** Each build asks the node its chain id again before
   the first read.
+- **Kept answers are shared too, each under its own address.** One visitor's read never gets
+  another's answer. Send a page what its own render read, with [`Call.recorded`](/guides/hydrate/),
+  and never `Call.dehydrate`, which has every visitor's.
 - **What a contract answered for good is asked once** for all visitors, as the `decimals` of a
   token: see [Cache reads](/guides/caching/).
-- **A name that does not resolve does not cost the balances.** It is read with them, and its
-  failure gives no name.
+- **Each read has a second, and its own fallback.** A name whose owner chose a server that never
+  answers costs one second, and the balances stay. So does a chain whose node is away: the page has
+  the others.
+- **A visitor who left is not read for.** `signal` ends their reads when they close the page.
+- **A missing `MAINNET_RPC_URL` rejects `load`**: the server is not set up.
 - **The URL of your node stays on the server.** With `Config.Redacted` it is in no failure, no log
   and no JSON. Return from `load` what the page shows, and nothing else: a chain, a config or a
   layer has no place in it. [What the page may hold](/guides/hydrate/#what-the-page-may-hold) makes
