@@ -28,6 +28,8 @@ const unknown: Opened = { data: "0x" };
 /**
  * A reverted transaction, run again on the block before its own: what that run reverts with.
  * That of calls an account ran as one is opened: it says which call reverted, or holds its data.
+ * The account runs them by calling itself. A wallet may send a call that is alone in its batch as
+ * a transaction like any other: what the contract it calls reverts with is left as it is.
  */
 const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, atomic: boolean) {
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
@@ -48,7 +50,7 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, atomic: 
   return yield* ask(again).pipe(
     Effect.as(unknown),
     Effect.catchReason("RpcError", "ExecutionReverted", ({ data = "0x" }) =>
-      Effect.succeed(atomic ? opened(input, data) : { data }),
+      Effect.succeed(atomic && to === from ? opened(input, data) : { data }),
     ),
   );
 });
@@ -67,8 +69,8 @@ const foundOf = (
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
  * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
- * transaction was, by its place among them, when that is known. In an `atomic` one it is what
- * the account gave that says it.
+ * transaction was, by its place among them, when that is known. In an `atomic` one, which may
+ * carry several calls, what the account gave may say it instead.
  */
 export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
@@ -80,6 +82,7 @@ export const succeeded: (
     const index = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[index];
     if (reverted === undefined) return receipts;
-    const known = { call: callOf(index), ...(yield* foundOf(reverted, atomic)) };
+    const found = yield* foundOf(reverted, atomic);
+    const known = { ...found, call: callOf(index) ?? found.call };
     return yield* Declared.reverted(known, source, receipts);
   });

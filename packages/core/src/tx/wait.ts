@@ -163,10 +163,11 @@ const ofHandle = Effect.fnUntraced(function* (
     outcome.hashes.map((hash) => followed(hash)),
     confirmations,
   );
-  // Its transactions are not one per call: which call reverted is the signer's to say.
+  // Its transactions are not one per call: which call reverted is the signer's to say, or that of
+  // the account that ran them.
   const { call, data } = outcome._tag === "reverted" ? outcome : {};
   // A signer that says what it reverted with is believed, and nothing is run again.
-  if (data === undefined) yield* succeeded(receipts, source, () => call);
+  if (data === undefined) yield* succeeded(receipts, source, () => call, true);
   if (outcome._tag === "included") return receipts;
   // Here with no data when the signer says it reverted and no receipt does: nothing says why.
   return yield* reverted({ call, data }, source, receipts);
