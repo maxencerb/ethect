@@ -446,6 +446,40 @@ anvil("A payment is made once", (it) => {
       }),
   );
 
+  it.effect("and never, while the bundler names a transaction that the node does not have", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const clock = aheadOfTime();
+      const node = yield* Transport.Transport;
+      let before: string | undefined;
+      const late = betweenNode((request) => (method, params) => {
+        if (before === undefined) return request(method, params);
+        if (method === "eth_getTransactionReceipt") return Effect.succeed(null);
+        const [call] = params as readonly [unknown];
+        return request(method, method === "eth_call" ? [call, before] : params);
+      });
+      // it says which transaction has the operation, and does not keep the operation itself
+      const forgetting = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationByHash" ? Effect.succeed(null) : request(method, params),
+      );
+      yield* Effect.gen(function* () {
+        const { pay } = yield* ready(token);
+        const block = (yield* node.request("eth_blockNumber", [])) as string;
+        const pending = yield* Tx.submit(pay);
+        yield* arrived(token);
+        before = block;
+        const look = clock.provide(statusOf(pending));
+        const looks = [yield* look, yield* look];
+        yield* clock.skip(2 * TWO_MINUTES);
+        looks.push(yield* look, yield* look);
+        assert.deepStrictEqual(looks, Array(4).fill("pending"));
+        before = undefined;
+        assert.strictEqual(yield* look, "included");
+      }).pipe(Effect.provide(Mine()), late, forgetting);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
   // It was not given to the bundler in any of these, and each says so.
   for (const [code, message] of [
     [-32500, "AA23 reverted"],
