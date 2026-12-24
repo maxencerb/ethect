@@ -88,7 +88,7 @@ describe("withdrawals", () => {
       >
     >();
     expectTypeOf(
-      Withdrawal.watch(withdrawal, { interval: "10 minutes", submitter: to }),
+      Withdrawal.changes(withdrawal, { interval: "10 minutes", submitter: to }),
     ).toEqualTypeOf<
       Stream.Stream<
         Withdrawal.Status,

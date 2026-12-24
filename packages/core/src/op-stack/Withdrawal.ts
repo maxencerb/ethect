@@ -6,12 +6,12 @@
  * ```text
  * on the L2   ether, erc20      the call that starts one
  *             of                what a receipt started: data to keep
- * on the L1   status, watch     where it stands
+ * on the L1   status, changes   where it stands
  * on the L2   prove             the call that proves it, for the L1
  * on no chain finalize          the call that finalises it, for the L1
  * ```
  *
- * Each step says the chain it is asked on, `Transport.on(base)`. `of`, `status`, `watch` and
+ * Each step says the chain it is asked on, `Transport.on(base)`. `of`, `status`, `changes` and
  * `prove` fail on another one. The calls that `ether`, `erc20`, `prove` and `finalize` give do not
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
@@ -307,7 +307,7 @@ const lasting = (status: Status) =>
  * RPC       those of `status`, at each interval
  * ```
  */
-export const watch = (
+export const changes = (
   withdrawal: Withdrawal,
   {
     interval = Duration.minutes(1),
