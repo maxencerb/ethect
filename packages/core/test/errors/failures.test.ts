@@ -2,6 +2,7 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { AbiError, Address, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import { SafeApp } from "../../src/safe.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
@@ -86,6 +87,11 @@ const failures = [
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     "EnsError",
     "A label is empty",
+  ],
+  [
+    new SafeApp.Error({ reason: "Outside", message: "The page is not open in Safe{Wallet}" }),
+    "SafeAppError",
+    "The page is not open in Safe{Wallet}",
   ],
   [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),

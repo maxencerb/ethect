@@ -8,7 +8,7 @@ import { effectByModule, pureDefinitions } from "../vite.config.ts";
 const entry = (name: string) =>
   JSON.stringify(fileURLToPath(new URL(`../src/${name}.ts`, import.meta.url)));
 
-const entries = ["index", "ens", "rpc", "testing"].map(entry);
+const entries = ["index", "ens", "rpc", "safe", "testing"].map(entry);
 
 /** Where a module of a test is served from: a path in `src`, which the build marks as it marks the package. */
 const served = (name: string) => `/virtual/src/${name}.ts`;

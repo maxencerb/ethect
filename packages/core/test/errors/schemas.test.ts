@@ -26,6 +26,7 @@ import {
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
+import { SafeApp } from "../../src/safe.ts";
 
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -108,6 +109,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Ens.Error,
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     { _tag: "EnsError", reason: "InvalidName", message: "A label is empty" },
+  ],
+  [
+    SafeApp.Error,
+    new SafeApp.Error({ reason: "NoAnswer", message: "Safe{Wallet} did not answer" }),
+    { _tag: "SafeAppError", reason: "NoAnswer", message: "Safe{Wallet} did not answer" },
   ],
   [
     Transport.UnknownChain,
