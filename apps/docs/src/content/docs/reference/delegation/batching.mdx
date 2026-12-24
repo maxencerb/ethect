@@ -45,7 +45,8 @@ const deposit = (
 ```
 
 It is piped on the signer, and nothing else in the program changes. One call is sent as
-before, and so are calls sent with `batch: "never"`.
+before, and so are calls sent with `batch: "never"`. Only
+[a call of the account to itself](#a-function-of-the-account-itself) can delegate.
 
 ### All or nothing
 
@@ -181,6 +182,19 @@ The contract the account runs its batches through.
   [`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt.
 - **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
 
+### A function of the account itself
+
+A contract of your own has functions that the account calls on itself, such as a limit for a second
+key. Sent alone, that call is no batch, and on an account with no code it would succeed and do
+nothing. So it delegates too:
+
+- **The account runs nothing:** it delegates in the same transaction. The call is sent as it is,
+  with no batch around it.
+- **The account runs a contract, this one or another:** the call is sent as before.
+- **The contract is not on this chain:** nothing is sent, and the send fails with `Tx.Unsupported`.
+- **Any data counts,** also bytes you wrote yourself. A payment to itself has none, and delegates
+  nothing.
+
 ### A batch
 
 - **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
@@ -197,7 +211,7 @@ The contract the account runs its batches through.
 ## Errors
 
 Under `batch: "auto"`, `Tx.send` answers each `Tx.Unsupported` of this table with one
-transaction per call. It also fails as the signer it is given does.
+transaction per call. A call sent alone fails with it. It also fails as the signer it is given does.
 
 | Error | `reason` | When |
 | --- | --- | --- |
@@ -220,6 +234,11 @@ transaction per call. It also fails as the signer it is given does.
       <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
     </Case>
     <Case when="anything else" fails='`Tx.Unsupported` `"atomic"`' />
+  </Phase>
+  <Phase when="one call of the account to itself, with data">
+    <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
+    <Case when="nothing">the call as it is, in a transaction of type `eip7702`, with the requests of a first batch</Case>
+    <Case when="anything else">the call as it is</Case>
   </Phase>
   <Phase when="the first batch on a chain">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>

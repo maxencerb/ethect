@@ -200,9 +200,12 @@ export const calibur: Known = {
  * to another contract is left as it is, for one. A wallet does not compile here: it batches
  * itself.
  *
+ * One call of the account to itself, such as a function of your own contract, delegates too when
+ * the account runs nothing: it would succeed and do nothing. It is sent as it is.
+ *
  * ```text
  * service   those of the signer
- * RPC       eth_getCode of the account at each batch, and its eth_getTransactionCount at "latest"
+ * RPC       eth_getCode of the account at each batch and each such call, and its eth_getTransactionCount at "latest"
  *           while a delegation this signer sent may not be mined. Before the first batch on a
  *           chain, eth_call of supportsExecutionMode, or eth_getCode, of the delegate
  * ```

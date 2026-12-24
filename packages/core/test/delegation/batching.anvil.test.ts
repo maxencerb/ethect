@@ -225,6 +225,88 @@ anvil("a signer that batches", (it) => {
   );
 });
 
+anvil("one call of the account to itself", (it) => {
+  /** A contract of one's own, with a batch function of its own that nothing here calls. */
+  const probing = Effect.fnUntraced(function* () {
+    const kit = yield* chain;
+    const address = yield* deploy(ProbeCode);
+    const Own = Alice.pipe(
+      Delegation.batching({ address, encode: () => Effect.succeed("0x12345678" as const) }),
+    );
+    return { ...kit, address, Own, itself: Probe(kit.alice) };
+  });
+
+  it.effect("is sent as it is, and delegates when the account runs nothing", () =>
+    Effect.gen(function* () {
+      const { alice, address, Own, itself } = yield* probing();
+      yield* Effect.gen(function* () {
+        for (const [value, type] of [
+          [7n, "eip7702"],
+          [8n, "eip1559"],
+        ] as const) {
+          const call = itself.set(value);
+          const pending = yield* submitted(Tx.submit(call));
+          const [receipt] = yield* Tx.wait(pending);
+          assert.deepStrictEqual([receipt!.status, receipt!.logs.length], ["success", 1]);
+          const [sent] = yield* found(pending);
+          assert.deepStrictEqual(
+            [sent!.type, sent!.to, sent!.input],
+            [type, alice, (yield* Call.encode(call)).data],
+          );
+          assert.strictEqual(yield* itself.value(), value);
+          assert.strictEqual(yield* delegateOf(alice), address);
+        }
+      }).pipe(Effect.provide(Own));
+    }).pipe(quickly),
+  );
+
+  it.effect("delegates again after the account stopped", () =>
+    Effect.gen(function* () {
+      const { alice, address, Own, itself } = yield* probing();
+      yield* Effect.gen(function* () {
+        yield* Tx.send(itself.set(1n));
+        yield* Delegation.revoke;
+        assert.strictEqual(yield* delegateOf(alice), undefined);
+        yield* Tx.send(itself.set(2n));
+        assert.strictEqual(yield* delegateOf(alice), address);
+        assert.strictEqual(yield* itself.value(), 2n);
+      }).pipe(Effect.provide(Own));
+    }).pipe(quickly),
+  );
+
+  it.effect("goes to the contract the account runs, or is asked to run, when it is another", () =>
+    Effect.gen(function* () {
+      const { alice, address, itself } = yield* probing();
+      yield* Effect.gen(function* () {
+        yield* Tx.send(itself.set(3n)).pipe(Tx.delegate(address));
+        assert.strictEqual(yield* delegateOf(alice), address);
+        yield* Tx.send(itself.set(4n));
+        assert.strictEqual(yield* delegateOf(alice), address);
+        assert.strictEqual(yield* itself.value(), 4n);
+      }).pipe(Effect.provide(Batching));
+    }).pipe(quickly),
+  );
+
+  it.effect("is not sent when the contract is not on the chain", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* setup;
+      const counter = Counting.make();
+      const error = yield* Effect.flip(Tx.send(Probe(alice).set(1n))).pipe(counter.provide);
+      assert(error._tag === "TxUnsupported");
+      assert.match(error.message, new RegExp(`no contract at ${simple7702.address} on chain`));
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("of ether, and no data, is a payment: the account delegates to nothing", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* chain;
+      yield* Tx.send({ to: alice, value: 1n });
+      assert.strictEqual(yield* delegateOf(alice), undefined);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+});
+
 anvil("a batch that is refused once something was sent", (it) => {
   it.effect("its calls go one by one, each with its own fields", () =>
     Effect.gen(function* () {
