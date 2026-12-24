@@ -78,6 +78,49 @@ describe("TestSigner: a node that does not take a transaction", () => {
     }),
   );
 
+  it.effect("of several, one that nobody answered for: the receipts of those before it", () =>
+    Effect.gen(function* () {
+      const hash = `0x${"c1".repeat(32)}`;
+      let sent = 0;
+      const answering = Transport.Transport.of({
+        request: (method) => {
+          if (method === "eth_chainId") return Effect.succeed("0x7a69");
+          if (method === "eth_estimateGas") return Effect.succeed("0x5208");
+          if (method === "eth_sendTransaction" && sent++ === 0) return Effect.succeed(hash);
+          if (method === "eth_getTransactionReceipt") {
+            return Effect.succeed({
+              transactionHash: hash,
+              transactionIndex: "0x0",
+              blockHash: `0x${"bb".repeat(32)}`,
+              blockNumber: "0x5",
+              from: alice,
+              to: bob,
+              cumulativeGasUsed: "0x5208",
+              gasUsed: "0x5208",
+              logs: [],
+              logsBloom: "0x",
+              status: "0x1",
+            });
+          }
+          return Effect.fail(RpcError.fromWire({ code: -32002, message: "request timed out" }));
+        },
+      });
+      const error = yield* Effect.flip(
+        Tx.send([1n, 2n, 3n].map((value) => ({ to: bob, value }))),
+      ).pipe(
+        Effect.provide(TestSigner.layer({ accounts: [alice], unattended: true })),
+        Effect.provideService(Transport.Transport, answering),
+      );
+      assert(error._tag === "TxLost");
+      assert.isUndefined(error.pending);
+      assert.deepStrictEqual(
+        error.receipts.map(({ transactionHash }) => transactionHash),
+        [hash],
+      );
+      assert.strictEqual(sent, 2);
+    }),
+  );
+
   it.effect("and an error before they are sent says that nothing was", () =>
     Effect.gen(function* () {
       const error = yield* asOne({ code: -32603, message: "Internal error" }, false);
