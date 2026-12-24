@@ -27,8 +27,9 @@ const signIn = (nonce: string) =>
   });
 ```
 
-In a page, the signer is [`Signer.connected`](/reference/signer/connected/): the wallet the user
-picked.
+In a page, the signer is [`Signing.connected`](/reference/signing/connected/): the wallet the user
+picked. An app that sends transactions has [`Signer.connected`](/reference/signer/connected/), which
+signs messages too.
 
 ### From a script
 
@@ -54,7 +55,7 @@ const signIn = (nonce: string) =>
 
 ## Returns
 
-`Effect<Siwe.Signed, Siwe.Malformed | Signer.Rejected | Signer.Error, Signer.Signer>`
+`Effect<Siwe.Signed, Siwe.Failure, Signer.Signer>`
 
 The text and its signature: [`Siwe.Signed`](/reference/siwe/#signed).
 
@@ -75,6 +76,8 @@ default now.
 - **A field that is wrong opens no prompt.** The message is made first.
 
 ## Errors
+
+`Siwe.Failure` is their union.
 
 | Error | When |
 | --- | --- |

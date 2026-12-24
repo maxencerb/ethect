@@ -15,16 +15,14 @@
 import { DateTime, Effect, Option, Schema } from "effect";
 import * as Address from "../primitives/Address.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
-import type * as Signer from "../signer/Signer.ts";
 import * as Signing from "../signer/Signing.ts";
 import { refusal } from "../signer/wallet/failures.ts";
 import * as Connection from "../wallets/Connection.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
-import type { SiweMalformed } from "./errors.ts";
 import { make, parse } from "./message.ts";
 import { isSignature, signedSchema } from "./signed.ts";
 import { signIn } from "./signIn.ts";
-import type { Fields, Message, Signed } from "./Siwe.ts";
+import type { Failure, Fields, Message, Signed } from "./Siwe.ts";
 
 /** The capability as ERC-7846 writes it: the chain id in hex, and the times as text. */
 const capability = (message: Message) => {
@@ -90,8 +88,8 @@ const isAnswer = Effect.fnUntraced(
 export const connect: (
   wallet: Wallets.Wallet,
   fields: Omit<Fields, "address">,
-) => Effect.Effect<Signed, SiweMalformed | Signer.Rejected | Signer.Error, Connection.Connection> =
-  Effect.fnUntraced(function* (wallet, fields) {
+) => Effect.Effect<Signed, Failure, Connection.Connection> = Effect.fnUntraced(
+  function* (wallet, fields) {
     // Its account is not known yet. What is wrong with the rest is said before any prompt.
     const message = yield* make({ ...fields, address: Address.zero });
     let answer = Option.none<Signed>();
@@ -107,4 +105,5 @@ export const connect: (
     }
     const { issuedAt } = message;
     return yield* Effect.provide(signIn({ ...fields, address, issuedAt }), Signing.connected());
-  });
+  },
+);

@@ -15,6 +15,8 @@
 import type { DateTime } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import type { SignerError, SignerRejected } from "../signer/errors.ts";
+import type { SiweMalformed } from "./errors.ts";
 
 export { connect } from "./connect.ts";
 export {
@@ -72,6 +74,9 @@ export interface Signed {
   readonly message: string;
   readonly signature: Hex.Hex;
 }
+
+/** Everything `Siwe.signIn` and `Siwe.connect` can fail with. */
+export type Failure = SiweMalformed | SignerRejected | SignerError;
 
 /**
  * What a server expects of a sign-in. A rule that is left out is not checked. One that is there

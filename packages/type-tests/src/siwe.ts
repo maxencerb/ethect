@@ -43,6 +43,8 @@ expectType<
     >
   >
 >();
+expectType<Same<Siwe.Failure, Effect.Error<typeof signIn>>>();
+expectType<Same<Siwe.Failure, Effect.Error<typeof connect>>>();
 // @ts-expect-error a sign-in holds the nonce the server gave
 Siwe.signIn(fields);
 // @ts-expect-error and the site it is for
