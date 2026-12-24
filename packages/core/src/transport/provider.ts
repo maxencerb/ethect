@@ -22,7 +22,16 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 
-const isRpcError = Schema.is(RpcError.Wire);
+const isWire = Schema.is(RpcError.Wire);
+
+/** An error that throws while it is read is the wallet's all the same: `fromWire` says so. */
+const isRpcError = (error: unknown): error is typeof RpcError.Wire.Type => {
+  try {
+    return isWire(error);
+  } catch {
+    return true;
+  }
+};
 
 // A provider wraps what it relays: subscription items arrive as `message` events.
 const isSubscriptionMessage = Schema.is(

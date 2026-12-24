@@ -103,15 +103,26 @@ const inner = ({ code, data }: Wire): Wire | undefined => {
 /**
  * Classifies a JSON-RPC error object. An internal error that holds the error it was made of is
  * classified as that one, and only that far down.
+ *
+ * A wallet rejects with an object of its own, which may throw while it is read: that is an
+ * internal error too.
  */
 export const fromWire = (error: Wire): RpcError => {
-  // read by name: what a wallet rejects with is often an `Error`, whose message is not enumerable
-  const { code, message, data } = error;
-  return new RpcError({
-    code,
-    message,
-    // no data is no key, as JSON has it
-    ...(data === undefined ? {} : { data }),
-    reason: classify(inner(error) ?? { code, message, data }),
-  });
+  try {
+    // by name: what a wallet rejects with is often an `Error`, whose message is not enumerable
+    const { code, message, data } = error;
+    return new RpcError({
+      code,
+      message,
+      // no data is no key, as JSON has it
+      ...(data === undefined ? {} : { data }),
+      reason: classify(inner(error) ?? { code, message, data }),
+    });
+  } catch {
+    return new RpcError({
+      code: codes.InternalError,
+      message: "The request was refused with an error that throws when it is read",
+      reason: { _tag: "InternalError" },
+    });
+  }
 };

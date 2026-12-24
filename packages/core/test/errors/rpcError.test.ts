@@ -104,6 +104,27 @@ describe("RpcError", () => {
     assert.strictEqual(reason(-32603, message, { originalError: {} })._tag, "InternalError");
   });
 
+  it("reads an error that throws while it is read as an internal one", () => {
+    const boom = () => {
+      throw new Error("boom");
+    };
+    const throwing = (key: string) => Object.defineProperty({}, key, { get: boom });
+    const wire = { code: -32603, message: "Internal error" };
+    for (const error of [
+      { ...wire, data: throwing("originalError") },
+      { ...wire, data: throwing("code") },
+      Object.defineProperty({ ...wire }, "data", { get: boom }),
+      Object.defineProperty({ ...wire }, "code", { get: boom }),
+    ]) {
+      const read = RpcError.fromWire(error);
+      assert.strictEqual(read.reason._tag, "InternalError");
+      assert.strictEqual(
+        read.message,
+        "The request was refused with an error that throws when it is read",
+      );
+    }
+  });
+
   it("looks one level into a relayed error, however deep the data goes", () => {
     const cyclic: { code: number; message: string; data?: unknown } = {
       code: -32603,

@@ -191,6 +191,29 @@ describe("Eip1193.layer", () => {
     }),
   );
 
+  it.effect("a rejection that throws while it is read is an internal error, and no defect", () =>
+    Effect.gen(function* () {
+      const boom = () => {
+        throw new Error("boom");
+      };
+      const wire = { code: -32603, message: "Internal error" };
+      for (const rejection of [
+        Object.defineProperty({ ...wire }, "code", { get: boom }),
+        { ...wire, data: Object.defineProperty({}, "originalError", { get: boom }) },
+      ]) {
+        const provider: Eip1193.Provider = {
+          request: () => Promise.reject(rejection),
+          on: () => {},
+          removeListener: () => {},
+        };
+        const error = yield* Effect.flip(Eth.blockNumber()).pipe(
+          Effect.provide(Eip1193.layer(provider)),
+        );
+        assert.isTrue(error._tag === "RpcError" && error.reason._tag === "InternalError");
+      }
+    }),
+  );
+
   it.effect("a rejection that is not a JSON-RPC error is a MalformedResponse", () =>
     Effect.gen(function* () {
       const provider: Eip1193.Provider = {
