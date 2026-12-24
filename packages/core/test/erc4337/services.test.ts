@@ -134,22 +134,23 @@ describe("A service on another chain", () => {
   it.effect("nor is a bundler that is not on the chain of the node", () =>
     Effect.gen(function* () {
       const { chain } = server(on);
-      const error = yield* Signer.address.pipe(
-        Effect.provide(
-          SmartAccount.signer(SmartAccount.coinbase()).pipe(
-            Layer.provide([
-              Bundler.layer(chain),
-              Signer.privateKey(Redacted.make(accounts[0]!.hex)),
-              Layer.succeed(Transport.Transport)({ request: () => Effect.succeed("0x1") }),
-            ]),
-          ),
-        ),
-        Effect.flip,
+      const Around = Layer.mergeAll(
+        Bundler.layer(chain),
+        Signer.privateKey(Redacted.make(accounts[0]!.hex)),
+        Layer.succeed(Transport.Transport)({ request: () => Effect.succeed("0x1") }),
       );
-      assert.deepStrictEqual(error._tag === "SignerError" && [error.reason, error.message], [
-        "ChainMismatch",
-        "The calls are for chain 1, and the bundler is on chain 31337",
-      ]);
+      const errors = yield* Effect.all([
+        Effect.flip(Effect.provide(Signer.address, SmartAccount.signer(SmartAccount.coinbase()))),
+        Effect.flatMap(SmartAccount.coinbase(), (account) =>
+          Effect.flip(UserOperation.prepare(account, [{ to: account.address }])),
+        ),
+      ]).pipe(Effect.provide(Around));
+      for (const error of errors) {
+        assert.deepStrictEqual(error._tag === "SignerError" && [error.reason, error.message], [
+          "ChainMismatch",
+          "The node is on chain 1, and the bundler is on chain 31337",
+        ]);
+      }
     }),
   );
 });

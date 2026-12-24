@@ -27,10 +27,11 @@ import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts"
 import type { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
+import { nodeOnChain } from "../bundler/onChain.ts";
 import { ask as toBundler, Bundler } from "../bundler/service.ts";
-import { Paymaster } from "../Paymaster.ts";
+import { Paymaster, type Sponsorship } from "../Paymaster.ts";
 import type { Execution, SmartAccount } from "../SmartAccount.ts";
 import type { Fees, Gas, On, PrepareOptions, Unsigned } from "../UserOperation.ts";
 import { asked } from "./asked.ts";
@@ -38,7 +39,7 @@ import { heldBy, isDeployed, nonceOf } from "./reads.ts";
 import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
 
-/** What preparing an operation fails with. */
+/** What preparing fails with. A node and a bundler that are on two chains are a `SignerError`. */
 export type Failure = UserOperationRefused | Reverted | SignerError | AbiError | Transport.Error;
 
 /** What an account runs. It deploys no contract: a call with no address is refused. */
@@ -219,7 +220,7 @@ export const prepared: <E = never, R = never>(
     const { isFinal = false, ...sponsorship } =
       paymaster === undefined
         ? { isFinal: true }
-        : yield* paymaster.stub({ operation: { ...start, ...given }, ...on });
+        : yield* Effect.flatMap(paymaster.stub({ operation: { ...start, ...given }, ...on }), paid);
     // what the paymaster says of its own gas is more than an estimate can find
     const limits = { ...paymasterGas(sponsorship), ...given };
     const draft: Unsigned = { ...start, ...sponsorship, ...limits };
@@ -231,10 +232,25 @@ export const prepared: <E = never, R = never>(
       ? operation
       : {
           ...operation,
-          ...(yield* paymaster.data({ operation, ...on })),
+          ...(yield* Effect.flatMap(paymaster.data({ operation, ...on }), paid)),
         };
   },
 );
+
+/**
+ * What a paymaster answered, once it names a contract. The zero address says that nobody pays, and
+ * the entry point then takes it from the account.
+ */
+const paid = <A extends Sponsorship>(sponsorship: A): Effect.Effect<A, UserOperationRefused> => {
+  const { paymaster } = sponsorship;
+  if (Address.isAddress(paymaster) && BigInt(paymaster) !== 0n) return Effect.succeed(sponsorship);
+  return Effect.fail(
+    new UserOperationRefused({
+      reason: "Paymaster",
+      message: `Nobody pays for the operation: the paymaster answered with ${paymaster}, which is ${Address.isAddress(paymaster) ? "the zero address" : "no address"}`,
+    }),
+  );
+};
 
 /** The two gas limits a sponsorship says, without those it leaves out. */
 const paymasterGas = ({
@@ -253,6 +269,7 @@ const partsOf = Effect.fnUntraced(function* (
 ) {
   const { address, entryPoint } = account;
   const bundler = yield* Bundler;
+  yield* nodeOnChain(bundler);
   const key = nonceKey ?? account.nonceKey?.(0n) ?? 0n;
   return {
     account,
@@ -275,7 +292,8 @@ const partsOf = Effect.fnUntraced(function* (
  * ```text
  * service   Bundler, Transport
  * RPC       to the node: eth_call for the nonce. eth_getCode for an account that can be deployed
- *           or that delegates, and eth_getTransactionCount when it has to delegate
+ *           or that delegates, and eth_getTransactionCount when it has to delegate. eth_chainId,
+ *           once, when the transport was made for no chain
  *           to the bundler: its fees, eth_estimateUserOperationGas
  * ```
  */

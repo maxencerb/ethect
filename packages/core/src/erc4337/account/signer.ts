@@ -15,7 +15,6 @@
 import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { required } from "../../internal/capability.ts";
-import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { beyond, set } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -28,6 +27,7 @@ import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { settled } from "../../tx/wait.ts";
 import { ask } from "../../internal/ask.ts";
+import { callsOnChain, nodeOnChain } from "../bundler/onChain.ts";
 import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
 import { arrivalOf, executions, type Failure, prepared } from "../operation/prepare.ts";
@@ -122,17 +122,6 @@ const unanswered = (error: Transport.Error): SignerError =>
     ? new SignerError({ reason: "Unknown", message: error.message, cause: error })
     : failed("Disconnected", error.message);
 
-/** The chain an operation is for is the one of the bundler, which runs no other. */
-const onChain = (bundler: Bundler["Service"], asked: number) =>
-  asked === bundler.chainId
-    ? Effect.void
-    : Effect.fail(
-        failed(
-          "ChainMismatch",
-          `The calls are for chain ${asked}, and the bundler is on chain ${bundler.chainId}`,
-        ),
-      );
-
 const make = Effect.fnUntraced(function* (
   account: SmartAccount,
   paymaster: Paymaster["Service"] | undefined,
@@ -141,11 +130,7 @@ const make = Effect.fnUntraced(function* (
   const { address, entryPoint, deployment } = account;
   const bundler = yield* Bundler;
   const transport = yield* Transport.Transport;
-  // A node that cannot say is not contradicted: its answers will.
-  yield* onChain(
-    bundler,
-    yield* Effect.catch(transportChainId, () => Effect.succeed(bundler.chainId)),
-  );
+  yield* nodeOnChain(bundler);
   const held = holds(address);
   const lanes = Lanes.make(account, firstNonceKey);
 
@@ -271,7 +256,7 @@ const make = Effect.fnUntraced(function* (
       }
       const runs = yield* executions(calls);
       const given = yield* fieldsOf(fields);
-      yield* onChain(bundler, chainId);
+      yield* callsOnChain(bundler, chainId);
       const id = yield* operate(runs, given).pipe(
         asSigner,
         Effect.provideService(Bundler, bundler),

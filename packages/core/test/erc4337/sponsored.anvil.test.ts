@@ -3,15 +3,16 @@ import { Effect, Layer, Option, Result } from "effect";
 import { anvil as anvilChain } from "../../src/chains.ts";
 import { fromV06 } from "../../src/erc4337/operation/forms.ts";
 import { EntryPoint, Paymaster, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { type Address, Hex, Signer, Transport, Tx } from "../../src/index.ts";
-import { Eth, PaymasterRpc } from "../../src/rpc.ts";
+import { Address, Hex, Signer, Transport, Tx } from "../../src/index.ts";
+import { Anvil, Eth, PaymasterRpc } from "../../src/rpc.ts";
+import type { PaymasterData } from "../../src/rpc/shapes/bundler/PaymasterData.ts";
 import type { V06 } from "../../src/rpc/shapes/bundler/UserOperation.ts";
 import { MockProvider, TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { bob, giving, key, setup } from "./kit.ts";
+import { bob, ether, giving, key, setup } from "./kit.ts";
 import { deploySimple, simple } from "./simple.ts";
 import { sponsor } from "./sponsor.ts";
 
@@ -115,6 +116,94 @@ anvil("An operation somebody else pays for", (it) => {
           says(right.paymaster, "AA34", "AA34 signature error"),
         ],
       );
+    }),
+  );
+
+  it.effect("is not signed when the answer names nobody who pays", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const right = yield* sponsor(v06);
+      let signed = 0;
+      const Counted = Layer.effect(
+        Signer.Digests,
+        Effect.map(Signer.Digests, (digests) => ({
+          ...digests,
+          signDigest: (from, digest) =>
+            Effect.suspend(() => {
+              signed += 1;
+              return digests.signDigest(from, digest);
+            }),
+        })),
+      ).pipe(Layer.provide(Signer.privateKey(key(0))));
+      const paidBy = <E>(layer: Layer.Layer<Paymaster.Paymaster, E>) =>
+        Effect.provide(
+          Effect.andThen(
+            Effect.flatMap(Signer.address, (me) => Anvil.setBalance(me, ether)),
+            refusal(token),
+          ),
+          SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
+            Layer.provide([TestBundler.layer(), Counted, layer]),
+          ),
+        );
+      const service = (answer: PaymasterData) =>
+        Paymaster.layer(
+          anvilChain.pipe(
+            Transport.eip1193(
+              MockProvider.make([
+                MockProvider.handler(Eth.chainId, () => Effect.succeed(anvilChain.id)),
+                MockProvider.handler(PaymasterRpc.getPaymasterStubData, () =>
+                  Effect.succeed({ ...answer, isFinal: true }),
+                ),
+              ]),
+            ),
+          ),
+        );
+      // a contract that pays for the estimate, and then does not
+      const changing = Layer.succeed(Paymaster.Paymaster)({
+        stub: () => Effect.succeed(right.stub),
+        data: () => Effect.succeed({ ...right.stub, paymaster: Address.zero }),
+      });
+      const zero = `the paymaster answered with ${Address.zero}, which is the zero address`;
+      const said = [
+        [service({ paymasterAndData: Address.zero }), zero],
+        [service({ paymaster: Address.zero, paymasterData: "0x" }), zero],
+        [service({ paymasterAndData: "0x1234" }), "0x1234, which is no address"],
+        [changing, zero],
+      ] as const;
+      for (const [layer, why] of said) {
+        const [reason, , message] = yield* paidBy(layer);
+        assert.strictEqual(reason, "Paymaster");
+        assert.include(message, why);
+      }
+      assert.strictEqual(signed, 0);
+    }),
+  );
+
+  it.effect("is asked once when its first answer is the last one, with the gas it says", () =>
+    Effect.gen(function* () {
+      const deployed = yield* deploySimple("0.7");
+      const token = yield* deploy(TokenCode);
+      const entryPoint = { ...deployed.entryPoint, version: "0.7" as const };
+      const { stub } = yield* sponsor(entryPoint);
+      const gas = { paymasterVerificationGasLimit: 123_456n, paymasterPostOpGasLimit: 7_777n };
+      let asked = 0;
+      const Final = Layer.succeed(Paymaster.Paymaster)({
+        stub: () => Effect.succeed({ ...stub, ...gas, isFinal: true }),
+        data: () => {
+          asked += 1;
+          return Effect.succeed(stub);
+        },
+      });
+      const operation = yield* simple(deployed).pipe(
+        Effect.flatMap((account) =>
+          UserOperation.prepareSponsored(account, giving(token, account.address)),
+        ),
+        Effect.provide([Keys, Final]),
+      );
+      const { paymasterVerificationGasLimit, paymasterPostOpGasLimit } = operation;
+      assert.deepStrictEqual({ paymasterVerificationGasLimit, paymasterPostOpGasLimit }, gas);
+      assert.strictEqual(asked, 0);
+      assert.isFalse("isFinal" in operation);
     }),
   );
 
