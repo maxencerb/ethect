@@ -10,7 +10,7 @@ has scanned its code.
 
 ## Usage
 
-```ts {9-10,12-15}
+```ts {12-15,17-20}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { base, mainnet, optimism } from "@ethect/core/chains";
@@ -18,9 +18,14 @@ import type { Wallet } from "@ethect/walletconnect/wallet";
 
 declare const confirm: (question: string) => Effect.Effect<boolean>;
 
-const decide = Effect.fnUntraced(function* (proposal: Wallet.Proposal, account: Address.Address) {
+const decide = Effect.fnUntraced(function* (
+  proposal: Wallet.Proposal,
+  account: Address.Address,
+) {
   const { name, url } = proposal.app;
-  const yes = yield* confirm(`${name} (${url}) wants chains ${proposal.chainIds.join(", ")}`);
+  const yes = yield* confirm(
+    `${name} (${url}) wants chains ${proposal.chainIds.join(", ")}`,
+  );
   if (yes !== true) return yield* proposal.reject;
   yield* proposal.approve({
     chains: [mainnet, base, optimism],

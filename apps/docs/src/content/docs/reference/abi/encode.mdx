@@ -7,12 +7,13 @@ Encodes one value, or several, to the bytes `abi.encode` gives.
 
 ## Usage
 
-```ts {4,5}
+```ts {4,6}
 import { Abi } from "@ethect/core";
 
 // one type and its value, or a list of types and one value for each
 const one = Abi.encode(Abi.uint256, 1n); // abi.encode(x)
-const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]); // abi.encode(a, b)
+// abi.encode(a, b)
+const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]);
 ```
 
 Both are effects. Run one, or `yield*` it inside another.

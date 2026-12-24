@@ -24,7 +24,7 @@ import { TestSigner } from "@ethect/core/testing";
 A transfer, sent with [`Tx.send`](/reference/tx/send/): the signer in context signs it, the
 node mines it, and the test gets its receipt.
 
-```ts title="transfer.test.ts" {18,24-25}
+```ts title="transfer.test.ts" {18,26-27}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -44,17 +44,20 @@ const Chain = Layer.provideMerge(Http, Node);
 // A signer over the accounts of that node: no key anywhere.
 const Dev = Layer.merge(Chain, TestSigner.layer({ unattended: true }));
 
-layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it) => {
-  it.effect("is sent from the signer's first account", () =>
-    Effect.gen(function* () {
-      const [alice, bob] = TestSigner.accounts;
-      // sent from the signer's first account, and waited for
-      const receipt = yield* Tx.send({ to: bob, value: 1n });
-      assert.strictEqual(receipt.status, "success");
-      assert.strictEqual(receipt.from, alice);
-    }),
-  );
-});
+layer(Dev, { buildPerTest: true, excludeTestServices: true })(
+  "a transfer",
+  (it) => {
+    it.effect("is sent from the signer's first account", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = TestSigner.accounts;
+        // sent from the signer's first account, and waited for
+        const receipt = yield* Tx.send({ to: bob, value: 1n });
+        assert.strictEqual(receipt.status, "success");
+        assert.strictEqual(receipt.from, alice);
+      }),
+    );
+  },
+);
 ```
 
 Each test has its own node and its own answers: see
@@ -79,7 +82,7 @@ The examples below leave the node out.
 With `atomic: "supported"`, calls submitted as one go out as one transaction. The answer is a
 handle, which only the signer can resolve: its `id` is the hash of that transaction.
 
-```ts {9,11}
+```ts {9,12}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
@@ -90,7 +93,8 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(calls);
     // { _tag: "Handle", kind: "batch", id: the hash, from, chainId }
-    return yield* Tx.wait(pending); // asks the signer its `status`: first, then at each block
+    // asks the signer its `status`: first, then at each block
+    return yield* Tx.wait(pending);
     // one receipt: the calls ran as one transaction
   }).pipe(Effect.provide(Batching));
 ```
@@ -109,14 +113,15 @@ and the wait with [`TxLost`](/reference/tx/failures/#txlost).
 The signer asks the node for the gas of each transaction first. A revert found there fails
 with `Signer.Estimate.Reverted`, which holds the revert data, and nothing is sent.
 
-```ts {7-10}
+```ts {7-11}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
 const careful = (call: Call.Call<unknown, unknown>) =>
   Tx.submit(call).pipe(
     Effect.map((pending) => `sent: ${pending._tag}`),
-    // `Tx.submit` reads the revert with the errors of the call: nothing was sent
+    // `Tx.submit` reads the revert with the
+    // errors of the call: nothing was sent
     Effect.catchTag("TxReverted", (reverted) =>
       Effect.succeed(`call ${reverted.call} would revert: ${reverted.message}`),
     ),
@@ -131,7 +136,7 @@ anvil mines the transaction as reverted.
 The default accounts are [the ten of anvil](#testsigneraccounts). To send as any other account, have the node
 unlock it and give it to the signer.
 
-```ts {9-10,12}
+```ts {9-10,13-15}
 import { Effect } from "effect";
 import { Address, Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -142,8 +147,11 @@ const WHALE = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 const asWhale = Effect.gen(function* () {
   yield* Anvil.setBalance(WHALE, 10n ** 18n);
   yield* Anvil.impersonateAccount(WHALE);
-  // the signer's first account is the whale: what it sends, the node signs for it
-  return yield* Signer.address.pipe(Effect.provide(TestSigner.layer({ accounts: [WHALE] })));
+  // the signer's first account is the whale:
+  // what it sends, the node signs for it
+  return yield* Signer.address.pipe(
+    Effect.provide(TestSigner.layer({ accounts: [WHALE] })),
+  );
 });
 ```
 

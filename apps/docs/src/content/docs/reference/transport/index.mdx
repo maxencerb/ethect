@@ -14,11 +14,14 @@ import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Base = Transport.layer(base.pipe(Transport.http("https://base.example"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Base = Transport.layer(
+  base.pipe(Transport.http("https://base.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const chainId = await Eth.chainId().pipe(Effect.provide(Base), Effect.runPromise);
+const chainId = await Eth.chainId().pipe(
+  Effect.provide(Base),
+  Effect.runPromise,
+);
 ```
 
 ## Transports
@@ -128,17 +131,26 @@ The same subscription, said each time the node takes it: when it answers `eth_su
 the connection that is open, then on each connection that replaces it. Use it when you read
 the node besides listening to it.
 
-```ts {8-11}
+```ts {14-20}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
-/** What a subscription pushes, with `catchUp` read first each time the node takes it. */
-const withCatchUp = <A, E, R>(params: ReadonlyArray<unknown>, catchUp: Effect.Effect<A, E, R>) =>
+/**
+ * What a subscription pushes, with `catchUp`
+ * read first each time the node takes it.
+ */
+const withCatchUp = <A, E, R>(
+  params: ReadonlyArray<unknown>,
+  catchUp: Effect.Effect<A, E, R>,
+) =>
   Stream.unwrap(
     Effect.map(Transport.Subscriptions, ({ opened }) =>
       opened(params).pipe(
-        // the node has the subscription: nothing happens between this read and what it pushes
-        Stream.switchMap(({ items }) => Stream.concat(Stream.fromEffect(catchUp), items)),
+        // the node has the subscription: nothing
+        // happens between this read and what it pushes
+        Stream.switchMap(({ items }) =>
+          Stream.concat(Stream.fromEffect(catchUp), items),
+        ),
       ),
     ),
   );

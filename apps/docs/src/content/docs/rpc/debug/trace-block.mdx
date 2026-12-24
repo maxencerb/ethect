@@ -23,11 +23,13 @@ transaction of the block, in one of two forms:
 | `{ txHash, result }` | `result` is the trace of the tracer selected | the transaction was traced |
 | `{ txHash, error }` | `error` is a `string` | the node could not trace the transaction |
 
-```ts {6-8}
+```ts {8-10}
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
-const gasUsed = Debug.traceBlockByNumber("latest", { tracer: "callTracer" }).pipe(
+const gasUsed = Debug.traceBlockByNumber("latest", {
+  tracer: "callTracer",
+}).pipe(
   Effect.map((entries) =>
     entries.map((entry) =>
       "result" in entry ? entry.result.gasUsed : `not traced: ${entry.error}`,
@@ -42,13 +44,17 @@ Test for `result` before reading it: TypeScript then knows which form the entry 
 
 Traces every transaction of a block named by number or tag.
 
-```ts {5}
+```ts {5-7}
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
 const selectors = Effect.gen(function* () {
-  const entries = yield* Debug.traceBlockByNumber("latest", { tracer: "4byteTracer" });
-  return entries.map((entry) => ("result" in entry ? Object.keys(entry.result) : []));
+  const entries = yield* Debug.traceBlockByNumber("latest", {
+    tracer: "4byteTracer",
+  });
+  return entries.map((entry) =>
+    "result" in entry ? Object.keys(entry.result) : [],
+  );
   // [["0x00000000-28"]]
 });
 ```

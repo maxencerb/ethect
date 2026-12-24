@@ -51,7 +51,7 @@ it.effect("a refusal changes nothing", () =>
 enough to render with, and not yet confirmed by the wallet. Write this for another store than a
 cookie: for a cookie, [`Connection.remembered`](/reference/connection/remembered/) does all of it.
 
-```ts {6,13}
+```ts {6,15}
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
@@ -63,8 +63,12 @@ const App = (stored: string | undefined) =>
 
 // In the browser, on load: ask the remembered wallet for its accounts.
 const onLoad = Effect.gen(function* () {
-  const before = yield* Connection.get; // { status: "reconnecting", wallet: "io.metamask", … }
-  const after = yield* Connection.reconnect; // "connected", or "disconnected" if the wallet is gone
+  const before = yield* Connection.get;
+  // { status: "reconnecting", wallet: "io.metamask", … }
+
+  const after = yield* Connection.reconnect;
+  // "connected", or "disconnected" if the wallet is gone
+
   return { before, after };
 });
 ```
@@ -80,7 +84,7 @@ See [`Connection.toCookie`](/reference/connection/cookie/) for the cookie,
 
 The same layers with no wallet. The state of the cookie is the state, and nothing can sign.
 
-```ts {9-10}
+```ts {9-12}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -89,7 +93,9 @@ import { mainnet } from "@ethect/core/chains";
 // `cookies` is the `Cookie` header of the request, or `null` when it has none.
 const Server = (cookies: string | null) =>
   Signer.connected().pipe(
-    Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
+    Layer.provideMerge(
+      Connection.layer({ initial: Connection.fromCookie(cookies) }),
+    ),
     Layer.provideMerge(Wallets.of([])),
     Layer.provideMerge(Transport.layer(mainnet)),
     Layer.provide(FetchHttpClient.layer),
@@ -106,11 +112,14 @@ A browser wallet announces itself a moment after the page loads.
 gives up after `reconnectTimeout`. Once the wallet is there, its answer is waited for as long
 again.
 
-```ts {4}
+```ts {4-7}
 import { Connection } from "@ethect/core";
 
 declare const stored: Connection.State;
-const Patient = Connection.layer({ initial: stored, reconnectTimeout: "5 seconds" });
+const Patient = Connection.layer({
+  initial: stored,
+  reconnectTimeout: "5 seconds",
+});
 ```
 
 ## Returns

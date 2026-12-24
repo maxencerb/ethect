@@ -48,14 +48,18 @@ The examples below send through [`Tx`](/reference/tx/), which asks the
 One call, with no capability asked for, is a transaction. The wallet estimates its gas and its
 fees: only the fields you set are sent.
 
-```ts {5-7}
+```ts {5-11}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
-  Tx.send({ to, value }, {
-    fields: { gas: 21_000n }, // optional: what you set is not left to the wallet
-  }).pipe(
+  Tx.send(
+    { to, value },
+    {
+      // optional: what you set is not left to the wallet
+      fields: { gas: 21_000n },
+    },
+  ).pipe(
     // the user said no: nothing was sent
     Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
   );
@@ -84,11 +88,14 @@ A transaction field you set is refused there, as on any batch: the wallet decide
 Several calls go to the wallet as one batch, all or nothing. The answer is a handle: only the
 wallet knows where its batch stands.
 
-```ts {7,10}
+```ts {10,13}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id?: string) =>
+const together = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  id?: string,
+) =>
   Effect.gen(function* () {
     // `id` is yours, to ask about the batch after a reload
     const pending = yield* Tx.submit(calls, id === undefined ? {} : { id });
@@ -113,12 +120,13 @@ Whether a wallet takes a batch is what `capabilities` says, before any prompt.
 A capability is asked of the wallet with the batch, so one call that asks for one is a batch
 too. Without `optional`, a wallet that lacks it refuses.
 
-```ts {5-6}
+```ts {5-7}
 import { type Call, Tx } from "@ethect/core";
 
 const sponsored = (call: Call.Call<unknown, unknown>, url: string) =>
   Tx.send(call, {
-    // with `optional`, a wallet that cannot sponsor still sends: as a plain transaction
+    // with `optional`, a wallet that cannot
+    // sponsor still sends: as a plain transaction
     capabilities: { paymasterService: { url, optional: true } },
   });
 ```
@@ -141,7 +149,8 @@ const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
 const send = (call: Call.Call<unknown, unknown>) =>
   Tx.send(call).pipe(
     Effect.catchIf(
-      (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+      (error) =>
+        error._tag === "SignerError" && error.reason === "ChainMismatch",
       () => Effect.succeed("ask the user to change chain" as const),
     ),
     Effect.provide(Strict),
@@ -170,7 +179,7 @@ Either way, nothing is signed for a chain the wallet is not on.
 
 ### Signing without sending
 
-```ts {9,11}
+```ts {10-13,15}
 import { Effect } from "effect";
 import { Hex, Signer } from "@ethect/core";
 
@@ -178,8 +187,12 @@ const proof = (typedData: Signer.TypedData) =>
   Effect.gen(function* () {
     const signer = yield* Signer.Signer;
     const me = yield* Signer.address;
-    // the bytes of the message: the wallet shows them as text when they are text
-    const signIn = yield* signer.signMessage(me, Hex.fromUtf8("Sign in to Example"));
+    // the bytes of the message: the wallet
+    // shows them as text when they are text
+    const signIn = yield* signer.signMessage(
+      me,
+      Hex.fromUtf8("Sign in to Example"),
+    );
     // typed data goes to the wallet as JSON, every bigint in decimal
     const signature = yield* signer.signTypedData(me, typedData);
     return { signIn, signature };
@@ -227,12 +240,14 @@ no capability, and a plan of several calls is one step per call. The ask is not 
 answer is kept when it comes, and the next plan uses it. A wallet that is locked answers once
 its user has typed a password, and a hidden tab may hold the request until it is shown.
 
-```ts {5}
+```ts {5-7}
 import { type Eip1193, Signer } from "@ethect/core";
 
 declare const provider: Eip1193.Provider;
 
-const Patient = Signer.wallet(provider, { capabilitiesRequestTimeout: "10 seconds" });
+const Patient = Signer.wallet(provider, {
+  capabilitiesRequestTimeout: "10 seconds",
+});
 ```
 
 ## What the wallet is asked

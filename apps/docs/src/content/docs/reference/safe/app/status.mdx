@@ -19,7 +19,9 @@ import { SafeApp } from "@ethect/core/safe";
 const missing = (pending: Tx.Pending) =>
   Effect.gen(function* () {
     const status = yield* SafeApp.status(pending);
-    return status._tag === "Confirming" ? status.required - status.confirmedBy.length : 0;
+    return status._tag === "Confirming"
+      ? status.required - status.confirmedBy.length
+      : 0;
   });
 ```
 

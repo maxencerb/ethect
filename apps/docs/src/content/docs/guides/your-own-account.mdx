@@ -60,11 +60,9 @@ contract MyAccount is
     }
 }
 ```
-```ts title="my-account.ts" {10-12,15-17}
+```ts title="my-account.ts" {8-10,13-15}
 import { Address, Delegation, Deploy, Hash } from "@ethect/core";
-import artifact from "../out/MyAccount.sol/MyAccount.json" with {
-  type: "json",
-};
+import artifact from "../out/MyAccount.sol/MyAccount.json" with { type: "json" };
 
 // Its constructor takes nothing.
 const deployMyAccount = Deploy.parse([], artifact.bytecode.object);
@@ -271,11 +269,9 @@ contract BotAccount is MyAccount {
     }
 }
 ```
-```ts title="bot-account.ts" {14-21}
+```ts title="bot-account.ts" {12-19}
 import { Abi, Address, Delegation, Deploy, Hash } from "@ethect/core";
-import artifact from "../out/BotAccount.sol/BotAccount.json" with {
-  type: "json",
-};
+import artifact from "../out/BotAccount.sol/BotAccount.json" with { type: "json" };
 
 const deployBotAccount = Deploy.parse([], artifact.bytecode.object);
 
@@ -320,7 +316,7 @@ export const allow = (bot: Address.Address) =>
     );
   });
 ```
-```ts title="bot.ts" {13,15-18}
+```ts title="bot.ts" {13-15,17-20}
 import { Effect } from "effect";
 import { Address, Erc20, Ev, Tx } from "@ethect/core";
 import { BotAccount } from "./bot-account";
@@ -333,16 +329,18 @@ export const pay = (
   to: Address.Address,
   amount: bigint,
 ) =>
-  BotAccount(owner).spend(USDC, to, amount).pipe(
-    Tx.send,
-    Effect.map(({ logs }) => {
-      const paid = Ev.decode(Erc20.Transfer, logs);
-      return paid.some((event) => event.to === to) ? "Paid" : "Not paid";
-    }),
-    Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
-      Effect.succeed(`Not sent: ${left} left for today`),
-    ),
-  );
+  BotAccount(owner)
+    .spend(USDC, to, amount)
+    .pipe(
+      Tx.send,
+      Effect.map(({ logs }) => {
+        const paid = Ev.decode(Erc20.Transfer, logs);
+        return paid.some((event) => event.to === to) ? "Paid" : "Not paid";
+      }),
+      Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
+        Effect.succeed(`Not sent: ${left} left for today`),
+      ),
+    );
 ```
 </Files>
 
@@ -443,12 +441,10 @@ contract PlainAccount {
     }
 }
 ```
-```ts title="plain-account.ts" {18-21}
+```ts title="plain-account.ts" {16-19}
 import { Abi, Address, Deploy, Fn, Hash } from "@ethect/core";
 import type { Delegation } from "@ethect/core";
-import artifact from "../out/PlainAccount.sol/PlainAccount.json" with {
-  type: "json",
-};
+import artifact from "../out/PlainAccount.sol/PlainAccount.json" with { type: "json" };
 
 const deployPlainAccount = Deploy.parse([], artifact.bytecode.object);
 
@@ -516,9 +512,7 @@ export const Gasless = SmartAccount.sponsored(
 ```
 ```ts title="gasless-account.ts"
 import { Address, Delegation, Deploy, Hash } from "@ethect/core";
-import artifact from "../out/GaslessAccount.sol/GaslessAccount.json" with {
-  type: "json",
-};
+import artifact from "../out/GaslessAccount.sol/GaslessAccount.json" with { type: "json" };
 
 const deployGaslessAccount = Deploy.parse([], artifact.bytecode.object);
 
@@ -548,7 +542,7 @@ Three things to know before the contract holds money: a stranger gets nothing, t
 the next day it is full again. On a node of your machine, with the contract really deployed:
 
 <Files>
-```ts title="account.test.ts" collapse={1-22} {44,60-64,88-91,93-94}
+```ts title="account.test.ts" collapse={1-22} {44,60-64,90-93,95-96}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
@@ -628,14 +622,16 @@ layer(World, { buildPerTest: true, excludeTestServices: true })(
       Effect.gen(function* () {
         const test = yield* setup;
         const spend = (amount: bigint) =>
-          BotAccount(owner).spend(test, shop, amount).pipe(
-            Tx.send,
-            Tx.from(bot),
-            Effect.as("paid" as const),
-            Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
-              Effect.succeed(left),
-            ),
-          );
+          BotAccount(owner)
+            .spend(test, shop, amount)
+            .pipe(
+              Tx.send,
+              Tx.from(bot),
+              Effect.as("paid" as const),
+              Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
+                Effect.succeed(left),
+              ),
+            );
         assert.strictEqual(yield* spend(60n), "paid");
         assert.strictEqual(yield* spend(41n), 40n); // what is left
         assert.strictEqual(yield* spend(40n), "paid");

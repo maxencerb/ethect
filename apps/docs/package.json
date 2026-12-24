@@ -5,9 +5,11 @@
   "scripts": {
     "build": "astro build",
     "check:coverage": "node scripts/check-coverage.ts",
+    "check:format": "node scripts/format-code.ts --check",
     "check:snippets": "node scripts/check-snippets.ts",
     "deploy": "astro build && cf deploy dist",
     "dev": "astro dev",
+    "format:code": "node scripts/format-code.ts",
     "preview": "astro preview",
     "typecheck": "astro check"
   },

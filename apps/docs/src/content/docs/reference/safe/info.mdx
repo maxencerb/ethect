@@ -49,13 +49,17 @@ the functions at that address.
 A Safe is changed by itself alone. The call goes to its own address, and the owners sign it as any
 other: submit it with [`Safe.signer`](/reference/safe/signer/).
 
-```ts {10}
+```ts {14}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 // Run it with `Safe.signer(safe)`.
-const swap = (safe: Address.Address, old: Address.Address, by: Address.Address) =>
+const swap = (
+  safe: Address.Address,
+  old: Address.Address,
+  by: Address.Address,
+) =>
   Effect.gen(function* () {
     const { owners } = yield* Safe.info(safe);
     const previous = yield* Safe.previous(owners, old);
@@ -77,11 +81,12 @@ const swap = (safe: Address.Address, old: Address.Address, by: Address.Address) 
 An owner can approve a hash with a transaction of its own, in place of a signature. A contract that
 owns a Safe older than 1.5.0 has no other way.
 
-```ts {6}
+```ts {7}
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// Run it with the signer of the owner. `Safe.execute` and `Safe.status` then count it.
+// Run it with the signer of the owner.
+// `Safe.execute` and `Safe.status` then count it.
 const approve = ({ safe, safeTxHash }: Safe.Transaction) =>
   Tx.send(Safe.Contract(safe).approveHash(safeTxHash));
 ```

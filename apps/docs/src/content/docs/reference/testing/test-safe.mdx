@@ -27,7 +27,7 @@ import { TestSafe } from "@ethect/core/testing";
 The app keeps its layers, with `page.layer` in place of
 [`SafeApp.layer()`](/reference/safe/app/layer/). Here two owners have to sign.
 
-```ts title="payment.test.ts" collapse={1-21} {25,29,35-36}
+```ts title="payment.test.ts" collapse={1-23} {27-30,34,41-42}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -48,28 +48,35 @@ const Http = Layer.unwrap(
 const Chain = Layer.provideMerge(Http, Node);
 const quickly = Effect.provideService(Block.Interval, "10 millis");
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("a payment", (it) => {
-  it.effect("is sent once two owners have signed", () =>
-    Effect.gen(function* () {
-      const [alice, bob, carol] = yield* Eth.accounts();
-      const page = yield* TestSafe.make({ owners: [alice!, bob!], threshold: 2 });
-      const App = Signer.connected().pipe(
-        Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(SafeApp.wallets),
-        Layer.provideMerge(page.layer),
-      );
-      yield* Effect.gen(function* () {
-        yield* Connection.reconnect; // the Safe is connected
-        const pending = yield* Tx.submit({ to: carol! }); // alice looks at the page, and signs
-        const [waiting] = yield* page.waiting;
-        yield* page.confirm(waiting!.safeTxHash, bob!);
-        yield* page.execute(waiting!.safeTxHash); // bob sends the transaction
-        const [receipt] = yield* Tx.wait(pending);
-        assert.strictEqual(receipt!.from, bob);
-      }).pipe(quickly, Effect.provide(App));
-    }),
-  );
-});
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "a payment",
+  (it) => {
+    it.effect("is sent once two owners have signed", () =>
+      Effect.gen(function* () {
+        const [alice, bob, carol] = yield* Eth.accounts();
+        const page = yield* TestSafe.make({
+          owners: [alice!, bob!],
+          threshold: 2,
+        });
+        const App = Signer.connected().pipe(
+          Layer.provideMerge(Connection.layer()),
+          Layer.provideMerge(SafeApp.wallets),
+          Layer.provideMerge(page.layer),
+        );
+        yield* Effect.gen(function* () {
+          yield* Connection.reconnect; // the Safe is connected
+          // alice looks at the page, and signs
+          const pending = yield* Tx.submit({ to: carol! });
+          const [waiting] = yield* page.waiting;
+          yield* page.confirm(waiting!.safeTxHash, bob!);
+          yield* page.execute(waiting!.safeTxHash); // bob sends the transaction
+          const [receipt] = yield* Tx.wait(pending);
+          assert.strictEqual(receipt!.from, bob);
+        }).pipe(quickly, Effect.provide(App));
+      }),
+    );
+  },
+);
 ```
 
 The examples below leave the node and the layers out.
@@ -78,13 +85,16 @@ The examples below leave the node and the layers out.
 
 `page.leaveNext` keeps the window open, so that a test can look at the page meanwhile.
 
-```ts {7,10}
+```ts {10,13}
 import { Effect, Fiber } from "effect";
 import { Tx } from "@ethect/core";
 import type { Address } from "@ethect/core";
 import type { TestSafe } from "@ethect/core/testing";
 
-const paying = Effect.fn(function* (page: TestSafe.TestSafe, bob: Address.Address) {
+const paying = Effect.fn(function* (
+  page: TestSafe.TestSafe,
+  bob: Address.Address,
+) {
   yield* page.leaveNext;
   const submitted = yield* Effect.forkChild(Tx.submit({ to: bob }));
   // here the button of the app is disabled
@@ -99,7 +109,7 @@ const paying = Effect.fn(function* (page: TestSafe.TestSafe, bob: Address.Addres
 give it in place of [`SafeQueue.layer()`](/reference/safe/queue/). This is the test of a page that
 shows [what waits for the owners](/guides/inside-a-safe/).
 
-```ts {15,20}
+```ts {15-18,23-25}
 import { Effect, Layer } from "effect";
 import { Connection, Signer, Tx } from "@ethect/core";
 import type { Address } from "@ethect/core";
@@ -114,12 +124,17 @@ const opened = (page: TestSafe.TestSafe) =>
     Layer.provideMerge(Layer.merge(page.layer, page.queue)),
   );
 
-const handedOver = Effect.fn(function* (page: TestSafe.TestSafe, bob: Address.Address) {
+const handedOver = Effect.fn(function* (
+  page: TestSafe.TestSafe,
+  bob: Address.Address,
+) {
   // alice looks at the page, and signs
   yield* Effect.andThen(Connection.reconnect, Tx.submit({ to: bob })).pipe(
     Effect.provide(opened(page)),
   );
-  const [waiting] = yield* Safe.waiting(page.address).pipe(Effect.provide(opened(page.as(bob))));
+  const [waiting] = yield* Safe.waiting(page.address).pipe(
+    Effect.provide(opened(page.as(bob))),
+  );
   return waiting!.confirmations; // alice's
 });
 ```

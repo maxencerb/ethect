@@ -9,10 +9,12 @@ Writes bytes as blobs, as many as they take. [`Blob.toBytes`](#tobytes) reads th
 
 ## Usage
 
-```ts {3}
+```ts {3-5}
 import { Blob } from "@ethect/core";
 
-const blobs = Blob.fromBytes(new TextEncoder().encode("The transactions of the last hour"));
+const blobs = Blob.fromBytes(
+  new TextEncoder().encode("The transactions of the last hour"),
+);
 // one blob: 131,072 bytes, as hex
 ```
 

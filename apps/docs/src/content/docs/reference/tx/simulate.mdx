@@ -11,7 +11,7 @@ made from the zero address.
 
 ## Usage
 
-```ts {13-22}
+```ts {13-19}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -28,10 +28,7 @@ const program = Effect.gen(function* () {
   const {
     results: [approved, shares],
   } = yield* Tx.simulate(
-    [
-      Erc20(USDC).approve(VAULT, amount),
-      Vault(VAULT).deposit(amount, USER),
-    ],
+    [Erc20(USDC).approve(VAULT, amount), Vault(VAULT).deposit(amount, USER)],
     { from: USER },
   );
   return shares; // what `deposit` returns: a bigint
@@ -47,10 +44,13 @@ const shares = await program.pipe(
 ```ts title="vault.ts"
 import { Abi, Contract, Erc4626, Fn } from "@ethect/core";
 
-// ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
+// ERC-4626 is built in, and declares no error.
+// This adds the one the vault reverts with.
 export const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
 // Not a standard: WETH takes ether with `deposit()`.
@@ -71,12 +71,16 @@ The simulation fails with [`Tx.Reverted`](/reference/tx/failures/#txreverted). `
 and `reason` is one of the errors the calls declare, or a
 [plain revert](/reference/revert/).
 
-```ts {14-17}
+```ts {18-21}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
+const sharesOrMax = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+) =>
   Tx.simulate(
     [
       Erc20(usdc).approve(vault, 100_000_000n),
@@ -85,8 +89,8 @@ const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Addres
     { from: user },
   ).pipe(
     Effect.map(({ results }) => results[1]),
-    // One reason of a `TxReverted`: the vault takes less, and this is how much. Any other
-    // revert, and any other failure, goes on as it is.
+    // One reason of a `TxReverted`: the vault takes less, and this is how much.
+    // Any other revert, and any other failure, goes on as it is.
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
       Effect.succeed(reason.max),
     ),
@@ -100,19 +104,24 @@ measures each call as its own transaction, after the ones before it. With that m
 `gas` has one limit per call and is never `undefined`: `gas[0]` is a `bigint`, with nothing to
 check.
 
-```ts {11-12}
+```ts {15-17}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
+const limits = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+) =>
   Tx.simulate(
     [
       Erc20(usdc).approve(vault, 100_000_000n),
       Vault(vault).deposit(100_000_000n, user),
     ],
     { from: user, method: "simulateV1" },
-  ).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit })))); // one per call
+    // one per call
+  ).pipe(Effect.map(({ gas }) => gas.map((limit) => ({ gas: limit }))));
 ```
 
 ### One call
@@ -135,16 +144,23 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 `stateOverride` changes the balance, the code or the storage of accounts for the time of the
 simulation. Here the sender is given the ether it wraps.
 
-```ts {7}
+```ts {13}
 import { Tx, type Address } from "@ethect/core";
 import { wrap } from "./vault";
 
 const wrapped = (weth: Address.Address, user: Address.Address) =>
-  Tx.simulate([wrap().at(weth).pipe(Tx.value(10n ** 18n))], {
-    from: user,
-    stateOverride: { [user]: { balance: 10n ** 18n } },
-    block: "finalized",
-  });
+  Tx.simulate(
+    [
+      wrap()
+        .at(weth)
+        .pipe(Tx.value(10n ** 18n)),
+    ],
+    {
+      from: user,
+      stateOverride: { [user]: { balance: 10n ** 18n } },
+      block: "finalized",
+    },
+  );
 ```
 
 ### In a block that does not exist
@@ -152,11 +168,15 @@ const wrapped = (weth: Address.Address, user: Address.Address) =>
 `blockOverride` changes the block the calls see: its `time`, its `number`. Here a deposit is
 run as it would be in ten minutes, when a limit in time may have passed.
 
-```ts {7}
+```ts {11}
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
-const inTenMinutes = (vault: Address.Address, user: Address.Address, now: bigint) =>
+const inTenMinutes = (
+  vault: Address.Address,
+  user: Address.Address,
+  now: bigint,
+) =>
   Tx.simulate(Vault(vault).deposit(100_000_000n, user), {
     from: user,
     blockOverride: { time: now + 600n },
@@ -297,11 +317,15 @@ can revert where the transaction would not. See
 [what the executor cannot do](#what-the-executor-cannot-do). With `Tx.delegate` around it, the
 named method fails with `Tx.Unsupported`: the executor would take the place of the new code.
 
-```ts {10}
+```ts {14}
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Address.Address) =>
+const asAnAccount = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+) =>
   Tx.simulate(
     [
       Erc20(usdc).approve(vault, 100_000_000n),

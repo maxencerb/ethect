@@ -9,7 +9,7 @@ Gives the account that signed an EIP-7702 authorization. An authorization does n
 
 ## Usage
 
-```ts {10}
+```ts {10-13}
 import { Effect } from "effect";
 import { type Hash, Signature } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -19,7 +19,10 @@ const delegated = (hash: Hash.Hash) =>
   Effect.gen(function* () {
     const transaction = yield* Eth.getTransactionByHash(hash);
     if (transaction?.type !== "eip7702") return [];
-    return yield* Effect.forEach(transaction.authorizationList, Signature.recoverAuthorization);
+    return yield* Effect.forEach(
+      transaction.authorizationList,
+      Signature.recoverAuthorization,
+    );
   });
 ```
 

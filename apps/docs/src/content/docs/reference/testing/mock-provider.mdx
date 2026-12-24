@@ -22,7 +22,9 @@ const provider = MockProvider.make([
 
 const sent = Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
   Effect.as(true),
-  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(false),
+  ),
   Effect.provide(Eip1193.layer(provider)),
 );
 // false: the mock refused, as a user would
@@ -146,7 +148,7 @@ const provider = MockProvider.make([
 A read of a contract is an `eth_call`. [`Fn.encodeOutput`](/reference/fn/encode-output/) writes
 the answer from the value the contract returns.
 
-```ts {9}
+```ts {9-11}
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -155,7 +157,9 @@ import { MockProvider } from "@ethect/core/testing";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const provider = MockProvider.make([
-  MockProvider.handler(Eth.call, () => Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC"))),
+  MockProvider.handler(Eth.call, () =>
+    Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
+  ),
 ]);
 
 const symbol = await Erc20(USDC)
@@ -288,7 +292,7 @@ const test = Effect.gen(function* () {
 `emit` drives the event streams of [`Eip1193`](/reference/eip1193/), and subscription items
 through the `message` event.
 
-```ts {7-8}
+```ts {7-10}
 import { Eip1193 } from "@ethect/core";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -296,7 +300,9 @@ const provider = MockProvider.make([]);
 const chains = Eip1193.chainChanged(provider); // run it, then:
 
 provider.emit("chainChanged", "0xa"); // the stream emits 10
-provider.emit("accountsChanged", ["0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"]);
+provider.emit("accountsChanged", [
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+]);
 
 // an item of the subscription the mock answered "0xsub" for
 provider.emit("message", {

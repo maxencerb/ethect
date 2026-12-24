@@ -166,21 +166,24 @@ paid: `blobGasUsed` and `blobGasPrice`.
 Nodes replace a transaction with blobs only when all three of its fees are doubled. Send its blobs
 again too: what `Tx.submit` gave has their names, and leaves out the data.
 
-```ts {9-12}
+```ts {11-14}
 import { type Address, type Blob, Tx } from "@ethect/core";
 
 const twice = (fee = 0n) => 2n * fee;
 
 const bump = (inbox: Address.Address, sent: Tx.Fields, sidecar: Blob.Sidecar) =>
-  Tx.submit({ to: inbox }, {
-    fields: {
-      ...sent, // the nonce, the gas, the names of the blobs
-      sidecar,
-      maxFeePerGas: twice(sent.maxFeePerGas),
-      maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
-      maxFeePerBlobGas: twice(sent.maxFeePerBlobGas),
+  Tx.submit(
+    { to: inbox },
+    {
+      fields: {
+        ...sent, // the nonce, the gas, the names of the blobs
+        sidecar,
+        maxFeePerGas: twice(sent.maxFeePerGas),
+        maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
+        maxFeePerBlobGas: twice(sent.maxFeePerBlobGas),
+      },
     },
-  });
+  );
 ```
 
 `sent` is in the [`fields`](/reference/tx/wait/#txtransactions) of the pending. **To cancel, send a

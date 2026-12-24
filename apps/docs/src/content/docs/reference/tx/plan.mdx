@@ -10,17 +10,23 @@ asked of the user. It fails when there is no contract at the address of the firs
 
 ## Usage
 
-```ts title="steps.ts" {6,12-13}
+```ts title="steps.ts" {11,18-19}
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
-const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan([
       Erc20(usdc).approve(vault, amount),
       Erc4626(vault).deposit(amount, me),
     ]);
-    // One step on a wallet that batches or with a local key, two on a wallet that does not.
+    // One step on a wallet that batches or with
+    // a local key, two on a wallet that does not.
     for (const step of steps) {
       const pending = yield* Tx.submit(step); // one signature
       yield* Tx.wait(pending);
@@ -63,17 +69,22 @@ What `batch` gives for several calls, by what the signer says of itself
 `batch: "never"` gives one step per call from any signer. It asks the signer what it can do only
 when the list has a deployment.
 
-```ts {9}
+```ts {12}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-/** The name of the function a call runs, or "transfer" for raw bytes and ether alone. */
+/**
+ * The name of the function a call runs,
+ * or "transfer" for raw bytes and ether alone.
+ */
 const label = ({ data }: Call.Call<unknown, unknown>) =>
   typeof data === "object" ? data.fn.name : "transfer";
 
 const rows = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.plan(calls, { batch: "never" }).pipe(
-    Effect.map((steps) => steps.map((step) => step.calls.map(label).join(", "))),
+    Effect.map((steps) =>
+      steps.map((step) => step.calls.map(label).join(", ")),
+    ),
   );
 ```
 
@@ -105,14 +116,17 @@ The wait is `capabilitiesRequestTimeout`, an option of
 [`Signer.connected`](/reference/signer/connected/). Asked when the wallet connects, while it is
 unlocked, the answer is there before the first plan:
 
-```ts {7}
+```ts {8-10}
 import { Effect, Stream } from "effect";
 import { Connection, Signer } from "@ethect/core";
 
-// What the wallet can do, asked as soon as it connects: kept for the first plan.
+// What the wallet can do, asked as soon
+// as it connects: kept for the first plan.
 const warm = Connection.changes.pipe(
   Stream.filter((state) => state.status === "connected"),
-  Stream.runForEach(() => Effect.ignore(Signer.capabilities({ chainId: 8453 }))),
+  Stream.runForEach(() =>
+    Effect.ignore(Signer.capabilities({ chainId: 8453 })),
+  ),
 );
 ```
 

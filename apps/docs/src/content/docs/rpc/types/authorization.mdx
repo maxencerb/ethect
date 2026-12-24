@@ -6,7 +6,7 @@ description: An EIP-7702 authorization, which is an account's signed permission 
 An EIP-7702 authorization: an account's signed permission to run the code of a contract as its
 own. A transaction of type `"eip7702"` carries a list of them.
 
-```ts {9-10}
+```ts {9-12}
 import { Effect } from "effect";
 import { type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -16,7 +16,9 @@ const delegations = (hash: Hash.Hash) =>
     const transaction = yield* Eth.getTransactionByHash(hash);
     if (transaction?.type !== "eip7702") return [];
     // transaction.authorizationList: ReadonlyArray<Authorization.Authorization>
-    return transaction.authorizationList.map((authorization) => authorization.address);
+    return transaction.authorizationList.map(
+      (authorization) => authorization.address,
+    );
   });
 // ["0x5fbdb2315678afecb367f032d93f642f64180aa3"]
 ```

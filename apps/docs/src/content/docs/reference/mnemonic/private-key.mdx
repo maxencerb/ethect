@@ -14,7 +14,7 @@ To send, use [`Mnemonic.signer`](/reference/mnemonic/signer/). To only sign, as 
 order, derive the key and give it to [`Signing.privateKey`](/reference/signing/private-key/):
 the code that sends is then not shipped.
 
-```ts title="login.ts" {10-12}
+```ts title="login.ts" {13-15}
 import { Config, Effect, Layer } from "effect";
 import { Signer, Signing } from "@ethect/core";
 import { Mnemonic } from "@ethect/core/mnemonic";
@@ -23,14 +23,19 @@ import { english } from "@ethect/core/mnemonic/english";
 // The third account of the phrase, as a signer that sends nothing.
 const Third = Layer.unwrap(
   Effect.gen(function* () {
-    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    const phrase = yield* Mnemonic.make(
+      yield* Config.Redacted("MNEMONIC"),
+      english,
+    );
     const seed = yield* Mnemonic.toSeed(phrase);
     const key = yield* Mnemonic.privateKey(seed, Mnemonic.path(2));
     return Signing.privateKey(key);
   }),
 );
 
-const signature = Signer.signMessage("Sign in to Example").pipe(Effect.provide(Third));
+const signature = Signer.signMessage("Sign in to Example").pipe(
+  Effect.provide(Third),
+);
 ```
 
 | Export | Kind | Description |

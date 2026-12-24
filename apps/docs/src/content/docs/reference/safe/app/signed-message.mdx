@@ -21,7 +21,9 @@ const terms = "I accept the terms of Example, version 3";
 
 const accepted = Effect.gen(function* () {
   const earlier = yield* SafeApp.signedMessage(terms);
-  return Option.isSome(earlier) ? earlier.value : yield* Signer.signMessage(terms);
+  return Option.isSome(earlier)
+    ? earlier.value
+    : yield* Signer.signMessage(terms);
 });
 ```
 

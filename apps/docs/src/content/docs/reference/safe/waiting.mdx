@@ -12,7 +12,7 @@ what each one does and pays, for the owner who is about to sign it.
 
 Give the contracts your program knows, each at its address.
 
-```ts {10,12}
+```ts {10,12-15}
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -24,7 +24,10 @@ const review = Effect.fnUntraced(function* (safe: Address.Address) {
   // on the queue and the node in context
   for (const transaction of yield* Safe.waiting(safe)) {
     yield* Effect.log(`#${transaction.fields.nonce}`);
-    for (const { text } of Safe.describe(transaction, [Erc20(USDC), Erc4626(VAULT)])) {
+    for (const { text } of Safe.describe(transaction, [
+      Erc20(USDC),
+      Erc4626(VAULT),
+    ])) {
       yield* Effect.log(text); // every line: one of them may be a refund
     }
   }
@@ -79,15 +82,19 @@ own from the other fields.
 
 The arguments are typed by the name:
 
-```ts {8-9}
+```ts {11-13}
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-const paid = (transaction: Safe.Transaction, token: Address.Address): bigint => {
+const paid = (
+  transaction: Safe.Transaction,
+  token: Address.Address,
+): bigint => {
   let total = 0n;
   for (const entry of Safe.describe(transaction, [Erc20(token)])) {
     // an address and an amount
-    if (entry._tag === "Call" && entry.name === "transfer") total += entry.args[1];
+    if (entry._tag === "Call" && entry.name === "transfer")
+      total += entry.args[1];
     if (entry._tag === "Refund" && entry.token === token) total += entry.atMost;
   }
   return total;

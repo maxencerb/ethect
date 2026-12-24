@@ -42,7 +42,7 @@ The examples below leave the transport out.
 
 Keep the signed bytes and send them when you choose, through any node.
 
-```ts {9-10}
+```ts {9-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -51,7 +51,11 @@ const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const hash = Effect.gen(function* () {
-  const transaction = yield* Eth.signTransaction({ from: FROM, to: TO, value: 1n });
+  const transaction = yield* Eth.signTransaction({
+    from: FROM,
+    to: TO,
+    value: 1n,
+  });
   return yield* Eth.sendRawTransaction(transaction);
 });
 ```

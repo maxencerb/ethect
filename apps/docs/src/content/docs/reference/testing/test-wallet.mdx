@@ -36,7 +36,7 @@ import { TestWallet } from "@ethect/core/testing";
 
 A transfer, sent when the user approves and not sent when they refuse.
 
-```ts title="transfer.test.ts" {23,25,34-37}
+```ts title="transfer.test.ts" {25,27,41-45}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -55,35 +55,46 @@ const Http = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 const Chain = Layer.provideMerge(Http, Node);
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (it) => {
-  it.effect("is sent when the user approves", () =>
-    Effect.gen(function* () {
-      const [alice, bob] = TestSigner.accounts;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      // the app talks to the wallet, as it does to `window.ethereum`
-      const App = Eip1193.layer(wallet.provider);
-      const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(Effect.provide(App));
-      assert.strictEqual((yield* Eth.getTransactionByHash(hash))?.from, alice);
-    }),
-  );
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "a transfer",
+  (it) => {
+    it.effect("is sent when the user approves", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = TestSigner.accounts;
+        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        // the app talks to the wallet, as it does to `window.ethereum`
+        const App = Eip1193.layer(wallet.provider);
+        const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
+          Effect.provide(App),
+        );
+        assert.strictEqual(
+          (yield* Eth.getTransactionByHash(hash))?.from,
+          alice,
+        );
+      }),
+    );
 
-  it.effect("is not sent when the user refuses", () =>
-    Effect.gen(function* () {
-      const [alice, bob] = TestSigner.accounts;
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
-      });
-      const sent = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
-        Effect.as(true),
-        Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
-        Effect.provide(Eip1193.layer(wallet.provider)),
-      );
-      assert.isFalse(sent);
-      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
-    }),
-  );
-});
+    it.effect("is not sent when the user refuses", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = TestSigner.accounts;
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          approve: ({ method }) =>
+            Effect.succeed(method !== "eth_sendTransaction"),
+        });
+        const sent = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
+          Effect.as(true),
+          Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+            Effect.succeed(false),
+          ),
+          Effect.provide(Eip1193.layer(wallet.provider)),
+        );
+        assert.isFalse(sent);
+        assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      }),
+    );
+  },
+);
 ```
 
 Each test has its own node and its own answers: see
@@ -98,16 +109,24 @@ leave the node out.
 A wallet that batches takes [`wallet_sendCalls`](/rpc/wallet/send-calls/). The calls run as
 one transaction: all of them, or none.
 
-```ts {12-17,19}
+```ts {20-25,28}
 import { Effect } from "effect";
 import { type Address, Eip1193, type Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly data: Hex.Hex }>) =>
+const batch = (
+  calls: ReadonlyArray<{
+    readonly to: Address.Address;
+    readonly data: Hex.Hex;
+  }>,
+) =>
   Effect.gen(function* () {
     const [alice] = TestSigner.accounts;
-    const wallet = yield* TestWallet.make({ accounts: [alice], atomic: "supported" });
+    const wallet = yield* TestWallet.make({
+      accounts: [alice],
+      atomic: "supported",
+    });
     // the app talks to the wallet, as it does to `window.ethereum`
     const asked = Effect.provide(Eip1193.layer(wallet.provider));
     const { id } = yield* Wallet.sendCalls({
@@ -116,7 +135,8 @@ const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly dat
       atomicRequired: true,
       calls,
     }).pipe(asked);
-    // 100 until a block is mined. Then 200 with one receipt, or 500 when a call reverted.
+    // 100 until a block is mined. Then 200 with
+    // one receipt, or 500 when a call reverted.
     return yield* Wallet.getCallsStatus(id).pipe(asked);
   });
 ```
@@ -162,7 +182,7 @@ the user typed the password. Every other request is answered meanwhile.
 `setAccounts`, `setChain` and `disconnect` do what a user does in the wallet, and emit the
 event a wallet emits.
 
-```ts {9,11,13}
+```ts {9,11,14}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -174,7 +194,8 @@ const user = (alice: Address.Address, bob: Address.Address) =>
     yield* wallet.setAccounts([bob]);
     // the user picks another chain: `chainChanged` with "0x1"
     yield* wallet.setChain(1);
-    // the wallet loses every chain: `disconnect`, and every request is refused with 4900
+    // the wallet loses every chain: `disconnect`,
+    // and every request is refused with 4900
     yield* wallet.disconnect;
     // the user picks a chain again: `connect`, then `chainChanged`
     yield* wallet.setChain(31337);
@@ -191,7 +212,7 @@ The wallet starts as one that this page was connected to before: `eth_accounts` 
 `permitted: false` it starts as on a first visit. The page sees no account until the user agrees
 to `eth_requestAccounts`.
 
-```ts {8}
+```ts {8-11}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -199,7 +220,10 @@ import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 const visit = Effect.gen(function* () {
   const [alice] = TestSigner.accounts;
-  const wallet = yield* TestWallet.make({ accounts: [alice], permitted: false });
+  const wallet = yield* TestWallet.make({
+    accounts: [alice],
+    permitted: false,
+  });
   return yield* Effect.gen(function* () {
     const before = yield* Wallet.accounts(); // []
     yield* Wallet.requestAccounts(); // the user agrees
@@ -241,7 +265,7 @@ const slow = Effect.gen(function* () {
 A wallet of a test lives in the page's memory, and a real one outlives the page. `wallet.memory`
 gives what the wallet knows, as plain data, and the option `memory` starts the next one from it.
 
-```ts {9-10}
+```ts {9-11}
 import { Effect } from "effect";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
@@ -251,7 +275,8 @@ const reloaded = Effect.gen(function* () {
   const before = yield* TestWallet.make({ accounts: [alice, bob] });
   yield* before.setAccounts([bob, alice]); // the user picked Bob
   const memory = yield* before.memory;
-  return yield* TestWallet.make({ accounts: [alice, bob], memory }); // still on Bob
+  // still on Bob
+  return yield* TestWallet.make({ accounts: [alice, bob], memory });
 });
 ```
 
@@ -295,7 +320,7 @@ with `4901`, says which chain it is on, and opens no window.
 
 `requests` gives every request the wallet received, as it came.
 
-```ts {11-12}
+```ts {13-15}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
@@ -304,10 +329,13 @@ import { TestSigner, TestWallet } from "@ethect/core/testing";
 const sent = Effect.gen(function* () {
   const [alice] = TestSigner.accounts;
   const wallet = yield* TestWallet.make({ accounts: [alice] });
-  yield* Wallet.requestAccounts().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
+  yield* Wallet.requestAccounts().pipe(
+    Effect.provide(Eip1193.layer(wallet.provider)),
+  );
   yield* Eth.blockNumber().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
   return yield* wallet.requests;
-  // [{ method: "eth_requestAccounts", params: [] }, { method: "eth_blockNumber", params: [] }]
+  // [{ method: "eth_requestAccounts", params: [] },
+  //   { method: "eth_blockNumber", params: [] }]
 });
 ```
 
@@ -469,7 +497,9 @@ const signsIn = (alice: Address.Address, nonce: string) =>
     });
     const App = Layer.provideMerge(Connection.layer(), Wallets.of([wallet]));
     const site = { domain: "app.example.com", uri: "https://app.example.com" };
-    yield* Siwe.connect(wallet, { ...site, chainId: 31337, nonce }).pipe(Effect.provide(App));
+    yield* Siwe.connect(wallet, { ...site, chainId: 31337, nonce }).pipe(
+      Effect.provide(App),
+    );
     return prompts; // ["wallet_connect"]
   });
 ```
@@ -481,12 +511,15 @@ Puts the wallet in the list of the page it runs in, as an extension does
 the page asks for its wallets. [`Wallets.browser`](/reference/wallets/#browser) lists it,
 and so does any other library.
 
-```ts {7}
+```ts {10}
 import { Effect } from "effect";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 const inThePage = Effect.gen(function* () {
-  const wallet = yield* TestWallet.make({ accounts: TestSigner.accounts, permitted: false });
+  const wallet = yield* TestWallet.make({
+    accounts: TestSigner.accounts,
+    permitted: false,
+  });
   // in the list as "Local wallet", until the scope closes
   yield* TestWallet.announce(wallet, { name: "Local wallet" });
   return yield* Effect.never;

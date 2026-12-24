@@ -25,7 +25,10 @@ const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), Transport.measured),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Base), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(Base),
+  Effect.runPromise,
+);
 ```
 
 Each request of the transport is then recorded:
@@ -80,7 +83,10 @@ const App = Base.pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-const block = await Eth.blockNumber().pipe(Effect.provide(App), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(App),
+  Effect.runPromise,
+);
 ```
 
 ### Read a metric yourself
@@ -111,7 +117,7 @@ of those that were answered is `ethect_transport_duration` with `outcome: "ok"`.
 Around one member of a [merged transport](/reference/transport/fallback/) it measures that
 node. Around the merged transport it measures each request of the program once.
 
-```ts {11-12,19}
+```ts {12-13,21}
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -119,7 +125,8 @@ import { base } from "@ethect/core/chains";
 declare const main: string;
 declare const backup: string;
 
-// Each node: a request that fell back shows twice, once failed and once answered.
+// Each node: a request that fell back shows
+// twice, once failed and once answered.
 const each = base.pipe(
   Transport.fallback([
     flow(Transport.http(main), Transport.measured),
@@ -127,7 +134,8 @@ const each = base.pipe(
   ]),
 );
 
-// The whole: one span and one count for each request, under the name of the whole.
+// The whole: one span and one count for
+// each request, under the name of the whole.
 const whole = base.pipe(
   Transport.fallback([Transport.http(main), Transport.http(backup)]),
   Transport.measured,

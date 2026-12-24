@@ -22,7 +22,7 @@ const totalSupply = (token: Address.Address) =>
     // no function of that name: nothing to read
     if (!Fn.is(definition)) return undefined;
     // the types cannot say that it only reads: `as Call.Read` says so
-    return yield* (definition().at(token) as Call.Read); // unknown
+    return yield* definition().at(token) as Call.Read; // unknown
   });
 ```
 
@@ -35,15 +35,18 @@ narrows it to a function: one with a `signature` and a `selector`, that takes an
 With [`Ev.is`](/reference/ev/is/) and [`Err.is`](/reference/err/is/), it sorts a record by
 kind. What none of the three takes is a name that several functions share.
 
-```ts {8,10,12}
+```ts {9-11,13,15}
 import { Abi, Err, Ev, Fn } from "@ethect/core";
 
-declare const abi: ReadonlyArray<unknown>; // read from a file, or sent by a server
+// read from a file, or sent by a server
+declare const abi: ReadonlyArray<unknown>;
 
 const Loaded = Abi.fromJson(abi);
 
 // the selector of each function
-const selectors = Object.values(Loaded).flatMap((one) => (Fn.is(one) ? [one.selector] : []));
+const selectors = Object.values(Loaded).flatMap((one) =>
+  Fn.is(one) ? [one.selector] : [],
+);
 // the classes of the events
 const events = Object.values(Loaded).filter(Ev.is);
 // the classes of the errors

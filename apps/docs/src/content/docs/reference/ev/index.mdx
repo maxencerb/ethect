@@ -9,7 +9,7 @@ Events of a contract. Each one is a class whose instances are its decoded logs. 
 decoded from the logs of a receipt, asked for over a range of blocks, or watched as they
 happen.
 
-```ts {4-8,12}
+```ts {4-8,12-16}
 import { Abi, Ev, type Tx } from "@ethect/core";
 
 // event Transfer(address indexed from, address indexed to, uint256 value)
@@ -21,7 +21,11 @@ class Transfer extends Ev.make("Transfer", {
 
 // the transfers of a transaction, from its receipt
 const transfers = (receipt: Tx.Receipt) =>
-  Ev.decode(Transfer, receipt.logs).map((event) => [event.from, event.to, event.value]);
+  Ev.decode(Transfer, receipt.logs).map((event) => [
+    event.from,
+    event.to,
+    event.value,
+  ]);
 ```
 
 | Export | Kind | Description |

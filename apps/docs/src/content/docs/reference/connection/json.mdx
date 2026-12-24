@@ -12,14 +12,17 @@ with what a cookie needs.
 
 ## Usage
 
-```ts {6,12}
+```ts {7,15}
 import { Effect, Layer, Stream } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// Whatever changes (account, chain, wallet, disconnection), what is stored follows.
+// Whatever changes (account, chain, wallet,
+// disconnection), what is stored follows.
 const persist = Connection.changes.pipe(
   Stream.map(Connection.toJson),
-  Stream.runForEach((text) => Effect.sync(() => localStorage.setItem("connection", text))),
+  Stream.runForEach((text) =>
+    Effect.sync(() => localStorage.setItem("connection", text)),
+  ),
 );
 
 // On the next visit, the app starts from it.
@@ -40,11 +43,12 @@ for a cookie: the text is percent-encoded and gets its attributes, and it is rea
 
 `fromJson` is for a framework that hands you the value of one cookie, already decoded.
 
-```ts {6}
+```ts {7}
 import { Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// `cookie` is the value of the `connection` cookie, as your framework gives it: decoded.
+// `cookie` is the value of the `connection` cookie,
+// as your framework gives it: decoded.
 const Server = (cookie: string | undefined) =>
   Connection.layer({ initial: Connection.fromJson(cookie) }).pipe(
     Layer.provideMerge(Wallets.of([])),
@@ -71,7 +75,9 @@ Connection.fromJson(
 //   accounts: ["0xf39fd6e5…fffb92266"], chainId: 1,
 // }
 
-Connection.fromJson('{"v":1,"left":"io.metamask"}'); // { status: "disconnected", left: "io.metamask" }
+Connection.fromJson('{"v":1,"left":"io.metamask"}');
+// { status: "disconnected", left: "io.metamask" }
+
 Connection.fromJson('{"v":1}'); // { status: "disconnected" }
 Connection.fromJson(undefined); // { status: "disconnected" }: no cookie
 Connection.fromJson("not json"); // { status: "disconnected" }

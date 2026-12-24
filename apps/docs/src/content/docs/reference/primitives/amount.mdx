@@ -74,7 +74,9 @@ import { Amount } from "@ethect/core";
 
 const canSend = (typed: string, balance: bigint) => {
   const amount = Amount.parseResult(typed, 6);
-  return Result.isSuccess(amount) && amount.success > 0n && amount.success <= balance;
+  return (
+    Result.isSuccess(amount) && amount.success > 0n && amount.success <= balance
+  );
 };
 ```
 
@@ -120,11 +122,12 @@ For thousands separators, give the text to `Intl.NumberFormat`, as in
 
 `parse` and `format` as one Schema, for a `Config`, a form or an HTTP API.
 
-```ts {4}
+```ts {5}
 import { Config } from "effect";
 import { Amount } from "@ethect/core";
 
-const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // MAX_FEE_GWEI=30 is 30000000000n
+// MAX_FEE_GWEI=30 is 30000000000n
+const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
 ```
 
 - **Parameters:** `decimals` (`number`), as above.

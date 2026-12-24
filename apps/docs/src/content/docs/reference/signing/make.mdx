@@ -13,18 +13,24 @@ signer, as a signer that sends nothing.
 An account is an address and two functions. Each is given what a person would read on a
 device, and gives a signature.
 
-```ts title="device.ts" {13-18,20}
+```ts title="device.ts" {19-24,26}
 import { Effect } from "effect";
 import { type Address, type Hex, Signer, Signing } from "@ethect/core";
 
-/** Your device: it shows what it is asked to sign, and signs when its button is pressed. */
+/**
+ * Your device: it shows what it is asked to sign,
+ * and signs when its button is pressed.
+ */
 declare const device: {
   readonly address: Address.Address;
   readonly message: (message: Hex.Hex) => Effect.Effect<Hex.Hex, "refused">;
-  readonly typedData: (data: Signer.TypedData) => Effect.Effect<Hex.Hex, "refused">;
+  readonly typedData: (
+    data: Signer.TypedData,
+  ) => Effect.Effect<Hex.Hex, "refused">;
 };
 
-const refused = () => new Signer.Rejected({ message: "The request was refused on the device" });
+const refused = () =>
+  new Signer.Rejected({ message: "The request was refused on the device" });
 
 const account: Signing.Account = {
   address: device.address,

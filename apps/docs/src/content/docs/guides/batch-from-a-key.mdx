@@ -12,7 +12,7 @@ does.
 can: see [A button with steps](/guides/transaction-button/).
 
 <Files>
-```ts title="deposit.ts" {11-14}
+```ts title="deposit.ts" {11-17}
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { Script } from "./script";
@@ -24,7 +24,10 @@ const program = Effect.gen(function* () {
   const me = yield* Signer.address;
   // 100 USDC
   const [receipt] = yield* Tx.send(
-    [Erc20(USDC).approve(VAULT, 100_000_000n), Erc4626(VAULT).deposit(100_000_000n, me)],
+    [
+      Erc20(USDC).approve(VAULT, 100_000_000n),
+      Erc4626(VAULT).deposit(100_000_000n, me),
+    ],
     { batch: "atomic" }, // one transaction, or nothing is sent
   );
   return receipt?.transactionHash;
@@ -32,7 +35,7 @@ const program = Effect.gen(function* () {
 
 const hash = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {12-14}
+```ts title="script.ts" {12}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
@@ -44,9 +47,7 @@ export const Script = Layer.unwrap(
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
     return Layer.merge(
-      Signer.privateKey(key).pipe(
-        Delegation.batching(Delegation.simple7702),
-      ),
+      Signer.privateKey(key).pipe(Delegation.batching(Delegation.simple7702)),
       Transport.layer(mainnet.pipe(Transport.http(url))),
     );
   }),
@@ -123,18 +124,22 @@ three lines.
 A script that pays people signs the batch, writes the bytes down, and only then sends them. Whatever
 stops it, the next run sends the same bytes, and they can be mined once.
 
-```ts title="payroll.ts" {11-13,21,25}
+```ts title="payroll.ts" {13-17,25-26,32}
 import { Effect } from "effect";
 import { Call, Delegation, Err, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 
-/** Signs the calls as one transaction, and sends nothing. Keep what it gives. */
+/**
+ * Signs the calls as one transaction, and sends nothing. Keep what it gives.
+ */
 export const sign = (calls: Calls) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    const data = yield* Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    const data = yield* Delegation.simple7702.encode(
+      yield* Effect.forEach(calls, Call.encode),
+    );
     return yield* Signer.signTransaction({ to: me, data }).pipe(
       Tx.delegate(Delegation.simple7702.address),
     );
@@ -144,10 +149,13 @@ export const sign = (calls: Calls) =>
 export const settle = (signed: Signer.Signed, calls: Calls) =>
   Effect.gen(function* () {
     yield* Eth.sendRawTransaction(signed.raw).pipe(
-      // "already known", or "nonce too low" once it is mined: the wait says which
+      // "already known", or "nonce too low"
+      // once it is mined: the wait says which
       Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
     );
-    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { errors: Err.of(calls) });
+    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), {
+      errors: Err.of(calls),
+    });
     return receipt;
   });
 ```
@@ -179,22 +187,39 @@ block. Any other answer than your contract is a doubt.
 
 None of the calls happens, and you get the error of the one that failed.
 
-```ts {14,18-20}
+```ts {30,35-37}
 import { Effect } from "effect";
-import { Abi, type Address, Contract, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
+import {
+  Abi,
+  type Address,
+  Contract,
+  Erc20,
+  Erc4626,
+  Signer,
+  Tx,
+} from "@ethect/core";
 
 // The standard, and the error this vault reverts with.
 const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
-const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
+const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    yield* Tx.send([Erc20(usdc).approve(vault, amount), Vault(vault).deposit(amount, me)], {
-      batch: "atomic",
-    });
+    yield* Tx.send(
+      [Erc20(usdc).approve(vault, amount), Vault(vault).deposit(amount, me)],
+      {
+        batch: "atomic",
+      },
+    );
     return "Deposited";
   }).pipe(
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", ({ max }) =>
@@ -212,18 +237,22 @@ An account with no ether can still delegate. It signs, and your server sends the
 pays the gas.
 
 <Files>
-```ts title="account.ts" {7}
+```ts title="account.ts" {7-9}
 import { Effect, Schema } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
 
 // The body of the request to your server.
 export const body = Effect.gen(function* () {
-  const authorization = yield* Signer.signAuthorization(Delegation.simple7702.address);
-  return yield* Schema.encodeEffect(Schema.fromJsonString(Authorization.schema))(authorization);
+  const authorization = yield* Signer.signAuthorization(
+    Delegation.simple7702.address,
+  );
+  return yield* Schema.encodeEffect(
+    Schema.fromJsonString(Authorization.schema),
+  )(authorization);
 });
 ```
-```ts title="server.ts" {13-15,17,19}
+```ts title="server.ts" {13-15,17,19-22}
 import { Data, Effect, Schema } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
@@ -242,7 +271,10 @@ export const sponsor = (body: string) =>
     // Who signed, and that the signature is still good.
     const account = yield* Delegation.check(authorization);
     // An empty transaction: it only carries the signature.
-    yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } });
+    yield* Tx.send(
+      { to: Address.zero },
+      { fields: { authorizationList: [authorization] } },
+    );
     return yield* Delegation.of(account);
   });
 ```

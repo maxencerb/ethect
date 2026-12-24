@@ -42,7 +42,7 @@ You need three things:
   </TabItem>
 </Tabs>
 
-```ts title="app.ts" {11-12,14-15}
+```ts title="app.ts" {11-12,14-17}
 import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Signer, Wallets } from "@ethect/core";
@@ -57,7 +57,9 @@ const program = Effect.gen(function* () {
   showQrCode(uri);
 
   const session = yield* approval; // the user scans the code, and approves
-  return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
+  return yield* Signer.signMessage("Hello").pipe(
+    Effect.provide(session.signer),
+  );
 });
 
 const WalletConnectLive = WalletConnect.layer({
@@ -71,10 +73,14 @@ const WalletConnectLive = WalletConnect.layer({
   chains: [mainnet, base], // what the wallet is asked for
 }).pipe(
   Layer.provide(Wallets.storage), // where sessions are kept
-  Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
+  // how a socket is opened
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
-const signature = await program.pipe(Effect.provide(WalletConnectLive), Effect.runPromise);
+const signature = await program.pipe(
+  Effect.provide(WalletConnectLive),
+  Effect.runPromise,
+);
 ```
 
 **Keep the layer open for as long as you use the session.** `program` does all its work inside it. A
@@ -125,15 +131,22 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
   Layer.provideMerge(WalletConnectLive),
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]),
+  Layer.provide([
+    FetchHttpClient.layer,
+    Socket.layerWebSocketConstructorGlobal,
+  ]),
 );
 type Services = Layer.Success<typeof App>;
 
 export const runtime = ManagedRuntime.make(App);
 
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -145,7 +158,8 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 ```
 ```tsx title="ScanCode.tsx" {9,13-14}
 import type { ReactNode } from "react";
@@ -199,14 +213,22 @@ the phone is told.
 While there is a session, the entry of the list has the name and the icon of the wallet on the phone,
 such as "MetaMask". Its `id` stays `"walletConnect"`.
 
-```tsx {5,7}
+```tsx {9,11-15}
 import type { Connection } from "@ethect/core";
 import { useWallets } from "./ethect";
 
-export function Connected({ connection }: { connection: Connection.Connected }) {
+export function Connected({
+  connection,
+}: {
+  connection: Connection.Connected;
+}) {
   const wallet = useWallets().find(({ id }) => id === connection.wallet);
   const [account] = connection.accounts;
-  return <p>{account} with {wallet?.name}</p>;
+  return (
+    <p>
+      {account} with {wallet?.name}
+    </p>
+  );
 }
 ```
 
@@ -216,15 +238,18 @@ A phone cannot scan its own screen. Show a link in place of the code: a tap open
 the code already read. [`WalletConnect.link`](/walletconnect/wallets/#link) writes the link, from the
 address the wallet gives for its app.
 
-```tsx {5,11-13}
+```tsx {5-7,14-16}
 import { WalletConnect } from "@ethect/walletconnect";
 
 // To connect, in place of the code.
 export const OpenOnCode = ({ uri }: { uri: string }) => (
-  <a href={WalletConnect.link("https://wallet.example", uri)}>Open Example Wallet</a>
+  <a href={WalletConnect.link("https://wallet.example", uri)}>
+    Open Example Wallet
+  </a>
 );
 
-// Later, next to "Confirm in your wallet": the address the wallet gave when it approved.
+// Later, next to "Confirm in your wallet":
+// the address the wallet gave when it approved.
 export function OpenAgain({ session }: { session: WalletConnect.Session }) {
   const { name, redirect } = session.peer;
   const address = redirect?.universal ?? redirect?.native;
@@ -246,14 +271,15 @@ there after a reload. [`Wallets.storage`](/reference/wallets/#storage) is the `l
 page. Where the browser refuses it, it is memory: everything works, and the next visit starts with a
 code.
 
-```ts {7}
+```ts {8}
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
 declare const showQrCode: (text: string) => void;
 
 const program = Effect.gen(function* () {
-  const [session] = yield* WalletConnect.sessions; // the latest first. The wallet is asked nothing
+  // the latest first. The wallet is asked nothing
+  const [session] = yield* WalletConnect.sessions;
   if (session !== undefined) return session.signer;
   const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
@@ -303,7 +329,7 @@ const signIn = WalletConnect.connect({
 
 Every failure has a tag, and a message that says what to do.
 
-```ts {12-17}
+```ts {12-19}
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -318,7 +344,9 @@ const connected = Effect.gen(function* () {
   Effect.catchTags({
     SignerRejected: () => Effect.succeed("You refused the connection"),
     WalletConnectError: (error) =>
-      Effect.succeed(error.reason === "NoAnswer" ? "Show a new code" : error.message),
+      Effect.succeed(
+        error.reason === "NoAnswer" ? "Show a new code" : error.message,
+      ),
     RelayError: (error) => Effect.succeed(error.message),
   }),
 );

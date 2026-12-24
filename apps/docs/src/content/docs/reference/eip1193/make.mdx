@@ -11,7 +11,7 @@ and [`Transport.eip1193`](/reference/transport/eip1193/).
 
 ## Usage
 
-```ts {6-15}
+```ts {6-18}
 import { Effect } from "effect";
 import { type Address, Eip1193 } from "@ethect/core";
 
@@ -25,7 +25,10 @@ const watching = (account: Address.Address) =>
       case "eth_chainId":
         return Effect.succeed("0x1");
       default:
-        return Effect.fail({ code: 4200, message: `This wallet does not do ${method}` });
+        return Effect.fail({
+          code: 4200,
+          message: `This wallet does not do ${method}`,
+        });
     }
   });
 // Effect<{ provider, emit }, never, Scope>
@@ -39,7 +42,7 @@ To connect a wallet, [`Connection`](/reference/connection/) asks for these three
 A wallet for development, which signs with a key and shows no prompt. Every method of
 [`@ethect/core/rpc`](/rpc/wallet/) has the Schema of its `params`: what the app sent is read with it.
 
-```ts {9,13,15-18}
+```ts {9,13,15-22}
 import { Effect, Layer, type Redacted, Schema } from "effect";
 import { Eip1193, Signer, Signing, Wallets } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -54,17 +57,28 @@ const fromKey = (key: Redacted.Redacted<string>) =>
           case "eth_accounts":
             return Effect.succeed(accounts);
           case "personal_sign":
-            return Schema.decodeUnknownEffect(Wallet.personalSign.params)(params).pipe(
-              Effect.flatMap(([raw, from]) => Signer.signMessage({ raw }, { from })),
+            return Schema.decodeUnknownEffect(Wallet.personalSign.params)(
+              params,
+            ).pipe(
+              Effect.flatMap(([raw, from]) =>
+                Signer.signMessage({ raw }, { from }),
+              ),
               Effect.mapError(({ message }) => ({ code: -32602, message })),
             );
           case "eth_chainId":
             return Effect.succeed("0x1");
           default:
-            return Effect.fail({ code: 4200, message: `This wallet does not do ${method}` });
+            return Effect.fail({
+              code: 4200,
+              message: `This wallet does not do ${method}`,
+            });
         }
       });
-      const dev = { id: "com.example.dev", name: "Dev key", provider: Effect.succeed(provider) };
+      const dev = {
+        id: "com.example.dev",
+        name: "Dev key",
+        provider: Effect.succeed(provider),
+      };
       return Wallets.of([dev]);
     }),
   ).pipe(Layer.provide(Signing.privateKey(key)));
@@ -74,7 +88,7 @@ const fromKey = (key: Redacted.Redacted<string>) =>
 
 `anvil` has its accounts unlocked, so the wallet passes each request on to the node.
 
-```ts {8-10}
+```ts {8-13}
 import { Effect, Layer } from "effect";
 import { Eip1193, Transport, Wallets } from "@ethect/core";
 
@@ -83,9 +97,14 @@ const localKey = () =>
     Effect.gen(function* () {
       const { request } = yield* Transport.Transport;
       const { provider } = yield* Eip1193.make((method, params) =>
-        request(method === "eth_requestAccounts" ? "eth_accounts" : method, params as []),
+        request(
+          method === "eth_requestAccounts" ? "eth_accounts" : method,
+          params as [],
+        ),
       );
-      return Wallets.of([{ id: "local", name: "Local key", provider: Effect.succeed(provider) }]);
+      return Wallets.of([
+        { id: "local", name: "Local key", provider: Effect.succeed(provider) },
+      ]);
     }),
   );
 ```
@@ -98,14 +117,16 @@ layer built at the top of a file stays in the build even when nothing uses it. A
 `emit` tells the app what changed in the wallet, as
 [EIP-1193](https://eips.ethereum.org/EIPS/eip-1193#events) writes it: a chain id is in hex.
 
-```ts {8-9}
+```ts {10-11}
 import { Effect } from "effect";
 import { type Address, Eip1193 } from "@ethect/core";
 
 const moving = (first: Address.Address, second: Address.Address) =>
   Effect.gen(function* () {
     let account = first;
-    const { emit, provider } = yield* Eip1193.make(() => Effect.sync(() => [account]));
+    const { emit, provider } = yield* Eip1193.make(() =>
+      Effect.sync(() => [account]),
+    );
     account = second;
     emit("accountsChanged", [account]);
     return provider;

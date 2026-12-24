@@ -47,7 +47,10 @@ const fees = Effect.gen(function* () {
   const maxPriorityFeePerGas = yield* Eth.maxPriorityFeePerGas();
   const baseFee = yield* Eth.baseFee();
   // room for the base fee to double before the transaction is priced out
-  return { maxPriorityFeePerGas, maxFeePerGas: baseFee * 2n + maxPriorityFeePerGas };
+  return {
+    maxPriorityFeePerGas,
+    maxFeePerGas: baseFee * 2n + maxPriorityFeePerGas,
+  };
 });
 ```
 

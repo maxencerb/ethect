@@ -178,7 +178,7 @@ In a [`Call.all`](/reference/call/all/), a lookup fails its own call, and the ot
 values. A server that is down is then a `Revert.Unknown` too, with the `TransportError` as its
 `cause`.
 
-```ts {10-13}
+```ts {13-16}
 import { Effect, Result } from "effect";
 import { type Address, Abi, Call, type Hex } from "@ethect/core";
 
@@ -186,7 +186,10 @@ const Prices = Abi.parse(["function priceOf(bytes32) view returns (uint256)"]);
 
 const both = (known: Address.Address, other: Address.Address, id: Hex.Hex) =>
   Effect.gen(function* () {
-    const calls = [Prices(known).priceOf(id), Prices(other).priceOf(id)] as const;
+    const calls = [
+      Prices(known).priceOf(id),
+      Prices(other).priceOf(id),
+    ] as const;
     const [price, second] = yield* Call.all(calls, { mode: "result" });
     if (Result.isFailure(second) && second.failure._tag === "RevertUnknown") {
       // "The gateway https://… answered with HTTP status 503"

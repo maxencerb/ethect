@@ -10,16 +10,19 @@ A session with an app, on the side that decides what is in it. It comes from
 
 ## Usage
 
-```ts {8-9}
+```ts {9-12}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// The user picked another account: every app is told, also when one of them cannot be.
+// The user picked another account: every app
+// is told, also when one of them cannot be.
 const switchAccount = Effect.fnUntraced(function* (account: Address.Address) {
   for (const session of yield* Wallet.sessions) {
-    yield* Effect.ignore(session.update({ chains: [mainnet, base], accounts: [account] }));
+    yield* Effect.ignore(
+      session.update({ chains: [mainnet, base], accounts: [account] }),
+    );
   }
 });
 ```

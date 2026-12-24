@@ -7,12 +7,13 @@ Suggests a chain for the wallet to add (EIP-3085). Adding a chain does not switc
 
 ## Usage
 
-```ts {8-14}
+```ts {9-15}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const add = Wallet.addEthereumChain({
@@ -55,11 +56,14 @@ const useBase = Effect.gen(function* () {
 
 The user can refuse the chain in the wallet. Catch the rejection to carry on without it.
 
-```ts {5-7}
+```ts {8-10}
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
-const added = Wallet.addEthereumChain({ chainId: 8453, chainName: "Base" }).pipe(
+const added = Wallet.addEthereumChain({
+  chainId: 8453,
+  chainName: "Base",
+}).pipe(
   Effect.as(true),
   Effect.catchReason("RpcError", "UserRejectedRequest", () =>
     Effect.succeed(false),

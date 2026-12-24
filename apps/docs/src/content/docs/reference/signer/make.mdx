@@ -14,24 +14,33 @@ An account is an address and three functions. Each is given what a person would 
 device, and gives a signature. The signer does the rest: fees, gas, nonces, the bytes that go
 out.
 
-```ts title="device.ts" {14-21,23}
+```ts title="device.ts" {22-30,32}
 import { Effect } from "effect";
 import { type Address, type Hex, Signer } from "@ethect/core";
 
-/** Your device: it shows what it is asked to sign, and signs when its button is pressed. */
+/**
+ * Your device: it shows what it is asked to sign,
+ * and signs when its button is pressed.
+ */
 declare const device: {
   readonly address: Address.Address;
-  readonly transaction: (transaction: Signer.Unsigned) => Effect.Effect<Hex.Hex, "refused">;
+  readonly transaction: (
+    transaction: Signer.Unsigned,
+  ) => Effect.Effect<Hex.Hex, "refused">;
   readonly message: (message: Hex.Hex) => Effect.Effect<Hex.Hex, "refused">;
-  readonly typedData: (data: Signer.TypedData) => Effect.Effect<Hex.Hex, "refused">;
+  readonly typedData: (
+    data: Signer.TypedData,
+  ) => Effect.Effect<Hex.Hex, "refused">;
 };
 
-const refused = () => new Signer.Rejected({ message: "The request was refused on the device" });
+const refused = () =>
+  new Signer.Rejected({ message: "The request was refused on the device" });
 
 const account: Signer.Account = {
   address: device.address,
   // the whole transaction: the call, the chain, the nonce, the gas, the fees
-  signTransaction: (transaction) => Effect.mapError(device.transaction(transaction), refused),
+  signTransaction: (transaction) =>
+    Effect.mapError(device.transaction(transaction), refused),
   // the bytes of the message, before the EIP-191 prefix
   signMessage: (message) => Effect.mapError(device.message(message), refused),
   signTypedData: (data) => Effect.mapError(device.typedData(data), refused),
@@ -119,12 +128,19 @@ call, then its fields.
 | `maxFeePerBlobGas` | `bigint \| undefined` | set with them |
 | `type` | `string \| undefined` | set when the caller named it |
 
-```ts {5-9}
+```ts {5-16}
 import { Effect } from "effect";
 import type { Signer } from "@ethect/core";
 
 /** What a device shows before it signs. */
-const summary = ({ to, value, chainId, nonce, gas, maxFeePerGas }: Signer.Unsigned) =>
+const summary = ({
+  to,
+  value,
+  chainId,
+  nonce,
+  gas,
+  maxFeePerGas,
+}: Signer.Unsigned) =>
   Effect.succeed(
     `${to ?? "a new contract"} gets ${value} wei on chain ${chainId}, ` +
       `nonce ${nonce}, up to ${gas * (maxFeePerGas ?? 0n)} wei of fees`,

@@ -43,12 +43,14 @@ const saved = Effect.gen(function* () {
 
 Brings the chain back to a snapshot: its blocks, its state and its clock.
 
-```ts {11}
+```ts {13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const undone = Effect.gen(function* () {
   const id = yield* Anvil.snapshot();
@@ -96,12 +98,14 @@ const dumps = Effect.gen(function* () {
 
 Merges a state from [`dumpState`](#dumpstate) into the chain.
 
-```ts {10}
+```ts {12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const restored = Effect.gen(function* () {
   yield* Anvil.setBalance(ADDRESS, 5n);

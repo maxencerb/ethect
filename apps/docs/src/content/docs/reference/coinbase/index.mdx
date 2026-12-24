@@ -10,7 +10,7 @@ extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#brows
 is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
 picker.
 
-```ts {9-12,21}
+```ts {9-15,25}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -21,7 +21,10 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(CoinbaseWallet.wallets),
   Layer.provideMerge(
-    CoinbaseWallet.layer({ metadata: { name: "Test dapp" }, chains: [base, mainnet] }),
+    CoinbaseWallet.layer({
+      metadata: { name: "Test dapp" },
+      chains: [base, mainnet],
+    }),
   ),
   Layer.provideMerge(Transport.layer(base)),
   Layer.provide([Wallets.storage, FetchHttpClient.layer]),
@@ -30,7 +33,8 @@ const App = Signer.connected().pipe(
 // Run it from a click: it opens the popup.
 const connect = Effect.gen(function* () {
   const [wallet] = yield* Wallets.get;
-  if (wallet === undefined) return yield* Connection.get; // in Coinbase's own app
+  // in Coinbase's own app
+  if (wallet === undefined) return yield* Connection.get;
   return yield* Connection.connect(wallet);
 });
 ```
@@ -94,7 +98,7 @@ Building the layer opens nothing and sends nothing.
 The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
 [`TestCoinbase`](/reference/testing/test-coinbase/).
 
-```ts {8,9}
+```ts {8-11}
 import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { base } from "@ethect/core/chains";
@@ -102,9 +106,10 @@ import { CoinbaseWallet } from "@ethect/core/coinbase";
 import type { TestCoinbase } from "@ethect/core/testing";
 
 const page = (coinbase: TestCoinbase.TestCoinbase) =>
-  CoinbaseWallet.onPopup({ metadata: { name: "Test dapp" }, chains: [base] }).pipe(
-    Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
-  );
+  CoinbaseWallet.onPopup({
+    metadata: { name: "Test dapp" },
+    chains: [base],
+  }).pipe(Layer.provide([coinbase.layer, KeyValueStore.layerMemory]));
 ```
 
 ## wallets
@@ -142,11 +147,12 @@ Coinbase's extension has the id `"com.coinbase.wallet"` and the name
 The request that waits for a click now, and `undefined` when none does. A browser refuses a popup
 that is not opened in a click, or just after one.
 
-```ts {8}
+```ts {9}
 import { Effect, Stream } from "effect";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
-// Stands for your page: it shows a button for a request, and hides it for `undefined`.
+// Stands for your page: it shows a button for
+// a request, and hides it for `undefined`.
 declare const show: (blocked: CoinbaseWallet.Blocked | undefined) => void;
 
 const watch = CoinbaseWallet.blocked.pipe(

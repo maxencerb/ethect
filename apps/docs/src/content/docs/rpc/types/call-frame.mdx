@@ -19,7 +19,9 @@ const callees = (frame: CallFrame.CallFrame): ReadonlyArray<string> => [
 ];
 
 const called = (hash: Hash.Hash) =>
-  Debug.traceTransaction(hash, { tracer: "callTracer" }).pipe(Effect.map(callees));
+  Debug.traceTransaction(hash, { tracer: "callTracer" }).pipe(
+    Effect.map(callees),
+  );
 ```
 
 ## Schemas
