@@ -12,6 +12,10 @@ const testWallet = (options: Partial<TestWallet.Options> = {}) =>
 
 const REVOKE = "wallet_revokePermissions";
 
+/** What a wallet was asked, method by method. */
+const methods = (wallet: TestWallet.TestWallet) =>
+  Effect.map(wallet.requests, (list) => list.map(({ method }) => method));
+
 describe("Wallets.revoking", () => {
   it.effect("has every wallet read forget the page: the next connection asks the user again", () =>
     Effect.gen(function* () {
@@ -152,22 +156,99 @@ describe("Wallets.revoking", () => {
       Effect.gen(function* () {
         const one = yield* testWallet();
         const other = yield* testWallet();
-        const wallet = Wallets.revoking({ ...one.wallet, icon: "data:,", host: true });
-        const { provider: _, disconnect: __, ...rest } = wallet;
+        let ended = 0;
+        const own = Effect.sync(() => void ended++);
+        const wallet = Wallets.revoking({
+          ...one.wallet,
+          icon: "data:,",
+          host: true,
+          disconnect: own,
+        });
+        const { provider: _, forget: __, ...rest } = wallet;
         assert.deepStrictEqual(rest, {
           id: "test.wallet",
           name: "Test wallet",
           icon: "data:,",
           host: true,
+          disconnect: own,
         });
         yield* Effect.gen(function* () {
           yield* Connection.connect(wallet);
-          yield* Connection.connect({ ...other.wallet, id: "other.wallet" });
+          yield* Connection.connect(Wallets.revoking({ ...other.wallet, id: "other.wallet" }));
+          yield* turn;
+          // it ends what it keeps open, and keeps the permission it gave
+          assert.strictEqual(ended, 1);
+          yield* Connection.disconnect;
         }).pipe(app());
-        assert.notInclude(
-          (yield* one.requests).map(({ method }) => method),
-          REVOKE,
-        );
+        yield* Connection.connect(wallet).pipe(app());
+        yield* turn;
+        assert.notInclude(yield* methods(one), REVOKE);
+        // the user left the other one
+        assert.strictEqual((yield* methods(other)).at(-1), REVOKE);
       }).pipe(node()),
+  );
+
+  it.effect("leaves the remembered wallet its permission when a host is taken with no click", () =>
+    Effect.gen(function* () {
+      const remembered = yield* testWallet();
+      const around = yield* testWallet();
+      const wallets = Wallets.of([
+        { ...remembered.wallet, id: "stored.wallet" },
+        { ...around.wallet, id: "host.wallet", host: true },
+      ]).pipe(Wallets.map(Wallets.revoking));
+      yield* Effect.gen(function* () {
+        const state = yield* Connection.reconnect;
+        assert.deepInclude(state, { status: "connected", wallet: "host.wallet" });
+        yield* turn;
+        assert.deepStrictEqual(yield* methods(remembered), []);
+      }).pipe(app({ initial: stored }, wallets));
+    }).pipe(node()),
+  );
+
+  it.effect("has a wallet forget the page when the user leaves while it still ends", () =>
+    Effect.gen(function* () {
+      const order: Array<string> = [];
+      const { provider } = on(1, { eth_requestAccounts: gives([alice]) });
+      const wallet: Wallets.Wallet = {
+        ...listed("slow.wallet", provider),
+        disconnect: Effect.sync(() => void order.push("disconnect")).pipe(
+          Effect.andThen(Effect.sleep("1 second")),
+        ),
+        forget: Effect.sync(() => void order.push("forget")),
+      };
+      yield* Connection.connect(wallet);
+      yield* Connection.connect((yield* testWallet()).wallet);
+      yield* turn;
+      assert.deepStrictEqual(order, ["disconnect"]);
+      // picked again, which waits for that end, and left meanwhile
+      yield* Effect.forkChild(Connection.connect(wallet));
+      yield* turn;
+      const leaving = yield* Effect.forkChild(Connection.disconnect);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(leaving);
+      assert.deepStrictEqual(order, ["disconnect", "forget"]);
+    }).pipe(app(), node()),
+  );
+
+  it.effect("forgets the page, and ends what is open, also when the other of the two dies", () =>
+    Effect.gen(function* () {
+      const { provider } = on(1, { eth_requestAccounts: gives([alice]) });
+      for (const broken of ["disconnect", "forget"] as const) {
+        const done: Array<string> = [];
+        const ends = (what: string) =>
+          Effect.andThen(
+            Effect.yieldNow,
+            Effect.sync(() => void done.push(what)),
+          );
+        yield* Connection.connect({
+          ...listed("broken.wallet", provider),
+          disconnect: ends("disconnect"),
+          forget: ends("forget"),
+          [broken]: Effect.die("a broken wallet"),
+        });
+        yield* Connection.disconnect;
+        assert.deepStrictEqual(done, [broken === "forget" ? "disconnect" : "forget"]);
+      }
+    }).pipe(app()),
   );
 });

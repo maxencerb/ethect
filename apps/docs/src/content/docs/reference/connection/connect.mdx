@@ -55,8 +55,12 @@ const onLoad = Effect.gen(function* () {
 });
 ```
 
-If the state is `connected` or `connecting`, nothing happens. With no host, no remembered wallet and
-none that was being asked, it stays `disconnected`.
+If the state is `connected`, nothing happens. With no host, no remembered wallet and none that was
+being asked, it stays `disconnected`.
+
+If a `connect` is asking the user already, `reconnect` waits for it when a wallet is remembered, and
+confirms that wallet if the user connected none. With no wallet remembered, it gives the state as it
+is: `connecting`.
 
 | The host | `reconnect` ends as |
 | --- | --- |
@@ -128,6 +132,7 @@ const onDisconnect = Connection.disconnect.pipe(
 An installed wallet is asked nothing, and keeps the permission it gave: with
 [`Wallets.revoking`](/reference/wallets/#revoking), it forgets the page. A wallet that keeps a
 session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
+Its own [`forget`](/reference/wallets/#wallet) runs at the same time, here and nowhere else.
 A `connect` whose prompt is still open is given up, and its wallet ends what it opened too.
 
 A remembered wallet that did not answer at this visit is forgotten too: the next visit does not ask it.
@@ -164,6 +169,9 @@ for now: a wallet that loads an SDK does it at this point.
 - **One wallet at a time.** When a wallet is connected, the one before is no longer listened to, and
   its own `disconnect` runs. Nobody waits for it. An extension keeps the permission it gave. A session
   with a phone is over: going back to it takes a new code.
+- **An account changed meanwhile is the one connected.** The user may pick another account after the
+  wallet gave its accounts and before it said its chain. The state has the accounts the wallet said
+  last. If they take every account away, the wallet gave no account.
 - **`reconnect` is one for all who ask.** Several calls at once share one reconnection, and
   get the same state. A caller that gives up does not stop it: a component that mounts twice
   reconnects once.
@@ -211,19 +219,21 @@ Only the wallet is asked. The `Transport` of your program is never used.
 <Requests>
   <Phase when="`connect(wallet)`">
     <Request to="program" gives="`connecting`">the state</Request>
-    <Case when="the wallet's own `disconnect` or `cancel` still runs">it is waited for</Case>
+    <Case when="the wallet's own `disconnect`, `forget` or `cancel` still runs">it is waited for</Case>
     <Request to="program">the wallet's provider</Request>
     <Request to="wallet" method="eth_requestAccounts">the user sees a prompt</Request>
     <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
     <Case when="no account" gives="the state it had" fails='`SignerError` `"Unauthorized"`' />
     <Case when="interrupted, or another wallet is picked, before that answer" gives="the state it had">the wallet's own `cancel` runs</Case>
+    <Request to="program">listens to `accountsChanged`: what it says replaces that answer</Request>
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
-    <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
-    <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs</Request>
+    <Request to="program">listens to `chainChanged` and `disconnect` on that provider too</Request>
+    <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs. Its `forget` does not</Request>
   </Phase>
   <Phase when="`reconnect`">
-    <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
+    <Case when="the state is `connected`, or `connecting` with no wallet remembered" gives="the state, unchanged">nothing is asked</Case>
+    <Case when="a `connect` is asking the user, and a wallet is remembered">waits for its end. If it did not connect, goes on as below</Case>
     <Case when="a wallet was being asked when the page closed">
       <Request to="program">waits for it, up to `reconnectTimeout`</Request>
       <Request to="program" gives="`connecting`">the state, once it is there</Request>
@@ -263,6 +273,6 @@ Only the wallet is asked. The `Transport` of your program is never used.
   <Phase when="`disconnect`">
     <Request to="program" gives="`disconnected`, with `left`">the state</Request>
     <Request to="program">the listeners are removed</Request>
-    <Case when="the connected wallet, one being asked, or the remembered one has a `disconnect` of its own">it runs, and is waited for</Case>
+    <Case when="the connected wallet, one being asked, or the remembered one has a `disconnect` or a `forget` of its own">they run at the same time, and are waited for</Case>
   </Phase>
 </Requests>
