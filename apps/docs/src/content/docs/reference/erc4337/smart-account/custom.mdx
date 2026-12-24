@@ -125,7 +125,7 @@ One that signs typed data makes it with
 ## An account with modules
 
 A modular account (ERC-7579) often says in the nonce which module checks the signature. Give it
-with `nonceKey`, and keep the lane in the low bits:
+with `nonceKey`, and keep `lane`, the number of the series, in the low bits:
 
 ```ts {4}
 import type { Address } from "@ethect/core";

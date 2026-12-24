@@ -8,21 +8,18 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A passkey is a key that a device or a password manager keeps. It signs once its owner shows a
 finger, a face or a PIN. Your page never sees the key.
 
-```ts title="sign-up.ts" {8-11,13-14}
-import { Effect, Schema } from "effect";
+```ts title="sign-up.ts" {9,11}
+import { Effect } from "effect";
 import { Passkey } from "@ethect/core/erc4337";
 
-const Stored = Schema.fromJsonString(Passkey.credentialSchema);
+// Stores it on your server, beside the user it is for.
+declare const save: (passkey: Passkey.Credential) => Effect.Effect<void>;
 
 // Run it from a click: a browser shows no dialog otherwise.
 export const signUp = Effect.gen(function* () {
-  const passkey = yield* Passkey.create({
-    name: "ada@example.com",
-    app: "Test dapp",
-  });
+  const passkey = yield* Passkey.create({ name: "ada@example.com" });
   // { id: "tWqL…", publicKey: "0x8b3d…" }: nothing in it is secret
-  const json = yield* Schema.encodeEffect(Stored)(passkey);
-  localStorage.setItem("passkey", json);
+  yield* save(passkey);
   return passkey;
 }).pipe(Effect.provide(Passkey.browser));
 ```
@@ -66,9 +63,14 @@ another domain, so choose it before your first user.
 | `publicKey` | `Hex` | its public key, 64 bytes. The address of the account comes from it |
 | `rpId` (optional) | `string` | its domain, when you gave one |
 
-**Keep it on your server.** The browser gives the public key once, when the passkey is made. A
-person who comes back on a new device has their passkey, since it follows their account, and your
-app needs the public key to find the address again.
+`Passkey.credentialSchema` writes it as JSON, and reads it back.
+
+**Keep it on your server.** The browser gives the public key once, when the passkey is made, and
+your app needs it to find the address. Many passkeys follow the person to a new device. Some stay
+on one device, such as a security key.
+
+**A deleted passkey cannot be made again.** If it was the only owner, the account is lost: see
+[several owners](/reference/erc4337/smart-account/coinbase/#several-owners).
 
 ## Behavior
 
@@ -77,6 +79,8 @@ app needs the public key to find the address again.
   browser does not tell them apart.
 - **A signature needs a click.** Some browsers show no dialog long after one. Prepare what you
   can before the person clicks.
+- **Giving up closes the dialog.** An effect that is interrupted, by an `Effect.timeout` or by a
+  page that goes away, takes its dialog with it.
 - **Only the P-256 curve**, the one that contracts can check. An authenticator that does not have
   it makes no passkey.
 

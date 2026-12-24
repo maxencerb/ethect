@@ -4,12 +4,22 @@ import { createPublicClient, http } from "viem";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { anvil as viemAnvil } from "viem/chains";
 import { Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { type _, Abi, Contract, Fn, Signature, Signer, Tx } from "../../src/index.ts";
+import {
+  type _,
+  Abi,
+  Contract,
+  Fn,
+  Signature,
+  Signer,
+  type Transport,
+  Tx,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestBundler, TestPasskey } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
+import { programs } from "../harness/page.ts";
 import { bob, funded, giving, key, Owned, setup } from "./kit.ts";
 
 const [alice, carol] = [accounts[0]!, accounts[1]!];
@@ -174,6 +184,41 @@ anvil("Coinbase Smart Wallet, owned by a key", (it) => {
       yield* Effect.provide(give, Owned(2, { existing: { address: me, ownerIndex: 2 } }));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
     }),
+  );
+});
+
+anvil("A second passkey, added as the page of the account says", (it) => {
+  it.effect("opens the account of the first one", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { addPasskey } = yield* programs<{
+        readonly addPasskey: (
+          passkey: Passkey.Credential,
+        ) => Effect.Effect<
+          NonNullable<SmartAccount.CoinbaseOptions["existing"]>,
+          unknown,
+          Signer.Signer | Signer.Sender | Transport.Transport
+        >;
+      }>("reference/erc4337/smart-account/coinbase", ["add-passkey.ts"]);
+      yield* Effect.gen(function* () {
+        const one = yield* Passkey.create({ name: "Ada" });
+        const two = yield* Passkey.create({ name: "Ada, on her laptop" });
+        const by = (passkey: Passkey.Credential, options?: SmartAccount.CoinbaseOptions) =>
+          SmartAccount.signer(SmartAccount.coinbasePasskey(passkey, options)).pipe(
+            Layer.provide(TestBundler.layer()),
+          );
+        const existing = yield* Effect.gen(function* () {
+          yield* Tx.send(giving(token, yield* funded, 1n));
+          return yield* addPasskey(two);
+        }).pipe(Effect.provide(by(one)));
+        assert.strictEqual(existing.ownerIndex, 1);
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* Signer.address, existing.address);
+          yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
+        }).pipe(Effect.provide(by(two, { existing })));
+      }).pipe(Effect.provide(TestPasskey.layer()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 2n);
+    }).pipe(Effect.scoped),
   );
 });
 

@@ -1,6 +1,6 @@
 ---
 title: Entry points (EntryPoint)
-description: The contract that checks and runs user operations. Its four versions, its functions and events, and handleOps for a program that is its own bundler.
+description: The contract that checks and runs user operations. Its four versions, its functions and events, and handleOps for a program that sends operations in a transaction of its own.
 ---
 
 The entry point is the contract that checks each user operation and has the account run it. It
@@ -17,7 +17,7 @@ const depositOf = (account: Address.Address) =>
 ```
 
 You rarely name one: the account does. It is for a deposit, the events of operations, or
-your own bundler.
+operations you send yourself.
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -53,8 +53,8 @@ written and hashed.
 ## handleOps
 
 `EntryPoint.handleOps({ entryPoint, operations, beneficiary })` makes a call of signed
-operations. Send it with any signer that has ETH: your program is then its own bundler, with
-no service.
+operations. Send it with any signer that has ETH. `prepare` still asks a
+[`Bundler`](/reference/erc4337/bundler/) for the gas and the fees: this only replaces what sends.
 
 ```ts {14-20}
 import { Effect } from "effect";
@@ -62,7 +62,7 @@ import { type Call, Signer, Tx } from "@ethect/core";
 import type { SmartAccount } from "@ethect/core/erc4337";
 import { EntryPoint, UserOperation } from "@ethect/core/erc4337";
 
-// The signer here is a key with ETH: it pays first, then the account pays back.
+// The signer here is a key with ETH: it pays, then the account pays it back.
 const bundle = (
   account: SmartAccount.SmartAccount,
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,

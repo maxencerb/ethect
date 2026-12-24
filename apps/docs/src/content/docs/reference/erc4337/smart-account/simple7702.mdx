@@ -72,13 +72,18 @@ one of them at a time.
 
 - **It upgrades once.** Each operation reads the code of the account. An account without code
   gets an authorization in that operation, and later ones have none.
+- **The key signs twice, that time.** It signs the operation, then the authorization. The bundler
+  is the only one that is given the authorization: the estimate and the paymaster see a stand-in.
+- **The first operation goes alone.** The sends beside it wait until it is in a block, as for
+  [an account that is deployed](/reference/erc4337/smart-account/signer/#behavior).
 - **Another contract is left alone.** An account that delegates elsewhere may hold state and
   owners there. Its operations are refused, with reason `"Deployment"`, before anything is
   signed. `Delegation.set` replaces it, if that is what you want.
 - **The upgrade stays when the calls revert.** The chain reads the authorization first.
-- **The key still works as before.** It can send transactions of its own. One that is sent
-  between the preparation of the first operation and its block makes the authorization stale:
-  the operation is refused.
+- **The key still works as before.** It can send transactions of its own.
+- **Send nothing else with the key until the first operation is in a block.** Another transaction
+  makes the authorization stale. The operation then does not run: the bundler refuses it, or it
+  stays pending. Give the wait an `Effect.timeout`.
 - **Messages are signed by the key**, as they were before.
 - **It says which call reverted**, when there were several.
 
@@ -97,7 +102,7 @@ one of them at a time.
     <Request to="node" method="eth_getCode">what the account runs</Request>
     <Case when="nothing yet">
       <Request to="node" method="eth_getTransactionCount">the nonce the authorization is for</Request>
-      <Request to="signer" label="the key">signs the authorization. The operation covers it</Request>
+      <Request to="signer" label="the key">signs the authorization, once it has signed the operation</Request>
     </Case>
     <Case when="another contract" fails="`Signer.Error`">nothing is signed</Case>
   </Phase>

@@ -96,39 +96,53 @@ For two programs that send from one account at the same time. Give each a range 
 
 - **One send is one operation**, whatever the number of calls: all of them, or none.
   [`Tx.plan`](/reference/tx/plan/) gives one step.
-- **The first operation deploys the account.** You send nothing before.
-- **Sends run side by side.** A smart account has many series of nonces. Each operation takes a
-  free one, so a slow operation does not hold the next.
+- **The first operation goes alone.** It deploys the account, and only one can. The sends beside it
+  wait until it is in a block, before anybody is asked to sign them. After two minutes they are
+  refused, as [`"Deployment"`](/reference/erc4337/user-operation/refused/#reasons): nothing of them
+  was sent.
+- **Then sends run side by side.** A smart account has many series of nonces. Each operation takes
+  a free one, so a slow operation does not hold the next.
 - **It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle)** of kind `"erc4337"`: its `id` is the
   hash of the operation. The hash of the transaction is known once a bundler has sent it.
 - **The receipts hold your logs only.** A bundle has the operations of several accounts in one
   transaction. A `Transfer` of somebody else is not among your logs.
-- **A lost answer signs nothing twice.** When the bundler does not answer, the same signed
-  operation is given to it again, for two minutes.
+- **In doubt, nothing is signed again.** When the bundler does not answer, the same signed
+  operation is given to it again, for two minutes. If nobody can say in the end whether it has the
+  operation, `submit` gives the handle, with a warning in the log. The wait then says what became
+  of it.
+- **It signs again once, on a proof.** When the chain shows that another program used the nonce,
+  the operation is prepared and signed again. With a passkey, a second dialog opens.
 - **A signature works before the account exists.** `Signer.signMessage` then says how to deploy
   the account ([ERC-6492](https://eips.ethereum.org/EIPS/eip-6492)), and
   [`Signature.verifyMessage`](/reference/signature/verify-message/) reads it.
 - **`fields` takes three.** `maxFeePerGas` and `maxPriorityFeePerGas` are the price of the
-  operation, `gas` is the limit of its calls. Any other is refused.
-- **A handle read back after a reload may wait for ever.** The program that sent an operation
-  sees that it was dropped, since it knows its nonce. Another one only has its hash. Give the
-  wait an `Effect.timeout`.
+  operation, `gas` is the limit of its calls. Any other is refused. Give a list of them, one for
+  each call, and `Tx.send` sends one operation per call.
+- **A wait may never end.** An operation is `dropped` once the chain shows that it can never run:
+  another one used its nonce, or deployed its account. One that the bundler lost shows nothing,
+  and stays pending. Give each wait an `Effect.timeout`.
+- **After a reload, less is known.** The program that sent an operation knows its nonce. One that
+  reads the handle back has its hash alone, and what the bundler says of it.
 
 ## Errors
 
-Nothing is signed when `submit` fails with one of these.
+Nothing was sent when `submit` fails, whatever the error. You can send again.
 
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `"Unknown"` | the operation was refused: [`UserOperation.refused`](/reference/erc4337/user-operation/refused/) says why |
 | `Signer.Error` | `"ChainMismatch"` | the node, the bundler and the calls are not on one chain |
-| `Signer.Error` | `"Unauthorized"` | `from` is not the smart account, or the owner is not one of the account's |
+| `Signer.Error` | `"Unauthorized"` | `from` is not the smart account. When the layer is built: the owner is not one of the account's |
 | `Signer.Rejected` | | the person closed the dialog of their passkey |
 | `Signer.Estimate.Reverted` | | a call would revert. `Tx.send` gives it as `TxReverted` |
 | `Tx.Unsupported` | `"creation"` | a call with no `to`. An account deploys no contract: call a factory |
+| `Tx.Unsupported` | `"atomic"` | several sets of `fields`. `Tx.send` then sends the calls one by one |
 | `Tx.Unsupported` | `"signing"` | `Signer.signTransaction`, `Tx.delegate`, or a field an operation has no place for |
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability that is not `optional` |
-| `RpcError`, `TransportError` | | the node or the bundler did not answer |
+| `RpcError`, `TransportError` | | the node, the bundler or the paymaster did not answer, before the operation was sent |
+
+A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-failure). Only
+`TxReverted` and `TxDropped` say that the operation is over.
 
 ## Under the hood
 
@@ -136,6 +150,7 @@ Nothing is signed when `submit` fails with one of these.
 
 <Requests>
   <Phase when="`submit({ calls, from, chainId })`">
+    <Case when="the operation that deploys the account is on its way">it waits for the end of that one, as `Tx.wait` does</Case>
     <Case when="together">
       <Request to="node" method="eth_getCode">until the account is there. For an account of a key, each time</Request>
       <Request to="node" method="eth_call">`getNonce(account, key)` of the entry point</Request>
@@ -147,14 +162,19 @@ Nothing is signed when `submit` fails with one of these.
     <Case when="the account cannot pay" fails="`Signer.Error`">it is asked once more, as if the account had ETH: the message says how much is missing</Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterData">with `sponsored`, unless the first answer was final</Request>
     <Request to="signer" label="the owner">signs the operation</Request>
-    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="a `Tx.Handle`" />
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="a `Tx.Handle`">with no answer, the same bytes again for two minutes</Request>
+    <Case when="it is refused">
+      <Request to="node" method="eth_call">was its nonce used?</Request>
+      <Request to="node" method="eth_getLogs">then by which operation. By this one: a `Tx.Handle` all the same</Request>
+    </Case>
     <Case when="another program used the nonce">prepared and signed again, once, in another series</Case>
   </Phase>
   <Phase when="`status(handle)`, which `Tx.wait` asks at each head">
     <Request to="other" label="the bundler" method="eth_getUserOperationReceipt">the transaction it is in</Request>
-    <Case when="none">
+    <Case when="none, or no answer">
       <Request to="node" method="eth_call">is its nonce used?</Request>
       <Request to="node" method="eth_getLogs">then by which operation: this one, or another, and it is `dropped`</Request>
+      <Request to="node" method="eth_getCode">if not, for one that deploys its account: when another one did, it is `dropped`</Request>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
   </Phase>

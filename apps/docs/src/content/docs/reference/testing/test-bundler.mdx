@@ -128,6 +128,9 @@ Keeps the operations until [`TestBundler.bundle`](#several-operations-in-one-tra
 - **It refuses as a bundler does.** A wrong signature, a used nonce or an account without ETH
   gives a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) with the code of
   the entry point.
+- **The same operation given twice is "already known"** while it waits, as a real bundler says.
+- **With `manual`, it takes two first operations of one account**, as two programs may send them. A
+  real bundler may refuse the second. Here one runs, and `bundle` drops the other.
 - **`bundle` drops what cannot run any more**, as a bundler does: an operation whose nonce another
   one used while it was waiting.
 - **It estimates with a wide margin.** Do not compare its gas with that of a service.

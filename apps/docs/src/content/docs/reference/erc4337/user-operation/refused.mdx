@@ -28,7 +28,7 @@ const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   );
 ```
 
-You often do not need it: `error.message` already says what is wrong and what to do.
+You often do not need it: `error.message` already says what is wrong.
 
 ```txt
 The account 0xd2c9… has 0 ETH on Base,
@@ -54,12 +54,13 @@ kept its message alone.
 
 `UserOperation.Refused` is the error itself. [`prepare`](/reference/erc4337/user-operation/prepare/)
 and [`send`](/reference/erc4337/user-operation/prepare/#send) fail with it, and its `_tag` is
-`"UserOperationRefused"`. The operation is not on its way to a block.
+`"UserOperationRefused"`. The operation is not on its way to a block: you can prepare its calls
+again.
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `reason` | [`UserOperation.Reason`](#reasons) | what was wrong |
-| `message` | `string` | what is wrong and what to do, for a person |
+| `message` | `string` | what is wrong, for a person |
 | `code` (optional) | `string` | the code of the entry point: `"AA21"` |
 | `data` (optional) | `Hex` | what the account or the paymaster reverted with |
 | `cause` (optional) | [`RpcError`](/reference/errors/rpc-error/) | the answer of the bundler |
@@ -70,9 +71,9 @@ and [`send`](/reference/erc4337/user-operation/prepare/#send) fail with it, and 
 | --- | --- | --- |
 | `"CannotPay"` | the account has too little ETH for its gas | add some, or use a [paymaster](/reference/erc4337/paymaster/) |
 | `"Signature"` | the account does not accept the signature | sign with an owner of the account |
-| `"Nonce"` | another operation has the nonce | prepare it again. `Tx.send` does it once by itself |
-| `"Deployment"` | the account cannot be deployed or upgraded, or it runs another contract | read the message: it says which |
-| `"Paymaster"` | the paymaster does not pay for it | pay with the account |
+| `"Nonce"` | another operation used the nonce | prepare it again. `Tx.send` does it once by itself |
+| `"Deployment"` | the account cannot be deployed or upgraded, or it runs another contract. Or its first operation is on its way for more than two minutes | read the message: it says which. For the last one, wait for that operation, then send again |
+| `"Paymaster"` | the paymaster does not pay for it, or the service names nobody who does | pay with the account |
 | `"Expired"` | what was signed is no longer valid, or not yet | prepare it again |
 | `"Fees"` | it pays too little per gas for the bundler, or far too much | leave the fees to the [`Bundler`](/reference/erc4337/bundler/#fees) |
 | `"Gas"` | a gas limit is too low, or too high | leave the gas out |

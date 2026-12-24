@@ -41,10 +41,10 @@ const accountOf = (passkey: Passkey.Credential) =>
 
 ### Several owners
 
-Each owner can act alone. The address depends on all of them and on their order, so list the
-same ones each time.
+Each owner can act alone. **The address depends on the whole list and its order.** Another list is
+another account, which is empty: store the list, and never change it.
 
-```ts {7,10}
+```ts {7,9}
 import { type Address } from "@ethect/core";
 import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
 
@@ -60,15 +60,49 @@ const shared = (phone: Passkey.Credential, backup: Address.Address) => {
 
 ### An owner added later
 
-An owner that was added to the contract after its deployment is not in the address. Say which
-account it is, and the index the contract gave this owner.
+The account adds an owner to itself, with a call of its contract. Its address stays the same.
+Here, a second passkey:
 
-```ts {5}
-import { type Address } from "@ethect/core";
-import { SmartAccount } from "@ethect/core/erc4337";
+```ts title="add-passkey.ts" {21,24-25}
+import { Effect } from "effect";
+import { type _, Abi, Contract, Fn, type Hex } from "@ethect/core";
+import { Signer, Tx } from "@ethect/core";
+import type { Passkey } from "@ethect/core/erc4337";
 
-const joined = (address: Address.Address) =>
-  SmartAccount.coinbase({ existing: { address, ownerIndex: 2 } });
+const Wallet = Contract.make({
+  addOwnerPublicKey: Fn.nonpayable<[x: _, y: _]>()("addOwnerPublicKey", {
+    inputs: [Abi.bytes32, Abi.bytes32],
+  }),
+  nextOwnerIndex: Fn.view()("nextOwnerIndex", {
+    inputs: [],
+    output: Abi.uint256,
+  }),
+});
+
+// Run it with the first passkey, once the account is deployed.
+export const addPasskey = ({ publicKey }: Passkey.Credential) =>
+  Effect.gen(function* () {
+    const address = yield* Signer.address;
+    const wallet = Wallet(address);
+    const ownerIndex = Number(yield* wallet.nextOwnerIndex());
+    const x: Hex.Hex = `0x${publicKey.slice(2, 66)}`;
+    const y: Hex.Hex = `0x${publicKey.slice(66)}`;
+    yield* Tx.send(wallet.addOwnerPublicKey(x, y));
+    return { address, ownerIndex }; // store both beside the second passkey
+  });
+```
+
+What it gives is the option `existing`. The second passkey then opens the same account:
+
+```ts {8}
+import type { Address } from "@ethect/core";
+import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
+
+const opened = (
+  second: Passkey.Credential,
+  existing: { address: Address.Address; ownerIndex: number },
+) =>
+  SmartAccount.sponsored(SmartAccount.coinbasePasskey(second, { existing }));
 ```
 
 ## Returns
@@ -134,6 +168,9 @@ An account that is deployed already, and the index of the owner that signs.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `"Unauthorized"` | the owner that signs is not among `owners`, or the signer does not hold `owner` |
+| `Signer.Error` | `"Unknown"` | nobody could sign for that account: an address or a public key that is not one, the same owner twice, an `ownerIndex` below 0 |
+
+Owners are checked before there is an address, so nobody is given an address that no one can open.
 
 The contract is [coinbase/smart-wallet](https://github.com/coinbase/smart-wallet), for entry
 point 0.6.

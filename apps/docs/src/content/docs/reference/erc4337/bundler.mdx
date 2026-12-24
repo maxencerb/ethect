@@ -19,6 +19,9 @@ const App = Effect.map(Config.Redacted("BUNDLER_URL"), (url) =>
 ).pipe(Layer.unwrap);
 ```
 
+Take a bundler that serves your chain and the entry point of your account: 0.6 for Coinbase, 0.8
+for `simple7702`. [`supportedEntryPoints`](#ask) tells you.
+
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Bundler.layer(chain, options?)`](#layer) | layer | A bundler, from its chain and how it is reached. |
@@ -37,7 +40,8 @@ what the connector needs: an `HttpClient` for `Transport.http`.
   [`fallback`](/reference/transport/fallback/) over two services work as for a node.
 - **options.fees** (optional): what an operation pays per gas. See [below](#fees).
 
-It asks the bundler for its chain once. One that serves another chain fails the layer.
+It asks the bundler for its chain once. One that serves another chain fails the layer. One that
+does not answer is taken at your word: the first send says that it is down.
 
 :::note[Your node is still needed]
 A bundler serves the few methods of ERC-7769. Your reads go to your node, and so do the nonce
@@ -80,6 +84,12 @@ const generous = (url: Redacted.Redacted<string>) =>
 For one operation, give the fees to the send:
 [`Tx.fees`](/reference/tx/options/), or `transaction.maxFeePerGas`.
 
+:::caution[What the bundler names is what the account pays]
+The gas and the fees come from the bundler, as those of a transaction come from your node. An
+account can pay up to its whole balance for one operation. To put a bound on it,
+[prepare it, look at the most it costs, then sign and send](/reference/erc4337/user-operation/prepare/#usage).
+:::
+
 ## ask
 
 `Bundler.ask(effect)` sends the requests of an effect to the bundler. It is for the methods of
@@ -109,10 +119,10 @@ In a test, use [`TestBundler.layer`](/reference/testing/test-bundler/).
 
 | Error | When |
 | --- | --- |
-| `Transport.UnknownChain` | the bundler serves another chain, or did not answer |
+| `Transport.UnknownChain` | the bundler serves another chain than the one you named |
 
 A refused operation is a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/),
-not a failure of this layer.
+not a failure of this layer. A bundler that is down is a `TransportError` of the send.
 
 ## Under the hood
 

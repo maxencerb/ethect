@@ -24,7 +24,7 @@ const inSteps = (
 ```
 
 Use them to show the cost before the person signs, to sign on one machine and send from
-another, or to be [your own bundler](/reference/erc4337/entry-point/#handleops).
+another, or to send the operation in [a transaction of your own](/reference/erc4337/entry-point/#handleops).
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ decides how it is sent and hashed.
 | `callData` | `Hex` | what the entry point calls the account with |
 | `factory`, `factoryData` (optional) | `Address`, `Hex` | what deploys the account. `factory` is `"0x7702"` when the operation upgrades the account of a key |
 | `paymaster`, `paymasterData` (optional) | `Address`, `Hex` | who pays, when it is not the account |
-| `eip7702Auth` (optional) | [`Authorization`](/rpc/types/authorization/) | what the key signed to be upgraded |
+| `eip7702Auth` (optional) | [`Authorization`](/rpc/types/authorization/) | what the key signed to be upgraded. A stand-in until [`sign`](/reference/erc4337/user-operation/prepare/#sign) |
 
 It has the fields of [`Gas` and `Fees`](#gas) too. A `UserOperation.UserOperation` adds
 `signature`.
