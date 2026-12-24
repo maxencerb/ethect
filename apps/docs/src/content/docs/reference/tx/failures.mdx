@@ -145,12 +145,17 @@ the transactions of one signature: its `call` is an index among the calls of tha
 `Tx.send` is given every call: its `call` is an index in that list, whatever the steps were. A
 program that plans and waits step by step adds the calls of the steps before.
 
-A wallet runs a batch with code of its own, and a batch that reverts reverts with what that
-code gives. The accounts of [`Delegation.batching`](/reference/delegation/batching/), and those
-Rainbow and MetaMask upgrade, are understood: the `reason` is the error of the call. For
-another wallet it may be a [`Revert.Unknown`](/reference/revert/#what-is-unknown) even when that
-error is declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
-that failed, as 32 bytes, followed by what that call reverted with.
+The reason of a batch is the wallet's. A wallet runs several calls as one with code of its own,
+so the `reason` may be a [`Revert.Unknown`](/reference/revert/#what-is-unknown) even when the error
+of the contract is declared:
+
+| The batch ran in | `reason` |
+| --- | --- |
+| an account of [`Delegation.batching`](/reference/delegation/batching/), Rainbow, Ambire, [`TestWallet`](/reference/testing/test-wallet/) | the declared error |
+| MetaMask | `Revert.Unknown`, with no data: it gives no receipt to read the error from |
+| another wallet | the declared error, or a `Revert.Unknown` when its code wraps it |
+
+[Simulate](/reference/tx/simulate/) before you send, and the reason does not depend on the wallet.
 
 A `cause` is what the node said when the call failed and did not revert: it ran out of gas, or
 met an invalid opcode. It comes from a [simulation](/reference/tx/simulate/#behavior) with

@@ -4,10 +4,14 @@ pragma solidity ^0.8.24;
 /// What a wallet that batches runs calls with: code placed at the account's own address for the
 /// length of one transaction, which the account sends to itself.
 /// calldata: [to (20) | value (32) | length (4) | data]*
-/// reverts:  [index of the call that failed (32) | what it reverted with]
+/// reverts:  what the call that failed reverted with, as the wallets that batch do. Where the
+///           account has ASKED set, the index of that call comes before it: [index (32) | what]
 /// It runs the calls in order, each paid from the account's own balance. When one fails the
 /// whole transaction reverts, so that nothing of the batch is kept.
 contract Batch {
+    /// Set in the state an estimate pretends, and never on a chain.
+    bytes32 private constant ASKED = "which call failed?";
+
     fallback(bytes calldata input) external payable returns (bytes memory) {
         if (msg.sender != address(this)) return _asAnAccount(input);
         uint256 at = 0;
@@ -17,7 +21,7 @@ contract Batch {
             uint256 length = uint32(bytes4(input[at + 52:at + 56]));
             (bool ok, bytes memory answer) = to.call{value: value}(input[at + 56:at + 56 + length]);
             if (!ok) {
-                bytes memory reason = abi.encodePacked(index, answer);
+                bytes memory reason = _asked() ? abi.encodePacked(index, answer) : answer;
                 assembly {
                     revert(add(reason, 32), mload(reason))
                 }
@@ -25,6 +29,12 @@ contract Batch {
             at += 56 + length;
         }
         return "";
+    }
+
+    function _asked() private view returns (bool asked) {
+        assembly {
+            asked := sload(ASKED)
+        }
     }
 
     /// Someone else calling in: a contract asking the account something, as it would a wallet.

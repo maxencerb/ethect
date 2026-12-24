@@ -1,0 +1,118 @@
+{
+  "name": "Rabby Wallet",
+  "version": "0.94.21",
+  "facts": {
+    "discovery": {
+      "name": true,
+      "icon": true,
+      "listed": 1
+    },
+    "connect": {
+      "refused": "SignerRejected",
+      "after": "disconnected",
+      "account": "the first"
+    },
+    "reconnect": {
+      "before": "reconnecting",
+      "after": "connected",
+      "account": "the first",
+      "sameChain": true
+    },
+    "account": {
+      "told": true,
+      "signs": true
+    },
+    "chains": {
+      "known": "switched",
+      "unknown": "SignerError UnknownChain",
+      "refused": "SignerRejected",
+      "added": "switched",
+      "there": true
+    },
+    "permissions": {
+      "held": "eth_accounts",
+      "revoked": "revoked",
+      "told": true
+    },
+    "signatures": {
+      "refused": "SignerRejected",
+      "refusedData": "SignerRejected",
+      "message": true,
+      "typedData": true
+    },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
+    "transaction": {
+      "refused": "SignerRejected",
+      "sent": "sent",
+      "received": 5,
+      "left": 995,
+      "reverts": "TxReverted ERC20InsufficientBalance"
+    },
+    "capabilities": {
+      "atomic": "unsupported",
+      "names": [],
+      "everyChain": false
+    },
+    "batch": {
+      "refused": "SignerRejected",
+      "signatures": 2,
+      "ended": "included",
+      "again": "included",
+      "deposited": 80
+    },
+    "atomic": {
+      "ended": "TxUnsupported atomic"
+    },
+    "batchReverts": {
+      "ended": "TxReverted ERC4626ExceededMaxDeposit",
+      "approvalKept": true
+    },
+    "batchReload": {
+      "kept": "Transactions",
+      "ended": "included",
+      "deposited": 40
+    },
+    "unknownBatch": {
+      "ended": "SignerError Unknown"
+    },
+    "elsewhere": {
+      "signatures": 2,
+      "ended": "included"
+    },
+    "locked": {
+      "state": "disconnected",
+      "planned": "SignerError Disconnected",
+      "whileLocked": "SignerError Disconnected",
+      "unlocked": "SignerError Disconnected"
+    },
+    "lockedReturn": {
+      "comesBack": "disconnected"
+    },
+    "answers": {
+      "refusedSignature": "refused: 4001",
+      "refusedTransaction": "refused: 4001",
+      "anotherAccount": "refused: -32602",
+      "typedElsewhere": "refused: -32602",
+      "unknownChain": "refused: -32603",
+      "unknownMethod": "refused: -32601",
+      "sendCalls": "refused",
+      "callsStatus": "refused: -32601",
+      "unknownBatch": "refused: -32601",
+      "batchElsewhere": "refused: -32601",
+      "unknownCapability": "refused: -32601"
+    }
+  },
+  "because": {
+    "capabilities": "It has no EIP-5792: the user signs each call.",
+    "batch": "It has no EIP-5792: the user signs each call.",
+    "atomic": "It has no EIP-5792: the user signs each call.",
+    "batchReverts": "It has no EIP-5792: the user signs each call.",
+    "batchReload": "It has no EIP-5792: the user signs each call.",
+    "unknownBatch": "It has no EIP-5792: the user signs each call.",
+    "elsewhere": "It has no EIP-5792: the user signs each call.",
+    "answers": "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in `data.originalError`."
+  }
+}

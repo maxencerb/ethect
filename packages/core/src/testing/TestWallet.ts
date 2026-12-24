@@ -160,12 +160,14 @@ const disconnected: Failure = {
   message: "The wallet is disconnected from every chain",
 };
 
+const lacks = (method: string) => `The wallet does not have the method ${method}`;
+
 /** A method this wallet does not have: refused with `code`, 4200 or -32601 by the wallet. */
 const absent =
   (code: number) =>
   (method: string): MockProvider.Handler => ({
     method,
-    respond: () => refusal(code, `The wallet does not have the method ${method}`),
+    respond: () => refusal(code, lacks(method)),
   });
 
 /**
@@ -478,19 +480,20 @@ export const make = (
         ),
       ),
       serve(Wallet.watchAsset, (asked) => Effect.as(asked(), true)),
-      ...(atomic === "none"
-        ? ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
-            absent(-32601),
-          )
-        : batching),
+      ...(atomic === "none" ? Quirks.without(-32601, lacks) : batching),
       // It pushes nothing: a subscription passed on to the node would never be heard of again.
       ...["eth_subscribe", "eth_unsubscribe", ...unasked].map(absent(4200)),
     ];
 
-    /** What the first of `among` for the method answers, or the node when none is. */
+    /**
+     * What the first of `among` for the method answers. When none is, the node does, and never for
+     * a method of wallets, which no node has.
+     */
     const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
       among.find((handler) => handler.method === method)?.respond(params) ??
-      node(transport.request(method, params as Params));
+      (method.startsWith("wallet_")
+        ? absent(Quirks.missing(options.like))(method).respond(params)
+        : node(transport.request(method, params as Params)));
 
     /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */
     const contracts = Effect.suspend(() =>
@@ -511,7 +514,6 @@ export const make = (
             chain,
             known,
             statusOf,
-            standing: (hash) => node(Batch.standing(hash)),
             follow: (hash, from) =>
               Effect.map(chain, (chainId) => void sent.set(hash, { hash, from, chainId })),
             ops: new Map([...sent.values()].map(({ hash, ...op }) => [hash, op])),

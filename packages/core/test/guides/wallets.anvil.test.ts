@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { recoverMessageAddress } from "viem";
-import { type Address, Connection, Eip1193, Hex, Wallets } from "../../src/index.ts";
+import { type Address, Connection, Eip1193, Hex, Transport, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -244,7 +244,7 @@ anvil("guide: talk to a wallet directly", (it) => {
           reasonOf(Wallet.personalSign(message, bob)).pipe(over), // 4100
           reasonOf(Eth.subscribe.newHeads().pipe(Stream.runDrain)).pipe(over), // 4200
           reasonOf(Wallet.switchEthereumChain({ chainId: 10 })).pipe(over), // 4902
-          reasonOf(Wallet.disconnect()).pipe(over), // -32601, from the node behind the wallet
+          reasonOf(Transport.Transport.use((node) => node.request("eth_unknown", []))).pipe(over), // -32601, from the node behind the wallet
         ]),
         [
           "UserRejectedRequest",

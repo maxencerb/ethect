@@ -8,6 +8,7 @@
  * wallet_switchEthereumChain
  *   4902, and a `Chain` was given        wallet_addEthereumChain from it, then the switch again
  *   4902, and only an id                 SignerError "UnknownChain"
+ *   -32600                               as 4902: what Rainbow answers
  *   4001                                 SignerRejected
  * eth_chainId                            where the wallet is after the switch
  * ```
@@ -17,8 +18,8 @@ import type * as Chain from "../../chain/Chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
-import { type SignerRejected, SignerError } from "../../signer/errors.ts";
-import { failure, refusal } from "../../signer/wallet/failures.ts";
+import { SignerRejected, SignerError } from "../../signer/errors.ts";
+import { failure, orUnknownChain, refusal } from "../../signer/wallet/failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { layer as eip1193 } from "../../transport/provider.ts";
 import type { Transport } from "../../transport/service.ts";
@@ -97,6 +98,15 @@ const offered = (chain: Chain.Any) => ({
     : { blockExplorerUrls: chain.explorers.map((explorer) => explorer.url) }),
 });
 
+/** Offers a chain to the wallet. Rainbow says -32003 when the user refuses it, and not 4001. */
+const add = (chain: Chain.Any) =>
+  Effect.catchReason(
+    Wallet.addEthereumChain(offered(chain)),
+    "RpcError",
+    "TransactionRejected",
+    () => new SignerRejected({ message: `The user refused to add chain ${chain.id}` }),
+  );
+
 /**
  * Asks the wallet to change chain, and gives the chain it is on afterwards. A
  * wallet that does not know the chain is offered it, when a `Chain` says what
@@ -107,27 +117,29 @@ export const switchTo = (
 ): Effect.Effect<number, SignerRejected | SignerError, Transport> => {
   const id = typeof chain === "number" ? chain : chain.id;
   const change = Wallet.switchEthereumChain({ chainId: id });
-  const known = Effect.catchReason(change, "RpcError", "UnrecognizedChain", (_, cause) =>
-    Effect.fail(
-      new SignerError({
-        reason: "UnknownChain",
-        message:
-          typeof chain === "number"
-            ? `The wallet does not know chain ${id}: give the chain itself, and it is offered to the wallet`
-            : `The wallet does not know chain ${id}, after it was offered`,
-        cause,
-      }),
+  const known = change.pipe(
+    orUnknownChain((cause) =>
+      Effect.fail(
+        new SignerError({
+          reason: "UnknownChain",
+          message:
+            typeof chain === "number"
+              ? `The wallet does not know chain ${id}: give the chain itself, and it is offered to the wallet`
+              : `The wallet does not know chain ${id}, after it was offered${cause.message === "" ? "" : `: "${cause.message}"`}`,
+          cause,
+        }),
+      ),
     ),
   );
   const added =
     typeof chain === "number"
       ? known
-      : Effect.catchReason(change, "RpcError", "UnrecognizedChain", () =>
-          Effect.andThen(Wallet.addEthereumChain(offered(chain)), known),
-        );
+      : change.pipe(orUnknownChain(() => Effect.andThen(add(chain), known)));
   return added.pipe(
     Effect.mapError((error) =>
-      error._tag === "SignerError" ? error : refusal(`switch to chain ${id}`)(error),
+      error._tag === "SignerError" || error._tag === "SignerRejected"
+        ? error
+        : refusal(`switch to chain ${id}`)(error),
     ),
     Effect.andThen(chainId),
   );
