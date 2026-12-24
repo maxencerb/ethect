@@ -25,17 +25,25 @@ const uint128 = (name: keyof Unsigned, value: bigint): Written<Hex.Hex> =>
     ? Result.succeed<Hex.Hex>(`0x${value.toString(16).padStart(32, "0")}`)
     : fail(`Cannot pack ${name}: ${value} is no uint128`);
 
+/** Whether a factory is the flag of a delegation, on its two bytes or filled up to an address. */
+export const isDelegated = (factory: Unsigned["factory"]): boolean =>
+  factory === DELEGATED || factory?.toLowerCase() === DELEGATED_BYTES;
+
+/** Whether an operation deploys its account: one that delegates it deploys nothing. */
+export const deploys = ({ factory }: Pick<Unsigned, "factory">): boolean =>
+  factory !== undefined && !isDelegated(factory);
+
 /** The factory and its data as one, and `"0x"` for an operation that deploys nothing. */
 const initCodeOf = ({ factory, factoryData = "0x" }: Unsigned): Hex.Hex =>
   factory === undefined
     ? "0x"
-    : Hex.concat(factory === DELEGATED ? DELEGATED_BYTES : factory, factoryData);
+    : Hex.concat(isDelegated(factory) ? DELEGATED_BYTES : factory, factoryData);
 
 const factoryOf = (initCode: Hex.Hex): Pick<Unsigned, "factory" | "factoryData"> => {
   if (initCode === "0x") return {};
   const factory = slice(initCode, 0, 20);
   return {
-    factory: factory === DELEGATED_BYTES ? DELEGATED : (factory as Address.Address),
+    factory: isDelegated(factory as Address.Address) ? DELEGATED : (factory as Address.Address),
     factoryData: slice(initCode, 20),
   };
 };
@@ -65,7 +73,7 @@ export const toV06 = ({
   paymasterPostOpGasLimit: _postOp,
   ...operation
 }: UserOperation): Written<V06> =>
-  factory === DELEGATED
+  isDelegated(factory)
     ? undelegated("0.6")
     : Result.succeed({
         ...operation,

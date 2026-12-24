@@ -27,7 +27,7 @@ import * as Hex from "../../primitives/Hex.ts";
 import { DELEGATED } from "../../rpc/shapes/bundler/UserOperation.ts";
 import type { TypedData } from "../../signer/service.ts";
 import type { On, Packed, Unsigned } from "../UserOperation.ts";
-import { fail, toPacked, toV06, undelegated } from "./forms.ts";
+import { fail, isDelegated, toPacked, toV06, undelegated } from "./forms.ts";
 
 type Hashed<A> = Result.Result<A, AbiError>;
 
@@ -89,20 +89,19 @@ const signedByAccount = (paymasterAndData: Hex.Hex): Hashed<Hex.Hex> => {
 const toSign = (operation: Unsigned, { version }: On["entryPoint"]): Hashed<Packed> =>
   Result.gen(function* () {
     const packed = yield* toPacked({ ...operation, signature: "0x" });
+    const paymasterAndData =
+      version === "0.9" ? yield* signedByAccount(packed.paymasterAndData) : packed.paymasterAndData;
     const { factory, factoryData = "0x", eip7702Auth } = operation;
-    if (factory === DELEGATED) {
-      if (version === "0.7") {
-        return yield* undelegated(version);
-      }
-      if (eip7702Auth === undefined) {
-        return yield* fail(`An operation with the factory ${DELEGATED} needs its eip7702Auth`);
-      }
-      return { ...packed, initCode: Hex.concat(eip7702Auth.address, factoryData) };
+    if (!isDelegated(factory)) return { ...packed, paymasterAndData };
+    if (version === "0.7") return yield* undelegated(version);
+    if (eip7702Auth === undefined) {
+      return yield* fail(`An operation with the factory ${DELEGATED} needs its eip7702Auth`);
     }
-    const { paymasterAndData } = packed;
-    return version === "0.9"
-      ? { ...packed, paymasterAndData: yield* signedByAccount(paymasterAndData) }
-      : packed;
+    return {
+      ...packed,
+      paymasterAndData,
+      initCode: Hex.concat(eip7702Auth.address, factoryData),
+    };
   });
 
 /** The hash of the fields of 0.6. */
