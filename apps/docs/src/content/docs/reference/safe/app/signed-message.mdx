@@ -25,6 +25,9 @@ const accepted = Effect.gen(function* () {
 });
 ```
 
+Outside of a Safe it fails with `"Outside"`: the [guide](/guides/inside-a-safe/#sign-a-message) has
+the version for both.
+
 This is what brings back a signature that was finished later. An owner signs and closes the window,
 `Signer.signMessage` fails with `SignerRejected`, and the others sign the next day.
 

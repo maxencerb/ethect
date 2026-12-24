@@ -2986,8 +2986,8 @@ export const signing = {
           api: 'SafeApp.balances({ currency: "EUR" })',
           moves: [
             ["Wallet", "getSafeBalances(eur)", "Balances", "2 tokens"],
-            ["decode", "4120.5 USDC", "Amount", "4120500000n"],
-            ["pack", ["ETH", "USDC"], "Balances", "Total in EUR"],
+            ["decode", '"4120500000"', "Amount", "4120500000n"],
+            ["store", "value", "Shown", "4120.5 EUR"],
           ],
         },
         names: ["Ask", "Decode", "Show"],
@@ -3073,7 +3073,7 @@ export const signing = {
         demo: {
           api: "SafeApp.signedMessage(text)",
           moves: [
-            ["Wallet", "getOffChainSignature", "Signature", "No answer"],
+            ["Wallet", "getOffChainSignature", "Signature", "No answer", true],
             ["wait", "5 seconds", "Signature", "Option.none"],
             ["Wallet", "signMessage", "Prompt", "Open"],
           ],

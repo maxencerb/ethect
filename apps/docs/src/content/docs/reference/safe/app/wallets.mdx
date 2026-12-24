@@ -57,9 +57,9 @@ library works with it unchanged.
 | Your program | In a Safe |
 | --- | --- |
 | `Tx.submit` of one call | goes as a batch of one, since the account is a contract. It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle) |
-| `Tx.submit` of several | one transaction, all or nothing, signed once by each owner |
+| `Tx.submit` of several | one transaction, all or nothing: each owner who signs does it once |
 | `Tx.wait` | goes on until the transaction is executed, and gives its receipt |
-| `Tx.wait`, when the owners executed another one | `TxDropped` |
+| `Tx.wait`, when the owners executed another one | fails. [`SafeApp.status`](/reference/safe/app/status/) says why: `Replaced` |
 | `Signer.signMessage`, `Signer.signTypedData` | the signature of the Safe, once enough owners have signed. `"0x"` for a Safe that signs with a transaction |
 | `Connection.switchChain` | fails: a Safe is on one chain |
 
@@ -74,8 +74,19 @@ library works with it unchanged.
 - **Closing the window is a refusal.** `SignerRejected`, also when the owner has signed a message
   and the others have not. That signature is kept:
   [`SafeApp.signedMessage`](/reference/safe/app/signed-message/) finds it.
-- **A signature made with a transaction may never come.** Safe\{Wallet} does not say that its
-  window was closed. Use `Effect.timeout`.
+- **One prompt at a time.** Safe\{Wallet} has one window. With one open, the next prompt fails
+  with `SignerError`, and says to finish or close the first. `Tx.submit` waits for its turn when
+  the one before it is a `Tx.submit` too.
+- **Two windows close without a word:** the one of a signature made with a transaction, and one
+  whose owner chose "Add to batch". What was asked goes on waiting: give it an `Effect.timeout`, or
+  let the user cancel. After a minute, the next prompt is shown all the same.
+- **A failure that says "may have been signed" is no refusal.** It comes when the window before had
+  no answer: Safe\{Wallet} does not say which of the two was closed. Look at its queue before you
+  submit again.
+- **An outage of Safe's service ends no wait.** Where a transaction stands is asked again for ten
+  minutes before `Tx.wait` hears a failure. A transaction an owner deleted looks the same.
+- **What a transaction signs is checked.** `"0x"` is given once the Safe itself says that it signed
+  this message.
 - **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message
   than yours. Both are refused before the owner is asked.
 - **A deployment is refused**, with `TxUnsupported` `"creation"`: a Safe calls contracts, and
@@ -91,6 +102,7 @@ library works with it unchanged.
     <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">is the Safe on the chain? Asked until it is</Request>
     <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="`safeTxHash`">the owner signs</Request>
     <Case when='"Transaction was rejected"' fails="`SignerRejected`" />
+    <Case when="another prompt is open" fails="`SignerError`">nothing is sent</Case>
   </Phase>
   <Phase when="`Tx.wait(handle)`, at each new block">
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most">where it stands</Request>
@@ -104,9 +116,11 @@ library works with it unchanged.
       <Request to="wallet" label="Safe{Wallet}" method="getOffChainSignature" repeat="every 5 s">until the signature is complete</Request>
     </Case>
     <Case when="a transaction">
-      <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s" gives='`"0x"`'>until it is executed</Request>
+      <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s">until it is executed</Request>
+      <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_call" gives='`"0x"`'>`isValidSignature`: the Safe says that it signed this message</Request>
     </Case>
   </Phase>
 </Requests>
 
-The accounts, the chain and the capabilities are answered from the handshake, with no question.
+The accounts, the chain and the capabilities come from one `getSafeInfo`, asked when the Safe is
+first used.

@@ -26,7 +26,7 @@ const App = Signer.connected().pipe(
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`SafeApp.layer(options?)`](/reference/safe/app/layer/) | layer | Speaks to the page around, when it is Safe\{Wallet}. |
+| [`SafeApp.layer(options?)`](/reference/safe/app/layer/) | layer | Connects your page to the Safe\{Wallet} page that shows it in a frame. |
 | [`SafeApp.wallets`](/reference/safe/app/wallets/) | layer | The Safe around the page, as a wallet of the list. |
 | [`SafeApp.info`](/reference/safe/app/info/) | effect | The Safe: its owners, its threshold, whether whoever looks can sign. |
 | [`SafeApp.balances(options?)`](/reference/safe/app/info/#balances) | function | What the Safe holds, and what it is worth. |
@@ -42,7 +42,7 @@ const App = Signer.connected().pipe(
 | [`SafeApp.Balance`](/reference/safe/app/info/#safeappbalance) | type | What a Safe has of one token. |
 
 The entry point is separate from `@ethect/core`, so an app that is never opened in a Safe ships none
-of it. It adds 14 kB to an app that connects wallets and sends, 5 kB compressed: the two layers and
+of it. It adds 17 kB to an app that connects wallets and sends, 6 kB compressed: the two layers and
 `SafeApp.changes`, bundled for the browser and minified with rolldown.
 
 ## What is asked
@@ -52,7 +52,7 @@ asks the owner, Safe's service or a node.
 
 | Your program | Safe\{Wallet} is asked |
 | --- | --- |
-| `SafeApp.info`, and the handshake | `getSafeInfo` |
+| `SafeApp.info`, and the first question of the page: is this a Safe? | `getSafeInfo` |
 | `SafeApp.balances` | `getSafeBalances` |
 | `SafeApp.status`, `SafeApp.changes`, `Tx.wait` | `getTxBySafeTxHash` |
 | `SafeApp.signedMessage`, `SafeApp.signedTypedData` | `getOffChainSignature` |
@@ -73,13 +73,13 @@ A page in a frame does not always know in whose. It asks each site it trusts for
 | `"safe"` | is Safe\{Wallet} |
 | `"other"` | is anything else, or there is none. A Safe that answers after the time limit makes it `"safe"` |
 
-```ts {5-6}
-import { Effect } from "effect";
+```ts {5-7}
+import { Effect, Stream } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
-// In a Safe, hide the button that connects a wallet.
-const isSafe = SafeApp.SafeApp.use((app) => app.around).pipe(
-  Effect.map((around) => around === "safe"),
+// Whether to hide the button that connects a wallet: now, and when Safe{Wallet} answers.
+const isSafe = Stream.unwrap(SafeApp.SafeApp.use((app) => Effect.succeed(app.changes))).pipe(
+  Stream.map((around) => around === "safe"),
 );
 ```
 

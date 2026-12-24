@@ -69,13 +69,21 @@ itself, so it has to be asked.
 
 ## Behavior
 
-- **One bad moment loses nothing.** A question that is refused or not answered is asked again, four
-  times over 7.5 seconds, before it fails.
+- **One bad moment loses nothing.** A question that is refused or not answered is asked again.
+  `status` asks four times more, over 7.5 seconds, before it fails.
+- **`changes` goes on through an outage.** It asks less and less often, down to once a minute, and
+  says the next state when there is one. It fails when the page is in no Safe, or when an answer
+  cannot be read.
+- **A deleted transaction has no last state.** An owner can delete one before it is executed.
+  Safe\{Wallet} then answers as when its service is down, and `changes` goes on asking. Give the
+  user a way to [forget it](/guides/inside-a-safe/#show-who-has-signed).
 - **`Confirmed` may last.** An owner has to execute the transaction, and those before it first.
 - **An execution that reverts leaves it `Confirmed`.** Nothing is used up, and an owner can try
   again. See [`Safe.Status`](/reference/safe/#safestatus).
 
 ## Errors
+
+`SafeApp.changes` fails with the first and the last only.
 
 | Error | Reason | When |
 | --- | --- | --- |
@@ -97,5 +105,8 @@ itself, so it has to be asked.
   </Phase>
   <Phase when="`SafeApp.changes(pending)`">
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s">a state that did not change is not said again</Request>
+    <Case when="refused, or no answer in 10 s">
+      <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5 s, then twice as long, up to 1 min">until it answers</Request>
+    </Case>
   </Phase>
 </Requests>

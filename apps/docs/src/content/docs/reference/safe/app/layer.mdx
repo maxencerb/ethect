@@ -1,12 +1,12 @@
 ---
 title: SafeApp.layer
-description: Speaks to the page around, when it is Safe{Wallet}. In any other page it does nothing.
+description: Connects your page to the Safe{Wallet} page that shows it in a frame. In any other page it does nothing.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Speaks to the page around, when it is Safe\{Wallet}. In a tab of its own or on a server it does
-nothing, so the same layers serve every page.
+Connects your page to the Safe\{Wallet} page that shows it in a frame. In a tab of its own or on a
+server it does nothing, so the same layers serve every page.
 
 ## Usage
 
@@ -58,11 +58,11 @@ Both are optional. Together they are `SafeApp.Options`.
 
 ### options.origins (optional)
 
-- **Type:** `ReadonlyArray<string>`
+- **Type:** ``ReadonlyArray<`https://${string}` | `http://${string}`>``
 - **Default:** `["https://app.safe.global"]`
 
-The sites that may be the page around, as URLs. A path is ignored: the origin is what counts. What
-is no URL of a site is left out: `"*"` trusts nobody.
+The sites that may be the page around, as URLs with their scheme: `"app.safe.global"` does not
+compile. A path is ignored: the origin is what counts.
 
 ### options.timeout (optional)
 
@@ -80,8 +80,8 @@ How long the page around has to say that it is a Safe. Only what needs the Safe 
   listened to.
 - **A page that is in no frame asks nothing.** The same goes for a frame of a site the browser
   says is not one of `origins`: nothing waits.
-- **A Safe that is late is found all the same.** The page asks again, less and less often. After
-  `timeout` the app goes on without a Safe. When one answers later, it is listed, and the user
+- **A Safe that is late is found all the same.** The page asks again, every 5 seconds in the end.
+  After `timeout` the app goes on without a Safe. When one answers later, it is listed, and the user
   connects it with a click.
 - **The Safe and its chain never change under your page.** Safe\{Wallet} loads the page again when
   its user picks another Safe.
@@ -93,9 +93,9 @@ How long the page around has to say that it is a Safe. Only what needs the Safe 
 <Requests>
   <Phase when="the layer is built">
     <Case when="no frame, or the frame of a site that is not named" gives='`"other"`'>nothing is sent</Case>
-    <Request to="wallet" label="the page around" method="getSafeInfo" repeat="again after 100 ms, then 200, 400, …">to each named site, with `postMessage`</Request>
+    <Request to="wallet" label="the page around" method="getSafeInfo" repeat="again after 100 ms, then 200, 400, … up to 5 s">to each named site, with `postMessage`</Request>
     <Case when="it answers" gives='`"safe"`'>its origin is the only one listened to from now on</Case>
-    <Case when="nothing after 2 s" gives='`"other"`'>an answer that comes later still makes it `"safe"`</Case>
+    <Case when="nothing after 2 s" gives='`"other"`'>the app goes on, and the page keeps asking</Case>
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>

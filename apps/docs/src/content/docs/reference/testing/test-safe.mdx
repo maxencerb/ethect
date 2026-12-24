@@ -74,6 +74,25 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("a payment", (it
 
 The examples below leave the node and the layers out.
 
+### While the window is open
+
+`page.leaveNext` keeps the window open, so that a test can look at the page meanwhile.
+
+```ts {7,10}
+import { Effect, Fiber } from "effect";
+import { Tx } from "@ethect/core";
+import type { Address } from "@ethect/core";
+import type { TestSafe } from "@ethect/core/testing";
+
+const paying = Effect.fn(function* (page: TestSafe.TestSafe, bob: Address.Address) {
+  yield* page.leaveNext;
+  const submitted = yield* Effect.forkChild(Tx.submit({ to: bob }));
+  // here the button of the app is disabled
+  yield* page.sign; // waits for the window, then signs in it
+  return yield* Fiber.join(submitted);
+});
+```
+
 ### One owner
 
 With no option, the first account of the node is the only owner. A transaction is executed as soon
@@ -97,7 +116,8 @@ Each of these is what a page has to show one day.
 | In the test | What the app sees |
 | --- | --- |
 | `page.refuseNext`, before a submit | `SignerRejected` |
-| `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxDropped` |
+| `page.leaveNext`, before a submit | the window stays open, until `page.sign` or `page.close` |
+| `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails |
 | `page.fail(id)` | `Failed`, and `Tx.wait` fails with `TxReverted` |
 | `page.execute(id)`, when a call reverts | still `Confirmed`: a Safe can try again |
 | `TestSafe.make({ readOnly: true })` | [`SafeApp.info`](/reference/safe/app/info/) says so, and every submit is refused |
@@ -118,6 +138,8 @@ Each of these is what a page has to show one day.
 | `fail(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The same, and its calls revert while its nonce is used. |
 | `reject(id)` | `Effect<void, TestSafe.Error>` | The owners execute another transaction with its nonce. |
 | `refuseNext` | `Effect<void>` | The user closes the next prompt. |
+| `leaveNext` | `Effect<void>` | The user leaves the next prompt open. |
+| `sign`, `close` | `Effect<void>` | The user signs in the window that is open, or closes it. With none open, they wait for the next one. |
 
 ### TestSafe.Signing
 
@@ -173,7 +195,11 @@ signature is `"0x"`, once that transaction is executed.
   all of them, or none.
 - **The signatures are not the owners'.** The contract at the address of the Safe says that they
   are good, so [`Signature.verifyMessage`](/reference/signature/verify-message/) does too. It is
-  not Safe's own code: test a contract that reads a Safe against the real one.
+  not Safe's own code: test a contract that reads a Safe against the real one. The page is not
+  Safe\{Wallet} either: open your app there once before you ship it.
+- **It has one window, as the real page.** A prompt that comes while it is open closes the first
+  and hears "Transaction was rejected" itself. With `SafeApp.wallets`
+  that second prompt is [refused](/reference/safe/app/wallets/#behavior) before it is sent.
 - **It executes in the order of the nonces.** `execute` fails for a transaction while one before it
   waits.
 - **The address has its own code back when the scope closes.** What the calls did stays on the

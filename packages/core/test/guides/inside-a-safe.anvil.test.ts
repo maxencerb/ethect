@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Exit, Layer, Option, Schedule, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Result, Schedule, Stream } from "effect";
 import {
   Address,
   type Call,
@@ -45,24 +45,27 @@ type Storage = ReturnType<typeof storage>;
 const key = (account: Address.Address) => `pending:${account}`;
 
 const pendings = (localStorage: Storage) => {
-  const forget = (pending: Tx.Pending) =>
-    Effect.sync(() => localStorage.removeItem(key(pending.from)));
   const settled = (pending: Tx.Pending) =>
-    Tx.wait(pending, { errors: Err.of([]) }).pipe(Effect.tap(forget(pending)));
+    Tx.wait(pending, { errors: Err.of([]) }).pipe(Effect.tap(forget(pending.from)));
 
-  const stored = (safe: Address.Address) => Tx.fromJson(localStorage.getItem(key(safe)));
+  const stored = (safe: Address.Address) =>
+    Tx.fromJson(Result.getOrNull(Result.try(() => localStorage.getItem(key(safe)))));
 
-  const submit = (calls: Calls) =>
-    Effect.tap(Tx.submit(calls), (pending) =>
-      Effect.sync(() => localStorage.setItem(key(pending.from), Tx.toJson(pending))),
-    );
+  const keep = (pending: Tx.Pending) =>
+    Effect.ignore(Effect.try(() => localStorage.setItem(key(pending.from), Tx.toJson(pending))));
+
+  const forget = (safe: Address.Address) =>
+    Effect.ignore(Effect.try(() => localStorage.removeItem(key(safe))));
+
+  const submit = (calls: Calls) => Effect.tap(Tx.submit(calls), keep);
 
   const sentence = (status: Safe.Status): string => {
     switch (status._tag) {
       case "Confirming": {
         const { confirmedBy, notYet, required } = status;
-        const missing = notYet.map((owner) => Address.checksum(owner)).join(", ");
-        return `${confirmedBy.length} of ${required} signed. Not yet: ${missing}`;
+        const owners = notYet.map((owner) => Address.checksum(owner)).join(", ");
+        const missing = required - confirmedBy.length;
+        return `${confirmedBy.length} of ${required} signed. ${missing} more needed, from: ${owners}`;
       }
       case "Confirmed":
         return "Signed. An owner has to execute it";
@@ -78,18 +81,19 @@ const pendings = (localStorage: Storage) => {
   const progress = (pending: Tx.Pending) =>
     SafeApp.changes(pending, { every: "10 millis" }).pipe(
       Stream.map(sentence),
-      Stream.onEnd(forget(pending)),
-      Stream.catch(() =>
-        Stream.fromEffect(
-          settled(pending).pipe(
-            Effect.as("Paid"),
-            Effect.catch(({ message }) => Effect.succeed(message)),
-          ),
-        ),
+      Stream.onEnd(forget(pending.from)),
+      Stream.catch(({ message, reason }) =>
+        reason === "Outside" ? Stream.fromEffect(paid(pending)) : Stream.make(message),
       ),
     );
 
-  return { stored, submit, progress };
+  const paid = (pending: Tx.Pending) =>
+    Effect.match(settled(pending), {
+      onSuccess: () => "Paid",
+      onFailure: ({ message }) => message,
+    });
+
+  return { forget, stored, submit, progress };
 };
 
 // --- the page, loaded ------------------------------------------------------------------------
@@ -116,16 +120,31 @@ const payroll = (
   localStorage: Storage,
   props: { readonly safe: Address.Address; readonly calls: Calls },
 ) => {
-  const { progress, stored, submit } = pendings(localStorage);
-  const initial = Option.getOrUndefined(stored(props.safe));
+  const { forget, progress, stored, submit } = pendings(localStorage);
+  let pending = Option.getOrUndefined(stored(props.safe));
+  let paying = false;
+  let error = "";
   return {
-    initial,
-    /** The button: what is submitted, when the owner signs. */
-    pay: Effect.map(app.click(submit(props.calls)), (exit) =>
-      Exit.isSuccess(exit) ? exit.value : undefined,
-    ),
+    /** What it renders: the button, its state and the message under it, or the sentences. */
+    view: () => ({ pending, paying, error }),
+    /** A click on the button. */
+    pay: Effect.gen(function* () {
+      paying = true;
+      error = "";
+      const submitted = Effect.match(submit(props.calls), {
+        onSuccess: (value) => void (pending = value),
+        onFailure: ({ message }) => void (error = message),
+      });
+      yield* app.click(submitted);
+      paying = false;
+    }),
     /** `Progress`. */
     show: (pending: Tx.Pending) => app.useStream(progress(pending), "…"),
+    /** A click on "Forget this payment". */
+    forgetIt: Effect.andThen(
+      app.click(forget(props.safe)),
+      Effect.sync(() => (pending = undefined)),
+    ),
   };
 };
 
@@ -164,11 +183,11 @@ anvil("guides/inside-a-safe", (it) => {
           chainId: 31337,
         });
         const component = payroll(app, localStorage, props);
-        assert.isUndefined(component.initial);
-        const pending = yield* component.pay;
-        const { renders } = component.show(pending!);
-        const missing = [bob, carol].map((owner) => Address.checksum(owner)).join(", ");
-        yield* eventually(() => last(renders) === `1 of 2 signed. Not yet: ${missing}`);
+        assert.isUndefined(component.view().pending);
+        yield* component.pay;
+        const { renders } = component.show(component.view().pending!);
+        const owners = [bob, carol].map((owner) => Address.checksum(owner)).join(", ");
+        yield* eventually(() => last(renders) === `1 of 2 signed. 1 more needed, from: ${owners}`);
       }).pipe(Effect.scoped);
 
       // the next day
@@ -176,7 +195,7 @@ anvil("guides/inside-a-safe", (it) => {
       const { app, connection } = yield* loaded(page.layer);
       yield* connected(connection.renders);
       const component = payroll(app, localStorage, props);
-      const { renders } = component.show(component.initial!);
+      const { renders } = component.show(component.view().pending!);
       yield* eventually(() => last(renders).startsWith("1 of 2 signed"));
       yield* page.confirm(waiting!.safeTxHash, bob);
       yield* eventually(() => last(renders) === "Signed. An owner has to execute it");
@@ -198,10 +217,56 @@ anvil("guides/inside-a-safe", (it) => {
       const usdc = yield* deploy(TokenCode);
       const calls = [Erc20(usdc).transfer(carol, 100n)];
       const component = payroll(app, storage(), { safe: page.address, calls });
-      const { renders } = component.show((yield* component.pay)!);
+      yield* component.pay;
+      const { renders } = component.show(component.view().pending!);
       const [waiting] = yield* page.waiting;
       yield* page.reject(waiting!.safeTxHash);
       yield* eventually(() => last(renders) === "The owners did something else instead");
+    }),
+  );
+
+  it.effect("says why a payment was not made, and has the button again", () =>
+    Effect.gen(function* () {
+      const page = yield* TestSafe.make();
+      const { app, connection } = yield* loaded(page.layer);
+      yield* connected(connection.renders);
+      const calls = [Erc20(bob).transfer(carol, 100n)];
+      const component = payroll(app, storage(), { safe: page.address, calls });
+      yield* page.leaveNext;
+      const paying = yield* Effect.forkChild(component.pay, { startImmediately: true });
+      assert.deepInclude(component.view(), { paying: true, error: "" });
+      yield* page.close;
+      yield* Fiber.join(paying);
+      const { error, ...view } = component.view();
+      assert.deepStrictEqual(view, { pending: undefined, paying: false });
+      assert.include(error, "The user refused");
+    }),
+  );
+
+  it.effect("loses nothing but the memory of it when the browser blocks the storage", () =>
+    Effect.gen(function* () {
+      const blocked = () => {
+        throw new Error("Access is denied for this document");
+      };
+      const localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
+      const usdc = yield* deploy(TokenCode);
+      const [alice] = (yield* Eth.accounts()) as [Address.Address];
+      const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
+      yield* sendNow(alice, { to: usdc, data: Token.mint(page.address, 1_000n) });
+      const { app, connection } = yield* loaded(page.layer);
+      yield* connected(connection.renders);
+      const calls = [Erc20(usdc).transfer(carol, 100n)];
+      const component = payroll(app, localStorage, { safe: page.address, calls });
+      assert.isUndefined(component.view().pending);
+      yield* component.pay;
+      assert.strictEqual(component.view().error, "");
+      const { renders } = component.show(component.view().pending!);
+      const [waiting] = yield* page.waiting;
+      yield* page.confirm(waiting!.safeTxHash, bob);
+      yield* page.execute(waiting!.safeTxHash);
+      yield* eventually(() => last(renders) === "Paid");
+      yield* component.forgetIt;
+      assert.isUndefined(component.view().pending);
     }),
   );
 
@@ -223,7 +288,8 @@ anvil("guides/inside-a-safe", (it) => {
       const calls = [Erc20(usdc).transfer(carol, 100n), Erc20(usdc).transfer(dave, 200n)];
       const localStorage = storage();
       const component = payroll(app, localStorage, { safe: alice, calls });
-      const { renders } = component.show((yield* component.pay)!);
+      yield* component.pay;
+      const { renders } = component.show(component.view().pending!);
       yield* eventually(() => last(renders) === "Paid");
       assert.deepStrictEqual(renders, ["…", "Paid"]);
       assert.isNull(localStorage.getItem(key(alice)));

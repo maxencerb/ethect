@@ -1871,7 +1871,7 @@ export const guides = {
         label: "Pay",
         summary: "Submit in the Safe, show who signs, then give the receipt.",
         demo: {
-          api: "Tx.submit(salaries)",
+          api: "Tx.submit(calls)",
           moves: [
             ["Wallet", "getSafeInfo", "Account", "0x5afe…5afe"],
             ["Wallet", "sendTransactions", "Payment", "1 of 2"],
@@ -1908,7 +1908,11 @@ export const guides = {
           ["Program", "Read the pending kept under the address of this Safe.", "Tx.fromJson"],
           ["Wallet", "Say where it stands: one owner is still missing.", "getTxBySafeTxHash"],
           ["Wallet", "The second owner has signed and executed it.", "getTxBySafeTxHash"],
-          ["Program", "It is over: forget it, and show the button again.", "Remove the pending"],
+          [
+            "Program",
+            "It is over: forget it. The next visit has the button again.",
+            "Remove the pending",
+          ],
         ],
       },
     ],
