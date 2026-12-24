@@ -10,7 +10,7 @@
 import { Schema } from "effect";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
-import { codecError, rpcError } from "../../errors/schemas.ts";
+import { codecError, rpcError, transportError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
@@ -35,6 +35,7 @@ export const revertUnknown = once<typeof Revert.Unknown>(() =>
   ofClass(Revert.Unknown, "RevertUnknown", {
     selector: Hex.schema,
     data: Hex.schema,
+    cause: Schema.optionalKey(Schema.Union([rpcError(), transportError()])),
   }),
 );
 

@@ -8,6 +8,7 @@
  */
 import { Data } from "effect";
 import type * as Hex from "../primitives/Hex.ts";
+import type { Error } from "../transport/service.ts";
 
 /** `Error(string)`: a `require` or `revert` with a message. */
 class RevertReason extends Data.TaggedError("RevertReason")<{ readonly message: string }> {}
@@ -39,11 +40,15 @@ class RevertUnknown extends Data.TaggedError("RevertUnknown")<{
   /** The first four bytes of the data, or `"0x"` when there are fewer. */
   readonly selector: Hex.Hex;
   readonly data: Hex.Hex;
+  /** Of a contract that asked for an offchain lookup (`Call.ccipRead`): why it has no answer. */
+  readonly cause?: Error;
 }> {
   override get message(): string {
-    return this.data === "0x"
-      ? "Reverted without data"
-      : `Reverted with data no declared error matches: ${this.data}`;
+    const said =
+      this.data === "0x"
+        ? "Reverted without data"
+        : `Reverted with data no declared error matches: ${this.data}`;
+    return this.cause === undefined ? said : `${said}. ${this.cause.message}`;
   }
 }
 

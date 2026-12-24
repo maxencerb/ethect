@@ -48,6 +48,15 @@ export const decode = (
   return plain(selector, body) ?? unknown(data);
 };
 
+/** A revert a reader gave, read with the errors of its function. One nothing reads is itself. */
+export const read = (
+  errors: ReadonlyArray<new (value: any) => unknown>,
+  revert: Revert.Unknown,
+): unknown => {
+  const error = decode(errors, revert.data);
+  return error instanceof Revert.Unknown ? revert : error;
+};
+
 /**
  * A custom error as the revert data it is decoded from: its selector, then its fields. What
  * no `Err.make` class built has no data: it is a revert with none.

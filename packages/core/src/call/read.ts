@@ -5,10 +5,9 @@
 import { Cache, Context, Effect, type Fiber, Result } from "effect";
 import { fromCodec, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
-import { decode as revertOf } from "../contract/internal/error.ts";
+import { read as revertOf } from "../contract/internal/error.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
-import type * as Hex from "../primitives/Hex.ts";
 import { asked, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
@@ -104,8 +103,8 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
   });
 
 /** What a call that reverted fails with: an error its function declares, or a plain revert. */
-export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Revert =>
-  revertOf(Internal.errorsOf(call), data) as E | Revert.Revert;
+export const failureOf = <E>(call: Internal.Any, revert: Revert.Unknown): E | Revert.Revert =>
+  revertOf(Internal.errorsOf(call), revert) as E | Revert.Revert;
 
 /**
  * The read of a call by a reader: its request asked with `call`, and the answer decoded. What
@@ -131,7 +130,7 @@ const past = (call: Internal.Any, request: Request, sink: Sink) =>
     Effect.catchTag(
       asked((call.data as Fn.Data<unknown> | undefined)?.fn, request, sink, undefined),
       "RevertUnknown",
-      (revert) => Effect.fail(failureOf(call, revert.data)),
+      (revert) => Effect.fail(failureOf(call, revert)),
     ),
     (data) => fromCodec(Internal.resultOf(call, data)),
   );
@@ -217,7 +216,7 @@ export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transpo
         : Cache.get(pending.memory.cache, pending.key),
       (error) =>
         (error as Revert.Unknown)?._tag === "RevertUnknown"
-          ? revertOf(pending.fn[TypeId].errors, (error as Revert.Unknown).data)
+          ? revertOf(pending.fn[TypeId].errors, error as Revert.Unknown)
           : error,
     ),
     Pending,

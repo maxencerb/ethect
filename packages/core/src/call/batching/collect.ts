@@ -38,10 +38,15 @@ interface Waiting {
 interface Batch {
   readonly context: Context.Context<Transport>;
   readonly waiting: Set<Waiting>;
+  /** Interrupts what answers it, once it has left. */
+  stop?: () => void;
 }
 
-/** Reads that wait for the others issued with them, then leave as `answer` says. */
-export const collector = (answer: Answer) => {
+/**
+ * Reads that wait for the others issued with them, then leave as `answer` says. `stops`:
+ * whether an answer that every read gave up on is interrupted, as that of a `Call.all` is.
+ */
+export const collector = (answer: Answer, stops = false) => {
   let open: Batch | undefined;
 
   const send = (batch: Batch) => {
@@ -51,7 +56,7 @@ export const collector = (answer: Answer) => {
     const answered = answer(waiting.map(({ read }) => read)).pipe(
       ofReaders(waiting.map(({ context }) => context)),
     );
-    Effect.runCallbackWith(batch.context)(answered, {
+    batch.stop = Effect.runCallbackWith(batch.context)(answered, {
       // a defect is everyone's
       onExit: (exit) =>
         waiting.forEach(({ resume }, index) =>
@@ -73,9 +78,13 @@ export const collector = (answer: Answer) => {
     context: Context.Context<Transport>,
   ): Effect.Effect<Hex.Hex, Revert.Unknown | Error, Transport> =>
     Effect.callback<Hex.Hex, Revert.Unknown | Error>((resume) => {
-      const { waiting } = open ?? opened(context);
+      const batch = open ?? opened(context);
+      const { waiting } = batch;
       const entry = { read, resume, context };
       waiting.add(entry);
-      return Effect.sync(() => void waiting.delete(entry));
+      return Effect.sync(() => {
+        waiting.delete(entry);
+        if (stops && waiting.size === 0) batch.stop?.();
+      });
     });
 };

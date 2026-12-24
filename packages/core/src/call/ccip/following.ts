@@ -6,7 +6,7 @@
  * What `Call.ccipRead` and the lookups of ENS both read through. Each says a
  * lookup without an answer, `Unanswered`, as its own error.
  */
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import * as Abi from "../../abi/Abi.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Revert from "../../contract/Revert.ts";
@@ -31,18 +31,14 @@ const MAX_HOPS = 4;
 
 /** What a read through {@link following} fails with. */
 type Failure = Revert.Unknown | Transport.Error | Unanswered;
+type Read = Effect.Effect<Hex.Hex, Failure, Transport.Transport>;
 
-/** How requests leave when offchain lookups are followed: as a reader's do, with one more failure. */
+/** How offchain lookups are followed. */
 export interface Following {
-  readonly call: (request: Request) => Effect.Effect<Hex.Hex, Failure, Transport.Transport>;
-  /** There when the reader followed has one. */
-  readonly callMany?: (
-    requests: ReadonlyArray<Request>,
-  ) => Effect.Effect<
-    ReadonlyArray<Result.Result<Hex.Hex, Revert.Unknown>>,
-    Transport.Error | Unanswered,
-    Transport.Transport
-  >;
+  /** A request, asked as the reader asks it, and the lookup it reverts with followed. */
+  readonly call: (request: Request) => Read;
+  /** What follows a request that reverted: a revert that is no lookup is the failure. */
+  readonly follow: (request: Request, revert: Revert.Unknown) => Read;
 }
 
 /** What the servers of a lookup answered: one batch answered here, or the first gateway that answers. */
@@ -78,12 +74,7 @@ const callback = (lookup: OffchainLookup, response: Hex.Hex): Effect.Effect<Hex.
  * not a contract that says no. A gateway that refused, with a 4xx, did
  * answer: the read then fails with the revert of the contract.
  */
-export const following = (
-  { call, callMany }: Pick<Reader, "call" | "callMany">,
-  servers: Servers,
-): Following => {
-  type Read = ReturnType<Following["call"]>;
-
+export const following = ({ call }: Pick<Reader, "call">, servers: Servers): Following => {
   const read = (http: Http, request: Request, hops: number): Read =>
     Effect.catchTag(call(request), "RevertUnknown", (revert) =>
       reverted(http, request, hops, revert),
@@ -121,30 +112,12 @@ export const following = (
     );
   });
 
-  /** One answer of several: a lookup is followed, and any other revert stays the call's own. */
-  const settled = (request: Request, revert: Revert.Unknown) =>
-    within(servers).pipe(
-      Effect.flatMap((http) => reverted(http, request, 0, revert)),
-      Effect.map((data): Result.Result<Hex.Hex, Revert.Unknown> => Result.succeed(data)),
-      Effect.catchTag("RevertUnknown", (reverted) => Effect.succeed(Result.fail(reverted))),
-    );
+  const follow: Following["follow"] = (request, revert) =>
+    Effect.flatMap(within(servers), (http) => reverted(http, request, 0, revert));
 
   return {
-    call: (request) => Effect.flatMap(within(servers), (http) => read(http, request, 0)),
-    ...(callMany && {
-      callMany: (requests: ReadonlyArray<Request>) =>
-        Effect.flatMap(callMany(requests), (answers) =>
-          Effect.forEach(
-            answers,
-            (answer, index) => {
-              const request = requests[index];
-              return Result.isSuccess(answer) || request === undefined
-                ? Effect.succeed(answer)
-                : settled(request, answer.failure);
-            },
-            { concurrency: Batch.CONCURRENCY },
-          ),
-        ),
-    }),
+    call: (request) =>
+      Effect.catchTag(call(request), "RevertUnknown", (revert) => follow(request, revert)),
+    follow,
   };
 };

@@ -2,7 +2,16 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { createPublicClient, http } from "viem";
-import { Abi, Address, Call, Fn, type Hex, type TransportError, Tx } from "../../../src/index.ts";
+import {
+  Abi,
+  Address,
+  Call,
+  Fn,
+  type Hex,
+  Revert,
+  type TransportError,
+  Tx,
+} from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { AnvilNode, TestSigner } from "../../../src/testing.ts";
 import * as Offchain from "../../fixtures/contracts/OffchainResolver.ts";
@@ -19,6 +28,25 @@ import { get, GOLD, honest, json, prices, Prices, serve, signed, SILVER } from "
 /** `Call.ccipRead` over the reader in context, for the hosts named, with the client `fetch` is. */
 const reads = (hosts: ReadonlyArray<string>) =>
   Call.ccipRead({ hosts }).pipe(Layer.provide(FetchHttpClient.layer));
+
+/** The reader in context with a `callMany`, which writes down how many calls it was given. */
+const many = (sizes: Array<number> = []) =>
+  Layer.unwrap(
+    Effect.map(Call.Reader, (inner) =>
+      Call.reader({
+        call: inner.call,
+        callMany: (requests) => {
+          sizes.push(requests.length);
+          return Effect.forEach(requests, (request) =>
+            inner.call(request).pipe(
+              Effect.map((data) => Result.succeed(data)),
+              Effect.catchTag("RevertUnknown", (revert) => Effect.succeed(Result.fail(revert))),
+            ),
+          );
+        },
+      }),
+    ),
+  );
 
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.flip(effect), (error) => error as TransportError.TransportError);
@@ -95,22 +123,6 @@ anvil("Call.ccipRead", (it) => {
       const { contract } = yield* prices(get(gateway.url));
       const nothing = yield* deploy(Compiled);
       const sizes: Array<number> = [];
-      const Many = Layer.unwrap(
-        Effect.map(Call.Reader, (inner) =>
-          Call.reader({
-            call: inner.call,
-            callMany: (requests) => {
-              sizes.push(requests.length);
-              return Effect.forEach(requests, (request) =>
-                inner.call(request).pipe(
-                  Effect.map((data) => Result.succeed(data)),
-                  Effect.catchTag("RevertUnknown", (revert) => Effect.succeed(Result.fail(revert))),
-                ),
-              );
-            },
-          }),
-        ),
-      );
       const outcomes = yield* Call.all(
         [
           contract.priceOf(GOLD),
@@ -119,7 +131,7 @@ anvil("Call.ccipRead", (it) => {
           Call.raw({ to: nothing, data: "0x12345678" }),
         ],
         { mode: "result" },
-      ).pipe(Effect.provide(reads([gateway.host]).pipe(Layer.provide(Many))));
+      ).pipe(Effect.provide(reads([gateway.host]).pipe(Layer.provide(many(sizes)))));
       assert.deepStrictEqual(sizes, [4]);
       assert.deepStrictEqual(
         outcomes.map((outcome) => outcome._tag),
@@ -392,17 +404,26 @@ anvil("a contract that asks for what it may not", (it) => {
       return { to, read: resolve("0x", "0x1234", []).at(to) };
     }).pipe(Effect.provide(TestSigner.layer()));
 
+  /** The revert of the contract, with why its lookup has no answer. */
+  const revertOf = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.map(Effect.flip(effect), (error) => {
+      assert.instanceOf(error, Revert.Unknown);
+      assert.strictEqual(error.selector, "0x556f1830");
+      return error;
+    });
+
   it.effect("a lookup in the name of another contract is refused, and no server is asked", () =>
     Effect.gen(function* () {
       const other = "0x00000000000000000000000000000000000000aa" as Address.Address;
       const { to, read } = yield* setup(1n, other);
-      const error = yield* failure(read.pipe(Effect.provide(Reads(FakeHttp.none))));
-      assert.strictEqual(error._tag, "TransportError");
-      assert.strictEqual(
-        error.message,
-        `${to} asked for an offchain lookup in the name of ${other}`,
-      );
-      assert.strictEqual(error.reason._tag, "MalformedResponse");
+      const error = yield* revertOf(read.pipe(Effect.provide(Reads(FakeHttp.none))));
+      const why = `${to} asked for an offchain lookup in the name of ${other}`;
+      assert.strictEqual(error.cause?.message, why);
+      assert.isTrue(error.message.endsWith(`. ${why}`));
+      // as without the layer, but for the reason
+      const without = yield* Effect.flip(read);
+      assert.strictEqual((without as Revert.Unknown).data, error.data);
+      assert.strictEqual((without as Revert.Unknown).cause, undefined);
     }),
   );
 
@@ -410,9 +431,104 @@ anvil("a contract that asks for what it may not", (it) => {
     Effect.gen(function* () {
       const { to, read } = yield* setup(5n, Address.zero);
       const http = FakeHttp.make(() => FakeHttp.json({ data: "0x12" }));
-      const error = yield* failure(read.pipe(Effect.provide(Reads(http))));
-      assert.strictEqual(error.message, `${to} asked for more than 4 offchain lookups in a row`);
+      const error = yield* revertOf(read.pipe(Effect.provide(Reads(http))));
+      assert.strictEqual(
+        error.cause?.message,
+        `${to} asked for more than 4 offchain lookups in a row`,
+      );
       assert.strictEqual(http.requests.length, 4);
+    }),
+  );
+});
+
+anvil("a Call.all with a contract that is hostile", (it) => {
+  const lie = Fn.nonpayable()("configure", {
+    inputs: [Abi.array(Abi.string), Abi.uint256, Abi.address, Abi.bool],
+  });
+  const resolve = Fn.view()("resolveWithGateways", {
+    inputs: [Abi.bytes, Abi.bytes, Abi.array(Abi.string)],
+    outputs: { result: Abi.bytes, resolver: Abi.address },
+  });
+  const other = "0x00000000000000000000000000000000000000aa" as Address.Address;
+
+  /** A price to read, a contract that lies about who asks, and one whose server is down. */
+  const setup = Effect.gen(function* () {
+    const gateway = yield* serve(honest);
+    const down = yield* serve((_, response) => json(response, {}, 503));
+    const { contract } = yield* prices(get(gateway.url));
+    const { contract: unanswered } = yield* prices(get(down.url));
+    const liar = yield* deploy(Offchain);
+    yield* Tx.send({ to: liar, data: lie([get(gateway.url)], 1n, other, false) }).pipe(
+      Effect.provide(TestSigner.layer()),
+    );
+    return {
+      down,
+      calls: [
+        contract.signer(),
+        resolve("0x", "0x1234", []).at(liar),
+        unanswered.priceOf(GOLD),
+        contract.priceOf(GOLD),
+      ] as const,
+      unanswered,
+      liar,
+      Reads: reads([gateway.host, down.host]),
+      message: `The gateway ${get(down.url)} answered with HTTP status 503`,
+    };
+  });
+
+  const readers = {
+    "the reader that batches": undefined,
+    "a reader with callMany": many(),
+    "Call.direct": Call.direct,
+  };
+
+  it.effect.each(Object.entries(readers))("fails its own call, on %s", ([, below]) =>
+    Effect.gen(function* () {
+      const { calls, liar, Reads, message } = yield* setup;
+      const Reader = below === undefined ? Reads : Reads.pipe(Layer.provide(below));
+      const outcomes = yield* Call.all(calls, { mode: "result" }).pipe(Effect.provide(Reader));
+      assert.deepStrictEqual(
+        outcomes.map((outcome) => outcome._tag),
+        ["Success", "Failure", "Failure", "Success"],
+      );
+      assert.deepStrictEqual(outcomes[3], Result.succeed(1_000n));
+      const lied = Result.getOrThrow(Result.flip(outcomes[1]));
+      const silent = Result.getOrThrow(Result.flip(outcomes[2]));
+      assert.instanceOf(lied, Revert.Unknown);
+      assert.strictEqual(
+        lied.cause?.message,
+        `${liar} asked for an offchain lookup in the name of ${other}`,
+      );
+      assert.instanceOf(silent, Revert.Unknown);
+      assert.strictEqual(silent.selector, "0x556f1830");
+      assert.strictEqual(silent.cause?._tag, "TransportError");
+      assert.strictEqual(silent.cause?.message, message);
+      assert.isTrue(silent.message.endsWith(`. ${message}`));
+
+      // without the mode, the first of them is the failure of the whole
+      const error = yield* Call.all(calls).pipe(Effect.provide(Reader), Effect.flip);
+      assert.deepStrictEqual(error, lied);
+    }),
+  );
+
+  it.effect("read alone, a server that is down stays a TransportError: one retries that", () =>
+    Effect.gen(function* () {
+      const { unanswered, Reads, message } = yield* setup;
+      const error = yield* failure(unanswered.priceOf(GOLD).pipe(Effect.provide(Reads)));
+      assert.strictEqual(error._tag, "TransportError");
+      assert.strictEqual(error.message, message);
+    }),
+  );
+
+  it.effect("a rule that keeps reverts does not keep a lookup with no answer", () =>
+    Effect.gen(function* () {
+      const { unanswered, Reads, down } = yield* setup;
+      const Rules = Call.caching({
+        functions: [Call.rule(Prices.priceOf, { timeToLive: () => "1 minute" })],
+      });
+      const read = Call.all([unanswered.priceOf(GOLD)], { mode: "result" });
+      yield* Effect.andThen(read, read).pipe(Effect.provide([Reads, Rules]));
+      assert.strictEqual(down.requests.length, 2);
     }),
   );
 });

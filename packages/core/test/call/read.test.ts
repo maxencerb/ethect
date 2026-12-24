@@ -12,6 +12,7 @@ import {
   type Transport,
   TransportError,
 } from "../../src/index.ts";
+import { unknown } from "../../src/contract/internal/revert.ts";
 import { failureOf, requestOf, resultOf } from "../../src/call/read.ts";
 import { Failed, NonexistentToken, Nft, Probe, Token } from "../contract/definitions.ts";
 import * as CompiledNft from "../fixtures/contracts/Nft.ts";
@@ -321,15 +322,15 @@ describe("the parts of a read", () => {
         args: [42n],
       });
       assert.instanceOf(
-        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, nonexistent),
+        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, unknown(nonexistent)),
         NonexistentToken,
       );
-      assert.instanceOf(failureOf(balanceOf, "0x"), Revert.Unknown);
+      assert.instanceOf(failureOf(balanceOf, unknown("0x")), Revert.Unknown);
       // raw bytes are as they are, and what they return is bytes
       const raw: Call.Raw = { to: TOKEN, data: "0xdeadbeef" };
       assert.strictEqual((yield* requestOf(raw)).data, "0xdeadbeef");
       assert.strictEqual(yield* Effect.fromResult(resultOf(raw, "0x1234")), "0x1234");
-      assert.instanceOf(failureOf(raw, nonexistent), Revert.Unknown);
+      assert.instanceOf(failureOf(raw, unknown(nonexistent)), Revert.Unknown);
     }),
   );
 });
