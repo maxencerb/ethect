@@ -68,6 +68,7 @@ export const txLost = once<typeof TxLost>(() =>
     reason: Schema.Literals(["unknownTransaction", "nonceTaken", "unknownBatch"]),
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
+    sameCalls: Schema.optionalKey(Schema.Literal(false)),
     receipts: Schema.Array(Receipt.schema),
     cause: Schema.optionalKey(Schema.Union([rpcError(), Known.signerError()])),
   }),

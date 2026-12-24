@@ -99,11 +99,14 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 }
 
 /** Why what was sent was lost, as a sentence. */
-const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string => {
+const lostBecause = ({ reason, transaction, replacedBy, sameCalls, cause }: TxLost): string => {
   const said = cause === undefined ? "" : `: ${cause.message}`;
   if (reason === "unknownBatch") return `The signer cannot say where the batch stands${said}`;
   if (reason === "unknownTransaction") {
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it`;
+  }
+  if (sameCalls === false) {
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
   }
   if (replacedBy !== undefined) {
     return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that one does the same`;
@@ -129,15 +132,23 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   readonly reason: "unknownTransaction" | "nonceTaken" | "unknownBatch";
   /** Its hash. Absent for a batch, which has none. */
   readonly transaction?: Hash.Hash;
-  /** What took its nonce, when that was found and nothing says whether it does the same. */
+  /** What took its nonce, when that was found. */
   readonly replacedBy?: Hash.Hash;
+  /**
+   * `false` when what took the nonce of a transaction of a batch does something else: the wallet
+   * may have sent the calls in another one. Absent when nothing says whether it does the same.
+   */
+  readonly sameCalls?: false;
   /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /** What the node answered instead of looking, or what the signer said of the batch. */
   readonly cause?: RpcError | SignerError;
 }> {
   override get message(): string {
-    return `${lostBecause(this)}. It may still be mined, or have been sped up: look in the wallet before you sign again`;
+    const why = lostBecause(this);
+    return this.sameCalls === false
+      ? `${why}. Look in the wallet before you sign again`
+      : `${why}. It may still be mined, or have been sped up: look in the wallet before you sign again`;
   }
 }
 

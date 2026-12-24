@@ -16,9 +16,7 @@
  *     one is gone       asked again: what took it may have sent it in another transaction. The same
  *                       ones at 3 heads in a row, and for 10 seconds → TxLost
  *   dropped             → TxDropped: a signer says so when it proved it on the chain
- * a handle that has     the node, for their receipts: all there, and the signer is asked nothing.
- * hashes                Otherwise both, the node by those hashes and the signer as above, until one
- *                       of the two knows how it ended                                  ofNamed
+ * a handle with hashes  the node and the signer side by side, until one knows how it ended   ofNamed
  *
  * nothing is on its way any more, and every receipt is as deep as asked
  *   one is lost         → TxLost
@@ -30,10 +28,11 @@
  * each failure holds the receipts of all that is in a block
  * ```
  */
-import { Clock, Effect, Fiber, Result, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, Option, Result, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
@@ -44,7 +43,7 @@ import { type Source, reverted } from "./declared.ts";
 import { TxDropped, TxLost, type TxReverted } from "./errors.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
-import { begin, type Ended, finish, follow, isMined } from "./wait/follow.ts";
+import { type Ended, follow } from "./wait/follow.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, seen, type Sign, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
@@ -112,6 +111,7 @@ const goneOf = (hashes: ReadonlyArray<Hash.Hash>, { lost, dropped }: Ended): Gon
     hashes,
     lost: new TxLost({
       reason: "nonceTaken",
+      sameCalls: false,
       receipts,
       ...(transaction !== undefined && { transaction }),
       ...(replacedBy !== undefined && { replacedBy }),
@@ -163,11 +163,15 @@ const heard = Effect.fnUntraced(function* (
   return yield* gone?.lost ?? notNamed(handle);
 });
 
-/** A handle: its signer says where it stands, then the node gives the receipts. */
+/**
+ * A handle: its signer says where it stands, then the node gives the receipts. `onNamed` is told
+ * the transactions the signer names, before they are waited for.
+ */
 const bySigner = Effect.fnUntraced(function* (
   handle: Handle,
   source: Source,
   confirmations: Options["confirmations"],
+  onNamed: (hashes: ReadonlyArray<Hash.Hash>) => Effect.Effect<void> = () => Effect.void,
 ) {
   const signer = yield* Sender;
   // What the signer says, or why it could not. A wallet that does not know the batch never
@@ -204,6 +208,7 @@ const bySigner = Effect.fnUntraced(function* (
   let status = first ?? (yield* atHeads(before));
   while (status._tag !== "dropped") {
     const { hashes } = status;
+    yield* onNamed(hashes);
     const ended = yield* follow(
       hashes.map((hash) => ({ hash })),
       confirmations,
@@ -231,29 +236,27 @@ const settledAs = Effect.fnUntraced(function* (
   return yield* reverted({ call, data }, source, receipts);
 });
 
-/**
- * How long a signer has to name another transaction, once the node saw something else take the
- * nonce of one it had named. A wallet that sends through an account of its own may have put the
- * calls in that one.
- */
+/** How long a signer has to name another transaction, once the nonce of one it named is taken. */
 const LAST_WORD = "10 seconds";
 
+/** Whether another account sent one of them: a bundler, a relayer. How it ended says nothing of the calls. */
+const isOthers = ({ receipts, sent = [] }: Ended, from: Address.Address): boolean =>
+  [...receipts, ...sent].some((one) => one !== undefined && one.from !== from);
+
 /**
- * A handle whose signer named its transactions as it took the calls. Their receipts are asked for
- * first. While one is missing, the node follows them and the signer is asked too, since either may
- * be the only one that knows:
+ * A handle whose signer named its transactions as it took the calls. The node looks for them, and
+ * the signer is asked as for any handle. The first to know how it ended says so.
  *
  * ```text
- * the wallet is on a phone, and closed          the node has the receipts
- * the user sped the batch up in the wallet      the node finds what took the nonce. The wallet
- *                                               may look for the first hash, and say "pending"
- * the calls went out in another transaction,    the signer names it
- * or where the node does not see them
- * ```
+ * the node finds              then
+ *   all of them in a block    their receipts, or the revert
+ *   one of another account    it knows nothing of the calls: the signer alone says how they ended
+ *   a nonce that is taken     the signer has 10 seconds to name another transaction, and the wait
+ *                             is for that one. It names none → TxLost
+ *   nothing                   it looks again. Once the signer gave up → TxLost
  *
- * A signer that cannot say, or that gave up, leaves it to the node. A node that never heard of the
- * transactions leaves it to the signer. When neither knows, it is lost: a nonce that was taken is
- * no proof that the calls were not made.
+ * a signer that cannot say, or gave up, leaves it to the node
+ * ```
  */
 const ofNamed = Effect.fnUntraced(function* (
   handle: Handle,
@@ -261,22 +264,36 @@ const ofNamed = Effect.fnUntraced(function* (
   source: Source,
   confirmations: Options["confirmations"],
 ) {
-  const signer = bySigner(handle, source, confirmations);
-  const begun = yield* begin(hashes.map((hash) => ({ hash })));
-  const node = Effect.flatMap(finish(begun, confirmations), (ended) => {
-    const gone = goneOf(hashes, ended);
-    return gone === undefined
-      ? settledAs({ _tag: "included", hashes }, ended, source)
-      : Effect.fail(gone.lost);
-  });
-  // In a block already. The signer has its say only if a reorg takes one of them back for good.
-  if (isMined(begun)) return yield* Effect.catchTag(node, "TxLost", () => signer);
-  const byNode = Fiber.join(yield* Effect.forkScoped(node));
-  return yield* Effect.raceFirst(
-    Effect.catchTags(signer, { SignerError: () => byNode, TxLost: () => byNode }),
-    Effect.catchTag(byNode, "TxLost", (lost) =>
-      lost.reason === "nonceTaken" ? Effect.delay(Effect.fail(lost), LAST_WORD) : Effect.never,
+  const elsewhere = yield* Deferred.make<void>();
+  const asked = yield* Effect.forkScoped(
+    bySigner(handle, source, confirmations, (named) =>
+      named.every((hash) => hashes.includes(hash))
+        ? Effect.void
+        : Effect.asVoid(Deferred.succeed(elsewhere, undefined)),
     ),
+  );
+  const signer = Fiber.join(asked);
+  const looking = Effect.gen(function* () {
+    let sent: Ended["sent"];
+    while (true) {
+      const transactions = hashes.map((hash, index) => ({ hash, sent: sent?.[index] }));
+      const ended = yield* follow(transactions, confirmations);
+      if (isOthers(ended, handle.from)) return yield* signer;
+      const gone = goneOf(hashes, ended);
+      if (gone === undefined) return yield* settledAs({ _tag: "included", hashes }, ended, source);
+      if (gone.lost.reason === "nonceTaken") {
+        const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
+        return yield* Option.isSome(another) ? signer : gone.lost;
+      }
+      if (asked.pollUnsafe() !== undefined) return yield* gone.lost;
+      // the nonce that was read, if one was: the node may have forgotten it since
+      sent = ended.sent;
+    }
+  });
+  const node = Fiber.join(yield* Effect.forkScoped(looking));
+  return yield* Effect.raceFirst(
+    Effect.catchTags(signer, { SignerError: () => node, TxLost: () => node }),
+    node,
   );
 }, Effect.scoped);
 

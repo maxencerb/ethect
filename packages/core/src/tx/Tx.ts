@@ -174,8 +174,8 @@ export interface Handle {
    * They are not one per call, and in no known order. The wallet may have sent others in their
    * place since, with more fees. Absent when the signer did not say.
    *
-   * Their receipts decide. A signer that knows more of a revert than they tell, such as which call
-   * it was, leaves them out: it is then asked, and says it in its {@link Handle.Status}.
+   * A signer gives them only when `from` sends the transactions itself: their receipts then decide.
+   * The one of a bundler can succeed while the calls failed, so a wait asks the signer instead.
    */
   readonly hashes?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
