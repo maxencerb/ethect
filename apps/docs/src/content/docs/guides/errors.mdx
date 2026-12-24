@@ -271,6 +271,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
 | `RecapError` | [`Recap`](/reference/siwe/recap/#failures) | What a sign-in grants cannot be read, or its statement does not say it |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
+| `TestSafeError` | [`TestSafe`](/reference/testing/test-safe/#errors) | The test asked for something the Safe cannot do, or its node did not answer |
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
@@ -301,9 +302,9 @@ Schema for them.
 
 `InvalidAddressError`, `InvalidHexError`, `AmountError` and `SignatureError` are not Schemas:
 they are what reading a person's input fails with, and a program that only does that ships
-nothing of Schema. `MnemonicError` is not either: a phrase stays where it is typed.
-Nor are the four of a sign-in: a server answers with their `message`.
-`AnvilError` is not one either: it stays in the test that starts anvil.
+nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError`: a phrase
+stays where it is typed. Nor are the four of a sign-in: a server answers with their `message`.
+`AnvilError` and `TestSafeError` stay in the test that has them.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you

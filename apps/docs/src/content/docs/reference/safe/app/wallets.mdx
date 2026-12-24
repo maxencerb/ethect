@@ -59,6 +59,7 @@ library works with it unchanged.
 | `Tx.submit` of one call | goes as a batch of one, since the account is a contract. It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle) |
 | `Tx.submit` of several | one transaction, all or nothing: each owner who signs does it once |
 | `Tx.wait` | goes on until the transaction is executed, and gives its receipt |
+| `Tx.wait`, when the calls failed and used up the nonce | fails with `TxReverted`, and no reason: Safe\{Wallet} does not give it |
 | `Tx.wait`, when the owners executed another one | fails. [`SafeApp.status`](/reference/safe/app/status/) says why: `Replaced` |
 | `Signer.signMessage`, `Signer.signTypedData` | the signature of the Safe, once enough owners have signed. `"0x"` for a Safe that signs with a transaction |
 | `Connection.switchChain` | fails: a Safe is on one chain |
@@ -83,8 +84,13 @@ library works with it unchanged.
 - **A failure that says "may have been signed" is no refusal.** It comes when the window before had
   no answer: Safe\{Wallet} does not say which of the two was closed. Look at its queue before you
   submit again.
-- **An outage of Safe's service ends no wait.** Where a transaction stands is asked again for ten
-  minutes before `Tx.wait` hears a failure. A transaction an owner deleted looks the same.
+- **A page cannot close the window.** A [`Siwe.connect`](/reference/siwe/connect/) the user gave up
+  in your app is open in Safe\{Wallet} still. A payment is refused, as above, until it is closed or a
+  minute has passed.
+- **A short outage of Safe's service ends no wait.** Where a transaction stands is asked again for
+  ten minutes. `Tx.wait` fails with `SignerError` when that gave nothing three times in a row, after
+  about half an hour. The transaction still waits for its owners: wait again. One that an owner
+  deleted looks the same.
 - **What a transaction signs is checked.** `"0x"` is given once the Safe itself says that it signed
   this message.
 - **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message

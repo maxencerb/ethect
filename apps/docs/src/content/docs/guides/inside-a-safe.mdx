@@ -251,6 +251,8 @@ it is over it is forgotten, and the next visit has the button again.
 **Let the user forget it.** An owner can delete a transaction in Safe\{Wallet} before it is
 executed. Safe\{Wallet} then answers as when its service is down, so your page cannot tell, and
 goes on asking. "Forget this payment" brings the button back, and changes nothing in the Safe.
+`Tx.wait` does not go on for ever then: it fails with `SignerError` after about half an hour with no
+answer. That is no outcome, and the payment may still be there.
 
 **A wallet that does not batch refuses several salaries**, and the page shows why. To pay there too,
 one signature per person, plan the calls with [`Tx.plan`](/reference/tx/plan/) and show a row for
@@ -298,7 +300,13 @@ export const signIn = (message: string) =>
   its nonce, until you have it.
 - **Give it a time limit.** Some Safes sign with a transaction, and Safe\{Wallet} does not say when
   its user closes that window.
-- **Check it with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, which asks
+- **To sign in with Ethereum**, write the text with [`Siwe.make`](/reference/siwe/make/), and check
+  it with [`Siwe.verify`](/reference/siwe/verify/) on your server, which takes the signature of a
+  Safe. A nonce lasts 10 minutes there by default: give several owners
+  [a longer `lifetime`](/reference/siwe/nonces/#noncesinmemory).
+- **A sign-in the user gives up in your page stays open in Safe\{Wallet}.** The next prompt fails
+  with `SignerError`, and says to close that window first.
+- **Check any other message with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, which asks
   the Safe. It is the signature of a contract: recovering an address from it gives a wrong one.
 
 ## Test it

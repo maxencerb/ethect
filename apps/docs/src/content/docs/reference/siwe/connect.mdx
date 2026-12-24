@@ -63,7 +63,8 @@ What the message says. The account is the one the user picks in the wallet.
 - **The state is `connecting` while the wallet connects**, as with `Connection.connect`.
 - **A sign-in given up takes its prompt away.** You interrupt it, another wallet is picked, or the
   user disconnects: the wallet's own [`cancel`](/reference/wallets/#a-wallet-that-shows-something)
-  runs, at either prompt. Interrupted at the second, the wallet stays connected.
+  runs, at either prompt. Interrupted at the second, the wallet stays connected. A wallet with no
+  `cancel` goes on showing it, such as [the Safe around a page](/reference/safe/app/wallets/#behavior).
 - **Refusing the second prompt leaves the app connected.** The user is connected and not signed
   in: offer [`Siwe.signIn`](/reference/siwe/sign-in/) again.
 
