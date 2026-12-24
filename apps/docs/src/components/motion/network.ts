@@ -1773,6 +1773,45 @@ export const network = {
       },
     ],
   },
+  "reference/testing/test-coinbase": {
+    question: "What reaches the node when a test plays the wallet?",
+    paths: [
+      {
+        label: "Approved",
+        summary: "Open the popup of the test, approve, and send on the node.",
+        demo: {
+          api: "TestCoinbase → coinbase.layer",
+          moves: [
+            ["Wallet", "1 wei → Bob", "Reply", "Approved"],
+            ["Anvil", "eth_sendTransaction", "Tx", "0xa1…7e"],
+            ["test", ["opened", "2"], "Popups", "2 ✓"],
+          ],
+        },
+        names: ["Approve", "Send", "Count"],
+        steps: [
+          ["Wallet", "Open the sealed request and approve it.", "Approve transfer"],
+          ["Node", "Sign and send as the account of the user.", "eth_sendTransaction"],
+          ["Program", "Check `opened`: one popup to connect, one to send.", "Count popups"],
+        ],
+      },
+      {
+        label: "Closed",
+        summary: "Close the popup before the user answers.",
+        demo: {
+          api: "TestCoinbase → coinbase.close",
+          moves: [
+            ["Wallet", "personal_sign", "Reply", "Waiting"],
+            ["Wallet", "close", "Reply", "4001", true],
+          ],
+        },
+        names: ["Hold", "Close"],
+        steps: [
+          ["Wallet", "Hold `personal_sign`, which is in `silent`.", "silent"],
+          ["Wallet", "Say `PopupUnload`. The request fails with `4001`.", "PopupUnload"],
+        ],
+      },
+    ],
+  },
   "reference/testing/test-wallet": {
     question: "Which wallet requests reach the test node?",
     paths: [

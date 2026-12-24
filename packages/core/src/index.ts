@@ -5,7 +5,8 @@
  *
  * The JSON-RPC layer underneath, one typed definition per method, is
  * `@ethect/core/rpc`. ENS names are `@ethect/core/ens`, seed phrases are
- * `@ethect/core/mnemonic`, and Sign in with Ethereum is `@ethect/core/siwe`.
+ * `@ethect/core/mnemonic`, Sign in with Ethereum is `@ethect/core/siwe`, and the passkey wallet
+ * of Coinbase is `@ethect/core/coinbase`.
  */
 export * as Amount from "./primitives/Amount.ts";
 export * as Address from "./primitives/Address.ts";

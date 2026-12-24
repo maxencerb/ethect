@@ -5,9 +5,10 @@
  *
  * What is public is read from the built package, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./ens`, `./mnemonic`, `./op-stack`, `./rpc`, `./safe`, `./siwe`, `./testing`), and those of the word lists
- *   (`./mnemonic/english`). Any other path is that of one module (`./Abi`, `./rpc/Log`): TypeScript
- *   names the types of the module through it in a declaration it emits;
+ *   `./chains`, `./coinbase`, `./ens`, `./mnemonic`, `./op-stack`, `./rpc`, `./safe`, `./siwe`,
+ *   `./testing`), and those of the word lists (`./mnemonic/english`). Any other path is that of
+ *   one module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a
+ *   declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
@@ -21,10 +22,10 @@
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/mnemonic` and its word lists under
- *   `reference/mnemonic/`, `@ethect/core/op-stack` under `reference/op-stack/`,
- *   `@ethect/core/rpc` under `rpc/`, `@ethect/core/safe` under
- *   `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
+ *   `@ethect/core/coinbase` under `reference/coinbase/`, `@ethect/core/ens` under
+ *   `reference/ens/`, `@ethect/core/mnemonic` and its word lists under `reference/mnemonic/`,
+ *   `@ethect/core/op-stack` under `reference/op-stack/`, `@ethect/core/rpc` under `rpc/`,
+ *   `@ethect/core/safe` under `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
  *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
  *   `reference/chains/`;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
@@ -98,6 +99,7 @@ const PACKAGE = "@ethect/core";
 const HOMES: Record<string, string> = {
   ".": "reference/",
   "./chains": "reference/chains/",
+  "./coinbase": "reference/coinbase/",
   "./ens": "reference/ens/",
   "./mnemonic": "reference/mnemonic/",
   "./op-stack": "reference/op-stack/",

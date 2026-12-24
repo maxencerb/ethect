@@ -5,6 +5,7 @@
  */
 export * as AnvilNode from "./testing/AnvilNode.ts";
 export * as MockProvider from "./testing/MockProvider.ts";
+export * as TestCoinbase from "./testing/TestCoinbase.ts";
 export * as TestSafe from "./testing/TestSafe.ts";
 export * as TestSigner from "./testing/TestSigner.ts";
 export * as TestWallet from "./testing/TestWallet.ts";

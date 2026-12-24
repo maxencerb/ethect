@@ -25,6 +25,7 @@
  * ```
  */
 import { Effect, Layer, Option, Predicate, Schema, Stream, SubscriptionRef } from "effect";
+import { inApp } from "../internal/coinbaseApp.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { INJECTED, type Wallet, Wallets } from "./service.ts";
 import { of } from "./sources.ts";
@@ -45,8 +46,7 @@ const hosts = (page: Window, provider: Eip1193.Provider): boolean =>
       const agent = page.navigator?.userAgent ?? "";
       return (
         "ReactNativeWebView" in page ||
-        has(provider, "isCoinbaseBrowser") ||
-        agent.includes("CoinbaseWalletRN/") ||
+        inApp(page, provider) ||
         (has(provider, "isTrust") && /Android|iPhone|iPad|iPod/.test(agent))
       );
     })(),

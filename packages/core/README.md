@@ -100,13 +100,14 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 |                         | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
 |                         | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |
 | `@ethect/core/chains`   | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3     |
+| `@ethect/core/coinbase` | `CoinbaseWallet`, `Popup`: the passkey wallet of Coinbase                                           |
 | `@ethect/core/ens`      | `Ens`: names                                                                                        |
 | `@ethect/core/mnemonic` | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                             |
 | `@ethect/core/op-stack` | `Deposit`, `Withdrawal`, `Fee`: Base, OP Mainnet, Unichain and other chains of the OP Stack         |
 | `@ethect/core/rpc`      | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
 | `@ethect/core/safe`     | `SafeApp`: an app opened inside Safe{Wallet}. `Safe`: what is known of a Safe                       |
 | `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
-| `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestSigner`                                 |
+| `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`                 |
 
 ## Documentation
 

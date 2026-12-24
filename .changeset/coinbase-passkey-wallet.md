@@ -1,0 +1,28 @@
+---
+"@ethect/core": minor
+---
+
+Coinbase Wallet with a passkey, at `@ethect/core/coinbase`: the wallet at `keys.coinbase.com`, not the extension and not the phone app. There is nothing to install: a click opens the wallet in a popup, the user signs there with a passkey, and the app holds no key. It is listed with the wallets of the browser, and `Connection`, `Signer` and `Tx` use it as any other.
+
+```ts
+const Coinbase = CoinbaseWallet.layer({
+  metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
+  chains: [base],
+}).pipe(Layer.provide(KeyValueStore.layerStorage(() => localStorage)));
+
+const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
+  Layer.provideMerge(Coinbase),
+);
+```
+
+- `CoinbaseWallet.blocked` gives the request whose popup the browser refused, for a button that opens it.
+- `CoinbaseWallet.provider` is the EIP-1193 provider alone.
+- A connection the user gives up, by picking another wallet, closes the popup.
+- Its tests run against a popup of ours, not against the real wallet: try it with a real account before you ship.
+- `Popup` is how the page opens a window. `CoinbaseWallet.onPopup` takes another one.
+- `TestCoinbase`, at `@ethect/core/testing`, plays the wallet over a local node: no browser, no network.
+
+Breaking changes:
+
+- **`TxUnsupported` has one more `reason`, `"creation"`.** `Signer.wallet` fails with it when a wallet answers 4200 to a call without `to`. It was `SignerError` `"Unknown"` for one call. A batch was `"atomic"`, and still is unless the capabilities of the wallet say that it takes batches.
+- **A wallet that answers 4200 to a transaction with `fields` set** now gives `TxUnsupported` `"atomic"`. It was `SignerError` `"Unknown"`.

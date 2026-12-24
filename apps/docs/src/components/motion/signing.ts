@@ -3320,6 +3320,69 @@ export const signing = {
       },
     ],
   },
+  "reference/coinbase": {
+    question: "Who answers a request: the popup, the page or a node?",
+    paths: [
+      {
+        label: "Popup",
+        summary: "Open the popup in the click, agree on a key, and get the account.",
+        demo: {
+          api: "Connection.connect → popup",
+          moves: [
+            ["test", ["window.open", "in the click"], "Popup", "Open"],
+            ["Wallet", "public key", "Key", "shared"],
+            ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
+            ["Store", "keys + account", "Key", "kept"],
+          ],
+        },
+        names: ["Open", "Agree", "Approve", "Keep"],
+        steps: [
+          [
+            "Program",
+            "Call `window.open` in the click, before anything is waited for.",
+            "window.open",
+          ],
+          ["Wallet", "Say `PopupLoaded`, then exchange public keys with the page.", "handshake"],
+          ["Wallet", "The user approves `wallet_connect` with their passkey.", "wallet_connect"],
+          ["Service", "Keep the keys and the account in the `KeyValueStore`.", "Store session"],
+        ],
+      },
+      {
+        label: "Reload",
+        summary: "Read the account from the store, without a popup.",
+        demo: {
+          api: "Connection.reconnect → eth_accounts",
+          moves: [
+            ["Store", "coinbase/keys.coinbase.com", "Session", "Found"],
+            ["select", ["session", "popup"], "Answer", "session"],
+            ["decode", "session", "Account", "0xf39f…2266"],
+          ],
+        },
+        names: ["Read", "Choose", "Answer"],
+        steps: [
+          ["Service", "Read the session the last visit left in the store.", "Read session"],
+          ["Program", "Find an account in it: the popup is not needed.", "No popup"],
+          ["Program", "Answer `eth_accounts` and `eth_chainId` from it.", "eth_accounts"],
+        ],
+      },
+      {
+        label: "Batch status",
+        summary: "Ask the node the wallet named, since the popup does not answer this.",
+        demo: {
+          api: "CoinbaseWallet → wallet_getCallsStatus",
+          moves: [
+            ["select", ["node", "popup"], "Answer", "node"],
+            ["Base", "wallet_getCallsStatus", "Status", "200"],
+          ],
+        },
+        names: ["Choose", "Ask"],
+        steps: [
+          ["Program", "Find the node the wallet named for the chain, in the session.", "Find node"],
+          ["Node", "Answer the status of the batch over HTTP.", "wallet_getCallsStatus"],
+        ],
+      },
+    ],
+  },
   "reference/wallets": {
     question: "How does the picker find wallets without asking for accounts?",
     paths: [

@@ -27,6 +27,17 @@
  * | 5750                                                 | `TxUnsupported` `"upgradeRejected"` |
  * | -32602, for a call without `to`                      | `TxUnsupported` `"creation"`        |
  * | 5720, a duplicate id                                 | none: the handle of that id         |
+ *
+ * And 4200, a wallet saying it cannot, where what was asked tells what it may be:
+ *
+ * | 4200 to                                              | Failure                             |
+ * | ---------------------------------------------------- | ----------------------------------- |
+ * | a call without `to`, alone                           | `TxUnsupported` `"creation"`        |
+ * | the same in a batch, and the wallet takes batches    | `TxUnsupported` `"creation"`        |
+ * | `eth_sendTransaction` with transaction fields set    | `TxUnsupported` `"atomic"`          |
+ *
+ * Whether it takes batches is what `wallet_getCapabilities` says. A wallet that does not say so
+ * may have no `wallet_sendCalls` at all, and create contracts: that stays `"atomic"`.
  */
 import { Effect, Predicate, Random } from "effect";
 import { set } from "../../internal/fields.ts";
@@ -72,12 +83,29 @@ const rows: Partial<Record<Code, keyof typeof explained>> = {
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
 
-/** What a wallet refused a batch with. `creates`: one of its calls is a deployment. */
+/** The wallet said it cannot, and not why: its own words, then what it may be. */
+const perhaps = (error: Method.Error, why: string) =>
+  `${error.message.replace(/[.\s]*$/, "")}. ${why}`;
+
+const noCreation = (error: Method.Error) =>
+  unsupported(
+    "creation",
+    perhaps(error, "The wallet may create no contract: deploy through a factory contract"),
+  );
+
+/** Whether a call creates a contract. */
+const creates = ({ to }: Submission["calls"][number]) => to === undefined;
+
+/** Whether a wallet says it cannot do what was asked, and one of the calls creates a contract. */
+const createsNone = (error: Method.Error, { calls }: Submission) =>
+  error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod" && calls.some(creates);
+
+/** What a wallet refused a batch with. `deploys`: one of its calls creates a contract. */
 const refused =
-  (creates: boolean) =>
+  (deploys: boolean) =>
   (error: Method.Error): Failure => {
     const code = error._tag === "RpcError" ? error.reason._tag : undefined;
-    const row = creates && code === "InvalidParams" ? "creation" : code && rows[code];
+    const row = deploys && code === "InvalidParams" ? "creation" : code && rows[code];
     const reason = unserved(error) ? "atomic" : row;
     return reason === undefined
       ? refusal("send the calls as one")(error)
@@ -94,6 +122,23 @@ const randomId = Effect.map(
 const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | undefined> =>
   calls.map((_, index) => (Array.isArray(fields) ? fields[index] : fields));
 
+/** What a wallet refused a transaction with. */
+const refusedAlone =
+  (request: Submission) =>
+  (error: Method.Error): Failure => {
+    if (createsNone(error, request)) return noCreation(error);
+    const fields = Object.keys(set(fieldsOf(request)[0])).join(", ");
+    return fields !== "" && error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod"
+      ? unsupported(
+          "atomic",
+          perhaps(
+            error,
+            `The wallet may decide the fields of a transaction itself, and ${fields} is set`,
+          ),
+        )
+      : refusal("send the transaction")(error);
+  };
+
 /** Whether nothing is asked that only a batch can carry: no capability, and one call. */
 const isPlain = ({ calls, capabilities = {} }: Submission) =>
   calls.length === 1 && Object.keys(capabilities).length === 0;
@@ -104,6 +149,14 @@ export const make = (
   isContract: IsContract,
   capabilitiesOf: CapabilitiesOf,
 ): Submit => {
+  /** Whether the wallet runs calls as one. One that cannot say is taken not to. */
+  const atomicOf = ({ chainId, from }: Submission) =>
+    capabilitiesOf(from, chainId).pipe(
+      Effect.map(({ atomic }) => atomic),
+      // what is wrong with the wallet is said by what it is asked for next
+      Effect.orElseSucceed(() => "unsupported" as const),
+    );
+
   /** One call as a transaction of its own: its hash. */
   const one = (request: Submission): Effect.Effect<Tx.Transactions, Failure> => {
     const { calls, chainId, from } = request;
@@ -111,9 +164,7 @@ export const make = (
     return chain
       .on(
         chainId,
-        wallet(Wallet.sendTransaction(transaction)).pipe(
-          Effect.mapError(refusal("send the transaction")),
-        ),
+        wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
       )
       .pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
   };
@@ -153,25 +204,29 @@ export const make = (
       Effect.map((answer) => answer.id),
       // the wallet has this batch already: asked again, it is the same one
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
-      Effect.mapError(refused(calls.some((call) => call.to === undefined))),
+      Effect.catch((error) =>
+        // it takes batches, so what it cannot do is in this one
+        createsNone(error, request)
+          ? Effect.flatMap(atomicOf(request), (atomic) =>
+              Effect.fail(atomic === "unsupported" ? refused(true)(error) : noCreation(error)),
+            )
+          : Effect.fail(refused(calls.some(creates))(error)),
+      ),
     );
     return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
   });
 
-  /** Whether the wallet of a contract account runs calls as one, and then says what became of them. */
-  const says = ({ chainId, from }: Submission) =>
-    capabilitiesOf(from, chainId).pipe(
-      Effect.map(({ atomic }) => atomic === "supported"),
-      // what is wrong with the wallet is said by the transaction it is asked for next
-      Effect.orElseSucceed(() => false),
-    );
-
-  /** One call: a transaction, or a batch of one for a contract account. */
+  /**
+   * One call: a transaction, or a batch of one for a contract account whose wallet runs calls as
+   * one. That wallet then says what became of it.
+   */
   const single = Effect.fnUntraced(function* (
     request: Submission,
   ): Effect.fn.Return<Tx.Pending, Failure, Transport> {
     const contract = yield* isContract(request.from, request.chainId);
-    return contract && (yield* says(request)) ? yield* batch(request) : yield* one(request);
+    return contract && (yield* atomicOf(request)) === "supported"
+      ? yield* batch(request)
+      : yield* one(request);
   });
 
   return (request) => {

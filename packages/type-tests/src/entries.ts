@@ -1,6 +1,7 @@
 /** The entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
 import * as Chains from "@ethect/core/chains";
+import * as Coinbase from "@ethect/core/coinbase";
 import * as Names from "@ethect/core/ens";
 import * as Phrases from "@ethect/core/mnemonic";
 import * as English from "@ethect/core/mnemonic/english";
@@ -78,6 +79,9 @@ expectType<Same<(typeof Chains)[keyof typeof Chains], Core.Chain.Chain>>();
 // the chains are an entry of their own: the main one has the module that makes one
 expectType<Same<Extract<keyof typeof Core, keyof typeof Chains>, never>>();
 
+// a wallet that is not of the browser is an entry of its own
+expectType<Same<keyof typeof Coinbase, "CoinbaseWallet" | "Popup">>();
+
 expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
@@ -99,5 +103,11 @@ type Predeployed = "OptimismPortal" | "GasPriceOracle" | "MintableErc20";
 expectType<Same<keyof typeof OpStack, Crossing | Predeployed>>();
 expectType<Same<Extract<keyof typeof Core, keyof typeof OpStack>, never>>();
 
-type Doubles = "AnvilNode" | "MockProvider" | "TestSafe" | "TestSigner" | "TestWallet";
+type Doubles =
+  | "AnvilNode"
+  | "MockProvider"
+  | "TestCoinbase"
+  | "TestSafe"
+  | "TestSigner"
+  | "TestWallet";
 expectType<Same<keyof typeof Testing, Doubles>>();

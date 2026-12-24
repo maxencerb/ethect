@@ -198,6 +198,7 @@ export const effectByModule = {
 const gathering = [
   "index",
   "chains",
+  "coinbase",
   "ens",
   "mnemonic",
   "op-stack",

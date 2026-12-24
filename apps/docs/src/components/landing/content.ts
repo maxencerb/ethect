@@ -93,6 +93,13 @@ export const entries = [
     href: "/reference/chains/",
   },
   {
+    path: `${pkg.name}/coinbase`,
+    title: "Coinbase Wallet",
+    detail: "Let a user connect and sign with a passkey, in a popup. There is nothing to install.",
+    names: "CoinbaseWallet · Popup",
+    href: "/reference/coinbase/",
+  },
+  {
     path: `${pkg.name}/ens`,
     title: "ENS",
     detail:
