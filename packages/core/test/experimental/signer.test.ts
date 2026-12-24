@@ -1,0 +1,892 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Deferred, Effect, Fiber, type Layer, Option, Redacted } from "effect";
+import { TestClock } from "effect/testing";
+import { FrameSigner, FrameTx, Prover } from "../../src/experimental.ts";
+import { EXPIRY_VERIFIER } from "../../src/experimental/frames/protocol.ts";
+import { type Hex, Signer, type Transport, Tx } from "../../src/index.ts";
+import { ok } from "../crypto/keys.ts";
+import { alice, at, bob, CHAIN, key } from "./node.ts";
+import * as Node from "./node.ts";
+
+const REVERTS: Hex.Hex = "0xdeadbeef";
+const Alice = FrameSigner.privateKey(key);
+
+const pay = (byte: string, value = 1n) => ({ to: at(byte), value });
+
+/** Runs a program with a signer, over a node. */
+const on =
+  (node: Node.Node, signer: Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error> = Alice) =>
+  <A, E>(program: Effect.Effect<A, E, Signer.Signer | Signer.Sender | Transport.Transport>) =>
+    program.pipe(Effect.provide(signer), node.provide);
+
+const status = (pending: Tx.Pending) =>
+  Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
+
+/** Returns once so many transactions wait in the node. */
+const waiting = (node: Node.Node, count: number) =>
+  Effect.sync(() => node.waiting().length).pipe(
+    Effect.delay("1 millis"),
+    Effect.repeat({ until: (length) => length === count }),
+  );
+
+const framesOf = (node: Node.Node, index = 0) => node.taken()[index]!.frames;
+
+describe("a signer of frame transactions: sending", () => {
+  it.live("Tx.send puts every call in one transaction, all or nothing", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const calls = [pay("a1", 5n), { to: at("a2"), data: "0x1234" }] as const;
+      const sending = yield* Effect.forkChild(Tx.send(calls).pipe(on(node)));
+      yield* waiting(node, 1);
+      node.mine();
+      const receipts = yield* Fiber.join(sending);
+      const [transaction] = node.taken();
+      assert.strictEqual(transaction!.sender, alice.address);
+      assert.deepStrictEqual(
+        transaction!.frames.map((each) => [
+          each.mode,
+          each.target,
+          each.atomic,
+          each.value,
+          each.data,
+        ]),
+        [
+          ["verify", undefined, false, 0n, "0x"],
+          ["sender", at("a1"), true, 5n, "0x"],
+          ["sender", at("a2"), false, 0n, "0x1234"],
+        ],
+      );
+      assert.deepStrictEqual(
+        receipts.map(({ transactionHash }) => transactionHash),
+        [ok(FrameTx.hash(transaction!))],
+      );
+    }),
+  );
+
+  it.effect("the handle of what was sent is its hash, and is written as any other", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const pending = yield* Tx.submit(pay("a1")).pipe(on(node));
+      assert.deepStrictEqual(pending, {
+        _tag: "Handle",
+        kind: "eip8141",
+        id: node.waiting()[0]!,
+        from: alice.address,
+        chainId: CHAIN,
+      });
+      assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
+    }),
+  );
+
+  it.effect("the fields of the calls: one nonce, one price, and the limits of each", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const fields = [
+        { nonce: 4, gas: 50_000n },
+        { gas: 60_000n, maxFeePerGas: 10n ** 10n, maxPriorityFeePerGas: 7n },
+      ];
+      yield* Tx.submit([pay("a1"), pay("a2")], { fields }).pipe(on(node));
+      const [transaction] = node.taken();
+      assert.strictEqual(transaction!.nonce, 4n);
+      assert.strictEqual(transaction!.maxPriorityFeePerGas, 7n);
+      assert.strictEqual(transaction!.maxFee, FrameTx.maxGas(transaction!) * 10n ** 10n);
+      assert.deepStrictEqual(
+        framesOf(node)
+          .slice(1)
+          .map(({ gas }) => gas),
+        [
+          { execution: 50_000n, state: 50_000n },
+          { execution: 60_000n, state: 60_000n },
+        ],
+      );
+      assert.lengthOf(node.asked("eth_simulateV1"), 0);
+    }),
+  );
+
+  it.live("Tx.send of more calls than one transaction takes: one after the other", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const calls = Array.from({ length: 63 }, () => pay("a1"));
+      const sending = yield* Effect.forkChild(Tx.send(calls).pipe(on(node)));
+      for (const [index] of calls.entries()) {
+        yield* waiting(node, 1);
+        assert.strictEqual(node.taken().length, index + 1);
+        node.mine();
+      }
+      assert.strictEqual((yield* Fiber.join(sending)).length, 63);
+      // each with the frame that accepts, and its call
+      assert.deepStrictEqual(
+        new Set(node.taken().map(({ frames }) => frames.length)),
+        new Set([2]),
+      );
+    }),
+  );
+
+  it.live(
+    "Tx.send of calls with a nonce or a price each: one after the other, each with its own",
+    () =>
+      Effect.gen(function* () {
+        const pairs: ReadonlyArray<readonly [Tx.Fields, Tx.Fields]> = [
+          [{ nonce: 0 }, { nonce: 1 }],
+          [{ maxFeePerGas: 10n ** 10n }, { maxFeePerGas: 10n ** 11n }],
+          [{ maxPriorityFeePerGas: 1n }, { maxPriorityFeePerGas: 2n }],
+        ];
+        for (const [first, second] of pairs) {
+          const node = Node.make();
+          const fields = [
+            { gas: 50_000n, ...first },
+            { gas: 50_000n, ...second },
+          ];
+          const sending = yield* Effect.forkChild(
+            Tx.send([pay("a1"), pay("a2")], { fields }).pipe(on(node)),
+          );
+          for (const count of [1, 2]) {
+            yield* waiting(node, 1);
+            assert.lengthOf(node.taken(), count);
+            node.mine();
+          }
+          yield* Fiber.join(sending);
+          const [one, two] = node.taken();
+          assert.deepStrictEqual([one!.nonce, two!.nonce], [0n, 1n]);
+          assert.strictEqual(one!.maxPriorityFeePerGas, first.maxPriorityFeePerGas ?? 100_000_000n);
+          assert.strictEqual(
+            two!.maxPriorityFeePerGas,
+            second.maxPriorityFeePerGas ?? 100_000_000n,
+          );
+          if (second.maxFeePerGas !== undefined) {
+            assert.strictEqual(two!.maxFee, FrameTx.maxGas(two!) * second.maxFeePerGas);
+          }
+        }
+      }),
+  );
+
+  it.live("Tx.send of more gas than one transaction executes: one after the other", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const sending = yield* Effect.forkChild(
+        Tx.send([pay("a1"), pay("a2")], { fields: { gas: 10_000_000n } }).pipe(on(node)),
+      );
+      yield* waiting(node, 1);
+      node.mine();
+      yield* waiting(node, 1);
+      node.mine();
+      assert.lengthOf(yield* Fiber.join(sending), 2);
+    }),
+  );
+
+  const whole: Record<string, readonly [Tx.Unsupported["reason"], Node.Options, Tx.SendOptions]> = {
+    "a price of another kind on its second call": [
+      "signing",
+      {},
+      { fields: [{}, { gasPrice: 10n ** 9n }] },
+    ],
+    "calls whose gas nobody can measure": ["signing", { simulates: "nothing" }, {}],
+    "a second call whose gas nobody can measure": [
+      "signing",
+      { simulates: "nothing" },
+      { fields: [{ gas: 50_000n }, {}] },
+    ],
+  };
+  for (const [name, [reason, options, fields]] of Object.entries(whole)) {
+    it.effect(`Tx.send of a list with ${name} sends none of it`, () =>
+      Effect.gen(function* () {
+        const node = Node.make(options);
+        const error = yield* Tx.send([pay("a1"), pay("a2")], fields).pipe(on(node), Effect.flip);
+        assert.strictEqual((error as Tx.Unsupported).reason, reason);
+        assert.deepStrictEqual(node.taken(), []);
+      }),
+    );
+  }
+
+  it.effect("the calls succeed together or not at all, also when that was not asked", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Tx.submit({
+        _tag: "Calls",
+        calls: [pay("a1"), pay("a2")],
+        atomic: false,
+        from: alice.address,
+        chainId: CHAIN,
+      }).pipe(on(node));
+      assert.deepStrictEqual(
+        framesOf(node).map(({ atomic }) => atomic),
+        [false, true, false],
+      );
+    }),
+  );
+
+  it.effect("Tx.send of a list with a deployment sends none of it", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const error = yield* Tx.send([pay("a1"), { data: "0x6000" }]).pipe(on(node), Effect.flip);
+      assert.strictEqual((error as Tx.Unsupported).reason, "creation");
+      assert.deepStrictEqual(node.taken(), []);
+    }),
+  );
+
+  it.effect("one call whose gas nobody can measure", () =>
+    Effect.gen(function* () {
+      const node = Node.make({ simulates: "nothing" });
+      const error = yield* Tx.send(pay("a1")).pipe(on(node), Effect.flip);
+      assert.strictEqual((error as Tx.Unsupported).reason, "gas");
+      assert.deepStrictEqual(node.taken(), []);
+    }),
+  );
+
+  it.effect("signTransaction gives the bytes and sends nothing", () =>
+    Effect.gen(function* () {
+      const node = Node.make({ nonce: 3 });
+      const signed = yield* Signer.Sender.use((sender) =>
+        sender.signTransaction(alice.address, { ...pay("a1"), data: "0x" }, {}),
+      ).pipe(on(node));
+      assert.deepInclude(signed, { nonce: 3, from: alice.address, chainId: CHAIN });
+      assert.strictEqual(signed.hash, ok(FrameTx.hash(ok(FrameTx.decode(signed.raw)))));
+      assert.deepStrictEqual(node.taken(), []);
+    }),
+  );
+
+  it.effect("signTransaction refuses what a send refuses", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const error = yield* Signer.Sender.use((sender) =>
+        sender.signTransaction(alice.address, { to: undefined, data: "0x6000", value: 0n }, {}),
+      ).pipe(on(node), Effect.flip);
+      assert.strictEqual((error as Tx.Unsupported).reason, "creation");
+    }),
+  );
+
+  it.effect("one signer sends every call it is asked for, and asks nobody", () =>
+    Effect.gen(function* () {
+      const steps = yield* Tx.plan([pay("a1"), pay("a2"), pay("a3")]).pipe(on(Node.make()));
+      assert.deepStrictEqual(
+        steps.map(({ calls, atomic }) => [calls.length, atomic]),
+        [[3, true]],
+      );
+    }),
+  );
+});
+
+describe("a signer of frame transactions: one waits at a time", () => {
+  it.live("the second is signed once the first is in a block", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        const second = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* Effect.sleep("40 millis");
+        assert.lengthOf(node.taken(), 1);
+        node.mine();
+        yield* Fiber.join(second);
+        assert.deepStrictEqual(
+          node.taken().map(({ nonce }) => nonce),
+          [0n, 1n],
+        );
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("a nonce that is set replaces the one that waits: nothing is waited for", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        yield* Tx.submit(pay("a2"), { fields: { nonce: 0, maxFeePerGas: 10n ** 11n } });
+        assert.deepStrictEqual(
+          node.taken().map(({ nonce }) => nonce),
+          [0n, 0n],
+        );
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("one the node refused is not waited for", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      node.refuse({ code: -32000, message: "insufficient funds for gas" });
+      yield* Effect.gen(function* () {
+        const error = yield* Effect.flip(Tx.submit(pay("a1")));
+        assert.strictEqual(error._tag, "RpcError");
+        yield* Tx.submit(pay("a2"));
+        assert.lengthOf(node.waiting(), 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("three at once: one after the other, in their order", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const all = yield* Effect.forkChild(
+          Effect.forEach(["a1", "a2", "a3"], (byte) => Tx.submit(pay(byte)), {
+            concurrency: "unbounded",
+          }),
+        );
+        for (const count of [1, 2, 3]) {
+          yield* waiting(node, 1);
+          yield* Effect.sleep("20 millis");
+          assert.lengthOf(node.taken(), count);
+          node.mine();
+        }
+        yield* Fiber.join(all);
+      }).pipe(on(node));
+      assert.deepStrictEqual(
+        node.taken().map(({ nonce, frames }) => [nonce, frames[1]!.target]),
+        [
+          [0n, at("a1")],
+          [1n, at("a2")],
+          [2n, at("a3")],
+        ],
+      );
+    }),
+  );
+
+  it.live("of several that wait, one asks the node", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const looks = () => node.asked("eth_getTransactionReceipt").length;
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        for (const byte of ["a2", "a3", "a4"]) {
+          yield* Effect.forkChild(Tx.submit(pay(byte)), { startImmediately: true });
+        }
+        yield* Effect.sleep("20 millis");
+        const before = looks();
+        node.chain.mine();
+        yield* Effect.sleep("40 millis");
+        assert.strictEqual(looks() - before, 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.effect("what another program sent and is in no block counts: the nonce after it", () =>
+    Effect.gen(function* () {
+      const node = Node.make({ nonce: 4 });
+      yield* Tx.submit(pay("a1")).pipe(on(node));
+      yield* Tx.submit(pay("a2")).pipe(on(node));
+      assert.deepStrictEqual(
+        node.taken().map(({ nonce }) => nonce),
+        [4n, 5n],
+      );
+    }),
+  );
+
+  it.effect("the one before is in a block, and yet another was sent since: that one first", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* TestClock.adjust("20 millis");
+        node.mine();
+        yield* Tx.submit(pay("a3"), { fields: { nonce: 1 } });
+        yield* TestClock.adjust("20 millis");
+        assert.lengthOf(node.taken(), 2);
+        node.mine();
+        yield* TestClock.adjust("20 millis");
+        yield* Fiber.join(next);
+      }).pipe(on(node));
+      assert.deepStrictEqual(
+        node.taken().map(({ nonce, frames }) => [nonce, frames[1]!.target]),
+        [
+          [0n, at("a1")],
+          [1n, at("a3")],
+          [2n, at("a2")],
+        ],
+      );
+    }),
+  );
+
+  it.live("the one that waits is replaced while another waits for it", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* Effect.sleep("20 millis");
+        yield* Tx.submit(pay("a3"), { fields: { nonce: 0, maxFeePerGas: 10n ** 11n } });
+        yield* Effect.sleep("20 millis");
+        // the replacement is what the other waits for now
+        assert.lengthOf(node.taken(), 2);
+        node.mine();
+        yield* Fiber.join(next);
+      }).pipe(on(node));
+      assert.deepStrictEqual(
+        node.taken().map(({ nonce, frames }) => [nonce, frames[1]!.target]),
+        [
+          [0n, at("a1")],
+          [0n, at("a3")],
+          [1n, at("a2")],
+        ],
+      );
+    }),
+  );
+
+  it.live("one that is on its way to the node is waited for too", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const arrives = yield* Deferred.make<void>();
+      node.next("eth_sendRawTransaction", (answer) =>
+        Effect.andThen(Deferred.await(arrives), answer),
+      );
+      yield* Effect.gen(function* () {
+        const set = Tx.submit(pay("a1"), { fields: { nonce: 0 } });
+        const first = yield* Effect.forkChild(set, { startImmediately: true });
+        yield* Effect.sleep("20 millis");
+        const second = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* Effect.sleep("20 millis");
+        yield* Deferred.succeed(arrives, undefined);
+        yield* Fiber.join(first);
+        yield* Effect.sleep("20 millis");
+        assert.lengthOf(node.taken(), 1);
+        node.mine();
+        yield* Fiber.join(second);
+        assert.strictEqual(node.taken()[1]!.nonce, 1n);
+      }).pipe(on(node));
+    }),
+  );
+});
+
+describe("a signer of frame transactions: a node that loses things", () => {
+  const targets = (node: Node.Node) =>
+    node.taken().map(({ nonce, frames }) => [nonce, frames[1]!.target]);
+
+  it.live("an answer that is lost, then a refusal nobody knows: one payment, and a success", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      node.lose();
+      node.refuse({ code: -32003, message: "validation prefix execution failed" });
+      const sending = yield* Effect.forkChild(Tx.send(pay("a1")).pipe(on(node)));
+      yield* Effect.repeat(
+        Effect.delay(
+          Effect.sync(() => node.taken().length),
+          "5 millis",
+        ),
+        { until: (count) => count === 2 },
+      );
+      node.mine();
+      assert.strictEqual((yield* Fiber.join(sending)).status, "success");
+      assert.deepStrictEqual(targets(node), [
+        [0n, at("a1")],
+        [0n, at("a1")],
+      ]);
+      assert.strictEqual(new Set(node.asked("eth_sendRawTransaction").flat()).size, 1);
+    }),
+  );
+
+  it.live("one it forgot is sent to it again, before the next one", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        node.forget();
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* waiting(node, 1);
+        yield* Effect.sleep("20 millis");
+        assert.deepStrictEqual(targets(node), [
+          [0n, at("a1")],
+          [0n, at("a1")],
+        ]);
+        node.mine();
+        yield* Fiber.join(next);
+        assert.deepStrictEqual(targets(node)[2], [1n, at("a2")]);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("one it forgot is sent to it again by the wait for it", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.forget();
+        const wait = yield* Effect.forkChild(Tx.wait(pending), { startImmediately: true });
+        yield* waiting(node, 1);
+        node.mine();
+        assert.lengthOf(yield* Fiber.join(wait), 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live(
+    "one it forgot and refuses now is in the way of nothing: the next one takes its nonce",
+    () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          const pending = yield* Tx.submit(pay("a1"));
+          node.forget();
+          node.refuse({ code: -32000, message: "insufficient funds for gas" });
+          yield* Tx.submit(pay("a2"));
+          // both are at one nonce, so only one can be paid, and the first is not sent again
+          assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+          assert.deepStrictEqual(targets(node), [
+            [0n, at("a1")],
+            [0n, at("a1")],
+            [0n, at("a2")],
+          ]);
+          node.mine();
+          assert.deepStrictEqual(yield* status(pending), { _tag: "dropped" });
+          assert.lengthOf(node.taken(), 3);
+        }).pipe(on(node));
+      }),
+  );
+
+  it.live("a replacement the node refuses leaves the one before it as it was", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.refuse({ code: -32000, message: "replacement transaction underpriced" });
+        yield* Effect.flip(Tx.submit(pay("a2"), { fields: { nonce: 0 } }));
+        node.forget();
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        assert.deepStrictEqual(targets(node).at(-1), [0n, at("a1")]);
+        assert.lengthOf(node.waiting(), 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("a replacement the node refuses: the next one still waits for the one before it", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.submit(pay("a1"));
+        node.refuse({ code: -32000, message: "replacement transaction underpriced" });
+        yield* Effect.flip(Tx.submit(pay("a2"), { fields: { nonce: 0 } }));
+        const next = yield* Effect.forkChild(Tx.submit(pay("a3")), { startImmediately: true });
+        yield* Effect.sleep("20 millis");
+        assert.lengthOf(node.taken(), 2); // the first, and the one it refused
+        node.mine();
+        yield* Fiber.join(next);
+        assert.deepStrictEqual(targets(node).at(-1), [1n, at("a3")]);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.effect("no answer for as long as it is tried: it may be there, so it is waited for", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        node.next("eth_sendRawTransaction", (answer) =>
+          Effect.andThen(
+            Effect.sync(() => node.answers(false)),
+            Effect.andThen(answer, Effect.fail(Node.silence)),
+          ),
+        );
+        const first = yield* Effect.forkChild(Effect.flip(Tx.submit(pay("a1"))), {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust("3 minutes");
+        assert.strictEqual((yield* Fiber.join(first))._tag, "TransportError");
+        node.answers(true);
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* TestClock.adjust("20 millis");
+        assert.lengthOf(node.waiting(), 1);
+        node.mine();
+        yield* TestClock.adjust("20 millis");
+        yield* Fiber.join(next);
+        assert.deepStrictEqual(targets(node).at(-1), [1n, at("a2")]);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("one that was interrupted after it left is waited for, and never sent again", () =>
+    Effect.gen(function* () {
+      for (const arrived of [true, false]) {
+        const node = Node.make();
+        node.next("eth_sendRawTransaction", (answer) =>
+          arrived ? Effect.andThen(answer, Effect.never) : Effect.never,
+        );
+        yield* Effect.gen(function* () {
+          const first = yield* Effect.forkChild(Tx.submit(pay("a1")), { startImmediately: true });
+          yield* Effect.repeat(
+            Effect.delay(
+              Effect.sync(() => node.taken().length),
+              "1 millis",
+            ),
+            { until: (count) => count === 1 },
+          );
+          yield* Effect.sleep("5 millis");
+          yield* Fiber.interrupt(first);
+          const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+          yield* Effect.sleep("30 millis");
+          if (arrived) {
+            assert.lengthOf(node.taken(), 1);
+            node.mine();
+          }
+          yield* Fiber.join(next);
+          // the node never had it: what comes next takes its nonce, and it is not sent
+          assert.deepStrictEqual(targets(node), [
+            [0n, at("a1")],
+            [arrived ? 1n : 0n, at("a2")],
+          ]);
+        }).pipe(on(node));
+      }
+    }),
+  );
+
+  it.live("one it writes in a shape of a later text says so, and is in the way of nothing", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.rename();
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* Effect.sleep("20 millis");
+        assert.lengthOf(node.taken(), 1);
+        node.mine();
+        yield* Fiber.join(next);
+        assert.lengthOf(node.taken(), 2);
+        const error = yield* Effect.flip(status(pending));
+        assert.include(error.message, "is a frame transaction, and the node writes it in a shape");
+      }).pipe(on(node));
+    }),
+  );
+});
+
+describe("a signer of frame transactions: where one stands", () => {
+  it.effect("pending, then included", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        node.mine();
+        assert.deepStrictEqual(yield* status(pending), {
+          _tag: "included",
+          hashes: [(pending as Tx.Handle).id as Hex.Hex],
+        });
+      }).pipe(on(node));
+    }),
+  );
+
+  // what a node simulates may not be what it mines: here the call works until it is sent
+  it.live("reverted: the call that failed among those sent, and what it reverted with", () =>
+    Effect.gen(function* () {
+      let sent = false;
+      const node = Node.make({
+        does: (to) => (sent && to === at("a2") ? { reverts: REVERTS } : { execution: 3_000n }),
+      });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay("a1"), pay("a2"), pay("a3")]);
+        sent = true;
+        node.mine();
+        assert.deepInclude(yield* status(pending), { _tag: "reverted", call: 1, data: REVERTS });
+        const error = yield* Effect.flip(Tx.wait(pending));
+        assert.instanceOf(error, Tx.Reverted);
+        assert.strictEqual(error.call, 1);
+        assert.lengthOf(error.receipts, 1);
+      }).pipe(on(node));
+      // asked on the block before the one of the transaction, up to the frame that failed
+      const [payload, block] = node.asked("eth_simulateV1").at(-1)!;
+      assert.strictEqual(block, "0x9");
+      assert.lengthOf(payload.blockStateCalls[0].calls, 2);
+    }),
+  );
+
+  it.live("reverted, with no data when the node does not simulate", () =>
+    Effect.gen(function* () {
+      const node = Node.make({ does: () => ({ reverts: REVERTS }), simulates: "nothing" });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"), { fields: { gas: 50_000n } });
+        node.mine();
+        assert.deepStrictEqual(yield* status(pending), {
+          _tag: "reverted",
+          hashes: [(pending as Tx.Handle).id as Hex.Hex],
+          call: 0,
+        });
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("dropped: another transaction took its nonce", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.replace();
+        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped" });
+        const error = yield* Effect.flip(Tx.wait(pending));
+        assert.instanceOf(error, Tx.Dropped);
+        const { id } = pending as Tx.Handle;
+        assert.strictEqual(
+          error.message,
+          `What was submitted (eip8141 ${id}) was dropped: nothing of it will be in a block`,
+        );
+        // the program may sign another now: what is over does not go out again
+        assert.lengthOf(node.taken(), 1);
+        // not even when the chain gives the nonce back
+        node.reorganize();
+        yield* status(pending);
+        assert.lengthOf(node.taken(), 1);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.live("its own block may be what took its nonce, while the node was asked", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        const [raw] = node.asked("eth_sendRawTransaction")[0]!;
+        node.forget();
+        // it comes back, and is mined, between the look for it and the count of the account
+        node.next("eth_getTransactionCount", (answer) =>
+          Effect.andThen(
+            Effect.sync(() => {
+              node.restore(raw);
+              node.mine();
+            }),
+            answer,
+          ),
+        );
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        assert.strictEqual((yield* status(pending))._tag, "included");
+      }).pipe(on(node));
+    }),
+  );
+
+  // the clock of the test says 0, and the last block of the node was mined at 108
+  it.effect("dropped: its time is over. Until then it is only not in the node", () =>
+    Effect.gen(function* () {
+      for (const [expiresIn, tag] of [
+        ["1 minute", "dropped"],
+        ["107 seconds", "dropped"],
+        // a block of that very second may still hold it
+        ["108 seconds", "pending"],
+        ["2 minutes", "pending"],
+      ] as const) {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          const pending = yield* Tx.submit(pay("a1"));
+          assert.deepStrictEqual(
+            framesOf(node).map(({ mode, target }) => [mode, target]),
+            [
+              ["verify", EXPIRY_VERIFIER],
+              ["verify", undefined],
+              ["sender", at("a1")],
+            ],
+          );
+          node.forget();
+          assert.strictEqual((yield* status(pending))._tag, tag);
+        }).pipe(on(node, FrameSigner.privateKey(key, { expiresIn })));
+      }
+    }),
+  );
+
+  it.effect("a handle of a program that stopped is read from the node alone", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const pending = yield* Tx.submit(pay("a1")).pipe(on(node));
+      // another layer: another signer, which sent nothing
+      assert.deepStrictEqual(yield* status(pending).pipe(on(node)), { _tag: "pending" });
+      node.forget();
+      const error = yield* status(pending).pipe(on(node), Effect.flip);
+      assert.instanceOf(error, Signer.Error);
+      assert.strictEqual(error.reason, "Unknown");
+      const other = { ...(pending as Tx.Handle), kind: "eip5792" };
+      assert.instanceOf(yield* status(other).pipe(on(node), Effect.flip), Signer.Error);
+    }),
+  );
+});
+
+describe("a signer of frame transactions: what it refuses, before anything is asked", () => {
+  const refusals: Record<
+    string,
+    readonly [
+      reason: Tx.Unsupported["reason"],
+      calls: Parameters<typeof Tx.submit>[0],
+      options?: Tx.SubmitOptions,
+    ]
+  > = {
+    "a deployment": ["creation", { data: "0x6000" }],
+    "more calls than there are frames": ["atomic", Array.from({ length: 63 }, () => pay("a1"))],
+    "a field it has no place for": ["signing", pay("a1"), { fields: { gasPrice: 1n } }],
+    "a transaction type": ["signing", pay("a1"), { fields: { type: "eip1559" } }],
+    // a transaction that was read holds more than `Tx.Fields` names
+    "the authorizations of a transaction": [
+      "signing",
+      pay("a1"),
+      { fields: { nonce: 1, authorizationList: [] } as Tx.Fields },
+    ],
+    "a capability": ["capability", pay("a1"), { capabilities: { paymasterService: {} } }],
+  };
+
+  for (const [name, [reason, calls, options]] of Object.entries(refusals)) {
+    it.effect(name, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        const error = yield* Tx.submit(calls, options).pipe(on(node), Effect.flip);
+        assert.instanceOf(error, Tx.Unsupported);
+        assert.strictEqual(error.reason, reason);
+        // the plan asks which chain it is, and nothing else does
+        assert.deepStrictEqual(
+          node.requests.filter(([method]) => method !== "eth_chainId"),
+          [],
+        );
+      }),
+    );
+  }
+
+  it.effect("an end takes the room of a call: 61 of them, and not 62", () =>
+    Effect.gen(function* () {
+      const Ends = FrameSigner.privateKey(key, { expiresIn: "5 minutes" });
+      const send = (count: number) =>
+        Tx.submit(Array.from({ length: count }, () => pay("a1"))).pipe(on(Node.make(), Ends));
+      const error = yield* Effect.flip(send(62));
+      assert.strictEqual((error as Tx.Unsupported).reason, "atomic");
+      yield* send(61);
+    }),
+  );
+
+  it.effect("an account that is not its own, and a chain that is not the node's", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const step = { _tag: "Calls", calls: [pay("a1")], atomic: true } as const;
+      yield* Effect.gen(function* () {
+        const account = yield* Effect.flip(Tx.submit(pay("a1"), { from: bob.address }));
+        const chain = yield* Effect.flip(Tx.submit({ ...step, from: alice.address, chainId: 1 }));
+        assert.strictEqual((account as Signer.Error).reason, "Unauthorized");
+        assert.strictEqual((chain as Signer.Error).reason, "ChainMismatch");
+      }).pipe(on(node));
+      assert.deepStrictEqual(node.taken(), []);
+    }),
+  );
+});
+
+describe("FrameSigner.make", () => {
+  it.effect("an account whose contract checks two keys: its data, its limits, two proofs", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const [mine, other] = yield* Effect.all([
+        Prover.privateKey(key),
+        Prover.privateKey(Redacted.make(bob.hex)),
+      ]);
+      const gas = { execution: 40_000n, state: 0n };
+      const account = {
+        address: at("5a"),
+        proofs: [mine, other],
+        verify: { data: "0x01", gas },
+      } as const;
+      const Safe = FrameSigner.make(account);
+      const pending = yield* Tx.submit(pay("a1")).pipe(Effect.provide(Safe), node.provide);
+      const [transaction] = node.taken();
+      assert.strictEqual(pending.from, at("5a"));
+      assert.strictEqual(transaction!.sender, at("5a"));
+      assert.lengthOf(transaction!.proofs, 2);
+      assert.deepInclude(transaction!.frames[0], { mode: "verify", data: "0x01", gas });
+
+      // of 64 frames, two are the proofs, one the check, and one the end it is given
+      const submit = (count: number) =>
+        Tx.submit(Array.from({ length: count }, () => pay("a1"))).pipe(
+          Effect.provide(FrameSigner.make(account, { expiresIn: "1 minute" })),
+        );
+      const full = Node.make();
+      const error = yield* submit(61).pipe(full.provide, Effect.flip);
+      assert.strictEqual((error as Tx.Unsupported).reason, "atomic");
+      yield* submit(60).pipe(full.provide);
+      assert.strictEqual(framesOf(full)[0]!.target, EXPIRY_VERIFIER);
+    }),
+  );
+});

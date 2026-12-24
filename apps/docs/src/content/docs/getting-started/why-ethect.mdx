@@ -88,6 +88,7 @@ else is installed with it.
 | Sign in with Ethereum | `@ethect/core/siwe` | [`Siwe`](/reference/siwe/), for the browser and for the server, and [`Recap`](/reference/siwe/recap/) |
 | JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
 | Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/) |
+| Experimental | `@ethect/core/experimental` | [frame transactions](/guides/frame-transactions/), which no mainnet runs yet |
 
 Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
 against Geth, reth, Erigon, Nethermind and the clients of several other chains: see
@@ -102,7 +103,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | blob and EIP-7702 transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
-| account abstraction, ZKsync extensions, and messages between two chains of the OP Stack | none |
+| ERC-4337 accounts, ZKsync extensions, and messages between two chains of the OP Stack | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 
 ## Compared to viem
 

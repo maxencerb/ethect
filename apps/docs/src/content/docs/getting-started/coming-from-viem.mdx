@@ -348,7 +348,7 @@ that request.
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
 | blob and EIP-7702 transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
-| account abstraction, ZKsync extensions, and the interop actions of `viem/op-stack` | none |
+| ERC-4337 accounts, ZKsync extensions, and the interop actions of `viem/op-stack` | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps

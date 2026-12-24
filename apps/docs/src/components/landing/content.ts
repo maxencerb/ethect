@@ -143,6 +143,14 @@ export const entries = [
     names: "AnvilNode · MockProvider · TestWallet · TestSafe",
     href: "/reference/testing/",
   },
+  {
+    path: `${pkg.name}/experimental`,
+    title: "Experimental",
+    detail:
+      "Send several calls as one transaction, all or nothing. Not on mainnet yet: runs on test builds of three clients.",
+    names: "FrameSigner · FrameTx · Frame · Prover",
+    href: "/guides/frame-transactions/",
+  },
 ] as const;
 
 export const status = {

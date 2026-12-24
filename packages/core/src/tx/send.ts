@@ -9,8 +9,11 @@
  *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport
  *
- * One rule on top. Under batch "auto", a step of several calls that the signer refuses
- * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
+ * One rule on top. Under batch "auto", a step of several calls that the signer does not take
+ * together (TxUnsupported "atomic" or "upgradeRejected"), or whose gas is only measured one call
+ * at a time ("gas"), is planned again with batch "never", and the loop goes on with those steps.
+ * Any other refusal ends the send, and nothing went out: the signer would refuse a call alone
+ * too, once those before it are sent.
  * ```
  */
 import { Effect } from "effect";
@@ -105,6 +108,9 @@ const sign = Effect.fnUntraced(
     Effect.mapError(signed, placed(step, place, [...receipts])),
 );
 
+/** The reasons that mean "not together": each call may still go alone. */
+const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
+
 /** The one rule: calls the signer refuses to take together are planned again, one each. */
 const signOrSplit = (
   options: SendOptions,
@@ -116,7 +122,7 @@ const signOrSplit = (
     ? sign(options, receipts, step, place)
     : Effect.catchIf(
         sign(options, receipts, step, place),
-        (error) => error instanceof TxUnsupported,
+        (error) => error instanceof TxUnsupported && APART.has(error.reason),
         () =>
           Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
             run(options, receipts, each, place),

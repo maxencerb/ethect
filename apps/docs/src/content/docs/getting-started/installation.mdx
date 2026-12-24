@@ -96,6 +96,7 @@ The package has one entry point per part of the library.
 | `@ethect/core/safe` | `Safe`, `SafeApp` | [Safe accounts](/reference/safe/) |
 | `@ethect/core/siwe` | `Siwe`, and `Recap` for what a sign-in grants | [Sign in with Ethereum](/reference/siwe/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner` | [Testing](/reference/testing/) |
+| `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: what no mainnet runs yet. It can change in any release | [Frame transactions](/guides/frame-transactions/) |
 
 ```ts
 import { Address, Transport } from "@ethect/core";
@@ -136,6 +137,7 @@ built with `composite`, export a call, a read or a contract from a file that imp
 | `@ethect/core/safe/<Module>` | `Safe`, `SafeApp` |
 | `@ethect/core/siwe/<Module>` | `Siwe`, `Recap` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestCoinbase`, `TestSafe`, `TestSigner`, `TestWallet` |
+| `@ethect/core/experimental/<Module>` | `Frame`, `FrameSigner`, `FrameTx`, `Prover` |
 
 - **The examples of these docs import from these entry points.** A path gives the same
   module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.

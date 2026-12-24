@@ -74,7 +74,11 @@ const failures = [
     "TxDropped",
     `The transaction ${hash} was replaced by ${other}, which took its nonce`,
   ],
-  [new Tx.Dropped({ receipts: [] }), "TxDropped", "The wallet gave up on the batch"],
+  [
+    new Tx.Dropped({ receipts: [] }),
+    "TxDropped",
+    "What was submitted was dropped: nothing of it will be in a block",
+  ],
   [
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     "TxUnsupported",

@@ -1,0 +1,405 @@
+/**
+ * The `Sender` of an account whose transactions are frame transactions.
+ *
+ * ```text
+ * submit   refused before anything is asked: a deployment, more calls than one transaction
+ *          takes, a capability, a field a frame transaction has no place for
+ *          the transaction before it, of this signer, is waited for: an account has one waiting.
+ *          One the node lost is sent to it again
+ *          [expiry, verify, the calls]                                        prepare.ts
+ *          the proofs, then eth_sendRawTransaction
+ *                             → a handle: { kind: "eip8141", id: the hash }
+ * status   its receipt        → included, or reverted with the call that failed, and its data
+ *          in no block        → pending while the node has it, or takes it again
+ *                             → dropped once its nonce is taken, or its time is over
+ * ```
+ */
+import { DateTime, Effect, Predicate, Result, Semaphore, Stream } from "effect";
+import type * as Call from "../../call/Call.ts";
+import * as RpcError from "../../errors/RpcError.ts";
+import { ask } from "../../internal/ask.ts";
+import { required } from "../../internal/capability.ts";
+import { chainId as transportChainId } from "../../internal/chainId.ts";
+import { beyond, set } from "../../internal/fields.ts";
+import type * as Hash from "../../primitives/Hash.ts";
+import * as Hex from "../../primitives/Hex.ts";
+import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
+import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import { SignerError } from "../../signer/errors.ts";
+import { Reverted } from "../../signer/Estimate.ts";
+import { Broadcast } from "../../signer/local/broadcast.ts";
+import { deliver, unanswered } from "../../signer/local/deliver.ts";
+import { onChain } from "../../signer/local/onChain.ts";
+import * as Refusals from "../../signer/local/refusals.ts";
+import { failed, holds } from "../../signer/local/signs.ts";
+import type { Capabilities, Sender } from "../../signer/service.ts";
+import { type Error, Transport } from "../../transport/service.ts";
+import { TxUnsupported } from "../../tx/errors.ts";
+import type * as Tx from "../../tx/Tx.ts";
+import { first, ticks } from "../../tx/wait/ticks.ts";
+import * as Frame from "../Frame.ts";
+import type { Account, Options } from "../FrameSigner.ts";
+import { type FrameTxInvalid, FrameTxTooLarge } from "./errors.ts";
+import { hashes } from "./hash.ts";
+import * as Known from "./known.ts";
+import { prepared } from "./prepare.ts";
+import { MAX_FRAMES } from "./protocol.ts";
+import { signed } from "./sign.ts";
+import { reason } from "./simulate.ts";
+import { encode } from "./wire.ts";
+
+const KIND = "eip8141";
+
+/** Every call in one transaction, all or nothing, and nobody is asked. */
+const capabilities: Capabilities = { atomic: "supported", unattended: true, all: {} };
+
+/** The transaction fields a frame transaction has a place for. */
+const placed: ReadonlyArray<string> = [
+  "nonce",
+  "gas",
+  "maxFeePerGas",
+  "maxPriorityFeePerGas",
+] satisfies ReadonlyArray<keyof Tx.Fields>;
+
+const unsupported = (reason: TxUnsupported["reason"], message: string) =>
+  Effect.fail(new TxUnsupported({ reason, message }));
+
+/** What the rules of the text refuse. Too much gas for one transaction may do for several. */
+const unsendable = (calls: number) => (error: FrameTxInvalid) =>
+  unsupported(error instanceof FrameTxTooLarge && calls > 1 ? "atomic" : "signing", error.message);
+
+/** The fields a transaction has one of, whatever its calls say. */
+const shared = ["nonce", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
+
+const unknown = (message: string) => failed("Unknown", message);
+
+/** What the node could not say, as the failure of the signer that asked. */
+const unreadable = (error: FrameTxInvalid | Error) =>
+  new SignerError({
+    reason: "Unknown",
+    message: error.message,
+    ...(error._tag === "RpcError" && { cause: error }),
+  });
+
+/** What a signer remembers of a transaction it sent. */
+interface Sent {
+  readonly hash: Hash.Hash;
+  readonly chainId: number;
+  readonly nonce: bigint;
+  /** The last second it may be in a block. */
+  readonly until: bigint | undefined;
+  /**
+   * Its bytes, for a node that loses them. Absent once they may not go out again: they are not
+   * known to have left, something else was sent at their nonce, or the program was told that it is
+   * over.
+   */
+  raw: Hex.Hex | undefined;
+}
+
+/** The transactions of a signer on one transport. */
+interface Lane {
+  /** Held by the one that waits for the transaction before it. */
+  readonly turn: Semaphore.Semaphore;
+  /** Held from the nonce to the answer of the node. */
+  readonly lock: Semaphore.Semaphore;
+  readonly sent: Map<Hash.Hash, Sent>;
+  /** The one at the highest nonce, which the next one waits for. */
+  last: Sent | undefined;
+}
+
+export const sender = (account: Account, { expiresIn }: Options = {}): Sender["Service"] => {
+  const { address, proofs } = account;
+  const held = holds(address);
+
+  const lanes = new WeakMap<Transport["Service"], Lane>();
+  const lane = Transport.useSync((transport) => {
+    const known = lanes.get(transport);
+    if (known !== undefined) return known;
+    const one = Semaphore.makeUnsafe;
+    const made: Lane = { turn: one(1), lock: one(1), sent: new Map(), last: undefined };
+    lanes.set(transport, made);
+    return made;
+  });
+
+  /** The frames of the calls, after those that come before them. */
+  const framed = Effect.fnUntraced(function* (
+    calls: ReadonlyArray<Call.Encoded>,
+    fields: ReadonlyArray<Tx.Fields>,
+  ) {
+    const last = calls.length - 1;
+    const deadline =
+      expiresIn === undefined
+        ? []
+        : [Frame.expiry(DateTime.addDuration(yield* DateTime.now, expiresIn))];
+    const before = [...deadline, Frame.verify(account.verify)];
+    const frames = calls.map(({ to, data, value }, index): Frame.Draft => {
+      const gas = fields[index]?.gas;
+      return {
+        mode: "sender",
+        target: to,
+        approves: "nothing",
+        atomic: index < last,
+        value,
+        data,
+        // one number was given, and there are two budgets
+        ...(gas !== undefined && { gas: { execution: gas, state: gas } }),
+      };
+    });
+    return { before, frames };
+  });
+
+  /** What these calls make impossible, before anything is asked or signed. */
+  const refused = (
+    calls: ReadonlyArray<Call.Encoded>,
+    fields: ReadonlyArray<Tx.Fields>,
+  ): Effect.Effect<void, TxUnsupported> => {
+    if (calls.some(({ to }) => to === undefined)) {
+      return unsupported(
+        "creation",
+        "A frame transaction calls contracts, and creates none: deploy through a factory, such as the deterministic deployer",
+      );
+    }
+    const room = MAX_FRAMES - proofs.length - (expiresIn === undefined ? 1 : 2);
+    if (calls.length > room) {
+      return unsupported(
+        "atomic",
+        `A frame transaction of this account takes ${room} calls, and these are ${calls.length}`,
+      );
+    }
+    const stray = fields
+      .flatMap((each) => {
+        const type = beyond(each);
+        const kind = type === undefined ? [] : [`what makes a transaction of type ${type}`];
+        return [...kind, ...Object.keys(set(each)).filter((key) => !placed.includes(key))];
+      })
+      .at(0);
+    if (stray !== undefined) {
+      return unsupported("signing", `A frame transaction has no place for ${stray}`);
+    }
+    const two = shared.find(
+      (key) => new Set(fields.map((each) => each[key]).filter(Predicate.isNotUndefined)).size > 1,
+    );
+    return two === undefined
+      ? Effect.void
+      : unsupported("atomic", `A frame transaction has one ${two}, and these calls set several`);
+  };
+
+  /** The transaction of the calls, signed: its bytes, and its hash. */
+  const made = (calls: ReadonlyArray<Call.Encoded>, fields: ReadonlyArray<Tx.Fields>) =>
+    Effect.gen(function* () {
+      const { before, frames } = yield* framed(calls, fields);
+      // one transaction has one nonce and one price: those of the first call that sets one
+      const said = <K extends keyof Tx.Fields>(key: K): Tx.Fields[K] =>
+        fields.find((each) => each[key] !== undefined)?.[key];
+      const nonce = said("nonce");
+      const transaction = yield* prepared({
+        sender: address,
+        proofs,
+        frames: [...before, ...frames],
+        nonce: nonce === undefined ? undefined : BigInt(nonce),
+        maxFeePerGas: said("maxFeePerGas"),
+        maxPriorityFeePerGas: said("maxPriorityFeePerGas"),
+      }).pipe(
+        // a call is counted among the calls, and not among the frames
+        Effect.catchTag("EstimateReverted", (found) =>
+          Effect.fail(new Reverted({ call: (found.call ?? 0) - before.length, data: found.data })),
+        ),
+      );
+      const bytes = encode(yield* signed(transaction));
+      const { 32: hash } = yield* Effect.fromResult(hashes(transaction));
+      const until = expiresIn === undefined ? undefined : BigInt(before[0]!.data);
+      return { raw: Hex.fromBytes(bytes), hash, nonce: transaction.nonce, until };
+    }).pipe(
+      Effect.catchTag("FrameTxInvalid", unsendable(calls.length)),
+      // "gas" means one at a time to `Tx.send`. No node measures a frame another way, so the call
+      // would be refused alone too, once those before it are paid
+      Effect.mapError((error) =>
+        error instanceof TxUnsupported && error.reason === "gas" && calls.length > 1
+          ? new TxUnsupported({ reason: "signing", message: error.message })
+          : error,
+      ),
+    );
+
+  /** Whether what is not in a block will never be: its nonce is taken, or its time is over. */
+  const over = ({ nonce, until }: Sent) =>
+    Effect.gen(function* () {
+      if (BigInt(yield* ask(getTransactionCount(address, "latest"))) > nonce) return true;
+      if (until === undefined) return false;
+      const block = yield* ask(getBlockByNumber("latest", false));
+      return block !== null && block.timestamp > until;
+    });
+
+  /** Sends the bytes the node lost to it again. `false` when it does not take them, or may not. */
+  const again = Effect.fnUntraced(function* ({ raw, hash }: Sent) {
+    if (raw === undefined) return false;
+    const { send } = yield* Broadcast;
+    const answer = yield* Effect.result(ask(send(raw)));
+    yield* Effect.logDebug(`The node no longer had ${hash}, and was sent it again`);
+    // with no answer nothing is known, and the next look asks again
+    return (
+      Result.isSuccess(answer) ||
+      unanswered(answer.failure) ||
+      Refusals.of(answer.failure) !== undefined
+    );
+  });
+
+  /**
+   * Where a transaction stands. `"lost"`: this signer sent it, and the node neither has it nor
+   * takes it again. `undefined`: the node does not know it, and neither does this signer.
+   */
+  const standing: (
+    hash: Hash.Hash,
+    sent: Sent | undefined,
+  ) => Effect.Effect<Tx.Handle.Status | "lost" | undefined, FrameTxInvalid | Error, Transport> =
+    Effect.fnUntraced(function* (hash, sent) {
+      const found = yield* Known.mined(hash);
+      if (found === null) {
+        if (yield* Known.has(hash)) return { _tag: "pending" };
+        if (sent === undefined) return undefined;
+        if (!(yield* over(sent))) return (yield* again(sent)) ? { _tag: "pending" } : "lost";
+        // its own block may have come in between: it is what took the nonce then
+        return (yield* Known.has(hash)) ? { _tag: "pending" } : { _tag: "dropped" };
+      }
+      const { transaction, receipt } = found;
+      if (receipt.status !== "reverted") return { _tag: "included", hashes: [hash] };
+      const at = receipt.frames.findIndex(({ outcome }) => outcome === "failed");
+      if (at === -1) return { _tag: "reverted", hashes: [hash] };
+      const data = yield* reason(
+        address,
+        transaction.frames.slice(0, at + 1),
+        receipt.blockNumber - 1n,
+      );
+      return {
+        _tag: "reverted",
+        hashes: [hash],
+        call: transaction.frames.slice(0, at).filter(({ mode }) => mode === "sender").length,
+        ...(data !== undefined && { data }),
+      };
+    });
+
+  /** Returns once a transaction is in a block, will never be, or is lost: another may go then. */
+  const past = (sent: Sent) => {
+    const gone = standing(sent.hash, sent).pipe(
+      Effect.map(
+        (status) => status === undefined || status === "lost" || status._tag !== "pending",
+      ),
+      // it is in a block, in a shape of a later text: what cannot be read is not in the way
+      Effect.catchTag("FrameTxInvalid", () => Effect.succeed(true)),
+    );
+    return Effect.flatMap(gone, (now) =>
+      now
+        ? Effect.void
+        : first(
+            ticks.pipe(
+              Stream.mapEffect(() => gone),
+              Stream.filter(Boolean),
+            ),
+          ),
+    );
+  };
+
+  /**
+   * Hands a transaction to the node, and remembers it from before it leaves: a program that is
+   * interrupted may have sent it.
+   */
+  const send = Effect.fnUntraced(function* (
+    mine: Lane,
+    chainId: number,
+    { raw, hash, nonce, until }: Effect.Success<ReturnType<typeof made>>,
+  ) {
+    const { last } = mine;
+    // what waits at this nonce does not go out again, unless the node refuses this one
+    const others = [...mine.sent.values()]
+      .filter((each) => each.nonce === nonce && each.chainId === chainId)
+      .map((each) => ({ each, raw: each.raw }));
+    for (const { each } of others) each.raw = undefined;
+    const sent: Sent = { hash, chainId, nonce, until, raw: undefined };
+    mine.sent.set(hash, sent);
+    if (last === undefined || last.chainId !== chainId || last.nonce <= nonce) mine.last = sent;
+    yield* Effect.tapError(deliver({ raw, hash }), (error) =>
+      Effect.sync(() => {
+        if (unanswered(error)) return;
+        mine.sent.delete(hash);
+        mine.last = last;
+        for (const { each, raw } of others) {
+          each.raw = raw;
+          mine.sent.set(each.hash, each);
+        }
+      }),
+    );
+    sent.raw = raw;
+    return hash;
+  });
+
+  const fieldsOf = (
+    calls: ReadonlyArray<Call.Encoded>,
+    given: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+  ) => calls.map((_, index): Tx.Fields => (Array.isArray(given) ? given[index] : given) ?? {});
+
+  return {
+    accounts: Effect.succeed([address]),
+    capabilities: (asked) => Effect.as(held(asked), capabilities),
+    submit: Effect.fnUntraced(function* ({ calls, from, chainId, ...request }) {
+      yield* held(from);
+      const fields = fieldsOf(calls, request.fields);
+      yield* refused(calls, fields);
+      const lacking = required(request.capabilities);
+      if (lacking !== undefined) {
+        return yield* unsupported(
+          "capability",
+          `A frame transaction signed here has no capability "${lacking}"`,
+        );
+      }
+      yield* onChain(chainId);
+      const mine = yield* lane;
+      const sending = Effect.fnUntraced(function* (waits: boolean) {
+        for (;;) {
+          // once no other is on its way to the node: the state of one that is says nothing
+          const last = yield* Semaphore.withPermit(mine.lock)(Effect.sync(() => mine.last));
+          if (waits && last?.chainId === chainId) yield* past(last);
+          const hash = yield* Effect.gen(function* () {
+            // another one was sent at its nonce in the meantime: that one is waited for
+            if (waits && mine.last !== last) return undefined;
+            return yield* send(mine, chainId, yield* made(calls, fields));
+          }).pipe(Semaphore.withPermit(mine.lock));
+          if (hash !== undefined) return hash;
+        }
+      });
+      // a nonce that is set is the one of a transaction to replace: nothing to wait for
+      const hash = yield* fields.some(({ nonce }) => nonce !== undefined)
+        ? sending(false)
+        : Semaphore.withPermit(mine.turn)(sending(true));
+      return { _tag: "Handle", kind: KIND, id: hash, from, chainId };
+    }),
+    status: Effect.fnUntraced(function* ({ kind, id }) {
+      const hash = id as Hash.Hash;
+      if (kind !== KIND) {
+        return yield* unknown(`This signer knows no handle of the kind "${kind}"`);
+      }
+      const { sent } = yield* lane;
+      const known = sent.get(hash);
+      const status = yield* Effect.mapError(standing(hash, known), unreadable);
+      if (status === undefined) {
+        return yield* unknown(`The node does not know the frame transaction ${id}`);
+      }
+      // the program may still replace it, and the node may still take it
+      if (status === "lost" || status._tag === "pending") return { _tag: "pending" };
+      // it is told that it is over: it may sign another, and these bytes do not go out again
+      if (known !== undefined) known.raw = undefined;
+      if (status._tag !== "dropped") sent.delete(hash);
+      return status;
+    }),
+    signTransaction: Effect.fnUntraced(function* (asked, call, fields) {
+      yield* held(asked);
+      yield* refused([call], [fields]);
+      const chainId = yield* transportChainId;
+      const { raw, hash, nonce } = yield* made([call], [fields]).pipe(
+        // as a node answers when it is asked for the gas of a call that reverts
+        Effect.catchTag("EstimateReverted", ({ data }) =>
+          Effect.fail(RpcError.fromWire({ code: 3, message: "execution reverted", data })),
+        ),
+      );
+      return { raw, hash, nonce: Number(nonce), from: address, chainId };
+    }),
+  };
+};

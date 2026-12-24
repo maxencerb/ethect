@@ -7,7 +7,7 @@ import { Duration, Effect, Schedule } from "effect";
 import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import { isRateLimited } from "../../transport/failures.ts";
+import { isRateLimited, isUntaken } from "../../transport/failures.ts";
 import { isMismatch } from "../../transport/mismatch.ts";
 import * as Transport from "../../transport/service.ts";
 import { Broadcast } from "./broadcast.ts";
@@ -26,7 +26,7 @@ const again = Schedule.exponential("200 millis").pipe(
  * A request that could not be written never left, and none leaves by a transport that is closed
  * or on another chain.
  */
-const unanswered = (error: Transport.Error): boolean =>
+export const unanswered = (error: Transport.Error): boolean =>
   isRateLimited(error) ||
   (error._tag === "TransportError" &&
     error.reason._tag !== "Unserializable" &&
@@ -51,10 +51,13 @@ const known = (hash: Hash.Hash) =>
  *
  * - No answer, or a node over its rate: the same bytes again, for two minutes. An answer that is no
  *   hash is no answer: the `CodecError` of a broadcast is read as one.
+ * - Refused after an answer that was lost, in whatever words: the node may
+ *   refuse the bytes because it took them the first time. The hash is given,
+ *   and the wait says what became of it.
  * - "already known": the node has it, which is what was asked.
- * - "nonce too low": after an answer that was lost, this very transaction may
- *   be the one that used the nonce. The node is asked for it by its hash, and
- *   the refusal stands only when it does not know it.
+ * - "nonce too low": this very transaction may be the one that used the nonce.
+ *   The node is asked for it by its hash, and the refusal stands only when it
+ *   does not know it.
  * - Any other answer is the node's refusal.
  */
 export const deliver: (signed: {
@@ -63,11 +66,16 @@ export const deliver: (signed: {
 }) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (signed) {
     const { send } = yield* Broadcast;
+    let lost = false;
     return yield* ask(send(signed.raw)).pipe(
+      // one that was refused at the door, or never left, was not taken
+      Effect.tapError((error) =>
+        Effect.sync(() => void (lost ||= unanswered(error) && !isUntaken(error))),
+      ),
       Effect.retry({ while: unanswered, schedule: again }),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);
-        if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);
+        if (lost || refusal === "alreadyKnown") return Effect.succeed(signed.hash);
         if (refusal !== "nonceTooLow") return Effect.fail(refused);
         return Effect.flatMap(known(signed.hash), (ours) =>
           ours ? Effect.succeed(signed.hash) : Effect.fail(refused),

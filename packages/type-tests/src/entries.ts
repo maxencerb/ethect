@@ -3,6 +3,7 @@ import * as Core from "@ethect/core";
 import * as Chains from "@ethect/core/chains";
 import * as Coinbase from "@ethect/core/coinbase";
 import * as Names from "@ethect/core/ens";
+import * as Experimental from "@ethect/core/experimental";
 import * as Phrases from "@ethect/core/mnemonic";
 import * as English from "@ethect/core/mnemonic/english";
 import * as OpStack from "@ethect/core/op-stack";
@@ -85,6 +86,10 @@ expectType<Same<keyof typeof Coinbase, "CoinbaseWallet" | "Popup">>();
 expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
+
+expectType<Same<keyof typeof Experimental, "Frame" | "FrameSigner" | "FrameTx" | "Prover">>();
+// what may change at any release is an entry of its own: the main one has none of it
+expectType<Same<Extract<keyof typeof Core, keyof typeof Experimental>, never>>();
 
 expectType<Same<keyof typeof Phrases, "Mnemonic">>();
 // and so is each word list: neither the main entry nor the one of the phrases has it

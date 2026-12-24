@@ -110,6 +110,7 @@ export const parts = [
               { label: "Send fast", slug: "guides/fast-sending" },
               { label: "Several chains", slug: "guides/multi-chain" },
               { label: "Resolve ENS names", slug: "guides/names" },
+              { label: "Frame transactions (experimental)", slug: "guides/frame-transactions" },
               { label: "Testing", slug: "guides/testing" },
             ],
           },
@@ -509,6 +510,25 @@ export const parts = [
           { label: "TestSafe", slug: "reference/testing/test-safe" },
           { label: "TestSigner", slug: "reference/testing/test-signer" },
           { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
+        ],
+      },
+      // `@ethect/core/experimental`: what follows a text that is not final, under its own name.
+      {
+        label: "Experimental",
+        collapsed: true,
+        items: [
+          {
+            label: "Signers with frames",
+            badge: "FrameSigner",
+            slug: "reference/experimental/frame-signer",
+          },
+          {
+            label: "Frame transactions",
+            badge: "FrameTx",
+            slug: "reference/experimental/frame-tx",
+          },
+          { label: "Frames", badge: "Frame", slug: "reference/experimental/frame" },
+          { label: "Provers", badge: "Prover", slug: "reference/experimental/prover" },
         ],
       },
     ],

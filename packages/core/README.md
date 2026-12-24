@@ -92,22 +92,23 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 
 ## What is in the box
 
-| Import from             | Holds                                                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------------------- |
-| `@ethect/core`          | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`,       |
-|                         | `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed                  |
-|                         | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Block`                        |
-|                         | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
-|                         | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |
-| `@ethect/core/chains`   | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3     |
-| `@ethect/core/coinbase` | `CoinbaseWallet`, `Popup`: the passkey wallet of Coinbase                                           |
-| `@ethect/core/ens`      | `Ens`: names                                                                                        |
-| `@ethect/core/mnemonic` | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                             |
-| `@ethect/core/op-stack` | `Deposit`, `Withdrawal`, `Fee`: Base, OP Mainnet, Unichain and other chains of the OP Stack         |
-| `@ethect/core/rpc`      | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
-| `@ethect/core/safe`     | `SafeApp`: an app opened inside Safe{Wallet}. `Safe`: what is known of a Safe                       |
-| `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
-| `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`                 |
+| Import from                 | Holds                                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`,         |
+|                             | `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed                    |
+|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Block`                          |
+|                             | Wallets: `Wallets`, `Connection`, `Chain`                                                             |
+|                             | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                     |
+| `@ethect/core/chains`       | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3       |
+| `@ethect/core/coinbase`     | `CoinbaseWallet`, `Popup`: the passkey wallet of Coinbase                                             |
+| `@ethect/core/ens`          | `Ens`: names                                                                                          |
+| `@ethect/core/mnemonic`     | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                               |
+| `@ethect/core/op-stack`     | `Deposit`, `Withdrawal`, `Fee`: Base, OP Mainnet, Unichain and other chains of the OP Stack           |
+| `@ethect/core/rpc`          | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give   |
+| `@ethect/core/safe`         | `SafeApp`: an app opened inside Safe{Wallet}. `Safe`: what is known of a Safe                         |
+| `@ethect/core/siwe`         | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants           |
+| `@ethect/core/testing`      | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`                   |
+| `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: frame transactions (EIP-8141), which no mainnet runs yet |
 
 ## Documentation
 

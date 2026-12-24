@@ -134,17 +134,15 @@ anvil("the nonces of a local signer", (it) => {
       };
       const counter = Counting.make();
       yield* Effect.gen(function* () {
-        // mined before it is sent again: "nonce too low", and the node knows its hash
+        // mined before it is sent again: "nonce too low", which is no refusal after a lost answer
         const minedOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
           Effect.provideService(Tx.Broadcast, deaf("mined")),
         );
-        assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
         // still pending when it is sent again: "already known"
         yield* Chain.automine(false);
         const pendingOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
           Effect.provideService(Tx.Broadcast, deaf("pending")),
         );
-        assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
         yield* Chain.mine();
         assert.deepStrictEqual([minedOne.nonces, pendingOne.nonces], [[0], [1]]);
         yield* receipts(pendingOne);

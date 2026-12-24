@@ -1,6 +1,7 @@
 import { bridges } from "./bridges.ts";
-import { guides } from "./guides.ts";
 import { describeMove, type Demo } from "./demo.ts";
+import { experimental } from "./experimental.ts";
+import { guides } from "./guides.ts";
 import { network } from "./network.ts";
 import { operations } from "./operations.ts";
 import { signing } from "./signing.ts";
@@ -54,6 +55,7 @@ export interface Trace {
 
 export const traces: Record<string, Trace> = {
   ...bridges,
+  ...experimental,
   ...guides,
   ...network,
   ...operations,
