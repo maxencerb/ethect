@@ -355,6 +355,7 @@ export const parts = [
               { label: "fromLayer", slug: "reference/transport/from-layer" },
               { label: "subscriptionsOver", slug: "reference/transport/subscriptions-over" },
               { label: "Eip1193 events", slug: "reference/eip1193" },
+              { label: "Eip1193.make", slug: "reference/eip1193/make" },
             ],
           },
           { label: "Chains", badge: "Chain", slug: "reference/chain" },
