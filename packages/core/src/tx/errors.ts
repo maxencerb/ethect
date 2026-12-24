@@ -34,7 +34,8 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /**
    * What the node said of a call that failed and did not revert, such as one
-   * that ran out of gas. Only a simulation with `eth_simulateV1` has it.
+   * that ran out of gas. Only a simulation with `eth_simulateV1` has it, and a
+   * deterministic deployment whose constructor failed so, for a contract too large.
    */
   declare readonly cause?: RpcError;
 
@@ -100,9 +101,24 @@ export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDrop
  * Schema. `new` checks nothing, and never throws.
  */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
-  readonly reason: "atomic" | "upgradeRejected" | "capability" | "gas" | "signing" | "simulation";
+  readonly reason:
+    | "atomic"
+    | "upgradeRejected"
+    | "capability"
+    | "gas"
+    | "signing"
+    | "simulation"
+    | "creation";
   readonly message: string;
 }> {}
+
+/** What a signer says of a deployment it cannot take with other calls, or with a capability. */
+export const creation = (): TxUnsupported =>
+  new TxUnsupported({
+    reason: "creation",
+    message:
+      "A deployment, a call without `to`, is a transaction of its own: it goes in no batch, and takes no capability. Deploy.deterministic makes it a call like any other",
+  });
 
 /**
  * Some of the calls went out before one was refused. It is no Schema: `Err.schema(Tx.Partial)`

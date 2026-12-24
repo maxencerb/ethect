@@ -89,6 +89,29 @@ describe("Signer.wallet: one call", () => {
     }).pipe(node()),
   );
 
+  it.effect("goes in no batch when it deploys: the wallet is not asked", () =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
+      const alone = { ...submission, calls: [creation] };
+      const paid = { paymasterService: { url: "https://example.com" } };
+      for (const request of [
+        { ...submission, calls: [transfer, creation] },
+        { ...submission, calls: [transfer, creation], atomic: false },
+        { ...alone, capabilities: paid },
+      ]) {
+        const error = yield* Effect.flip(signer.submit(request));
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "creation");
+      }
+      assert.deepStrictEqual(asked(provider), []);
+      // a capability it can do without is left out
+      const optional = { paymasterService: { url: "https://example.com", optional: true } };
+      const pending = yield* signer.submit({ ...alone, capabilities: optional });
+      assert.strictEqual(pending._tag, "Transactions");
+    }).pipe(node()),
+  );
+
   it.effect("stays a transaction when the capabilities asked for are none", () =>
     Effect.gen(function* () {
       const provider = willing();

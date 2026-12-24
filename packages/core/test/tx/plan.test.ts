@@ -81,6 +81,49 @@ describe("Tx.plan: how many signatures several calls take", () => {
   );
 });
 
+describe("Tx.plan: a deployment among other calls", () => {
+  const create = { data: "0x6000" } as const;
+  const listed = [approve, transfer, create, create, pay] as const;
+  const planned = (batch: "auto" | "atomic" | "never", options: TestSigner.Options) =>
+    Tx.plan(listed, { batch }).pipe(
+      Effect.map((steps) => steps.map((step) => [step.calls.length, step.atomic])),
+      Effect.catchTag("TxUnsupported", (error) => Effect.succeed(error.reason)),
+      Effect.provide(TestSigner.layer(options)),
+      onChain(8453),
+    );
+  const alone = listed.map(() => [1, true]);
+
+  it.effect("runs as one with no other: the calls around it stay together", () =>
+    Effect.gen(function* () {
+      const steps = [
+        [2, true],
+        [1, true],
+        [1, true],
+        [1, true],
+      ];
+      assert.deepStrictEqual(yield* planned("auto", { atomic: "supported" }), steps);
+      assert.deepStrictEqual(yield* planned("never", { atomic: "supported" }), alone);
+    }),
+  );
+
+  it.effect("cannot be all or nothing, and the refusal says so", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* planned("atomic", { atomic: "supported" }), "creation");
+      // with no batch at all, it is the batch that is missing
+      assert.strictEqual(yield* planned("atomic", { atomic: "unsupported" }), "atomic");
+    }),
+  );
+
+  it.effect("goes out with the others from a signer that asks nobody", () =>
+    Effect.gen(function* () {
+      const local = { atomic: "unsupported", unattended: true } as const;
+      assert.deepStrictEqual(yield* planned("auto", local), [[5, false]]);
+      const asks = { atomic: "unsupported", unattended: false } as const;
+      assert.deepStrictEqual(yield* planned("auto", asks), alone);
+    }),
+  );
+});
+
 describe("Tx.plan: what a step holds", () => {
   const capable: Signer.Capabilities = { atomic: "supported", unattended: false, all: {} };
 

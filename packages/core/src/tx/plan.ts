@@ -15,6 +15,10 @@
  * neither                          one per call    TxUnsupported    one per call
  *
  * * `atomic: false` on that step: the calls go out together, not as one.
+ *
+ * A call without `to`, a deployment, is never one of several run as one: no wallet is known to
+ * take one in a batch. Under "auto" it is a step of its own, with the calls before it in one step
+ * and those after it in another. Under "atomic" it is TxUnsupported "creation".
  * ```
  */
 import { Effect } from "effect";
@@ -27,7 +31,7 @@ import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxUnsupported } from "./errors.ts";
+import { creation, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
@@ -54,6 +58,20 @@ const notAsOne = () =>
 // The types of the four functions are written with public names alone, helpers of
 // `src/internal/` left out: a program that exports what one of them gives, with
 // `declaration: true`, has to be able to name every part of it.
+
+/** Whether a call deploys a contract itself: it has no address. */
+const creates = (call: Calls[number]): boolean => call.to === undefined;
+
+/** The calls in order, those that may run as one together, and each deployment alone. */
+const apart = (calls: Calls): ReadonlyArray<Calls> => {
+  const groups: Array<Array<Calls[number]>> = [];
+  calls.forEach((call, index) => {
+    const before = calls[index - 1];
+    if (before === undefined || creates(call) || creates(before)) groups.push([call]);
+    else groups.at(-1)!.push(call);
+  });
+  return groups;
+};
 
 /** How many signatures the calls take, and what is in each. Asks nothing of the user. */
 export const plan: <
@@ -96,7 +114,10 @@ export const plan: <
   if (calls.length < 2 || batch === "never") return each;
   const signer = yield* Sender;
   const can = yield* signer.capabilities(from, chainId);
-  if (can.atomic !== "unsupported") return [step(calls, true)];
+  if (can.atomic !== "unsupported") {
+    if (batch === "atomic" && calls.some(creates)) return yield* creation();
+    return apart(calls).map((group) => step(group, true));
+  }
   if (batch === "atomic") return yield* notAsOne();
   return can.unattended ? [step(calls, false)] : each;
 }) as never;

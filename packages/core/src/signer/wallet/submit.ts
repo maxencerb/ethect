@@ -17,6 +17,9 @@
  * | 5700                                                 | `TxUnsupported` `"capability"`      |
  * | 5750                                                 | `TxUnsupported` `"upgradeRejected"` |
  * | 5720, a duplicate id                                 | none: the handle of that id         |
+ *
+ * A call without `to`, a deployment, goes in no batch: `TxUnsupported` `"creation"`, before the
+ * wallet is asked. One takes it for a call to the zero address, which deploys nothing.
  */
 import { Effect, Random } from "effect";
 import { set } from "../../internal/fields.ts";
@@ -24,7 +27,7 @@ import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
-import { TxUnsupported } from "../../tx/errors.ts";
+import { creation, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
 import type { Sender } from "../service.ts";
@@ -77,9 +80,16 @@ const randomId = Effect.map(
 const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | undefined> =>
   calls.map((_, index) => (Array.isArray(fields) ? fields[index] : fields));
 
-/** Whether nothing is asked that only a batch can carry: no capability, and one call. */
+/** Whether a call deploys a contract itself: it has no address. */
+const creates = ({ to }: Submission["calls"][number]): boolean => to === undefined;
+
+/**
+ * Whether nothing is asked that only a batch can carry: no capability, and one call. A
+ * deployment goes in no batch: a capability asked as optional is left out of it.
+ */
 const isPlain = ({ calls, capabilities = {} }: Submission) =>
-  calls.length === 1 && Object.keys(capabilities).length === 0;
+  calls.length === 1 &&
+  Object.values(capabilities).every(({ optional }) => optional === true && calls.some(creates));
 
 export const make = (wallet: Link, chain: Chain): Submit => {
   /** One call as a transaction of its own: its hash. */
@@ -101,6 +111,7 @@ export const make = (wallet: Link, chain: Chain): Submit => {
     request: Submission,
   ): Effect.fn.Return<Tx.Handle, Failure> {
     const { calls, capabilities, chainId, from } = request;
+    if (calls.some(creates)) return yield* creation();
     if (calls.length > 1 && !request.atomic) {
       return yield* unsupported(
         "atomic",
