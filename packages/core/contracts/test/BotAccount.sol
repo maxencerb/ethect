@@ -6,7 +6,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {SlotDerivation} from "@openzeppelin/contracts/utils/SlotDerivation.sol";
 import {MyAccount} from "./MyAccount.sol";
 
-/// An account with a second key, that may spend so much of a token each day.
+/// An account with a second key, which has a limit per token and day.
 contract BotAccount is MyAccount {
     using SafeERC20 for IERC20;
 
@@ -27,7 +27,7 @@ contract BotAccount is MyAccount {
     error NoLimit(address key);
     error OverTheLimit(uint256 left);
 
-    /// Lets a key spend up to `perDay` of a token each day. Zero takes it back.
+    /// A key may spend `perDay` of a token a day. Zero takes it back.
     function limit(address key, IERC20 token, uint256 perDay) external {
         if (msg.sender != address(this)) revert OnlyTheAccount();
         _limits().byKey[key][token].perDay = perDay;
@@ -57,7 +57,8 @@ contract BotAccount is MyAccount {
         return block.timestamp / 1 days;
     }
 
-    /// A place of its own in the storage of the account (ERC-7201), whatever ran there before.
+    /// A place of its own in the storage of the account (ERC-7201),
+    /// whatever ran there before.
     function _limits() private pure returns (Limits storage $) {
         bytes32 slot = SlotDerivation.erc7201Slot("my-app.BotAccount.limits");
         assembly ("memory-safe") {
