@@ -285,7 +285,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       events.emit("chainChanged", `0x${id.toString(16)}`);
     };
 
-    /** The page goes to a chain the wallet knows, when its user agrees. There already, nobody is asked. */
+    /** The page goes to a chain the wallet knows, once `agreed`. There already, nobody is asked. */
     const moving = (agreed: Effect.Effect<void, Failure>, id: number) =>
       Effect.gen(function* () {
         if (id === (yield* chain)) return;

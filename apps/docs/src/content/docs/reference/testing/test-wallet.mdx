@@ -360,8 +360,9 @@ What the user answers to a prompt. It gets the request as the app sent it: a
 
 It is run where a real wallet opens its window, once for each window. A request that opens none does
 not run it: `eth_accounts`, a method the wallet does not have, or a switch to the chain it is on or
-to one it does not know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt either. To
-refuse a connection, start from a first visit: [`permitted: false`](#optionspermitted-optional).
+to one it does not know. A page that may read the accounts gets them from `eth_requestAccounts` with
+no prompt either. To refuse a connection, start from a first visit:
+[`permitted: false`](#optionspermitted-optional).
 
 ```ts {9-13}
 import { Effect, Ref } from "effect";
