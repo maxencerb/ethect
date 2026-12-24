@@ -48,7 +48,7 @@ import {
   Schema,
   type Scope,
 } from "effect";
-import { ask as isSigned } from "../../crypto/signature/validator.ts";
+import { ask as isSigned } from "../../crypto/signature/account.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import { TransportError } from "../../errors/TransportError.ts";

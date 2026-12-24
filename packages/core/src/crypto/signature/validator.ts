@@ -20,16 +20,8 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Transport from "../../transport/Transport.ts";
-
-/** A number or an address as one ABI word. */
-const word = (digits: string) => digits.padStart(64, "0");
-
-/** Whole bytes as the ABI encodes `bytes`: how many they are, then the bytes up to a whole word. */
-const tail = (signature: Hex.Hex) => {
-  const bytes = signature.slice(2);
-  const padded = bytes.padEnd(Math.ceil(bytes.length / 64) * 64, "0");
-  return `${word((bytes.length / 2).toString(16))}${padded}`;
-};
+import * as Account from "./account.ts";
+import { tail, word } from "./account.ts";
 
 /**
  * The validator's code with the arguments of its constructor after it, as the
@@ -44,19 +36,6 @@ export const deployment = (
   signature: Hex.Hex,
 ): Hex.Hex =>
   `${creation}${word(address.slice(2))}${digest.slice(2)}${word("60")}${tail(signature)}`;
-
-/** The selector of `isValidSignature(bytes32,bytes)` (ERC-1271). */
-const SELECTOR = "0x1626ba7e";
-
-/**
- * What an account answers for a signature that is its own: those four bytes in a whole word. An
- * address that answers what it was asked, such as the precompile at `0x…04`, starts with them too.
- */
-const YES = SELECTOR.padEnd(66, "0");
-
-/** `isValidSignature(digest, signature)`, as the ABI encodes the call. */
-export const question = (digest: Hash.Hash, signature: Hex.Hex): Hex.Hex =>
-  `${SELECTOR}${digest.slice(2)}${word("40")}${tail(signature)}`;
 
 /** The bytes the validator reads at the end of a signature before anything else. */
 const SUFFIX = 32;
@@ -75,17 +54,8 @@ export const ask: (
   signature: Hex.Hex,
 ) => Effect.Effect<boolean, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (address, digest, signature) {
+    if (Hex.size(signature) < SUFFIX) return yield* Account.ask(address, digest, signature);
     const block = (yield* Options).block ?? "latest";
-    if (Hex.size(signature) < SUFFIX) {
-      const said = yield* execute({
-        to: address,
-        data: question(digest, signature),
-        block,
-        batch: false,
-      });
-      // The first word, as a contract reads the answer. An address with no code answers nothing.
-      return said.slice(0, 66) === YES;
-    }
     const data = deployment(address, digest, signature);
     // One eth_call of its own, asked of the node: a signature needs no reader.
     const answer = yield* execute({ to: undefined, data, block, batch: false });

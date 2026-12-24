@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { encodeDeployData, encodeFunctionData, erc6492SignatureValidatorAbi, parseAbi } from "viem";
+import * as Account from "../../src/crypto/signature/account.ts";
 import * as Validator from "../../src/crypto/signature/validator.ts";
 import {
   type Address,
@@ -107,7 +108,7 @@ describe("the signature validator", () => {
         assert.isFalse(yield* answer(Effect.succeed(`0x1626ba7e${rest}` as Hex.Hex)));
       }
       // the question itself, which starts with them
-      assert.isFalse(yield* answer(Effect.succeed(Validator.question(digest, "0x"))));
+      assert.isFalse(yield* answer(Effect.succeed(Account.question(digest, "0x"))));
     }),
   );
 

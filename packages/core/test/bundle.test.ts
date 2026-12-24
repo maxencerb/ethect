@@ -211,6 +211,21 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.include(parsing, reader);
   });
 
+  it("a program ships the code that validates signatures when it verifies one, and only then", async () => {
+    const { creation } = await import("../src/internal/bytecode/ValidateSigOffchain.ts");
+    const validator = creation.slice(0, 200);
+    const verifies = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.verifyMessage);`,
+    );
+    assert.include(verifies, validator);
+    // an app in a Safe asks the Safe itself what it signed
+    const inside = await bundled(
+      `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
+    );
+    assert.include(inside, `"0x1626ba7e"`); // isValidSignature
+    assert.notInclude(inside, validator);
+  });
+
   it("a program ships the way of merging transports that it names, and no other", async () => {
     // what each one is made with, as its module writes it
     const marks = {
