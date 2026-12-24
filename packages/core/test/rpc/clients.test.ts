@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { RpcError } from "../../src/index.ts";
-import { Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { type Address, RpcError, Transaction as Bytes } from "../../src/index.ts";
+import { type Authorization, Eth, type Method, Wallet } from "../../src/rpc.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 
 const exchanges = Fixtures.exchanges("eth_");
@@ -250,6 +250,57 @@ describe("answers recorded from the nodes themselves", () => {
         recordedFrom("zksync-era/eth_getTransactionByHash-eip712.io"),
       );
       assert.strictEqual(own!.type, "0x71");
+    }),
+  );
+
+  it.effect("geth: a block holds an authorization with the greatest value of every field", () =>
+    Effect.gen(function* () {
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("geth/eth_getBlockByNumber-greatest-authorization.io"),
+      ))!;
+      const transaction = (yield* read(
+        Eth.getTransactionByHash,
+        recordedFrom("geth/eth_getTransactionByHash-greatest-authorization.io"),
+      ))!;
+      assert.deepStrictEqual(block.transactions, [transaction]);
+      assert.strictEqual(transaction.type, "eip7702");
+      if (transaction.type !== "eip7702") return;
+      const authorizationList: Authorization.List = [
+        {
+          chainId: 2n ** 256n - 1n,
+          address: `0x${"ff".repeat(20)}` as Address.Address,
+          nonce: 2n ** 64n - 1n,
+          yParity: 255,
+          r: `0x${"ff".repeat(32)}`,
+          s: `0x${"ff".repeat(32)}`,
+        },
+      ];
+      assert.deepStrictEqual(transaction.authorizationList, authorizationList);
+
+      // the same shape in bytes: what the node read, written, is what it hashed
+      const { input: data, r, s, yParity, to, value, nonce, gas, chainId } = transaction;
+      const { maxFeePerGas, maxPriorityFeePerGas, accessList } = transaction;
+      const signature = { r: BigInt(r), s: BigInt(s), yParity: yParity === 1 ? 1 : 0 } as const;
+      const unsigned = {
+        type: "eip7702",
+        chainId,
+        nonce,
+        gas,
+        to,
+        value,
+        data,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
+        accessList,
+        authorizationList,
+      };
+      const raw = yield* Bytes.serialize(unsigned, signature);
+      assert.strictEqual(yield* Bytes.hash(unsigned, signature), transaction.hash);
+      assert.strictEqual(yield* Bytes.sender(raw), transaction.from);
+      const parsed = yield* Bytes.parse(raw);
+      assert.deepStrictEqual(parsed, { transaction: unsigned, signature });
+      assert.strictEqual(yield* Bytes.serialize(parsed.transaction, parsed.signature), raw);
     }),
   );
 
