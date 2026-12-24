@@ -148,6 +148,7 @@ describe("Recap.encode and Recap.decode", () => {
         uriOf({ att: { "https://example.com": { "files/read": {} } } }),
         uriOf({ att: { "https://example.com": { "files/read": ["now"] } } }),
         uriOf({ ...files, prf: [1] }),
+        uriOf(`{"att":{"a:b":{"c/d":[{"e":${"[".repeat(20_000)}${"]".repeat(20_000)}}]}}}`),
       ];
       for (const uri of wrong) {
         assert.strictEqual((yield* Effect.flip(Recap.decode(uri)))._tag, "RecapError", uri);
@@ -157,6 +158,15 @@ describe("Recap.encode and Recap.decode", () => {
 });
 
 describe("Recap.statement", () => {
+  it("is written in one pass, however many actions there are", () => {
+    const actions = Object.fromEntries(
+      Array.from({ length: 100_000 }, (_, index) => [`files/a${index}`, []]),
+    );
+    const started = performance.now();
+    assert.include(Recap.statement({ att: { "https://example.com": actions } }), "'a99999'");
+    assert.isBelow(performance.now() - started, 5_000);
+  });
+
   it("is the sentences of ERC-5573, after your own", () => {
     const sentences = `${PREAMBLE} (1) 'crud': 'delete', 'update' for 'https://example.com/pictures/'. (2) 'other': 'action' for 'https://example.com/pictures/'. (3) 'msg': 'receive', 'send' for 'mailto:username@example.com'.`;
     assert.strictEqual(Recap.statement(pictures), sentences);

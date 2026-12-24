@@ -39,6 +39,13 @@ const ABILITY = /^[a-zA-Z0-9.*_+-]+\/[a-zA-Z0-9.*_+-]+$/;
 
 const failed = (message: string) => Result.fail(new RecapError({ message }));
 
+/** How deep a restriction can go: it is read and written one call per level. */
+const MAX_DEPTH = 100;
+const isDeeper = (value: Schema.Json, levels: number): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  (levels === 0 || Object.values(value).some((inner) => isDeeper(inner, levels - 1)));
+
 /** Why it grants nothing that can be written, if so. */
 const flaw = ({ att }: Recap): string | undefined => {
   const resources = Object.entries(att);
@@ -50,6 +57,9 @@ const flaw = ({ att }: Recap): string | undefined => {
     const wrong = names.find((name) => !ABILITY.test(name));
     if (wrong !== undefined) {
       return `An action of a ReCap is written namespace/name, in letters, digits and .*_+-: got ${JSON.stringify(wrong)}`;
+    }
+    if (isDeeper(actions, MAX_DEPTH)) {
+      return `A restriction of a ReCap has ${MAX_DEPTH} levels at most: one on ${resource} has more`;
     }
   }
   return undefined;
@@ -94,7 +104,7 @@ const decodeResult = (uri: string): Result.Result<Recap, RecapError> => {
   // Some wallets write the other alphabet of base64, or its padding.
   const payload = uri
     .slice(PREFIX.length)
-    .replace(/=+$/, "")
+    .replace(/={1,2}$/, "")
     .replaceAll("+", "-")
     .replaceAll("/", "_");
   const read = Result.flatMap(Base64Url.decodeString(payload), readJson);
@@ -124,7 +134,9 @@ export const statement = (recap: Recap, before?: string): string => {
     const names = new Map<string, Array<string>>();
     for (const action of Object.keys(actions)) {
       const [namespace = "", name = ""] = action.split("/");
-      names.set(namespace, [...(names.get(namespace) ?? []), `'${name}'`]);
+      const granted = names.get(namespace);
+      if (granted === undefined) names.set(namespace, [`'${name}'`]);
+      else granted.push(`'${name}'`);
     }
     for (const [namespace, granted] of names) {
       entries.push(
