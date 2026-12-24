@@ -29,7 +29,11 @@ type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
 
-/** The gas of a transfer to an account without code: what an empty transaction costs. */
+/**
+ * What an empty transaction of an account to itself may cost: 21,000 before Glamsterdam, and
+ * 12,000 since (EIP-2780), or 15,000 for an account that is delegated to a contract. What is not
+ * used is not paid.
+ */
 const TRANSFER_GAS = 21_000n;
 
 /** A transaction as bytes. A type this library does not serialise is one the signer cannot sign. */

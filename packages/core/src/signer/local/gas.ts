@@ -15,6 +15,7 @@ import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
+import { limits } from "../../tx/simulate/room.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
 
@@ -55,16 +56,12 @@ const unsupported = (why: string) =>
     message: `The gas of several calls sent together is measured with eth_simulateV1, since a call may depend on the one before it: ${why}. Set the gas of each call, or send them one at a time`,
   });
 
-/**
- * What one simulated call needs. What it used, and half as much again: a
- * refund lowers what is used below what had to be there, and a call passes on
- * 63/64 of what it has at most.
- */
-const measured = (
+/** Nothing, for a simulated call that went through. */
+const passed = (
   call: Simulate.Call,
   index: number,
-): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {
-  if (call.status === "success") return Effect.succeed((call.gasUsed * 3n) / 2n);
+): Effect.Effect<void, Reverted | RpcError.RpcError> => {
+  if (call.status === "success") return Effect.void;
   const error = call.error === undefined ? undefined : RpcError.fromWire(call.error);
   if (error === undefined || error.reason._tag === "ExecutionReverted") {
     const data = error?.reason._tag === "ExecutionReverted" ? error.reason.data : undefined;
@@ -81,7 +78,8 @@ const measured = (
 
 /** Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. */
 const several = Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
-  const [block] = yield* ask(simulateV1({ blockStateCalls: [{ calls: requests }] })).pipe(
+  const asked = { calls: requests };
+  const [block] = yield* ask(simulateV1({ blockStateCalls: [asked] })).pipe(
     Effect.mapError((error) =>
       unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
     ),
@@ -89,7 +87,8 @@ const several = Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
   if (block?.calls.length !== requests.length) {
     return yield* unsupported("the node did not answer for each call");
   }
-  return yield* Effect.forEach(block.calls, measured);
+  yield* Effect.forEach(block.calls, passed, { discard: true });
+  return yield* limits(asked, block);
 });
 
 /**
