@@ -4,7 +4,6 @@ import { Address, Chain, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { deployToken, eventually, Local, temporaryFolder, Token } from "@ethect/examples-devnet";
 import { Indexer } from "../src/Indexer.ts";
-import { node } from "../src/node.ts";
 import type { Source } from "../src/source.ts";
 import { Store } from "../src/Store.ts";
 
@@ -15,7 +14,7 @@ export const second = Chain.make({ ...anvil, id: 31_338, name: "Anvil 2" });
 export const ALICE = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 export const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-export const TwoChains = Local.chains([first, second], { node });
+export const TwoChains = Local.chains([first, second]);
 
 /** A database file that is removed with the test. */
 export const temporaryDatabase = Effect.map(temporaryFolder, (folder) =>

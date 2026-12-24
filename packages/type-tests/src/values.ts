@@ -34,6 +34,9 @@ expectType<Same<typeof Quantity.schema.Encoded, string>>();
 const bytes = Hex.toBytes("0x1234");
 expectType<Same<typeof bytes, Effect.Effect<Uint8Array, Hex.InvalidHexError>>>();
 expectType<Same<ReturnType<typeof Hash.keccak256Utf8>, Hex.Hex>>();
+expectType<Same<ReturnType<typeof Hash.make>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>>();
+export const pasted = (text: string): Hash.Hash | undefined =>
+  Hash.isHash(text) ? text : undefined;
 expectType<
   Same<ReturnType<typeof Hash.keccak256Hex>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>
 >();
@@ -44,6 +47,10 @@ export const tip: bigint = Amount.ether / 100n;
 const amount = Amount.parse("1.5", 6);
 expectType<Same<typeof amount, Effect.Effect<bigint, Amount.Error>>>();
 expectType<Same<Amount.Error["_tag"], "AmountError">>();
+expectType<
+  Same<(typeof Amount.schema extends (decimals: number) => infer S ? S : never)["Type"], bigint>
+>();
+expectType<Same<ReturnType<typeof Amount.schema>["Encoded"], string>>();
 // one class, one name
 expectType<Same<Extract<keyof typeof Amount, `${string}Error`>, "Error">>();
 // digits, a point and a sign: what `Intl.NumberFormat` takes with no cast

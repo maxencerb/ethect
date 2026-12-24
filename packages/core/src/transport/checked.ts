@@ -3,8 +3,9 @@
  * and by a merged transport for each of its members. Nothing is asked when it is built.
  *
  * ```text
- * the first request    eth_chainId, asked once for all who come before its answer, with the
- *                      default time and tries. Each waits as long as its own `Timeout` says
+ * the first request    eth_chainId, asked once for all who come before its answer, with the time
+ *                      of the node and the default tries. Each waits as long as its own
+ *                      `Timeout` says
  *   a read             leaves with it, and its answer is given once the chain is the right one
  *   anything else      leaves after it: nothing is sent, signed or asked on another chain
  * the right chain      nothing is asked again
@@ -28,7 +29,7 @@ import { mismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import { type Error, Transport } from "./service.ts";
 import type { Through } from "./through.ts";
-import { within } from "./timeout.ts";
+import { type Node, within } from "./timeout.ts";
 
 /** Whether a node answered, with an error: it was reached, and spoke for itself. */
 const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
@@ -47,13 +48,13 @@ const cannotSay = (error: Error): boolean =>
 type Said = Result.Result<number, Error>;
 
 /**
- * The check of the transport `name`, given for `chain`, whose node is asked its chain with
+ * The check of the transport to `node`, given for `chain`, whose node is asked its chain with
  * `request`: how calls are sent `through` it, and what waits until the node is known to be
  * `here`. All of them share the one answer. The question ends with the scope.
  */
 export const checked = Effect.fnUntraced(function* (
   chain: Chain.Any,
-  name: string,
+  node: Node,
   request: Transport["Service"]["request"],
 ): Effect.fn.Return<{ readonly through: Through; readonly here: Here }, never, Scope.Scope> {
   const closed = yield* closing(chain, "before the node said its chain");
@@ -63,7 +64,7 @@ export const checked = Effect.fnUntraced(function* (
   /** Why nothing passes, after what the node said. */
   const refusal = (said: Said): Error | undefined => {
     if (Result.isSuccess(said)) {
-      return said.success === chain.id ? undefined : mismatch(chain, name, said.success);
+      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
     }
     return cannotSay(said.failure) ? undefined : said.failure;
   };
@@ -80,7 +81,7 @@ export const checked = Effect.fnUntraced(function* (
 
   /** Waits for the answer, for as long as whoever asks has left of its time. */
   const heard = (answer: Effect.Effect<Said>, since?: number) =>
-    within(name, "eth_chainId", answer, since);
+    within(node, "eth_chainId", answer, since);
 
   const passed = (answer: Effect.Effect<Said>, since?: number): Here =>
     Effect.suspend(() =>

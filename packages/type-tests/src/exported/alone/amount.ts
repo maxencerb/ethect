@@ -4,6 +4,8 @@ import { Effect } from "effect";
 
 export const typed = Amount.parse("1.5", 6);
 export const typedResult = Amount.parseResult("1.5", 6);
+export const Usdc = Amount.schema(6);
+export const amountOf = (decimals: number) => Amount.schema(decimals);
 export const shown = Amount.format(1_500_000n, 6, { digits: 2 });
 
 export const refused = new Amount.Error({ reason: "Empty", value: "", message: "Type an amount" });

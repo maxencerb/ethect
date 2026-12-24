@@ -12,7 +12,7 @@
 import { Context, Effect, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { publicly } from "./chains.ts";
-import { type Connected, isConnected, nameOf } from "./connector.ts";
+import { type Connected, isConnected, nodeOf } from "./connector.ts";
 import { hereOf } from "./here.ts";
 import { type Assembled, assembled } from "./merged.ts";
 import type { Subscriptions, Transport } from "./service.ts";
@@ -39,8 +39,9 @@ export const around = <R>(
 ): Connected<any, any> => {
   const wrapped: Connected<any, any> = isConnected(chain) ? chain : publicly(chain);
   // It is the same transport to whoever names it: a member of a fallback, another wrap.
-  const transport = nameOf(wrapped);
-  return assembled(chain, [wrapped], transport, ([inner], [pusher]) =>
+  const node = nodeOf(wrapped);
+  const transport = node.name;
+  return assembled(chain, [wrapped], node, ([inner], [pusher]) =>
     Effect.map(assemble(inner!, pusher, { chain, transport }), (made) => ({
       ...made,
       here: hereOf(inner!),

@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe } from "vite-plus/test";
-import { Erc20 } from "@ethect/core";
+import { Amount, Erc20 } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
@@ -58,7 +58,7 @@ describe.concurrent("weth", () => {
       await expect(status(app)).toHaveText(`"${typed}" is not an amount of ether`);
     }
     await submit(app, "10001", "Wrap");
-    await expect(status(app)).toHaveText("You hold 10,000 ether only");
+    await expect(status(app)).toHaveText("You hold 10000 ether only");
     await submit(app, "1", "Unwrap");
     await expect(status(app)).toHaveText("You hold 0 wrapped ether only");
   });
@@ -84,7 +84,7 @@ describe.concurrent("weth", () => {
     const [, , carol, dave] = await app.run(Eth.accounts());
     await app.run(app.wallets.plain.setAccounts([carol!]));
     await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
-    await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: 10n ** 18n }));
+    await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: Amount.ether }));
     await expect(app.page.locator("#ether")).toHaveText("10,001");
   });
 
@@ -163,6 +163,6 @@ describe.concurrent("weth", () => {
     await expect(status(app)).toHaveText("Wrapped 2 ether");
     const [alice] = await app.run(Eth.accounts());
     const held = await app.run(Erc20(Addresses.WETH).balanceOf(alice!));
-    expect(held).toBe(2n * 10n ** 18n);
+    expect(held).toBe(2n * Amount.ether);
   });
 });

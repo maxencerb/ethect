@@ -11,9 +11,9 @@
  * The answer is noted as on its way and the question started in one step. Whoever is interrupted
  * between the two would leave an answer that never comes, and all who ask later would wait for it.
  */
-import { Deferred, Effect, type Exit } from "effect";
+import { Context, Deferred, Effect, type Exit } from "effect";
 import { Retries } from "../transport/retries.ts";
-import { standard, Timeout } from "../transport/timeout.ts";
+import { Timeout } from "../transport/timeout.ts";
 
 /** Where an answer is kept, or the wait for one that is on its way. */
 export interface Place<A, E> {
@@ -38,9 +38,10 @@ export const asked = <A, E, R>(
       const waiting = Deferred.await(answer);
       place.set(waiting);
       return question.pipe(
-        // it is nobody's own: it has the default time and tries, whatever the first one was given
+        // it is nobody's own: it has the time of the node and the default tries, whatever the first
+        // one was given
         Effect.provideService(Retries, {}),
-        Effect.provideService(Timeout, standard),
+        Effect.updateContext((context: Context.Context<R>) => Context.omit(Timeout)(context)),
         Effect.onExit((exit) => {
           // the place may have been cleared since, and given to another question
           if (!keeps(exit) && place.get() === waiting) place.set(undefined);

@@ -87,6 +87,21 @@ const sendUnder = (call: Call.Call<unknown, unknown>, limit: bigint) =>
 The send then estimates nothing. [Amounts](/guides/amounts/#send-everything) sends all an
 account has.
 
+### The gas limit alone
+
+One call has one set of fields, and its `gas` is always there. For a call that something else
+sends:
+
+```ts {5}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+const gasFor = Effect.fnUntraced(function* (call: Call.Call<unknown, unknown>, from: Address.Address) {
+  const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
+  return gas;
+});
+```
+
 ## An account that cannot pay
 
 The cost is asked most often by someone who cannot pay it, and that is when a node refuses to
@@ -114,7 +129,10 @@ A `Tx.Cost`, in wei:
 | --- | --- | --- |
 | `fee` | `bigint` | what the calls cost at the price of the latest block. A label shows this one |
 | `maxFee` | `bigint` | the most they can cost with `fields`: the gas limits, [margin](/reference/tx/gas-margin/) included, at the fee caps. The account has to hold it, beside the `value` |
-| `fields` | [`ReadonlyArray<Tx.Fields>`](/reference/tx/submit/#txfields) | one set per call: the gas limit, the fees, and what you set. For the `fields` of a send |
+| `fields` | `readonly [Tx.EstimatedFields]` for one call, `ReadonlyArray<Tx.EstimatedFields>` for an array | one set per call: the gas limit, the fees, and what you set. For the `fields` of a send |
+
+A `Tx.EstimatedFields` is a [`Tx.Fields`](/reference/tx/submit/#txfields) whose `gas` is always
+there. A function that takes the cost of any calls writes `Tx.Cost`.
 
 ## Parameters
 

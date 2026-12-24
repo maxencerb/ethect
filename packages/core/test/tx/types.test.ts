@@ -213,15 +213,16 @@ describe("types of Tx.send", () => {
 });
 
 describe("types of Tx.estimate", () => {
-  type Estimated<E, F = never> = Effect.Effect<
-    Tx.Cost,
-    Tx.Reverted<E> | F | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
+  type One = readonly [Tx.EstimatedFields];
+  type Estimated<E, C = Tx.Cost<One>> = Effect.Effect<
+    C,
+    Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
     Transport.Transport
   >;
 
   it("needs a node and no signer, and fails with the errors of every call", () => {
     expectTypeOf(Tx.estimate([approve, paid, raw, pay, deployment])).toEqualTypeOf<
-      Estimated<OfToken | Failed>
+      Estimated<OfToken | Failed, Tx.Cost>
     >();
     expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
     expectTypeOf(Tx.estimate(pay)).toEqualTypeOf<Estimated<never>>();
@@ -231,7 +232,12 @@ describe("types of Tx.estimate", () => {
   });
 
   it("gives the fields a send takes, and takes the sender and the fields", () => {
-    expectTypeOf<Tx.Cost["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.Fields>>();
+    expectTypeOf<Tx.Cost["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.EstimatedFields>>();
+    expectTypeOf<Tx.Cost<One>>().toExtend<Tx.Cost>();
+    expectTypeOf(Tx.send).toBeCallableWith(deposit, { fields: [] as unknown as One });
+    expectTypeOf(Tx.send).toBeCallableWith([approve, deposit], {
+      fields: [] as ReadonlyArray<Tx.EstimatedFields>,
+    });
     expectTypeOf(Tx.estimate).toBeCallableWith(deposit, { from: me, fields: { gas: 1n } });
     expectTypeOf(Tx.estimate).toBeCallableWith([approve, deposit], { fields: [{}, { gas: 1n }] });
     // @ts-expect-error it sends nothing: there is nothing to group

@@ -21,8 +21,10 @@ import { TestWallet } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`make`](#returns) | function | A wallet over the node of the transport in context. |
+| [`onChains`](#several-chains) | function | A wallet over the nodes of `Transport.chains`: it sends on the chain it is on. |
 | [`announce`](#testwalletannouncewallet-announcement) | function | Puts the wallet in the list of a page, as an extension is there. |
 | [`Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `memory`, `permitted`, `signIn` and `silent`. |
+| [`OnChainsOptions`](#several-chains) | type | The same options, with `chains` required. |
 | [`Request`](#optionsapprove-optional) | type | A request of the app: `method` and `params`. |
 | [`Memory`](#optionsmemory-optional) | type | What a wallet remembers over a reload. |
 | [`Announcement`](#testwalletannouncewallet-announcement) | type | What a wallet says of itself to a page: `id`, `name` and `icon`. |
@@ -208,7 +210,7 @@ const visit = Effect.gen(function* () {
 
 ### A user who takes their time
 
-`approve` is an `Effect`, and the request waits for it. A prompt left open is an `approve` that
+`approve` may give an `Effect`, and the request waits for it. A prompt left open is an `approve` that
 has not answered yet: here, until the test completes `answer`.
 
 ```ts {11,18}
@@ -252,6 +254,42 @@ const reloaded = Effect.gen(function* () {
   return yield* TestWallet.make({ accounts: [alice, bob], memory }); // still on Bob
 });
 ```
+
+### Several chains
+
+`TestWallet.make` has one node, and sends on the chain of that node alone. For an app on several
+chains, `TestWallet.onChains` takes the nodes of
+[`Transport.chains`](/reference/transport/chains/): what the wallet sends goes to the chain it is
+on, as with a real wallet.
+
+```ts {8-9,14}
+import { Effect } from "effect";
+import { type Address, Signer, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { TestWallet } from "@ethect/core/testing";
+
+const onBoth = (alice: Address.Address, bob: Address.Address) =>
+  Effect.gen(function* () {
+    // on mainnet, the first of its chains
+    const wallet = yield* TestWallet.onChains({
+      accounts: [alice],
+      chains: [mainnet.id, base.id],
+    });
+    // the signer has it switch, and the ether moves on Base
+    return yield* Tx.send({ to: bob, value: 1n }).pipe(
+      Transport.on(base),
+      Effect.provide(Signer.wallet(wallet.provider)),
+    );
+  });
+```
+
+It gives a `TestWallet.TestWallet`, and needs `Transport.Chains` and a scope. A chain the page
+adds with `Connection.switchChain` is sent to as the others are.
+
+Its [`memory`](#a-reload-of-the-page) says the chain of each batch, for the wallet of the next page.
+
+On a chain that has no node, either wallet still signs messages. It refuses to send and to read
+with `4901`, says which chain it is on, and opens no window.
 
 ### What the app sent
 
@@ -313,15 +351,17 @@ What the wallet does with several calls: see [the table above](#several-calls-as
 
 ### options.approve (optional)
 
-- **Type:** `(request: TestWallet.Request) => Effect<boolean>`
+- **Type:** `(request: TestWallet.Request) => boolean | Effect<boolean>`
 - **Default:** yes to everything
 
 What the user answers to a prompt. It gets the request as the app sent it: a
 `TestWallet.Request`, with its `method` and its `params`. The request waits for the answer. A
 `false` refuses it with `4001`, and nothing reaches the node.
 
-A page that may read the accounts gets them from `eth_requestAccounts` with no prompt, as from a real
-wallet. To refuse a connection, start from a first visit: [`permitted: false`](#optionspermitted-optional).
+It is run where a real wallet opens its window, once for each window. A request that opens none does
+not run it: `eth_accounts`, a method the wallet does not have, or a switch to a chain it does not
+know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt either. To
+refuse a connection, start from a first visit: [`permitted: false`](#optionspermitted-optional).
 
 ```ts {9-13}
 import { Effect, Ref } from "effect";
@@ -342,8 +382,9 @@ const cautious = (alice: Address.Address) =>
   });
 ```
 
-In a page, `approve` can ask the person in front of it:
-`({ method }) => Effect.sync(() => window.confirm(method))`.
+In a page, `approve` can ask the person in front of it: `({ method }) => window.confirm(method)`. For
+a window of your own that gives a Promise, `ask(request)`, write
+`(request) => Effect.promise(() => ask(request))`.
 
 ### options.chains (optional)
 
@@ -352,7 +393,8 @@ In a page, `approve` can ask the person in front of it:
 
 The chains the wallet knows. It starts on the first. Given a list, it knows those chains and
 no other, not even the node's: `chains: [1]` is a wallet on mainnet that answers `4902` when
-asked to switch to the chain of the test.
+asked to switch to the chain of the test. On a chain its node is not on, it signs messages and
+refuses the rest: [`TestWallet.onChains`](#several-chains) has a node on each.
 
 ### options.like (optional)
 

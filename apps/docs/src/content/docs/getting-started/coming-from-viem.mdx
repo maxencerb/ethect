@@ -316,7 +316,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | `http(url)`, where `url` may be `undefined` | [`url ? chain.pipe(Transport.http(url)) : chain`](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | Calls made together leave as one JSON-RPC batch |
 | `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
-| `http(url, { timeout })` | [`Transport.Timeout`](/reference/transport/retries/#timeout) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again |
+| `http(url, { timeout: 10_000 })` | [`Transport.http(url, { timeout: "10 seconds" })`](/reference/transport/http/#less-time-or-more) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again. For one call: [`Transport.Timeout`](/reference/transport/retries/#timeout) |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |
 | `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer(provider)`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |

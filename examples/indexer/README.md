@@ -20,7 +20,6 @@ takes back the last three blocks of the first one every 20 seconds. The log prin
 | [`src/Store.ts`](src/Store.ts)     | a page and the place to go on from, saved in one transaction                    |
 | [`src/api.ts`](src/api.ts)         | the routes, and what is wrong with a request, in words                          |
 | [`src/main.ts`](src/main.ts)       | what is followed, and the settings                                              |
-| [`src/node.ts`](src/node.ts)       | a node, with a limit on how long it may take                                    |
 
 A reorg replaces what it changed, also one that happens while the indexer is stopped. A node that is
 down, slow or answers 429, and a database that refuses, are tried again: `/status` says why.

@@ -87,7 +87,7 @@ anvil("Tx.GasMargin", (it) => {
     Effect.gen(function* () {
       const { call } = yield* savings;
       const { fee, maxFee, fields } = yield* Tx.estimate(call, { from: alice });
-      const { gas, maxFeePerGas } = fields[0]!;
+      const { gas, maxFeePerGas } = fields[0];
       const estimate = yield* Eth.estimateGas({ from: alice, ...call });
       assert.strictEqual(gas, (estimate * 6n) / 5n);
       // the most is for the limit, and the likely cost for what was measured
@@ -99,7 +99,7 @@ anvil("Tx.GasMargin", (it) => {
       yield* Chain.mined(hash);
 
       const none = yield* bare(Tx.estimate(call, { from: alice }));
-      assert.strictEqual(none.fields[0]?.gas, yield* Eth.estimateGas({ from: alice, ...call }));
+      assert.strictEqual(none.fields[0].gas, yield* Eth.estimateGas({ from: alice, ...call }));
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -225,7 +225,7 @@ anvil("Tx.GasMargin", (it) => {
       yield* Anvil.setBlockGasLimit(block);
       yield* Chain.mine();
       const { fields } = yield* Tx.estimate(call, { from: alice });
-      assert.strictEqual(fields[0]?.gas, block);
+      assert.strictEqual(fields[0].gas, block);
       const calls = [call, { to: bob, value: 1n }];
       const several = yield* Tx.estimate(calls, { from: alice });
       const simulated = yield* Tx.simulate(calls, { from: alice, method: "simulateV1" });

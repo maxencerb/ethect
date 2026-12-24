@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { assert, describe, it, layer } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Call, Erc20, Erc4626 } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Call, Erc20, Erc4626 } from "@ethect/core";
+import { TestSigner } from "@ethect/core/testing";
 import { generate, hasForge, written } from "../../../packages/core/scripts/bytecode.ts";
 import { projects } from "../scripts/bytecode.ts";
 import { Addresses, Devnet } from "../src/index.ts";
@@ -12,14 +12,14 @@ import * as Wallets from "../src/wallets.ts";
 layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
   it.effect("has the contracts of mainnet, and users with dollars", () =>
     Effect.gen(function* () {
-      const [alice] = yield* Eth.accounts();
+      const [alice] = TestSigner.accounts;
       const { symbol, name, assets, share, usdc, usdt } = yield* Call.all({
         symbol: Erc20(Addresses.WETH).symbol(),
         name: Erc4626(Addresses.STEAKHOUSE_USDC).name(),
         assets: Erc4626(Addresses.STEAKHOUSE_USDC).totalAssets(),
         share: Erc4626(Addresses.STEAKHOUSE_USDC).convertToAssets(10n ** 18n),
-        usdc: Erc20(Addresses.USDC).balanceOf(alice!),
-        usdt: Erc20(Addresses.USDT).balanceOf(alice!),
+        usdc: Erc20(Addresses.USDC).balanceOf(alice),
+        usdt: Erc20(Addresses.USDT).balanceOf(alice),
       });
       assert.strictEqual(symbol, "WETH");
       assert.strictEqual(name, "Steakhouse USDC");
@@ -31,17 +31,16 @@ layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
 
   it.effect("puts a wallet on its next account, then back on the first", () =>
     Effect.gen(function* () {
-      const [, bob, , dave] = (yield* Eth.accounts()).map(Address.checksum);
-      const url = yield* Wallets.serve(yield* Wallets.make);
-      const accountOf = async () => (await (await fetch(url)).json())[1].account;
-      const next = () => fetch(`${url}/plain/next`, { method: "POST" });
-      yield* Effect.promise(async () => {
-        assert.strictEqual(await accountOf(), bob);
-        await next();
-        assert.strictEqual(await accountOf(), dave);
-        await next();
-        assert.strictEqual(await accountOf(), bob);
-      });
+      const [, bob, , dave] = TestSigner.accounts;
+      const made = yield* Wallets.make;
+      const url = yield* Wallets.serve(made);
+      const account = Effect.map(made.wallets.plain.memory, ({ accounts }) => accounts[0]);
+      const next = Effect.promise(() => fetch(`${url}/plain/next`, { method: "POST" }));
+      assert.strictEqual(yield* account, bob);
+      yield* next;
+      assert.strictEqual(yield* account, dave);
+      yield* next;
+      assert.strictEqual(yield* account, bob);
     }),
   );
 });

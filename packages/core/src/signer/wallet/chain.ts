@@ -54,7 +54,8 @@ export const make = (
           Effect.fail(
             new SignerError({
               reason: "UnknownChain",
-              message: `The wallet does not know chain ${chainId}: add it to the wallet first`,
+              // not done here: MetaMask can fail to sign right after a chain was added
+              message: `The wallet does not know chain ${chainId}: Connection.switchChain(chain) offers to add it`,
               cause,
             }),
           ),

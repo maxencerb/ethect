@@ -7,7 +7,6 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { Addresses, Devnet, Local } from "@ethect/examples-devnet";
 import { App } from "../src/app.ts";
-import { node } from "../src/node.ts";
 import type { Source } from "../src/source.ts";
 
 const port = 4000;
@@ -78,6 +77,6 @@ const Dev = Effect.gen(function* () {
     ].join("\n"),
   );
   return App({ sources, database: `${folder}/indexer.db`, port });
-}).pipe(Layer.unwrap, Layer.provide(Local.chains([first, second], { node })));
+}).pipe(Layer.unwrap, Layer.provide(Local.chains([first, second])));
 
 NodeRuntime.runMain(Layer.launch(Dev));

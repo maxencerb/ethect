@@ -23,7 +23,7 @@ export interface Options {
   readonly accounts: ReadonlyArray<Address.Address>;
   /** The chains the wallet says it knows, with a node for each. */
   readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
-  /** What its user answers. Default: yes to everything. */
+  /** What its user answers, now or as an effect. Default: yes to everything. */
   readonly approve?: NonNullable<TestWallet.Options["approve"]>;
   /** Requests the user looks at and does not answer until `wallet.unlock`: time to `close`. */
   readonly silent?: NonNullable<TestWallet.Options["silent"]>;

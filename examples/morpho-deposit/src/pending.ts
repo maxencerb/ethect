@@ -1,5 +1,5 @@
 import { Effect, Option, Schedule, Schema } from "effect";
-import { Address, type Call, RpcError, Signer, TransportError, Tx } from "@ethect/core";
+import { Address, type Call, Tx } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 import { errors } from "./contracts.ts";
 
@@ -44,14 +44,8 @@ export type Tell = (progress: Progress) => void;
 export const isUnknown = (error: unknown) =>
   error instanceof Tx.Lost && error.reason === "unknownBatch";
 
-/** Failures that do not say whether a transaction counts: the user looks in their wallet. */
-export const isOpen = (error: unknown) => {
-  if (error instanceof Tx.Lost) return true;
-  if (!(error instanceof Signer.Error)) return error instanceof TransportError.TransportError;
-  // A wallet that refuses says so. One that is gone, or says nothing readable, may have sent it.
-  const isSilent = error.reason === "Unknown" && !(error.cause instanceof RpcError.RpcError);
-  return isSilent || error.reason === "Disconnected";
-};
+/** It may have been sent, and nobody can tell: the user looks in their wallet. */
+export const isOpen = (error: unknown) => error instanceof Tx.Lost;
 
 /**
  * Waits for the outcome: in a block, reverted, or dropped. After any other failure it asks again,
