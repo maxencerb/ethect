@@ -157,6 +157,30 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
       }).pipe(Effect.provide(Live)),
   );
 
+  /** Three sends at once from a new account: one puts it there, and the others wait for it. */
+  const together = Effect.gen(function* () {
+    const me = yield* funded;
+    const mint = Tx.send(Token(deployed.token).mint(me, 1n));
+    yield* Effect.all([mint, mint, mint], { concurrency: "unbounded" });
+    assert.strictEqual(yield* Token(deployed.token).balanceOf(me), 3n);
+  });
+
+  it.live.skipIf(!versions.includes("0.6"))("runs the first sends of an account at once", () =>
+    together.pipe(
+      Effect.provide(over(SmartAccount.coinbase({ nonce: next++ }))),
+      Effect.provide(Live),
+    ),
+  );
+
+  it.live.skipIf(!versions.includes("0.8"))("and those of a key that delegates", () =>
+    Effect.suspend(() => {
+      const Mine = SmartAccount.signer(SmartAccount.simple7702()).pipe(
+        Layer.provide(Signer.privateKey(Redacted.make(generatePrivateKey()))),
+      );
+      return Effect.provide(together, Mine);
+    }).pipe(Effect.provide(Live)),
+  );
+
   it.live.skipIf(!versions.includes("0.6"))("refuses, and says why", () =>
     Effect.gen(function* () {
       const { token } = deployed;
