@@ -19,11 +19,13 @@ export const devices = {
   Mock: "Service",
   Store: "Service",
   Server: "Service",
+  Queue: "Service",
 } as const satisfies Record<string, Actor>;
 
 type Peer = keyof typeof devices;
 type Local =
   | "pack"
+  | "encode"
   | "decode"
   | "execute"
   | "hash"
