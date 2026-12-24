@@ -34,6 +34,8 @@ export const SendFailure = Schema.Union([
   Err.schema(Tx.Dropped),
   Err.schema(Tx.Unexplained),
 ]);
+// what a transaction most likely reverted with, for a function of one's own
+export const likelyOf = ({ likely }: Tx.Unexplained) => likely;
 export const NameFailure = Schema.Union([Err.schema(Ens.Error)]);
 // the errors of a node or a wallet, and the Schemas of the types of the same name
 export const NodeFailure = Schema.Union([
