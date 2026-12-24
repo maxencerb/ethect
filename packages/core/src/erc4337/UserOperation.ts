@@ -15,6 +15,11 @@ import type * as EntryPoint from "./EntryPoint.ts";
 export { hash, typedData } from "./operation/hash.ts";
 export { pack, unpack } from "./operation/pack.ts";
 export { logs } from "./operation/logs.ts";
+export { prepare, prepareSponsored } from "./operation/prepare.ts";
+export { refused, UserOperationRefused as Refused } from "./operation/refused.ts";
+export type { Reason } from "./operation/refused.ts";
+export { send } from "./operation/send.ts";
+export { sign } from "./operation/sign.ts";
 
 /** What an operation pays per gas, as a transaction does. */
 export interface Fees {
@@ -60,6 +65,19 @@ export interface Unsigned extends Fees, Gas {
 /** An operation with the signature of its account: what a bundler takes. */
 export interface UserOperation extends Unsigned {
   readonly signature: Hex.Hex;
+}
+
+/** What to prepare an operation with, in place of what is read or asked. */
+export interface PrepareOptions {
+  /**
+   * The nonces of an account are in series, one per key: two operations on two keys wait for
+   * each other in nothing. Default: the first key of the account.
+   */
+  readonly nonceKey?: bigint;
+  /** Default: `Bundler.fees`. */
+  readonly fees?: Fees;
+  /** The limits given are used as they are, and the bundler estimates the others. */
+  readonly gas?: Partial<Gas>;
 }
 
 /** Where an operation runs: the same one has another hash anywhere else. */

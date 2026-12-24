@@ -41,6 +41,17 @@ const factoryOf = (initCode: Hex.Hex): Pick<Unsigned, "factory" | "factoryData">
   };
 };
 
+/** The paymaster and its data, out of the one string that entry point 0.6 has for both. */
+export const paymasterOf = (
+  paymasterAndData: Hex.Hex,
+): Pick<Unsigned, "paymaster" | "paymasterData"> =>
+  paymasterAndData === "0x"
+    ? {}
+    : {
+        paymaster: slice(paymasterAndData, 0, 20) as Address.Address,
+        paymasterData: slice(paymasterAndData, 20),
+      };
+
 /** The flag of a delegation, in an operation for an entry point that does not know it. */
 export const undelegated = (version: Version) =>
   fail(`Entry point ${version} has no factory ${DELEGATED}: leave it out of the operation`);
@@ -71,10 +82,7 @@ export const fromV06 = ({
   Result.succeed({
     ...operation,
     ...factoryOf(initCode),
-    ...(paymasterAndData !== "0x" && {
-      paymaster: slice(paymasterAndData, 0, 20) as Address.Address,
-      paymasterData: slice(paymasterAndData, 20),
-    }),
+    ...paymasterOf(paymasterAndData),
   });
 
 /** `PackedUserOperation`, the form of every entry point after 0.6. */

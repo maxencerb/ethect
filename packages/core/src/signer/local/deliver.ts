@@ -12,7 +12,7 @@ import { Broadcast } from "./broadcast.ts";
 import * as Refusals from "./refusals.ts";
 
 /** 200 ms, then twice as long each time up to 5 s, for 2 minutes. */
-const again = Schedule.exponential("200 millis").pipe(
+export const again = Schedule.exponential("200 millis").pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.min(duration, Duration.seconds(5))),
   ),
@@ -20,7 +20,7 @@ const again = Schedule.exponential("200 millis").pipe(
 );
 
 /** No answer at all: the bytes may have arrived or not. A request that could not be written never left. */
-const unanswered = (error: Transport.Error): boolean =>
+export const unanswered = (error: Transport.Error): boolean =>
   error._tag === "TransportError" && error.reason._tag !== "Unserializable";
 
 /** Whether the same bytes may get another answer. */

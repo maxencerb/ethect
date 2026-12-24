@@ -1,0 +1,283 @@
+/**
+ * An operation from the calls it runs.
+ *
+ * ```text
+ * together        the nonce            node: eth_call getNonce(sender, key)
+ *                 how it gets there    node: eth_getCode, for an account that says how. One that
+ *                                      delegates is asked to authorize it (EIP-7702)
+ *                 the fees             Bundler.fees
+ *                 the calls            encoded by the account
+ * with a paymaster                     Paymaster.stub
+ * the gas                              bundler: eth_estimateUserOperationGas, with a signature
+ *                                      that only has the length of a real one
+ *                                      none when the gas is given
+ * with a paymaster                     Paymaster.data, unless the stub was final
+ * ```
+ */
+import { Effect, Option } from "effect";
+import * as Call from "../../call/Call.ts";
+import { fromCode, toCode } from "../../delegation/code.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { ask } from "../../internal/ask.ts";
+import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
+import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import type { SignerError, SignerRejected } from "../../signer/errors.ts";
+import { Reverted } from "../../signer/Estimate.ts";
+import { TxUnsupported } from "../../tx/errors.ts";
+import type * as Address from "../../primitives/Address.ts";
+import type * as Transport from "../../transport/service.ts";
+import { Bundler } from "../bundler/service.ts";
+import { Paymaster } from "../Paymaster.ts";
+import type { Execution, SmartAccount } from "../SmartAccount.ts";
+import type { Fees, Gas, On, PrepareOptions, Unsigned } from "../UserOperation.ts";
+import { asked } from "./asked.ts";
+import { heldBy, isDeployed, nonceOf } from "./reads.ts";
+import { UserOperationRefused } from "./refused.ts";
+import { signed } from "./wire.ts";
+
+type Failure =
+  | UserOperationRefused
+  | Reverted
+  | SignerRejected
+  | SignerError
+  | AbiError
+  | Transport.Error;
+
+/** What an account runs. It deploys no contract: a call with no address is refused. */
+export const executions = (
+  calls: ReadonlyArray<Call.Encoded>,
+): Effect.Effect<ReadonlyArray<Execution>, TxUnsupported> => {
+  const runs = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
+  return runs.length === calls.length
+    ? Effect.succeed(runs)
+    : Effect.fail(
+        new TxUnsupported({
+          reason: "creation",
+          message:
+            "A smart account calls contracts and deploys none: deploy through a factory, with Deploy.deterministic",
+        }),
+      );
+};
+
+/** The fields of an operation that put its account on the chain: none once it is there. */
+export type Arrival = Pick<Unsigned, "factory" | "factoryData" | "eip7702Auth">;
+
+/** What deploys the account, or has it run the code it needs, when nothing did yet. */
+export const arrivalOf = (
+  { address, deployment, delegation }: SmartAccount,
+  chainId: number,
+): Effect.Effect<
+  Arrival,
+  UserOperationRefused | SignerRejected | SignerError | Transport.Error,
+  Transport.Transport
+> => {
+  if (delegation !== undefined) return delegated(address, delegation, chainId);
+  return deployment === undefined
+    ? Effect.succeed({})
+    : Effect.map(isDeployed(address), (deployed) => (deployed ? {} : deployment));
+};
+
+/**
+ * What delegates an account that runs no code yet. Another transaction carries the authorization,
+ * so it is signed for the nonce the account has now, and not for the one after.
+ */
+const delegated = Effect.fnUntraced(function* (
+  account: Address.Address,
+  { address, authorize }: NonNullable<SmartAccount["delegation"]>,
+  chainId: number,
+) {
+  const code = yield* ask(getCode(account));
+  if (code.toLowerCase() === toCode(address)) return {};
+  if (code !== "0x") {
+    return yield* new UserOperationRefused({
+      reason: "Deployment",
+      message: Option.match(fromCode(code), {
+        onNone: () => `The account ${account} is a contract: it cannot run the code of ${address}`,
+        onSome: (other) =>
+          `The account ${account} delegates to ${other} already, and not to ${address}: it is left as it is, since it may hold state and owners of its own. Delegation.set replaces it`,
+      }),
+    });
+  }
+  const nonce = yield* ask(getTransactionCount(account));
+  const eip7702Auth = yield* authorize({ chainId, address, nonce });
+  return { factory: "0x7702", eip7702Auth } as const;
+});
+
+const none: Gas = { callGasLimit: 0n, verificationGasLimit: 0n, preVerificationGas: 0n };
+
+/** The larger of an estimate and what the account says an estimate misses. */
+const atLeast = (estimate: Gas, minimum: Partial<Gas> = {}): Gas => ({
+  ...estimate,
+  ...Object.fromEntries(
+    Object.entries(minimum).filter(
+      ([name, least]) => least !== undefined && least > (estimate[name as keyof Gas] ?? 0n),
+    ),
+  ),
+});
+
+/** Whether every limit was given: the bundler is then asked nothing. */
+const isWhole = (gas: Partial<Gas>, sponsored: boolean, { version }: On["entryPoint"]) =>
+  gas.callGasLimit !== undefined &&
+  gas.verificationGasLimit !== undefined &&
+  gas.preVerificationGas !== undefined &&
+  (!sponsored ||
+    version === "0.6" ||
+    (gas.paymasterVerificationGasLimit !== undefined && gas.paymasterPostOpGasLimit !== undefined));
+
+/** What an operation is made of, once it is known which nonce it takes. */
+export interface Parts<R> {
+  readonly account: SmartAccount;
+  readonly calls: ReadonlyArray<Execution>;
+  readonly nonce: Effect.Effect<bigint, Failure, R>;
+  readonly arrival: Effect.Effect<Arrival, Failure, R>;
+  /** Left out, those of the bundler. */
+  readonly fees?: Effect.Effect<Fees, Failure, R> | undefined;
+  readonly gas?: Partial<Gas> | undefined;
+  readonly paymaster?: Paymaster["Service"] | undefined;
+}
+
+type CallReverted = UserOperationRefused & {
+  readonly cause: { readonly reason: { readonly _tag: "ExecutionReverted" } };
+};
+
+/**
+ * Whether what refused an estimate is a call of the operation. A revert that has a code of the
+ * entry point is one of its checks.
+ */
+const isRevert = (error: UserOperationRefused | Transport.Error): error is CallReverted =>
+  error._tag === "UserOperationRefused" &&
+  error.code === undefined &&
+  error.cause?.reason._tag === "ExecutionReverted";
+
+/** The revert of an estimate, with the call that reverted when the account says which. */
+const byCall = ({ revert }: SmartAccount, data: Reverted["data"]): Reverted => {
+  const opened = data === undefined ? undefined : revert?.(data);
+  return new Reverted({ data, ...opened });
+};
+
+export const prepared: <R>(
+  parts: Parts<R>,
+) => Effect.Effect<Unsigned, Failure, R | Bundler | Transport.Transport> = Effect.fnUntraced(
+  function* (parts) {
+    const { account, calls, paymaster, gas: given = {} } = parts;
+    const { entryPoint, address: sender } = account;
+    const { chainId, fees } = yield* Bundler;
+    const on: On = { entryPoint, chainId };
+    const [nonce, arrival, price, callData] = yield* Effect.all(
+      [parts.nonce, parts.arrival, parts.fees ?? fees, account.encodeCalls(calls)],
+      { concurrency: "unbounded" },
+    );
+    const { maxFeePerGas, maxPriorityFeePerGas } = price;
+    const start = {
+      sender,
+      nonce,
+      ...arrival,
+      callData,
+      maxFeePerGas,
+      maxPriorityFeePerGas,
+      ...none,
+    };
+    const { isFinal = false, ...sponsorship } =
+      paymaster === undefined
+        ? { isFinal: true }
+        : yield* paymaster.stub({ operation: { ...start, ...given }, ...on });
+    // what the paymaster says of its own gas is more than an estimate can find
+    const limits = { ...paymasterGas(sponsorship), ...given };
+    const draft: Unsigned = { ...start, ...sponsorship, ...limits };
+    const estimated = isWhole(limits, paymaster !== undefined, entryPoint)
+      ? {}
+      : atLeast(
+          yield* asked(
+            estimateUserOperationGas(
+              yield* signed(
+                { ...start, ...sponsorship, signature: account.stubSignature },
+                entryPoint,
+              ),
+              entryPoint.address,
+            ),
+            draft,
+            on,
+            heldBy(sender, entryPoint),
+          ).pipe(
+            Effect.mapError((error) =>
+              isRevert(error) ? byCall(account, error.cause.reason.data) : error,
+            ),
+          ),
+          account.minimumGas,
+        );
+    const operation: Unsigned = { ...draft, ...estimated, ...limits };
+    return paymaster === undefined || isFinal
+      ? operation
+      : { ...operation, ...(yield* paymaster.data({ operation, ...on })) };
+  },
+);
+
+/** The two gas limits a sponsorship says, without those it leaves out. */
+const paymasterGas = ({
+  paymasterVerificationGasLimit,
+  paymasterPostOpGasLimit,
+}: Partial<Gas>): Partial<Gas> => ({
+  ...(paymasterVerificationGasLimit !== undefined && { paymasterVerificationGasLimit }),
+  ...(paymasterPostOpGasLimit !== undefined && { paymasterPostOpGasLimit }),
+});
+
+/** Every part of an operation, for calls given by a program. */
+const partsOf = Effect.fnUntraced(function* (
+  account: SmartAccount,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  { nonceKey, fees, gas }: PrepareOptions,
+) {
+  const { address, entryPoint } = account;
+  const { chainId } = yield* Bundler;
+  const key = nonceKey ?? account.nonceKey?.(0n) ?? 0n;
+  return {
+    account,
+    calls: yield* executions(yield* Effect.forEach(calls, (call) => Call.encode(call))),
+    nonce: nonceOf(entryPoint, address, key),
+    arrival: arrivalOf(account, chainId),
+    fees: fees && Effect.succeed(fees),
+    gas,
+  };
+});
+
+/**
+ * An operation of an account that pays for its own gas: with ether it holds, or that it left in
+ * the entry point. Nobody has signed it yet, and nothing is sent. The key of an account that has
+ * to delegate is asked for its authorization here (EIP-7702): the hash of the operation covers it.
+ *
+ * It fails with `UserOperation.Refused` for an operation the entry point would not run, and with
+ * `Signer.Estimate.Reverted` when its calls revert.
+ *
+ * ```text
+ * service   Bundler, Transport
+ * RPC       to the node: eth_call for the nonce. eth_getCode for an account that can be deployed
+ *           or that delegates, and eth_getTransactionCount when it has to delegate
+ *           to the bundler: its fees, eth_estimateUserOperationGas
+ * ```
+ */
+export const prepare = (
+  account: SmartAccount,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  options: PrepareOptions = {},
+): Effect.Effect<Unsigned, Failure | TxUnsupported, Bundler | Transport.Transport> =>
+  Effect.flatMap(partsOf(account, calls, options), prepared);
+
+/**
+ * An operation somebody else pays for: `prepare`, with the paymaster asked twice, before the gas
+ * is estimated and once it is known. Its fields are signed by the paymaster: an operation that
+ * is changed after is refused.
+ *
+ * ```text
+ * service   Bundler, Paymaster, Transport
+ * RPC       those of prepare, and to the paymaster service: pm_getPaymasterStubData,
+ *           pm_getPaymasterData
+ * ```
+ */
+export const prepareSponsored = (
+  account: SmartAccount,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  options: PrepareOptions = {},
+): Effect.Effect<Unsigned, Failure | TxUnsupported, Bundler | Paymaster | Transport.Transport> =>
+  Effect.flatMap(partsOf(account, calls, options), (parts) =>
+    Effect.flatMap(Paymaster, (paymaster) => prepared({ ...parts, paymaster })),
+  );

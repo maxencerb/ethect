@@ -7,9 +7,7 @@ import { bool, string } from "../abi/types/elementary.ts";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
-import { uint192, uint256 } from "../abi/types/integers.ts";
-import { mapOrFail } from "../abi/types/map.ts";
-import { struct } from "../abi/types/struct.ts";
+import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
 import * as Definitions from "../contract/Contract.ts";
 import * as Err from "../contract/Err.ts";
@@ -18,7 +16,8 @@ import * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
-import { fromPacked, fromV06, toPacked, toV06 } from "./operation/forms.ts";
+import { balanceOf, getNonce } from "./operation/reads.ts";
+import { packedStruct, v06Struct } from "./operation/structs.ts";
 import type * as UserOperation from "./UserOperation.ts";
 
 /** What tells the forms of an operation apart, and how each is hashed. */
@@ -74,11 +73,8 @@ const FailedOpWithRevert = Err.make("FailedOpWithRevert", {
  * - `FailedOp`, `FailedOpWithRevert`: the entry point refused an operation of a bundle.
  */
 export const Contract = Definitions.make({
-  getNonce: Fn.view<[sender: _, key: _]>()("getNonce", {
-    inputs: [address, uint192],
-    output: uint256,
-  }),
-  balanceOf: Fn.view<[account: _]>()("balanceOf", { inputs: [address], output: uint256 }),
+  getNonce,
+  balanceOf,
   depositTo: Fn.payable<[account: _]>()("depositTo", { inputs: [address] }),
   withdrawTo: Fn.nonpayable<[withdrawAddress: _, withdrawAmount: _]>()("withdrawTo", {
     inputs: [address, uint256],
@@ -107,33 +103,6 @@ export const Contract = Definitions.make({
   FailedOp,
   FailedOpWithRevert,
 });
-
-// The operations as each version takes them: `UserOperation` in 0.6, `PackedUserOperation` after.
-const v06Struct = struct({
-  sender: address,
-  nonce: uint256,
-  initCode: bytes,
-  callData: bytes,
-  callGasLimit: uint256,
-  verificationGasLimit: uint256,
-  preVerificationGas: uint256,
-  maxFeePerGas: uint256,
-  maxPriorityFeePerGas: uint256,
-  paymasterAndData: bytes,
-  signature: bytes,
-}).pipe(mapOrFail({ decode: fromV06, encode: toV06 }));
-
-const packedStruct = struct({
-  sender: address,
-  nonce: uint256,
-  initCode: bytes,
-  callData: bytes,
-  accountGasLimits: bytes32,
-  preVerificationGas: uint256,
-  gasFees: bytes32,
-  paymasterAndData: bytes,
-  signature: bytes,
-}).pipe(mapOrFail({ decode: fromPacked, encode: toPacked }));
 
 const handleV06 = Fn.nonpayable<[operations: _, beneficiary: _]>()("handleOps", {
   inputs: [array(v06Struct), address],

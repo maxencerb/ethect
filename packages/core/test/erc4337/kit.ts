@@ -1,0 +1,71 @@
+/** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
+import { Effect, Layer, Redacted } from "effect";
+import { Bundler, SmartAccount } from "../../src/erc4337.ts";
+import { type Address, Signer, Transport } from "../../src/index.ts";
+import { Anvil } from "../../src/rpc.ts";
+import { TestBundler } from "../../src/testing.ts";
+import { accounts } from "../crypto/keys.ts";
+import { Token } from "../contract/definitions.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
+import * as Coinbase from "../fixtures/erc4337/coinbase.ts";
+import { deploy } from "../harness/deploy.ts";
+import { initCode } from "../harness/entryPoints.ts";
+
+/** The key of anvil's account number `index`, which owns the smart accounts of these tests. */
+export const key = (index: number) => Redacted.make(accounts[index]!.hex);
+
+/** Somebody who is given tokens. */
+export const bob = accounts[5]!.address;
+
+export const ether = 10n ** 18n;
+
+/** Entry point 0.6, with the factories and the accounts of Coinbase Smart Wallet, and a token. */
+export const setup = Effect.gen(function* () {
+  yield* TestBundler.deployEntryPoint("0.6", initCode("0.6"));
+  for (const [address, code] of Object.entries(Coinbase.code)) {
+    yield* Anvil.setCode(address as Address.Address, code);
+  }
+  const token = yield* deploy(TokenCode);
+  return { token };
+});
+
+/** Gives ether to an account of its own signer. */
+export const funded = Effect.tap(Signer.address, (me) => Anvil.setBalance(me, ether));
+
+/** Mints ten tokens to an account, and gives some of them: the second call needs the first. */
+export const giving = (token: Address.Address, me: Address.Address, amount = 4n) =>
+  [
+    { to: token, data: Token.mint(me, 10n) },
+    { to: token, data: Token.transfer(bob, amount) },
+  ] as const;
+
+/** The Coinbase account of a key, as the signer of a program. The bundler is given with it. */
+export const Mine = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
+  SmartAccount.signer(SmartAccount.coinbase(options)).pipe(
+    Layer.provide(Signer.privateKey(key(index))),
+  );
+
+/** The same, with a bundler that sends each operation at once. */
+export const Owned = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
+  Mine(index, options).pipe(Layer.provide(TestBundler.layer()));
+
+type Request = Transport.Transport["Service"]["request"];
+
+/** Puts something between a program and its bundler: a record, a lost answer. */
+export const between = (change: (request: Request) => Request) =>
+  Effect.updateService(Bundler.Bundler, (bundler) => ({
+    ...bundler,
+    transport: Transport.Transport.of({ request: change(bundler.transport.request) }),
+  }));
+
+/** The operations a program gives its bundler, as they are on the wire. */
+export const recorded = () => {
+  const operations: Array<{ readonly nonce: string } & Record<string, string>> = [];
+  return {
+    operations,
+    provide: between((request) => (method, params) => {
+      if (method === "eth_sendUserOperation") operations.push((params as never)[0]);
+      return request(method, params);
+    }),
+  };
+};

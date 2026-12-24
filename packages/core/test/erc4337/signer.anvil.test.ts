@@ -1,0 +1,342 @@
+import { assert } from "@effect/vitest";
+import { Effect, Layer, Option } from "effect";
+import { SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { Signer, TransportError, Tx } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { TestBundler } from "../../src/testing.ts";
+import { InsufficientBalance, Token } from "../contract/definitions.ts";
+import { accounts } from "../crypto/keys.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
+import { anvil } from "../harness/anvil.ts";
+import { deploy } from "../harness/deploy.ts";
+import { between, bob, funded, giving, key, Mine, Owned, recorded, setup } from "./kit.ts";
+import { deploySimple, simple } from "./simple.ts";
+
+/** A bundler that keeps the operations until a test has it send them. */
+const Manual = TestBundler.layer({ manual: true });
+
+/** Why an operation was refused, out of what `Tx.send` fails with. */
+const refused = <A, E, R>(sending: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Effect.flip(sending), (error) =>
+    error instanceof Signer.Error
+      ? Effect.succeed({ error, refusal: Option.getOrThrow(UserOperation.refused(error)) })
+      : Effect.die(error),
+  );
+
+const ascending = (a: bigint, b: bigint) => Number(a - b);
+
+/** The lane of a nonce: its key. */
+const laneOf = ({ nonce }: { readonly nonce: string }) => BigInt(nonce) >> 64n;
+
+anvil("A smart account: what a program is given", (it) => {
+  it.effect("the logs of its own operation, and none of those beside it in the bundle", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      // two accounts of two people, one bundler
+      const send = Effect.gen(function* () {
+        const me = yield* funded;
+        return yield* Tx.submit(giving(token, me));
+      });
+      const alice = Mine(0);
+      const carol = Mine(1);
+      const ofAlice = yield* Effect.provide(send, alice);
+      const ofCarol = yield* Effect.provide(send, carol);
+      const hash = yield* TestBundler.bundle;
+      const all = yield* Eth.getTransactionReceipt(hash);
+      const [one, two] = yield* Effect.all([
+        Effect.provide(Tx.wait(ofAlice), alice),
+        Effect.provide(Tx.wait(ofCarol), carol),
+      ]);
+      const from = (receipts: typeof one) =>
+        receipts[0]!.logs
+          .filter(({ address }) => address === token)
+          .map(({ topics }) => `0x${topics[2]!.slice(26)}`);
+      assert.deepStrictEqual(
+        [from(one), from(two)],
+        [
+          [ofAlice.from, bob],
+          [ofCarol.from, bob],
+        ],
+      );
+      assert.deepStrictEqual([one[0]!.transactionHash, two[0]!.transactionHash], [hash, hash]);
+      // what is left of the bundle: the deployments, the deposits and the end of the checks
+      assert.isTrue(all!.logs.length > one[0]!.logs.length + two[0]!.logs.length);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("a revert found before anybody signs, with the error of the contract", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const me = yield* funded;
+      const error = yield* Effect.flip(Token(token).transfer(bob, 1n).pipe(Tx.send));
+      assert.isTrue(error._tag === "TxReverted" && error.reason instanceof InsufficientBalance);
+      assert.deepStrictEqual(error._tag === "TxReverted" && [error.reason, error.receipts], [
+        new InsufficientBalance({ sender: me, balance: 0n, needed: 1n }),
+        [],
+      ]);
+    }).pipe(Effect.provide(Owned())),
+  );
+
+  it.effect("which call reverted, for an account that says it", () =>
+    Effect.gen(function* () {
+      const deployed = yield* deploySimple("0.8");
+      const token = yield* deploy(TokenCode);
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const error = yield* Effect.flip(
+          Tx.send([Token(token).mint(me, 1n), Token(token).transfer(bob, 2n)]),
+        );
+        assert.deepStrictEqual(error._tag === "TxReverted" && [error.call, error.reason], [
+          1,
+          new InsufficientBalance({ sender: me, balance: 1n, needed: 2n }),
+        ]);
+      }).pipe(
+        Effect.provide(
+          SmartAccount.signer(simple(deployed)).pipe(
+            Layer.provide([TestBundler.layer(), Signer.privateKey(key(0))]),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("a revert in the block, that no estimate could see", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const first = yield* Tx.submit(giving(token, me, 0n));
+        yield* TestBundler.bundle;
+        yield* Tx.wait(first);
+        // each could be done alone
+        const all = Token(token).transfer(bob, 10n);
+        const [one, two] = [yield* Tx.submit(all), yield* Tx.submit(all)];
+        const hash = yield* TestBundler.bundle;
+        const [receipt] = yield* Tx.wait(one);
+        assert.strictEqual(receipt!.transactionHash, hash);
+        const error = yield* Effect.flip(Tx.wait(two, { errors: [InsufficientBalance] }));
+        assert.deepStrictEqual(
+          error._tag === "TxReverted" && [
+            error.reason,
+            error.receipts.map(({ transactionHash }) => transactionHash),
+          ],
+          [new InsufficientBalance({ sender: me, balance: 0n, needed: 10n }), [hash]],
+        );
+      }).pipe(Effect.provide(Mine()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 10n);
+    }).pipe(Effect.provide(Manual)),
+  );
+});
+
+anvil("A smart account: operations at the same time", (it) => {
+  it.effect("each has a lane, and the first one is used again once they are over", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* Tx.send(giving(token, me, 1n));
+        const one = Tx.send(Token(token).transfer(bob, 1n));
+        yield* Effect.all([one, one, one], { concurrency: "unbounded" });
+        yield* one;
+      }).pipe(Effect.provide(Mine()), provide, Effect.provide(TestBundler.layer()));
+      const [first, ...rest] = operations.map(laneOf);
+      assert.strictEqual(first, 0n);
+      assert.deepStrictEqual(rest.slice(0, 3).toSorted(ascending), [0n, 1n, 2n]);
+      assert.isTrue(rest[3]! < 3n);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }),
+  );
+
+  it.effect("start where they are told to, and pass the key that is not for them", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const From = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 8_452n }).pipe(
+        Layer.provide(Signer.privateKey(key(0))),
+      );
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* Tx.send(giving(token, me, 1n));
+        const one = Tx.send(Token(token).transfer(bob, 1n));
+        yield* Effect.all([one, one], { concurrency: "unbounded" });
+      }).pipe(Effect.provide(From), provide, Effect.provide(TestBundler.layer()));
+      assert.deepStrictEqual(operations.map(laneOf).toSorted(ascending), [8_452n, 8_452n, 8_454n]);
+    }),
+  );
+
+  it.effect("of two programs: the one whose nonce was taken goes out on another lane", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        // the same account, in two programs that know nothing of each other
+        const [here, there] = [Mine(), Mine()];
+        const me = yield* Effect.provide(funded, here);
+        const first = yield* Effect.provide(Tx.submit(giving(token, me, 0n)), here);
+        yield* TestBundler.bundle;
+        yield* Effect.provide(Tx.wait(first), here);
+        const give = (amount: bigint) => Tx.submit(Token(token).transfer(bob, amount));
+        const sent = [
+          [here, yield* Effect.provide(give(1n), here)],
+          [there, yield* Effect.provide(give(2n), there)],
+        ] as const;
+        yield* TestBundler.bundle;
+        yield* Effect.forEach(sent, ([layer, pending]) => Effect.provide(Tx.wait(pending), layer));
+      }).pipe(provide);
+      // the third was refused, and sent again
+      assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 0n, 1n]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
+    }).pipe(Effect.provide(Manual)),
+  );
+});
+
+anvil("A smart account: a bundler that does not answer", (it) => {
+  it.effect("is given the same operation again, and the calls run once", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      let lost = 0;
+      // the bundler has the operation, and its answer does not come back
+      const losing = between(
+        (request) => (method, params) =>
+          method === "eth_sendUserOperation" && lost++ === 0
+            ? Effect.andThen(
+                request(method, params),
+                Effect.fail(
+                  new TransportError.TransportError({
+                    reason: { _tag: "Timeout" } as never,
+                    message: "The bundler did not answer",
+                  }),
+                ),
+              )
+            : request(method, params),
+      );
+      yield* Effect.gen(function* () {
+        yield* Tx.send(giving(token, yield* funded));
+      }).pipe(Effect.provide(Mine()), losing, provide, Effect.provide(TestBundler.layer()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      assert.strictEqual(operations.length, 2);
+      assert.deepStrictEqual(operations[0], operations[1]);
+    }),
+  );
+
+  it.effect("or that forgot: the node says what became of the operation", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const forgetting = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationReceipt" ? Effect.succeed(null) : request(method, params),
+      );
+      const [receipt] = yield* Effect.gen(function* () {
+        return yield* Tx.send(giving(token, yield* funded));
+      }).pipe(Effect.provide(Mine()), forgetting, Effect.provide(TestBundler.layer()));
+      assert.strictEqual(receipt!.logs.length, 3);
+    }),
+  );
+
+  it.effect("an operation whose nonce another one used is dropped", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const pending = yield* Tx.submit(giving(token, me));
+        assert(pending._tag === "Handle");
+        const { status } = yield* Signer.Sender;
+        // the same account, through a bundler that was not given that operation
+        yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
+        // two looks: the nonce and the logs may come from two nodes, one a block behind
+        assert.deepStrictEqual(
+          [yield* status(pending), yield* status(pending)],
+          [{ _tag: "pending" }, { _tag: "dropped" }],
+        );
+        // whoever waits for it is told, each time
+        for (const _ of [1, 2]) {
+          assert.strictEqual((yield* Effect.flip(Tx.wait(pending)))._tag, "TxDropped");
+        }
+      }).pipe(Effect.provide(Mine()));
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and so it is when another operation has its lane before anybody asks", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const pending = yield* Tx.submit(giving(token, me));
+        assert(pending._tag === "Handle");
+        const { status } = yield* Signer.Sender;
+        yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
+        const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
+        assert.deepStrictEqual(operations.map(laneOf), [0n, 0n]);
+        assert.strictEqual((yield* status(pending))._tag, "pending");
+        assert.strictEqual((yield* status(pending))._tag, "dropped");
+        // the operation that has the lane now is on its way: the next one is signed once, beside it
+        yield* Tx.submit(Token(token).transfer(bob, 1n));
+        assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 1n]);
+        yield* TestBundler.bundle;
+        yield* Tx.wait(next);
+      }).pipe(Effect.provide(Mine()), provide);
+    }).pipe(Effect.provide(Manual)),
+  );
+});
+
+anvil("A smart account: what is refused", (it) => {
+  it.effect("an account with nothing to pay with: what it has, and what it needs", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const me = yield* Signer.address;
+      const { error, refusal } = yield* refused(Tx.send(giving(token, me)));
+      assert.deepStrictEqual([refusal.reason, refusal.code], ["CannotPay", "AA21"]);
+      assert.match(
+        error.message,
+        new RegExp(
+          `^The account ${me} has 0 ETH on Anvil, and this operation needs up to 0\\.00\\d+ ETH `,
+        ),
+      );
+    }).pipe(Effect.provide(Owned())),
+  );
+
+  it.effect("a signature of somebody who is no owner", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const me = yield* Effect.provide(
+        Effect.gen(function* () {
+          const me = yield* funded;
+          yield* Tx.send(giving(token, me));
+          return me;
+        }),
+        Owned(),
+      );
+      const { refusal } = yield* refused(Tx.send(Token(token).transfer(bob, 1n))).pipe(
+        Effect.provide(Owned(1, { existing: { address: me, ownerIndex: 0 } })),
+      );
+      assert.deepStrictEqual([refusal.reason, refusal.code], ["Signature", "AA24"]);
+      // said before anything is asked: this key is not in the address
+      const error = yield* Effect.flip(
+        Effect.provide(Signer.address, Owned(1, { owners: [accounts[0]!.address] })),
+      );
+      assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+    }),
+  );
+
+  it.effect("what an operation has no place for, before anything is asked", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const one = Token(token).transfer(bob, 1n);
+      const reasons = [
+        yield* Effect.flip(Tx.send({ data: "0x00" })),
+        yield* Effect.flip(Tx.send(one, { fields: { nonce: 4 } })),
+        yield* Effect.flip(
+          Tx.send(one, { capabilities: { paymasterService: { url: "https://example.com" } } }),
+        ),
+        yield* Effect.flip(Signer.signTransaction(one)),
+      ];
+      assert.deepStrictEqual(
+        reasons.map((error) => error._tag === "TxUnsupported" && error.reason),
+        ["creation", "signing", "capability", "signing"],
+      );
+    }).pipe(Effect.provide(Owned())),
+  );
+});
