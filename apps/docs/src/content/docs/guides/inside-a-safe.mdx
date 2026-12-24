@@ -269,7 +269,7 @@ reload it shows `…` until the owners have executed. Show `progress` there inst
 | **Calls may revert days later**, when they are executed | the whole transaction reverts: the state stays `Confirmed`, and an owner can try again. [Simulate](/guides/simulation/) before you ask for signatures |
 | **An owner may set a gas limit** for the calls, in Safe\{Wallet} | calls that revert use up the nonce: the state is `Failed`, for good |
 | **The wallet decides the gas and the fees** | [`Tx.fields`](/reference/tx/options/) are refused, with `TxUnsupported` |
-| **A Safe deploys nothing itself** | `Tx.submit` refuses a deployment, with `TxUnsupported`. Call a factory contract |
+| **A Safe deploys nothing itself** | `Tx.send` refuses a deployment, and a list that has one, with `TxUnsupported`. [`Deploy.deterministic`](/reference/deploy/#deterministic) goes through a factory |
 | **Anyone can look at a Safe**, without being an owner | [`SafeApp.info`](/reference/safe/app/info/) says `readOnly: true`: hide the button |
 | **An owner may choose "Add to batch"** | Safe\{Wallet} keeps the calls for later and tells your page nothing: `Tx.submit` goes on waiting. A reload gives the button back |
 | **A Safe over WalletConnect, or another smart account**, needs none of these layers | one call goes by `wallet_sendCalls` when its wallet runs calls as one: see [One call of a contract account](/reference/signer/wallet/#one-call-of-a-contract-account) |

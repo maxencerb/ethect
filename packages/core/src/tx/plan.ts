@@ -20,7 +20,8 @@
  * take one in a batch. Under "auto" it is a step of its own, with the calls before it in one step
  * and those after it in another. Under "atomic" it is TxUnsupported "creation". So is a list that
  * has one, under any batch, for a signer that deploys nothing (`creates: false`): it is asked what
- * it can do before any call goes out.
+ * it can do before any call goes out. So it is for a wallet that runs calls as one for an account
+ * that is a contract (`eth_getCode`): it takes each call as a batch, a lone one too.
  * ```
  */
 import { Effect } from "effect";
@@ -32,6 +33,7 @@ import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
+import * as Account from "../signer/wallet/account.ts";
 import type * as Transport from "../transport/service.ts";
 import { creation, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
@@ -125,7 +127,12 @@ export const plan: <
   if (calls.length < 2 || (batch === "never" && !deploys)) return each;
   const signer = yield* Sender;
   const can = yield* signer.capabilities(from, chainId);
-  if (deploys && can.creates === false) return yield* createsNothing();
+  if (deploys) {
+    const nothing =
+      can.creates === false ||
+      (can.atomic === "supported" && !can.unattended && (yield* Account.make()(from, chainId)));
+    if (nothing) return yield* createsNothing();
+  }
   if (batch === "never") return each;
   if (can.atomic !== "unsupported") {
     if (batch === "atomic" && deploys) return yield* creation();

@@ -53,7 +53,8 @@ What `batch` gives for several calls, by what the signer says of itself
   a call that goes with the others.
 - **A signer that deploys nothing refuses a list with a deployment**, under any `batch`: its
   [`capabilities`](/reference/signer/accounts/#capabilities) have `creates: false`. It is
-  `TxUnsupported`, `"creation"`, before any call goes out.
+  `TxUnsupported`, `"creation"`, before any call goes out. A wallet whose account is a contract, such
+  as a Safe, is one too: the node is asked for the code of the account.
 - **A step that is not atomic** is sent together and not as one. With a local key the calls
   are transactions with nonces in a row: a later one can fail after an earlier one is mined.
 

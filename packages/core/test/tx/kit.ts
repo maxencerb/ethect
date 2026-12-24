@@ -71,7 +71,7 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
   return { asked, account, provide: Effect.provideService(Signer.Sender, service) };
 };
 
-/** A node that says its chain and nothing else: what planning asks of a transport. */
+/** A node that says its chain, and that no account is a contract: what planning asks of a transport. */
 export const onChain = (chainId: number) =>
   Effect.provideService(
     Transport.Transport,
@@ -79,7 +79,9 @@ export const onChain = (chainId: number) =>
       request: (method) =>
         method === "eth_chainId"
           ? Effect.succeed(`0x${chainId.toString(16)}`)
-          : Effect.die(new Error(`The node was asked ${method}`)),
+          : method === "eth_getCode"
+            ? Effect.succeed("0x")
+            : Effect.die(new Error(`The node was asked ${method}`)),
     }),
   );
 

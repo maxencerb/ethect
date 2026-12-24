@@ -59,6 +59,24 @@ anvil("One call, with a wallet like Safe", (it) => {
     }).pipe(quickly),
   );
 
+  it.effect("refuses a list with a deployment before any of it goes out", () =>
+    Effect.gen(function* () {
+      const { wallet, transfer } = yield* world;
+      for (const batch of ["auto", "never"] as const) {
+        const failure = yield* Tx.send([transfer, { data: "0x6000" }], { batch }).pipe(
+          Effect.flip,
+          Effect.provide(Signer.wallet(wallet.provider)),
+        );
+        assert.instanceOf(failure, Tx.Unsupported);
+        assert.strictEqual(failure.reason, "creation");
+        assert.include(failure.message, "Deploy.deterministic");
+      }
+      const asked = yield* methods(wallet);
+      assert.notInclude(asked, "wallet_sendCalls");
+      assert.notInclude(asked, "eth_sendTransaction");
+    }).pipe(quickly),
+  );
+
   it.effect("refuses transaction fields before anything is signed", () =>
     Effect.gen(function* () {
       const { wallet, transfer } = yield* world;
