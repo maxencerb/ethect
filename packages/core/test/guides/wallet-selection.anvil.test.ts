@@ -116,7 +116,10 @@ anvil("guide: let the user pick a wallet", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const refusing = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const refusing = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.succeed(false),
+      });
       const { run, click, useConnection } = yield* ethect(Wallets.of([wallet.wallet]));
 
       // `onPick`, as the page has it: `show` is the `setState` of a line under the picker.

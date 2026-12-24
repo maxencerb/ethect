@@ -29,7 +29,7 @@ anvil("reference: TestWallet", (it) => {
       const [alice, bob] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({
         accounts: [alice!],
-        approve: (request) => request.method !== "eth_sendTransaction",
+        approve: (request) => Effect.succeed(request.method !== "eth_sendTransaction"),
       });
       const sent = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
         Effect.as(true),

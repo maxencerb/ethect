@@ -19,10 +19,11 @@ const user = (...refused: ReadonlyArray<string>) => {
   const prompts: Array<string> = [];
   return {
     prompts,
-    approve: ({ method }: { readonly method: string }) => {
-      prompts.push(method);
-      return !refused.includes(method);
-    },
+    approve: ({ method }: { readonly method: string }) =>
+      Effect.sync(() => {
+        prompts.push(method);
+        return !refused.includes(method);
+      }),
   };
 };
 
@@ -365,7 +366,10 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
     Effect.gen(function* () {
       const { alice, token, vault, calls } = yield* depositing();
       let asked = 0;
-      const { sign } = yield* wallet({ atomic: "unsupported", approve: () => ++asked < 2 });
+      const { sign } = yield* wallet({
+        atomic: "unsupported",
+        approve: () => Effect.sync(() => ++asked < 2),
+      });
       const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
       assert.instanceOf(error, Signer.Rejected);
       assert.strictEqual(yield* Token(token).allowance(alice, vault), 40n);

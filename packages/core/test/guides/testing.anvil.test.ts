@@ -57,7 +57,10 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
     it.effect("is not sent when the user refuses", () =>
       Effect.gen(function* () {
         const [alice, bob] = yield* Eth.accounts();
-        const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+        const wallet = yield* TestWallet.make({
+          accounts: [alice!],
+          approve: () => Effect.succeed(false),
+        });
         const outcome = yield* pay(bob!).pipe(Effect.provide(Signer.wallet(wallet.provider)));
         assert.strictEqual(outcome, "refused");
         assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);

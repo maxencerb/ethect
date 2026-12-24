@@ -9,6 +9,7 @@ import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
 import type * as Method from "../rpc/Method.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
@@ -19,7 +20,14 @@ import * as Batch from "./batch.ts";
 import * as MockProvider from "./MockProvider.ts";
 import * as Quirks from "./quirks.ts";
 
+export { announce } from "./announce.ts";
 export { profiles } from "./profiles.ts";
+
+/** A request of the page, as it was sent. */
+export interface Request {
+  readonly method: string;
+  readonly params?: unknown;
+}
 
 /**
  * A wallet as it really answers, where that differs from EIP-5792: read in its
@@ -45,8 +53,11 @@ export interface Options {
   readonly accounts: ReadonlyArray<Address.Address>;
   /** What `wallet_getCapabilities` says. `"none"`: the wallet has no EIP-5792. */
   readonly atomic?: "supported" | "ready" | "unsupported" | "none";
-  /** What the user answers to a prompt. Default: yes to everything. */
-  readonly approve?: (request: { readonly method: string; readonly params?: unknown }) => boolean;
+  /**
+   * What the user answers to a prompt, for as long as they take: the request waits. Default: yes
+   * to everything.
+   */
+  readonly approve?: (request: Request) => Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
   readonly chains?: ReadonlyArray<number>;
   /** Answers as that wallet does, where it differs from EIP-5792. Default: as EIP-5792 says. */
@@ -56,6 +67,57 @@ export interface Options {
    * password, which nobody types.
    */
   readonly silent?: ReadonlyArray<string>;
+  /**
+   * Whether the page may read the accounts from the start, as one that was connected before.
+   * `false`: a first visit. `eth_accounts` answers none, until the user approves
+   * `eth_requestAccounts`. Default `true`.
+   */
+  readonly permitted?: boolean;
+  /**
+   * What `memory` gave of the wallet as it was, before the page was loaded again. It says the
+   * accounts, whether the page may read them and the chain, in place of the options above.
+   */
+  readonly memory?: Memory | null;
+}
+
+/**
+ * What a wallet remembers of a page that is closed: plain data, which `JSON.stringify` writes
+ * and `JSON.parse` reads.
+ */
+export interface Memory {
+  /** Its accounts, the first being the one its user picked. */
+  readonly accounts: ReadonlyArray<Address.Address>;
+  /** Whether the page may read them. */
+  readonly permitted: boolean;
+  /** The chain its user picked. None: it is on the node's. */
+  readonly chainId?: number;
+  /** The chains it knows, but for the node's. */
+  readonly chains: ReadonlyArray<number>;
+  /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
+  readonly upgraded: ReadonlyArray<Address.Address>;
+  /** The batches it sent, for `wallet_getCallsStatus`. */
+  readonly batches: ReadonlyArray<{
+    readonly id: string;
+    readonly hash: Hash.Hash;
+    readonly from: Address.Address;
+    readonly chainId: number;
+  }>;
+  /** The accounts that have the code of a batch, with their own, which it puts back. */
+  readonly placed: ReadonlyArray<{
+    readonly account: Address.Address;
+    readonly own: Hex.Hex;
+    readonly pending: ReadonlyArray<Hash.Hash>;
+  }>;
+}
+
+/** What a wallet says of itself as it announces itself to a page. */
+export interface Announcement {
+  /** Its reverse domain name, which `Connection` remembers it by. Default `"test.wallet"`. */
+  readonly id?: string;
+  /** Default `"Test wallet"`. */
+  readonly name?: string;
+  /** A data URI of an image. Default: a grey wallet. */
+  readonly icon?: string;
 }
 
 /** A wallet a test controls: what it answers, which account and chain it is on. */
@@ -64,9 +126,7 @@ export interface TestWallet {
   /** The same, as a wallet for `Wallets.of`. */
   readonly wallet: Wallets.Wallet;
   /** Every request it received, in order. */
-  readonly requests: Effect.Effect<
-    ReadonlyArray<{ readonly method: string; readonly params?: unknown }>
-  >;
+  readonly requests: Effect.Effect<ReadonlyArray<Request>>;
   /** How many listeners one of its events has. */
   readonly listenerCount: (event: string) => Effect.Effect<number>;
   readonly setAccounts: (accounts: ReadonlyArray<Address.Address>) => Effect.Effect<void>;
@@ -77,6 +137,8 @@ export interface TestWallet {
    * password. Done once those requests are answered.
    */
   readonly unlock: Effect.Effect<void>;
+  /** What it remembers now, for the `memory` of the wallet that takes its place. */
+  readonly memory: Effect.Effect<Memory>;
 }
 
 type Failure = MockProvider.Failure;
@@ -113,22 +175,25 @@ export const make = (
 ): Effect.Effect<TestWallet, never, Transport.Transport | Scope.Scope> =>
   Effect.gen(function* () {
     const transport = yield* Transport.Transport;
-    const batches = yield* Batch.make;
-    const { atomic = "supported", approve = () => true } = options;
+    const { atomic = "supported", approve = () => Effect.succeed(true) } = options;
+    const memory = options.memory ?? undefined;
+    const batches = yield* Batch.resume(memory?.placed ?? []);
     // Only for its events: the calls are answered here.
     const events = MockProvider.make([]);
-    const log: Array<{ readonly method: string; readonly params?: unknown }> = [];
+    const log: Array<Request> = [];
 
-    let accounts = options.accounts;
+    let accounts = memory?.accounts ?? options.accounts;
     let connected = true;
+    /** Whether the page may read the accounts. */
+    let permitted = memory?.permitted ?? options.permitted ?? true;
     /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
-    const upgraded = new Set<Address.Address>();
+    const upgraded = new Set(memory?.upgraded);
     /** The batches sent, by id. */
-    const sent = new Map<string, { readonly hash: Hash.Hash; readonly chainId: number }>();
+    const sent = new Map(memory?.batches.map(({ id, ...batch }) => [id, batch]));
     // Chains: those given, the first being the one the wallet starts on. Not given, the node's.
     const given = options.chains?.length ? options.chains : undefined;
-    const added = new Set(given);
-    let picked = given?.[0];
+    const added = new Set([...(given ?? []), ...(memory?.chains ?? [])]);
+    let picked = memory?.chainId ?? given?.[0];
 
     /** Asks the node, and answers with its failure as a wallet passes it on. */
     const node = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
@@ -148,9 +213,12 @@ export const make = (
       events.emit("chainChanged", `0x${id.toString(16)}`);
     };
 
-    /** The account a request is for: the one it names, which the wallet must hold, or the first. */
-    const holding = (account: Address.Address | undefined = accounts[0]) =>
-      account !== undefined && accounts.includes(account)
+    /** The accounts the page may read. */
+    const shown = () => (permitted ? accounts : []);
+
+    /** The account a request is for: the one it names, which the page must be given, or the first. */
+    const holding = (account: Address.Address | undefined = shown()[0]) =>
+      account !== undefined && shown().includes(account)
         ? Effect.succeed(account)
         : refusal(4100, `The wallet does not hold ${account ?? "any account"}`);
 
@@ -173,7 +241,9 @@ export const make = (
       method: method.method,
       respond: (params) => {
         const request = { method: method.method, params };
-        const asked = Effect.suspend(() => (approve(request) ? Effect.void : rejected));
+        const asked = Effect.suspend(() => approve(request)).pipe(
+          Effect.flatMap((yes) => (yes ? Effect.void : rejected)),
+        );
         // The method types what `respond` takes and gives: the glue to the handler does not.
         return MockProvider.handler<Method.Any>(method, (...args) =>
           respond(asked, ...(args as Parameters<M>)),
@@ -217,14 +287,14 @@ export const make = (
             );
           }
           if (statusOf(account) === "ready") {
-            if (!approve({ method: "upgrade", params: [account] })) {
+            if (!(yield* approve({ method: "upgrade", params: [account] }))) {
               return yield* refusal(5750, "The user rejected the upgrade of the account");
             }
             upgraded.add(account);
           }
           yield* asked;
           const hash = yield* node(batches.send(account, batch));
-          sent.set(id ?? hash, { hash, chainId });
+          sent.set(id ?? hash, { hash, from: account, chainId });
           return { id: id ?? hash };
         }),
       ),
@@ -244,8 +314,13 @@ export const make = (
     ];
 
     const handlers: ReadonlyArray<MockProvider.Handler> = [
-      serve(Wallet.requestAccounts, (asked) => Effect.as(asked, accounts)),
-      serve(Wallet.accounts, () => Effect.succeed(accounts)),
+      serve(Wallet.requestAccounts, (asked) =>
+        Effect.map(asked, () => {
+          permitted = true;
+          return accounts;
+        }),
+      ),
+      serve(Wallet.accounts, () => Effect.sync(shown)),
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
@@ -303,16 +378,17 @@ export const make = (
         ? []
         : Quirks.of(options.like, {
             atomic,
-            accounts: () => accounts,
+            accounts: shown,
             chain,
             known,
             statusOf,
             standing: (hash) => node(Batch.standing(hash)),
+            ops: new Map([...sent.values()].map(({ hash, ...op }) => [hash, op])),
             standard: (method, params) => respond(handlers, method, params),
           });
 
     /** The answer to a request: the wallet's own, or the node's for what the wallet leaves to it. */
-    const answer = ({ method, params = [] }: (typeof log)[number]) => {
+    const answer = ({ method, params = [] }: Request) => {
       if (!connected) return Effect.fail(disconnected);
       // Before anything else: an account whose batch is mined has its own code back.
       return Effect.andThen(
@@ -325,7 +401,7 @@ export const make = (
     const silent = new Set(options.silent);
     const unlocked = yield* Deferred.make<void>();
     const held: Array<Promise<unknown>> = [];
-    const waiting = (request: (typeof log)[number]) =>
+    const waiting = (request: Request) =>
       silent.has(request.method) && !Deferred.isDoneUnsafe(unlocked)
         ? Effect.andThen(
             Deferred.await(unlocked),
@@ -354,7 +430,8 @@ export const make = (
       setAccounts: (next) =>
         Effect.sync(() => {
           accounts = next;
-          events.emit("accountsChanged", next);
+          // A page the user did not connect is told nothing.
+          if (permitted) events.emit("accountsChanged", next);
         }),
       setChain: (id) =>
         Effect.sync(() => {
@@ -370,5 +447,14 @@ export const make = (
         Deferred.succeed(unlocked, undefined),
         Effect.promise(() => Promise.all(held)),
       ),
+      memory: Effect.map(batches.placed, (placed) => ({
+        accounts,
+        permitted,
+        ...(picked === undefined ? {} : { chainId: picked }),
+        chains: [...added],
+        upgraded: [...upgraded],
+        batches: [...sent].map(([id, batch]) => ({ id, ...batch })),
+        placed,
+      })),
     };
   });

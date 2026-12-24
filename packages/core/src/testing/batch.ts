@@ -69,6 +69,13 @@ export const standing = (
     return (yield* ask(getTransactionByHash(hash))) === null ? "dropped" : "pending";
   });
 
+/** An account with `Batch.sol`'s code, as it is written down: see {@link Batches.placed}. */
+export interface Lent {
+  readonly account: Address.Address;
+  readonly own: Hex.Hex;
+  readonly pending: ReadonlyArray<Hash.Hash>;
+}
+
 /** An account that has `Batch.sol`'s code for now, and the batches that still need it there. */
 interface Placed {
   readonly transport: Transport["Service"];
@@ -92,16 +99,28 @@ export interface Batches {
   ) => Effect.Effect<Hash.Hash, Error, Transport>;
   /** Puts back the code of every account whose batches are all mined or dropped. */
   readonly settle: Effect.Effect<void, Error>;
+  /** The accounts that have `Batch.sol`'s code now, with the code to put back. */
+  readonly placed: Effect.Effect<ReadonlyArray<Lent>>;
 }
 
 /**
  * Batches that leave no account changed: when the scope closes, every account
  * that still has `Batch.sol`'s code gets its own back.
  */
-export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(function* () {
+export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.suspend(() => over([]));
+
+/** The same, over accounts of the node in context that `Batches.placed` said have the code. */
+export const resume = (
+  lent: ReadonlyArray<Lent>,
+): Effect.Effect<Batches, never, Scope.Scope | Transport> =>
+  Transport.use((transport) =>
+    over(lent.map((entry) => ({ ...entry, transport, pending: new Set(entry.pending) }))),
+  );
+
+const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
   // One change of code at a time: a second batch must not take the first one's code for the account's own.
   const lock = yield* Semaphore.make(1);
-  const placed = new Set<Placed>();
+  const placed = new Set<Placed>(found);
 
   const restore = (entry: Placed) =>
     ask(setCode(entry.account, entry.own)).pipe(
@@ -151,5 +170,8 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
   yield* Effect.addFinalizer(() =>
     Effect.forEach([...placed], (entry) => Effect.ignore(restore(entry)), { discard: true }),
   );
-  return { send, settle };
+  const lent = Effect.sync(() =>
+    [...placed].map(({ account, own, pending }) => ({ account, own, pending: [...pending] })),
+  );
+  return { send, settle, placed: lent } satisfies Batches;
 });

@@ -1,13 +1,13 @@
 /** The wallet and the signer of the testing kit, as a test of an application uses them. */
 import { Address, type Eip1193, type Signer, type Transport, type Wallets } from "@ethect/core";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
-import type { Effect, Layer, Scope } from "effect";
+import { Effect, type Layer, type Scope } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 export const wallet = TestWallet.make({
   accounts: [Address.zero],
   atomic: "ready",
-  approve: ({ method }) => method !== "eth_sendTransaction",
+  approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
   chains: [31337],
 });
 // over the node in context, undone with the scope, and it cannot fail to be made

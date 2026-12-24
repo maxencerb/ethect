@@ -123,7 +123,7 @@ anvil("reference: Signer.wallet", (it) => {
   it.effect("one call: nothing is sent when the user refuses", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const { sign } = yield* wallet({ approve: () => false });
+      const { sign } = yield* wallet({ approve: () => Effect.succeed(false) });
       assert.isUndefined(yield* pay(bob, 5n).pipe(sign));
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
     }).pipe(quickly),

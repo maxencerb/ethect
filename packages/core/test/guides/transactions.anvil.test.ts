@@ -125,7 +125,10 @@ anvil("guides/transactions", (it) => {
     Effect.gen(function* () {
       const { alice, usdc, vault } = yield* addresses;
       const before = yield* Eth.getTransactionCount(alice, "pending");
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.succeed(false),
+      });
       const refused = outcome(usdc, vault, 40n).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );

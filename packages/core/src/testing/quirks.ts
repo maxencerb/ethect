@@ -32,6 +32,8 @@ export interface Wallet {
   readonly standing: (
     hash: Hash.Hash,
   ) => Effect.Effect<Receipt.Receipt | "pending" | "dropped", Failure>;
+  /** The batches it sent, by the hash of their transaction: those of before a reload are there. */
+  readonly ops: Map<string, { readonly from: Address.Address; readonly chainId: number }>;
   /** What a wallet that answers as EIP-5792 writes it answers. */
   readonly standard: (method: string, params: unknown) => Effect.Effect<unknown, unknown>;
 }
@@ -81,7 +83,7 @@ const without = (code: number, message: (method: string) => string) =>
  */
 const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   /** What its activity keeps of a batch, by the hash of its transaction. */
-  const ops = new Map<string, { readonly from: Address.Address; readonly chainId: number }>();
+  const ops = wallet.ops;
   /** Its answer when it finds nothing: the same for every id it cannot read. */
   const invalid = refusal(-32602, "invalid identifier passed");
 

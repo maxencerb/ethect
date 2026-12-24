@@ -58,7 +58,7 @@ const user = () => {
   const prompts: Array<string> = [];
   return {
     prompts,
-    approve: ({ method }: { readonly method: string }) => prompts.push(method) > 0,
+    approve: ({ method }: TestWallet.Request) => Effect.sync(() => prompts.push(method) > 0),
   };
 };
 

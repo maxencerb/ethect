@@ -242,7 +242,7 @@ anvil("guide: talk to a wallet directly", (it) => {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
-        approve: ({ method }) => method !== "personal_sign",
+        approve: ({ method }) => Effect.succeed(method !== "personal_sign"),
       });
       const over = Effect.provide(Eip1193.layer(wallet.provider));
       const message = Hex.fromUtf8("Sign in to Example");

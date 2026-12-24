@@ -106,7 +106,10 @@ anvil("guides/errors", (it) => {
   it.effect("a user who refuses is `SignerRejected`, caught by its tag", () =>
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.succeed(false),
+      });
       const text = yield* giveMessage(nft, bob, 1n).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );
