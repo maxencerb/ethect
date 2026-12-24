@@ -21,7 +21,7 @@ import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf } from "../../internal/content.ts";
-import { blobbed, set, uncreatable } from "../../internal/fields.ts";
+import { set } from "../../internal/fields.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -36,6 +36,7 @@ import { carrying, ownOf, unsigned } from "./authorizations.ts";
 import { Broadcast } from "./broadcast.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
+import { assemble, feesOf, possible, type Prepared, sendable } from "./drafts.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import * as Look from "./look.ts";
@@ -50,9 +51,6 @@ import {
   type Signatures,
   signer,
 } from "./signs.ts";
-
-/** A transaction with every field decided but its nonce, which is taken last. */
-type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce" | "sidecar">;
 
 /**
  * The account as its calls find it, when it delegates in the transaction that carries them.
@@ -69,32 +67,6 @@ interface Standing {
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
-
-const unsendable = (message: string) => new TxUnsupported({ reason: "signing", message });
-
-/**
- * The fields a transaction is sent with, unless they are of one that is not sent from here. Only
- * what `Tx.Fields` names is taken: the call is the one that was given.
- */
-const sendable = (
-  fields: Tx.Fields,
-  request: Pick<Parameters<Sender["Service"]["submit"]>[0], "delegate" | "fields">,
-): Effect.Effect<Tx.Fields, TxUnsupported> => {
-  const { sidecar } = fields;
-  if (sidecar !== undefined) return Effect.fromResult(sidecar.prepare(set(fields), request));
-  return blobbed(fields)
-    ? Effect.fail(unsendable("The blobs are not there: set `sidecar`, which Blob.sidecar makes"))
-    : Effect.succeed(set(fields));
-};
-
-/** A transaction as it would be signed, for whether it can be: its bytes are not kept. */
-const signable = (transaction: Unsigned) => {
-  const refused = uncreatable(transaction, transaction);
-  if (refused !== undefined) return Effect.fail(refused);
-  return Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
-    reason === "UnsupportedType" ? unsendable(message) : failed("Unknown", message),
-  );
-};
 
 /**
  * What a transaction went out with, as the fields that would send it again:
@@ -135,49 +107,6 @@ export const sender = (
     return { raw, hash: Hash.keccak256(bytes) };
   });
 
-  /** Every transaction with all but its nonce, from the fees and the gas of each. */
-  const assemble = (
-    chainId: number,
-    calls: ReadonlyArray<Call.Encoded>,
-    fields: ReadonlyArray<Tx.Fields>,
-    fees: ReadonlyArray<Tx.Fields>,
-    gas: ReadonlyArray<bigint | undefined>,
-  ): ReadonlyArray<Prepared> =>
-    calls.map((call, index) => ({
-      ...call,
-      ...fields[index],
-      ...fees[index],
-      chainId,
-      gas: gas[index] ?? 0n,
-    }));
-
-  /** The fees of each transaction. */
-  const feesOn = (fields: ReadonlyArray<Tx.Fields>, market: Fees.Market) =>
-    Effect.forEach(fields, (fields) => {
-      const fees = Fees.of(fields, market);
-      return fields.sidecar?.priced(fees, fields, market !== Fees.nothing) ?? fees;
-    });
-
-  /**
-   * What is impossible is found before the node is asked anything: a type that
-   * is not sent from here, a deployment that carries authorizations, a tip
-   * above its cap, several calls on a chain that measures none together. Each
-   * transaction is tried with nothing for what is still to be asked.
-   */
-  const possible = Effect.fnUntraced(function* (
-    chainId: number,
-    calls: ReadonlyArray<Call.Encoded>,
-    fields: ReadonlyArray<Tx.Fields>,
-  ) {
-    yield* Gas.measurable(chainId, fields);
-    const fees = yield* feesOn(fields, Fees.nothing);
-    const gas = fields.map(({ gas }) => gas);
-    // encoded and not hashed: whether it can be is all that is asked here
-    yield* Effect.forEach(assemble(chainId, calls, fields, fees, gas), (draft) =>
-      signable({ ...draft, nonce: draft.nonce ?? 0 }),
-    );
-  });
-
   /**
    * Every transaction with all but its nonce: what `fields` set, and the
    * node's suggestion for the rest.
@@ -200,7 +129,10 @@ export const sender = (
       {
         own: Effect.mapError(
           Effect.all(
-            { fees: feesOn(fields, market), gas: measure(market.blockGas) },
+            {
+              fees: Effect.forEach(fields, (fields) => feesOf(fields, market)),
+              gas: measure(market.blockGas),
+            },
             { concurrency: "unbounded" },
           ),
           explained,

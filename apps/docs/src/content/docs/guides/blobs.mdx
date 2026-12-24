@@ -142,7 +142,10 @@ const costNow = (data: Uint8Array) =>
   });
 ```
 
-The transaction pays its ordinary gas too. By default, a send accepts up to twice the current blob
+The transaction pays its ordinary gas too. [`Tx.estimate`](/reference/tx/estimate/#blobs) counts
+both, once the sidecar is made.
+
+By default, a send accepts up to twice the current blob
 price. Set `maxFeePerBlobGas`, beside `sidecar`, to accept more or less. The receipt says what was
 paid: `blobGasUsed` and `blobGasPrice`.
 

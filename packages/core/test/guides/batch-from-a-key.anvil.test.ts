@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Logger, Option } from "effect";
 import { type Address, Call, Delegation, Err, Ev, Erc20, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -31,7 +31,7 @@ const settle = (signed: Signer.Signed, calls: Calls) =>
   Effect.gen(function* () {
     yield* Eth.sendRawTransaction(signed.raw).pipe(
       // "already known", or "nonce too low" once it is mined: the wait says which
-      Effect.catchTag("RpcError", (error) => Effect.logDebug(error.message)),
+      Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
     );
     const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { errors: Err.of(calls) });
     return receipt;
@@ -69,7 +69,16 @@ anvil("guides/batch-from-a-key", (it) => {
       assert.strictEqual(yield* Erc20(token).balanceOf(bob.address), 0n);
 
       const receipt = yield* settle(signed, calls);
-      const again = yield* settle(signed, calls);
+      const logs: Array<string> = [];
+      const again = yield* settle(signed, calls).pipe(
+        Effect.provide(
+          Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
+        ),
+      );
+      assert.isTrue(
+        logs.some((line) => /level=WARN.*(nonce too low|already)/i.test(line)),
+        logs[0],
+      );
       assert.deepStrictEqual([receipt!.status, receipt!.type], ["success", "eip7702"]);
       assert.strictEqual(again!.transactionHash, receipt!.transactionHash);
       assert.strictEqual(yield* Erc20(token).balanceOf(bob.address), 5n);

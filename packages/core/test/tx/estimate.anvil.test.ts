@@ -3,7 +3,8 @@ import { Effect, Redacted } from "effect";
 import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
-import { InsufficientBalance, Token, Vault } from "../contract/definitions.ts";
+import { Failed, InsufficientBalance, Probe, Token, Vault } from "../contract/definitions.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -222,6 +223,16 @@ anvil("a send the node refuses", (it) => {
         Call.stateOverride({ [token]: { code: "0x600160005260206000f3" } }),
       );
       assert.isTrue(fields[0]!.gas! > 21_000n && fields[0]!.gas! < 40_000n);
+      // an account that cannot pay is measured on that state too, with a balance beside it
+      const place = `0x${"cc".repeat(20)}` as Address.Address;
+      const error = yield* Tx.estimate(
+        [
+          { to: bob, value: 10n ** 18n },
+          { to: place, data: Probe.fail() },
+        ],
+        { from: poor },
+      ).pipe(Call.stateOverride({ [place]: { code: ProbeCode.runtime } }), Effect.flip);
+      assert.isTrue(error._tag === "TxReverted" && error.reason instanceof Failed);
       const [listed] = [yield* Effect.flip(Tx.estimate(call, { from: poor, fields: [{}, {}] }))];
       assert.strictEqual(listed._tag === "TxUnsupported" && listed.reason, "signing");
     }),

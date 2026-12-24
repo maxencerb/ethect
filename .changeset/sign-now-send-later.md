@@ -28,4 +28,10 @@ The guide "Batch from a key" has new parts: what a batch costs, "Sign now, send 
 
 **Fix: `Tx.submit(call, { fields: { authorizationList } })` to an account that gets its code in that transaction.** It failed with `Tx.NoContract` when the call was given to it and not a step. `Tx.send` was right.
 
-**Breaking: `Tx.estimate` refuses what a send refuses.** A list of `fields` that has not one set per call fails with `Tx.Unsupported` `"signing"`, and a deployment with an authorization or with blobs with `"creation"`. Before, a list of another length was priced without a word, and such a deployment was left to the node.
+**Breaking: `Tx.estimate` refuses what a send refuses.** Before, each of these was priced without a word, or left to the node:
+
+- a list of `fields` that has not one set per call, and a `nonce` or an `authorizationList` given once for several calls: `Tx.Unsupported` `"signing"`
+- a deployment with an authorization: `Tx.Unsupported` `"creation"`
+- a `maxPriorityFeePerGas` above its `maxFeePerGas`: `Signer.Error` `"Unknown"`
+
+**Fix: `Tx.estimate` of a call an account makes to itself, when it cannot pay.** Code of the account that lacks ether for its calls reverts in its own words, and that was given as the reason. It is measured once more with a balance that pays anything, as other calls were.

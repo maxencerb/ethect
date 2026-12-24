@@ -594,6 +594,68 @@ anvil("an estimate with Tx.delegate around it", (it) => {
       assert.strictEqual(poor.fields[0]!.gas, cost.fields[0]!.gas);
     }).pipe(Effect.provide(Alice), quickly),
   );
+
+  it.effect("prices a batch that pays more ether than the account holds", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const probe = yield* deploy(ProbeCode);
+      const calls = [
+        { to: bob.address, value: 3n },
+        { to: carol.address, value: 4n },
+      ];
+      const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+      const cost = Tx.estimate({ to: alice.address, data }, options).pipe(
+        Tx.delegate(simple7702.address),
+      );
+      const rich = yield* cost;
+      // the code of the account reverts, with words of its own: the node refuses nothing
+      yield* Anvil.setBalance(alice.address, 5n);
+      const poor = yield* cost;
+      assert.strictEqual(poor.fields[0].gas, rich.fields[0].gas);
+
+      // a revert that no balance mends is the call's own
+      const counter = Counting.make();
+      const error = yield* Effect.flip(
+        Tx.estimate({ to: alice.address, data: Probe.fail() }, options).pipe(
+          Tx.delegate(probe),
+          counter.provide,
+        ),
+      );
+      assert.isTrue(error._tag === "TxReverted" && error.reason instanceof Failed);
+      // one simulation of each of the two states, with the authorization and without it
+      assert.isAtMost(counter.count("eth_estimateGas"), 4);
+
+      // the account delegates already: its batch is priced as the first one was
+      yield* Anvil.setBalance(alice.address, 10n ** 18n);
+      yield* Delegation.set(simple7702.address);
+      const later = Tx.estimate({ to: alice.address, data }, options);
+      const { fields } = yield* later;
+      yield* Anvil.setBalance(alice.address, 5n);
+      assert.strictEqual((yield* later).fields[0].gas, fields[0].gas);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("refuses the types a transaction with an authorization is not of, as a signature", () =>
+    Effect.gen(function* () {
+      const step = Tx.delegate(simple7702.address);
+      for (const fields of [
+        { gasPrice: 1n },
+        { type: "legacy" },
+        { type: "eip2930" },
+        { type: "eip1559" },
+      ] as const) {
+        const counter = Counting.make();
+        const priced = yield* Effect.flip(
+          Tx.estimate(pay, { ...options, fields }).pipe(step, counter.provide),
+        );
+        const signed = yield* Effect.flip(Signer.signTransaction(pay, { fields }).pipe(step));
+        // the words of the signature: a type with no place for the authorization, or a field too many
+        assert.deepStrictEqual<unknown>(priced, signed);
+        assert.include(priced.message, "is not a field of a transaction of type");
+        assert.lengthOf(counter.requests, 0);
+      }
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 });
 
 anvil("a submit whose fields give an account its code", (it) => {

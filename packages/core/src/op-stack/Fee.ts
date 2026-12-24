@@ -75,7 +75,8 @@ const sum = (parts: ReadonlyArray<bigint>): bigint =>
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
  * an L2. Sends nothing, needs no signer, and works even when the account cannot pay. `Tx.delegate`
- * and `Call.stateOverride` piped around it hold.
+ * and `Call.stateOverride` piped around it hold. `Tx.delegate` asks for the key of the account, and
+ * nothing is signed with it here.
  *
  * ```text
  * service   Call.Reader, Transport
