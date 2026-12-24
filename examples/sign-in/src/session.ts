@@ -9,6 +9,9 @@ export class ServerError extends Data.TaggedError("ServerError")<{
   readonly status?: number;
 }> {}
 
+const away = () =>
+  new ServerError({ message: "The server does not answer. Try again in a moment" });
+
 /** A request to the server. The browser adds the cookie of the session. */
 const ask = <A, I>(
   answer: Schema.Codec<A, I>,
@@ -17,16 +20,18 @@ const ask = <A, I>(
   body?: object,
 ) =>
   Effect.gen(function* () {
-    const away = () =>
-      new ServerError({ message: "The server does not answer. Try again in a moment" });
-    const response = yield* Effect.tryPromise({
-      try: () => fetch(`/api/${path}`, { method, ...(body && { body: JSON.stringify(body) }) }),
+    const { response, json } = yield* Effect.tryPromise({
+      // The signal: who cancels a sign-in gets no cookie from an answer that comes later.
+      try: async (signal) => {
+        const init = { method, signal, ...(body && { body: JSON.stringify(body) }) };
+        const response = await fetch(`/api/${path}`, init);
+        return { response, json: await response.json() };
+      },
       catch: away,
     });
-    const json = yield* Effect.tryPromise({ try: () => response.json(), catch: away });
     if (!response.ok) return yield* new ServerError({ ...json, status: response.status });
     return yield* Effect.mapError(Schema.decodeUnknownEffect(answer)(json), away);
-  });
+  }).pipe(Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.fail(away()) }));
 
 export const read = ask(Session, "GET", "session");
 export const signOut = ask(Session, "DELETE", "session");
@@ -53,20 +58,11 @@ export const signIn = Effect.gen(function* () {
   return yield* ask(Session, "POST", "session", yield* Siwe.signIn(yield* fields));
 });
 
-/**
- * The session of `account`, the one the wallet is on now. That of another account is closed. It is
- * read first: another tab may have signed in with `account` since.
- */
-export const keepOnly = (account: Address.Address) =>
-  Effect.gen(function* () {
-    const open = yield* read;
-    return open && open.address !== account ? yield* signOut : open;
-  });
-
-export const follow = (typed: string) =>
-  ask(Session, "PUT", `following/${encodeURIComponent(typed.trim())}`);
-export const unfollow = (address: Address.Address) =>
-  ask(Session, "DELETE", `following/${address}`);
+/** Changes the list of `account`: the one on screen, which the server compares with the session. */
+export const follow = (account: Address.Address, typed: string) =>
+  ask(Session, "PUT", `following/${account}/${encodeURIComponent(typed.trim())}`);
+export const unfollow = (account: Address.Address, address: Address.Address) =>
+  ask(Session, "DELETE", `following/${account}/${address}`);
 
 /** Signs out, and leaves the wallet too: the page shows the list of wallets again. */
 export const leave = Effect.tap(signOut, () => Connection.disconnect);

@@ -8,7 +8,10 @@ import { node } from "./src/node.ts";
 import { Api } from "./src/server/api.ts";
 import { Store } from "./src/server/Store.ts";
 
-/** `vp dev` with the API of the app, over the local chain. It keeps nothing when it stops. */
+/**
+ * `vp dev` with the API of the app, over the local chain. It keeps nothing when it stops. Only for
+ * development: `src/server/main.ts` is what a server runs.
+ */
 export const api = (): Plugin => ({
   name: "api",
   apply: "serve",
@@ -23,6 +26,7 @@ export const api = (): Plugin => ({
     vite.httpServer?.on("close", () => void runtime.dispose());
     const start = () =>
       runtime.runPromise(
+        // The routes as one function of Node's request and response, which is what Vite calls.
         Effect.flatMap(HttpRouter.toHttpEffect(Api(new URL(vite.resolvedUrls!.local[0]!))), (app) =>
           NodeHttpServer.makeHandler(app, { scope: runtime.scope }),
         ).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
