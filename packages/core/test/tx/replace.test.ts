@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber } from "effect";
+import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
@@ -548,6 +548,37 @@ describe("a wait that does not know of a raise", () => {
           yield* pass(node, 60, 12);
           assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
           assert.deepStrictEqual(paid(node), [1n, 7n]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a raise of an older pending is cut short, and refused: the wait knows the one that waits",
+    () =>
+      onLedger((node) =>
+        Effect.gen(function* () {
+          const before = yield* send(set, 1n);
+          const first = yield* send(set, 7n);
+          const raised = yield* Tx.speedUp(yield* Tx.speedUp(first));
+          node.forget(0);
+          // the same bytes as the first raise, and nobody hears that the node has better
+          node.state.answersIn = 1000;
+          const cut = yield* Tx.speedUp(first).pipe(Effect.timeoutOption(500), Effect.forkChild);
+          yield* pass(node, 2);
+          assert.isTrue(Option.isNone(yield* Fiber.join(cut)));
+          Object.assign(node.state, { answersIn: 0, refuses: true });
+          assert.strictEqual(node.at(1)?.hash, raised.hashes[0]);
+          const lost = yield* Effect.forkChild(Effect.flip(Tx.wait(before)));
+          const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(first)));
+          yield* pass(node, 600, 12);
+          assert.instanceOf(yield* Fiber.join(lost), Tx.Lost);
+          const isOver = waiting.pollUnsafe() !== undefined;
+          node.state.refuses = false;
+          if (isOver) yield* send(set, 7n);
+          yield* send(set, 1n);
+          yield* pass(node, 60, 12);
+          assert.deepStrictEqual(paid(node), [1n, 7n]);
+          assert.isFalse(isOver);
         }),
       ),
   );

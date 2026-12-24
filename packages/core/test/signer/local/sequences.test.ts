@@ -227,11 +227,21 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
   /**
    * How a wait ends, and what the node had of the payment then. When it says that the payment is
    * lost, nothing of it waits, above a nonce the node misses or not: the program signs it again.
+   *
+   * But for one: after a reload, nobody has the hash of a raise that the pending does not name, and
+   * the node does not count it above a nonce it misses.
    */
   const waited = (payment: Payment, pending: Tx.Transactions) =>
     Effect.map(ending(pending), (exit) => {
       const there = node.at(nonceOf(payment));
-      const isOut = there?.value === payment.value || (there?.value === 0n && payment.isCancelled);
+      const isNamed = [...pending.hashes, ...(pending.others?.[0] ?? [])].some(
+        (hash) => hash === there?.hash,
+      );
+      const isUnheard =
+        payment.program !== program && !isNamed && node.isAboveGap(nonceOf(payment));
+      const isOut =
+        !isUnheard &&
+        (there?.value === payment.value || (there?.value === 0n && payment.isCancelled));
       const error = Option.getOrUndefined(Exit.findErrorOption(exit));
       payment.isLost ||= error?._tag === "TxLost";
       return { exit, isOut, taken: node.taken.length } satisfies Waited;

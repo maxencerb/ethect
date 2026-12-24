@@ -235,6 +235,12 @@ export const make = () => {
     isWaiting: () => pool.size > 0,
     /** What waits at a nonce, whatever is below it. */
     at: (nonce: number) => pool.get(nonce),
+    /** Whether a nonce is missing below one: the node counts nothing that waits at it. */
+    isAboveGap: (nonce: number) => {
+      let next = countOf(known());
+      while (next < nonce && waiting(next) !== undefined) next++;
+      return next < nonce;
+    },
     /** Loses what waits at one nonce, the `index`th of those. */
     forget: (index: number) => {
       const nonces = [...pool.keys()];

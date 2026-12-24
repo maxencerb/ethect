@@ -43,6 +43,11 @@ import * as Refusals from "../refusals.ts";
 export type Kept = {
   /** What it does, as one hash: `internal/content.ts`. */
   readonly content?: Hash.Hash;
+  /**
+   * What was there before, when this one was cut short: the node may have refused this one, and still
+   * have that.
+   */
+  readonly before?: ReadonlyArray<Hash.Hash>;
 } & (
   | {
       readonly hash: Hash.Hash;
@@ -296,8 +301,18 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
 };
 
 /** What is kept at a nonce, or was before the one on its way. */
-export const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
+const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
   sent.get(nonce) ?? taken.get(nonce);
+
+/** The hashes of a transaction, and of what may be there in its place. */
+const hashesOf = (kept: Kept | undefined): ReadonlyArray<Hash.Hash> =>
+  kept === undefined
+    ? []
+    : [...(kept.hash === undefined ? [] : [kept.hash]), ...(kept.before ?? [])];
+
+/** The hashes the node may have at a nonce, of what was sent there from here. */
+export const hashesAt = (counter: Counter, nonce: number): ReadonlyArray<Hash.Hash> =>
+  hashesOf(keptAt(counter, nonce));
 
 /** How long what the node said of a transaction is good for: two looks of a wait, in milliseconds. */
 const SAID_FOR = 30_000;
@@ -452,7 +467,7 @@ const place = <A extends Kept, E, R>(
             // the node has not got it: at this nonce it is no second payment, and the first one must
             // not come back. Anything else is not: a program whose timeout cut a payment may sign it
             // again at the next nonce, and both would be paid.
-            if (isInstead) keep(counter, nonce, signed);
+            if (isInstead) keep(counter, nonce, { ...signed, before: hashesOf(before) });
             return;
           }
           if (isOut) mined(counter, nonce);
