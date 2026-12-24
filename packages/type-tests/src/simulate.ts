@@ -128,3 +128,36 @@ export const notAnAddress = () => Tx.simulate(calls, { from: typed });
 export const notCalls = () => Tx.simulate([approve]);
 // @ts-expect-error data is no call: the address is the call's
 export const notACall = () => Tx.simulate([approve(VAULT, 1n)]);
+
+// --- what the calls give and take ---------------------------------------------------
+const preview = Tx.preview(calls, { from: user, tokens: [USDC] });
+expectType<Same<Effect.Success<typeof preview>["results"], readonly [boolean, bigint]>>();
+expectType<Same<Effect.Success<typeof preview>["gas"], readonly [bigint, bigint]>>();
+expectType<Same<Effect.Success<typeof preview>["changes"], ReadonlyArray<Tx.Change>>>();
+expectType<Same<Effect.Error<typeof preview>, Tx.Reverted<Declared> | Failure>>();
+expectType<Same<Effect.Services<typeof preview>, Transport.Transport>>();
+
+/** A line per change, as a page shows it before the user confirms. */
+export const lines = Effect.gen(function* () {
+  const { changes, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
+  expectType<Same<typeof changes, ReadonlyArray<Tx.Change.Described>>>();
+  return [
+    ...changes.map((change) => {
+      switch (change._tag) {
+        case "Ether":
+          return `${change.diff} wei`;
+        case "Token":
+          return `${change.diff} ${change.symbol ?? change.token} (${change.decimals ?? "?"})`;
+        case "Nft":
+          return `${change.symbol ?? change.token} #${change.id}: ${change.diff}`;
+      }
+    }),
+    ...unread.map((token) => `not read: ${token}`),
+  ];
+});
+export const undescribed = Effect.map(preview, ({ changes }) =>
+  // @ts-expect-error a symbol is there when it is asked for
+  changes.map((change) => (change._tag === "Token" ? change.symbol : undefined)),
+);
+// @ts-expect-error one method of a node says it: there is none to choose
+export const chosen = () => Tx.preview(calls, { method: "simulateV1" });

@@ -20,3 +20,13 @@ export const dryRun = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls
 export const dryRunOne = <A, E>(call: Call.Call<A, E>) => Tx.simulate(call);
 export const resultsOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
   Effect.map(Tx.simulate(calls), ({ results }) => results);
+
+// what the calls give and take, with and without what the tokens say of themselves
+export const preview = Tx.preview([write, paid], { from: user });
+export const described = Tx.preview(write, { from: user, metadata: true });
+export const changes = Effect.map(preview, (given) => given.changes);
+export const symbols = Effect.map(described, (given) =>
+  given.changes.map((change) => ("symbol" in change ? change.symbol : undefined)),
+);
+export const previewOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
+  Tx.preview(calls, { from: user });
