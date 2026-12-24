@@ -138,8 +138,8 @@ const run = Effect.fnUntraced(function* (
   const payments: Array<Payment> = [];
   /** What was cut short, by its value, and by its nonce when the program chose it. */
   const cut = new Set<bigint | number | undefined>();
-  /** What was signed for a nonce the program chose, with that nonce, and who signed each one. */
-  const chosen = new Map<bigint, number>();
+  /** What was signed for a nonce the program chose, with those it takes, and who signed each one. */
+  const chosen = new Map<bigint, ReadonlyArray<number>>();
   const signedBy = new Map<bigint, number>();
   /** Each new send, in order: the call it pays, and what there was when the program asked for it. */
   const signed: Array<{
@@ -199,6 +199,8 @@ const run = Effect.fnUntraced(function* (
     said.includes("the end") &&
     (told === "nothing" || told === "mined") &&
     !isGivenUp &&
+    // one that authorizes, at the nonce of another authorization: the one after it stays empty
+    [...chosen.values()].every(({ length }) => length === 1) &&
     !node.used.has(first.nonces![0]!) &&
     !said.some((step) =>
       ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step),
@@ -217,7 +219,7 @@ const run = Effect.fnUntraced(function* (
       within = 30_000,
       asks = next(2) === 0,
       // it takes the nonce of its authorization too
-      delegates = nonce === undefined && next(4) === 0,
+      delegates = next(4) === 0,
     }: {
       readonly nonce?: number;
       readonly within?: number;
@@ -227,7 +229,8 @@ const run = Effect.fnUntraced(function* (
   ) {
     const paid = ++value;
     const more = BigInt(1 + next(4)) * 2n * gwei;
-    if (nonce !== undefined) chosen.set(paid, nonce);
+    const takes = nonce === undefined ? [] : delegates ? [nonce, nonce + 1] : [nonce];
+    if (nonce !== undefined) chosen.set(paid, takes);
     signedBy.set(paid, program);
     signed.push({ call, value: paid, there: node.has() });
     // such a node takes one that pays more in the place of another: here they pay as they please
@@ -237,8 +240,7 @@ const run = Effect.fnUntraced(function* (
     const fields = { ...fees, ...gas, ...(nonce !== undefined && { nonce }) };
     // what is there is not what the program wants there any more, whether this one arrives or not
     for (const payment of payments) {
-      if (nonce !== undefined && nonceOf(payment) === nonce)
-        payment.isGivenUp = payment.isGivenAway = true;
+      if (takes.includes(nonceOf(payment))) payment.isGivenUp = payment.isGivenAway = true;
     }
     const synced: Synced = { receipts: new Map(), first: heldFor("5 seconds") };
     const sending = Tx.submit(pay(bob.address, paid), { fields }).pipe(
@@ -271,7 +273,9 @@ const run = Effect.fnUntraced(function* (
       said.push("  mined, in the answer");
     }
     // or for a later one, that was cut: it says no nonce
-    const isGivenUp = [...chosen].some(([later, at]) => later > paid && at === pending.nonces![0]);
+    const isGivenUp = [...chosen].some(
+      ([later, at]) => later > paid && at.includes(pending.nonces![0]!),
+    );
     payments.push({
       call,
       value: paid,

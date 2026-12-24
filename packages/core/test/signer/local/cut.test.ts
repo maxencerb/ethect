@@ -594,6 +594,23 @@ describe("a payment that waits at the nonce of an authorization", () => {
   }
 });
 
+describe("a send that is cut, and arrives once one that authorizes was accepted at its nonce", () => {
+  for (const counts of [true, false]) {
+    const where = `on a node that counts ${counts ? "with" : "without"} its pool`;
+    it.effect(`takes that nonce alone: the next send has the one after it, ${where}`, () => {
+      const node = showing(counts);
+      return Effect.gen(function* () {
+        yield* cut(node, send({ ...set, nonce: 0 }, 1n), true);
+        yield* go(delegating(instead(0)));
+        node.has.set(0, node.sends[0]!);
+        yield* cut(node, send({ ...set, ...more, nonce: 0 }, 2n), true);
+        assert.strictEqual(yield* pays(3n, set), 1);
+        assert.deepStrictEqual(node.paid(), [1n, 3n]);
+      }).pipe(node.provide, Effect.provide(Alice));
+    });
+  }
+});
+
 describe("a send beside one that is cut, where several go at once", () => {
   const on = (what: string, test: (node: Node) => Effect.Effect<void, any, any>) =>
     it.effect(what, () => {
