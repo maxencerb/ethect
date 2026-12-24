@@ -209,6 +209,48 @@ describe("TypedData", () => {
     );
   });
 
+  describe("hashes the types it needs, once", () => {
+    it("5,000 structs, in no time: the type of one no value is of is not hashed", () => {
+      // each uses all those after it, so that the type of each is as long as the types together
+      const name = (index: number) => `Struct${index}`;
+      const chain = Object.fromEntries(
+        Array.from({ length: 5000 }, (_, index) => [
+          name(index),
+          [{ name: "next", type: index === 4999 ? "bool" : `${name(index + 1)}[]` }],
+        ]),
+      );
+      const data = { ...mail, types: { ...mail.types, ...chain } };
+      const times = [1, 2, 3].map(() => {
+        const start = performance.now();
+        assert.strictEqual(ok(TypedData.digest(data)), ok(TypedData.digest(mail)));
+        return performance.now() - start;
+      });
+      assert.isBelow(Math.min(...times), 100);
+    });
+
+    it("a list of 1,000 structs, whose type is hashed once", () => {
+      // the type of the items is 100,000 characters: hashed for each, it takes seconds
+      const wide = Array.from({ length: 5000 }, (_, at) => ({
+        name: `field${at}`,
+        type: "bool[]",
+      }));
+      const data = (length: number): Signer.TypedData => ({
+        domain: {},
+        types: {
+          Item: [{ name: "wide", type: "Wide[]" }],
+          Wide: wide,
+          List: [{ name: "items", type: "Item[]" }],
+        },
+        primaryType: "List",
+        message: { items: Array.from({ length }, () => ({ wide: [] })) },
+      });
+      const start = performance.now();
+      ok(TypedData.digest(data(1000)));
+      assert.isBelow(performance.now() - start, 1000);
+      assert.strictEqual(ok(TypedData.digest(data(2))), hashTypedData(data(2) as never));
+    });
+  });
+
   describe("names what is malformed", () => {
     it.each<readonly [name: string, data: Signer.TypedData, named: string]>([
       ["a primary type that is not declared", { ...mail, primaryType: "Letter" }, "Letter"],
