@@ -43,9 +43,8 @@
  *   a receipt, not mined in      as above
  *   time, over its rate, or
  *   no answer
- *   any other error, 401, 403    eth_sendRawTransaction at once, and its answer counts: the same bytes
- *                                at one nonce are no second payment. "Timeout" and the like leave the
- *                                doubt of a lost answer
+ *   any other error, 401, 403    eth_sendRawTransaction at once: the same bytes at one nonce are no
+ *                                second payment. What the error leaves in doubt stays so, as above
  *   what is sent again goes with eth_sendRawTransaction
  * ```
  */
@@ -169,7 +168,7 @@ export interface Delivered {
  * Whether a node that is to hold its answer refuses, in any words. Its silence is none, nor is "not
  * mined in time".
  */
-const refusesToHold = (error: Transport.Error | CodecError): boolean =>
+const refusesToHold = (error: Transport.Error | CodecError): error is Transport.Error =>
   error._tag !== "CodecError" &&
   !isRateLimited(error) &&
   !isTaken(error) &&
@@ -208,9 +207,15 @@ export const deliver: (signed: {
     /** Whether the node said once that it has the transaction. */
     let had = false;
 
+    /** What an answer leaves for those after it. A refusal says nothing of the one before. */
+    const hear = (error: Transport.Error) => {
+      if (isLost(error)) lost = error;
+      else if (Refusals.isUnknown(error)) unknown = error;
+      had ||= Refusals.of(error) === "alreadyKnown";
+    };
+
     const refused = Effect.fnUntraced(function* (error: RpcError) {
       const refusal = Refusals.of(error);
-      had ||= refusal === "alreadyKnown";
       const isUnknown = Refusals.isUnknown(error);
       // what was said again to the end is no doubt about itself
       const doubt = lost ?? (isUnknown ? undefined : unknown);
@@ -233,8 +238,7 @@ export const deliver: (signed: {
       first = undefined;
       if (now === undefined) return send(raw);
       return Effect.catchIf(now(raw), refusesToHold, (error) => {
-        // it says in words that somebody behind it had no time: that one may have the bytes
-        if (error._tag === "RpcError" && Refusals.saysLost(error)) lost = error;
+        hear(error);
         return send(raw);
       });
     }).pipe(
@@ -252,12 +256,7 @@ export const deliver: (signed: {
     );
 
     return yield* ask(doubtFirst(sending)).pipe(
-      Effect.tapError((error) =>
-        Effect.sync(() => {
-          if (isLost(error)) lost = error;
-          else if (Refusals.isUnknown(error)) unknown = error;
-        }),
-      ),
+      Effect.tapError((error) => Effect.sync(() => hear(error))),
       Effect.tapError((error) => (isAfter(raw, error) ? held : Effect.void)),
       heardAgain,
       Effect.retry({ while: (error) => isPassing(error) || isAfter(raw, error), schedule: again }),

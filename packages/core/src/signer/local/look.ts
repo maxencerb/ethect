@@ -6,7 +6,8 @@
  * ```text
  * eth_getTransactionCount(account, "pending")   the nonce the node expects next. From there on, at
  *                                               each nonce up to the last one of ours:
- *   on its way                                  nothing
+ *   on its way, or cut                          nothing. The count is read once the node said
+ *                                               whether it has what was cut
  *   accepted less than ten seconds ago          nothing: a node may count without its pool
  *   accepted here                               the same bytes again: eth_sendRawTransaction
  *     accepted, "already known", "nonce too     the node has something there. The next nonce
@@ -31,8 +32,9 @@
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
 import { Clock, Effect, Exit } from "effect";
-import { RpcError } from "../../errors/RpcError.ts";
+import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { reworded } from "../../internal/reworded.ts";
 import { type Place, together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -97,7 +99,7 @@ const search = Effect.fnUntraced(function* (
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
   for (let nonce = count; nonce < end; nonce++) {
-    if (counter.taken.has(nonce)) continue;
+    if (counter.taken.has(nonce) || Counter.isCut(counter, nonce)) continue;
     const kept = counter.sent.get(nonce);
     if (kept === undefined) gaps.push({ nonce });
     // what is above a gap waits for it, on the node or not: it is looked at once that is filled
@@ -154,14 +156,11 @@ export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
 /** What a gap means, and what to do. */
 const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
   if (refused !== undefined) {
-    const { code, data, reason } = refused.error;
-    const said = refused.error.message.replace(/\.+$/, "");
-    return new RpcError({
-      code,
-      reason,
-      ...(data !== undefined && { data }),
-      message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${said}. Send something else with fields: { nonce: ${nonce} } to give it up`,
-    });
+    return reworded(
+      refused.error,
+      (said) =>
+        `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${said}. Send something else with fields: { nonce: ${nonce} } to give it up`,
+    );
   }
   const fill = `send something at it, with fields: { nonce: ${nonce} }`;
   return new SignerError({

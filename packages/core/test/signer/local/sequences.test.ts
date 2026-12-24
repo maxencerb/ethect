@@ -1,17 +1,18 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { type Signer, Transport, Tx } from "../../../src/index.ts";
+import { Signer, Transport, Tx } from "../../../src/index.ts";
 import { Synced } from "../../../src/internal/synced.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
-import { Alice, bob, pay } from "./kit.ts";
+import { Alice, alice, bob, keyOf, pay } from "./kit.ts";
 import * as Ledger from "./ledger.ts";
 
 // Whatever a program, its node and the chain do, in any order: a payment is paid once at most, and
 // what a wait called over stays over. Each seed is a sequence of steps. One that fails says its
 // seed and its steps: `SEED=17 vp test run test/signer/local/sequences.test.ts` runs it alone.
-// Each seed runs twice: as `Tx.submit` sends, and as `Tx.send` does with `Tx.sync`.
+// Each seed runs as `Tx.submit` sends, and as `Tx.send` does with `Tx.sync`; on a node that counts
+// what waits, and on one that does not; one send at a time, and several.
 
 const SEEDS = 400;
 const only = process.env["SEED"];
@@ -35,6 +36,7 @@ const steps = {
   together: 6,
   pressCut: 3,
   submitCut: 1,
+  payAgain: 3,
   wait: 5,
   waitLong: 2,
   waitBeside: 4,
@@ -110,6 +112,12 @@ const run = Effect.fnUntraced(function* (
   const cutBy = new Map<bigint, number>();
   const chosen = new Set<bigint>();
   const signedBy = new Map<bigint, number>();
+  /** Each new send, in order: the call it pays, and what there was when the program asked for it. */
+  const signed: Array<{
+    readonly call: number;
+    readonly value: bigint;
+    readonly there: ReadonlySet<bigint>;
+  }> = [];
   /** Which payment each press of a button was for, and how much the node had taken by then. */
   const presses: Array<{ readonly value: bigint; readonly after: number }> = [];
   /** How much the node had taken when a wait last said that a nonce is lost. */
@@ -176,6 +184,7 @@ const run = Effect.fnUntraced(function* (
     const more = BigInt(1 + next(4)) * 2n * gwei;
     if (nonce !== undefined) chosen.add(paid);
     signedBy.set(paid, program);
+    signed.push({ call, value: paid, there: node.has() });
     // such a node takes one that pays more in the place of another: here they pay as they please
     const isMore = nonce !== undefined || (!counts && next(2) === 0);
     const fees = isMore ? { maxFeePerGas: 2n * more, maxPriorityFeePerGas: more } : open;
@@ -383,10 +392,15 @@ const run = Effect.fnUntraced(function* (
       if (told === "over") check(!isPaid, `${value} is paid, after a wait said that it is over`);
     }
     for (let call = 0; call < calls; call++) {
-      const paid = payments.filter(
+      const paid = signed.filter(
         (one) => one.call === call && chain.some((entry) => entry.value === one.value),
       );
-      check(paid.length < 2, `paid twice: ${paid.map(({ value }) => value).join(" and ")}`);
+      // What was cut has no pending. Signed again while the node has it, they are two payments.
+      const isOnce = paid.slice(1).every(({ there }, index) => {
+        const first = paid[index]!.value;
+        return cut.has(first) && there.has(first);
+      });
+      check(isOnce, `paid twice: ${paid.map(({ value }) => value).join(" and ")}`);
     }
     inPlace();
   };
@@ -397,10 +411,20 @@ const run = Effect.fnUntraced(function* (
     const step = index === 0 ? "submit" : among[next(among.length)]!;
     said.push(step);
     node.state.answersIn = next(3) * 400;
+    // what is on its way arrives, and in the time that it is given
+    node.state.arrivesIn = next(3) === 0 ? next(6) * 500 : 0;
     const payment = payments.length === 0 ? undefined : payments[next(payments.length)]!;
     if (step === "submit") yield* over(submit(calls++), 60);
     else if (step === "submitCut") yield* over(submit(calls++, { within: 1 + next(500) }), 60);
-    else if (step === "mine") node.mine();
+    else if (step === "payAgain") {
+      const isLast = ({ call, value }: (typeof signed)[number]) =>
+        cut.has(value) && signed.findLast((one) => one.call === call)?.value === value;
+      const again = signed.filter(isLast);
+      if (again.length === 0) continue;
+      const { call, value } = again[next(again.length)]!;
+      said.push(`  ${value} again`);
+      yield* over(submit(call, { within: next(3) === 0 ? 1 + next(500) : 30_000 }), 60);
+    } else if (step === "mine") node.mine();
     else if (step === "reorg") {
       const [depth, isKept] = [1 + next(4), next(2) === 0];
       said.push(`  ${depth} blocks, ${isKept ? "back in the pool" : "gone"}`);
@@ -443,7 +467,7 @@ const run = Effect.fnUntraced(function* (
 
   // the node is well again, and blocks come: every wait ends, or something still waits for a nonce
   said.push("the end");
-  Object.assign(node.state, { answersIn: 0, late: 0, refuses: false });
+  Object.assign(node.state, { answersIn: 0, arrivesIn: 0, late: 0, refuses: false });
   for (const payment of payments.slice()) {
     const isOver = yield* wait(payment, 400, 12);
     check(isOver || node.isWaiting(), `the wait of ${payment.value} does not end`);
@@ -460,23 +484,32 @@ const run = Effect.fnUntraced(function* (
   }
 });
 
+/** A signer that has four on their way at once. */
+const Fast = Signer.privateKey(keyOf(alice), {
+  nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+});
+
 describe("whatever happens, in any order", () => {
   const seeds =
     only === undefined ? Array.from({ length: SEEDS }, (_, seed) => seed) : [Number(only)];
   const together = 25;
-  for (const how of [
+  const ways = [
     { isSynced: false, counts: true, says: "" },
     { isSynced: true, counts: true, says: ", with Tx.sync" },
     { isSynced: false, counts: false, says: ", on a node that counts without its pool" },
     { isSynced: true, counts: false, says: ", with Tx.sync, on such a node" },
-  ]) {
+  ].flatMap((how) => [
+    { ...how, signer: Alice },
+    { ...how, signer: Fast, says: `${how.says}, several at once` },
+  ]);
+  for (const { signer, ...how } of ways) {
     for (let from = 0; from < seeds.length; from += together) {
       const some = seeds.slice(from, from + together);
       const which = `seeds ${some[0]} to ${some.at(-1)}${how.says}`;
       it.effect(`paid once at most, and over is over: ${which}`, () =>
         Effect.forEach(some, (seed) => {
           const node = Ledger.make();
-          return run(seed, node, how).pipe(Effect.provide(Alice), node.provide);
+          return run(seed, node, how).pipe(Effect.provide(signer), node.provide);
         }),
       );
     }

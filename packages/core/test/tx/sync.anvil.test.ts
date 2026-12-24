@@ -324,7 +324,7 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
       const error = yield* Tx.send(payment, { fields: { gas: 20_000n } }).pipe(
         Tx.sync(),
         requests.provide,
-        answering(() => Effect.fail(said(12, "not on this plan"))),
+        answering(() => Effect.fail(said(-32600, "Invalid Request"))),
         Effect.flip,
       );
       assert.include(error.message, "intrinsic gas");

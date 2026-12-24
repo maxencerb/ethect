@@ -2,7 +2,7 @@
  * A node with a chain of whole blocks, for what a payment comes to in the end: it mines what waits,
  * takes blocks back, forgets, is late, and says which transactions the chain has.
  */
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { keccak256, parseTransaction } from "viem";
 import { Block, type Hash, type Hex, RpcError, Transport } from "../../../src/index.ts";
 import { refusal } from "../../harness/mockPool.ts";
@@ -72,13 +72,15 @@ export const make = () => {
   const taken: Array<Entry> = [];
   /** Which of them took the place of one that waited, and of which. */
   const instead = new Map<number, Entry>();
+  /** What left the program and has not arrived, by its value. */
+  const arriving = new Set<bigint>();
   /** The nonces it said were too low. */
   const used = new Set<number>();
   let forks = 0;
   const state = {
     /** How long it takes to answer a transaction, in milliseconds. It has it at once. */
     answersIn: 0,
-    /** How long a transaction is on its way to it, before that. */
+    /** How long a transaction is on its way to it, before that, whoever still waits for the answer. */
     arrivesIn: 0,
     /** Whether it counts what waits: one node of several may have none of it. */
     counts: true,
@@ -258,11 +260,23 @@ export const make = () => {
         if (!isHeld && method !== "eth_sendRawTransaction") {
           return Effect.sync(() => answer(method, given));
         }
-        const taking = Effect.suspend(() => take(given[0] as Hex.Hex));
-        const arriving: Effect.Effect<unknown, Transport.Error> = isHeld
+        const raw = given[0] as Hex.Hex;
+        const { value } = read(raw);
+        arriving.add(value);
+        const taking = Effect.suspend(() => {
+          arriving.delete(value);
+          return take(raw);
+        });
+        const answered: Effect.Effect<unknown, Transport.Error> = isHeld
           ? Effect.flatMap(taking, (hash) => holding(hash, given[1] as number))
           : taking;
-        const arrived = state.arrivesIn === 0 ? arriving : Effect.delay(arriving, state.arrivesIn);
+        const arrived =
+          state.arrivesIn === 0
+            ? answered
+            : Effect.flatMap(
+                Effect.forkDetach(Effect.delay(answered, state.arrivesIn)),
+                Fiber.join,
+              );
         return Effect.flatMap(Effect.exit(arrived), (exit) =>
           state.answersIn === 0 ? exit : Effect.delay(exit, state.answersIn),
         );
@@ -285,6 +299,11 @@ export const make = () => {
     forget: (index: number) => {
       const nonces = [...pool.keys()];
       if (nonces.length > 0) pool.delete(nonces[index % nonces.length]!);
+    },
+    /** The value of all there is: in a block it knows of or not, in its pool, on its way there. */
+    has: (): ReadonlySet<bigint> => {
+      const entries = [...blocks.flatMap(({ entries }) => entries), ...pool.values()];
+      return new Set([...entries.map(({ value }) => value), ...arriving]);
     },
     taken,
     instead,

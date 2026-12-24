@@ -417,8 +417,10 @@ describe("a node that does not answer", () => {
         assert.strictEqual(slow.sends.length, 1);
         yield* Fiber.interrupt(fiber);
         hangs = false;
-        // the lock is free, and the node says where the account stands
-        assert.deepStrictEqual((yield* send).nonces, [0]);
+        // the lock is free, and the node says where the account stands, once the bytes had their time
+        const next = yield* Effect.forkChild(send);
+        yield* TestClock.adjust("3 seconds");
+        assert.deepStrictEqual((yield* Fiber.join(next)).nonces, [0]);
         assert.strictEqual(slow.count("eth_getTransactionCount"), 2);
       }).pipe(slow.provide);
     }).pipe(Effect.provide(Alice)),

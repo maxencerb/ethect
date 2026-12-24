@@ -317,11 +317,8 @@ const LOST = new RegExp(
   "i",
 );
 
-/** The same words, of a node that refuses to wait as long as it is asked to: Base, above 6 seconds. */
+/** Of `eth_sendRawTransactionSync`: the node waits less than it is asked to. Base, above 6 seconds. */
 const TOO_LONG = /\btime-? ?out too long\b/i;
-
-/** Whether an error says that a node had no time, or was not reached, whatever its code. */
-export const saysLost = (error: RpcError): boolean => says(error, LOST) && !says(error, TOO_LONG);
 
 /**
  * Whether an error says in words that a transaction was refused, for a reason with no name here.
@@ -363,6 +360,7 @@ export const isRefusal = (error: Error, method: string): boolean => {
     return true;
   }
   if (of(error) !== undefined || isUnnamed(error) || unread.has(error.code)) return true;
+  if (says(error, TOO_LONG)) return true;
   if (method === "eth_sendUserOperation" && isOfBundler(error.code)) return true;
   // the words of a revert are the contract's: the deadline in them is one of its own
   return refusals.has(error.code) && saysReverted(error);
@@ -373,7 +371,7 @@ export const isUnknown = (error: Error): boolean =>
   error._tag === "RpcError" &&
   refusals.has(error.code) &&
   !isRefusal(error, "") &&
-  !saysLost(error);
+  !says(error, LOST);
 
 /**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction
