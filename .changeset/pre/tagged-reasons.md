@@ -1,6 +1,5 @@
 ---
 "@ethect/core": minor
-"@ethect/walletconnect": minor
 ---
 
 pr: #161
