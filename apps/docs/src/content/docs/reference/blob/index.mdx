@@ -41,6 +41,7 @@ import { Blob } from "@ethect/core";
 | [`Blob.Kzg`](/reference/blob/kzg/#kzg) | service | What proves blobs. |
 | [`Blob.ofTransaction(hash)`](/reference/blob/of-transaction/) | function | The blobs of a mined transaction. |
 | [`Blob.beacon(url)`](/reference/blob/of-transaction/#beacon) | layer | A beacon node, as the source of blobs. |
+| [`Blob.checked(source)`](/reference/blob/of-transaction/#check-them) | layer | A source whose blobs are compared with their names on chain. |
 | [`Blob.Source`](/reference/blob/of-transaction/#source) | service | Where the blobs of mined transactions are. |
 | [`Blob.attach(raw, sidecar)`](/reference/blob/attach/) | function | The bytes a node takes, of a transaction signed somewhere else. |
 | [`Blob.attachResult`](/reference/blob/attach/#attachresult) | function | The same, as a `Result`. |
@@ -61,12 +62,12 @@ import { Blob } from "@ethect/core";
 
 ## Failures
 
-Every function of the module fails with `Blob.Error`. It has a `reason`, and a `message` that says
-which blob, or which part.
+Every function of the module that can fail does so with `Blob.Error`. It has a `reason`, and a
+`message` that says which blob, or which part.
 
 | `reason` | When |
 | --- | --- |
-| `"InvalidBlob"` | it is not 131,072 bytes of hex, or `Blob.fromBytes` did not write it |
+| `"InvalidBlob"` | it is not 131,072 bytes of hex, `Blob.fromBytes` did not write it, or it is another blob than the one asked for |
 | `"InvalidSidecar"` | no blob, more than six, or parts that do not go together |
 | `"InvalidBytes"` | the bytes are not those of a transaction with its blobs |
 | `"Kzg"` | the KZG library threw, or gave something no node takes |

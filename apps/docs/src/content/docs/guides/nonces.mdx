@@ -134,6 +134,10 @@ the transaction that carried it. Send one more transaction to end it.
 Nodes hold transactions with [blobs](/guides/blobs/) and transactions without for the same account
 one kind at a time. The other kind waits until the first is mined. Use a key for blobs alone.
 
+**Keep the default, `serial`, for that key.** With `pipelined`, a node that refuses one of them for
+good may hold the later ones. They then wait: the empty transaction that fills the hole has no
+blobs, so the node does not take it.
+
 ## When it goes wrong
 
 **Two processes on one key.** Each has its own counter, and both hand out the same nonce.

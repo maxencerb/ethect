@@ -89,8 +89,8 @@ const blobFee = Eth.blobBaseFee().pipe(
 
 - **JSON-RPC:** `eth_blobBaseFee`
 - **Parameters:** none.
-- **Returns:** `bigint | null`, in wei. `null` on a chain without blobs: Arbitrum nitro
-  answers `null`.
+- **Returns:** `bigint | null`, in wei. `null` on some chains without blobs, such as Arbitrum.
+  Others, such as Base, answer `1`.
 
 ## Behavior
 

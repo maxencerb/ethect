@@ -190,7 +190,9 @@ calls keeps it with a `const` type parameter: see [Calls passed to a function](/
 
 ## Parameters
 
-`options` is a `Tx.SimulateOptions`. Every field of it is optional.
+`options` is a `Tx.SimulateOptions`. Every field of it is optional. The
+[`fields`](/reference/tx/submit/#txfields) of a send are not read: a contract that asks for a
+`blobhash` finds none.
 
 ### calls
 

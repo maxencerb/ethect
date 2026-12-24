@@ -61,13 +61,14 @@ The blobs of one transaction, with what proves them.
 | `proofs` | `ReadonlyArray<Hex.Hex>` | 128 for each blob, 48 bytes, in order |
 | `versionedHashes` | `ReadonlyArray<Hash.Hash>` | the names of the blobs, computed from `commitments` |
 
-A signer of your own can send blobs too. A sidecar has what it needs:
+A `Signer.Sender` of your own can send blobs too. These methods are for it, and a program that only
+sends needs none of them:
 
 | Method | Gives it |
 | --- | --- |
 | `prepare(fields, request)` | the fields to sign, with the names of the blobs, or `Tx.Unsupported` |
 | `priced(fees, fields, asks)` | the fees, with `maxFeePerBlobGas` |
-| `attach(signed)` | the bytes for the node |
+| `attach(signed)` | the bytes for the node. It does not compare the names: [`Blob.attach`](/reference/blob/attach/) does |
 | `problem` | why no node takes the sidecar, or `undefined` |
 | `isOf(hashes)` | whether these are the names of its blobs |
 
@@ -114,8 +115,9 @@ These are the answers to one proof for each blob, which viem 2.58 makes:
   proofs.
 - **A signer checks a sidecar before it signs**: the number and the size of its parts, and that
   `blobVersionedHashes`, when you set it, holds the names of its blobs.
-- **A sidecar is for one transaction.** One set of `fields` with a sidecar, for several calls, is
-  refused: the blobs would be paid for each.
+- **A sidecar is for one transaction.** Give it to one send. With
+  [`Tx.fields`](/reference/tx/options/#fields) around a program, it goes with each send in it. In a
+  send of several transactions, given once for them all, it is refused.
 
 ## Errors
 

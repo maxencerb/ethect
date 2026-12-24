@@ -206,8 +206,8 @@ Without `optional`, a signer that lacks the capability fails with `TxUnsupported
 
 - **Type:** [`Tx.Fields`](#txfields) `| ReadonlyArray<Tx.Fields>`
 
-Fields for every transaction of the step, or a list with one set per call. This type and the
-three above are `Tx.SubmitOptions`.
+Fields for every transaction of the step, or a list with one set per call. A list of another
+length fails with `"signing"`. This type and the three above are `Tx.SubmitOptions`.
 
 ### Tx.Fields
 
@@ -228,6 +228,11 @@ optional, and one left `undefined` is not set.
 | `blobVersionedHashes` | `ReadonlyArray<Hash.Hash>` | the names of the blobs. They come from `sidecar`: leave it out, or give the same |
 | `type` | `"legacy" \| "eip2930" \| "eip1559" \| "eip4844" \| "eip7702"`, or a chain's own | the transaction type |
 
+**`nonce`, `authorizationList`, `sidecar` and `blobVersionedHashes` are of one transaction.** For
+calls that take several, give `fields` as a list as long as the calls, with them at the place of
+their call. Given once, they are refused with `"signing"`, and nothing goes out. Calls that go as
+one transaction take them once.
+
 A transaction that [`Transaction.parse`](/reference/transaction/parse/) read can be given whole:
 the call is then sent with its fees, its gas and its nonce. Where it goes, its value, its data
 and its chain stay those of the call.
@@ -246,8 +251,6 @@ call runs, and this account pays.
 - **An authorization that cannot work fails with `"signing"`**: signed for another chain, not
   signed at all, or the second of an account at the same nonce. The nonce of another account is
   not checked: [`Delegation.check`](/reference/delegation/check/) asks for it.
-- **The list is of one transaction.** For several calls, give `fields` as a list, with one set
-  for each call.
 - **After the first call, set its `gas` too.** When a node cannot measure the calls together, a
   list on a later call with no `gas` fails with `"signing"`, and nothing goes out.
 - **For the account that sends, use [`Tx.delegate`](/reference/tx/options/#delegate).** It
@@ -260,9 +263,8 @@ call runs, and this account pays.
 guide [Send blobs](/guides/blobs/) has the whole program.
 
 - **A local key sends them.** A wallet takes none from a program: it fails with `"signing"`.
-- **The sidecar is of one transaction.** For several calls, give `fields` as a list, with the
-  sidecar at the place of its call.
-- **A chain with no blob fee fails with `"signing"`**, and none of the calls goes out.
+- **A chain whose node gives no blob fee fails with `"signing"`**, and none of the calls goes out.
+  Some chains without blobs, such as Base, give one: there, the node refuses the transaction itself.
 - **The blobs are not in what `Tx.submit` gives.** Its `fields` have their names and their fee.
   Give the sidecar again to [replace the transaction](/guides/blobs/#when-it-is-stuck).
 - **A deployment cannot carry blobs.** It fails with `"creation"`.
@@ -296,7 +298,8 @@ guide [Send blobs](/guides/blobs/) has the whole program.
 - **Fields on a wallet batch are refused.** EIP-5792 has no place for a nonce, a gas limit or
   fees: several calls with `fields` set fail with `TxUnsupported` `"atomic"` on a wallet.
 - **No call is nothing to sign.** A list of no call gives a `Tx.Transactions` with no hash,
-  and the signer is not asked.
+  and the signer is not asked. With a `sidecar` it fails with `"signing"`: no transaction would
+  carry the blobs.
 
 ## Errors
 

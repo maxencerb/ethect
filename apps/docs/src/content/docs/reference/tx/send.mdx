@@ -281,7 +281,8 @@ EIP-5792 capabilities to ask of the wallet, by name. See
 
 Transaction fields to set, nonce, gas and fees, instead of leaving them to the wallet or to an
 estimate. One set for every transaction, or a list with one set per call, in the order of the
-calls. Piped: [`Tx.fields`](/reference/tx/options/#fields).
+calls. A nonce, authorizations and blobs are [of one transaction](/reference/tx/submit/#txfields).
+Piped: [`Tx.fields`](/reference/tx/options/#fields).
 
 ## Behavior
 

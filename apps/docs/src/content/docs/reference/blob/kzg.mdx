@@ -11,18 +11,17 @@ setup take from 800 kB to several megabytes.
 ## Usage
 
 <Files>
-```ts title="c-kzg.ts" {5-13}
+```ts title="c-kzg.ts" {5,7-12}
 import cKzg from "c-kzg";
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 
+cKzg.loadTrustedSetup(0); // once for the process: a second call throws
+
 export const Kzg = Blob.kzg(
-  Effect.sync(() => {
-    cKzg.loadTrustedSetup(0);
-    return {
-      commitment: cKzg.blobToKzgCommitment,
-      proofs: (blob) => cKzg.computeCellsAndKzgProofs(blob)[1],
-    };
+  Effect.succeed({
+    commitment: cKzg.blobToKzgCommitment,
+    proofs: (blob) => cKzg.computeCellsAndKzgProofs(blob)[1],
   }),
 );
 ```
@@ -59,17 +58,20 @@ Both are under the MIT licence. **Bun and pnpm do not build `c-kzg` until you al
 
 ### Provide it
 
-```ts {6}
+```ts {8}
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 import { Kzg } from "./c-kzg";
 
-const sidecarOf = (data: Uint8Array) =>
-  Blob.sidecar(Blob.fromBytes(data)).pipe(Effect.provide(Kzg));
+const sidecarOf = (data: Uint8Array) => Blob.sidecar(Blob.fromBytes(data));
+
+const both = Effect.all([sidecarOf(new Uint8Array(10)), sidecarOf(new Uint8Array(20))]).pipe(
+  Effect.provide(Kzg),
+);
 ```
 
-Provide it once, around the whole program: the library loads its setup each time the layer is
-built, which takes about a second.
+Provide it once, around the whole program. `c-kzg` takes about a second to load, and loads once for
+a process: that is why its setup is loaded at the top of the file.
 
 ## Returns
 
@@ -101,24 +103,27 @@ Most libraries also have a function that gives one proof for the whole blob. Nod
 ## Kzg
 
 The service, with the same two functions as effects. [`Blob.sidecar`](/reference/blob/sidecar/)
-uses it. Provide it yourself when the proofs come from elsewhere, such as a worker or another
-machine.
+uses it. Provide it yourself when the library answers with a promise, or runs elsewhere, such as in
+a worker or on another machine.
 
-```ts {6-9}
+```ts {15-18}
 import { Effect, Layer } from "effect";
 import { Blob } from "@ethect/core";
 
-declare const inWorker: (name: "commitment" | "proofs", blob: Uint8Array) => Promise<Array<Uint8Array>>;
+declare const worker: {
+  readonly commitment: (blob: Uint8Array) => Promise<Uint8Array>;
+  readonly proofs: (blob: Uint8Array) => Promise<Array<Uint8Array>>;
+};
 
-const ask = (name: "commitment" | "proofs", blob: Uint8Array) =>
+const answered = <A>(ask: () => Promise<A>) =>
   Effect.tryPromise({
-    try: () => inWorker(name, blob),
+    try: ask,
     catch: () => new Blob.Error({ reason: "Kzg", message: "The worker did not answer" }),
   });
 
 const Kzg = Layer.succeed(Blob.Kzg)({
-  commitment: (blob) => Effect.map(ask("commitment", blob), ([bytes]) => bytes ?? new Uint8Array()),
-  proofs: (blob) => ask("proofs", blob),
+  commitment: (blob) => answered(() => worker.commitment(blob)),
+  proofs: (blob) => answered(() => worker.proofs(blob)),
 });
 ```
 
