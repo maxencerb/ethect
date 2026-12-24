@@ -84,6 +84,57 @@ export const ToBoth = Layer.effect(Tx.Broadcast)(
 );
 ```
 
+### The receipt in the same request
+
+[`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/) answers once the transaction is
+in a block. Over HTTP, on a chain with fast blocks, it saves the requests of the wait.
+
+```ts title="in-one-request.ts" {7,12-13,17,26}
+import { Effect } from "effect";
+import { type Address, type Hash, type Hex, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** Sends, and has the node answer when it is mined: within two seconds, or it says that it is not. */
+export const inOneRequest = (raw: Hex.Hex) =>
+  Eth.sendRawTransactionSync(raw, 2_000).pipe(
+    Effect.map((receipt) => receipt.transactionHash),
+    Effect.catchTag("RpcError", (error) => {
+      switch (error.reason._tag) {
+        case "TransactionNotMinedInTime":
+          // it is in the pool, and `data` is its hash: the wait goes on
+          return Effect.succeed(error.data as Hash.Hash);
+        case "MethodNotFound":
+        case "MethodNotSupported":
+          // this node does not have the method: nothing was sent
+          return Eth.sendRawTransaction(raw);
+        default:
+          return Effect.fail(error);
+      }
+    }),
+  );
+
+const pay = (to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }).pipe(
+    Effect.provideService(Tx.Broadcast, { send: inOneRequest }),
+  );
+```
+
+From the signature to the receipt, with 50 ms for each request to come back. The median and the
+requests, on Geth, and on anvil for blocks of 0.2 s:
+
+| | `Tx.send` alone | With `inOneRequest` |
+| --- | --- | --- |
+| blocks of 1 s, HTTP | 830 ms, 7 requests | 624 ms, 2 requests |
+| blocks of 0.2 s, HTTP | 265 ms, 6 requests | 205 ms, 2 requests |
+| blocks of 1 s, WebSocket | 609 ms, 5 requests | 624 ms, 2 requests |
+| three calls, blocks of 1 s, HTTP | 939 ms, 13 requests | 2,628 ms, 6 requests |
+
+- **For one call at a time.** Each transaction of a list waits for the block of the one before it.
+- **`Tx.submit` gives its pending once the transaction is mined**, or after the two seconds. Until
+  then there is no hash to show or to store.
+- **It is a `send` of yours.** What the node forgets is not sent again, and the wait has no end of
+  its own when the two seconds pass: [give it a timeout](#when-the-relay-gives-up).
+
 ### When the relay gives up
 
 A relay can take a transaction and never have it mined. The wait then goes on until its nonce is
