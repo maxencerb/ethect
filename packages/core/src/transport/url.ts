@@ -233,12 +233,15 @@ const kept =
     );
   };
 
+/** Bytes in hex, as a node sends them, and as some send a revert: `Reverted 0x…`. */
+const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
+
 /**
  * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
  * its message is written with the name of the URL, and so is a body the server answered with.
  * Its `cause` is a plain error with the tag, the code and the message of the one that was met.
- * The `data` of a node's error is the one thing passed on untouched: it is the bytes of a
- * revert, which no text may be taken out of.
+ * So is every text in the `data` of a node's error, but for bytes in hex: they are those of a
+ * revert, which nothing may be taken out of.
  *
  * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
  * its host where it is repeated, whole or by its path. A key of it said alone is left.
@@ -246,11 +249,17 @@ const kept =
 export const sealing = (url: Url | URL): ((error: Error) => Error) => {
   const write = withoutUrl(url);
   const keep = kept(write);
+  const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
   return (error) => {
     const message = write(error.message);
     if (error._tag === "RpcError") {
       // what the node sent, as it classified: only its words are read again
-      return new RpcError({ code: error.code, message, data: error.data, reason: error.reason });
+      return new RpcError({
+        code: error.code,
+        message,
+        data: sealed(error.data),
+        reason: error.reason,
+      });
     }
     const { reason } = error;
     return new TransportError({
