@@ -51,7 +51,12 @@ import { encode } from "./wire.ts";
 const KIND = "eip8141";
 
 /** Every call in one transaction, all or nothing, and nobody is asked. */
-const capabilities: Capabilities = { atomic: "supported", unattended: true, all: {} };
+const capabilities: Capabilities = {
+  atomic: "supported",
+  unattended: true,
+  creates: false,
+  all: {},
+};
 
 /** The transaction fields a frame transaction has a place for. */
 const placed: ReadonlyArray<string> = [
