@@ -66,10 +66,13 @@ const paid = (hash: Hash.Hash) =>
 ```ts title="token.ts"
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
-// ERC-20 is built in, and declares no error. This adds the one the token reverts with.
+// ERC-20 is built in, and declares no error.
+// This adds the one the token reverts with.
 export const Token = Contract.extend(
   Erc20,
-  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+  Abi.parse([
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
 );
 ```
 
@@ -94,15 +97,18 @@ transaction that succeeded, and a revert is a failure, with why.
 `Tx.receipt` takes one hash. For what [`Tx.submit`](/reference/tx/submit/) gave, ask for each
 hash: the answers come in the order of the calls.
 
-```ts {6-8}
+```ts {9-11}
 import { Effect, Option } from "effect";
 import { Tx } from "@ethect/core";
 
-/** How many of the transactions are in a block. A handle has no hash: its wallet says. */
+/**
+ * How many of the transactions are in a block.
+ * A handle has no hash: its wallet says.
+ */
 const mined = (pending: Tx.Transactions) =>
-  Effect.forEach(pending.hashes, (hash) => Tx.receipt(hash), { concurrency: "unbounded" }).pipe(
-    Effect.map((receipts) => receipts.filter(Option.isSome).length),
-  );
+  Effect.forEach(pending.hashes, (hash) => Tx.receipt(hash), {
+    concurrency: "unbounded",
+  }).pipe(Effect.map((receipts) => receipts.filter(Option.isSome).length));
 ```
 
 ## Returns

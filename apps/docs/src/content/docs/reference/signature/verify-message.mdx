@@ -65,14 +65,20 @@ Nothing changes: the same call says whether a multisig or a smart wallet signed.
 account of your own as a constant with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe).
 
-```ts {7}
+```ts {9-13}
 import { Address, Signature, type Hex } from "@ethect/core";
 
 // a multisig: it has no key, and says itself what it signed
-const TREASURY = Address.makeUnsafe("0x849D52316331967b6fF1198e5E32A0eB168D039d");
+const TREASURY = Address.makeUnsafe(
+  "0x849D52316331967b6fF1198e5E32A0eB168D039d",
+);
 
 const approvedByTreasury = (signature: Hex.Hex) =>
-  Signature.verifyMessage({ address: TREASURY, message: "approved", signature });
+  Signature.verifyMessage({
+    address: TREASURY,
+    message: "approved",
+    signature,
+  });
 ```
 
 ### Without a node

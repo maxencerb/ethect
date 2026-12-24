@@ -59,7 +59,7 @@ An overloaded method has no `params` and no `result` of its own: read them on a 
 The definitions to group. They normally share a wire name and differ by a literal in their
 params.
 
-```ts {9-10}
+```ts {9-18}
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 import { Method, Transaction } from "@ethect/core/rpc";
@@ -68,8 +68,16 @@ const full = Schema.Literal(true);
 const hashes = Schema.optionalKey(Schema.Literal(false));
 
 const pending = Method.overload(
-  Method.make<[full: unknown]>()("acme_pending", [full], Schema.Array(Transaction.schema)),
-  Method.make<[full?: unknown]>()("acme_pending", [hashes], Schema.Array(Hash.schema)),
+  Method.make<[full: unknown]>()(
+    "acme_pending",
+    [full],
+    Schema.Array(Transaction.schema),
+  ),
+  Method.make<[full?: unknown]>()(
+    "acme_pending",
+    [hashes],
+    Schema.Array(Hash.schema),
+  ),
 );
 
 pending(); // Effect<ReadonlyArray<Hash>, …>

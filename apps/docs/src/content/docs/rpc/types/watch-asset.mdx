@@ -5,12 +5,14 @@ description: A token an app suggests a wallet track, for wallet_watchAsset (EIP-
 
 A token an app suggests a wallet track, for `wallet_watchAsset` (EIP-747).
 
-```ts {8-12}
+```ts {10-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet, type WatchAsset } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const ADDRESS = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 const watch = Effect.gen(function* () {
   // USDC on Ethereum mainnet
@@ -58,12 +60,14 @@ const watch = Effect.gen(function* () {
 
 Encode one with the schema to see what is sent.
 
-```ts {9-12}
+```ts {11-14}
 import { Effect, Schema } from "effect";
 import { Address } from "@ethect/core";
 import { WatchAsset } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
+const ADDRESS = Address.makeUnsafe(
+  "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+);
 
 const wire = Effect.gen(function* () {
   return yield* Schema.encodeEffect(WatchAsset.schema)({

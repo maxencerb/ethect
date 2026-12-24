@@ -6,14 +6,17 @@ description: The Merkle proof of an account and of some of its storage slots, as
 The Merkle proof of an account and of some of its storage slots, as `eth_getProof` returns it
 (EIP-1186).
 
-```ts {10}
+```ts {13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const slot0 = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const slot0 =
+  "0x0000000000000000000000000000000000000000000000000000000000000000";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const answered = Effect.gen(function* () {
   const proof = yield* Eth.getProof(ADDRESS, [slot0], "latest");

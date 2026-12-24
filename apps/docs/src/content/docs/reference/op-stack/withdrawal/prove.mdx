@@ -10,7 +10,7 @@ skips the claims that do not match what the node says.
 
 ## Usage
 
-```ts {11,13}
+```ts {13-15,17}
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -18,10 +18,14 @@ import { Withdrawal } from "@ethect/core/op-stack";
 
 export const prove = (withdrawal: Withdrawal.Withdrawal) =>
   Effect.gen(function* () {
-    const status = yield* Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
+    const status = yield* Withdrawal.status(withdrawal).pipe(
+      Transport.on(mainnet),
+    );
     if (status._tag !== "ReadyToProve") return undefined;
     // asked on the L2
-    const call = yield* Withdrawal.prove(withdrawal, status.games).pipe(Transport.on(base));
+    const call = yield* Withdrawal.prove(withdrawal, status.games).pipe(
+      Transport.on(base),
+    );
     // sent on Ethereum
     return yield* Tx.send(call).pipe(Transport.on(mainnet));
   });
@@ -82,20 +86,25 @@ A claim can be true, of a later block than the withdrawal was in, and be without
 latest block is asked too. When it is not there either, `prove` fails with `WithdrawalUndone`. No
 later claim will have it, so do not wait: what it moved is in its account on the L2.
 
-```ts {10-12}
+```ts {13-16}
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
-export const prove = (withdrawal: Withdrawal.Withdrawal, status: Withdrawal.Status.ReadyToProve) =>
+export const prove = (
+  withdrawal: Withdrawal.Withdrawal,
+  status: Withdrawal.Status.ReadyToProve,
+) =>
   Withdrawal.prove(withdrawal, status.games).pipe(
     Transport.on(base),
     Effect.flatMap((call) => Tx.send(call).pipe(Transport.on(mainnet))),
     Effect.as("Proved"),
     Effect.catchTags({
-      WithdrawalUndone: () => Effect.succeed("Base took this withdrawal back. Start it again"),
-      WithdrawalNoGame: () => Effect.succeed("Not ready yet. Come back in an hour"),
+      WithdrawalUndone: () =>
+        Effect.succeed("Base took this withdrawal back. Start it again"),
+      WithdrawalNoGame: () =>
+        Effect.succeed("Not ready yet. Come back in an hour"),
     }),
   );
 ```

@@ -7,13 +7,14 @@ A `0x`-prefixed hexadecimal string, the wire format of every byte value in Ether
 The module has the type, its schemas, the conversions to and from bytes and text, and the ways
 to pad, cut and trim a value.
 
-```ts {5-7}
+```ts {5-8}
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
 const program = Effect.gen(function* () {
   const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
-  const bytes = yield* Hex.toBytes(message); // Uint8Array [104, 101, 108, 108, 111]
+  // Uint8Array [104, 101, 108, 108, 111]
+  const bytes = yield* Hex.toBytes(message);
   return Hex.size(message); // 5
 });
 ```
@@ -117,11 +118,14 @@ const short = Schema.decodeUnknownEffect(Selector)("0x123456");
 Makes a schema for the hex strings a regular expression matches. `schema` and `sized` are built
 with it.
 
-```ts {4}
+```ts {4-7}
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
-const Bytes = Hex.matching(/^0x([0-9a-f]{2})*$/, "whole bytes of 0x-prefixed hex");
+const Bytes = Hex.matching(
+  /^0x([0-9a-f]{2})*$/,
+  "whole bytes of 0x-prefixed hex",
+);
 
 const ok = Schema.decodeUnknownEffect(Bytes)("0xA9059CBB"); // "0xa9059cbb"
 // fails: Expected whole bytes of 0x-prefixed hex
@@ -152,12 +156,13 @@ const hex = Hex.fromBytes(new Uint8Array([0, 255, 16, 171])); // "0x00ff10ab"
 
 Decodes a hex string into bytes.
 
-```ts {5}
+```ts {6}
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
 const program = Effect.gen(function* () {
-  const bytes = yield* Hex.toBytes("0x00ff10Ab"); // Uint8Array [0, 255, 16, 171]
+  // Uint8Array [0, 255, 16, 171]
+  const bytes = yield* Hex.toBytes("0x00ff10Ab");
   return bytes.length; // 4
 });
 ```
@@ -292,7 +297,8 @@ const parts = (data: Hex.Hex) => ({
 import { Hex } from "@ethect/core";
 
 const word = Hex.padStart("0x01", 32); // "0x0000…0001", as a number is stored
-const text = Hex.padEnd(Hex.fromUtf8("MKR"), 32); // "0x4d4b5200…00", as a text is
+const text = Hex.padEnd(Hex.fromUtf8("MKR"), 32);
+// "0x4d4b5200…00", as a text is
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`), then `size` (`number`), in bytes.
@@ -326,13 +332,15 @@ or `"strict"`, and it is `"shape"` when nothing provides one.
 | other bytes: calldata, code, a signature | a string that starts with `0x` | the same, and every character is a hex digit |
 | a quantity | every digit is read | every digit is read |
 
-```ts {6,9}
+```ts {6-8,11}
 import { Effect, Layer } from "effect";
 import { Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 // one call
-const logs = Eth.getLogs({ fromBlock: 19_000_000n, toBlock: 19_000_010n }).pipe(Hex.withCheck("strict"));
+const logs = Eth.getLogs({ fromBlock: 19_000_000n, toBlock: 19_000_010n }).pipe(
+  Hex.withCheck("strict"),
+);
 
 // every call of a program: provide it where you provide the transport
 const Strict = Layer.succeed(Hex.Check, "strict");

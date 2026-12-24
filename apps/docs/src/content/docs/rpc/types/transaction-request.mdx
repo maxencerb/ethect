@@ -6,7 +6,7 @@ description: A transaction as a caller describes it, for the methods that run, e
 A transaction as a caller describes it, for the methods that run, estimate, fill, sign or send
 one. Every field is optional: the node or wallet fills in what is missing.
 
-```ts {9}
+```ts {9-13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type TransactionRequest } from "@ethect/core/rpc";
@@ -15,7 +15,11 @@ const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const sent = Effect.gen(function* () {
-  const request: TransactionRequest.TransactionRequest = { from: FROM, to: TO, value: 1n };
+  const request: TransactionRequest.TransactionRequest = {
+    from: FROM,
+    to: TO,
+    value: 1n,
+  };
   const gas = yield* Eth.estimateGas(request);
   return yield* Eth.sendTransaction({ ...request, gas });
 });

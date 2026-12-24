@@ -10,7 +10,7 @@ indexer can stop and start again without missing or repeating an event.
 
 ## Usage
 
-```ts {13-20}
+```ts {14-27}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
@@ -22,12 +22,19 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const program = Effect.gen(function* () {
   let transfers = 0;
-  // every transfer since a block, then each new one once it is twelve blocks deep
-  yield* Ev.pages(Transfer, { address: USDC, fromBlock: 19_000_000n, confirmations: 12 }).pipe(
+  // every transfer since a block, then each
+  // new one once it is twelve blocks deep
+  yield* Ev.pages(Transfer, {
+    address: USDC,
+    fromBlock: 19_000_000n,
+    confirmations: 12,
+  }).pipe(
     Stream.runForEach((page) =>
       Effect.sync(() => {
         transfers += page.events.length;
-        console.log(`blocks ${page.fromBlock} to ${page.toBlock}: ${transfers} transfers so far`);
+        console.log(
+          `blocks ${page.fromBlock} to ${page.toBlock}: ${transfers} transfers so far`,
+        );
       }),
     ),
   );
@@ -68,7 +75,7 @@ Save where each page ends, and give it back as `after`. The pages go on after th
 saved. If a reorg replaced it, they go back to the last one still on the chain. `fromBlock` is
 only for the first run.
 
-```ts {14-19}
+```ts {14-22}
 import { Effect, Schedule, Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
@@ -87,7 +94,10 @@ const index = (address: Address.Address) =>
     Effect.map(store.ends, (after) =>
       Ev.pages(Transfer, { address, fromBlock: 19_000_000n, after }),
     ),
-  ).pipe(Stream.retry(Schedule.spaced("10 seconds")), Stream.runForEach(store.save));
+  ).pipe(
+    Stream.retry(Schedule.spaced("10 seconds")),
+    Stream.runForEach(store.save),
+  );
 ```
 
 `after` is read when the stream is made. `Stream.unwrap` makes it again at each retry, from what
@@ -102,7 +112,7 @@ starts at the first block that changed, or a little before it. One rule covers i
 **a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
 `fromBlock` on.**
 
-```ts {12-15}
+```ts {12-21}
 import { Erc20, Ev } from "@ethect/core";
 
 const { Transfer } = Erc20;
@@ -114,8 +124,14 @@ type Stored = {
 };
 
 /** What is stored once a page is saved: the rule needs no other case. */
-const saved = ({ events, ends }: Stored, page: Ev.Page<typeof Transfer>): Stored => ({
-  events: [...events.filter((event) => event.log.blockNumber < page.fromBlock), ...page.events],
+const saved = (
+  { events, ends }: Stored,
+  page: Ev.Page<typeof Transfer>,
+): Stored => ({
+  events: [
+    ...events.filter((event) => event.log.blockNumber < page.fromBlock),
+    ...page.events,
+  ],
   ends: [...ends.filter((end) => end.toBlock < page.fromBlock), page],
 });
 ```
@@ -146,16 +162,18 @@ number to pick. It costs one request more for each new block.
 With `toBlock`, the stream ends with the page of that block. Before the chain is there, it
 waits for it.
 
-```ts {7}
+```ts {7-11}
 import { Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
 
 const backfill = (token: Address.Address) =>
-  Ev.pages(Transfer, { address: token, fromBlock: 19_000_000n, toBlock: 19_999_999n }).pipe(
-    Stream.runCollect,
-  );
+  Ev.pages(Transfer, {
+    address: token,
+    fromBlock: 19_000_000n,
+    toBlock: 19_999_999n,
+  }).pipe(Stream.runCollect);
 ```
 
 ## Returns

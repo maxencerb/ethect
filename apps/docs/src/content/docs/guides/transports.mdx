@@ -58,13 +58,15 @@ Three things make the layer of `main.ts`.
 
 A chain alone is asked over HTTP, at its public URL.
 
-```ts {6}
+```ts {6-8}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
+const Public = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 A public URL is rate limited. It is for trying something: an application gives its own.
@@ -164,12 +166,13 @@ The socket comes from the platform package, here `@effect/platform-node`. See
 
 ### A wallet
 
-```ts {8,11}
+```ts {9,12}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { supply } from "./supply";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const Injected = Eip1193.layer(provider);

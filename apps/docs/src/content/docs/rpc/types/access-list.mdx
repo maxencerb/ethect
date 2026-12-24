@@ -6,7 +6,7 @@ description: An EIP-2930 access list, which names the addresses and storage slot
 An EIP-2930 access list: the addresses and storage slots a transaction declares it touches. The
 module also has the result of [`Eth.createAccessList`](/rpc/eth/create-access-list/).
 
-```ts {11-12}
+```ts {15-16}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -16,7 +16,11 @@ const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 const sent = Effect.gen(function* () {
   // a contract that stores the 32-byte word it is called with
-  const request = { from: FROM, to: TO, data: `0x${"00".repeat(31)}05` as const };
+  const request = {
+    from: FROM,
+    to: TO,
+    data: `0x${"00".repeat(31)}05` as const,
+  };
   const { accessList } = yield* Eth.createAccessList(request, "latest");
   // accessList: AccessList.AccessList
   return yield* Eth.sendTransaction({ ...request, accessList });
@@ -42,12 +46,14 @@ const sent = Effect.gen(function* () {
 
 Writing one by hand looks like this.
 
-```ts {8-13}
+```ts {10-15}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type AccessList } from "@ethect/core/rpc";
 
-const CONTRACT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const CONTRACT = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const list = Effect.gen(function* () {
   const accessList: AccessList.AccessList = [

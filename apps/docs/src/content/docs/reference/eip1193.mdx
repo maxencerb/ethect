@@ -6,11 +6,12 @@ description: The EIP-1193 provider type, the layers that send calls through a pr
 The EIP-1193 provider type, the layers that send calls through a provider, and the provider's
 events as streams: account changes, chain changes, connect and disconnect.
 
-```ts {7-9}
+```ts {8-10}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const watchChain = Eip1193.chainChanged(provider).pipe(
@@ -99,7 +100,7 @@ the rule of a definition nor one of [`Call.rule`](/reference/call/caching/#rule)
 so, and the key of an answer holds no chain: an answer kept on one chain would be given on the
 next, at the same address. Give the wallet its chain to keep answers:
 
-```ts {9,13-14}
+```ts {9,14-15}
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -110,7 +111,8 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const Anywhere = Eip1193.layer(provider);
 const OnMainnet = Transport.layer(mainnet.pipe(Transport.eip1193(provider)));
 
-// Read at each render: through Anywhere it is asked each time, through OnMainnet once and kept.
+// Read at each render: through Anywhere it is
+// asked each time, through OnMainnet once and kept.
 const decimals = Erc20(USDC).decimals();
 const fromAnywhere = decimals.pipe(Effect.provide(Anywhere));
 const fromMainnet = decimals.pipe(Effect.provide(OnMainnet));
@@ -166,11 +168,12 @@ const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
 Emits the accounts the wallet exposes to the app, each time they change. The list is empty
 when the wallet locks or the user disconnects the app.
 
-```ts {7-11}
+```ts {8-12}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const watchAccount = Eip1193.accountsChanged(provider).pipe(
@@ -188,11 +191,12 @@ const watchAccount = Eip1193.accountsChanged(provider).pipe(
 
 Emits the id of the chain the wallet is on, each time it changes.
 
-```ts {7-9}
+```ts {8-10}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const nextChain = Eip1193.chainChanged(provider).pipe(
@@ -208,11 +212,12 @@ const nextChain = Eip1193.chainChanged(provider).pipe(
 
 Emits the chain id each time the provider becomes able to reach a chain.
 
-```ts {7-9}
+```ts {8-10}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const online = Eip1193.connect(provider).pipe(
@@ -228,15 +233,18 @@ const online = Eip1193.connect(provider).pipe(
 
 Emits the reason each time the provider loses every chain.
 
-```ts {7-9}
+```ts {8-12}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const offline = Eip1193.disconnect(provider).pipe(
-  Stream.runForEach((error) => Effect.log(`disconnected: ${error.reason._tag}`)),
+  Stream.runForEach((error) =>
+    Effect.log(`disconnected: ${error.reason._tag}`),
+  ),
 );
 ```
 
@@ -250,11 +258,12 @@ const offline = Eip1193.disconnect(provider).pipe(
 Emits the raw payloads of any event of the provider, undecoded. The four streams above are
 built on it.
 
-```ts {7}
+```ts {8}
 import { Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const messages = Eip1193.listen(provider, "message").pipe(Stream.take(1));
@@ -273,17 +282,20 @@ const messages = Eip1193.listen(provider, "message").pipe(Stream.take(1));
 | [`TransportError`](/reference/errors/transport-error/), reason `Unreachable` | the provider cannot be listened to: its `on` is missing or throws |
 | [`CodecError`](/reference/errors/codec-error/) | the provider emitted a payload of another shape |
 
-```ts {8-10}
+```ts {9-13}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const chains = Eip1193.chainChanged(provider).pipe(
-  Stream.catchTag("TransportError", () =>
-    // a minimal provider without events: carry on with no changes to follow
-    Stream.empty,
+  Stream.catchTag(
+    "TransportError",
+    () =>
+      // a minimal provider without events: carry on with no changes to follow
+      Stream.empty,
   ),
   Stream.runForEach((chainId) => Effect.log(`now on chain ${chainId}`)),
 );

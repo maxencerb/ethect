@@ -108,7 +108,9 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const signOut = Effect.gen(function* () {
   const sessions = yield* WalletConnect.sessions;
-  yield* Effect.forEach(sessions, ({ disconnect }) => disconnect, { discard: true });
+  yield* Effect.forEach(sessions, ({ disconnect }) => disconnect, {
+    discard: true,
+  });
 });
 ```
 

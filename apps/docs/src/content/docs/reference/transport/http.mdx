@@ -15,11 +15,14 @@ import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Http), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(Http),
+  Effect.runPromise,
+);
 ```
 
 `Transport.http(url)` is the way to reach a node, for a chain to come. A
@@ -40,7 +43,7 @@ The examples of this site that read a local node write `Transport.layer(anvil)`.
 
 With `batch`, the calls made together leave as one JSON-RPC batch.
 
-```ts {8,13}
+```ts {8-10,15}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -48,7 +51,9 @@ import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Http = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } })),
+  anvil.pipe(
+    Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } }),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const [chainId, block, gasPrice] = await Effect.all(
@@ -87,7 +92,7 @@ A failure then names the URL `<redacted>`. See [`url`](#url) for all that change
 
 Change the requests on the client, then give that client to the transport.
 
-```ts {6-12}
+```ts {6-14}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -97,13 +102,15 @@ const Authenticated = Layer.effect(HttpClient.HttpClient)(
   Effect.gen(function* () {
     const token = yield* Config.Redacted("RPC_API_KEY");
     const client = yield* HttpClient.HttpClient;
-    return client.pipe(HttpClient.mapRequest(HttpClientRequest.bearerToken(token)));
+    return client.pipe(
+      HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(
-  Layer.provide(Authenticated),
-);
+const Http = Transport.layer(
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+).pipe(Layer.provide(Authenticated));
 ```
 
 Every request of the transport now carries `Authorization: Bearer my-api-key`.
@@ -218,7 +225,9 @@ const node = Transport.http("http://127.0.0.1:8545", {
   batch: { window: "10 millis", maxSize: 50 },
 });
 
-const Http = Transport.layer(anvil.pipe(node)).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 Pass `batch: {}` for the defaults. Without `batch`, every call is a request of its own.
@@ -240,9 +249,11 @@ A page learns after 30 seconds that its node does not answer. With `timeout` it 
 It holds for every request to this node, the `eth_chainId` that
 [checks its chain](/reference/transport/layer/) included.
 
-```ts {2}
+```ts {2-4}
 import { Transport } from "@ethect/core";
-const node = Transport.http("https://rpc.example.com", { timeout: "10 seconds" });
+const node = Transport.http("https://rpc.example.com", {
+  timeout: "10 seconds",
+});
 ```
 
 For one long call, such as a trace, leave the node as it is and provide

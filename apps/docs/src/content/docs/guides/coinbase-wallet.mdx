@@ -10,7 +10,7 @@ installs nothing: a click opens a popup, and they approve there with a passkey, 
 fingerprint. Your app holds no key. Add it to the wallets of your app:
 
 <Files>
-```ts title="wallets.ts" {8,9,12,15}
+```ts title="wallets.ts" {8-9,12,15-18}
 import { Layer } from "effect";
 import { Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -25,11 +25,12 @@ const Coinbase = CoinbaseWallet.layer({
   Layer.provide(Wallets.storage),
 );
 
-export const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
-  Layer.provideMerge(Coinbase),
-);
+export const Sources = Wallets.all(
+  Wallets.browser,
+  CoinbaseWallet.wallets,
+).pipe(Layer.provideMerge(Coinbase));
 ```
-```tsx title="ethect.tsx" {6,14}
+```tsx title="ethect.tsx" {6,17}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -40,8 +41,11 @@ import { Sources } from "./wallets";
 const cookies = typeof document === "undefined" ? undefined : document.cookie;
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
-  // the wallets of the browser, then Coinbase Wallet. It asks for the `HttpClient` below:
+  Layer.provideMerge(
+    Connection.layer({ initial: Connection.fromCookie(cookies) }),
+  ),
+  // the wallets of the browser, then Coinbase Wallet.
+  // It asks for the `HttpClient` below:
   // its popup only answers what a person decides
   Layer.provideMerge(Sources),
   Layer.provideMerge(Transport.layer(base)),
@@ -51,9 +55,13 @@ type Services = Layer.Success<typeof App>;
 
 export const runtime = ManagedRuntime.make(App);
 
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -65,7 +73,8 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 
 const persist = Connection.changes.pipe(
   Stream.runForEach((state) =>
@@ -123,7 +132,7 @@ can take too long, and the popup is then refused.
 [`CoinbaseWallet.blocked`](/reference/coinbase/#blocked) gives the request that waits. Show a
 button: a click on it opens the popup, and the request goes on.
 
-```tsx title="PopupButton.tsx" {5,10}
+```tsx title="PopupButton.tsx" {5,10-12}
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { run, useStream } from "./ethect";
 
@@ -133,7 +142,9 @@ export function PopupButton() {
   if (!blocked) return null;
   return (
     <p>
-      <button onClick={() => void run(blocked.open)}>Continue in Coinbase Wallet</button>
+      <button onClick={() => void run(blocked.open)}>
+        Continue in Coinbase Wallet
+      </button>
       <button onClick={() => void run(blocked.cancel)}>Cancel</button>
     </p>
   );
@@ -162,13 +173,19 @@ A popup closed on a connection or a signature is a no: `SignerRejected`. A payme
 user may have approved it just before, and nothing tells the page. Your program gets
 [`TxLost`](/reference/tx/failures/#txlost): show no "Try again" until the user has looked.
 
-```tsx title="PayButton.tsx" {17-22,29-30}
+```tsx title="PayButton.tsx" {23-30,37-40}
 import { useState } from "react";
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { run } from "./ethect";
 
-export function PayButton({ shop, amount }: { shop: Address.Address; amount: bigint }) {
+export function PayButton({
+  shop,
+  amount,
+}: {
+  shop: Address.Address;
+  amount: bigint;
+}) {
   const [text, setText] = useState("");
   const [unsure, setUnsure] = useState(false);
 
@@ -182,7 +199,9 @@ export function PayButton({ shop, amount }: { shop: Address.Address; amount: big
     Effect.catchTag("TxLost", () =>
       Effect.sync(() => {
         setUnsure(true);
-        setText("This may be paid already. Look at the activity of your account");
+        setText(
+          "This may be paid already. Look at the activity of your account",
+        );
       }),
     ),
     Effect.catch((error) => Effect.sync(() => setText(error.message))),
@@ -191,7 +210,9 @@ export function PayButton({ shop, amount }: { shop: Address.Address; amount: big
   return (
     <p>
       {unsure ? (
-        <button onClick={() => setUnsure(false)}>I looked, and it is not there</button>
+        <button onClick={() => setUnsure(false)}>
+          I looked, and it is not there
+        </button>
       ) : (
         <button onClick={() => void run(pay)}>Pay</button>
       )}

@@ -7,17 +7,21 @@ A contract to deploy: its bytecode, and its constructor. Called with the constru
 arguments, it gives a [call](/reference/call/) with no address, which
 [`Tx.send`](/reference/tx/send/) sends.
 
-```ts {7,10}
+```ts {7-10,14}
 import { Effect } from "effect";
 import { Deploy, Tx, type Address } from "@ethect/core";
 
 // `forge inspect Vault bytecode`
 declare const bytecode: string;
 
-const deployVault = Deploy.parse(["constructor(address token, uint256 cap)"], bytecode);
+const deployVault = Deploy.parse(
+  ["constructor(address token, uint256 cap)"],
+  bytecode,
+);
 
 const open = (token: Address.Address) =>
-  deployVault(token, 100n).pipe(Tx.send, Effect.flatMap(Deploy.deployed)); // its address
+  // its address
+  deployVault(token, 100n).pipe(Tx.send, Effect.flatMap(Deploy.deployed));
 ```
 
 [Deploy a contract](/guides/deploy/) is the guide: errors, ether, one address on every chain,
@@ -71,11 +75,15 @@ does not parse does not compile, and the message says why.
 The same, from a JSON ABI. Its constructor gives the arguments, and all its errors are those the
 deployment can revert with.
 
-```ts {8}
+```ts {12}
 import { Deploy } from "@ethect/core";
 
 const abi = [
-  { type: "constructor", stateMutability: "nonpayable", inputs: [{ name: "cap", type: "uint256" }] },
+  {
+    type: "constructor",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "cap", type: "uint256" }],
+  },
 ] as const;
 declare const bytecode: string;
 
@@ -117,13 +125,14 @@ const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
 
 The address of the contract a transaction deployed, from its receipt.
 
-```ts {6}
+```ts {7}
 import { Effect } from "effect";
 import { type Call, Deploy, Tx } from "@ethect/core";
 
 /** Several deployments, and the address of each. */
-const all = (deployments: ReadonlyArray<Call.Creation<unknown, "payable" | "nonpayable">>) =>
-  Effect.flatMap(Tx.send(deployments), Effect.forEach(Deploy.deployed));
+const all = (
+  deployments: ReadonlyArray<Call.Creation<unknown, "payable" | "nonpayable">>,
+) => Effect.flatMap(Tx.send(deployments), Effect.forEach(Deploy.deployed));
 ```
 
 - **`receipt`**: a [`Receipt`](/rpc/types/receipt/), as `Tx.send` and `Tx.wait` give it.
@@ -137,10 +146,13 @@ writes an address in its receipt, and nothing is there.
 
 The same deployment through [`factory`](#factory), at an address known before it is sent.
 
-```ts {8}
+```ts {11}
 import { type Address, type Call, Deploy, Hash, Tx } from "@ethect/core";
 
-declare const deployVault: (token: Address.Address, cap: bigint) => Call.Creation;
+declare const deployVault: (
+  token: Address.Address,
+  cap: bigint,
+) => Call.Creation;
 
 const salt = Hash.keccak256Utf8("vault v1");
 
@@ -171,11 +183,13 @@ address of the factory and the hash of the [init code](#initcode).
 
 The address of a deterministic deployment when its contract is there. It is one `eth_getCode`.
 
-```ts {5}
+```ts {7}
 import { Effect } from "effect";
 import { Deploy } from "@ethect/core";
 
-const isThere = (deployment: Deploy.Deterministic<unknown, "payable" | "nonpayable">) =>
+const isThere = (
+  deployment: Deploy.Deterministic<unknown, "payable" | "nonpayable">,
+) =>
   Deploy.find(deployment).pipe(
     Effect.as(true),
     Effect.catchTag("NotDeployed", () => Effect.succeed(false)),

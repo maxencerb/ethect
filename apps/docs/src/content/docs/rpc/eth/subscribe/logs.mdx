@@ -26,7 +26,9 @@ const program = Eth.subscribe
   .pipe(Stream.take(5), Stream.runCollect);
 
 const logs = await program.pipe(
-  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
+  ),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
@@ -46,7 +48,7 @@ the decoding done.
 
 `Stream.runForEach` runs an effect per log, for as long as the stream lives.
 
-```ts {9-11}
+```ts {11-13}
 import { Effect, Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -54,11 +56,13 @@ import { Eth } from "@ethect/core/rpc";
 const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 
 const watch = Effect.gen(function* () {
-  yield* Eth.subscribe.logs({ address: TOKEN }).pipe(
-    Stream.runForEach((log) =>
-      Effect.log(`${log.transactionHash} emitted ${log.topics[0]}`),
-    ),
-  );
+  yield* Eth.subscribe
+    .logs({ address: TOKEN })
+    .pipe(
+      Stream.runForEach((log) =>
+        Effect.log(`${log.transactionHash} emitted ${log.topics[0]}`),
+      ),
+    );
 });
 ```
 
@@ -119,14 +123,16 @@ Which logs to push. Both fields are optional.
 | `address` | `Address` or `ReadonlyArray<Address>` | the contract or contracts that emit the log |
 | `topics` | `Filter.Topics` | the topics to match, by position: a hash, an array of alternatives, or `null` for any value |
 
-```ts {11-16}
+```ts {13-18}
 import { Effect, Stream } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const RECIPIENT = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const RECIPIENT = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const received = Effect.gen(function* () {
   return Eth.subscribe.logs({

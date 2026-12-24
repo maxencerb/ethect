@@ -30,7 +30,9 @@ import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
 const automine = Anvil.getAutomine().pipe(
-  Effect.map((on) => (on ? "a block per transaction" : "on a timer or on request")),
+  Effect.map((on) =>
+    on ? "a block per transaction" : "on a timer or on request",
+  ),
 );
 ```
 
@@ -71,7 +73,9 @@ import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
 const interval = Anvil.getIntervalMining().pipe(
-  Effect.map((seconds) => (seconds === null ? "no timer" : `every ${seconds} s`)),
+  Effect.map((seconds) =>
+    seconds === null ? "no timer" : `every ${seconds} s`,
+  ),
 );
 ```
 

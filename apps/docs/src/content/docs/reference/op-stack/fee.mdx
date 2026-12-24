@@ -8,17 +8,25 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction on
 Ethereum, and may add a fee of its own.
 
-```ts {9,13}
+```ts {13-15,21}
 import { Effect } from "effect";
 import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Fee } from "@ethect/core/op-stack";
 
-export const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
+export const pay = (
+  token: Address.Address,
+  to: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const transfer = Erc20(token).transfer(to, amount);
-    const expected = yield* Fee.estimate(transfer, { from: yield* Signer.address });
-    yield* Effect.log(`about ${expected.fee} wei, and ${expected.maxFee} at most`);
+    const expected = yield* Fee.estimate(transfer, {
+      from: yield* Signer.address,
+    });
+    yield* Effect.log(
+      `about ${expected.fee} wei, and ${expected.maxFee} at most`,
+    );
 
     const receipt = yield* Tx.send(transfer);
     return Fee.paid(receipt).fee;

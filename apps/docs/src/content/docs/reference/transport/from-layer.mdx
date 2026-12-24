@@ -11,7 +11,7 @@ reach a node, for a chain to come.
 
 ## Usage
 
-```ts {18}
+```ts {23}
 import { Effect, Layer } from "effect";
 import { Call, RpcError, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -26,7 +26,12 @@ const Canned = Layer.succeed(Transport.Transport)({
   request: (method) =>
     method in answers
       ? Effect.succeed(answers[method])
-      : Effect.fail(RpcError.fromWire({ code: -32601, message: `Method ${method} not found` })),
+      : Effect.fail(
+          RpcError.fromWire({
+            code: -32601,
+            message: `Method ${method} not found`,
+          }),
+        ),
 });
 
 const Base = Transport.layer(base.pipe(Transport.fromLayer(Canned)));
@@ -73,12 +78,14 @@ A wrap pipes after any transport, a layer of your own included:
 A layer that provides [`Subscriptions`](/reference/transport/#subscriptions) too gives a
 transport that pushes.
 
-```ts {7-8}
+```ts {9-10}
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-declare const Tunnel: Layer.Layer<Transport.Transport | Transport.Subscriptions>;
+declare const Tunnel: Layer.Layer<
+  Transport.Transport | Transport.Subscriptions
+>;
 
 const Base = Transport.layer(base.pipe(Transport.fromLayer(Tunnel)));
 // Layer<Transport | Subscriptions, Transport.UnknownChain>

@@ -13,14 +13,15 @@ batches. [`Transport.on`](#on) says which chain a part of a program is on, and
 
 ## Usage
 
-```ts {8-11,14-15}
+```ts {9-12,15-16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-// Every chain the program reads: mainnet at this URL, and Base at its public one.
+// Every chain the program reads: mainnet
+// at this URL, and Base at its public one.
 const Chains = Transport.chains([
   mainnet.pipe(Transport.http("https://rpc.example.com")),
   base,
@@ -47,7 +48,7 @@ The chains come from [`@ethect/core/chains`](/reference/chains/), or from
 `Transport.chains` provides `Transport.Chains`, and no `Transport`. A call that is on no chain
 still needs its transport, so it cannot run.
 
-```ts {12,15-16}
+```ts {13,16-17}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -58,7 +59,8 @@ const Chains = Transport.chains([mainnet, base]).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-// Effect<bigint, …, Transport>: the chains were provided, and they are no transport
+// Effect<bigint, …, Transport>: the chains
+//   were provided, and they are no transport
 const height = Eth.blockNumber().pipe(Effect.provide(Chains));
 
 // A program with a requirement left cannot run.
@@ -72,12 +74,15 @@ Effect.runPromise(height);
 a form. A chain the app has no node for fails with
 [`TransportUnknownChain`](#unknownchain).
 
-```ts {7-10}
+```ts {10-13}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** The height of the chain a wallet is on, or `undefined` where the app has no node. */
+/**
+ * The height of the chain a wallet is on,
+ * or `undefined` where the app has no node.
+ */
 const heightOf = (chainId: number) =>
   Eth.blockNumber().pipe(
     Transport.on(chainId),
@@ -189,7 +194,7 @@ The chains, each as it is or piped into a transport.
 A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
 
-```ts {8-9,11}
+```ts {8-9,11-14}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -200,7 +205,10 @@ const Chains = Transport.chains([
   mainnet.pipe(Transport.webSocket("wss://rpc.example.com/ws")),
   base.pipe(Transport.http("https://base.example", { batch: {} })),
 ]).pipe(
-  Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
 );
 ```
 
@@ -278,7 +286,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 layer that takes a transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of
 an app are on mainnet: when the app reads mainnet too, both use one node.
 
-```ts {8-11}
+```ts {8-14}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Call, Transport } from "@ethect/core";
@@ -289,7 +297,10 @@ const App = Ens.layer().pipe(
   // the names, on the mainnet of the list below
   Layer.provide(Transport.fromChains(mainnet)),
   Layer.provideMerge(
-    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
+    Transport.chains([
+      mainnet.pipe(Transport.http("https://rpc.example.com")),
+      base,
+    ]),
   ),
   Layer.provide(FetchHttpClient.layer),
 );

@@ -101,14 +101,17 @@ sent concurrently, each at the block said. At a tag that moves, as `"latest"`, t
 at two blocks. A block named, with [`Call.block(n)`](/reference/call/options/#block), gives them one
 block. On the reader that batches, the group is one `eth_call`, so one block.
 
-```ts {7}
+```ts {7-10}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const both = (a: Address.Address, b: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
     const number = yield* Call.blockNumber;
-    return yield* Call.all([Erc20(a).balanceOf(user), Erc20(b).balanceOf(user)]).pipe(Call.block(number));
+    return yield* Call.all([
+      Erc20(a).balanceOf(user),
+      Erc20(b).balanceOf(user),
+    ]).pipe(Call.block(number));
   });
 ```
 
@@ -119,7 +122,7 @@ another aggregator, a reader a test counts the requests of. `how` is a `Call.How
 `callMany` when it can take several at once. The read of a call goes with it: a reader of your
 own gets the same encoding, decoding and errors as the others.
 
-```ts {7-13}
+```ts {7-15}
 import { Effect, Layer } from "effect";
 import { Call, Erc20, Transport, type Address, type Hex } from "@ethect/core";
 
@@ -130,7 +133,9 @@ const Fake = Layer.merge(
   Call.reader({ call: () => Effect.succeed(fortyTwo) }),
   // a read is typed as needing a transport: this one is never asked
   Layer.succeed(Transport.Transport)(
-    Transport.Transport.of({ request: () => Effect.die("no node in this test") }),
+    Transport.Transport.of({
+      request: () => Effect.die("no node in this test"),
+    }),
   ),
 );
 
@@ -142,7 +147,7 @@ A reader that wraps another takes the inner reader from its context, passes each
 it, and is given the inner reader's layer. This one counts the requests handed to it. Over
 `Call.direct`, as here, each is one request to the node:
 
-```ts {8,10,13,18}
+```ts {8,10-14,18,26}
 import { Effect, Layer } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -152,11 +157,19 @@ const Counted = Layer.unwrap(
   Effect.gen(function* () {
     const inner = yield* Call.Reader;
     return Call.reader({
-      call: (request) => Effect.andThen(Effect.sync(() => count++), inner.call(request)),
-      // passed on when the inner reader has it: the calls of a Call.all not kept, in one call
+      call: (request) =>
+        Effect.andThen(
+          Effect.sync(() => count++),
+          inner.call(request),
+        ),
+      // passed on when the inner reader has it:
+      // the calls of a Call.all not kept, in one call
       ...(inner.callMany && {
         callMany: (requests: ReadonlyArray<Call.Request>) =>
-          Effect.andThen(Effect.sync(() => (count += requests.length)), inner.callMany!(requests)),
+          Effect.andThen(
+            Effect.sync(() => (count += requests.length)),
+            inner.callMany!(requests),
+          ),
       }),
     });
   }),
@@ -183,7 +196,11 @@ import type { Call, Hex, Revert, Transport } from "@ethect/core";
 interface How {
   readonly call: (
     request: Call.Request,
-  ) => Effect.Effect<Hex.Hex, Revert.Unknown | Transport.Error, Transport.Transport>;
+  ) => Effect.Effect<
+    Hex.Hex,
+    Revert.Unknown | Transport.Error,
+    Transport.Transport
+  >;
   readonly callMany?: (
     requests: ReadonlyArray<Call.Request>,
   ) => Effect.Effect<

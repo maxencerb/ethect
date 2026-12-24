@@ -28,14 +28,13 @@ It needs a KZG library, which the program provides with [`Blob.kzg`](/reference/
 Proofs take up to seconds to compute. Keep a sidecar until its transaction is mined, to send it
 again without them. It is plain data, and `new Blob.Sidecar` makes one of the parts.
 
-```ts {3,6-7}
+```ts {3,6}
 import { Blob } from "@ethect/core";
 
 const write = (sidecar: Blob.Sidecar): string => JSON.stringify(sidecar);
 
 // your own text, read back: its parts are checked before anything is signed
-const read = (text: string): Blob.Sidecar =>
-  new Blob.Sidecar(JSON.parse(text));
+const read = (text: string): Blob.Sidecar => new Blob.Sidecar(JSON.parse(text));
 ```
 
 ## Returns

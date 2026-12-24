@@ -6,14 +6,16 @@ description: A value that does not match its method's schema. Params that cannot
 A value that does not match its method's schema: params that cannot be encoded, in which case
 nothing was sent, or a result the node sent in an unexpected shape.
 
-```ts {6-8}
+```ts {6-10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 // A block count must be a non-negative integer.
 const history = Eth.feeHistory(-1, "latest", []).pipe(
-  Effect.catchTag("CodecError", (error) =>
-    Effect.succeed(`${error.method}: bad ${error.on}`), // "eth_feeHistory: bad params"
+  Effect.catchTag(
+    "CodecError",
+    (error) => Effect.succeed(`${error.method}: bad ${error.on}`),
+    // "eth_feeHistory: bad params"
   ),
 );
 ```

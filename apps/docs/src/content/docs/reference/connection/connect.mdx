@@ -11,21 +11,26 @@ the wallet that is being asked, and [`disconnect`](#disconnect) ends the connect
 
 ## Usage
 
-```ts {9,17}
+```ts {10,22}
 import { Effect, Layer } from "effect";
 import { Address, Connection, Wallets } from "@ethect/core";
 
 const App = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
 
-// A click on a wallet of the picker. The wallet prompts, and the state becomes `connected`.
+// A click on a wallet of the picker.
+// The wallet prompts, and the state becomes `connected`.
 const onPick = (wallet: Wallets.Wallet) =>
   Effect.gen(function* () {
     const state = yield* Connection.connect(wallet);
-    // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 1 }
-    return `Connected as ${Address.checksum(state.accounts[0])}`; // its EIP-55 form, to show
+    // { status: "connected", wallet: "io.metamask",
+    //   accounts: ["0x…"], chainId: 1 }
+    // its EIP-55 form, to show
+    return `Connected as ${Address.checksum(state.accounts[0])}`;
   }).pipe(
     // the user closed the prompt: the state is as it was
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the connection")),
+    Effect.catchTag("SignerRejected", () =>
+      Effect.succeed("You refused the connection"),
+    ),
     // anything else: every failure has a message
     Effect.catchTag("SignerError", (error) => Effect.succeed(error.message)),
     Effect.provide(App),
@@ -50,7 +55,8 @@ import { Connection } from "@ethect/core";
 
 const onLoad = Effect.gen(function* () {
   const state = yield* Connection.reconnect;
-  // "connected", with what the wallet says now. Or "disconnected": there is none
+  // "connected", with what the wallet says now.
+  // Or "disconnected": there is none
   return state.status;
 });
 ```
@@ -125,7 +131,8 @@ import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
 const onDisconnect = Connection.disconnect.pipe(
-  Effect.andThen(Connection.get), // { status: "disconnected", left: "io.metamask" }
+  Effect.andThen(Connection.get),
+  // { status: "disconnected", left: "io.metamask" }
 );
 ```
 

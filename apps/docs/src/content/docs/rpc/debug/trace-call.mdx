@@ -8,7 +8,7 @@ state and block overrides if you give them.
 
 ## Usage
 
-```ts {11}
+```ts {11-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -19,8 +19,15 @@ const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
-  const trace = yield* Debug.traceCall({ from: FROM, to: TO, value: 1n }, "latest");
-  return { gas: trace.gas, failed: trace.failed, logs: trace.structLogs.length };
+  const trace = yield* Debug.traceCall(
+    { from: FROM, to: TO, value: 1n },
+    "latest",
+  );
+  return {
+    gas: trace.gas,
+    failed: trace.failed,
+    logs: trace.structLogs.length,
+  };
 });
 
 const traced = await program.pipe(
@@ -103,11 +110,14 @@ The code returns the block number, and the call sees block `100`.
 By default the call runs on the state the block left. `txIndex` runs it on the state a
 transaction of that block ran on instead: `0` is the state before the first one.
 
-```ts {8}
+```ts {11}
 import { Debug } from "@ethect/core/rpc";
 import type { TransactionRequest } from "@ethect/core/rpc";
 
-const before = (request: TransactionRequest.TransactionRequest, block: bigint) =>
+const before = (
+  request: TransactionRequest.TransactionRequest,
+  block: bigint,
+) =>
   Debug.traceCall(request, block, {
     tracer: "prestateTracer",
     // on the state the first transaction of the block ran on
@@ -132,7 +142,7 @@ That is the type without options, a [`StructLog.Trace`](/rpc/types/struct-log/).
 The call to trace, as for [`Eth.call`](/rpc/eth/call/). Without `from`, the zero address
 is the caller.
 
-```ts {9}
+```ts {9-13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -141,7 +151,11 @@ const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 const trace = Effect.gen(function* () {
-  const request = { from: FROM, to: TO, data: `0x${"07".padStart(64, "0")}` } as const;
+  const request = {
+    from: FROM,
+    to: TO,
+    data: `0x${"07".padStart(64, "0")}`,
+  } as const;
   return yield* Debug.traceCall(request, "latest");
 });
 ```
@@ -175,17 +189,21 @@ plus three fields that only a call has.
 | `blockOverrides` | [`BlockOverride`](/rpc/types/block-override/) (optional) | fields of the block the call runs in |
 | `txIndex` | `number` (optional) | run the call before that transaction of the block, and not after the last |
 
-```ts {7-10}
+```ts {7-14}
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
 
 const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const funded = Debug.traceCall({ from: FROM, to: TO, value: 10n ** 18n }, "latest", {
-  tracer: "callTracer",
-  stateOverrides: { [FROM]: { balance: 2n * 10n ** 18n } },
-});
+const funded = Debug.traceCall(
+  { from: FROM, to: TO, value: 10n ** 18n },
+  "latest",
+  {
+    tracer: "callTracer",
+    stateOverrides: { [FROM]: { balance: 2n * 10n ** 18n } },
+  },
+);
 ```
 
 ## Behavior

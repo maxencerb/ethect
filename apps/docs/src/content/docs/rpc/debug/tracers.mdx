@@ -6,14 +6,15 @@ description: The tracers a Debug.trace call can run. The options of the call sel
 The tracers a `Debug.trace*` call can run. The options of the call select the tracer, and with
 it the type of the result.
 
-```ts {6,8}
+```ts {6,9}
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
 const traces = (hash: Hash.Hash) => ({
   // no `tracer` key, the struct logger: Effect<StructLog.Trace, …>
   opcodes: Debug.traceTransaction(hash),
-  // a `tracer` key changes the tracer and the type: Effect<CallFrame.CallFrame, …>
+  // a `tracer` key changes the tracer and the type:
+  // Effect<CallFrame.CallFrame, …>
   calls: Debug.traceTransaction(hash, { tracer: "callTracer" }),
 });
 ```
@@ -59,12 +60,13 @@ The tracer that runs when the options name none. It logs every opcode executed.
   `debug`, `limit`.
 - **Result:** [`StructLog.Trace`](/rpc/types/struct-log/).
 
-```ts {5}
+```ts {5-6}
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
 // Effect<StructLog.Trace, …>
-const firstSteps = (hash: Hash.Hash) => Debug.traceTransaction(hash, { limit: 2 });
+const firstSteps = (hash: Hash.Hash) =>
+  Debug.traceTransaction(hash, { limit: 2 });
 ```
 
 ```json

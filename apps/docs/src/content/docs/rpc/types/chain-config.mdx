@@ -14,7 +14,11 @@ const schedule = Effect.gen(function* () {
   const config = yield* Eth.config();
   // config: ChainConfig.ChainConfig
   const blobs = config.current?.blobSchedule;
-  return { target: blobs?.target, max: blobs?.max, scheduled: config.next !== null };
+  return {
+    target: blobs?.target,
+    max: blobs?.max,
+    scheduled: config.next !== null,
+  };
 });
 // { target: 10, max: 15, scheduled: false } on anvil 1.9
 ```

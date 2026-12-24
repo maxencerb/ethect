@@ -59,7 +59,7 @@ carries each time it is given one, so you rarely need it.
 What the owners sign, as [EIP-712](https://eips.ethereum.org/EIPS/eip-712) typed data. It is for a
 signer that is not of this library. Add what it answers to the `confirmations`.
 
-```ts {7,10}
+```ts {7,12}
 import { Effect } from "effect";
 import type { Address, Hex, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -67,10 +67,13 @@ import { Safe } from "@ethect/core/safe";
 declare const device: (data: Signer.TypedData) => Effect.Effect<Hex.Hex>;
 
 const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
-  Effect.map(device(Safe.typedData(transaction)), (signature): Safe.Transaction => ({
-    ...transaction,
-    confirmations: [...transaction.confirmations, { owner, signature }],
-  }));
+  Effect.map(
+    device(Safe.typedData(transaction)),
+    (signature): Safe.Transaction => ({
+      ...transaction,
+      confirmations: [...transaction.confirmations, { owner, signature }],
+    }),
+  );
 ```
 
 `Safe.propose` and `Safe.execute` check that signature before they use it.

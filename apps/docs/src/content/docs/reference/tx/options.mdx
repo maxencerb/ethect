@@ -12,7 +12,7 @@ that changes the call, so it goes before the verb.
 
 ## Usage
 
-```ts {14,18-20,24}
+```ts {14,18-20,24-26}
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 declare const USDC: Address.Address;
@@ -36,17 +36,24 @@ const piped = Tx.send(calls).pipe(
 );
 
 // one call, piped all the way
-const one = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send, Tx.confirmations("finalized"));
+const one = Erc20(USDC)
+  .transfer(to, 1_000_000n)
+  .pipe(Tx.send, Tx.confirmations("finalized"));
 ```
 
 ### A whole program
 
-```ts {9}
+```ts {14}
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 // both sends: waited for until safe, and from `me`
-const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+const cautious = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     yield* Erc20(usdc).approve(vault, amount).pipe(Tx.send);
     return yield* Erc4626(vault).deposit(amount, me).pipe(Tx.send);
@@ -104,14 +111,16 @@ key of `Tx.plan` and `Tx.submit`.
 `Tx.capabilities(asked)`, the key `capabilities`. EIP-5792 capabilities asked of the wallet, by
 name. Also a key of [`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional).
 
-```ts {5}
+```ts {7}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
-  Erc20(usdc).transfer(to, 1_000_000n).pipe(
-    Tx.send,
-    Tx.capabilities({ paymasterService: { url, optional: true } }),
-  );
+  Erc20(usdc)
+    .transfer(to, 1_000_000n)
+    .pipe(
+      Tx.send,
+      Tx.capabilities({ paymasterService: { url, optional: true } }),
+    );
 ```
 
 `dataSuffix` says which app sent the calls. A wallet that lacks it needs
@@ -128,14 +137,19 @@ send in it: give a nonce, authorizations or blobs to one send. Also a key of `Tx
 [`Signer.signTransaction`](/reference/signer/sign-transaction/). A chain that prices a transaction
 its own way, as Linea does, has [an example](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own).
 
-```ts {5}
+```ts {7}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const urgent = (usdc: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1_000_000n).pipe(
-    Tx.send,
-    Tx.fields({ maxFeePerGas: 30_000_000_000n, maxPriorityFeePerGas: 2_000_000_000n }),
-  );
+  Erc20(usdc)
+    .transfer(to, 1_000_000n)
+    .pipe(
+      Tx.send,
+      Tx.fields({
+        maxFeePerGas: 30_000_000_000n,
+        maxPriorityFeePerGas: 2_000_000_000n,
+      }),
+    );
 ```
 
 ## delegate
@@ -147,10 +161,9 @@ transaction, before the call runs (EIP-7702).
 import { type Address, Delegation, Erc20, Tx } from "@ethect/core";
 
 const upgraded = (usdc: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1_000_000n).pipe(
-    Tx.send,
-    Tx.delegate(Delegation.simple7702.address),
-  );
+  Erc20(usdc)
+    .transfer(to, 1_000_000n)
+    .pipe(Tx.send, Tx.delegate(Delegation.simple7702.address));
 ```
 
 It can only be piped, because it needs a key: a
@@ -183,10 +196,12 @@ constructor. It is no option of a send: it
 changes the call, a call in and a call out, so it is piped before the verb. On a function that is
 not payable it does not compile.
 
-```ts {7,10}
+```ts {9,12}
 import { Amount, Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
 
-const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
+const Weth = Contract.make({
+  deposit: Fn.payable()("deposit", { inputs: [] }),
+});
 
 const wrap = (weth: Address.Address) =>
   // ether goes with the call, before it is sent

@@ -15,14 +15,17 @@ The requests of a transport are measured by
 
 ## Usage
 
-```ts {7}
+```ts {7-10}
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 const Base = Transport.layer(
-  base.pipe(Transport.webSocket("wss://base.example"), Transport.measuredSubscriptions),
+  base.pipe(
+    Transport.webSocket("wss://base.example"),
+    Transport.measuredSubscriptions,
+  ),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const heads = await Block.watch.pipe(
@@ -71,11 +74,13 @@ const Base = base.pipe(
 [`Transport.metrics`](#metrics) holds the two counters as values. One series is one set of
 attributes:
 
-```ts {5-11}
+```ts {7-13}
 import { Effect, Metric } from "effect";
 import { Transport } from "@ethect/core";
 
-/** How many times the node of Base had to take the subscription to new blocks. */
+/**
+ * How many times the node of Base had to take the subscription to new blocks.
+ */
 const taken = Metric.value(
   Metric.withAttributes(Transport.metrics.subscriptions, {
     kind: "newHeads",

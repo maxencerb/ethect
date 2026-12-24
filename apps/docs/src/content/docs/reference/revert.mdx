@@ -10,16 +10,23 @@ one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference
 Each tag is the module's name, then the export's: `Revert.Unknown` is `"RevertUnknown"`, as
 `Tx.Reverted` is `"TxReverted"`.
 
-```ts {6-8}
+```ts {8-15}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
 const balance = (token: Address.Address, owner: Address.Address) =>
-  Erc20(token).balanceOf(owner).pipe(
-    Effect.catchTag("RevertReason", (revert) => Effect.succeed(revert.message)), // require(…, "paused")
-    Effect.catchTag("RevertPanic", (panic) => Effect.succeed(panic.code)), // 0x11: an overflow
-    Effect.catchTag("RevertUnknown", (unknown) => Effect.succeed(unknown.data)),
-  );
+  Erc20(token)
+    .balanceOf(owner)
+    .pipe(
+      Effect.catchTag("RevertReason", (revert) =>
+        Effect.succeed(revert.message),
+      ), // require(…, "paused")
+      Effect.catchTag("RevertPanic", (panic) => Effect.succeed(panic.code)),
+      // 0x11: an overflow
+      Effect.catchTag("RevertUnknown", (unknown) =>
+        Effect.succeed(unknown.data),
+      ),
+    );
 ```
 
 | Export | Kind | `_tag` | Description |

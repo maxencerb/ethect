@@ -10,7 +10,7 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {14-17,20}
+```ts {14-17,22}
 import { Layer } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -29,9 +29,10 @@ const MyRelay = Relay.webSocket({
   requestTimeout: "10 seconds",
 });
 
-const WalletConnectLive = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
-  Layer.provide(Relay.acrossTabs(MyRelay)),
-);
+const WalletConnectLive = WalletConnect.onRelay({
+  metadata,
+  chains: [mainnet],
+}).pipe(Layer.provide(Relay.acrossTabs(MyRelay)));
 ```
 
 | Export | Kind | Description |

@@ -7,13 +7,14 @@ Decodes ABI bytes to one value, or to several, as strictly as `abi.decode` does.
 
 ## Usage
 
-```ts {5,6}
+```ts {5,7}
 import { Abi, type Hex } from "@ethect/core";
 
 // one type, or a list of types
 const read = (data: Hex.Hex) => ({
   one: Abi.decode(Abi.string, data), // abi.decode(data, (string))
-  several: Abi.decode([Abi.uint256, Abi.string], data), // abi.decode(data, (uint256, string))
+  // abi.decode(data, (uint256, string))
+  several: Abi.decode([Abi.uint256, Abi.string], data),
 });
 ```
 
@@ -55,7 +56,8 @@ import { Abi } from "@ethect/core";
 const flag = Abi.decode(Abi.bool, `0x${"00".repeat(31)}02`).pipe(
   Effect.catchTag("AbiError", (error) => Effect.succeed(error.message)),
 );
-// succeeds with "Cannot decode bool: The word at byte 0 is not bool: 0x0000…0002"
+// succeeds with
+// "Cannot decode bool: The word at byte 0 is not bool: 0x0000…0002"
 ```
 
 ## Returns

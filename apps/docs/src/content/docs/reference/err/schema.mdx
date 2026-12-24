@@ -8,7 +8,7 @@ as JSON and read it back as an instance of its class.
 
 ## Usage
 
-```ts {10,14,17}
+```ts {10,14,18}
 import { Schema } from "effect";
 import { Abi, Err, type Address } from "@ethect/core";
 
@@ -23,7 +23,8 @@ const Json = Schema.toCodecJson(Err.schema(InsufficientBalance));
 declare const sender: Address.Address;
 const error = new InsufficientBalance({ sender, balance: 0n, needed: 1n });
 const written = Schema.encodeSync(Json)(error);
-// { _tag: "ERC20InsufficientBalance", sender: "0xf39F…2266", balance: "0", needed: "1" }
+// { _tag: "ERC20InsufficientBalance", sender:
+//   "0xf39F…2266", balance: "0", needed: "1" }
 
 const read = Schema.decodeUnknownSync(Json)(written);
 read instanceof InsufficientBalance; // true

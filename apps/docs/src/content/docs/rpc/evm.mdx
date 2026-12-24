@@ -141,12 +141,15 @@ const mined = Effect.gen(function* () {
 
 Mines blocks and returns them in full, each transaction with what its execution returned.
 
-```ts {5}
+```ts {5-8}
 import { Effect } from "effect";
 import { Evm } from "@ethect/core/rpc";
 
 const numbers = Effect.gen(function* () {
-  const blocks = yield* Evm.mineDetailed({ timestamp: 2_000_000_000n, blocks: 2 });
+  const blocks = yield* Evm.mineDetailed({
+    timestamp: 2_000_000_000n,
+    blocks: 2,
+  });
   return blocks.map((block) => block.number); // [1n, 2n]
 });
 ```
@@ -161,12 +164,14 @@ const numbers = Effect.gen(function* () {
 
 Sets the nonce of an account.
 
-```ts {8}
+```ts {10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, Evm } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const next = Effect.gen(function* () {
   yield* Evm.setAccountNonce(ADDRESS, 7);
@@ -293,12 +298,14 @@ const saved = Effect.gen(function* () {
 
 Brings the chain back to a snapshot.
 
-```ts {10}
+```ts {12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth, Evm } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const undone = Effect.gen(function* () {
   const id = yield* Evm.snapshot();

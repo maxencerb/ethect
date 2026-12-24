@@ -102,7 +102,7 @@ contract it is reached through. Any call can be [encoded](/reference/call/encode
 The types say where each call goes. A write is no effect, so running one does not compile, and
 only the call of a payable function takes [`Tx.value`](/reference/tx/options/#value).
 
-```ts {14,16,18}
+```ts {18,20,22}
 import { Effect } from "effect";
 import { Address, type Call, Contract, Erc20, Fn, Tx } from "@ethect/core";
 
@@ -111,10 +111,14 @@ const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // Not a standard: WETH takes ether with `deposit()`.
-const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
+const Weth = Contract.make({
+  deposit: Fn.payable()("deposit", { inputs: [] }),
+});
 
 const balance: Call.Read<bigint> = Erc20(USDC).balanceOf(USER);
-const wrap: Call.Write<void, never, "payable"> = Weth(WETH).deposit().pipe(Tx.value(10n ** 18n));
+const wrap: Call.Write<void, never, "payable"> = Weth(WETH)
+  .deposit()
+  .pipe(Tx.value(10n ** 18n));
 // @ts-expect-error: a write is no effect, it is sent with Tx.send
 const run = Effect.runPromise(Erc20(USDC).transfer(USER, 1n));
 // @ts-expect-error: transfer is not payable, it takes no ether
@@ -154,7 +158,7 @@ A definition says how long its answer holds, and every reader follows it. `Erc20
 has no rule: it is read past the cache, and each read of a `balanceOf` asks the node. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
 still makes a read that starts while the same one is on its way wait for its answer.
 
-```ts {6,11-12,16}
+```ts {6,15-16,23-25}
 import { Effect } from "effect";
 import { Call, Erc20, Tx, type Address } from "@ethect/core";
 
@@ -163,14 +167,23 @@ export const Rules = Call.caching({
   functions: [Call.rule(Erc20.allowance, { timeToLive: "1 minute" })],
 });
 
-const twice = (token: Address.Address, user: Address.Address, spender: Address.Address) =>
+const twice = (
+  token: Address.Address,
+  user: Address.Address,
+  spender: Address.Address,
+) =>
   Effect.gen(function* () {
     const units = yield* Erc20(token).decimals(); // asked
     const again = yield* Erc20(token).decimals(); // from memory: no request
-    const balance = yield* Erc20(token).balanceOf(user); // asked: it has no rule
-    yield* Erc20(token).approve(spender, 10n ** 6n).pipe(Tx.send);
+    // asked: it has no rule
+    const balance = yield* Erc20(token).balanceOf(user);
+    yield* Erc20(token)
+      .approve(spender, 10n ** 6n)
+      .pipe(Tx.send);
     // the minute kept is stale after the write: asked, and kept in place
-    const allowed = yield* Erc20(token).allowance(user, spender).pipe(Call.fresh);
+    const allowed = yield* Erc20(token)
+      .allowance(user, spender)
+      .pipe(Call.fresh);
     return { units, again, balance, allowed };
   });
 ```
@@ -230,13 +243,17 @@ const position = (token: Address.Address, user: Address.Address) =>
 All but the first are `Call.Error`. It is also a value: the Schema of that type, for the failure
 of a query that reads.
 
-```ts {5}
+```ts {5-8}
 import { Schema } from "effect";
 import { Call } from "@ethect/core";
 
 // a revert, an ABI error, or the node's: each is read back as its class
-const failure = Schema.decodeUnknownSync(Call.Error)({ _tag: "RevertPanic", code: 17 });
-// a Revert.Panic: "Panic 0x11: an arithmetic operation overflowed or underflowed"
+const failure = Schema.decodeUnknownSync(Call.Error)({
+  _tag: "RevertPanic",
+  code: 17,
+});
+// a Revert.Panic:
+// "Panic 0x11: an arithmetic operation overflowed or underflowed"
 ```
 
 A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data`,
@@ -248,14 +265,14 @@ shows how to get the line of your program under it.
 The tags of the failures a contract gives, where the node answered: `AbiError`, `RevertReason`,
 `RevertPanic` and `RevertUnknown`. Caught together, only the node is left to fail.
 
-```ts {6}
+```ts {7}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const label = (token: Address.Address) =>
-  Erc20(token).symbol().pipe(
-    Effect.catchTag(Call.contractTags, () => Effect.succeed("?")),
-  );
+  Erc20(token)
+    .symbol()
+    .pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed("?")));
 // Effect<string, RpcError | TransportError, …>
 ```
 
@@ -267,17 +284,21 @@ An argument that does not fit its type is an `AbiError` too: check what a person
 `Call.callOf(error: unknown)` gives the call that failed, as an `Option<Call.Failed>`: for a log,
 or for a service that groups errors.
 
-```ts {6}
+```ts {8-9}
 import { Effect, Option } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const supply = (token: Address.Address) =>
-  Erc20(token).totalSupply().pipe(
-    Effect.tapError((error) => Option.match(Call.callOf(error), {
-      onNone: () => Effect.void, // the node failed
-      onSome: (call) => Effect.logError("A read failed", call),
-    })),
-  );
+  Erc20(token)
+    .totalSupply()
+    .pipe(
+      Effect.tapError((error) =>
+        Option.match(Call.callOf(error), {
+          onNone: () => Effect.void, // the node failed
+          onSome: (call) => Effect.logError("A read failed", call),
+        }),
+      ),
+    );
 // { to: "0xa0b8…eb48", function: "totalSupply", args: [] }
 ```
 

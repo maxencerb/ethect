@@ -8,7 +8,7 @@ arguments.
 
 ## Usage
 
-```ts {12}
+```ts {14}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
@@ -18,7 +18,9 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   output: Abi.uint256,
 });
 
-const RECEIVER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const RECEIVER = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const data = await Effect.runPromise(Fn.encode(deposit(100n, RECEIVER)));
 // 0x6e553f65

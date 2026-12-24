@@ -10,7 +10,7 @@ plain data: it can be stored in a cookie and rendered from on a server.
 [`Signer.connected`](/reference/signer/connected/) signs with the wallet of that state,
 whichever it is at the time.
 
-```ts {5,10}
+```ts {5,11}
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
@@ -19,9 +19,11 @@ const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 
 const program = Effect.gen(function* () {
   const [wallet] = yield* Wallets.get;
-  if (wallet === undefined) return yield* Connection.get; // no wallet is installed
+  // no wallet is installed
+  if (wallet === undefined) return yield* Connection.get;
   return yield* Connection.connect(wallet); // the wallet prompts
-  // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 1 }
+  // { status: "connected", wallet: "io.metamask",
+  //   accounts: ["0x…"], chainId: 1 }
 }).pipe(
   // the user closed the prompt: the state is as it was
   Effect.catchTag("SignerRejected", () => Connection.get),
@@ -104,7 +106,7 @@ The wallet to sign with. It is what a signer that follows the connection uses, a
 program uses for a request that is the wallet's alone, such as
 [`wallet_getPermissions`](/rpc/wallet/permissions/#getpermissions).
 
-```ts {7-8}
+```ts {7-10}
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -112,7 +114,9 @@ import { Wallet } from "@ethect/core/rpc";
 // What the user lets this page do in the connected wallet.
 const permissions = Effect.gen(function* () {
   const { provider } = yield* Connection.session;
-  return yield* Wallet.getPermissions().pipe(Effect.provide(Eip1193.layer(provider)));
+  return yield* Wallet.getPermissions().pipe(
+    Effect.provide(Eip1193.layer(provider)),
+  );
 });
 ```
 

@@ -8,14 +8,16 @@ transaction came from (ERC-8021), such as the Builder Code of an app on Base.
 
 ## Usage
 
-```ts {6-7}
+```ts {6-9}
 import { Effect } from "effect";
 import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     const suffix = yield* Call.attribution(["bc_b7k3p9da"]);
-    return yield* Erc20(usdc).transfer(to, amount).pipe(Call.suffix(suffix), Tx.send);
+    return yield* Erc20(usdc)
+      .transfer(to, amount)
+      .pipe(Call.suffix(suffix), Tx.send);
   });
 ```
 

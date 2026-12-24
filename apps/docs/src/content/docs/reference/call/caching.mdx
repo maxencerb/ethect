@@ -130,12 +130,13 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
 - **The inner `Call.caching` wins, whole.** Provided around a part of a program, it takes the place
   of the outer one there. Nothing of the two is merged.
 
-```ts {6,10}
+```ts {7,11}
 import { Layer } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// a fork of mainnet on a node of your own: chain 1, its answers apart from mainnet's
+// a fork of mainnet on a node of your own:
+// chain 1, its answers apart from mainnet's
 const Fork = Call.caching({ shared: false });
 
 // each transport this layer builds has a memory of its own
@@ -177,7 +178,7 @@ rules say. A `None` of [`Fn.optional`](/reference/fn/optional/#what-is-kept) is 
 `0x`. An answer a browser took from what a server sent is never written there: see
 [`Call.hydrate`](/reference/call/dehydrate/#hydrate).
 
-```ts {20-22,31-33,39,41}
+```ts {20-22,31-33,39,41-43}
 import { Duration, Effect, Layer } from "effect";
 import { Call, Erc20 } from "@ethect/core";
 
@@ -218,14 +219,16 @@ const Persistent = Effect.succeed<Call.Store>({
 export const Persisted: Layer.Layer<never> = Call.caching({
   store: Persistent,
   // an allowance a minute old is worth no round trip to KV
-  functions: [Call.rule(Erc20.allowance, { timeToLive: "1 minute", store: false })],
+  functions: [
+    Call.rule(Erc20.allowance, { timeToLive: "1 minute", store: false }),
+  ],
 });
 ```
 
 A store that is a service of the program is read inside `store`. The layer then needs that
 service:
 
-```ts {13-16}
+```ts {17-20}
 import { Context, Duration, Effect, Layer } from "effect";
 import { Call } from "@ethect/core";
 
@@ -233,7 +236,11 @@ class Redis extends Context.Service<
   Redis,
   {
     readonly get: (key: string) => Effect.Effect<string | null>;
-    readonly set: (key: string, value: string, seconds?: number) => Effect.Effect<void>;
+    readonly set: (
+      key: string,
+      value: string,
+      seconds?: number,
+    ) => Effect.Effect<void>;
   }
 >()("app/Redis") {}
 
@@ -247,7 +254,9 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
         redis.set(
           key,
           value,
-          Duration.isFinite(timeToLive) ? Duration.toSeconds(timeToLive) : undefined,
+          Duration.isFinite(timeToLive)
+            ? Duration.toSeconds(timeToLive)
+            : undefined,
         ),
     };
     return store;
@@ -397,8 +406,9 @@ interface Store {
   /** The bytes kept under `key`, or `undefined`. */
   readonly get: (key: string) => Effect.Effect<string | undefined, unknown>;
   /**
-   * Keeps `value` under `key` for `timeToLive`, the rule's time for that answer: a store must
-   * let the key expire when it ends. Never called with `0`.
+   * Keeps `value` under `key` for `timeToLive`,
+   * the rule's time for that answer: a store must let
+   * the key expire when it ends. Never called with `0`.
    */
   readonly set: (
     key: string,

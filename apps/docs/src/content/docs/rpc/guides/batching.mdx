@@ -79,14 +79,16 @@ from the others: they would wait for it, and run out of [their time](/reference/
 `window` keeps the batch open for a duration, so calls from different parts of a program can
 share it.
 
-```ts {7}
+```ts {7-9}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
 const Http = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { window: "10 millis" } })),
+  anvil.pipe(
+    Transport.http("http://127.0.0.1:8545", { batch: { window: "10 millis" } }),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
@@ -96,7 +98,7 @@ Every call then waits up to 10 ms before it leaves. That is the price of the wid
 
 `maxSize` caps the calls in one batch, 1000 by default. More calls make more batches.
 
-```ts {14}
+```ts {16}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -104,7 +106,9 @@ import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Http = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } })),
+  anvil.pipe(
+    Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } }),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 // 250 calls: three requests, of 100, 100 and 50 calls

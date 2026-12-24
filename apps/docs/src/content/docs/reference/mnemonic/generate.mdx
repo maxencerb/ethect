@@ -10,7 +10,7 @@ platform.
 
 ## Usage
 
-```ts {7,10}
+```ts {7,11}
 import { Console, Effect, Redacted } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
@@ -18,7 +18,8 @@ import { english } from "@ethect/core/mnemonic/english";
 const program = Effect.gen(function* () {
   // Effect<Mnemonic.Mnemonic>: it cannot fail
   const phrase = yield* Mnemonic.generate(english);
-  // The phrase is a secret: taken out here, to be shown once to the person who writes it down.
+  // The phrase is a secret: taken out here,
+  // to be shown once to the person who writes it down.
   yield* Console.log("Write these words down, in this order:");
   yield* Console.log(Redacted.value(phrase));
   return phrase;

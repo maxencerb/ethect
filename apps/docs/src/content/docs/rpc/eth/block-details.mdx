@@ -73,7 +73,9 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const count = Eth.getBlockTransactionCountByNumber("latest").pipe(
-  Effect.map((count) => (count === null ? "no such block" : `${count} transaction(s)`)),
+  Effect.map((count) =>
+    count === null ? "no such block" : `${count} transaction(s)`,
+  ),
 );
 ```
 

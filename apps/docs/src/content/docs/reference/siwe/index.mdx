@@ -10,7 +10,7 @@ message that names your site and holds a nonce, and a server checks it. The impo
 `@ethect/core/siwe`. To add it to an app, start with
 [the guide](/guides/sign-in/).
 
-```ts {9,18,20}
+```ts {9-14,23,25}
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -19,7 +19,12 @@ import { Siwe } from "@ethect/core/siwe";
 
 // In the browser: the connected wallet signs. The result goes to your server.
 const signIn = (nonce: string) =>
-  Siwe.signIn({ domain: location.host, uri: location.origin, chainId: 1, nonce });
+  Siwe.signIn({
+    domain: location.host,
+    uri: location.origin,
+    chainId: 1,
+    nonce,
+  });
 
 // On the server. Built once, for its whole life: the nonces are kept in it.
 const server = ManagedRuntime.make(

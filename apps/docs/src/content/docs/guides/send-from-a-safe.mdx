@@ -11,15 +11,19 @@ enough of them have signed it. That number is the **threshold**.
 `Safe.signer` makes a Safe the signer of your program. `Tx.submit` signs as one of its owners, and
 leaves the transaction to the others. It goes after those that already wait.
 
-```ts title="payroll.ts" {16-18,28}
+```ts title="payroll.ts" {20-23,33}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
-const TREASURY = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-const usdc = Erc20(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const TREASURY = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
 const ALICE = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -29,7 +33,8 @@ const Treasury = Layer.unwrap(
     const apiKey = yield* Config.Redacted("SAFE_API_KEY");
     return Safe.signer(TREASURY).pipe(
       Layer.provide(Signer.privateKey(owner)), // one of its owners
-      Layer.provideMerge(SafeQueue.layer({ apiKey })), // where the others find it: Safe{Wallet}
+      // where the others find it: Safe{Wallet}
+      Layer.provideMerge(SafeQueue.layer({ apiKey })),
     );
   }),
 ).pipe(
@@ -82,12 +87,15 @@ You write the same program for all three, and a Safe that changes its threshold 
 sends nothing, so its owner needs no ether, and can be a key in a KMS (a service that keeps the key
 and signs for you).
 
-```ts {8-9}
+```ts {11-12}
 import { Layer, type Redacted } from "effect";
 import { type Address, Signing } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
-type Keys = { owner: Redacted.Redacted<string>; apiKey: Redacted.Redacted<string> };
+type Keys = {
+  owner: Redacted.Redacted<string>;
+  apiKey: Redacted.Redacted<string>;
+};
 
 const bot = (treasury: Address.Address, { owner, apiKey }: Keys) =>
   Safe.proposer(treasury).pipe(
@@ -109,15 +117,17 @@ proposed is displaced.
 **To replace one that waits, give its nonce.** Two transactions then have the same place. The first
 one to be executed takes it, and the other never runs.
 
-```ts {7}
+```ts {9}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 // The wrong amount was proposed at nonce 42: this one takes its place.
 const corrected = (usdc: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1_500_000_000n).pipe(
-    Tx.submit,
-    Tx.fields({ nonce: 42 }), // with `Safe.signer`, a nonce of the Safe
-  );
+  Erc20(usdc)
+    .transfer(to, 1_500_000_000n)
+    .pipe(
+      Tx.submit,
+      Tx.fields({ nonce: 42 }), // with `Safe.signer`, a nonce of the Safe
+    );
 ```
 
 [`Safe.submitted(pending)`](/reference/safe/signer/#submitted) gives the nonce of what you
@@ -129,12 +139,13 @@ one and put nothing instead, sign [`Safe.rejection`](/reference/safe/prepare/#re
 `Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle), in every case of the table. What it
 holds is read without asking anything.
 
-```ts title="link.ts" {7,9-10}
+```ts title="link.ts" {8,10-11}
 import { Option } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// The transaction when the owner sent it at once, or the queue the others sign in.
+// The transaction when the owner sent it at once,
+// or the queue the others sign in.
 export const linkOf = (pending: Tx.Pending): Option.Option<string> =>
   Option.map(Safe.submitted(pending), ({ safe, execution }) =>
     execution?._tag === "Transactions"
@@ -161,13 +172,17 @@ In a page, the owner is the connected wallet. The person picks one of the Safes 
 `Safe.signer(safe)` around a submit is all it takes to send from it.
 
 <Files>
-```ts title="treasury.ts" {23}
+```ts title="treasury.ts" {29}
 import { Array, Effect, Stream } from "effect";
 import { Address, type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// Those of the saved Safes that this account owns. One that is not on this chain is left out.
-export const ownedBy = (owner: Address.Address, saved: ReadonlyArray<Address.Address>) =>
+// Those of the saved Safes that this account owns.
+// One that is not on this chain is left out.
+export const ownedBy = (
+  owner: Address.Address,
+  saved: ReadonlyArray<Address.Address>,
+) =>
   Effect.forEach(
     saved,
     (safe) =>
@@ -177,7 +192,9 @@ export const ownedBy = (owner: Address.Address, saved: ReadonlyArray<Address.Add
       ),
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.map((read) => Array.getSomes(read).filter(({ owners }) => owners.includes(owner))),
+    Effect.map((read) =>
+      Array.getSomes(read).filter(({ owners }) => owners.includes(owner)),
+    ),
   );
 
 // The Safe sends, and the connected wallet signs as its owner.
@@ -193,7 +210,8 @@ const sentence = ({ _tag, confirmedBy, notYet, required }: Status): string => {
     return `${confirmedBy.length} of ${required} signed. Not yet: ${notYet.map(Address.checksum).join(", ")}`;
   if (_tag === "Confirmed") return "Signed. An owner has to execute it";
   if (_tag === "Executed") return "Paid";
-  if (_tag === "Missing") return "The queue does not have this payment. Propose it again";
+  if (_tag === "Missing")
+    return "The queue does not have this payment. Propose it again";
   if (_tag === "Failed") return "The payment reverted, and nobody was paid";
   return "The owners did something else instead";
 };
@@ -205,7 +223,7 @@ export const progress = (pending: Tx.Pending) =>
     Stream.catch(({ message }) => Stream.make(message)),
   );
 ```
-```tsx title="Pay.tsx" {23,29}
+```tsx title="Pay.tsx" {23-25,32-34}
 import { useEffect, useMemo, useState } from "react";
 import { Effect } from "effect";
 import { Address, type Call, type Tx } from "@ethect/core";
@@ -228,13 +246,18 @@ export function Pay({ owner, saved, calls }: Props) {
   const onFailure = ({ message }: { message: string }) => setError(message);
 
   useEffect(() => {
-    void run(Effect.match(ownedBy(owner, saved), { onSuccess: setSafes, onFailure }));
+    void run(
+      Effect.match(ownedBy(owner, saved), { onSuccess: setSafes, onFailure }),
+    );
   }, [owner, saved]);
 
   const pay = async (safe: Address.Address) => {
-    setPaying(true); // one at a time: two submits at once would take the same nonce
+    // one at a time: two submits at once would take the same nonce
+    setPaying(true);
     setError("");
-    await run(Effect.match(payFrom(safe, calls), { onSuccess: setPending, onFailure }));
+    await run(
+      Effect.match(payFrom(safe, calls), { onSuccess: setPending, onFailure }),
+    );
     setPaying(false);
   };
 
@@ -242,7 +265,11 @@ export function Pay({ owner, saved, calls }: Props) {
   return (
     <>
       {safes.map(({ address, owners, threshold }) => (
-        <button key={address} disabled={paying} onClick={() => void pay(address)}>
+        <button
+          key={address}
+          disabled={paying}
+          onClick={() => void pay(address)}
+        >
           Pay from {Address.checksum(address)}, {threshold} of {owners.length}
         </button>
       ))}
@@ -251,7 +278,8 @@ export function Pay({ owner, saved, calls }: Props) {
   );
 }
 
-// "1 of 2 signed. Not yet: 0x7099…", then "Paid". "Signed. An owner has to execute it" comes
+// "1 of 2 signed. Not yet: 0x7099…", then "Paid".
+// "Signed. An owner has to execute it" comes
 // between, when the last owner signs without executing.
 function Progress({ pending }: { pending: Tx.Pending }) {
   const sentences = useMemo(() => progress(pending), [pending]);
@@ -280,11 +308,16 @@ type Services = Layer.Success<typeof App>;
 // Built once, for the life of the page.
 export const runtime = ManagedRuntime.make(App);
 
-// Runs an effect from an event handler. A failure is in the Exit: nothing is thrown.
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+// Runs an effect from an event handler.
+// A failure is in the Exit: nothing is thrown.
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
 // The latest value of a stream, as React state.
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -296,26 +329,36 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 
 runtime.runFork(Connection.reconnect);
 ```
 ```ts title="server.ts"
-// Any server that takes a `Request` and gives a `Response`: the route is /safe/*
+// Any server that takes a `Request` and
+// gives a `Response`: the route is /safe/*
 const QUEUE = "https://api.safe.global/queue";
 const TRANSACTIONS = "/api/v1/multisig-transactions";
 
-export async function safeQueue(request: Request, apiKey: string): Promise<Response> {
+export async function safeQueue(
+  request: Request,
+  apiKey: string,
+): Promise<Response> {
   const { pathname, search } = new URL(request.url);
   const path = pathname.replace(/^\/safe/, "");
-  if (!path.startsWith(TRANSACTIONS)) return new Response(null, { status: 404 });
+  if (!path.startsWith(TRANSACTIONS))
+    return new Response(null, { status: 404 });
   // Check your own session here first: every request counts for your key.
   const answer = await fetch(`${QUEUE}${path}${search}`, {
     method: request.method,
-    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      "content-type": "application/json",
+    },
     ...(request.method === "POST" && { body: await request.text() }),
   });
-  const reset = answer.headers.get("x-ratelimit-reset"); // how long to wait after a 429
+  // how long to wait after a 429
+  const reset = answer.headers.get("x-ratelimit-reset");
   return new Response(answer.body, {
     status: answer.status,
     headers: reset === null ? {} : { "x-ratelimit-reset": reset },
@@ -360,25 +403,35 @@ A signature can move everything the Safe holds.
   names another hash than theirs fails with `"Mismatch"`, before the owner is asked for anything.
 :::
 
-```ts title="review.ts" {8,11,18,23-24,28}
+```ts title="review.ts" {9,12-14,25-28,33-34,38-39}
 import { Array, Effect } from "effect";
 import { type Address, Erc20, type Hash } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// "#42", then "transfer(0x7099…, 2000000000) on 0xA0b8…", for each transaction that waits
+// "#42", then "transfer(0x7099…, 2000000000) on 0xA0b8…",
+// for each transaction that waits
 export const waiting = (safe: Address.Address, usdc: Address.Address) =>
   Effect.gen(function* () {
     const transactions = yield* Safe.waiting(safe);
     return transactions.map((transaction) => {
       // all it does and pays, with the names of the contracts you know
-      const lines = Safe.describe(transaction, [Erc20(usdc)]).map(({ text }) => text);
-      return { transaction, says: [`#${transaction.fields.nonce}`, ...lines].join("\n") };
+      const lines = Safe.describe(transaction, [Erc20(usdc)]).map(
+        ({ text }) => text,
+      );
+      return {
+        transaction,
+        says: [`#${transaction.fields.nonce}`, ...lines].join("\n"),
+      };
     });
   });
 
-// The hash is the last part of a link of Safe{Wallet}: …&id=multisig_<safe>_<hash>
+// The hash is the last part of a link of
+// Safe{Wallet}: …&id=multisig_<safe>_<hash>
 export const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
-  Effect.map(Safe.waiting(safe), Array.findFirst((one) => one.safeTxHash === safeTxHash));
+  Effect.map(
+    Safe.waiting(safe),
+    Array.findFirst((one) => one.safeTxHash === safeTxHash),
+  );
 
 // The person read it and agrees.
 export const approve = (transaction: Safe.Transaction) =>
@@ -388,7 +441,8 @@ export const approve = (transaction: Safe.Transaction) =>
     const { _tag } = yield* Safe.status(signed);
     const { nonce } = yield* Safe.info(signed.safe);
     // enough signatures, and its turn: this owner executes it, and pays the gas
-    if (_tag === "Confirmed" && signed.fields.nonce === nonce) yield* Safe.execute(signed);
+    if (_tag === "Confirmed" && signed.fields.nonce === nonce)
+      yield* Safe.execute(signed);
   });
 ```
 
@@ -419,19 +473,26 @@ With several owners, pass the transaction from one to the next as text: by mail,
 chat. Each program needs its owner and a node.
 
 <Files>
-```ts title="first-owner.ts" {8-9}
+```ts title="first-owner.ts" {12-16}
 import { Effect } from "effect";
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-export const ask = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
+export const ask = (
+  safe: Address.Address,
+  usdc: Address.Address,
+  to: Address.Address,
+) =>
   Effect.gen(function* () {
     const calls = [Erc20(usdc).transfer(to, 2_000_000_000n)];
-    const transaction = yield* Safe.prepare(safe, calls, { note: "Invoice 1207" });
-    return Safe.toJson(yield* Safe.sign(transaction)); // send this text to the next owner
+    const transaction = yield* Safe.prepare(safe, calls, {
+      note: "Invoice 1207",
+    });
+    // send this text to the next owner
+    return Safe.toJson(yield* Safe.sign(transaction));
   });
 ```
-```ts title="last-owner.ts" {8,10}
+```ts title="last-owner.ts" {9,11}
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -439,7 +500,8 @@ import { Safe } from "@ethect/core/safe";
 // Signs, and executes with the signatures of both. This owner pays the gas.
 export const finish = (text: string) =>
   Effect.gen(function* () {
-    const transaction = yield* Safe.fromJson(text); // hashed again, its signatures checked
+    // hashed again, its signatures checked
+    const transaction = yield* Safe.fromJson(text);
     const signed = yield* Safe.sign(transaction);
     return yield* Tx.wait(yield* Safe.execute(signed));
   });
@@ -494,12 +556,13 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 `SafeQueue.memory` plays the service, and the real contracts of Safe play the Safe. A
 [fork](/reference/testing/anvil-node/) of a chain has them, so a test makes a Safe of its own there.
 
-```ts {8-9}
+```ts {9-10}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// Run it with a key of anvil: it pays for the deployment, and is the first owner.
+// Run it with a key of anvil: it pays for
+// the deployment, and is the first owner.
 export const treasury = (owners: ReadonlyArray<Address.Address>) =>
   Effect.gen(function* () {
     const setup: Safe.Setup = { owners, threshold: 2 };

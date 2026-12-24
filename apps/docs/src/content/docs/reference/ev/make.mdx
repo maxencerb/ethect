@@ -37,10 +37,11 @@ Mark a field with [`Abi.indexed`](/reference/abi/indexed/) when the contract dec
 `indexed`. An indexed field is read from a topic of the log, the others from its data, and a
 filter can only match the indexed ones.
 
-```ts {5,6}
+```ts {6-7}
 import { Abi, Ev } from "@ethect/core";
 
-// event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)
+// event Deposit(address indexed sender,
+// address indexed owner, uint256 assets, uint256 shares)
 class Deposit extends Ev.make("Deposit", {
   sender: Abi.indexed(Abi.address),
   owner: Abi.indexed(Abi.address),
@@ -59,7 +60,7 @@ A topic is one word. A `string`, `bytes`, an array or a struct does not fit in o
 Solidity stores the hash of its value. Such a field is the hash, typed as
 [`Hex.Hex`](/reference/primitives/hex/).
 
-```ts {5,9}
+```ts {5,10}
 import { Abi, Ev, type Hex } from "@ethect/core";
 
 // event NameRegistered(string indexed name, address owner)
@@ -68,7 +69,8 @@ class NameRegistered extends Ev.make("NameRegistered", {
   owner: Abi.address,
 }) {}
 
-const hashOf = (event: NameRegistered): Hex.Hex => event.name; // keccak256("alice"), not "alice"
+// keccak256("alice"), not "alice"
+const hashOf = (event: NameRegistered): Hex.Hex => event.name;
 ```
 
 The text itself is not in the log. See
@@ -81,7 +83,7 @@ of them.
 The class says the signature of the event, and the topic hashed from it: the first topic of
 every log of the event.
 
-```ts {9,10}
+```ts {9-10}
 import { Abi, Ev } from "@ethect/core";
 
 class Transfer extends Ev.make("Transfer", {
@@ -91,7 +93,8 @@ class Transfer extends Ev.make("Transfer", {
 }) {}
 
 Transfer.signature; // "Transfer(address,address,uint256)"
-Transfer.topic; // "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+Transfer.topic;
+// "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 ```
 
 Use them to check a definition against a contract, or against a log that does not decode:

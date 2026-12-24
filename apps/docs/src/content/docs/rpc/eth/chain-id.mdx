@@ -31,14 +31,16 @@ transport out.
 
 Compare the id with the one your program expects before it does anything else.
 
-```ts {5-8}
+```ts {5-10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const head = Effect.gen(function* () {
   const chainId = yield* Eth.chainId();
   if (chainId !== 1) {
-    return yield* Effect.fail(`expected Ethereum mainnet, got chain ${chainId}`);
+    return yield* Effect.fail(
+      `expected Ethereum mainnet, got chain ${chainId}`,
+    );
   }
   return yield* Eth.blockNumber();
 });
@@ -49,12 +51,13 @@ const head = Effect.gen(function* () {
 Over the [EIP-1193 transport](/reference/transport/eip1193/) the answer is the chain the
 wallet is on.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const chainId = await Eth.chainId().pipe(
