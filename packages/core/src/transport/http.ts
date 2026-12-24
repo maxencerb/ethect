@@ -22,6 +22,7 @@ import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
 import { oneAnswer } from "./together.ts";
+import { Apart } from "./apart.ts";
 import { attributesOf, named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -270,7 +271,8 @@ export const layer = (
       });
       return Transport.of({
         request: within((method, params) =>
-          Effect.suspend(() => {
+          Effect.flatMap(Apart, (isApart) => {
+            if (isApart) return single(method, params);
             const call = Call({ method, params });
             return Effect.onInterrupt(Effect.request(call, resolver), () =>
               Effect.sync(() => left.get(call)?.()),

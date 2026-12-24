@@ -57,8 +57,9 @@ const [chainId, block, gasPrice] = await Effect.all(
 ).pipe(Effect.provide(Http), Effect.runPromise);
 ```
 
-One HTTP request carries the three calls. See [Batching](/rpc/guides/batching/) for what counts as
-"made together".
+One HTTP request carries the three calls. The first time, `eth_chainId` leaves in a request of its
+own beside it: it [checks the chain of the node](/reference/transport/layer/). See
+[Batching](/rpc/guides/batching/) for what counts as "made together".
 
 ### A URL with a key in it
 
@@ -205,7 +206,7 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 | `batch.window` | a `Duration` input, such as `"10 millis"` | the current tick | How long calls are collected before the batch leaves. |
 | `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |
 | `traceHeaders` | `boolean` | `false` | Whether a request carries the trace it is part of, in the headers `traceparent` and `b3`. For a node of your own that records traces. A batch carries the trace of its first call. |
-| `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. See [Less time, or more](#less-time-or-more). |
+| `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. Longer than zero, and `"Infinity"` is no limit. See [Less time, or more](#less-time-or-more). |
 
 ```ts {7}
 import { Layer } from "effect";
@@ -247,13 +248,18 @@ const node = Transport.http("https://rpc.example.com", { timeout: "10 seconds" }
 For one long call, such as a trace, leave the node as it is and provide
 [`Transport.Timeout`](/reference/transport/retries/#timeout) to the call. It comes before
 `timeout`. The first request to a node also asks for its chain, and that question always has the
-`timeout` of the node.
+`timeout` of the node. It leaves at the same moment in an HTTP request of its own, also with `batch`:
+a long first call does not make it late.
+
+In a batch, a call waits for the whole answer. Beside a trace of a minute, the other calls of its
+batch run out of their own time.
 
 ## Behavior
 
 - **One POST per call**, with `Content-Type: application/json` and no other header of its own.
   `HttpClient.TracerPropagationEnabled` has no effect here: use `traceHeaders`. With `batch`,
-  one POST per batch, and the body is a JSON array even when the batch holds one call.
+  one POST per batch, and the body is a JSON array even when the batch holds one call. The
+  `eth_chainId` that checks the node is in no batch: one POST more, once for each transport.
 - **A span per request**, named `POST` and inside the span of the call. It has the attributes
   `http.request.method`, `server.address` and `http.response.status_code`, and `url.scheme` and
   `server.port` for a URL that is no secret. A status of 400 or more fails it. It takes the
