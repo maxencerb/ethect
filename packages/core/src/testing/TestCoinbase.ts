@@ -119,6 +119,14 @@ export const make = (
     let shown: Shown | undefined;
     let on = ids[0]!;
 
+    /** The page switches with no popup: the wallet is where the page is each time it is asked. */
+    const follow = (chainId: number) =>
+      Effect.suspend(() => {
+        const moves = chainId !== on && ids.includes(chainId);
+        on = chainId;
+        return moves ? wallet.setChain(chainId) : Effect.void;
+      });
+
     const ask = (asked: typeof Action.Type): Effect.Effect<unknown, Failure> =>
       Effect.tryPromise({ try: () => wallet.provider.request(asked), catch: sent });
 
@@ -140,8 +148,7 @@ export const make = (
     /** The person is asked, on the chain the page is on. */
     const answer = ({ action, chainId }: { action: typeof Action.Type; chainId: number }) =>
       Effect.gen(function* () {
-        if (chainId !== on && ids.includes(chainId)) yield* wallet.setChain(chainId);
-        on = chainId;
+        yield* follow(chainId);
         if (action.method !== "wallet_connect") return yield* ask(action);
         const accounts = (yield* ask({ method: "eth_requestAccounts" })) as ReadonlyArray<string>;
         const [first] = options.accounts;
@@ -242,10 +249,12 @@ export const make = (
       Effect.gen(function* () {
         const response = (body: string | null, status = 200) =>
           HttpClientResponse.fromWeb(asked, new Response(body, { status }));
-        // Chains may share a node: the one the page is on, when it is among them.
+        // Chains may share a node, and its URL does not say which one the page is on: the one it was
+        // on when it last asked, if it is among them.
         const named = nodes.filter(({ url }) => url === asked.url).map(({ id }) => id);
         const chain = named.includes(on) ? on : named[0];
         if (chain === undefined || asked.body._tag !== "Uint8Array") return response(null, 404);
+        yield* follow(chain);
         const { id, ...sent } = yield* Effect.orDie(
           call(new TextDecoder().decode(asked.body.body)),
         );

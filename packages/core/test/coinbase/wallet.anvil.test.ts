@@ -182,6 +182,37 @@ anvil("CoinbaseWallet", (it) => {
     }),
   );
 
+  it.effect("a read is on the chain the page is on, wherever the last popup was", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const coinbase = yield* TestCoinbase.make({ accounts: [alice], chains });
+      yield* Effect.gen(function* () {
+        const provider = yield* CoinbaseWallet.provider;
+        const through = Effect.provide(Eip1193.bare(provider));
+        const balance = Eth.getBalance(alice, "latest");
+        yield* through(Wallet.connect({ version: "1", capabilities: {} }));
+
+        // no popup since the switch: the node of the test is not the one of Base
+        yield* through(Wallet.switchEthereumChain({ chainId: base.id }));
+        assert.propertyVal(yield* Effect.flip(through(balance)), "code", 4901);
+        yield* through(Wallet.switchEthereumChain({ chainId: local.id }));
+        assert.strictEqual(yield* through(balance), yield* balance);
+
+        // the last popup was on Base, and the page is back on the chain of the node
+        yield* through(Wallet.switchEthereumChain({ chainId: base.id }));
+        yield* through(Wallet.personalSign("0x01", alice));
+        yield* through(Wallet.switchEthereumChain({ chainId: local.id }));
+        assert.strictEqual(yield* through(balance), yield* balance);
+      }).pipe(
+        Effect.provide(
+          CoinbaseWallet.onPopup({ ...options, chains }).pipe(
+            Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
+          ),
+        ),
+      );
+    }),
+  );
+
   it.effect("the nodes the wallet names are the URLs of its chains", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;

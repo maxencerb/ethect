@@ -583,8 +583,6 @@ A request is checked again once the user has answered.
   by one: `atomicRequired: false` changes nothing, and an `"unsupported"` wallet refuses every
   batch.
 - **A batch deploys nothing.** A call without a `to` is refused with `-32602`.
-- **The wallet's chain is what it says, not where it sends.** `setChain(1)` changes what
-  `eth_chainId` answers. Transactions still go to the node of the test.
 - **A batch leaves no code behind.** A wallet that starts from a `memory` puts the account's own code
   back when the code of the batch is still there. A node that was started again meanwhile is left as
   it is.
@@ -605,6 +603,7 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 | `4100` | `Unauthorized` | the request names an account the wallet does not hold, or the page may read none |
 | `4200` | `UnsupportedMethod` | `eth_subscribe`, `eth_unsubscribe`, and [what signs or sends with no prompt](#what-it-answers) |
 | `4900` | `Disconnected` | any request open at `disconnect` or after it, until `setChain`. The same when the scope closes, for good |
+| `4901` | `ChainDisconnected` | a request to send or to read, on a chain the wallet has no node for |
 | `4902` | `UnrecognizedChain` | `wallet_switchEthereumChain` to a chain it does not know |
 | `5700` | `UnsupportedNonOptionalCapability` | a batch asks for a capability without marking it `optional`: the wallet has none |
 | `5710` | `UnsupportedChainId` | a batch for another chain than the one the wallet is on |
