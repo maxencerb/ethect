@@ -205,7 +205,7 @@ Hegotá, has no date.
 One `Tx.send` of two calls:
 
 <Requests>
-  <Request to="node" method="eth_getTransactionCount, the fees, eth_simulateV1">together: the nonce, the price, and what each call uses</Request>
+  <Request to="node" method="eth_getTransactionCount, the fees, eth_simulateV1">together: the nonce, the price, and what each call uses. Then `eth_simulateV1` again: whether that is enough</Request>
   <Request to="program">the frames are written: an expiry if you asked for one, the account that accepts, then the calls, each tied to the next</Request>
   <Request to="program">the key signs the hash of them all. The signature goes first in the transaction, as a proof</Request>
   <Request to="node" method="eth_sendRawTransaction">one transaction</Request>

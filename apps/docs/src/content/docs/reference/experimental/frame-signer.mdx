@@ -175,7 +175,7 @@ contract.
     </Case>
     <Request to="node" method='eth_getTransactionCount(address, "pending")'>the nonce, unless set</Request>
     <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees, unless set</Request>
-    <Request to="node" method="eth_simulateV1">what each call uses, unless its gas is set</Request>
+    <Request to="node" method="eth_simulateV1">what each call uses, unless its gas is set. Then once more, with those limits</Request>
     <Request to="signer" method="sign(hash)">each prover of the account: here, for a private key</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)" gives="a handle">through [`Tx.Broadcast`](/reference/tx/broadcast/)</Request>
   </Phase>

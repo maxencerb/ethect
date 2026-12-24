@@ -23,6 +23,10 @@ const deploying = (code: string): Hex.Hex => {
 const WRITES = deploying("60015f355500");
 /** Reverts with what it is given. */
 const REVERTS = deploying("365f5f37365ffd");
+/** Writes three slots, and clears them: it needs their state, and uses none of it. */
+const TAKES_BACK = deploying(
+  [1, 0].flatMap((value) => [0, 1, 2].map((slot) => `600${value}600${slot}55`)).join(""),
+);
 
 const slot = (value: number) => Hex.fromBytes(Uint8Array.from({ length: 32 }, () => value));
 
@@ -93,6 +97,14 @@ describe.each(names)("frame transactions on %s", (name) => {
           frames.map(({ outcome }) => outcome),
           ["succeeded", "succeeded", "rolledBack", "failed", "skipped"],
         );
+      }),
+    );
+
+    it.effect("a call that takes back the state it adds has room for it", () =>
+      Effect.gen(function* () {
+        const to = yield* deployed(TAKES_BACK);
+        const [receipt] = yield* Tx.send([{ to }, { to }]);
+        assert.strictEqual(receipt!.status, "success");
       }),
     );
 

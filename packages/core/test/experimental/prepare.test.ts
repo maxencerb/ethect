@@ -37,6 +37,8 @@ describe("FrameTx.prepare", () => {
         "eth_getBlockByNumber",
         "eth_getTransactionCount",
         "eth_maxPriorityFeePerGas",
+        // what each call uses, then whether its limits are enough
+        "eth_simulateV1",
         "eth_simulateV1",
       ]);
       assert.deepStrictEqual(node.asked("eth_getTransactionCount"), [
@@ -89,6 +91,30 @@ describe("FrameTx.prepare", () => {
       const { gas } = frames[1]!;
       assert.isAtLeast(Number(gas.execution), Number(used.execution));
       assert.isAtLeast(Number(gas.state), Number(used.state));
+    }),
+  );
+
+  it.effect("a call that takes back the state it adds: its limit holds what it needs at once", () =>
+    Effect.gen(function* () {
+      const back = 8n * 97_920n;
+      const node = Node.make({
+        does: (to) => ({ execution: 90_157n, back: to === at("a2") ? back : 0n }),
+      });
+      const { frames } = yield* prepare(yield* calls("a1", "a2", "a3")).pipe(node.provide);
+      const states = frames.map(({ gas }) => gas.state);
+      assert.strictEqual(states[1], 0n);
+      assert.isAtLeast(Number(states[2]), Number(back));
+      assert.isBelow(Number(states[2]), Number(3n * back));
+      assert.strictEqual(states[3], 0n);
+    }),
+  );
+
+  it.effect("a call that is there twice is measured twice", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const [call] = yield* calls("a1");
+      yield* prepare([call!, call!]).pipe(node.provide);
+      assert.lengthOf(node.asked("eth_simulateV1")[0]![0].blockStateCalls, 2);
     }),
   );
 

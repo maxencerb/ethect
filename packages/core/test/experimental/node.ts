@@ -21,7 +21,12 @@ const hex = (value: bigint | number) => `0x${value.toString(16)}` as Hex.Hex;
 
 /** What a call to an address does. */
 export type Does =
-  | { readonly execution: bigint; readonly state?: bigint }
+  | {
+      readonly execution: bigint;
+      readonly state?: bigint;
+      /** State it adds and takes back: it needs it, and does not use it. */
+      readonly back?: bigint;
+    }
   | { readonly reverts: Hex.Hex }
   | { readonly fails: string };
 
@@ -32,10 +37,10 @@ const simulated = (block: object, calls: ReadonlyArray<Record<string, string>>, 
   let execution = 0n;
   let state = 0n;
   const answered = calls.map((call) => {
-    const done: Does =
-      call["gas"] === undefined
-        ? does(call["to"]!.toLowerCase())
-        : { execution: BigInt(call["gas"]) };
+    const gas = call["gas"] === undefined ? undefined : BigInt(call["gas"]);
+    // the call that burns fails, out of what it was given
+    const burns = call["from"] === call["to"];
+    const done: Does = burns ? { execution: gas! } : does(call["to"]!.toLowerCase());
     if ("reverts" in done) {
       return {
         status: "0x0",
@@ -54,11 +59,20 @@ const simulated = (block: object, calls: ReadonlyArray<Record<string, string>>, 
         error: { code: -32015, message: done.fails },
       };
     }
+    const needed = done.execution + (done.state ?? 0n) + (done.back ?? 0n);
+    if (!burns && gas !== undefined && gas < needed) {
+      return {
+        status: "0x0",
+        returnData: "0x",
+        gasUsed: hex(gas),
+        logs: [],
+        error: { code: -32015, message: "out of gas" },
+      };
+    }
     execution += done.execution;
     state += done.state ?? 0n;
     const gasUsed = hex(done.execution + (done.state ?? 0n));
-    // the call that burns fails, out of what it was given
-    return call["gas"] === undefined
+    return !burns
       ? { status: "0x1", returnData: "0x", gasUsed, logs: [] }
       : {
           status: "0x0",

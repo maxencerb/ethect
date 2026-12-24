@@ -265,6 +265,7 @@ the text does not hold.
       <Request to="node" method='eth_getTransactionCount(sender, "pending")' />
       <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
       <Request to="node" method="eth_simulateV1">the limits: each call runs after the ones before it</Request>
+      <Request to="node" method="eth_simulateV1">the same calls with those limits: one that is too small is raised, and tried again</Request>
     </Case>
   </Phase>
   <Phase when="`sign(transaction)`">
@@ -286,3 +287,8 @@ No client estimates a frame. A call of `eth_simulateV1` answers with one number,
 two limits. So each call runs in a block of its own, next to one that burns 500,000 gas. The block
 says the larger of the two kinds, and the burn makes sure which one that is. Each limit is then half as
 much again as what was used.
+
+A call can need more state gas than it uses. An approval that a contract takes and uses whole
+adds a slot, clears it, and gets the gas of the slot back. The simulation does not say so. The
+calls therefore run once more with their limits, and a call that fails has its state limit
+doubled until it goes through.
