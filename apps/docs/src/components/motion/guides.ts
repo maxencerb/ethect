@@ -627,7 +627,7 @@ export const guides = {
       },
       {
         label: "Receipt",
-        summary: "Follow one transaction hash to the transfers and deposits in its receipt.",
+        summary: "Follow one transaction hash to what the vault did in it.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
           [
@@ -647,7 +647,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Read each event’s `_tag`. The two transfers move `100n` assets and mint `90n` shares. The deposit records `100n` assets.",
+            "Leave out the transfer of the asset: its `log.address` is not the vault. The vault mints `90n` shares and records a deposit of `100n` assets.",
             "assets or value",
           ],
         ],
@@ -792,7 +792,7 @@ export const guides = {
             [0, "push", "← New head", "#105"],
             [1.55, "local", "Bot", "head.number"],
             [3, "local", "Oracle", "set(105n)"],
-            [4.4, "local", "Gas limit", "60_000n"],
+            [4.4, "local", "Gas limit", "200_000n"],
             [6, "local", "Local nonce", "7 → 8"],
             [7.4, "sign", "Sign locally", "Nonce 8"],
             [9, "send", "Submit →", "Signed bytes"],
@@ -809,7 +809,7 @@ export const guides = {
           ["Node", "Push the next head over the open WebSocket.", "New head"],
           [
             "Program",
-            "Build `set(head.number)` with `gas: 60_000n` and both fee fields.",
+            "Build `set(head.number)` with `gas: 200_000n` and both fee fields.",
             "set(head.number)",
           ],
           ["Signer", "Take the next nonce locally and sign without estimates.", "Sign next nonce"],

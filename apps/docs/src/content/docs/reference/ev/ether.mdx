@@ -1,0 +1,87 @@
+---
+title: Ev.ether
+description: The address the logs of ether come from, since the Glamsterdam fork. Read the ether an account received as you read a token, or leave it out of the transfers of tokens.
+---
+
+The address the logs of ether come from. Since the Glamsterdam fork, ether that moves from one
+account to another leaves a log, as a token does: an ERC-20 `Transfer`, with an amount in wei.
+
+## Usage
+
+Read the ether an account received, with the event of a token:
+
+```ts {5}
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const received = (me: Address.Address, since: bigint) =>
+  Ev.logs(Erc20.Transfer, {
+    address: Ev.ether,
+    args: { to: me },
+    fromBlock: since,
+  });
+```
+
+This includes ether that contracts sent, which no list of transactions shows. It works with [`Ev.watch`](/reference/ev/watch/) and [`Ev.pages`](/reference/ev/pages/) too.
+
+### Tokens only
+
+Transfers asked for with no `address` come from every token, and from ether since the fork.
+Leave ether out by the address of its logs:
+
+```ts {11}
+import { Effect } from "effect";
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const tokensReceived = (me: Address.Address, since: bigint) =>
+  Effect.gen(function* () {
+    const transfers = yield* Ev.logs(Erc20.Transfer, {
+      args: { to: me },
+      fromBlock: since,
+    });
+    // the same before and after the fork
+    return transfers.filter(({ log }) => log.address !== Ev.ether);
+  });
+```
+
+A read that names its tokens in `address` needs nothing of this.
+
+### In a receipt
+
+The ether a transaction carries is its first log, before those of the call. When you decode a
+receipt, look at `log.address` before you take the first `Transfer` for the one of a token.
+
+```ts {6}
+import { Erc20, Ev, type Address } from "@ethect/core";
+import type { Receipt } from "@ethect/core/rpc";
+
+const ofToken = (receipt: Receipt.Receipt, token: Address.Address) =>
+  Ev.decode(Erc20.Transfer, receipt.logs).filter(
+    ({ log }) => log.address === token,
+  );
+```
+
+## Value
+
+- **Type:** `Address.Address`
+- `0xfffffffffffffffffffffffffffffffffffffffe`
+
+It is no token. It answers no call, and ether sent to it is lost.
+
+## Which ether has a log
+
+| Ether moves | A log |
+| --- | --- |
+| with a transaction, or with a call of a contract | yes |
+| to a contract that is created | yes |
+| when a contract destroys itself, to another account | yes |
+| from an account to itself, or an amount of zero | no |
+| as a fee, or as a withdrawal of a validator | no |
+| in a call that reverts | no |
+
+## Behavior
+
+- **It starts with a block.** The first block with these logs: Sepolia, 6 October 2026. Hoodi,
+  15 December 2026. Mainnet, 26 January 2027. An L2 has its own date.
+- **An NFT is never taken for ether.** [`Erc721.Transfer`](/reference/standards/erc721/) has its
+  three fields in topics, and ether has two.
+- **The rule is [EIP-7708](https://eips.ethereum.org/EIPS/eip-7708).**

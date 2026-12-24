@@ -32,7 +32,7 @@ const Bot = Layer.unwrap(
 
 // Every field set: nothing is estimated, so nothing is asked before the send.
 const fields = {
-  gas: 60_000n,
+  gas: 200_000n,
   maxFeePerGas: 50n * 10n ** 9n, // the most you pay per gas, base fee included
   maxPriorityFeePerGas: 2n * 10n ** 9n,
 };
@@ -66,7 +66,7 @@ set is a request less.
 | --- | --- | --- |
 | the chain | `eth_chainId`, once per node | the transport was given for a chain, with [`Transport.layer`](/reference/transport/layer/) or under [`Transport.on`](/reference/transport/chains/#on) |
 | the fees | `eth_getBlockByNumber("latest")` and `eth_maxPriorityFeePerGas` | `maxFeePerGas` and `maxPriorityFeePerGas` are set |
-| the gas | `eth_estimateGas`. For several calls, one `eth_simulateV1` | `gas` is set |
+| the gas | `eth_estimateGas`. For several calls, one `eth_simulateV1`, and one more or a few on a chain that runs the Glamsterdam fork | `gas` is set |
 | the nonce | `eth_getTransactionCount`, once per account | the account sent before: the signer counts |
 | the send | `eth_sendRawTransaction` | never: it is the one request left |
 
@@ -84,6 +84,11 @@ set it is one.
   the fees are set.
 - **A gas limit that is set is not checked.** A call that would revert is no longer found
   before it is sent: it is mined, reverts, and costs its gas.
+- **Leave room in a limit you write.** On Ethereum, what is not used is not paid, but the account
+  has to hold the whole limit times the fee. Since the
+  [Glamsterdam fork](/reference/ev/ether/#behavior), a call that fills an empty slot costs about
+  90,000 gas more, as the first transfer of a token to someone does. A limit measured before may be
+  too low.
 
 ## The trigger
 
@@ -127,7 +132,8 @@ export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
 `fire` is one request per call, and gives one hash per call.
 [`Tx.wait`](/reference/tx/wait/) gives the receipts afterwards, for all of them at once. Left
 to `Tx.send(calls)`, the same two calls take three requests more: the fees, and one
-`eth_simulateV1`. The two transactions are not atomic: the second can be mined when the first
+`eth_simulateV1`. On a chain that runs the Glamsterdam fork,
+[they are simulated again](/reference/tx/simulate/#under-the-hood). The two transactions are not atomic: the second can be mined when the first
 reverted.
 
 ## A limit

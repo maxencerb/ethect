@@ -19,11 +19,12 @@ import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
+import { room } from "../../tx/simulate/room.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
 import type * as Fees from "./fees.ts";
 import * as Refusals from "../refusals.ts";
-import { added, GasMargin, ofUsed } from "./gasMargin.ts";
+import { added } from "./gasMargin.ts";
 
 type Request = TransactionRequest.TransactionRequest;
 
@@ -179,11 +180,16 @@ export const usedBy = (
   );
 };
 
+/** Several calls as a made-up block, on the state `under` changes. */
+const blockOf = (
+  requests: ReadonlyArray<Request>,
+  under: StateOverride.StateOverride | undefined,
+) => ({ calls: requests, ...(under !== undefined && { stateOverrides: under }) });
+
 /** Several calls run by the node, each seeing the ones before it, in one made-up block. */
 const simulated = (under: StateOverride.StateOverride | undefined) =>
   Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
-    const calls = { calls: requests, ...(under !== undefined && { stateOverrides: under }) };
-    const [block] = yield* ask(simulateV1({ blockStateCalls: [calls] })).pipe(
+    const [block] = yield* ask(simulateV1({ blockStateCalls: [blockOf(requests, under)] })).pipe(
       Effect.mapError((error) =>
         unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
       ),
@@ -205,11 +211,10 @@ const several = Effect.fnUntraced(function* (
     simulated(under),
     ({ calls }, index) => calls[index]?.gasUsed,
   );
-  const margin = yield* GasMargin;
-  return block.calls.map((call): Measured => ({
-    used: call.gasUsed,
-    limit: ofUsed(call, margin, block.gasLimit),
-  }));
+  // on the state they were measured on, their authorizations with them
+  const { calls, limits } = yield* room(blockOf(requests, under), block);
+  yield* Effect.forEach(calls, usedBy, { discard: true });
+  return calls.map(({ gasUsed }, index): Measured => ({ used: gasUsed, limit: limits[index]! }));
 });
 
 /**

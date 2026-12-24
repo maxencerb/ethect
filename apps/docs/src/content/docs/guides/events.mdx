@@ -9,7 +9,7 @@ Read the events of a contract: the past ones, those of one transaction, and the 
 they happen. The example follows the deposits of a vault.
 
 <Files>
-```ts title="deposits.ts" {5,11,18,25-27}
+```ts title="deposits.ts" {5,11,18,26-28}
 import { Effect, Stream } from "effect";
 import { Call, Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
@@ -23,13 +23,14 @@ export const program = (vault: Address.Address) =>
     const past = yield* Ev.logs(Deposit, { address: vault, fromBlock: head - 1000n });
     yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
 
-    // From a receipt: what the transaction of the last one did, in one pass over its logs.
+    // From a receipt: what the vault did in the transaction of the last one, in one pass.
     const last = past.at(-1);
     if (last !== undefined) {
       const receipt = yield* Tx.wait(last.log.transactionHash);
       for (const event of Ev.decode([Deposit, Transfer], receipt.logs)) {
+        if (event.log.address !== vault) continue; // the asset has a `Transfer` too
         if (event._tag === "Deposit") yield* Effect.log(`deposit of ${event.assets}`);
-        else yield* Effect.log(`transfer of ${event.value} to ${event.to}`);
+        else yield* Effect.log(`${event.value} shares to ${event.to}`);
       }
     }
 
@@ -147,6 +148,32 @@ const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) 
 ```
 
 A log that is none of the events you gave is left out, and decoding cannot fail.
+
+## Ether is a transfer too
+
+Since the Glamsterdam fork, ether that moves leaves a log: a `Transfer` like that of a token. Its
+address is [`Ev.ether`](/reference/ev/ether/), where the date of each chain is.
+
+```ts {8,14}
+import { Effect } from "effect";
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20;
+
+// The ether an account received, also from a contract.
+const ether = (me: Address.Address, since: bigint) =>
+  Ev.logs(Transfer, { address: Ev.ether, args: { to: me }, fromBlock: since });
+
+// The tokens it received, of any contract. The same before and after the fork.
+const tokens = (me: Address.Address, since: bigint) =>
+  Effect.gen(function* () {
+    const transfers = yield* Ev.logs(Transfer, { args: { to: me }, fromBlock: since });
+    return transfers.filter(({ log }) => log.address !== Ev.ether);
+  });
+```
+
+Only a read with no `address` sees the difference. One that names its contracts gets what it
+always got.
 
 ## Live
 

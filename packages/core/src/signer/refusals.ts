@@ -55,7 +55,8 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "transaction already imported", // anvil
   ],
   nonceTooLow: [
-    "nonce too low", // all of them
+    "nonce too low", // all of them, but ethrex
+    "nonce for account too low", // ethrex
     "oldnonce", // Nethermind, before
   ],
   replacementUnderpriced: [

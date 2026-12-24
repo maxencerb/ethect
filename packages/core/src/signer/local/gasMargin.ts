@@ -7,6 +7,7 @@
  * eth_simulateV1(calls)           what each call used, a fourth more for the refund it may have
  *                                 had, and the margin on that: half as much again in all. A plain
  *                                 transfer too: Arbitrum leaves out what it pays for Ethereum
+ *                                 On the Glamsterdam fork, `room` runs them again with these
  *   above 2^24, or the block's    that bound
  *   measured above 2^24           the chain has no such rule: the block alone bounds it
  * ```
@@ -79,6 +80,10 @@ export const ofUsed = (
   return limitOf(used > held ? used : held, 252n, gasUsed, margin, block);
 };
 
+/** The limit for one that was found to be enough: that, and the margin. */
+export const raised = (limit: bigint, margin: number, block: bigint | undefined): bigint =>
+  limitOf(limit, 1n, limit, margin, block);
+
 /**
  * The limit for what `eth_estimateGas` said, with the margin in context. `block` gives the gas
  * limit of a block, and is asked where there is a margin to add.
@@ -90,5 +95,5 @@ export const added = <E, R>(
   Effect.flatMap(GasMargin, (margin) =>
     estimate === TRANSFER || !(margin > 0)
       ? Effect.succeed(estimate)
-      : Effect.map(block, (block) => limitOf(estimate, 1n, estimate, margin, block)),
+      : Effect.map(block, (block) => raised(estimate, margin, block)),
   );

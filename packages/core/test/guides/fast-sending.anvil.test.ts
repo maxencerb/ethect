@@ -36,7 +36,7 @@ class Set extends Ev.make("Set", { sender: Abi.indexed(Abi.address), value: Abi.
 
 // Every field set: nothing is estimated, so nothing is asked before the send.
 const fields = {
-  gas: 60_000n,
+  gas: 200_000n,
   maxFeePerGas: 50n * 10n ** 9n, // the most you pay per gas, base fee included
   maxPriorityFeePerGas: 2n * 10n ** 9n,
 };
