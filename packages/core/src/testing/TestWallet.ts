@@ -4,7 +4,7 @@
  * as EIP-5792 writes it, or as one real wallet answers, read in its source
  * (`like`, one of `profiles`).
  */
-import { Deferred, Effect, Result, type Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, FiberSet, type Scope } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -54,8 +54,8 @@ export interface Options {
   /** What `wallet_getCapabilities` says. `"none"`: the wallet has no EIP-5792. */
   readonly atomic?: "supported" | "ready" | "unsupported" | "none";
   /**
-   * What the user answers to a prompt, for as long as they take: the request waits. Default: yes
-   * to everything.
+   * What the user answers to a prompt, for as long as they take: the request waits. Default:
+   * yes to everything.
    */
   readonly approve?: (request: Request) => Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -167,8 +167,9 @@ const absent =
   });
 
 /**
- * Over the node of the transport in context. Undone when the scope closes:
- * every account it ran a batch from has the code it had.
+ * Over the node of the transport in context, on the clock of whoever makes it. Undone when the
+ * scope closes: a request that waits is refused, as is any that comes after, and every account
+ * it ran a batch from has the code it had.
  */
 export const make = (
   options: Options,
@@ -178,6 +179,8 @@ export const make = (
     const { atomic = "supported", approve = () => Effect.succeed(true) } = options;
     const memory = options.memory ?? undefined;
     const batches = yield* Batch.resume(memory?.placed ?? []);
+    // After the batches: when the scope closes, nothing sends any more as the codes are put back.
+    const run = yield* FiberSet.makeRuntime<never, unknown, unknown>();
     // Only for its events: the calls are answered here.
     const events = MockProvider.make([]);
     const log: Array<Request> = [];
@@ -190,6 +193,15 @@ export const make = (
     const upgraded = new Set(memory?.upgraded);
     /** The batches sent, by id. */
     const sent = new Map(memory?.batches.map(({ id, ...batch }) => [id, batch]));
+    /** The ids of the batches its user is asked about. */
+    const asking = new Set<string>();
+    /** Fails when the prompts that are open now are taken away. */
+    let prompts = Deferred.makeUnsafe<never, Failure>();
+    const withdraw = (why: Effect.Effect<never, Failure>) => {
+      const open = prompts;
+      prompts = Deferred.makeUnsafe();
+      Deferred.doneUnsafe(open, why);
+    };
     // Chains: those given, the first being the one the wallet starts on. Not given, the node's.
     const given = options.chains?.length ? options.chains : undefined;
     const added = new Set([...(given ?? []), ...(memory?.chains ?? [])]);
@@ -226,24 +238,36 @@ export const make = (
     const statusOf = (account: Address.Address) =>
       atomic === "ready" && upgraded.has(account) ? "supported" : atomic;
 
+    /** What the user answers to a request, unless its prompt is taken away before. */
+    const prompt = (request: Request) =>
+      Effect.suspend(() => approve(request)).pipe(
+        Effect.catchDefect((defect) =>
+          refusal(-32603, `\`approve\` of the test wallet failed: ${String(defect)}`),
+        ),
+        Effect.raceFirst(Effect.suspend(() => Deferred.await(prompts))),
+        Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
+      );
+
     /**
      * Answers a method. `respond` gets the method's arguments decoded, after
      * `asked`: the user's answer to this request, to wait for where a wallet
-     * would show its prompt. A no fails with 4001.
+     * would show its prompt. A no fails with 4001. With the account the request
+     * is for, one the wallet no longer holds by then fails with 4100.
      */
     const serve = <M extends Method.Any>(
       method: M,
       respond: (
-        asked: Effect.Effect<void, Failure>,
+        asked: (account?: Address.Address) => Effect.Effect<void, Failure>,
         ...args: Parameters<M>
       ) => Effect.Effect<M["result"]["Type"], Failure>,
     ): MockProvider.Handler => ({
       method: method.method,
       respond: (params) => {
-        const request = { method: method.method, params };
-        const asked = Effect.suspend(() => approve(request)).pipe(
-          Effect.flatMap((yes) => (yes ? Effect.void : rejected)),
-        );
+        const asked = (account?: Address.Address) =>
+          Effect.flatMap(prompt({ method: method.method, params }), (yes) => {
+            if (!yes) return rejected;
+            return account === undefined ? Effect.void : Effect.asVoid(holding(account));
+          });
         // The method types what `respond` takes and gives: the glue to the handler does not.
         return MockProvider.handler<Method.Any>(method, (...args) =>
           respond(asked, ...(args as Parameters<M>)),
@@ -274,7 +298,7 @@ export const make = (
           if (lacking !== undefined) {
             return yield* refusal(5700, `The wallet has no capability "${lacking}"`);
           }
-          if (id !== undefined && sent.has(id)) {
+          if (id !== undefined && (sent.has(id) || asking.has(id))) {
             return yield* refusal(5720, `A batch already has the id ${id}`);
           }
           const batch = calls.flatMap(({ to, data = "0x", value = 0n }) =>
@@ -286,16 +310,25 @@ export const make = (
               "A call of a batch needs a `to`: a batch deploys nothing",
             );
           }
-          if (statusOf(account) === "ready") {
-            if (!(yield* approve({ method: "upgrade", params: [account] }))) {
-              return yield* refusal(5750, "The user rejected the upgrade of the account");
+          const sending = Effect.gen(function* () {
+            if (statusOf(account) === "ready") {
+              if (!(yield* prompt({ method: "upgrade", params: [account] }))) {
+                return yield* refusal(5750, "The user rejected the upgrade of the account");
+              }
+              upgraded.add(account);
             }
-            upgraded.add(account);
-          }
-          yield* asked;
-          const hash = yield* node(batches.send(account, batch));
-          sent.set(id ?? hash, { hash, from: account, chainId });
-          return { id: id ?? hash };
+            yield* asked(account);
+            const hash = yield* node(batches.send(account, batch));
+            sent.set(id ?? hash, { hash, from: account, chainId });
+            return { id: id ?? hash };
+          });
+          if (id === undefined) return yield* sending;
+          // Taken while the user thinks, and free again when nothing was sent.
+          asking.add(id);
+          return yield* Effect.ensuring(
+            sending,
+            Effect.sync(() => asking.delete(id)),
+          );
         }),
       ),
       serve(Wallet.getCallsStatus, (_asked, id) =>
@@ -315,7 +348,7 @@ export const make = (
 
     const handlers: ReadonlyArray<MockProvider.Handler> = [
       serve(Wallet.requestAccounts, (asked) =>
-        Effect.map(asked, () => {
+        Effect.map(asked(), () => {
           permitted = true;
           return accounts;
         }),
@@ -325,21 +358,21 @@ export const make = (
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
           const from = yield* holding(request.from);
-          yield* asked;
+          yield* asked(from);
           return yield* node(Wallet.sendTransaction({ ...request, from }));
         }),
       ),
       serve(Wallet.personalSign, (asked, message, address) =>
         Effect.gen(function* () {
           yield* holding(address);
-          yield* asked;
+          yield* asked(address);
           return yield* node(Wallet.personalSign(message, address));
         }),
       ),
       serve(Wallet.signTypedDataV4, (asked, address, typedData) =>
         Effect.gen(function* () {
           yield* holding(address);
-          yield* asked;
+          yield* asked(address);
           return yield* node(Wallet.signTypedDataV4(address, typedData));
         }),
       ),
@@ -348,13 +381,15 @@ export const make = (
           if (!(yield* known).includes(chainId)) {
             return yield* refusal(4902, `The wallet does not know the chain ${chainId}`);
           }
-          yield* asked;
+          yield* asked();
+          // What the page asked for on the chain it leaves is refused, as MetaMask does.
+          if (chainId !== (yield* chain)) withdraw(rejected);
           switchTo(chainId);
         }),
       ),
       serve(Wallet.addEthereumChain, (asked, { chainId }) =>
         Effect.andThen(
-          asked,
+          asked(),
           Effect.sync(() => void added.add(chainId)),
         ),
       ),
@@ -414,11 +449,15 @@ export const make = (
       removeListener: (event, listener) => events.removeListener(event, listener),
       request: (request) => {
         log.push(request);
-        const answered = Effect.runPromise(Effect.result(waiting(request)));
+        const answered = new Promise<unknown>((resolve, reject) => {
+          run(waiting(request)).addObserver((exit) => {
+            if (Exit.isSuccess(exit)) return resolve(exit.value);
+            // Its scope closed, before the answer or before the request: a page is not left waiting.
+            reject(Cause.hasInterrupts(exit.cause) ? disconnected : Cause.squash(exit.cause));
+          });
+        });
         if (silent.has(request.method)) held.push(answered);
-        return answered.then((result) =>
-          Result.isSuccess(result) ? result.success : Promise.reject(result.failure),
-        );
+        return answered;
       },
     };
 
@@ -435,17 +474,19 @@ export const make = (
         }),
       setChain: (id) =>
         Effect.sync(() => {
+          // A request whose prompt is open stays on the chain it was made for, as in MetaMask.
           if (!connected) events.emit("connect", { chainId: `0x${id.toString(16)}` });
           connected = true;
           switchTo(id);
         }),
       disconnect: Effect.sync(() => {
         connected = false;
+        withdraw(Effect.fail(disconnected));
         events.emit("disconnect", disconnected);
       }),
       unlock: Effect.andThen(
         Deferred.succeed(unlocked, undefined),
-        Effect.promise(() => Promise.all(held)),
+        Effect.promise(() => Promise.allSettled(held)),
       ),
       memory: Effect.map(batches.placed, (placed) => ({
         accounts,

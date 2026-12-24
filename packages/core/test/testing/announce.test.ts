@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { Connection, Transport, Wallets } from "../../src/index.ts";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { Connection, Eip1193, Transport, Wallets } from "../../src/index.ts";
+import { Wallet } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import { ANNOUNCE, page, REQUEST } from "../wallets/page.ts";
@@ -80,6 +82,23 @@ describe("TestWallet.announce", () => {
         ["One", "Two"],
       );
       assert.strictEqual(uuids.size, 2);
+    }),
+  );
+
+  it.effect("a user who takes their time does so on the clock of the test", () =>
+    Effect.gen(function* () {
+      const slow = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: () => Effect.as(Effect.sleep("3 seconds"), true),
+      }).pipe(Effect.provideService(Transport.Transport, MockChain.make().transport));
+      const answered = yield* Effect.forkChild(
+        Wallet.requestAccounts().pipe(Effect.provide(Eip1193.layer(slow.provider))),
+      );
+      yield* TestClock.adjust("2 seconds");
+      assert.isUndefined(answered.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Fiber.join(answered), [alice]);
     }),
   );
 

@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
 import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
 import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
@@ -551,10 +551,149 @@ anvil("TestWallet: a user who takes their time", (it) => {
       const [alice, bob] = TestSigner.accounts;
       const wallet: TestWallet.TestWallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: false,
         approve: () => Effect.as(wallet.setAccounts([bob, alice]), true),
       });
       const given = yield* Wallet.requestAccounts().pipe(through(wallet));
       assert.deepStrictEqual(given, [bob, alice]);
+    }),
+  );
+});
+
+/** A wallet whose user has not answered yet, and how they do. */
+const undecided = Effect.fnUntraced(function* (options: Partial<TestWallet.Options> = {}) {
+  const asked = yield* Queue.make<string>();
+  const answer = yield* Deferred.make<boolean>();
+  const wallet = yield* TestWallet.make({
+    accounts: [TestSigner.accounts[0]],
+    approve: ({ method }) => Effect.andThen(Queue.offer(asked, method), Deferred.await(answer)),
+    ...options,
+  });
+  return { wallet, prompt: Queue.take(asked), agree: Deferred.succeed(answer, true) };
+});
+
+anvil("TestWallet: what changes while its prompt is open", (it) => {
+  const [alice, bob] = TestSigner.accounts;
+  const transfer = [{ to: bob, value: 1n }];
+  const nonce = Eth.getTransactionCount(alice, "pending");
+
+  it.effect("disconnected, or without the account: it sends nothing, and says which", () =>
+    Effect.gen(function* () {
+      for (const [change, code] of [
+        ["disconnect", 4900],
+        ["accounts", 4100],
+      ] as const) {
+        for (const request of [
+          Effect.asVoid(Wallet.sendTransaction({ from: alice, ...transfer[0]! })),
+          Effect.asVoid(Wallet.personalSign(Hex.fromUtf8("hello"), alice)),
+          Effect.asVoid(batch(alice, transfer)),
+        ]) {
+          const { wallet, prompt, agree } = yield* undecided();
+          const waiting = yield* Effect.forkChild(refusal(request).pipe(through(wallet)));
+          yield* prompt;
+          yield* change === "disconnect" ? wallet.disconnect : wallet.setAccounts([bob]);
+          yield* agree;
+          assert.strictEqual(yield* Fiber.join(waiting), code);
+        }
+      }
+      assert.strictEqual(yield* nonce, 0);
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("on another chain: refused when the page moved it, sent when its user did", () =>
+    Effect.gen(function* () {
+      const moved: Array<string> = [];
+      const { wallet, prompt, agree } = yield* undecided({ chains: [ANVIL, 10] });
+      // the page asks for a batch, then to change the chain, which the user agrees to
+      const page = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 10],
+        approve: ({ method }) =>
+          Effect.andThen(
+            Effect.sync(() => moved.push(method)),
+            method === "wallet_sendCalls" ? Effect.never : Effect.succeed(true),
+          ),
+      });
+      const refused = yield* Effect.forkChild(refusal(batch(alice, transfer)).pipe(through(page)));
+      yield* Effect.repeat(Effect.yieldNow, { until: () => moved.length > 0 });
+      yield* Wallet.switchEthereumChain({ chainId: ANVIL }).pipe(through(page));
+      assert.isUndefined(refused.pollUnsafe());
+      yield* Wallet.switchEthereumChain({ chainId: 10 }).pipe(through(page));
+      assert.strictEqual(yield* Fiber.join(refused), 4001);
+
+      const sending = yield* Effect.forkChild(batch(alice, transfer).pipe(through(wallet)));
+      yield* prompt;
+      yield* wallet.setChain(10);
+      yield* agree;
+      const { id } = yield* Fiber.join(sending);
+      const status = yield* settled(id).pipe(through(wallet));
+      assert.strictEqual(status.chainId, ANVIL);
+      assert.strictEqual(yield* nonce, 1);
+    }),
+  );
+
+  it.effect("an id is taken as soon as the user is asked, and free again when they refuse", () =>
+    Effect.gen(function* () {
+      const { wallet, prompt, agree } = yield* undecided();
+      const mine = batch(alice, transfer, { id: "mine" });
+      const first = yield* Effect.forkChild(mine.pipe(through(wallet)));
+      yield* prompt;
+      assert.strictEqual(yield* refusal(mine).pipe(through(wallet)), 5720);
+      yield* agree;
+      assert.strictEqual((yield* Fiber.join(first)).id, "mine");
+      assert.strictEqual(yield* nonce, 1);
+
+      const answers = [false, true];
+      const twice = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.sync(() => answers.shift()!),
+      });
+      assert.strictEqual(yield* refusal(mine).pipe(through(twice)), 4001);
+      assert.strictEqual((yield* mine.pipe(through(twice))).id, "mine");
+    }),
+  );
+
+  it.effect("closed: what waits is refused, what comes after too, and nothing is sent", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const { wallet, prompt, agree } = yield* undecided({ silent: ["eth_accounts"] }).pipe(
+        Scope.provide(scope),
+      );
+      const waiting = yield* Effect.forkChild(
+        Effect.all(
+          [
+            refusal(Wallet.sendTransaction({ from: alice, ...transfer[0]! })),
+            refusal(batch(alice, transfer)),
+            // never answered, for want of a password
+            refusal(Wallet.accounts()),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(through(wallet)),
+      );
+      yield* Effect.andThen(prompt, prompt);
+      yield* Scope.close(scope, Exit.void);
+      yield* agree;
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [4900, 4900, 4900]);
+      assert.strictEqual(yield* refusal(Wallet.chainId()).pipe(through(wallet)), 4900);
+      // its user can type the password: nothing is left to answer
+      yield* wallet.unlock;
+      assert.strictEqual(yield* nonce, 0);
+      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("an `approve` that fails is named in the refusal", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.die(new Error("no window")),
+      });
+      const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
+        through(wallet),
+        Effect.flip,
+      );
+      assert.include(error.message, "`approve` of the test wallet failed: Error: no window");
     }),
   );
 });
