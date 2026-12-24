@@ -5,6 +5,9 @@
  *
  * The first owner looks at the page, and says yes: with a threshold of 1 a transaction is executed
  * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`.
+ *
+ * The page has one window, as the real one. A prompt that comes while it is open discards the one in
+ * it, and hears itself that it was rejected.
  */
 import { Effect, Layer, type Scope } from "effect";
 import type * as Address from "../primitives/Address.ts";
@@ -46,6 +49,12 @@ export interface TestSafe {
   readonly reject: (id: Hash.Hash) => Effect.Effect<void, TestSafeError>;
   /** The user closes the next prompt. */
   readonly refuseNext: Effect.Effect<void>;
+  /** The user leaves the next prompt open, until `sign` or `close`. */
+  readonly leaveNext: Effect.Effect<void>;
+  /** The user signs in the window that is open. With none, they wait for the next one. */
+  readonly sign: Effect.Effect<void>;
+  /** The user closes the window that is open. With none, they wait for the next one. */
+  readonly close: Effect.Effect<void>;
 }
 
 /**
@@ -55,7 +64,7 @@ export interface TestSafe {
 export const make = (
   options?: Options,
 ): Effect.Effect<TestSafe, TestSafeError, Transport | Scope.Scope> =>
-  Effect.map(open(options), ({ frame, ...page }) => ({
-    ...page,
+  Effect.map(open(options), ({ frame, hands }) => ({
+    ...hands,
     layer: Layer.effect(SafeApp.SafeApp)(speaking(frame)),
   }));

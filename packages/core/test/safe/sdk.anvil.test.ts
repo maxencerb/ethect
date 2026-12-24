@@ -8,6 +8,7 @@ import { Eth } from "../../src/rpc.ts";
 import type { Received } from "../../src/safe/app/frame.ts";
 import { open, type Options } from "../../src/testing/safe/page.ts";
 import { anvil } from "../harness/anvil.ts";
+import { turn } from "./around.ts";
 import { page as browser } from "../wallets/page.ts";
 
 const bob = Address.makeUnsafe("0x70997970c51812dc3a010c7d01b50e0d17dc79c8");
@@ -23,7 +24,8 @@ const alone = Semaphore.withPermit(Semaphore.makeUnsafe(1));
 
 /** The SDK in a page that has the page of the test around it. */
 const inside = Effect.fnUntraced(function* (options?: Options) {
-  const page = yield* open(options);
+  const { frame, hands, keepNext } = yield* open(options);
+  const page = { ...hands, frame, keepNext };
   const window = yield* browser;
   const parent = {
     // the SDK writes to any page around it: this is the one there is
@@ -97,6 +99,70 @@ anvil("TestSafe, asked by the SDK of Safe", (it) => {
         assert.isTrue(yield* good(digest));
         assert.isFalse(yield* good(hashMessage("Other")));
       }
+    }).pipe(Effect.scoped, alone),
+  );
+
+  it.effect("has one window, and answers for the last request alone", () =>
+    Effect.gen(function* () {
+      const [alice] = yield* Eth.accounts();
+      const txs = [{ to: Address.checksum(bob), value: "0", data: "0x" }];
+      const { page, sdk } = yield* inside({ owners: [alice!, bob], threshold: 2 });
+      /** What the app is told of a transaction: nothing yet, a hash, or a refusal. */
+      const told = () => {
+        const said: { answer?: string } = {};
+        sdk.txs.send({ txs }).then(
+          ({ safeTxHash }) => (said.answer = safeTxHash),
+          ({ message }: Error) => (said.answer = message),
+        );
+        return Effect.as(turn, said);
+      };
+      const REJECTED = "Transaction was rejected";
+
+      yield* page.leaveNext;
+      const one = yield* told();
+      assert.isUndefined(one.answer);
+      yield* page.sign;
+      yield* turn;
+      assert.strictEqual(one.answer, (yield* page.waiting)[0]!.safeTxHash);
+
+      // "Discard this transaction?" Yes: the second is refused, then signed all the same
+      yield* page.leaveNext;
+      const first = yield* told();
+      const second = yield* told();
+      assert.isUndefined(first.answer);
+      assert.strictEqual(second.answer, REJECTED);
+      assert.strictEqual((yield* page.waiting).length, 2);
+
+      // No: the first is signed, and neither is told
+      yield* page.leaveNext;
+      const kept = yield* told();
+      yield* page.keepNext;
+      const dropped = yield* told();
+      yield* page.sign;
+      yield* turn;
+      assert.deepStrictEqual([kept.answer, dropped.answer], [undefined, undefined]);
+      assert.strictEqual((yield* page.waiting).length, 3);
+
+      yield* page.leaveNext;
+      const closed = yield* told();
+      yield* page.close;
+      yield* turn;
+      assert.strictEqual(closed.answer, REJECTED);
+    }).pipe(Effect.scoped, alone),
+  );
+
+  it.effect("closes the window of a message signed on chain with no answer", () =>
+    Effect.gen(function* () {
+      const { page, sdk } = yield* inside({ signsOnChain: true });
+      yield* page.refuseNext;
+      let answered = false;
+      void sdk.txs.signMessage("Hello").finally(() => (answered = true));
+      yield* turn;
+      assert.isFalse(answered);
+      assert.deepStrictEqual(yield* page.waiting, []);
+      // the next one has the window to itself
+      const signed = yield* Effect.promise(() => sdk.txs.signMessage("Hello"));
+      assert.property(signed, "safeTxHash");
     }).pipe(Effect.scoped, alone),
   );
 });
