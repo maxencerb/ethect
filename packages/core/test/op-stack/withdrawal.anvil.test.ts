@@ -29,6 +29,7 @@ import {
   impersonating,
   recorded,
   proven,
+  settled,
   START,
   started,
   statusOf,
@@ -76,16 +77,8 @@ const guardianOf = (chain: typeof base) =>
     };
   }).pipe(Transport.on(mainnet));
 
-/** The first slot of a game: when it was made, when it ended, then what came out of it. */
-const FIRST = `0x${"00".repeat(32)}` as const;
-
-/** Writes the end of a game: 1 for a false claim, and 2 for a true one. */
-const settled = (game: Address.Address, status: 1 | 2, when: bigint) =>
-  Effect.gen(function* () {
-    const slot = BigInt(yield* Eth.getStorageAt(game, FIRST, "latest"));
-    const ended = slot | (BigInt(status) << 128n) | (when << 64n);
-    yield* Anvil.setStorageAt(game, FIRST, `0x${ended.toString(16).padStart(64, "0")}`);
-  }).pipe(Transport.on(mainnet));
+/** 32 bytes of zeros. */
+const ZEROS = `0x${"00".repeat(32)}` as const;
 
 const seconds = (moment: DateTime.Utc | undefined) =>
   moment === undefined ? undefined : BigInt(DateTime.toEpochMillis(moment)) / 1000n;
@@ -490,7 +483,7 @@ recorded(
           ...inner,
           request: (method, params) => {
             if (method === "eth_chainId") return Effect.succeed("0x2105");
-            if (method === "eth_getStorageAt") return Effect.succeed(FIRST);
+            if (method === "eth_getStorageAt") return Effect.succeed(ZEROS);
             const answer = inner.request(method, params);
             return method === "eth_getProof"
               ? Effect.map(answer, (proof) => change(proof as Wire))
@@ -508,7 +501,7 @@ recorded(
     const { hash, stateRoot } = (yield* Eth.getBlockByNumber(game.at.number, false).pipe(
       Transport.on(base),
     ))!;
-    const claim = [FIRST, stateRoot, other.root, hash!].map((word) => word.slice(2)).join("");
+    const claim = [ZEROS, stateRoot, other.root, hash!].map((word) => word.slice(2)).join("");
     const lie = { ...game, root: Hash.keccak256(Bytes.fromDigits(claim)) };
     const without = answering((proof) => ({
       ...slotsOf(proof, { value: "0x1", proof: other.prove("0".repeat(64)) }),

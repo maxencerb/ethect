@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { type Log, size, slice } from "viem";
 import { getL2TransactionHashes, getSourceHash, serializeTransaction } from "viem/op-stack";
 import { base, mainnet, optimism, unichain } from "../../src/chains.ts";
-import { Address, Erc20, Ev, Transport, Tx } from "../../src/index.ts";
+import { Abi, Address, Erc20, Ev, Fn, Transport, Tx } from "../../src/index.ts";
 import { Deposit, MintableErc20, OptimismPortal, Withdrawal } from "../../src/op-stack.ts";
 import {
   GasLimitTooLow,
@@ -172,6 +172,34 @@ local(
         arrived.map(({ transactionHash }) => transactionHash),
         deposits.hashes,
       );
+    }).pipe(Transport.on(base));
+  }),
+);
+
+local(
+  "ether sent over the bridge to who refuses it is kept by the messenger of Base, and asked for again",
+  Effect.gen(function* () {
+    const value = 10n ** 15n;
+    const bridgeETHTo = Fn.payable()("bridgeETHTo", {
+      inputs: [Abi.address, Abi.uint32, Abi.bytes],
+    });
+    const receipt = yield* bridgeETHTo(TO, 200_000, "0x")
+      .at(base.opStack.l1StandardBridge)
+      .pipe(Tx.value(value), Tx.send, Transport.on(mainnet));
+    const deposits = Deposit.of(base, receipt);
+    yield* Effect.gen(function* () {
+      const messenger = "0x4200000000000000000000000000000000000007" as Address.Address;
+      const before = yield* Eth.getBalance(messenger, "latest");
+      yield* Anvil.setCode(TO, "0x5f5ffd"); // it reverts whatever it is asked
+      yield* derived(receipt);
+      const failed = yield* Effect.flip(Deposit.wait(deposits));
+      assert(failed._tag === "DepositUndelivered");
+      assert.strictEqual(yield* Eth.getBalance(messenger, "latest"), before + value);
+      yield* Anvil.setCode(TO, "0x");
+      const { call, fields } = yield* Deposit.retry(failed);
+      yield* Tx.send(call, { fields });
+      assert.strictEqual(yield* Eth.getBalance(TO, "latest"), value);
+      yield* Deposit.wait(deposits);
     }).pipe(Transport.on(base));
   }),
 );

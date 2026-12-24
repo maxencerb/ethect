@@ -213,6 +213,17 @@ export const paired = Effect.gen(function* () {
 export const statusOf = (withdrawal: Withdrawal.Withdrawal) =>
   Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
 
+/** The first slot of a game: when it was made, when it ended, then what came out of it. */
+const FIRST = `0x${"00".repeat(32)}` as const;
+
+/** Writes the end of a game: 1 for a false claim, and 2 for a true one. */
+export const settled = (game: Address.Address, status: 1 | 2, when: bigint) =>
+  Effect.gen(function* () {
+    const slot = BigInt(yield* Eth.getStorageAt(game, FIRST, "latest"));
+    const ended = slot | (BigInt(status) << 128n) | (when << 64n);
+    yield* Anvil.setStorageAt(game, FIRST, `0x${ended.toString(16).padStart(64, "0")}`);
+  }).pipe(Transport.on(mainnet));
+
 /** Proves a withdrawal on the anvil with games, as whoever signs. */
 export const proven = (
   withdrawal: Withdrawal.Withdrawal,

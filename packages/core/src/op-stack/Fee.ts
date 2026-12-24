@@ -38,7 +38,7 @@ export interface Fee {
  *
  * `maxFee` is the gas limits at the fee caps, the fee of the operator for that gas, and twice the
  * `l1` of now. The chain has no cap for that part, and takes what the L1 costs when the
- * transaction is in a block: twice holds for six blocks of the L1, each with the most its price
+ * transaction is in a block: twice holds for five blocks of the L1, each with the most its price
  * can rise.
  */
 export interface Estimate extends Fee, Tx.Cost {}

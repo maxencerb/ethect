@@ -22,6 +22,19 @@ import * as MockChain from "../harness/mockChain.ts";
 import { listOf, nested } from "../harness/nested.ts";
 import { packed, pathOf, trie } from "../harness/trie.ts";
 
+it("Withdrawal.retry asks for twice the gas, and never for more than a transaction may have", () => {
+  const undelivered = {
+    messageHash: `0x${"cc".repeat(32)}` as Hash.Hash,
+    messenger: base.opStack.portal,
+    data: "0x1234",
+  } as const;
+  const gasFor = (gas: bigint) => Withdrawal.retry({ ...undelivered, gas }).fields.gas;
+  assert.strictEqual(gasFor(200_000n), 400_000n);
+  assert.strictEqual(gasFor(8_388_608n), 16_777_216n);
+  assert.strictEqual(gasFor(8_388_609n), 16_777_216n);
+  assert.strictEqual(gasFor(30_000_000n), 16_777_216n);
+});
+
 const withdrawal: Withdrawal.Withdrawal = {
   chainId: 8453,
   sourceId: 1,
