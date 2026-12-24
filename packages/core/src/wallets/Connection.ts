@@ -5,11 +5,13 @@
 import { type Effect, type Scope, Stream } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import type * as Address from "../primitives/Address.ts";
+import type * as WatchAsset from "../rpc/shapes/wallet/WatchAsset.ts";
 // The errors of a signer are classes of another module, declared in a private file. They are
 // taken through that module, so that a declaration that names one finds the module with it.
 import type * as Signer from "../signer/Signer.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { Connection } from "./connection/service.ts";
+import { watchAsset as watch } from "./connection/watch.ts";
 import type * as Wallets from "./Wallets.ts";
 
 export { fromCookie, toCookie } from "./connection/cookie.ts";
@@ -105,6 +107,25 @@ export const switchChain = (
   chain: number | Chain.Any,
 ): Effect.Effect<void, Signer.Rejected | Signer.Error, Connection> =>
   Connection.use((connection) => connection.switchChain(chain));
+
+/**
+ * Asks the connected wallet to show a token in its list (EIP-747). It succeeds when the wallet took
+ * the request, which does not say that the token was added. A user who says no is a
+ * `Signer.Rejected`. Most wallets look for the token on the chain they are on: `switchChain` first
+ * when that is another one. It waits for as long as the user does.
+ *
+ * ```ts
+ * Connection.watchAsset({ type: "ERC20", options: { address: USDC, symbol: "USDC", decimals: 6 } })
+ * ```
+ *
+ * ```text
+ * service   Connection
+ * RPC       wallet_watchAsset, of the connected wallet
+ * ```
+ */
+export const watchAsset: (
+  asset: WatchAsset.WatchAsset,
+) => Effect.Effect<void, Signer.Rejected | Signer.Error, Connection> = watch;
 
 /**
  * Reads the wallet to sign with: its provider, and a scope that closes when it is no longer the

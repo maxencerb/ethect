@@ -276,8 +276,17 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   ];
 };
 
-/** Rabby (rpcFlow.ts): a method with no handler is not found, and EIP-5792 has none. */
-const rabby = without(-32601, (method) => `method [${method}] doesn't has corresponding handler`);
+/**
+ * Rabby: a method with no handler is not found (rpcFlow.ts), and EIP-5792 has none. A token its
+ * user took is answered with nothing (controller.ts).
+ */
+const rabby = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
+  ...without(-32601, (method) => `method [${method}] doesn't has corresponding handler`),
+  {
+    method: "wallet_watchAsset",
+    respond: (params) => Effect.asVoid(wallet.standard("wallet_watchAsset", params)),
+  },
+];
 
 /**
  * Safe{Wallet} over WalletConnect (SafeWalletProvider): the account is a contract, and what it
@@ -374,7 +383,7 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
     case "Rainbow":
       return rainbow(wallet);
     case "Rabby":
-      return rabby;
+      return rabby(wallet);
     case "Safe":
       return safe(wallet);
   }

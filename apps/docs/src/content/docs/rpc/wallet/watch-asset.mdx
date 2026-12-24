@@ -6,6 +6,10 @@ description: Suggests a token for the wallet to track (EIP-747). It is the one m
 Suggests a token for the wallet to track (EIP-747). It is the one method whose params are sent
 by name, as an object and not as an array.
 
+An app that connects with [`Connection`](/reference/connection/) calls
+[`Connection.watchAsset`](/reference/connection/watch-asset/). It asks the connected wallet, and
+says what a refusal means.
+
 ## Usage
 
 ```ts {12-15}
@@ -167,7 +171,7 @@ anvil 1.9:
 | Error | Reason | When |
 | --- | --- | --- |
 | `RpcError` | `MethodNotFound` | the call goes to a node: anvil does not serve the method |
-| `CodecError` | `on: "result"` | the wallet answers something that is not a boolean, such as `null` |
+| `CodecError` | `on: "result"` | the wallet answers something that is not a boolean, such as `null`, or nothing: Rabby, once the user added the token |
 
 By the EIP, a wallet also answers with an error when it does not support the asset type or when
 the request is not valid. The EIP names no code for these cases.

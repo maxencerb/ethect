@@ -89,13 +89,21 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
 /**
  * What a wallet writes, in lowercase, when it asks its user nothing because it is asking
  * something already. MetaMask's code for it is -32002, which it also gives for a node of its
- * own that is down. The two others have codes that mean something else.
+ * own that is down, and for a token it cannot verify. The two others have codes that mean
+ * something else: Rabby's, while a window of its own is open, is that of a user who refuses.
  */
 export const pending: ReadonlyArray<string> = [
   "already pending for origin", // MetaMask
   "already processing", // Rabby
+  "after current approval resolve", // Rabby
   "until the previous transaction is fully processed", // Ambire
 ];
+
+/**
+ * What Rabby 0.94.21 answers every request with while it holds no account, in lowercase. Its code
+ * is that of a user who refuses, and no window was opened.
+ */
+export const accountless: ReadonlyArray<string> = ["must has at least one account"];
 
 /** Any of the texts, as whole words: "known transaction" is not in "unknown transaction type". */
 const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
@@ -113,6 +121,7 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
 ];
 
 const prompting = words(pending);
+const empty = words(accountless);
 
 /** The word in a sentence. An app may have it in its address, which MetaMask writes in some. */
 const REVERTED = /(?:^|[^/.])revert/i;
@@ -155,3 +164,6 @@ export const of = (failure: unknown): Refusal | undefined => {
 /** Whether a wallet says, in its words, that it already asks its user something. */
 export const isPending = (error: RpcError): boolean =>
   !reverted(error) && prompting.test(error.message);
+
+/** Whether a wallet says, in its words, that it holds no account to ask with. */
+export const isAccountless = (error: RpcError): boolean => empty.test(error.message);

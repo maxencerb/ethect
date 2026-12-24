@@ -2902,6 +2902,59 @@ export const signing = {
       },
     ],
   },
+  "reference/connection/watch-asset": {
+    question: "What happens when the wallet is asked to show USDC?",
+    paths: [
+      {
+        label: "Added",
+        summary: "The wallet takes the request, and the program gets no value.",
+        demo: {
+          api: "Connection.watchAsset(usdc)",
+          moves: [
+            ["pack", ["USDC", "6"], "Token", "ERC20"],
+            ["Wallet", "wallet_watchAsset", "Reply", "true"],
+          ],
+        },
+        names: ["Token", "Prompt"],
+        steps: [
+          ["Program", "Name the token by its contract, symbol and decimals.", "ERC20, USDC, 6"],
+          ["Wallet", "Show the token once the person adds it.", "wallet_watchAsset"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The person closes the prompt, which is a failure to handle.",
+        demo: {
+          api: "Connection.watchAsset(usdc)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Reply", "4001", true],
+            ["decode", "4001", "Error", "Rejected", true],
+          ],
+        },
+        names: ["Prompt", "Error"],
+        steps: [
+          ["Wallet", "Answer `4001`: the person said no.", "Reply 4001"],
+          ["Program", "Fail with `SignerRejected`. Nothing else changed.", "SignerRejected"],
+        ],
+      },
+      {
+        label: "No answer",
+        summary: "Rabby adds the token and answers nothing, which counts as a yes.",
+        demo: {
+          api: "Connection.watchAsset(usdc)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Reply", "undefined"],
+            ["test", ["undefined", "false"], "Token", "Added"],
+          ],
+        },
+        names: ["Prompt", "Check"],
+        steps: [
+          ["Wallet", "Add the token and answer with nothing.", "Reply undefined"],
+          ["Program", "Succeed: only a `false` or an error is a no.", "Not a refusal"],
+        ],
+      },
+    ],
+  },
   "reference/siwe": {
     question: "Who does what in a sign-in?",
     paths: [

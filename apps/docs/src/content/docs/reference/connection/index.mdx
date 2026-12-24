@@ -39,6 +39,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), which may prompt, or else the remembered one, which does not. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
+| [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/) | function | Asks the wallet to show a token in its list. |
 | [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
 | [`Connection.toCookie(state, options?)`](/reference/connection/cookie/) | function | The state as a cookie: the text to give to `document.cookie`, or to send as `Set-Cookie`. |
 | [`Connection.fromCookie(cookies, options?)`](/reference/connection/cookie/#fromcookie) | function | Reads it back from `document.cookie` or a `Cookie` header. It never fails. |
@@ -83,7 +84,7 @@ writes `Transport.on(state.chainId)`. When a send is for another chain than the 
 ## The service
 
 `Connection.Connection` is the service that [`Connection.layer`](/reference/connection/layer/)
-provides. Each function of the module is one of its members.
+provides. The functions of the module go to its members.
 
 | Member | Is |
 | --- | --- |
@@ -98,19 +99,18 @@ provides. Each function of the module is one of its members.
 
 The wallet to sign with. It is what a signer that follows the connection uses, and what a
 program uses for a request that is the wallet's alone, such as
-[`wallet_watchAsset`](/rpc/wallet/watch-asset/).
+[`wallet_getPermissions`](/rpc/wallet/permissions/#getpermissions).
 
-```ts {7,9}
+```ts {7-8}
 import { Effect } from "effect";
-import { type Address, Connection, Eip1193 } from "@ethect/core";
+import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const watch = (address: Address.Address) =>
-  Effect.gen(function* () {
-    const { provider } = yield* Connection.session;
-    const asset = { type: "ERC20", options: { address, symbol: "USDC", decimals: 6 } } as const;
-    return yield* Wallet.watchAsset(asset).pipe(Effect.provide(Eip1193.layer(provider)));
-  });
+// What the user lets this page do in the connected wallet.
+const permissions = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  return yield* Wallet.getPermissions().pipe(Effect.provide(Eip1193.layer(provider)));
+});
 ```
 
 | Field of `Connection.Session` | Type | Is |
@@ -125,7 +125,7 @@ const watch = (address: Address.Address) =>
 
 <Trace />
 
-Only the wallet is asked, and only by what connects or changes chain.
+Only the wallet is asked, and only by what connects, changes chain or shows a token.
 
 <Requests>
   <Phase when="`Connection.connect(wallet)`">
@@ -144,6 +144,9 @@ Only the wallet is asked, and only by what connects or changes chain.
     <Request to="wallet" method="wallet_switchEthereumChain">then `wallet_addEthereumChain`, for a `Chain` the wallet does not know</Request>
     <Request to="wallet" method="eth_chainId">where the wallet is afterwards</Request>
   </Phase>
+  <Phase when="`Connection.watchAsset(asset)`">
+    <Request to="wallet" method="wallet_watchAsset">the prompt</Request>
+  </Phase>
   <Phase when="`Connection.get`, `Connection.changes`, `Connection.disconnect`">
     <Request to="program">no request: the state is kept, and the wallet's events keep it true</Request>
     <Case when="`disconnect`, and the wallet has one of its own">it runs</Case>
@@ -151,5 +154,6 @@ Only the wallet is asked, and only by what connects or changes chain.
 </Requests>
 
 See [`Connection.connect`](/reference/connection/connect/#under-the-hood),
-[`Connection.switchChain`](/reference/connection/switch-chain/#under-the-hood) and
+[`Connection.switchChain`](/reference/connection/switch-chain/#under-the-hood),
+[`Connection.watchAsset`](/reference/connection/watch-asset/#under-the-hood) and
 [`Connection.State`](/reference/connection/state/#under-the-hood).

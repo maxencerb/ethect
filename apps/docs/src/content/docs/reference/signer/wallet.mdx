@@ -348,12 +348,12 @@ What the wallet answers, by its error code.
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerRejected` | | `4001`: the user refused to sign, to send, or to switch chain |
-| `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app |
+| `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
 | `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
-| `SignerError` | `"RequestPending"` | the wallet has a request open. It answers `-32002`, or says so in its message |
+| `SignerError` | `"RequestPending"` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001` |
 | `SignerError` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"` | the node behind the wallet refused the transaction, and the wallet passed on why |
 | `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet, or the network it uses, does not have the method |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
@@ -380,10 +380,12 @@ December 2026.
 | Wallet | The node refuses what was signed | Another request is already open |
 | --- | --- | --- |
 | MetaMask 13.61.1 | the page gets the reason | connect, switch chain: `"RequestPending"`. A send waits its turn |
-| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | connect: `"RequestPending"` |
+| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | `"RequestPending"` for a connection, a chain or a token while any window is open, and for a send or a signature while one of those three is. Two sends queue |
 | Ambire 7.3.2 | shown in Ambire, then the same | connect: it waits. A send: `"RequestPending"` |
 | Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits |
 
+- **Rabby may refuse for the person.** Its window to connect, to add a chain or to add a token
+  closes when it loses the focus: the page gets `SignerRejected`.
 - **The reason is read in the answer.** By its code when it has one, else by the words of the
   clients: Geth, reth, Erigon, Nethermind, Besu, anvil, Frontier and zkSync.
 - **What is not recognised is not guessed.** It is `"Unknown"`, with the words as they came.

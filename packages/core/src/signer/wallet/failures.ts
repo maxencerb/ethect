@@ -5,14 +5,17 @@
  *
  * | The wallet answers                   | Failure                                          |
  * | ------------------------------------ | ------------------------------------------------ |
+ * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
  * | 4001                                 | `SignerRejected`                                 |
  * | 4100                                 | `SignerError` `"Unauthorized"`                   |
  * | 4900, 4901                           | `SignerError` `"Disconnected"`                   |
- * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
  * | why the node refused a transaction   | `SignerError`, as `unsent.ts` says it            |
  * | 4200, -32601, -32004                 | `SignerError` `"Unsupported"`                    |
  * | what cannot be read                  | `SignerError` `"Unknown"`, with the `CodecError` |
  * | anything else                        | `SignerError` `"Unknown"`                        |
+ *
+ * What it already asks comes first: Rabby says it with 4001, and its user refused nothing. It
+ * also says with 4001 that it holds no account: `"Unauthorized"`.
  *
  * The `CodecError` is the failure's `cause`, and holds the answer as the
  * wallet sent it: its `value`.
@@ -75,26 +78,35 @@ export const failure =
     });
   };
 
-const pending = (what: string, cause: RpcError.RpcError) =>
-  new SignerError({
-    reason: "RequestPending",
-    message: `The wallet could not ${what}: ${cause.message}`,
-    cause,
-  });
+const because = (reason: SignerError["reason"], what: string, cause: RpcError.RpcError) =>
+  new SignerError({ reason, message: `The wallet could not ${what}: ${cause.message}`, cause });
+
+/**
+ * What any request that prompts may be refused with, whatever it asks: a request that is already
+ * open, or the user's no. The words come before the code: Rabby writes 4001 for both, and while
+ * it holds no account.
+ */
+export const prompted = (
+  what: string,
+  error: Method.Error,
+): SignerRejected | SignerError | undefined => {
+  if (error._tag !== "RpcError") return undefined;
+  if (Refusals.isPending(error)) return because("RequestPending", what, error);
+  if (error.reason._tag !== "UserRejectedRequest") return undefined;
+  return Refusals.isAccountless(error)
+    ? because("Unauthorized", what, error)
+    : new SignerRejected({ message: `The user refused to ${what}` });
+};
 
 /** The failure of a request the user answers: a no is `SignerRejected`. */
 export const refusal =
   (what: string) =>
-  (error: Method.Error): SignerRejected | SignerError => {
-    if (error._tag !== "RpcError") return failure(what)(error);
-    if (error.reason._tag === "UserRejectedRequest") {
-      return new SignerRejected({ message: `The user refused to ${what}` });
-    }
+  (error: Method.Error): SignerRejected | SignerError =>
+    prompted(what, error) ??
     // no node has a part in it: -32002 is about the request itself
-    return error.reason._tag === "ResourceUnavailable" || Refusals.isPending(error)
-      ? pending(what, error)
-      : failure(what)(error);
-  };
+    (error._tag === "RpcError" && error.reason._tag === "ResourceUnavailable"
+      ? because("RequestPending", what, error)
+      : failure(what)(error));
 
 /**
  * What a request to send, or to sign a transaction, was refused with, when the wallet says it:
@@ -106,8 +118,5 @@ export const refusal =
 export const refusedToSend = (
   what: string,
   error: Method.Error,
-): SignerRejected | SignerError | undefined => {
-  if (error._tag !== "RpcError") return undefined;
-  if (error.reason._tag === "UserRejectedRequest") return refusal(what)(error);
-  return Refusals.isPending(error) ? pending(what, error) : unsent(error);
-};
+): SignerRejected | SignerError | undefined =>
+  prompted(what, error) ?? (error._tag === "RpcError" ? unsent(error) : undefined);

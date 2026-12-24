@@ -126,6 +126,20 @@ anvil("TestWallet: accounts and chain", (it) => {
     }),
   );
 
+  it.effect("asks before it shows a token, and answers true", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const usdc = { type: "ERC20", options: { address: bob, symbol: "USDC", decimals: 6 } };
+      const watching = Wallet.watchAsset(usdc);
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      assert.isTrue(yield* watching.pipe(through(wallet)));
+      const refusing = user("wallet_watchAsset");
+      const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      assert.strictEqual(yield* refusal(watching).pipe(through(closed)), 4001);
+      assert.deepStrictEqual(refusing.prompts, ["wallet_watchAsset"]);
+    }),
+  );
+
   it.effect("asks before it switches, and before it adds a chain", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;

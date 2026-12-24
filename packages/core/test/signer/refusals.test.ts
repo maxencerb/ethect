@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { RpcError, TransportError } from "../../src/index.ts";
+import { Connection, type Eip1193, RpcError, TransportError } from "../../src/index.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
 import { unsent } from "../../src/signer/unsent.ts";
 import { refusal, refusedToSend } from "../../src/signer/wallet/failures.ts";
+import { app, listed } from "../wallets/app.ts";
 import { gives, node, over, submission, tagged, wallet } from "./wallet/scripted.ts";
 
 /** The answers of a folder: one folder in it per client or wallet, one file per answer. */
@@ -207,17 +208,30 @@ const outcomes: Readonly<Record<string, string>> = {
   "replacement-underpriced": "SignerError ReplacementUnderpriced",
   "request-pending": "SignerError RequestPending",
   "unsupported-signing": "TxUnsupported signing",
+  "unsupported-watch-asset": "SignerError Unsupported",
   unknown: "SignerError Unknown",
   rejected: "SignerRejected",
+  "unauthorized-no-account": "SignerError Unauthorized",
 };
+
+/** The failure of a token shown to a wallet the app is connected to. */
+const watching = (provider: Eip1193.Provider) =>
+  Effect.gen(function* () {
+    yield* Connection.connect(listed("test.wallet", provider));
+    const options = { address: submission.from, symbol: "TKN", decimals: 6 };
+    return yield* Effect.flip(Connection.watchAsset({ type: "ERC20", options }));
+  }).pipe(app(), Effect.orDie);
 
 describe("what a wallet means by its answer", () => {
   const { calls, from } = submission;
   it.effect.each(answersOf("wallets"))("$name", ({ file, method, error }) =>
     Effect.gen(function* () {
-      const signer = yield* over(
-        wallet({ eth_chainId: gives("0x1"), [method]: () => Effect.fail(error) }),
-      );
+      const provider = wallet({
+        eth_chainId: gives("0x1"),
+        eth_requestAccounts: gives([from]),
+        [method]: () => Effect.fail(error),
+      });
+      const signer = yield* over(provider);
       const failure: { readonly _tag: string; readonly message: string } =
         method === "eth_sendTransaction"
           ? yield* Effect.flip(signer.submit(submission))
@@ -225,7 +239,9 @@ describe("what a wallet means by its answer", () => {
             ? yield* Effect.flip(signer.signTransaction(from, calls[0], {}))
             : method === "wallet_switchEthereumChain"
               ? yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }))
-              : refusal("connect")(RpcError.fromWire(error));
+              : method === "wallet_watchAsset"
+                ? yield* watching(provider)
+                : refusal("connect")(RpcError.fromWire(error));
       assert.strictEqual(tagged(failure), named(file, outcomes));
       // the words of the wallet stay, but for a refusal: that is the user's
       if (failure._tag !== "SignerRejected") assert.include(failure.message, error.message);
@@ -241,6 +257,13 @@ describe("what a wallet means by its answer", () => {
         messages.some((message) => message.includes(text)),
         `no answer holds "${text}"`,
       );
+    }
+  });
+
+  it("a wallet with no account refuses for itself, and not for its user", () => {
+    for (const { name, error } of answersOf("wallets")) {
+      const accountless = Refusals.isAccountless(RpcError.fromWire(error));
+      assert.strictEqual(accountless, name.endsWith("no-account.io"), name);
     }
   });
 
@@ -267,5 +290,17 @@ describe("what a wallet means by its answer", () => {
     const error = said(-32002, "Resource unavailable");
     assert.strictEqual(tagged(refusal("sign the message")(error)), "SignerError RequestPending");
     assert.isUndefined(refusedToSend("send the transaction", error));
+  });
+
+  it("a request that is open is no refusal of the user, though Rabby gives it the same code", () => {
+    const open = said(4001, "please request after current approval resolve");
+    const no = said(4001, "User rejected the request.");
+    for (const read of [
+      refusal("sign the message"),
+      (error: RpcError.RpcError) => refusedToSend("send", error),
+    ]) {
+      assert.strictEqual(tagged(read(open)!), "SignerError RequestPending");
+      assert.strictEqual(tagged(read(no)!), "SignerRejected");
+    }
   });
 });

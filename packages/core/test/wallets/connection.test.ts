@@ -991,6 +991,125 @@ describe("Connection.switchChain", () => {
   );
 });
 
+describe("Connection.watchAsset", () => {
+  const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address.Address;
+  const usdc = { type: "ERC20", options: { address: USDC, symbol: "USDC", decimals: 6 } } as const;
+
+  it.effect("asks the connected wallet to show a token, and gives nothing", () =>
+    Effect.gen(function* () {
+      const asking = user();
+      const wallet = yield* testWallet({ approve: asking.approve });
+      const state = yield* Connection.connect(wallet.wallet);
+      assert.isUndefined(yield* Connection.watchAsset(usdc));
+      // the params go by name, with the address in EIP-55
+      assert.deepStrictEqual((yield* wallet.requests).slice(2), [
+        {
+          method: "wallet_watchAsset",
+          params: {
+            type: "ERC20",
+            options: { ...usdc.options, address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+          },
+        },
+      ]);
+      assert.deepStrictEqual(asking.prompts, ["eth_requestAccounts", "wallet_watchAsset"]);
+      assert.deepStrictEqual(yield* Connection.get, state);
+    }).pipe(app(), node()),
+  );
+
+  it.effect("is the same on every wallet read: Rabby takes the token and answers nothing", () =>
+    Effect.gen(function* () {
+      // the account of a Safe is a contract, and there is no node to put one on here
+      const { safe: _, ...others } = TestWallet.profiles;
+      for (const like of Object.values(others)) {
+        const wallet = yield* testWallet({ like });
+        yield* Connection.connect(wallet.wallet);
+        assert.isUndefined(yield* Connection.watchAsset(usdc), like._tag);
+        const no = yield* testWallet({ like, approve: user("wallet_watchAsset").approve });
+        yield* Connection.connect(no.wallet);
+        const refused = yield* Effect.flip(Connection.watchAsset(usdc));
+        assert.strictEqual(refused._tag, "SignerRejected", like._tag);
+        assert.strictEqual(refused.message, "The user refused to add the token");
+      }
+    }).pipe(app(), node()),
+  );
+
+  it.effect("reads what the wallet answers", () =>
+    Effect.gen(function* () {
+      const answering = (answer: ReturnType<typeof gives>) =>
+        Effect.gen(function* () {
+          const { provider } = on(1, {
+            eth_requestAccounts: gives([alice]),
+            wallet_watchAsset: answer,
+          });
+          yield* Connection.connect(listed("odd.wallet", provider));
+          return yield* Effect.match(Connection.watchAsset(usdc), {
+            onSuccess: () => "taken",
+            onFailure: tagged,
+          });
+        });
+      for (const taken of [true, null, undefined, "ok", {}]) {
+        assert.strictEqual(yield* answering(gives(taken)), "taken", JSON.stringify(taken));
+      }
+      assert.strictEqual(yield* answering(gives(false)), "SignerRejected");
+      assert.strictEqual(yield* answering(refuses(4001)), "SignerRejected");
+      assert.strictEqual(yield* answering(refuses(-32601)), "SignerError Unsupported");
+      assert.strictEqual(yield* answering(refuses(4900)), "SignerError Disconnected");
+      assert.strictEqual(yield* answering(refuses(-32602)), "SignerError Unknown");
+    }).pipe(app()),
+  );
+
+  it.effect("a token that cannot be written is a failure, and the wallet is not asked", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet();
+      yield* Connection.connect(wallet.wallet);
+      const address = "0x12" as Address.Address;
+      const error = yield* Effect.flip(
+        Connection.watchAsset({ type: "ERC20", options: { address } }),
+      );
+      assert.strictEqual(tagged(error), "SignerError Unknown");
+      const cause = error._tag === "SignerError" ? error.cause : undefined;
+      assert.strictEqual(cause?._tag === "CodecError" && cause.on, "params");
+      assert.notInclude(
+        (yield* wallet.requests).map(({ method }) => method),
+        "wallet_watchAsset",
+      );
+    }).pipe(app(), node()),
+  );
+
+  it.effect("no words of a node are read in the answer: a token is not a transaction", () =>
+    Effect.gen(function* () {
+      const { provider } = on(1, {
+        eth_requestAccounts: gives([alice]),
+        wallet_watchAsset: refuses(-32603, "Token already known"),
+      });
+      yield* Connection.connect(listed("odd.wallet", provider));
+      const error = yield* Effect.flip(Connection.watchAsset(usdc));
+      assert.strictEqual(tagged(error), "SignerError Unknown");
+    }).pipe(app()),
+  );
+
+  it.effect("waits for the user, and stops when it is interrupted", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ silent: ["wallet_watchAsset"] });
+      yield* Connection.connect(wallet.wallet);
+      const asking = yield* Effect.forkChild(Connection.watchAsset(usdc));
+      yield* turn;
+      yield* Connection.disconnect;
+      yield* TestClock.adjust("10 minutes");
+      assert.isUndefined(asking.pollUnsafe());
+      yield* Fiber.interrupt(asking);
+      assert.isTrue(Exit.hasInterrupts(asking.pollUnsafe()!));
+    }).pipe(app(), node()),
+  );
+
+  it.effect("fails with Disconnected when no wallet is connected", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(Connection.watchAsset(usdc));
+      assert.strictEqual(tagged(error), "SignerError Disconnected");
+    }).pipe(app()),
+  );
+});
+
 describe("Connection.layer", () => {
   it.effect("starts disconnected", () =>
     Effect.gen(function* () {

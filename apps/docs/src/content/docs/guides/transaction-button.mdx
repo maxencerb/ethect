@@ -193,6 +193,11 @@ A failed row shows `error.message`, which is written for a log. To show a senten
 from [When a send fails](/guides/send-errors/), write `{row.error && say(row.error)}`, and type
 `Row.error` as `Tx.Failure<unknown> | Transport.UnknownChain`.
 
+## Show the new token
+
+A deposit gives the person a token their wallet may not list: the shares of the vault. A button
+that runs [`Connection.watchAsset`](/reference/connection/watch-asset/) asks the wallet to show it.
+
 ## Show the fee
 
 Show the network fee beside the button. [`Tx.estimate`](/reference/tx/estimate/) takes the same
