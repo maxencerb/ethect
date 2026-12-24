@@ -102,9 +102,7 @@ export const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
 const bareAddress = (data: Hex.Hex): Hex.Hex | undefined => {
   const digits = data.slice(2).replace(/^(?:00)+/, "");
   const whole = Hex.size(data) === 20 || Hex.size(data) === 32;
-  return digits.length === 40 || (whole && digits.length < 40)
-    ? `0x${digits.padStart(40, "0")}`
-    : undefined;
+  return whole && digits.length <= 40 ? `0x${digits.padStart(40, "0")}` : undefined;
 };
 
 /** The address of a chain's record: its twenty bytes. */
