@@ -126,6 +126,8 @@ The `eth_simulateV1` codes are those of the execution API specification, which d
 for [`Eth.simulateV1`](/rpc/eth/simulate-v1/). The EIP-7966 ones are answered by
 [`Eth.sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/).
 
+Several reasons are caught at once:
+
 ```ts {6-9}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
@@ -138,6 +140,34 @@ const head = Eth.blockNumber().pipe(
   }),
 );
 ```
+
+**To catch a send that is short of ether, catch `SignerError`.** `InsufficientFunds`,
+`BaseFeeTooLow` and `IntrinsicGasTooLow` come from `eth_simulateV1` and from requests you make
+yourself. A send never fails with them.
+
+```ts {8,14}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+declare const call: Call.Call<unknown, unknown>;
+
+// Compiles, and never runs.
+const never = Tx.send(call).pipe(
+  Effect.catchReason("RpcError", "InsufficientFunds", () => Effect.succeed("Not enough ETH")),
+);
+
+// Runs.
+const runs = Tx.send(call).pipe(
+  Effect.catchIf(
+    (error) => error._tag === "SignerError" && error.reason === "InsufficientFunds",
+    () => Effect.succeed("Not enough ETH"),
+  ),
+);
+```
+
+The `reason` of a [`Signer.Error`](/reference/signer/#failures) is a string, so
+`Effect.catchReason` does not take it. Its `cause` is the `RpcError`.
+[When a send fails](/guides/send-errors/) has a sentence to show for each reason.
 
 ## Reverts
 

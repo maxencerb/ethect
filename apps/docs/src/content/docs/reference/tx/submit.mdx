@@ -268,7 +268,9 @@ optional, and one left `undefined` is not set.
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
 | [`Signer.Error`](/reference/signer/#failures) | | the wallet is unreachable, on another chain, or does not hold the account. Or, with a local key, [an earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused the transaction, or could not be reached |
+| `Signer.Error` | `"InsufficientFunds"`, `"FeeTooLow"`, … | the node refused the transaction. `cause` is its `RpcError` |
+| `Signer.Error` | `"RequestPending"` | the wallet is already asking its user something |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached |
 
 ## Under the hood
 

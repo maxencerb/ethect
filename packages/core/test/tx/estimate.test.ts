@@ -1,0 +1,210 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { type Address, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+
+const poor = `0x${"9d".repeat(20)}` as Address.Address;
+const bob = `0x${"b0".repeat(20)}` as Address.Address;
+const pay = { to: bob, value: 1n };
+
+type Answer = (params: ReadonlyArray<any>) => Effect.Effect<unknown, Transport.Error>;
+
+const refuses = (code: number, message: string, data?: unknown) =>
+  Effect.fail(RpcError.fromWire({ code, message, ...(data !== undefined && { data }) }));
+
+/** A block as a node answers it, with the base fee a test needs and nothing else read. */
+const block = {
+  number: "0x1",
+  hash: `0x${"11".repeat(32)}`,
+  parentHash: `0x${"22".repeat(32)}`,
+  sha3Uncles: `0x${"33".repeat(32)}`,
+  miner: bob,
+  stateRoot: `0x${"44".repeat(32)}`,
+  transactionsRoot: `0x${"55".repeat(32)}`,
+  receiptsRoot: `0x${"66".repeat(32)}`,
+  logsBloom: `0x${"00".repeat(256)}`,
+  gasLimit: "0x1c9c380",
+  gasUsed: "0x0",
+  timestamp: "0x1",
+  extraData: "0x",
+  mixHash: `0x${"77".repeat(32)}`,
+  nonce: "0x0000000000000000",
+  size: "0x1",
+  transactions: [],
+  uncles: [],
+};
+
+/** A node that answers as a test says. Its base fee is 100 wei, and its tip 10. */
+const node = (answers: Readonly<Record<string, Answer>>) => {
+  const asked: Array<string> = [];
+  const all: Readonly<Record<string, Answer>> = {
+    eth_getBlockByNumber: () => Effect.succeed({ ...block, baseFeePerGas: "0x64" }),
+    eth_maxPriorityFeePerGas: () => Effect.succeed("0xa"),
+    eth_gasPrice: () => Effect.succeed("0x7"),
+    ...answers,
+  };
+  return {
+    asked,
+    provide: Effect.provideService(
+      Transport.Transport,
+      Transport.Transport.of({
+        request: (method, params) => {
+          asked.push(method);
+          return (
+            all[method]?.(params as ReadonlyArray<any>) ?? refuses(-32601, `no method ${method}`)
+          );
+        },
+      }),
+    ),
+  };
+};
+
+/**
+ * Whether the sender is given a balance, wherever the method takes it. It has to pay any gas at
+ * any fee: Geth counts 2^64 gas when its operator sets no limit. And a contract that reads it
+ * has to be able to multiply it by 1e18 twice.
+ */
+const isFunded = (overrides: Record<string, { balance?: string }> | undefined) =>
+  Object.values(overrides ?? {}).some(({ balance }) => {
+    if (balance === undefined) return false;
+    assert.isTrue(BigInt(balance) >= (2n ** 64n - 1n) ** 2n, balance);
+    assert.isTrue(BigInt(balance) * 10n ** 36n < 2n ** 256n, balance);
+    return true;
+  });
+
+describe("Tx.estimate on nodes that refuse an account in their own way", () => {
+  // each is what a client answered `eth_estimateGas` with: test/fixtures/refusals/
+  for (const [client, refusal] of [
+    ["reth", refuses(-32003, "EVM error: OutOfFunds")],
+    ["Besu", refuses(-32004, "Insufficient funds for transfer")],
+    ["zkSync", refuses(3, "insufficient funds for gas + value. balance: 0", "0x")],
+    ["one whose words nobody knows", refuses(-32000, "computer says no")],
+    ["one that reverts without a word", refuses(3, "execution reverted", "0x")],
+  ] as const) {
+    it.effect(`${client}: the cost is told, and its words are not needed`, () =>
+      Effect.gen(function* () {
+        const answering = node({
+          eth_estimateGas: ([, , overrides]) =>
+            isFunded(overrides) ? Effect.succeed("0x5208") : refusal,
+        });
+        const cost = yield* answering.provide(Tx.estimate(pay, { from: poor }));
+        assert.deepStrictEqual(cost, {
+          fee: 21_000n * 110n,
+          maxFee: 21_000n * 210n,
+          fields: [{ gas: 21_000n, maxFeePerGas: 210n, maxPriorityFeePerGas: 10n }],
+        });
+      }),
+    );
+  }
+
+  it.effect("a node that takes no override: the failure says the account cannot pay", () =>
+    Effect.gen(function* () {
+      const scroll = node({
+        eth_estimateGas: (params) =>
+          params.length > 2
+            ? refuses(-32602, "too many arguments, want at most 2")
+            : refuses(-32000, "insufficient funds for gas * price + value: address 0x9d have 0"),
+      });
+      const error = yield* Effect.flip(scroll.provide(Tx.estimate(pay, { from: poor })));
+      assert(error._tag === "SignerError");
+      assert.strictEqual(error.reason, "InsufficientFunds");
+      assert.include(error.message, "have 0");
+    }),
+  );
+
+  it.effect("a node that refuses for a reason nobody knows, twice: its first answer", () =>
+    Effect.gen(function* () {
+      let times = 0;
+      const answering = node({
+        eth_estimateGas: () => Effect.suspend(() => refuses(-32000, `no, ${++times}`)),
+      });
+      const error = yield* Effect.flip(answering.provide(Tx.estimate(pay, { from: poor })));
+      assert.strictEqual(error._tag, "RpcError");
+      assert.strictEqual(error.message, "no, 1");
+    }),
+  );
+
+  it.effect("the balance is asked first, and a node that is down is not asked twice", () =>
+    Effect.gen(function* () {
+      const down = node({
+        eth_estimateGas: () =>
+          Effect.fail(
+            new TransportError.TransportError({
+              reason: { _tag: "Unreachable" },
+              message: "The node could not be reached",
+            }),
+          ),
+      });
+      const error = yield* Effect.flip(down.provide(Tx.estimate(pay, { from: poor })));
+      assert.strictEqual(error._tag, "TransportError");
+      assert.strictEqual(down.asked.filter((method) => method === "eth_estimateGas").length, 1);
+    }),
+  );
+
+  it.effect("several calls: the refusal of the request, or of a call in its answer", () =>
+    Effect.gen(function* () {
+      const answer = (call: object) => Effect.succeed([{ ...block, calls: [call, call] }]);
+      const done = { returnData: "0x", logs: [], gasUsed: "0x5208", status: "0x1" };
+      const lacking = { code: -38014, message: "insufficient funds" };
+      for (const refusal of [
+        refuses(lacking.code, lacking.message),
+        // Base answers the request, and refuses each call
+        answer({ ...done, gasUsed: "0x0", status: "0x0", error: lacking }),
+      ]) {
+        const answering = node({
+          eth_simulateV1: ([{ blockStateCalls }]) =>
+            isFunded(blockStateCalls[0].stateOverrides) ? answer(done) : refusal,
+        });
+        const cost = yield* answering.provide(Tx.estimate([pay, pay], { from: poor }));
+        assert.strictEqual(cost.fee, 2n * 21_000n * 110n);
+        assert.strictEqual(cost.maxFee, 2n * 31_500n * 210n);
+      }
+    }),
+  );
+
+  it.effect("several calls on a node without eth_simulateV1: Tx.Unsupported gas, asked once", () =>
+    Effect.gen(function* () {
+      const old = node({});
+      const error = yield* Effect.flip(old.provide(Tx.estimate([pay, pay], { from: poor })));
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(old.asked.filter((method) => method === "eth_simulateV1").length, 1);
+    }),
+  );
+
+  it.effect("nobody is named: the zero address, which is the one that is given a balance", () =>
+    Effect.gen(function* () {
+      const zero = `0x${"00".repeat(20)}`;
+      const seen: Array<unknown> = [];
+      const answering = node({
+        eth_estimateGas: ([{ from }, , overrides]) => {
+          seen.push([from, Object.keys(overrides ?? {})]);
+          return isFunded(overrides) ? Effect.succeed("0x5208") : refuses(-32000, "no");
+        },
+      });
+      yield* answering.provide(Tx.estimate(pay));
+      assert.deepStrictEqual(seen, [
+        [zero, []],
+        [zero, [zero]],
+      ]);
+    }),
+  );
+
+  it.effect("a chain with no base fee: its gas price", () =>
+    Effect.gen(function* () {
+      const answering = node({
+        eth_getBlockByNumber: () => Effect.succeed(block),
+        eth_estimateGas: () => Effect.succeed("0x5208"),
+      });
+      const cost = yield* answering.provide(Tx.estimate(pay, { from: poor }));
+      assert.deepStrictEqual(cost, {
+        fee: 147_000n,
+        maxFee: 147_000n,
+        fields: [{ gas: 21_000n, gasPrice: 7n }],
+      });
+      // a cap that is set, where nothing says the base fee: what it would pay is that cap
+      const capped = yield* answering.provide(
+        Tx.estimate(pay, { from: poor, fields: { maxFeePerGas: 9n } }),
+      );
+      assert.deepStrictEqual([capped.fee, capped.maxFee], [189_000n, 189_000n]);
+    }),
+  );
+});

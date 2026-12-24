@@ -19,11 +19,13 @@ import { TxUnsupported } from "../../tx/errors.ts";
 import { SignerError } from "../errors.ts";
 import type { Sender, Signer } from "../service.ts";
 import type { Chain } from "./chain.ts";
-import { refusal } from "./failures.ts";
+import { failure, refusal, refusedToSend } from "./failures.ts";
 import type { Link } from "./link.ts";
 import * as Request from "./request.ts";
 import * as Signed from "./signed.ts";
 import * as TypedData from "./typedData.ts";
+
+const TRANSACTION = "sign the transaction";
 
 const unknown = (message: string) => new SignerError({ reason: "Unknown", message });
 
@@ -61,13 +63,15 @@ export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["sign
       wallet(
         Wallet.signTransaction({ ...Request.transaction(account, call, fields), chainId }),
       ).pipe(
-        Effect.mapError((error) =>
-          unserved(error)
-            ? new TxUnsupported({
-                reason: "signing",
-                message: `The wallet signs no transaction without sending it: ${error.message}`,
-              })
-            : refusal("sign the transaction")(error),
+        Effect.mapError(
+          (error) =>
+            refusedToSend(TRANSACTION, error) ??
+            (unserved(error)
+              ? new TxUnsupported({
+                  reason: "signing",
+                  message: `The wallet signs no transaction without sending it: ${error.message}`,
+                })
+              : failure(TRANSACTION)(error)),
         ),
       ),
     );

@@ -217,7 +217,8 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 | `Tx.Partial` | | several calls, not as one: a call after the first was refused. `sent` holds what went out |
 | `Signer.Error` | `"Unknown"` | `signMessage`, `signTypedData`, or `status` for a handle of another kind |
 | `Signer.Error` | `"Disconnected"` | `status` could not reach the node |
-| `RpcError`, `TransportError` | | the node refused a transaction, or did not answer |
+| `Signer.Error` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"ReplacementUnderpriced"` | the node refused a transaction, as with a key |
+| `RpcError`, `TransportError` | | the node refused for another reason, or did not answer |
 
 ## Under the hood
 

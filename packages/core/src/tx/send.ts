@@ -124,6 +124,10 @@ const run = Effect.fnUntraced(function* (
  * (`Tx.value`), raw bytes or no data. Its options are its second argument, or piped after it:
  * `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`. The argument wins.
  *
+ * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
+ * `"InsufficientFunds"`, `"FeeTooLow"`, `"RequestPending"`, … It is never the `RpcError` reason of
+ * the same name, whatever completion offers to `Effect.catchReason("RpcError", …)`.
+ *
  * ```text
  * service   Sender (a signer), Transport
  * RPC       what the signer sends (eth_sendRawTransaction, or wallet_sendCalls), then

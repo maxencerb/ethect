@@ -36,6 +36,11 @@ export const standingWith = Tx.receipt("0x11", { errors: Err.of([write, paid]) }
 export const written = Tx.toJson(pending);
 export const read = Tx.fromJson(written);
 
+// what the calls cost, before they are sent
+export const cost = Tx.estimate(write, { from: user, fields: { gas: 1n } });
+export const costOfAll = Tx.estimate([write, paid]);
+export const costPiped = Tx.estimate(write).pipe(Tx.from(user));
+
 // all of it: one call gives a receipt, several give the receipts
 export const sent = Tx.send(write);
 export const sentAll = Tx.send([write, paid], { batch: "atomic", fields: { gas: 1n } });
@@ -61,4 +66,5 @@ export const isOver = <E>(error: E) => Tx.isOutcome(error);
 export const receiptFor = <const C extends Calls>(hash: `0x${string}`, calls: C) =>
   Tx.receipt(hash, { errors: Err.of(calls) });
 export const sendOne = <A, E>(call: Call.Call<A, E>) => Tx.send(call);
+export const costOf = <const C extends Calls>(calls: C) => Tx.estimate(calls);
 export const sendAll = <const C extends Calls>(calls: C) => Tx.send(calls);

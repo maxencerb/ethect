@@ -212,6 +212,33 @@ describe("types of Tx.send", () => {
   });
 });
 
+describe("types of Tx.estimate", () => {
+  type Estimated<E, F = never> = Effect.Effect<
+    Tx.Cost,
+    Tx.Reverted<E> | F | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
+    Transport.Transport
+  >;
+
+  it("needs a node and no signer, and fails with the errors of every call", () => {
+    expectTypeOf(Tx.estimate([approve, paid, raw, pay, deployment])).toEqualTypeOf<
+      Estimated<OfToken | Failed>
+    >();
+    expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
+    expectTypeOf(Tx.estimate(pay)).toEqualTypeOf<Estimated<never>>();
+    expectTypeOf(Token(TOKEN).transfer(me, 1n).pipe(Tx.estimate)).toEqualTypeOf<
+      Estimated<OfToken>
+    >();
+  });
+
+  it("gives the fields a send takes, and takes the sender and the fields", () => {
+    expectTypeOf<Tx.Cost["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.Fields>>();
+    expectTypeOf(Tx.estimate).toBeCallableWith(deposit, { from: me, fields: { gas: 1n } });
+    expectTypeOf(Tx.estimate).toBeCallableWith([approve, deposit], { fields: [{}, { gas: 1n }] });
+    // @ts-expect-error it sends nothing: there is nothing to group
+    void Tx.estimate(deposit, { batch: "never" });
+  });
+});
+
 describe("types of Tx.plan and Tx.submit", () => {
   it("a plan is steps that hold the errors of their calls", () => {
     expectTypeOf(Tx.plan([approve, deposit])).toEqualTypeOf<

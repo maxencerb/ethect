@@ -28,7 +28,7 @@ import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { type Error, Transport } from "../../transport/service.ts";
 import { SignerError } from "../errors.ts";
 import * as Counter from "./counter.ts";
-import * as Refusals from "./refusals.ts";
+import * as Refusals from "../refusals.ts";
 
 /** A nonce the node has nothing at, with what was there when it is known. */
 export interface Missing {
@@ -66,8 +66,10 @@ const refill = Effect.fnUntraced(function* (
       ),
     );
     if (refused !== undefined) {
-      const hasIt = Refusals.of(refused) !== undefined;
-      return hasIt ? undefined : { nonce, was: { hash: sent.hash, refused } };
+      const refusal = Refusals.of(refused);
+      return refusal === "alreadyKnown" || refusal === "nonceTooLow"
+        ? undefined
+        : { nonce, was: { hash: sent.hash, refused } };
     }
     yield* Effect.logWarning(
       `${place(counter, nonce)} was free again: the node had forgotten the transaction ${sent.hash}, and was sent it once more`,

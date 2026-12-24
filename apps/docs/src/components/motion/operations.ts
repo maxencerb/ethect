@@ -1145,6 +1145,93 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/estimate": {
+    question: "How is the cost known before anything is sent?",
+    paths: [
+      {
+        label: "It can pay",
+        summary: "One measure of the gas, times the fees of the latest block.",
+        demo: {
+          api: "Tx.estimate(transfer, { from })",
+          moves: [
+            ["Node", "estimateGas", "Gas", "52_000"],
+            ["Node", "fees", "Price", "12 gwei"],
+            ["pack", ["52_000", "12 gwei"], "Fee", "0.0006"],
+          ],
+        },
+        names: ["Gas", "Fees", "Cost"],
+        steps: [
+          ["Node", "Measure the transfer from `from` with `eth_estimateGas`.", "eth_estimateGas"],
+          [
+            "Node",
+            "Read the base fee of the latest block, and the tip the node suggests.",
+            "Base fee and tip",
+          ],
+          [
+            "Program",
+            "`fee` is the gas at that price. `maxFee` is the gas at the cap in `fields`.",
+            "fee, maxFee, fields",
+          ],
+        ],
+      },
+      {
+        label: "It cannot pay",
+        summary: "Asked again with a pretended balance, the node still says the cost.",
+        demo: {
+          api: "Tx.estimate(transfer, { from })",
+          moves: [
+            ["Node", "estimateGas", "Gas", "No funds", true],
+            ["Node", "+ balance", "Gas", "52_000"],
+            ["pack", ["52_000", "12 gwei"], "Fee", "0.0006"],
+          ],
+        },
+        names: ["Refused", "Override", "Cost"],
+        steps: [
+          [
+            "Node",
+            "The account is short of ether, and the node refuses to measure.",
+            "insufficient funds",
+          ],
+          [
+            "Node",
+            "The same request once more, with a balance that pays anything as a state override.",
+            "State override",
+          ],
+          [
+            "Program",
+            "The cost, for a label that says what is missing. Nothing changed on chain.",
+            "fee, maxFee, fields",
+          ],
+        ],
+      },
+      {
+        label: "Several calls",
+        summary: "Each call is measured after the ones before it.",
+        demo: {
+          api: "Tx.estimate([approve, deposit])",
+          moves: [
+            ["queue", ["approve", "deposit"], "Calls", "2"],
+            ["Node", "simulate × 2", "Gas", "46k, 120k"],
+            ["pack", ["46k", "120k"], "Fee", "0.0020"],
+          ],
+        },
+        names: ["Calls", "Simulate", "Cost"],
+        steps: [
+          ["Program", "The deposit needs the approval, which no block holds.", "approve, deposit"],
+          [
+            "Node",
+            "`eth_simulateV1` runs both in order, each as its own transaction.",
+            "eth_simulateV1",
+          ],
+          [
+            "Program",
+            "The cost of both together, and one set of `fields` per call.",
+            "fee, maxFee, fields",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/tx/simulate": {
     question: "How can a write be tried without sending it?",
     paths: [

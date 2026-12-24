@@ -342,8 +342,11 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | some calls went out before one was refused |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
-| [`Signer.Error`](/reference/signer/) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | all | the node refused, or could not be reached |
+| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `"InsufficientFunds"`, `"FeeTooLow"`… |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | all | the node refused a request for another reason, or could not be reached |
+
+[When a send fails](/guides/send-errors/) has what to tell the person who clicked, reason by
+reason.
 
 ## Under the hood
 

@@ -46,17 +46,20 @@ becomes of that nonce.
 | The node | The nonce | Then |
 | --- | --- | --- |
 | accepted the transaction | is used: the counter moves on | |
-| refused it | is given back: the next transaction takes it | the send fails with the node's `RpcError` |
+| refused it | is given back: the next transaction takes it | the send fails with a [`Signer.Error`](/reference/signer/#failures) that says why, or with the node's `RpcError` when its words are not known |
 | said "nonce too low" | was used elsewhere | the count is read again, and the send is tried once more |
-| said "already known" | is used | the node had the transaction: it is accepted |
+| said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
-| still did not answer | is kept | the send fails with the `TransportError`, and the count is read again before the next nonce is handed out |
+| still did not answer, or refused it after a lost answer | is kept | the send fails with the `TransportError`, and the count is read again before the next nonce is handed out |
 
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.
-  Sending them again is safe: the node says "already known". Signing something else at that
-  nonce is not.
-- **"nonce too low" after a lost answer may be your own transaction, mined.** The node is
+  Sending them again is safe. Signing something else at that nonce is not.
+- **A refusal after a lost answer may be about your own transaction, mined.** The node is
   asked for it by its hash (`eth_getTransactionByHash`). When it has it, the send succeeded.
+  When it does not, the node may be behind: the send fails with the `TransportError` of the
+  lost answer.
+- **"already known" is checked too.** Nethermind says it, until the next block, of a
+  transaction it has just refused.
 
 ### In words, not in codes
 
