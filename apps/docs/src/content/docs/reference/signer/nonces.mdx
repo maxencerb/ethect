@@ -111,10 +111,10 @@ The signer never sends these bytes again: your program may have signed the payme
 same goes for a transaction that the cut one was to replace.
 
 Once the node accepted a transaction, it is sent again [when the node forgets it](#what-the-node-forgets),
-as any other. That is a `Tx.send` cut while it waits for its block, or the first calls of a list that is
-cut in the middle.
+as any other. That is a `Tx.send` cut while it waits for its block, the first calls of a list that is
+cut in the middle, or one sent with [`pipelined`](#pipelined), cut while a nonce below it is filled.
 
-**In both cases, do not send the payment again yourself.** On most nodes both are paid: the first one
+**Either way, do not send the payment again yourself.** On most nodes both are paid: the first one
 is there, and the second one takes the next nonce. To stop waiting without losing the transaction,
 put the limit [on the wait](/reference/tx/sync/#stop-waiting).
 

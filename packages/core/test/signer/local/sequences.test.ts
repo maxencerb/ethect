@@ -136,8 +136,10 @@ const run = Effect.fnUntraced(function* (
     ...(counts ? [] : ["counts without its pool"]),
   ];
   const payments: Array<Payment> = [];
-  /** What was cut short, by its value, and by its nonce when the program chose it. */
-  const cut = new Set<bigint | number | undefined>();
+  /** What was cut short, by its value, and by the nonces it takes when the program chose them. */
+  const cut = new Set<bigint | number>();
+  /** What was cut once the node had said that it took it: it is sent again if the node forgets it. */
+  const taken = new Set<bigint>();
   /** What was signed for a nonce the program chose, with those it takes, and who signed each one. */
   const chosen = new Map<bigint, ReadonlyArray<number>>();
   const signedBy = new Map<bigint, number>();
@@ -202,8 +204,10 @@ const run = Effect.fnUntraced(function* (
     // one that authorizes, at the nonce of another authorization: the one after it stays empty
     [...chosen.values()].every(({ length }) => length === 1) &&
     !node.used.has(first.nonces![0]!) &&
-    !said.some((step) =>
-      ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step),
+    !said.some(
+      (step) =>
+        ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step) ||
+        step.endsWith(" refused"),
     ) &&
     cut.size === 0;
   const nonceOf = ({ first }: Payment) => first.nonces![0]!;
@@ -252,7 +256,8 @@ const run = Effect.fnUntraced(function* (
       Effect.exit,
     );
     if (Exit.isFailure(exit) || Option.isNone(exit.value)) {
-      if (Exit.isSuccess(exit)) cut.add(paid).add(nonce);
+      if (Exit.isSuccess(exit)) for (const one of [paid, ...takes]) cut.add(one);
+      if (node.accepted.has(paid)) taken.add(paid);
       said.push(`  = ${paid} ${Exit.isFailure(exit) ? "refused" : "cut short"}`);
       return Exit.isFailure(exit) ? Option.getOrThrow(Exit.findErrorOption(exit)) : undefined;
     }
@@ -476,7 +481,8 @@ const run = Effect.fnUntraced(function* (
       const isOnce = paid.slice(1).every(({ there }, index) => {
         const first = paid[index]!.value;
         const payment = payments.find(({ value }) => value === first);
-        return (cut.has(first) && there.has(first)) || (payment !== undefined && isBack(payment));
+        const isThere = there.has(first) || taken.has(first);
+        return (cut.has(first) && isThere) || (payment !== undefined && isBack(payment));
       });
       check(isOnce, `paid twice: ${paid.map(({ value }) => value).join(" and ")}`);
     }

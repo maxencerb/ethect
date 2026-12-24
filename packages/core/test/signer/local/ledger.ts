@@ -94,6 +94,8 @@ export const make = () => {
   const instead = new Map<number, Entry>();
   /** What left the program and has not arrived, by its value. */
   const arriving = new Set<bigint>();
+  /** What it said that it took, to a program that still listened, by its value. */
+  const accepted = new Set<bigint>();
   /** The nonces it said were too low. */
   const used = new Set<number>();
   /** What was logged. */
@@ -296,8 +298,13 @@ export const make = () => {
           arrivesIn === 0
             ? answered
             : Effect.flatMap(Effect.forkDetach(Effect.delay(answered, arrivesIn)), Fiber.join);
+        const isTaken = Effect.sync(() => accepted.add(value));
         return Effect.flatMap(Effect.exit(arrived), (exit) =>
           answersIn === 0 ? exit : Effect.delay(exit, answersIn),
+        ).pipe(
+          Effect.tap(() => isTaken),
+          // it has it, and no block came in time
+          Effect.tapError((error) => ("code" in error && error.code === 4 ? isTaken : Effect.void)),
         );
       }),
   });
@@ -329,6 +336,7 @@ export const make = () => {
       const entries = [...blocks.flatMap(({ entries }) => entries), ...pool.values()];
       return new Set([...entries.map(({ value }) => value), ...arriving]);
     },
+    accepted,
     taken,
     instead,
     used,
