@@ -19,7 +19,11 @@ import { TestWallet } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`TestWallet.make(options)`](#returns) | function | A wallet over the node of the transport in context. |
-| [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like` and `silent`. |
+| [`TestWallet.announce(wallet, announcement?)`](#testwalletannouncewallet-announcement) | function | Puts the wallet in the list of a page, as an extension is there. |
+| [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `memory`, `permitted` and `silent`. |
+| [`TestWallet.Request`](#optionsapprove-optional) | type | A request of the app: `method` and `params`. |
+| [`TestWallet.Memory`](#optionsmemory-optional) | type | What a wallet remembers over a reload. |
+| [`TestWallet.Announcement`](#testwalletannouncewallet-announcement) | type | What a wallet says of itself to a page: `id`, `name` and `icon`. |
 | [`TestWallet.TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
 | [`TestWallet.profiles`](#profiles) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`. |
 | [`TestWallet.Profile`](#profiles) | type | One of them: `_tag`, `release`, `sources`, and MetaMask's `eip7702`. |
@@ -36,7 +40,7 @@ import { FetchHttpClient } from "effect/http";
 import { Eip1193, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth, Wallet } from "@ethect/core/rpc";
-import { AnvilNode, TestWallet } from "@ethect/core/testing";
+import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
@@ -50,29 +54,29 @@ const Chain = Layer.provideMerge(Http, Node);
 layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (it) => {
   it.effect("is sent when the user approves", () =>
     Effect.gen(function* () {
-      const [alice, bob] = yield* Eth.accounts();
-      const wallet = yield* TestWallet.make({ accounts: [alice!] });
+      const [alice, bob] = TestSigner.accounts;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
       // the app talks to the wallet, as it does to `window.ethereum`
       const App = Eip1193.layer(wallet.provider);
-      const hash = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(Effect.provide(App));
+      const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(Effect.provide(App));
       assert.strictEqual((yield* Eth.getTransactionByHash(hash))?.from, alice);
     }),
   );
 
   it.effect("is not sent when the user refuses", () =>
     Effect.gen(function* () {
-      const [alice, bob] = yield* Eth.accounts();
+      const [alice, bob] = TestSigner.accounts;
       const wallet = yield* TestWallet.make({
-        accounts: [alice!],
-        approve: (request) => request.method !== "eth_sendTransaction",
+        accounts: [alice],
+        approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
       });
-      const sent = yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
+      const sent = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
         Effect.as(true),
         Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
         Effect.provide(Eip1193.layer(wallet.provider)),
       );
       assert.isFalse(sent);
-      assert.strictEqual(yield* Eth.getTransactionCount(alice!, "pending"), 0);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
     }),
   );
 });
@@ -94,13 +98,13 @@ one transaction: all of them, or none.
 ```ts {12-17,19}
 import { Effect } from "effect";
 import { type Address, Eip1193, type Hex } from "@ethect/core";
-import { Eth, Wallet } from "@ethect/core/rpc";
-import { TestWallet } from "@ethect/core/testing";
+import { Wallet } from "@ethect/core/rpc";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly data: Hex.Hex }>) =>
   Effect.gen(function* () {
-    const [alice] = yield* Eth.accounts();
-    const wallet = yield* TestWallet.make({ accounts: [alice!], atomic: "supported" });
+    const [alice] = TestSigner.accounts;
+    const wallet = yield* TestWallet.make({ accounts: [alice], atomic: "supported" });
     // the app talks to the wallet, as it does to `window.ethereum`
     const asked = Effect.provide(Eip1193.layer(wallet.provider));
     const { id } = yield* Wallet.sendCalls({
@@ -178,6 +182,76 @@ A listener only receives what is emitted after it registered. A stream of
 [`Eip1193`](/reference/eip1193/) registers its listener when it starts to run: wait for
 `wallet.listenerCount("chainChanged")` to be above zero before changing the chain.
 
+### A first visit
+
+The wallet starts as one that this page was connected to before: `eth_accounts` answers. With
+`permitted: false` it starts as on a first visit. The page sees no account until the user agrees
+to `eth_requestAccounts`.
+
+```ts {8}
+import { Effect } from "effect";
+import { Eip1193 } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const visit = Effect.gen(function* () {
+  const [alice] = TestSigner.accounts;
+  const wallet = yield* TestWallet.make({ accounts: [alice], permitted: false });
+  return yield* Effect.gen(function* () {
+    const before = yield* Wallet.accounts(); // []
+    yield* Wallet.requestAccounts(); // the user agrees
+    return [before, yield* Wallet.accounts()]; // [[], [alice]]
+  }).pipe(Effect.provide(Eip1193.layer(wallet.provider)));
+});
+```
+
+### A user who takes their time
+
+`approve` is an `Effect`, and the request waits for it. A prompt left open is an `approve` that
+has not answered yet: here, until the test completes `answer`.
+
+```ts {11,18}
+import { Deferred, Effect, Fiber } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const [alice, bob] = TestSigner.accounts;
+
+const slow = Effect.gen(function* () {
+  const answer = yield* Deferred.make<boolean>();
+  const wallet = yield* TestWallet.make({
+    accounts: [alice],
+    approve: () => Deferred.await(answer),
+  });
+  const payment = yield* Tx.send({ to: bob, value: 1n }).pipe(
+    Effect.provide(Signer.wallet(wallet.provider)),
+    Effect.forkChild,
+  );
+  // … check what the page shows while the wallet is open, then:
+  yield* Deferred.succeed(answer, true);
+  return yield* Fiber.join(payment);
+});
+```
+
+### A reload of the page
+
+A wallet of a test lives in the page's memory, and a real one outlives the page. `wallet.memory`
+gives what the wallet knows, as plain data, and the option `memory` starts the next one from it.
+
+```ts {9-10}
+import { Effect } from "effect";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const [alice, bob] = TestSigner.accounts;
+
+const reloaded = Effect.gen(function* () {
+  const before = yield* TestWallet.make({ accounts: [alice, bob] });
+  yield* before.setAccounts([bob, alice]); // the user picked Bob
+  const memory = yield* before.memory;
+  return yield* TestWallet.make({ accounts: [alice, bob], memory }); // still on Bob
+});
+```
+
 ### What the app sent
 
 `requests` gives every request the wallet received, as it came.
@@ -186,11 +260,11 @@ A listener only receives what is emitted after it registered. A stream of
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
-import { TestWallet } from "@ethect/core/testing";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 const sent = Effect.gen(function* () {
-  const [alice] = yield* Eth.accounts();
-  const wallet = yield* TestWallet.make({ accounts: [alice!] });
+  const [alice] = TestSigner.accounts;
+  const wallet = yield* TestWallet.make({ accounts: [alice] });
   yield* Wallet.requestAccounts().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
   yield* Eth.blockNumber().pipe(Effect.provide(Eip1193.layer(wallet.provider)));
   return yield* wallet.requests;
@@ -216,6 +290,7 @@ else.
 | `setChain(chainId)` | `Effect<void>` | Changes the chain, which it then knows, and emits `chainChanged`. |
 | `disconnect` | `Effect<void>` | Emits `disconnect`. Every request is refused with `4900` until `setChain`. |
 | `unlock` | `Effect<void>` | Answers the requests held for `silent`, and every request from then on. Done once those are answered. |
+| `memory` | [`Effect<TestWallet.Memory>`](#optionsmemory-optional) | What the wallet remembers now, for the one of the next page. |
 
 ## Parameters
 
@@ -224,7 +299,8 @@ else.
 - **Type:** `ReadonlyArray<Address.Address>`
 
 The accounts the wallet holds, the first being the one it sends from when a request names
-none. The node must have them unlocked: anvil's ten are, and so is an account passed to
+none. The node must have them unlocked: anvil's ten are, which
+[`TestSigner.accounts`](/reference/testing/test-signer/#testsigneraccounts) lists, and so is an account passed to
 [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 
 ### options.atomic (optional)
@@ -236,28 +312,34 @@ What the wallet does with several calls: see [the table above](#several-calls-as
 
 ### options.approve (optional)
 
-- **Type:** `(request: { method: string; params?: unknown }) => boolean`
+- **Type:** `(request: TestWallet.Request) => Effect<boolean>`
 - **Default:** yes to everything
 
-What the user answers to a prompt. It gets the request as the app sent it. A `false` refuses
-the request with `4001`, and nothing reaches the node.
+What the user answers to a prompt. It gets the request as the app sent it: a
+`TestWallet.Request`, with its `method` and its `params`. The request waits for the answer. A
+`false` refuses it with `4001`, and nothing reaches the node.
 
-```ts {7-8}
-import { Effect } from "effect";
+```ts {9-13}
+import { Effect, Ref } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
 
-const cautious = (alice: Address.Address) => {
-  const prompts: Array<string> = [];
-  // signs messages, and refuses to send anything
-  const approve = ({ method }: { readonly method: string }) =>
-    prompts.push(method) > 0 && method === "personal_sign";
-  return Effect.map(TestWallet.make({ accounts: [alice], approve }), (wallet) => ({
-    wallet,
-    prompts, // every prompt the user saw, in order
-  }));
-};
+const cautious = (alice: Address.Address) =>
+  Effect.gen(function* () {
+    const prompts = yield* Ref.make<ReadonlyArray<string>>([]);
+    // signs messages, and refuses to send anything
+    const approve = ({ method }: TestWallet.Request) =>
+      Effect.gen(function* () {
+        yield* Ref.update(prompts, (seen) => [...seen, method]);
+        return method === "personal_sign";
+      });
+    const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+    return { wallet, prompts }; // every prompt the user saw, in order
+  });
 ```
+
+In a page, `approve` can ask the person in front of it:
+`({ method }) => Effect.sync(() => window.confirm(method))`.
 
 ### options.chains (optional)
 
@@ -276,6 +358,29 @@ asked to switch to the chain of the test.
 The wallet it answers as, where that wallet differs from EIP-5792: one of
 [`TestWallet.profiles`](#profiles).
 
+### options.memory (optional)
+
+- **Type:** `TestWallet.Memory | null`
+- **Default:** none
+
+What [`wallet.memory`](#returns) gave of the wallet before the page was loaded again. It holds the
+accounts, whether the page may read them and the chain, which it says in place of the options
+`accounts`, `permitted` and the first of `chains`. It also holds the batches sent, so that
+`wallet_getCallsStatus` still answers for them, and the accounts that agreed to the upgrade of a
+`"ready"` wallet. `null` is a wallet that remembers nothing.
+
+`TestWallet.Memory` is plain data with no secret in it. `JSON.stringify` writes it, for a
+`sessionStorage`, and `JSON.parse` reads it back.
+
+### options.permitted (optional)
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether the page may read the accounts from the start. With `false`, `eth_accounts` answers `[]`
+and a request that needs an account is refused with `4100`, until the user agrees to
+`eth_requestAccounts`.
+
 ### options.silent (optional)
 
 - **Type:** `ReadonlyArray<string>`
@@ -284,6 +389,38 @@ The wallet it answers as, where that wallet differs from EIP-5792: one of
 Methods it takes and does not answer until `wallet.unlock`. A locked Ambire holds every request
 until its password is typed, `wallet_getCapabilities` included: `silent:
 ["wallet_getCapabilities"]` is that wallet, for a test of what a plan does without its answer.
+
+## `TestWallet.announce(wallet, announcement?)`
+
+Puts the wallet in the list of the page it runs in, as an extension does
+([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)): it announces itself at once, and each time
+the page asks for its wallets. [`Wallets.browser`](/reference/wallets/#browser) lists it,
+and so does any other library.
+
+```ts {7}
+import { Effect } from "effect";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const inThePage = Effect.gen(function* () {
+  const wallet = yield* TestWallet.make({ accounts: TestSigner.accounts, permitted: false });
+  // in the list as "Local wallet", until the scope closes
+  yield* TestWallet.announce(wallet, { name: "Local wallet" });
+  return yield* Effect.never;
+}).pipe(Effect.scoped);
+```
+
+- **Returns:** `Effect<void, never, Scope>`. When the scope closes, the wallet no longer answers
+  the page. A list that already has it keeps it.
+- **`announcement`** is a `TestWallet.Announcement`, each field optional.
+
+| Field | Default | |
+| --- | --- | --- |
+| `id` | `"test.wallet"` | The reverse domain name a page remembers the wallet by. Two wallets in one page need two. |
+| `name` | `"Test wallet"` | What the page shows. |
+| `icon` | a grey wallet | An image, as a data URI. |
+
+Where there is no `window`, it does nothing. A file that loads it in development, and a test that
+drives the page: [A wallet in a real browser](/guides/testing/#a-wallet-in-a-real-browser).
 
 ## Profiles
 
@@ -363,8 +500,8 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508
 
 | Request | It does |
 | --- | --- |
-| `eth_requestAccounts` | Asks `approve`. Yes: the accounts. |
-| `eth_accounts`, `eth_chainId` | Answers without asking. |
+| `eth_requestAccounts` | Asks `approve`. Yes: the accounts, which the page may read from then on. |
+| `eth_accounts`, `eth_chainId` | Answers without asking. The accounts are `[]` for a page that is not permitted. |
 | `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
 | `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. |
@@ -409,8 +546,8 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 
 | Code | Reason | When |
 | --- | --- | --- |
-| `4001` | `UserRejectedRequest` | `approve` answered `false` |
-| `4100` | `Unauthorized` | the request names an account the wallet does not hold |
+| `4001` | `UserRejectedRequest` | `approve` gave `false` |
+| `4100` | `Unauthorized` | the request names an account the wallet does not hold, or the page may read none |
 | `4200` | `UnsupportedMethod` | `eth_subscribe` and `eth_unsubscribe` |
 | `4900` | `Disconnected` | any request after `disconnect`, until `setChain` |
 | `4902` | `UnrecognizedChain` | `wallet_switchEthereumChain` to a chain it does not know |
@@ -437,6 +574,7 @@ Every request is answered by the wallet or passed to the node of its transport.
 
 <Requests>
   <Phase when="`eth_requestAccounts`, `eth_accounts`">
+    <Request to="program" method="approve">for `eth_requestAccounts` alone. The request waits for it, here and below</Request>
     <Request to="wallet">answers, with no request</Request>
   </Phase>
   <Phase when="`eth_chainId`">
@@ -470,6 +608,9 @@ Every request is answered by the wallet or passed to the node of its transport.
     <Case when="mined or dropped">
       <Request to="node" method="anvil_setCode(account, its own code)" />
     </Case>
+  </Phase>
+  <Phase when="`TestWallet.announce`">
+    <Request to="program">the event `eip6963:announceProvider` on `window`, then at each `eip6963:requestProvider`. No request</Request>
   </Phase>
   <Phase when="when the scope closes">
     <Request to="node" method="anvil_setCode(account, its own code)">for each account left</Request>

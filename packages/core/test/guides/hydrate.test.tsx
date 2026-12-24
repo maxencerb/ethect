@@ -312,6 +312,9 @@ describe("guide: send the cache to the browser, with React", () => {
         };
         const refused = yield* Effect.flip(Schema.encodeUnknownEffect(Page)({ shown, cache: {} }));
         assert.notInclude(String(refused), "a-key-nobody-may-see");
+        // a field the page does not name is not written
+        const wider = { shown: { ...shown, symbol: "USDC", url: SECRET }, cache: {}, url: SECRET };
+        assert.notInclude(yield* Schema.encodeEffect(Page)(wider), "a-key-nobody-may-see");
         // and a chain says nothing of the transport it was piped into
         const chain = mainnet.pipe(Transport.http(SECRET));
         const written = JSON.stringify(chain, (_, value: unknown) =>

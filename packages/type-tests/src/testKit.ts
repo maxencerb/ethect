@@ -42,6 +42,38 @@ TestWallet.make({ accounts: ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"] });
 // @ts-expect-error it holds accounts, and takes no key
 TestWallet.make({ accounts: [Address.zero], privateKey: "0x01" });
 
+// a wallet a page does not know, whose user takes their time, as it was before a reload
+export const visited = (memory: TestWallet.Memory | null) =>
+  TestWallet.make({
+    accounts: TestSigner.accounts,
+    permitted: false,
+    approve: () => Effect.never,
+    memory,
+  });
+expectType<Same<ReturnType<typeof visited>, typeof wallet>>();
+expectType<Same<TestWallet.TestWallet["memory"], Effect.Effect<TestWallet.Memory>>>();
+expectType<
+  Same<
+    NonNullable<TestWallet.Options["approve"]>,
+    (request: TestWallet.Request) => Effect.Effect<boolean>
+  >
+>();
+// in the list of a page, for as long as the scope
+export const announced = Effect.flatMap(wallet, (made) =>
+  TestWallet.announce(made, { name: "Local wallet" }),
+);
+expectType<Same<typeof announced, Effect.Effect<void, never, Transport.Transport | Scope.Scope>>>();
+
+// @ts-expect-error the user answers with an Effect
+TestWallet.make({ accounts: [Address.zero], approve: () => false });
+
+// the ten accounts of anvil: none of them may be missing
+export const [alice, bob] = TestSigner.accounts;
+expectType<Same<typeof alice, Address.Address>>();
+expectType<Same<(typeof TestSigner.accounts)["length"], 10>>();
+// @ts-expect-error there is no eleventh
+void TestSigner.accounts[10];
+
 export const signer = TestSigner.layer({ atomic: "supported", unattended: true });
 // a signer that needs nothing, not even a transport: it uses the one of whoever sends
 expectType<Same<typeof signer, Layer.Layer<Signer.Signer | Signer.Sender>>>();

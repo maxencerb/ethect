@@ -16,6 +16,7 @@ import { TestSigner } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`TestSigner.layer(options?)`](#returns) | layer | A signer that reports the `atomic` and `unattended` it is given. |
+| [`TestSigner.accounts`](#testsigneraccounts) | constant | The ten accounts anvil starts with. |
 | [`TestSigner.Options`](#parameters) | type | `atomic`, `unattended` and `accounts`, all optional. |
 
 ## Usage
@@ -23,14 +24,13 @@ import { TestSigner } from "@ethect/core/testing";
 A transfer, sent with [`Tx.send`](/reference/tx/send/): the signer in context signs it, the
 node mines it, and the test gets its receipt.
 
-```ts title="transfer.test.ts" {19,25-26}
+```ts title="transfer.test.ts" {18,24-25}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
@@ -47,9 +47,9 @@ const Dev = Layer.merge(Chain, TestSigner.layer({ unattended: true }));
 layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it) => {
   it.effect("is sent from the signer's first account", () =>
     Effect.gen(function* () {
-      const [alice, bob] = yield* Eth.accounts();
+      const [alice, bob] = TestSigner.accounts;
       // sent from the signer's first account, and waited for
-      const receipt = yield* Tx.send({ to: bob!, value: 1n });
+      const receipt = yield* Tx.send({ to: bob, value: 1n });
       assert.strictEqual(receipt.status, "success");
       assert.strictEqual(receipt.from, alice);
     }),
@@ -127,7 +127,7 @@ anvil mines the transaction as reverted.
 
 ### Another account
 
-The default accounts are the ten of anvil. To send as any other account, have the node
+The default accounts are [the ten of anvil](#testsigneraccounts). To send as any other account, have the node
 unlock it and give it to the signer.
 
 ```ts {9-10,12}
@@ -175,11 +175,35 @@ reports and nothing of what it does: it never asks anyone.
 ### options.accounts (optional)
 
 - **Type:** `ReadonlyArray<Address.Address>`
-- **Default:** the ten accounts of anvil
+- **Default:** [`TestSigner.accounts`](#testsigneraccounts)
 
 The accounts it holds, the first being the sender when no `from` is given. The node must have
 them unlocked. Pass them for a node started with other accounts, or for an account unlocked
 with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
+
+## `TestSigner.accounts`
+
+The ten accounts anvil starts with, unlocked and with 10,000 ether each. It is a tuple: a test
+takes the ones it needs, and none may be `undefined`. A [`TestWallet`](/reference/testing/test-wallet/)
+takes them as they are.
+
+```ts {5,8}
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const [alice, bob] = TestSigner.accounts;
+
+const pair = Effect.gen(function* () {
+  const wallet = yield* TestWallet.make({ accounts: [alice, bob] });
+  return yield* Signer.address.pipe(Effect.provide(Signer.wallet(wallet.provider)));
+}); // alice
+```
+
+They are those of the test mnemonic that anvil and Hardhat share, `test test test test test test
+test test test test test junk`. Everyone has their keys: never send anything of value to them. A
+node started with `--mnemonic` or fewer `--accounts` has others: read them with
+[`Eth.accounts`](/rpc/eth/accounts/).
 
 ## Behavior
 

@@ -1696,7 +1696,7 @@ export const network = {
         label: "Rejected",
         summary: "Reject the request before it reaches Anvil and verify the nonce.",
         demo: {
-          api: "TestWallet → approve: () => false",
+          api: "TestWallet.make({ …, approve: … })",
           moves: [
             ["store", "false", "Approve", "false"],
             ["Wallet", "1 wei → Bob", "Reply", "4001", true],
@@ -1707,7 +1707,7 @@ export const network = {
         steps: [
           [
             "Program",
-            "Set `approve` to return `false` for `eth_sendTransaction`.",
+            "Give an `approve` that answers `false` for `eth_sendTransaction`.",
             "approve: false",
           ],
           [

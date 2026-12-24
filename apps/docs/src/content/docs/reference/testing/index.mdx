@@ -8,19 +8,20 @@ local node per test, and `MockProvider` is a provider that answers from typed ha
 `TestWallet` and `TestSigner` stand for the user: a wallet whose answers the test decides, and
 a signer that needs no key.
 
-```ts {10-11}
+```ts {10-12}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
-import { Eth, Wallet } from "@ethect/core/rpc";
-import { TestWallet } from "@ethect/core/testing";
+import { Wallet } from "@ethect/core/rpc";
+import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 // Run it over a node: `AnvilNode` gives one per test.
 const refused = Effect.gen(function* () {
-  const [alice, bob] = yield* Eth.accounts();
+  const [alice, bob] = TestSigner.accounts;
   // a user who says no to every transaction
-  const approve = ({ method }: { readonly method: string }) => method !== "eth_sendTransaction";
-  const wallet = yield* TestWallet.make({ accounts: [alice!], approve });
-  return yield* Wallet.sendTransaction({ to: bob!, value: 1n }).pipe(
+  const approve = ({ method }: TestWallet.Request) =>
+    Effect.succeed(method !== "eth_sendTransaction");
+  const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+  return yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
     Effect.as("sent"),
     Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed("refused")),
     Effect.provide(Eip1193.layer(wallet.provider)),
@@ -45,6 +46,7 @@ const refused = Effect.gen(function* () {
 | what your code does when the last blocks are replaced | `AnvilNode.reorg`, on that node |
 | that reads issued together are one `eth_call` | `AnvilNode.placeMulticall3`, first: a fresh anvil has no Multicall3 |
 | what an app does when a user approves, refuses, or changes account or chain | `TestWallet`, over an `AnvilNode` |
+| a page in a real browser, or an app in development with no extension | [`TestWallet.announce`](/reference/testing/test-wallet/#testwalletannouncewallet-announcement) |
 | a wallet that batches calls, one that asks to upgrade first, one that cannot | `TestWallet`, with its `atomic` option |
 | sending, without a wallet and without a key | `TestSigner`, over an `AnvilNode` |
 | a method anvil does not serve, or an answer of a precise shape | `MockProvider` |

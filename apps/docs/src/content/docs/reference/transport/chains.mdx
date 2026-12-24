@@ -1,6 +1,6 @@
 ---
 title: Transport.chains
-description: Every chain of an app, as a list, each with its node, and the reader that batches. Transport.on says which chain a part of a program is on. Transport.bareChains gives the chains alone.
+description: Every chain of an app, as a list, each with its node, and the reader that batches. Transport.on says which chain a part of a program is on. Transport.bareChains gives the chains alone, and Transport.fromChains the node of one of them for a layer.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -8,7 +8,8 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 Every chain of an app, each with its node, and the [reader](/reference/call/reader/) that
 batches. [`Transport.on`](#on) says which chain a part of a program is on, and
 [`Transport.chainId`](#chainid) gives the chain of the transport in context.
-[`Transport.bareChains`](#barechains) gives the chains alone.
+[`Transport.bareChains`](#barechains) gives the chains alone, and
+[`Transport.fromChains`](#fromchains) the node of one of them, for a layer.
 
 ## Usage
 
@@ -228,6 +229,48 @@ export const Direct = Layer.merge(Leans, Call.direct);
 The reader keeps no transport of its own: one reader serves every chain, each read on the
 transport of its `Transport.on`.
 
+## fromChains
+
+`Transport.fromChains(chain)` is the layer of one chain of the list, for a layer that takes a
+transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of an app are on
+mainnet: when the app reads mainnet too, both use one node.
+
+```ts {8-11}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Call, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Ens.layer().pipe(
+  // the names, on the mainnet of the list below
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(
+    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const profile = (user: Address.Address) =>
+  Effect.all(
+    {
+      name: Ens.name(user), // these two leave as one eth_call
+      onMainnet: Call.balance(user).pipe(Transport.on(mainnet)),
+      onBase: Call.balance(user).pipe(Transport.on(base)),
+    },
+    { concurrency: "unbounded" },
+  ).pipe(Effect.provide(App));
+```
+
+`Transport.on` is for an effect or a stream. `Transport.fromChains` is for a layer.
+
+- **Returns:** `Layer<Transport.Transport, Transport.UnknownChain, Transport.Chains>`. It is the
+  same transport that `Transport.on` gives: built once, with one HTTP client, and with its
+  [`Subscriptions`](/reference/transport/#subscriptions) when it can push.
+- **`chain`** is a `Chain.Any | number`, as for [`Transport.on`](#on): only the id is read.
+- **It fails the layer** with [`TransportUnknownChain`](#unknownchain) when the chain is not in the
+  list, or when its node is on another chain.
+
 ## on
 
 Says which chain a part of a program is on: the node of that chain is the `Transport` of
@@ -346,10 +389,10 @@ in 0.1.0-alpha.0.
 
 | Error | From | When |
 | --- | --- | --- |
-| `TransportUnknownChain` | `Transport.on` | the chain is not in the list, its node is on another chain, or it has nothing to reach it |
+| `TransportUnknownChain` | `Transport.on`, `Transport.fromChains` | the chain is not in the list, its node is on another chain, or it has nothing to reach it |
 | `RpcError`, `TransportError` | `Transport.chainId` | a transport provided without a chain could not say its chain |
 
-Building the layer does not fail: a node that is away shows when it is used.
+Building `Transport.chains` does not fail: a node that is away shows when it is used.
 
 ## Under the hood
 
@@ -367,6 +410,9 @@ Only the `Transport` of the chain is asked.
   </Phase>
   <Phase when="`Transport.on(base)`, every other time">
     <Request to="program">nothing is sent</Request>
+  </Phase>
+  <Phase when="a layer over `Transport.fromChains(base)` is built">
+    <Request to="node" method="eth_chainId">as above, when nothing was on that chain before</Request>
   </Phase>
   <Phase when="`Transport.chainId` under `Transport.on(base)`">
     <Request to="program">nothing is sent</Request>
