@@ -1474,7 +1474,7 @@ export const network = {
           api: "Permit.prepare({ token: USDT, … })",
           moves: [
             ["Node", "USDT × 7", "Nonce", "Reverted", true],
-            ["store", "none", "Error", "PermitUnsupported", true],
+            ["store", "none", "Error", "No permit", true],
             ["queue", ["approve"], "Instead", "Approval"],
           ],
         },

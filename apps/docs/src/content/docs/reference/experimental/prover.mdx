@@ -53,12 +53,15 @@ The key is always a `Redacted`, and is never written anywhere. A value that is n
 The protocol asks a contract whether a proof is good, so any curve with such a contract works. No
 prover is shipped for one: you write the value. Here, a post-quantum key:
 
-```ts {5-12}
+```ts {5-15}
 import type { Effect } from "effect";
 import { Address, type Hex, type Signer } from "@ethect/core";
 import type { Prover } from "@ethect/core/experimental";
 
-const postQuantum = (key: Hex.Hex, sign: (hash: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>): Prover.Prover => ({
+const postQuantum = (
+  key: Hex.Hex,
+  sign: (hash: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>,
+): Prover.Prover => ({
   verifier: Address.makeUnsafe("0x00000000000000000000000000000000000081a3"),
   key,
   length: 6772, // of the signature, in bytes

@@ -223,16 +223,16 @@ The same connection asked twice at once, by a double click, is one request. Both
 
 The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wallet/#errors) names it.
 
-| Code | When | `Signer` fails with |
+| Code | `Signer` fails with | When |
 | --- | --- | --- |
-| `4001` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` | `SignerRejected` |
-| `4100` | no account is connected | `SignerError` `"Unauthorized"` |
-| `4100` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` | `SignerError` `"Unauthorized"` |
-| `4100` | another tab disconnected the wallet, or connected it again, meanwhile | `SignerError` `"Unauthorized"` |
-| `4200` | a call without `to` | `TxUnsupported` `"creation"` |
-| `4200` | a transaction with a nonce, a gas limit, fees or an access list | `TxUnsupported` `"signing"` |
-| `4200` | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` | no function of `Signer` sends these |
-| `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https | `SignerError` `"Unknown"`, with a message that says which |
+| `4001` | `SignerRejected` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` |
+| `4100` | `SignerError` `"Unauthorized"` | no account is connected |
+| `4100` | `SignerError` `"Unauthorized"` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` |
+| `4100` | `SignerError` `"Unauthorized"` | another tab disconnected the wallet, or connected it again, meanwhile |
+| `4200` | `TxUnsupported` `"creation"` | a call without `to` |
+| `4200` | `TxUnsupported` `"signing"` | a transaction with a nonce, a gas limit, fees or an access list |
+| `4200` | no function of `Signer` sends these | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` |
+| `-32603` | `SignerError` `"Unknown"`, with a message that says which | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https |
 
 What is refused with `4200` opens no popup.
 

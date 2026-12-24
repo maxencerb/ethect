@@ -88,10 +88,12 @@ It checks nothing: a negative index gives a string that is no path, and `private
 
 ## Errors
 
-| Error | Reason | From | When |
-| --- | --- | --- | --- |
-| `Mnemonic.Error` | `"InvalidPath"` | `privateKey` | `path` is not one of BIP-32 |
-| `Mnemonic.Error` | `"InvalidSeed"` | `privateKey` | the seed is not 16 to 64 bytes, or all of them are zero, as in one that was wiped |
+`privateKey` fails with [`Mnemonic.Error`](/reference/mnemonic/#failures).
+
+| Reason | When |
+| --- | --- |
+| `"InvalidPath"` | `path` is not one of BIP-32 |
+| `"InvalidSeed"` | the seed is not 16 to 64 bytes, or all of them are zero, as in one that was wiped |
 
 ## Under the hood
 

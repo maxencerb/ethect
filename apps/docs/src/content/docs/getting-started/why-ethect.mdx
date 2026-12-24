@@ -108,7 +108,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 
 ## Compared to viem
 
-| | viem | ethect |
+| What | viem | ethect |
 | --- | --- | --- |
 | A read | `await client.readContract({ address, abi, functionName, args })` | `yield* Erc20(token).balanceOf(owner)` |
 | A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Erc20(token).transfer(recipient, amount).pipe(Tx.send)` |

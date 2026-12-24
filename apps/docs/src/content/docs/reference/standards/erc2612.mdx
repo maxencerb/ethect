@@ -45,12 +45,18 @@ then `nonces(owner).at(USDC)`.
 ## What it declares
 
 ```solidity
-function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)
+function permit(
+  address owner, address spender, uint256 value, uint256 deadline,
+  uint8 v, bytes32 r, bytes32 s
+)
 function nonces(address owner) view returns (uint256)
 function DOMAIN_SEPARATOR() view returns (bytes32)
 
 // ERC-5267
-function eip712Domain() view returns (bytes1 fields, string name, string version, uint256 chainId, address verifyingContract, bytes32 salt, uint256[] extensions)
+function eip712Domain() view returns (
+  bytes1 fields, string name, string version, uint256 chainId,
+  address verifyingContract, bytes32 salt, uint256[] extensions
+)
 ```
 
 - **It declares no error.** The EIP has none: a token reverts with its own, and

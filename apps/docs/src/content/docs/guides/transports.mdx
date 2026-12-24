@@ -37,7 +37,7 @@ const total = await supply.pipe(Effect.provide(Http), Effect.runPromise);
 
 Three things make the layer of `main.ts`.
 
-| | Is |
+| You write | It is |
 | --- | --- |
 | `Transport.http(url)` | the way to reach a node. Alone it is no layer: it does not say which chain the node is on |
 | `mainnet.pipe(Transport.http(url))` | mainnet, reached at that URL |

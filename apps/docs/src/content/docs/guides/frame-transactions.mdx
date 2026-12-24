@@ -12,7 +12,7 @@ is a draft, and what this entry point exports can change in any release.
 
 Your program stays the same. Only its signer changes:
 
-```ts title="deposit.ts" {18,23}
+```ts title="deposit.ts" {18,23-24}
 import { Config, Effect, Layer } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { FrameSigner } from "@ethect/core/experimental";
@@ -35,7 +35,9 @@ const Today = Layer.unwrap(
 
 // With frames: one transaction. When the deposit fails, nothing is approved.
 const Framed = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    FrameSigner.privateKey(key),
+  ),
 );
 
 const today = deposit.pipe(Effect.provide(Today));
@@ -44,7 +46,7 @@ const framed = deposit.pipe(Effect.provide(Framed));
 
 <FrameList />
 
-| | `Signer.privateKey` | `FrameSigner.privateKey` |
+| The signer | `Signer.privateKey` | `FrameSigner.privateKey` |
 | --- | --- | --- |
 | `Tx.send` of two calls | two transactions, two receipts | one transaction, one receipt |
 | The second call fails | the first one stays | the first one is undone |
@@ -63,7 +65,7 @@ docker run --rm -p 127.0.0.1:8545:8545 ethpandaops/geth:hegota-devnet-1 \
 Its account holds all the ether. This program sends some to yours, then makes two payments at
 once. Set `PRIVATE_KEY` to a key you made for this chain, and use for nothing else.
 
-```ts title="try.ts" {16,27-30}
+```ts title="try.ts" {16-17,33-36}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Chain, Signer, Transport, Tx } from "@ethect/core";
@@ -79,7 +81,9 @@ const local = Chain.make({
 
 const Node = Transport.layer(local).pipe(Layer.provide(FetchHttpClient.layer));
 const Me = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    FrameSigner.privateKey(key),
+  ),
 );
 
 const ALICE = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -87,7 +91,11 @@ const BOB = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
 
 const program = Effect.gen(function* () {
   const [rich] = yield* Eth.accounts();
-  const funding = yield* Eth.sendTransaction({ from: rich!, to: yield* Signer.address, value: 10n ** 18n });
+  const funding = yield* Eth.sendTransaction({
+    from: rich!,
+    to: yield* Signer.address,
+    value: 10n ** 18n,
+  });
   yield* Tx.wait(funding);
 
   const [receipt] = yield* Tx.send([
@@ -105,12 +113,14 @@ const type = await program.pipe(Effect.provide([Me, Node]), Effect.runPromise);
 A transaction can wait for its block for hours. With `expiresIn`, it is in a block before that
 time, or in none.
 
-```ts {5}
+```ts {5-6}
 import { Config, Effect, Layer } from "effect";
 import { FrameSigner } from "@ethect/core/experimental";
 
 const Me = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key, { expiresIn: "5 minutes" })),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    FrameSigner.privateKey(key, { expiresIn: "5 minutes" }),
+  ),
 );
 ```
 
@@ -123,12 +133,17 @@ calls that already went through.
 `Tx.send` ties every call to the others. To let one fail alone, write the frames yourself.
 A frame is one step of the transaction: a call, or an account that says yes.
 
-```ts title="frames.ts" {13-19}
+```ts title="frames.ts" {18-25}
 import { DateTime, Effect, type Redacted } from "effect";
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 import { Frame, FrameTx, Prover } from "@ethect/core/experimental";
 
-const depositAndTip = (key: Redacted.Redacted<string>, usdc: Address.Address, vault: Address.Address, bob: Address.Address) =>
+const depositAndTip = (
+  key: Redacted.Redacted<string>,
+  usdc: Address.Address,
+  vault: Address.Address,
+  bob: Address.Address,
+) =>
   Effect.gen(function* () {
     const me = yield* Prover.privateKey(key);
     const now = yield* DateTime.now;
@@ -142,7 +157,8 @@ const depositAndTip = (key: Redacted.Redacted<string>, usdc: Address.Address, va
           Erc20(usdc).approve(vault, 1_000_000n),
           Erc4626(vault).deposit(1_000_000n, me.address),
         ])), // both, or none
-        yield* Frame.call(Erc20(usdc).transfer(bob, 5n)), // whatever became of them
+        // whatever became of them
+        yield* Frame.call(Erc20(usdc).transfer(bob, 5n)),
       ],
     });
     const signed = yield* FrameTx.sign(transaction);
@@ -157,15 +173,18 @@ const depositAndTip = (key: Redacted.Redacted<string>, usdc: Address.Address, va
 
 The receipt of a frame transaction says how each frame ended, at the place you wrote it.
 
-```ts {6-7}
+```ts {6-9}
 import { Effect, Option } from "effect";
 import type { Hash } from "@ethect/core";
 import { FrameTx } from "@ethect/core/experimental";
 
 const outcomes = Effect.fnUntraced(function* (hash: Hash.Hash) {
   const receipt = yield* FrameTx.receipt(hash);
-  return Option.map(receipt, ({ frames }) => frames.map((frame) => frame.outcome));
-  // none in no block yet, or ["succeeded", "succeeded", "rolledBack", "failed", "succeeded"]
+  return Option.map(receipt, ({ frames }) =>
+    frames.map((frame) => frame.outcome),
+  );
+  // none in no block yet, or
+  // ["succeeded", "succeeded", "rolledBack", "failed", "succeeded"]
 });
 ```
 

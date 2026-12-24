@@ -7,7 +7,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Several transports for one chain, as one. There are three ways to merge them:
 
-| | A request goes to | When it fails |
+| Export | A request goes to | When it fails |
 | --- | --- | --- |
 | [`Transport.fallback(members, options?)`](#usage) | the first member | the next one is asked |
 | [`Transport.weighted(members, options?)`](#weighted) | a member drawn at random, by weight | the others are asked, in order |

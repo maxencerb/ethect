@@ -26,8 +26,12 @@ const sponsor = (authorization: Authorization.Authorization) =>
     }
     // the account that signed
     const account = yield* Delegation.check(authorization);
-    yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } });
-    // the account may have sent something in between: this says whether it worked
+    yield* Tx.send(
+      { to: Address.zero },
+      { fields: { authorizationList: [authorization] } },
+    );
+    // the account may have sent something in between: this says whether it
+    // worked
     return yield* Delegation.of(account);
   });
 ```
@@ -116,11 +120,12 @@ const digest = Delegation.digest({ chainId: 1, address, nonce: 7 });
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4}
+```ts {4-5}
 import { Result } from "effect";
 import { Delegation, type Signer } from "@ethect/core";
 
-const digestOf = (unsigned: Signer.UnsignedAuthorization) => Result.getOrThrow(Delegation.digestResult(unsigned));
+const digestOf = (unsigned: Signer.UnsignedAuthorization) =>
+  Result.getOrThrow(Delegation.digestResult(unsigned));
 ```
 
 ## Under the hood

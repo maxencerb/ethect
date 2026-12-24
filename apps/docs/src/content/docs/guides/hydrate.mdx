@@ -83,7 +83,7 @@ export const start = (sent: string, me: Address.Address) =>
 React renders the page twice: on the server, then in the browser, which must find the same HTML.
 So the server sends two things.
 
-| | The result | The cache |
+| What is sent | The result | The cache |
 | --- | --- | --- |
 | Holds | what the page shows: `{ symbol, balance, approved }` | each answer the render read and kept |
 | Is for | the first render in the browser: the same HTML, at once, with no read | the reads that follow: the next block asks the balance alone |

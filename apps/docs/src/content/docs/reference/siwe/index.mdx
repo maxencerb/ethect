@@ -107,12 +107,12 @@ The server needs nothing else. The address, the domain and the nonce are in the 
 Each side ships nothing of the other. A page that calls `Siwe.signIn` has no nonces, no reader
 of contract signatures and no node to ask. A server that calls `Siwe.verify` has no wallet.
 
-| Added to | Minified | Gzipped |
-| --- | --- | --- |
-| `Siwe.signIn`, to a page whose connected wallet signs a message | 7.4 kB | 3.3 kB |
-| `Siwe.connect`, to a page that connects a wallet and signs messages | 9.3 kB | 3.9 kB |
-| `Siwe.connect`, to a page that only connects a wallet | 22.0 kB | 8.0 kB |
-| `Siwe.nonce`, `Siwe.verify` and the nonces in memory, to a server that verifies a message | 9.8 kB | 4.6 kB |
+| What is added | Minified |
+| --- | --- |
+| `Siwe.signIn`, to a page whose connected wallet signs a message | 7.4 kB, or 3.3 kB gzipped |
+| `Siwe.connect`, to a page that connects a wallet and signs messages | 9.3 kB, or 3.9 kB gzipped |
+| `Siwe.connect`, to a page that only connects a wallet | 22.0 kB, or 8.0 kB gzipped |
+| `Siwe.nonce`, `Siwe.verify` and the nonces in memory, to a server that verifies a message | 9.8 kB, or 4.6 kB gzipped |
 
 Bundled and minified with rolldown, on `effect` 4.2.1, as on the
 [bundle size page](/getting-started/bundle-size/).

@@ -10,18 +10,25 @@ only the test builds of geth, reth and ethrex run today. To send calls that all 
 [`FrameSigner`](/reference/experimental/frame-signer/) and `Tx.send` do all of this for you. What
 it exports can change in any release.
 
-```ts {8-12}
+```ts {12-19}
 import { Effect, type Redacted } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Frame, FrameTx, Prover } from "@ethect/core/experimental";
 
-const pay = (key: Redacted.Redacted<string>, usdc: Address.Address, bob: Address.Address) =>
+const pay = (
+  key: Redacted.Redacted<string>,
+  usdc: Address.Address,
+  bob: Address.Address,
+) =>
   Effect.gen(function* () {
     const me = yield* Prover.privateKey(key);
     const transaction = yield* FrameTx.prepare({
       sender: me.address,
       proofs: [me],
-      frames: [Frame.verify(), yield* Frame.call(Erc20(usdc).transfer(bob, 1_000_000n))],
+      frames: [
+        Frame.verify(),
+        yield* Frame.call(Erc20(usdc).transfer(bob, 1_000_000n)),
+      ],
     });
     const signed = yield* FrameTx.sign(transaction);
     return yield* Tx.wait(yield* FrameTx.submit(signed));
@@ -69,7 +76,7 @@ The transaction, with what you left out: its nonce, its fees, and the limits of 
 A frame that would revert fails with `Tx.Reverted`. Its `call` is the place of the frame in
 `frames`. To send it all the same, set its `gas`:
 
-```ts {12}
+```ts {12-14}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Frame, FrameTx, type Prover } from "@ethect/core/experimental";
@@ -81,7 +88,10 @@ const fixed = (me: Prover.Secp256k1, vault: Address.Address) =>
       proofs: [me],
       frames: [
         Frame.verify(),
-        yield* Frame.call({ to: vault, value: 1n }, { gas: { execution: 60_000n, state: 0n } }),
+        yield* Frame.call(
+          { to: vault, value: 1n },
+          { gas: { execution: 60_000n, state: 0n } },
+        ),
       ],
       nonce: 7n,
       maxFee: 10n ** 15n,
@@ -124,16 +134,21 @@ mode, a flag, nonce keys. [`check`](#check) refuses them.
 The receipt, with what became of each frame. `Option.none()` when the transaction is in
 no block. A transaction that failed is given too, where `Tx.receipt` and `Tx.wait` fail.
 
-```ts {6,9}
+```ts {6-9,12-13}
 import { Effect, Option } from "effect";
 import type { Hash } from "@ethect/core";
 import { FrameTx } from "@ethect/core/experimental";
 
 const failed = Effect.fnUntraced(function* (hash: Hash.Hash) {
-  const both = Option.all([yield* FrameTx.get(hash), yield* FrameTx.receipt(hash)]);
+  const both = Option.all([
+    yield* FrameTx.get(hash),
+    yield* FrameTx.receipt(hash),
+  ]);
   return Option.map(both, ([transaction, receipt]) =>
     // receipt.frames[i] is what became of transaction.frames[i]
-    transaction.frames.filter((_, i) => receipt.frames[i]?.outcome === "failed"),
+    transaction.frames.filter(
+      (_, i) => receipt.frames[i]?.outcome === "failed",
+    ),
   );
 });
 ```

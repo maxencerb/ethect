@@ -10,7 +10,7 @@ which only the test builds of geth, reth and ethrex run today. Put it where
 [`Signer.privateKey`](/reference/signer/private-key/) is, and `Tx.send` sends several calls as
 one transaction, all or nothing. What it exports can change in any release.
 
-```ts {14,23-26}
+```ts {14-15,25-28}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Chain, Transport, Tx } from "@ethect/core";
@@ -24,7 +24,9 @@ const devnet = Chain.make({
 });
 
 const Me = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    FrameSigner.privateKey(key),
+  ),
 );
 
 const Node = Transport.layer(devnet).pipe(Layer.provide(FetchHttpClient.layer));
@@ -80,14 +82,15 @@ transactions differ.
 The key is held elsewhere. `sign` takes 32 bytes and gives `r ‖ s ‖ v` in 65 bytes, or `r ‖ s` in
 64. It is what [`Signer.fromSign`](/reference/signer/from-sign/) takes.
 
-```ts {7}
+```ts {7-8}
 import type { Effect } from "effect";
 import type { Address, Hex, Signer } from "@ethect/core";
 import { FrameSigner } from "@ethect/core/experimental";
 
 type Sign = (digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>;
 
-const kms = (address: Address.Address, sign: Sign) => FrameSigner.fromSign({ address, sign });
+const kms = (address: Address.Address, sign: Sign) =>
+  FrameSigner.fromSign({ address, sign });
 ```
 
 ## make
@@ -97,12 +100,16 @@ const kms = (address: Address.Address, sign: Sign) => FrameSigner.fromSign({ add
 An account whose own code says who may send. You give the [provers](/reference/experimental/prover/)
 of its keys, and what its contract is given to check.
 
-```ts {10-14}
+```ts {14-18}
 import { Effect, Layer, type Redacted } from "effect";
 import type { Address } from "@ethect/core";
 import { FrameSigner, Prover } from "@ethect/core/experimental";
 
-const twoKeys = (address: Address.Address, laptop: Redacted.Redacted<string>, phone: Redacted.Redacted<string>) =>
+const twoKeys = (
+  address: Address.Address,
+  laptop: Redacted.Redacted<string>,
+  phone: Redacted.Redacted<string>,
+) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const first = yield* Prover.privateKey(laptop);
@@ -121,9 +128,9 @@ contract.
 
 ## FrameSigner.Options
 
-| Field | Type | Default | Sets |
-| --- | --- | --- | --- |
-| `expiresIn` | `Duration.Input`, as `"5 minutes"` | none | how long a transaction may wait for its block. Later, no block takes it |
+| Field | Type | Sets |
+| --- | --- | --- |
+| `expiresIn` | `Duration.Input`, as `"5 minutes"`, optional | how long a transaction may wait for its block. Later, no block takes it. Without it, a transaction can wait for as long as it takes |
 
 ## FrameSigner.Account
 

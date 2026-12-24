@@ -10,16 +10,21 @@ builds of geth, reth and ethrex run today. Each says who is called, as whom, and
 limits. [`FrameTx.prepare`](/reference/experimental/frame-tx/#prepare) takes them. What
 this exports can change in any release.
 
-```ts {8-14}
+```ts {12-19}
 import { DateTime, Effect } from "effect";
 import { type Address, Erc20, Erc4626 } from "@ethect/core";
 import { Frame } from "@ethect/core/experimental";
 
-const steps = (usdc: Address.Address, vault: Address.Address, me: Address.Address) =>
+const steps = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     return [
-      Frame.expiry(DateTime.add(now, { minutes: 5 })), // in a block by then, or in none
+      // in a block by then, or in none
+      Frame.expiry(DateTime.add(now, { minutes: 5 })),
       Frame.verify(), // the account accepts, and pays
       ...(yield* Frame.batch([
         Erc20(usdc).approve(vault, 1_000_000n),
@@ -76,12 +81,15 @@ and a yes to paying from whoever pays. With no option, the sender says both.
 An account with no code accepts when a [proof](/reference/experimental/prover/) of the transaction
 is by its key. To let another account pay, ask it for the second yes:
 
-```ts {7-8}
+```ts {10-11}
 import { Effect } from "effect";
 import type { Address, Call } from "@ethect/core";
 import { Frame } from "@ethect/core/experimental";
 
-const sponsored = (sponsor: Address.Address, call: Call.Call<unknown, never> & { to: Address.Address }) =>
+const sponsored = (
+  sponsor: Address.Address,
+  call: Call.Call<unknown, never> & { to: Address.Address },
+) =>
   Effect.gen(function* () {
     const sends = Frame.verify({ approves: "execution" });
     const pays = Frame.verify({ approves: "payment", target: sponsor });

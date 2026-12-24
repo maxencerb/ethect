@@ -1454,7 +1454,7 @@ export const signing = {
           api: "fill(order, signature)",
           moves: [
             ["pack", ["Order", "bytes"], "Inputs", "fill"],
-            ["pack", ["order", "0x2f72…1b"], "Data", "fill(Order, bytes)"],
+            ["pack", ["order", "0x2f72…1b"], "Data", "calldata"],
             ["Node", "raw fill", "Order", "Filled"],
           ],
         },

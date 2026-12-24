@@ -262,7 +262,7 @@ the node's: code runs them with `"simulateV1"`, and `"0x"` makes it an account.
 Fields of the block the calls see: `time`, `number`, `feeRecipient` and others. The two methods
 take them in different ways.
 
-| | One call, or `"override"` | `"simulateV1"` |
+| Field | One call, or `"override"` | `"simulateV1"` |
 | --- | --- | --- |
 | `time`, in seconds | any | after the block it starts from. An earlier one is an `RpcError` |
 | `number` | any | after the block it starts from, by 256 at most on Geth, reth and Nethermind |
@@ -309,7 +309,7 @@ const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Addres
 
 ## The two methods
 
-| | `"override"` | `"simulateV1"` |
+| The method | `"override"` | `"simulateV1"` |
 | --- | --- | --- |
 | Request | one `eth_call` | one `eth_simulateV1`, and one more or a few on a chain that runs the Glamsterdam fork |
 | How | the code of an executor is placed on the sender for the call. It runs the calls | each call is a transaction of a block the node makes up |

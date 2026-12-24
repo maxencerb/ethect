@@ -84,7 +84,7 @@ for now.
 each time that changes. This page pays salaries: one transaction, however many people it pays.
 
 <Files>
-```tsx title="Payroll.tsx" {15,24,40,48,53}
+```tsx title="Payroll.tsx" {15-17,29,45-47,61,66}
 import { useMemo, useState } from "react";
 import { Effect, Option } from "effect";
 import { type Address, Erc20, type Tx } from "@ethect/core";
@@ -99,15 +99,19 @@ type Props = {
 
 export function Payroll({ safe, usdc, salaries }: Props) {
   // What this Safe was asked for a minute ago, or last week.
-  const [pending, setPending] = useState(() => Option.getOrUndefined(stored(safe)));
+  const [pending, setPending] = useState(() =>
+    Option.getOrUndefined(stored(safe)),
+  );
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
 
   const pay = async () => {
     setPaying(true);
     setError("");
-    const calls = salaries.map(({ to, amount }) => Erc20(usdc).transfer(to, amount));
-    // Safe{Wallet} shows it, and this owner signs. Or refuses: the message says so.
+    const calls = salaries.map(({ to, amount }) =>
+      Erc20(usdc).transfer(to, amount),
+    );
+    // Safe{Wallet} shows it, and this owner signs, or refuses.
     const submitted = Effect.match(submit(calls), {
       onSuccess: setPending,
       onFailure: ({ message }) => setError(message),
@@ -124,14 +128,22 @@ export function Payroll({ safe, usdc, salaries }: Props) {
   if (pending) return <Progress pending={pending} onForget={forgetIt} />;
   return (
     <>
-      <button disabled={paying} onClick={() => void pay()}>Pay {salaries.length} people</button>
+      <button disabled={paying} onClick={() => void pay()}>
+        Pay {salaries.length} people
+      </button>
       <p>{error}</p>
     </>
   );
 }
 
 // "1 of 2 signed. 1 more needed, from: 0x7099…, 0x3C44…", then "Paid"
-function Progress({ pending, onForget }: { pending: Tx.Pending; onForget: () => void }) {
+function Progress({
+  pending,
+  onForget,
+}: {
+  pending: Tx.Pending;
+  onForget: () => void;
+}) {
   const sentences = useMemo(() => progress(pending), [pending]);
   return (
     <>
@@ -151,13 +163,20 @@ import { type Calls, settled } from "./settled"; // from "A button with steps"
 // The key `settled` forgets.
 const key = (safe: Address.Address) => `pending:${safe}`;
 
-// One per Safe: an owner opens the app from several. A browser that blocks the storage of a page
-// in a frame throws here. The page then forgets at a reload, and the Safe still has it.
+// One per Safe: an owner opens the app from several. A browser that blocks the
+// storage of a page in a frame throws here. The page then forgets at a reload,
+// and the Safe still has it.
 export const stored = (safe: Address.Address) =>
-  Tx.fromJson(Result.getOrNull(Result.try(() => localStorage.getItem(key(safe)))));
+  Tx.fromJson(
+    Result.getOrNull(Result.try(() => localStorage.getItem(key(safe)))),
+  );
 
 const keep = (pending: Tx.Pending) =>
-  Effect.ignore(Effect.try(() => localStorage.setItem(key(pending.from), Tx.toJson(pending))));
+  Effect.ignore(
+    Effect.try(() =>
+      localStorage.setItem(key(pending.from), Tx.toJson(pending)),
+    ),
+  );
 
 export const forget = (safe: Address.Address) =>
   Effect.ignore(Effect.try(() => localStorage.removeItem(key(safe))));
@@ -170,11 +189,13 @@ const sentence = (status: Safe.Status): string => {
       const { confirmedBy, notYet, required } = status;
       const owners = notYet.map((owner) => Address.checksum(owner)).join(", ");
       const missing = required - confirmedBy.length;
-      return `${confirmedBy.length} of ${required} signed. ${missing} more needed, from: ${owners}`;
+      const signed = `${confirmedBy.length} of ${required} signed`;
+      return `${signed}. ${missing} more needed, from: ${owners}`;
     }
     case "Confirmed":
       return "Signed. An owner has to execute it";
-    case "Executed": // `status.hash` is the transaction: this one can be linked to
+    // `status.hash` is the transaction: this one can be linked to
+    case "Executed":
       return "Paid";
     case "Failed":
       return "The payment reverted, and nobody was paid";
@@ -189,8 +210,11 @@ export const progress = (pending: Tx.Pending) =>
     Stream.map(sentence),
     Stream.onEnd(forget(pending.from)),
     Stream.catch(({ message, reason }) =>
-      // In no Safe, or paid with another wallet: `settled` waits for the block, and forgets it.
-      reason === "Outside" ? Stream.fromEffect(paid(pending)) : Stream.make(message),
+      // In no Safe, or paid with another wallet: `settled` waits for the block,
+      // and forgets it.
+      reason === "Outside"
+        ? Stream.fromEffect(paid(pending))
+        : Stream.make(message),
     ),
   );
 
@@ -200,7 +224,7 @@ const paid = (pending: Tx.Pending) =>
     onFailure: ({ message }) => message,
   });
 ```
-```tsx title="ethect.tsx" {6,11-12,39-40}
+```tsx title="ethect.tsx" {6,11-12,45-46}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -221,11 +245,16 @@ type Services = Layer.Success<typeof App>;
 // Built once, for the life of the page.
 export const runtime = ManagedRuntime.make(App);
 
-// Runs an effect from an event handler. A failure is in the Exit: nothing is thrown.
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+// Runs an effect from an event handler. A failure is in the Exit: nothing is
+// thrown.
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
 // The latest value of a stream, as React state.
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -237,7 +266,8 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 
 // When the page opens. In Safe{Wallet}, it connects the Safe.
 runtime.runFork(Connection.reconnect);
@@ -283,19 +313,22 @@ reload it shows `…` until the owners have executed. Show `progress` there inst
 that gives `SignerRejected`, yet the Safe keeps what was signed. Look for that signature first. When
 there is none, the answer takes 5 seconds: show that something is happening.
 
-```ts title="sign-in.ts" {8,12}
+```ts title="sign-in.ts" {9,13-15}
 import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
 
 export const signIn = (message: string) =>
   Effect.gen(function* () {
-    // Complete since the last visit? Nothing opens. None in a page that is in no Safe.
+    // Complete since the last visit? Nothing opens. None in a page that is in
+    // no Safe.
     const earlier = yield* SafeApp.signedMessage(message).pipe(
       Effect.orElseSucceed(() => Option.none()),
     );
     if (Option.isSome(earlier)) return earlier.value;
-    return yield* Signer.signMessage(message).pipe(Effect.timeout("10 minutes"));
+    return yield* Signer.signMessage(message).pipe(
+      Effect.timeout("10 minutes"),
+    );
   });
 ```
 
@@ -324,7 +357,7 @@ To send from a Safe in your own page or a server, see [Send from a Safe](/guides
 and the test plays the owners. Your app keeps its layers, with `page.layer` in place of
 `SafeApp.layer()`.
 
-```ts {9-11}
+```ts {10-12}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import type { TestSafe } from "@ethect/core/testing";
@@ -332,7 +365,8 @@ import type { TestSafe } from "@ethect/core/testing";
 // `page` is `yield* TestSafe.make({ owners: [alice, bob], threshold: 2 })`.
 const paidByBoth = (page: TestSafe.TestSafe, bob: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit({ to: bob }); // alice looks at the page, and signs
+    // alice looks at the page, and signs
+    const pending = yield* Tx.submit({ to: bob });
     const [waiting] = yield* page.waiting;
     yield* page.confirm(waiting!.safeTxHash, bob);
     yield* page.execute(waiting!.safeTxHash);

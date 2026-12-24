@@ -53,7 +53,7 @@ show a transaction to a person, to ask several owners, or to do without a servic
 | Export | Needs | Description |
 | --- | --- | --- |
 | [`Safe.info(safe)`](/reference/safe/info/) | the node | Its owners, its threshold, its nonce, its modules. |
-| [`Safe.Contract(address)`](/reference/safe/info/#contract) | | Its functions and its events. |
+| [`Safe.Contract(address)`](/reference/safe/info/#contract) | nothing | Its functions and its events. |
 | [`Safe.previous(list, address)`](/reference/safe/info/#previous) | nothing | What `swapOwner` and `removeOwner` ask for. |
 | [`Safe.predict(setup)`](/reference/safe/deploy/) | nothing | The address of a new Safe. |
 | [`Safe.deploy(setup)`](/reference/safe/deploy/#deploy) | nothing | The call that puts it on the chain. |
@@ -95,13 +95,13 @@ Safes of version 1.3.0, 1.4.1 and 1.5.0 are read, signed for and executed. `Safe
 
 A [`Safe.Progress`](#safeprogress) with a `_tag`. The last three states are for good.
 
-| `_tag` | Means | It has |
-| --- | --- | --- |
-| `"Confirming"` | owners still have to sign: `required - confirmedBy.length` of them | |
-| `"Confirmed"` | enough have signed. Someone has to execute it, once those before it are | |
-| `"Executed"` | its calls ran | `hash`, the transaction that ran them |
-| `"Failed"` | it was executed, and its calls reverted. Nothing of them is kept, and it will not run again | `hash`, the transaction |
-| `"Replaced"` | the owners executed another transaction with its nonce. This one never will be | |
+| `_tag` | Means |
+| --- | --- |
+| `"Confirming"` | owners still have to sign: `required - confirmedBy.length` of them |
+| `"Confirmed"` | enough have signed. Someone has to execute it, once those before it are |
+| `"Executed"` | its calls ran. `hash` is the transaction that ran them |
+| `"Failed"` | it was executed, and its calls reverted. Nothing of them is kept, and it will not run again. `hash` is the transaction |
+| `"Replaced"` | the owners executed another transaction with its nonce. This one never will be |
 
 **A transaction that reverts is often not over.** Its nonce is free, and whoever has the signatures can
 execute it again: the state stays `"Confirmed"`. `"Failed"` is for the two that cannot run again:

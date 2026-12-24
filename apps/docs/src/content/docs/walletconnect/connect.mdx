@@ -90,12 +90,12 @@ than 10 seconds it fails with `Unreachable`, and there is no code to show.
 
 - **Type:** `WalletConnect.ConnectOptions`
 
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `chains` | at least one [chain](/reference/chains/) | | The chains your app works on. The session starts on the first one the wallet approves. |
-| `methods` | `ReadonlyArray<string>` | [what ethect sends to a wallet](#the-default-methods) | The methods your app calls. |
-| `sessionProperties` | `Record<string, string>`, optional | | Told to the wallet as they are. |
-| `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
+| Field | Type | Description |
+| --- | --- | --- |
+| `chains` | at least one [chain](/reference/chains/) | The chains your app works on. The session starts on the first one the wallet approves. |
+| `methods` | `ReadonlyArray<string>`, optional | The methods your app calls. By default, [what ethect sends to a wallet](#the-default-methods). |
+| `sessionProperties` | `Record<string, string>`, optional | Told to the wallet as they are. |
+| `scopedProperties` | `Record<string, unknown>`, optional | The same, by chain. |
 
 The wallet must approve an account on one of your chains. It may leave the others out, and it may
 approve chains and methods you did not ask for, then or later. Read

@@ -81,13 +81,13 @@ No node is asked to make, check or derive a phrase.
 `Mnemonic.Error` has a `reason` and a `message`. The message says where a word is, never what
 it is.
 
-| `reason` | Means | From |
+| `reason` | From | Means |
 | --- | --- | --- |
-| `"WordCount"` | not 12, 15, 18, 21 or 24 words | `make` |
-| `"UnknownWord"` | a word that is not in the list. `message` says which one by its place | `make` |
-| `"Checksum"` | every word is in the list, and they are not a phrase together: one is another word of the list, or two are swapped | `make` |
-| `"InvalidPath"` | not a path of BIP-32, such as `m/44'/60'/0'/0/0` | `signer`, `privateKey` |
-| `"InvalidSeed"` | not the 16 to 64 bytes BIP-32 derives from, or all of them zero, as in a seed that was wiped | `privateKey` |
+| `"WordCount"` | `make` | not 12, 15, 18, 21 or 24 words |
+| `"UnknownWord"` | `make` | a word that is not in the list. `message` says which one by its place |
+| `"Checksum"` | `make` | every word is in the list, and they are not a phrase together: one is another word of the list, or two are swapped |
+| `"InvalidPath"` | `signer`, `privateKey` | not a path of BIP-32, such as `m/44'/60'/0'/0/0` |
+| `"InvalidSeed"` | `privateKey` | not the 16 to 64 bytes BIP-32 derives from, or all of them zero, as in a seed that was wiped |
 
 ## Under the hood
 

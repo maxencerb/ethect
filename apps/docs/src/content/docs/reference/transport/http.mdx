@@ -152,7 +152,7 @@ Give a URL with a key in it as a `Redacted`. It is a secret: nothing of it is wr
 A plain string or a `URL` is written by its host, in a failure and in a span. A server that
 repeats the key alone, as in `Invalid API key: my-key`, still shows the key of a plain URL.
 
-| | A `string` or a `URL` | A `Redacted<string>` |
+| What shows the URL | A `string` or a `URL` | A `Redacted<string>` |
 | --- | --- | --- |
 | the `message` of a failure | names it by its host, `rpc.example.com` | names it `<redacted>`, or `<redacted:label>` when it has a label |
 | the `cause` of a failure | a plain error: the tag, the `code` and the message of the HTTP client's error, with the host for the URL | the same, with `<redacted>` for the URL |

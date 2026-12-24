@@ -13,7 +13,7 @@ export const guides = {
             ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
             ["Node", "run constructor", "Data", "accepted"],
             ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
-            ["decode", "contractAddress", "Savings", "0x5fbd…0aa3"],
+            ["decode", "receipt", "Savings", "0x5fbd…0aa3"],
           ],
         },
         names: ["Encode", "Try", "Send", "Address"],

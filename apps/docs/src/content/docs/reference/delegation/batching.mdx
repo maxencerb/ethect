@@ -10,9 +10,16 @@ says `batch: "atomic"`.
 
 ## Usage
 
-```ts {6,15}
+```ts {13,25-30}
 import { Config, Effect, Layer } from "effect";
-import { type Address, Delegation, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
+import {
+  type Address,
+  Delegation,
+  Erc20,
+  Erc4626,
+  Signer,
+  Tx,
+} from "@ethect/core";
 
 const Script = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
@@ -20,13 +27,20 @@ const Script = Layer.unwrap(
   ),
 );
 
-const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
+const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     // one receipt: both calls are in one transaction
-    return yield* Tx.send([Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)], {
-      batch: "atomic",
-    });
+    return yield* Tx.send(
+      [Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)],
+      {
+        batch: "atomic",
+      },
+    );
   }).pipe(Effect.provide(Script));
 ```
 
@@ -43,15 +57,17 @@ Leave it out only when that is fine.
 
 ### Several keys
 
-```ts {7}
+```ts {9}
 import { Config, Effect, Layer } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 
 const Team = Layer.unwrap(
-  Effect.map(Effect.all([Config.Redacted("KEY_A"), Config.Redacted("KEY_B")]), ([a, b]) =>
-    Signer.all(Signer.privateKey(a), Signer.privateKey(b)).pipe(
-      Delegation.batching(Delegation.simple7702),
-    ),
+  Effect.map(
+    Effect.all([Config.Redacted("KEY_A"), Config.Redacted("KEY_B")]),
+    ([a, b]) =>
+      Signer.all(Signer.privateKey(a), Signer.privateKey(b)).pipe(
+        Delegation.batching(Delegation.simple7702),
+      ),
   ),
 );
 ```
@@ -77,11 +93,13 @@ first four.
 
 ### erc7821
 
-```ts {4}
+```ts {4-6}
 import { Address, Delegation } from "@ethect/core";
 
 // Solady's `BasicEOABatchExecutor`
-const Solady = Delegation.erc7821(Address.makeUnsafe("0x00000000bebedb7c30ee418158e26e31a5a8f3e2"));
+const Solady = Delegation.erc7821(
+  Address.makeUnsafe("0x00000000bebedb7c30ee418158e26e31a5a8f3e2"),
+);
 ```
 
 `Delegation.erc7821(address)` is any contract with the batch function of ERC-7821,

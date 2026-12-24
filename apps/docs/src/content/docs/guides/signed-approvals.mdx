@@ -9,12 +9,16 @@ Deposit a token with one transaction in place of two. The user signs the approva
 nothing, and the deposit carries the signature. The example supplies USDC to Aave.
 
 <Files>
-```ts title="supply.ts" {9-15,17,19}
+```ts title="supply.ts" {13-19,21,24-26}
 import { Effect } from "effect";
 import { Permit, Signer, Tx, type Address } from "@ethect/core";
 import { Pool } from "./pool";
 
-export const supply = (token: Address.Address, pool: Address.Address, amount: bigint) =>
+export const supply = (
+  token: Address.Address,
+  pool: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     // Reads what the token wants signed. The user sees nothing yet.
@@ -27,8 +31,11 @@ export const supply = (token: Address.Address, pool: Address.Address, amount: bi
     });
     // The user signs. Nothing is sent.
     const { deadline, v, r, s } = yield* Permit.sign(permit);
-    // One transaction: the pool gives the signature to the token, then takes the amount.
-    return yield* Tx.send(Pool(pool).supplyWithPermit(token, amount, me, 0, deadline, v, r, s));
+    // One transaction: the pool gives the signature to the token, then takes
+    // the amount.
+    return yield* Tx.send(
+      Pool(pool).supplyWithPermit(token, amount, me, 0, deadline, v, r, s),
+    );
   });
 ```
 ```ts title="pool.ts"
@@ -36,8 +43,13 @@ import { Abi } from "@ethect/core";
 
 // The two ways to supply a pool of Aave.
 export const Pool = Abi.parse([
-  "function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode)",
-  "function supplyWithPermit(address asset, uint256 amount, address onBehalfOf, uint16 referralCode, uint256 deadline, uint8 permitV, bytes32 permitR, bytes32 permitS)",
+  `function supply(
+    address asset, uint256 amount, address onBehalfOf, uint16 referralCode
+  )`,
+  `function supplyWithPermit(
+    address asset, uint256 amount, address onBehalfOf, uint16 referralCode,
+    uint256 deadline, uint8 permitV, bytes32 permitR, bytes32 permitS
+  )`,
 ]);
 ```
 ```tsx title="SupplyButton.tsx" uses="guides/wallet-selection/ethect.tsx"
@@ -50,8 +62,13 @@ const AAVE = Address.makeUnsafe("0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2");
 
 export const SupplyButton = () => (
   <>
-    <p>Your wallet asks for a signature that lets Aave take 100 USDC, then for the deposit.</p>
-    <button onClick={() => void run(supply(USDC, AAVE, 100_000_000n))}>Supply 100 USDC</button>
+    <p>
+      Your wallet asks for a signature that lets Aave take 100 USDC, then for
+      the deposit.
+    </p>
+    <button onClick={() => void run(supply(USDC, AAVE, 100_000_000n))}>
+      Supply 100 USDC
+    </button>
   </>
 );
 ```
@@ -110,13 +127,17 @@ const revoke = (token: Address.Address, spender: Address.Address) =>
 `supplyAny` takes the first way that works: one prompt when the wallet can, a permit when the
 token has one, and two transactions otherwise.
 
-```ts title="fallback.ts" {14,16}
+```ts title="fallback.ts" {19,21}
 import { Effect } from "effect";
 import { Erc20, Signer, Tx, type Address } from "@ethect/core";
 import { Pool } from "./pool";
 import { supply } from "./supply";
 
-export const supplyAny = (token: Address.Address, pool: Address.Address, amount: bigint) =>
+export const supplyAny = (
+  token: Address.Address,
+  pool: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const approved = Tx.send([
       Erc20(token).approve(pool, amount),
@@ -124,7 +145,8 @@ export const supplyAny = (token: Address.Address, pool: Address.Address, amount:
     ]).pipe(Effect.map(([, supplied]) => supplied));
 
     const { atomic } = yield* Signer.capabilities();
-    if (atomic === "supported") return yield* approved; // one prompt, one transaction
+    // one prompt, one transaction
+    if (atomic === "supported") return yield* approved;
     return yield* supply(token, pool, amount).pipe(
       Effect.catchTag("PermitUnsupported", () => approved),
     );
@@ -155,7 +177,7 @@ The user signs a `PermitSingle`, which holds a `PermitDetails`. Declare both wit
 `Abi.encode` uses it too.
 
 <Files>
-```ts title="swap.ts" {21-26,29,32-42,46}
+```ts title="swap.ts" {21-26,30-31,34-49,53}
 import { Effect } from "effect";
 import { Abi, Address, Call, Erc20, Signer, Tx, type Hex } from "@ethect/core";
 import { PERMIT2, Permit2, PermitSingle, ROUTER, Router } from "./permit2";
@@ -183,12 +205,19 @@ export const swap = ({ token, amount, least, path }: Order) =>
       chainId: Call.chainId,
     });
 
-    // The first time a token is used: every app that uses Permit2 shares this approval.
-    if (held < amount) yield* Tx.send(Erc20(token).approve(PERMIT2, 2n ** 256n - 1n));
+    // The first time a token is used: every app that uses Permit2 shares this
+    // approval.
+    if (held < amount)
+      yield* Tx.send(Erc20(token).approve(PERMIT2, 2n ** 256n - 1n));
 
     const deadline = now + 1800n;
     const permit = {
-      details: { token, amount, expiration: Number(deadline), nonce: allowed.nonce },
+      details: {
+        token,
+        amount,
+        expiration: Number(deadline),
+        nonce: allowed.nonce,
+      },
       spender: ROUTER,
       sigDeadline: deadline,
     };
@@ -210,13 +239,17 @@ export const swap = ({ token, amount, least, path }: Order) =>
     return yield* Tx.send(Router(ROUTER).execute("0x0a00", inputs, deadline));
   });
 ```
-```ts title="permit2.ts" {8-13,15-19}
+```ts title="permit2.ts" {12-17,19-23}
 import { Abi, Address, TypedData } from "@ethect/core";
 
 /** The same address on every chain that has it. */
-export const PERMIT2 = Address.makeUnsafe("0x000000000022D473030F116dDEE9F6B43aC78BA3");
+export const PERMIT2 = Address.makeUnsafe(
+  "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+);
 /** The Universal Router of Uniswap, on mainnet. */
-export const ROUTER = Address.makeUnsafe("0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af");
+export const ROUTER = Address.makeUnsafe(
+  "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af",
+);
 
 const PermitDetails = TypedData.make("PermitDetails", {
   token: Abi.address,
@@ -232,7 +265,8 @@ export const PermitSingle = TypedData.make("PermitSingle", {
 });
 
 export const Permit2 = Abi.parse([
-  "function allowance(address owner, address token, address spender) view returns (uint160 amount, uint48 expiration, uint48 nonce)",
+  `function allowance(address owner, address token, address spender) view
+    returns (uint160 amount, uint48 expiration, uint48 nonce)`,
 ]);
 
 export const Router = Abi.parse([

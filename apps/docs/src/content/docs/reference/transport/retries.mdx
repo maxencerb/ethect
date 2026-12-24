@@ -76,10 +76,10 @@ const Insistent = Layer.succeed(Transport.Retries, {
 
 A reference of Effect: a service with a default, so no program has to provide it.
 
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `when` | `Transport.When`: `(error: Transport.Error) => boolean` | [`Transport.isTransient`](#istransient) | Whether a failure is worth another try. |
-| `schedule` | `Schedule<unknown, Transport.Error>` | 250 ms, 500 ms, 1 s | The pauses, and how many. It is given the failure. |
+| Field | Type | Description |
+| --- | --- | --- |
+| `when` | `Transport.When`: `(error: Transport.Error) => boolean` | Whether a failure is worth another try. By default, [`Transport.isTransient`](#istransient). |
+| `schedule` | `Schedule<unknown, Transport.Error>` | The pauses, and how many. It is given the failure. By default, 250 ms, 500 ms, 1 s. |
 
 A field that is left out keeps its default. Each default pause is up to a fifth shorter or
 longer, so that programs that failed together do not come back together.

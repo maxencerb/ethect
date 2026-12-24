@@ -53,15 +53,17 @@ out.
 Each call is measured after the ones before it: a deposit sees the approval it needs. The cost
 is for all of them, each as its own transaction.
 
-```ts {4-10}
+```ts {9-12}
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
-const cost = (usdc: Address.Address, vault: Address.Address, me: Address.Address, amount: bigint) =>
+const cost = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  me: Address.Address,
+  amount: bigint,
+) =>
   Tx.estimate(
-    [
-      Erc20(usdc).approve(vault, amount),
-      Erc4626(vault).deposit(amount, me),
-    ],
+    [Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)],
     { from: me },
   );
 ```
