@@ -33,6 +33,8 @@ export interface Disconnected {
 export interface Connecting {
   readonly status: "connecting";
   readonly wallet: string;
+  /** The wallet the user left before, as in `Disconnected`, until this one is connected. */
+  readonly left?: string;
 }
 
 /** Read from storage, not confirmed by the wallet yet. Good enough to render with. */

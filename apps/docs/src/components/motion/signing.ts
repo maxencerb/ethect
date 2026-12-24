@@ -2187,7 +2187,7 @@ export const signing = {
             ["select", ["host", "last wallet"], "Wallet", "host"],
             ["Wallet", "eth_accounts", "Accounts", "[]"],
             ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
-            ["Wallet", "eth_chainId", "State", "Connected"],
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
           ],
         },
         names: ["Find", "Ask", "Prompt", "Connect"],
@@ -2208,7 +2208,7 @@ export const signing = {
       },
       {
         label: "Access revoked",
-        summary: "Try to reconnect after the user revoked account access.",
+        summary: "Outside a wallet, try to reconnect after the user revoked account access.",
         demo: {
           api: "Connection.reconnect → access revoked",
           moves: [

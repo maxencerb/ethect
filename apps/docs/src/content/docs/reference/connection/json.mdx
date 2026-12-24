@@ -77,7 +77,8 @@ Connection.fromJson("not json"); // { status: "disconnected" }
 | --- | --- |
 | `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e5…cffFb92266"],"chainId":1}`, each account in its EIP-55 form |
 | `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
-| `disconnected` otherwise, `connecting` | `{"v":1}` |
+| `disconnected` otherwise | `{"v":1}` |
+| `connecting` | that of `disconnected`: a prompt is no connection |
 
 | What is read | `fromJson` gives |
 | --- | --- |
@@ -138,7 +139,8 @@ Nothing is sent, and nothing is asked of a wallet: these are two pure functions.
 ```text
 toJson(state)
   connected, reconnecting   → {"v":1,"wallet":…,"accounts":[…in EIP-55],"chainId":…}
-  disconnected, with left   → {"v":1,"left":…}
+  disconnected or connecting, with left
+                            → {"v":1,"left":…}
   anything else             → {"v":1}
 
 fromJson(text)

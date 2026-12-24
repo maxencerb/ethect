@@ -4,7 +4,7 @@
  * ```text
  * connected, reconnecting   {"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}
  * disconnected              {"v":1,"left":"io.metamask"} when the user left a wallet, or {"v":1}
- * connecting                {"v":1}
+ * connecting                as disconnected: a prompt is no connection
  * ```
  */
 import { Option, Schema } from "effect";

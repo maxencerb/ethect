@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
 import type { MockProvider } from "../../src/testing.ts";
@@ -12,6 +12,7 @@ import {
   wallet as scripted,
 } from "../signer/wallet/scripted.ts";
 import { announcing, app, interrupted, listed, turn, watched } from "./app.ts";
+import { extension as installed, page } from "./page.ts";
 
 const disconnected: Connection.State = { status: "disconnected" };
 const connecting: Connection.State = { status: "connecting", wallet: "host.wallet" };
@@ -313,6 +314,301 @@ describe("Connection.reconnect: a wallet that hosts the page", () => {
       assert.strictEqual(provider.listenerCount("accountsChanged"), 0);
     }),
   );
+
+  it.effect("gives its provider once, silent first and then asked", () =>
+    Effect.gen(function* () {
+      for (const initial of [disconnected, stored("host.wallet")]) {
+        const provider = fresh();
+        let taken = 0;
+        const wallet = host(provider, {
+          provider: Effect.sync(() => {
+            taken++;
+            return provider;
+          }),
+        });
+        assert.deepStrictEqual(
+          yield* Connection.reconnect.pipe(app({ initial }, Wallets.of([wallet]))),
+          connectedTo("host.wallet"),
+        );
+        assert.strictEqual(taken, 1);
+      }
+    }),
+  );
+
+  it.effect("has as long to say its chain, once its user said yes", () => {
+    const provider = scripted({
+      eth_accounts: gives([]),
+      eth_requestAccounts: gives([alice]),
+      eth_chainId: () => Effect.never,
+    });
+    return Effect.gen(function* () {
+      const opening = yield* Effect.forkChild(Connection.reconnect);
+      yield* TestClock.adjust("2 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(opening), disconnected);
+    }).pipe(app(undefined, Wallets.of([host(provider)])));
+  });
+
+  it.effect("is connecting before the page that opened goes on", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(Connection.reconnect, { startImmediately: true });
+      assert.deepStrictEqual(yield* Connection.get, connecting);
+    }).pipe(app(undefined, Wallets.of([host(fresh())]))),
+  );
+
+  it.effect("lets whoever asks go when the layer is closed", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(
+        Connection.layer().pipe(Layer.provide(Wallets.of([host(known())]))),
+        scope,
+      );
+      yield* Scope.close(scope, Exit.void);
+      for (const asking of [Connection.reconnect, Connection.disconnect]) {
+        const fiber = yield* Effect.forkChild(Effect.provide(asking, context));
+        yield* turn;
+        assert.isDefined(fiber.pollUnsafe());
+      }
+    }),
+  );
+});
+
+describe("Connection.reconnect: a host whose id changes", () => {
+  // the wallet of an app that gives `window.ethereum` first, and announces it once it has loaded
+  const rainbow = installed("me.rainbow", "Rainbow");
+  const opened = Effect.gen(function* () {
+    const window = yield* page;
+    Object.assign(window, { ReactNativeWebView: {} });
+    return window;
+  });
+  const cases = { refuses: refusal, disconnects: Effect.succeed([alice]) };
+
+  for (const [name, answer] of Object.entries(cases)) {
+    it.effect(`is not asked again once its user ${name}: here, or on the next visit`, () =>
+      Effect.gen(function* () {
+        const window = yield* opened;
+        const provider = fresh(answer);
+        window.ethereum = provider;
+        const cookie = yield* Effect.gen(function* () {
+          yield* Connection.reconnect;
+          yield* Connection.disconnect;
+          const state = yield* Connection.get;
+          assert.deepStrictEqual(state, { status: "disconnected", left: "injected" });
+          window.install({ ...rainbow, provider });
+          yield* turn;
+          assert.deepStrictEqual(yield* Connection.reconnect, state);
+          return Connection.toCookie(state);
+        }).pipe(app(undefined, Wallets.browser));
+        const before = asked(provider).length;
+        const next = Connection.reconnect.pipe(
+          app({ initial: Connection.fromCookie(cookie) }, Wallets.browser),
+        );
+        assert.deepStrictEqual(yield* next, { status: "disconnected", left: "injected" });
+        assert.strictEqual(asked(provider).length, before);
+      }),
+    );
+  }
+
+  it.effect("is not asked by the page that opens before it says its name", () =>
+    Effect.gen(function* () {
+      const window = yield* opened;
+      const provider = fresh();
+      window.ethereum = provider;
+      const initial: Connection.State = { status: "disconnected", left: "me.rainbow" };
+      assert.deepStrictEqual(
+        yield* Connection.reconnect.pipe(app({ initial }, Wallets.browser)),
+        initial,
+      );
+      assert.deepStrictEqual(asked(provider), []);
+    }),
+  );
+});
+
+describe("Connection.reconnect: a user who does something meanwhile", () => {
+  const picked = (answer: Effect.Effect<unknown, unknown> = Effect.succeed([bob])) =>
+    listed("picked.wallet", fresh(answer));
+
+  /** The remembered wallet is waited for, the user acts, then the host shows up. */
+  const late = (act: Effect.Effect<unknown, unknown, Connection.Connection>) =>
+    Effect.gen(function* () {
+      const source = yield* announcing;
+      const provider = known();
+      return yield* Effect.gen(function* () {
+        yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("500 millis");
+        const click = yield* Effect.forkChild(act);
+        yield* turn;
+        yield* source.announce(host(provider));
+        yield* turn;
+        assert.isFalse(interrupted(click));
+        assert.deepStrictEqual(asked(provider), []);
+        return yield* Connection.get;
+      }).pipe(app({ initial: stored("io.metamask") }, source.layer));
+    });
+
+  it.effect("keeps what they did when a host shows up during the wait", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* late(Connection.connect(picked())),
+        connectedTo("picked.wallet", bob),
+      );
+      assert.deepStrictEqual(yield* late(Connection.connect(picked(Effect.never))), {
+        status: "connecting",
+        wallet: "picked.wallet",
+      });
+      assert.deepStrictEqual(yield* late(Connection.disconnect), {
+        status: "disconnected",
+        left: "io.metamask",
+      });
+    }),
+  );
+
+  it.effect("keeps the wallet they connect at the moment the page opens", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(Connection.reconnect, { startImmediately: true });
+      yield* Effect.forkChild(Connection.connect(picked()), { startImmediately: true });
+      yield* turn;
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("picked.wallet", bob));
+    }).pipe(app(undefined, Wallets.of([host(known())]))),
+  );
+
+  it.effect("takes no host by itself any more, when it runs again as well", () =>
+    Effect.gen(function* () {
+      const source = yield* announcing;
+      const provider = known();
+      yield* Effect.gen(function* () {
+        yield* Connection.reconnect;
+        yield* Connection.connect(picked());
+        yield* Connection.disconnect;
+        // a component mounted again
+        const state = yield* Connection.reconnect;
+        assert.deepStrictEqual(state, { status: "disconnected", left: "picked.wallet" });
+        yield* source.announce(host(provider));
+        yield* turn;
+        assert.deepStrictEqual(yield* Connection.reconnect, state);
+        assert.deepStrictEqual(asked(provider), []);
+      }).pipe(app(undefined, source.layer));
+    }),
+  );
+
+  // The remembered wallet was asked, and answers after the user acted.
+  const acts = {
+    "connected another wallet": {
+      act: Effect.asVoid(Effect.exit(Connection.connect(picked()))),
+      ends: () => connectedTo("picked.wallet", bob),
+      stays: false,
+    },
+    "is asked by another wallet": {
+      act: Effect.asVoid(Effect.exit(Connection.connect(picked(Effect.never)))),
+      ends: () => ({ status: "connecting", wallet: "picked.wallet" }) as const,
+      // it is connected behind the prompt, for a user who will refuse
+      stays: true,
+    },
+    "refused another wallet": {
+      act: Effect.asVoid(Effect.exit(Connection.connect(picked(refusal)))),
+      // the remembered wallet is what they are left with, when it has an account
+      ends: (id: string, gave: boolean) => (gave ? connectedTo(id) : disconnected),
+      stays: true,
+    },
+    disconnected: {
+      act: Connection.disconnect,
+      ends: (id: string) => ({ status: "disconnected", left: id }) as const,
+      stays: false,
+    },
+  } as const satisfies Record<
+    string,
+    {
+      readonly act: Effect.Effect<void, never, Connection.Connection>;
+      readonly ends: (id: string, gave: boolean) => Connection.State;
+      /** Whether the remembered wallet is connected all the same. */
+      readonly stays: boolean;
+    }
+  >;
+
+  for (const [name, { act, ends, stays }] of Object.entries(acts)) {
+    it.effect(`leaves a user who ${name} while the remembered wallet answers`, () =>
+      Effect.gen(function* () {
+        for (const hosting of [true, false]) {
+          for (const accounts of [[alice], []]) {
+            const answer = yield* Deferred.make<unknown>();
+            const provider = scripted({
+              eth_accounts: () => Deferred.await(answer),
+              eth_requestAccounts: gives([alice]),
+              eth_chainId: gives("0x1"),
+            });
+            const wallet = host(provider, { host: hosting });
+            yield* Effect.gen(function* () {
+              yield* Effect.forkChild(Connection.reconnect);
+              yield* turn;
+              assert.deepStrictEqual(asked(provider), ["eth_accounts"]);
+              yield* Effect.forkChild(act);
+              yield* turn;
+              yield* Deferred.succeed(answer, accounts);
+              yield* turn;
+              const state = yield* Connection.get;
+              assert.deepStrictEqual(state, ends("host.wallet", accounts.length > 0));
+              // nobody who acted gets a prompt they did not ask for
+              assert.notInclude(asked(provider), "eth_requestAccounts");
+              assert.strictEqual(
+                provider.listenerCount("accountsChanged"),
+                stays && accounts.length > 0 ? 1 : 0,
+              );
+            }).pipe(app({ initial: stored("host.wallet") }, Wallets.of([wallet])));
+          }
+        }
+      }),
+    );
+  }
+
+  it.effect("is not followed by a late host, when they acted while it was answering", () =>
+    Effect.gen(function* () {
+      const source = yield* announcing;
+      const answer = yield* Deferred.make<unknown>();
+      const provider = known();
+      const remembered = scripted({ eth_accounts: () => Deferred.await(answer) });
+      yield* source.announce(listed("io.metamask", remembered));
+      yield* Effect.gen(function* () {
+        const opening = yield* Effect.forkChild(Connection.reconnect);
+        yield* turn;
+        yield* Connection.disconnect;
+        yield* Deferred.succeed(answer, []);
+        yield* Fiber.join(opening);
+        yield* source.announce(host(provider));
+        yield* turn;
+        assert.deepStrictEqual(asked(provider), []);
+      }).pipe(app({ initial: stored("io.metamask") }, source.layer));
+    }),
+  );
+
+  it.effect("stays left in the cookie while they are asked by a click", () =>
+    Effect.gen(function* () {
+      const click = yield* Effect.forkChild(Connection.connect(picked(Effect.never)));
+      yield* turn;
+      const state = yield* Connection.get;
+      assert.deepStrictEqual(state, {
+        status: "connecting",
+        wallet: "picked.wallet",
+        left: "host.wallet",
+      });
+      // the page is loaded again with the prompt open
+      assert.deepStrictEqual(Connection.fromCookie(Connection.toCookie(state)), left);
+      yield* Fiber.interrupt(click);
+      assert.deepStrictEqual(yield* Connection.get, left);
+    }).pipe(app({ initial: left })),
+  );
+});
+
+describe("Connection.reconnect: a remembered wallet that breaks", () => {
+  it.effect("leaves the page disconnected", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+      assert.deepStrictEqual(yield* Connection.get, disconnected);
+    }).pipe(
+      app(
+        { initial: stored("broken") },
+        Wallets.of([{ id: "broken", name: "Broken", provider: Effect.die("a broken wallet") }]),
+      ),
+    ),
+  );
 });
 
 describe("Connection.reconnect: a host that shows up late", () => {
@@ -485,6 +781,104 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
         yield* Deferred.succeed(answer, undefined);
         yield* Deferred.await(done);
       }).pipe(app());
+    }),
+  );
+
+  it.effect("is ended for a wallet that is being asked, once it is asked no more", () =>
+    Effect.gen(function* () {
+      const events: Array<string> = [];
+      const phone: Wallets.Wallet = {
+        id: "phone",
+        name: "Phone",
+        // its user has the code of a session on screen
+        provider: Effect.onInterrupt(Effect.never, () => note("let go")),
+        disconnect: note("ended"),
+      };
+      function note(event: string) {
+        return Effect.sync(() => void events.push(event));
+      }
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(Connection.connect(phone));
+        yield* turn;
+        yield* Connection.disconnect;
+        assert.deepStrictEqual(events, ["let go", "ended"]);
+      }).pipe(app());
+      // the page asked it, and not a click
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(Connection.reconnect);
+        yield* turn;
+        yield* Connection.disconnect;
+        assert.deepStrictEqual(events.slice(2), ["let go", "ended"]);
+      }).pipe(app(undefined, Wallets.of([{ ...phone, host: true }])));
+    }),
+  );
+
+  it.effect("is ended for each wallet at once: the connected one is the one left", () => {
+    const first = phone();
+    const second = phone();
+    return Effect.gen(function* () {
+      yield* Connection.connect(first.wallet);
+      yield* Effect.forkChild(
+        Connection.connect({
+          ...second.wallet,
+          id: "other",
+          provider: Effect.succeed(fresh(Effect.never)),
+        }),
+      );
+      yield* turn;
+      yield* Connection.disconnect;
+      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "phone" });
+      assert.deepStrictEqual([first.session.ended, second.session.ended], [1, 1]);
+    }).pipe(app());
+  });
+
+  it.effect("is waited for by a click on the same wallet, and by no other", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const { session, wallet } = phone(Deferred.await(answer));
+      const provider = known();
+      const again = { ...wallet, provider: Effect.succeed(provider) };
+      yield* Effect.gen(function* () {
+        yield* Connection.connect(wallet);
+        yield* Effect.forkChild(Connection.disconnect);
+        yield* turn;
+        const click = yield* Effect.forkChild(Connection.connect(again));
+        yield* turn;
+        // the app shows it at once, and the wallet is asked nothing yet
+        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.deepStrictEqual(asked(provider), []);
+        // left again meanwhile: it is the same ending
+        yield* Effect.forkChild(Connection.disconnect);
+        yield* turn;
+        assert.isTrue(interrupted(click));
+        assert.strictEqual(session.ended, 1);
+        const last = yield* Effect.forkChild(Connection.connect(again));
+        yield* turn;
+        yield* Deferred.succeed(answer, undefined);
+        assert.deepStrictEqual(yield* Fiber.join(last), connectedTo("phone"));
+        yield* Connection.disconnect;
+        assert.strictEqual(session.ended, 2);
+      }).pipe(app());
+    }),
+  );
+
+  it.effect("asks for the list only to find a remembered wallet, and lets its caller give up", () =>
+    Effect.gen(function* () {
+      const silent = Layer.succeed(Wallets.Wallets)({ get: Effect.never, changes: Stream.never });
+      yield* Effect.gen(function* () {
+        yield* Connection.connect(phone().wallet);
+        yield* Connection.disconnect;
+        yield* Connection.disconnect;
+      }).pipe(app(undefined, silent));
+      yield* Effect.gen(function* () {
+        const leaving = yield* Effect.forkChild(Connection.disconnect);
+        yield* turn;
+        assert.deepStrictEqual(yield* Connection.get, {
+          status: "disconnected",
+          left: "io.metamask",
+        });
+        yield* Fiber.interrupt(leaving);
+      }).pipe(app({ initial: stored("io.metamask") }, silent));
     }),
   );
 });

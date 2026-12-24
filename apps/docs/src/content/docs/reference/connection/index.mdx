@@ -36,7 +36,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |
-| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), or else the remembered one, without a prompt. |
+| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), which may prompt, or else the remembered one, which does not. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
 | [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
@@ -61,7 +61,7 @@ Each is a layer, and each needs the one above it:
 | Type | `status` | Holds |
 | --- | --- | --- |
 | `Connection.Disconnected` | `"disconnected"` | `left`: the wallet the user left, if any |
-| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked |
+| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked. `left`, as before it was |
 | `Connection.Reconnecting` | `"reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
 | `Connection.Connected` | `"connected"` | `wallet`, `accounts` with the active one first, `chainId` |
 

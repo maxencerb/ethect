@@ -48,7 +48,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
-| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. |
+| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
 
 An injected wallet's `provider` is already there. A wallet that loads an SDK or opens a
@@ -98,12 +98,14 @@ const phone: Wallets.Wallet = {
 };
 ```
 
-- **It cannot fail.** The state is `disconnected` already: decide in the wallet what a failure
-  means.
+- **It cannot fail.** Handle its errors inside: the state is `disconnected` already.
 - **It sets its own limit.** `Connection.disconnect` waits for it, with no time limit. A wallet
-  that asks a server or a phone gives up by itself, as here.
-- **It works without `provider`.** The user may disconnect right after a reload, before the
+  that asks a server or a phone gives up by itself, as here. A `connect` to the same wallet waits
+  for it too, so that it opens a new session and not the one that is ending.
+- **It may run before `provider`.** The user may disconnect right after a reload, before the
   provider was asked for.
+- **It runs while the wallet is being asked too.** The user may give up just after the session was
+  opened.
 
 ## browser
 
@@ -170,8 +172,7 @@ const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
 
 A wallet that two sources know is listed once: the first one is kept.
 
-The layer needs what its sources need, and fails to build as they do. Provide a service to one
-source, or to all of them at once.
+If a source needs a service or can fail, so does the combined layer.
 
 ## map
 
@@ -250,7 +251,7 @@ No request is sent to any wallet: listing wallets asks them nothing.
   <Phase when="one turn of the event loop later">
     <Case when="`window.ethereum` exists, and no announced wallet has that object as its provider" gives='one more wallet: `{ id: "injected", name: "Browser wallet", provider }`' />
     <Case when="a wallet later announces that object" gives='`"injected"` is removed' />
-    <Case when="it is the host of the page">it does not wait for that turn</Case>
+    <Case when="`window.ethereum` is the host of the page">it does not wait for that turn</Case>
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>
