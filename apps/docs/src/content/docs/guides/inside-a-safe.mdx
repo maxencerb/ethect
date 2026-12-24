@@ -112,7 +112,7 @@ const Progress = ({ sentences }: { sentences: Stream.Stream<string, never, Servi
   <p>{useStream(sentences, "…")}</p>
 );
 ```
-```ts title="payments.ts" {11,20,24}
+```ts title="payments.ts" {11,20,23}
 import { Effect, Result, Schedule, Stream } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
