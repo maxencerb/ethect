@@ -25,7 +25,9 @@ const none = () => Effect.succeedNone;
  * not point back. Any other revert, and an answer that does not decode, is a
  * resolver that misbehaves.
  */
-const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsError>): Lookup<A> =>
+export const answered = <A>(
+  read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsError>,
+): Lookup<A> =>
   Effect.catchTags(Effect.asSome(read), {
     ResolverNotFound: none,
     ResolverNotContract: none,
@@ -42,13 +44,13 @@ const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsE
   });
 
 /** The name as ENSIP-15 spells it, or why it has no spelling. */
-const normalized = (name: string): Effect.Effect<string, EnsError> =>
+export const normalized = (name: string): Effect.Effect<string, EnsError> =>
   Effect.fromResult(
     Result.mapError(normalize(name), (reason) => invalidName(`Not a valid name: ${reason}`)),
   );
 
 /** The coin type of Ethereum (SLIP-44). */
-const ETH = 60;
+export const ETH = 60;
 
 /** Where the coin types of the other EVM chains start: `0x80000000 + chainId` (ENSIP-11). */
 const EVM = 0x80000000;
@@ -91,7 +93,7 @@ const decoded = <A>(fn: Fn.Fn<string, any, A, any, any>, data: Hex.Hex) =>
     resolver(`The resolver of the name answered what is not a record: ${message}`),
   );
 
-const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
+export const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
 
 /**
  * Some resolvers answer `addr(node, coinType)` with the address itself, as

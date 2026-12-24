@@ -2,6 +2,7 @@
 import {
   type Address,
   type Call,
+  type Hex,
   type RpcError,
   Transport,
   type TransportError,
@@ -42,6 +43,10 @@ expectType<Same<ReturnType<typeof Ens.address>, Lookup<Address.Address>>>();
 expectType<Same<ReturnType<typeof Ens.name>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.avatar>, Lookup<string>>>();
+expectType<Same<ReturnType<typeof Ens.resolver>, Lookup<Ens.Resolver>>>();
+expectType<Same<ReturnType<typeof Ens.records>, Effect.Effect<Ens.Records, Failure, Ens.Ens>>>();
+expectType<Same<ReturnType<typeof Ens.normalize>, Effect.Effect<string, Ens.Error>>>();
+expectType<Same<ReturnType<typeof Ens.namehash>, Effect.Effect<Hex.Hex, Ens.Error>>>();
 
 export const onBase = Ens.address("jesse.base.eth", { chainId: 8453 });
 export const primaryOnBase = Ens.name(user, { chainId: 8453 });
@@ -82,5 +87,6 @@ export const fixed = Layer.succeed(Ens.Ens)({
   name: () => Effect.succeed(Option.some("vitalik.eth")),
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedNone,
+  resolver: () => Effect.succeedNone,
 });
 expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();

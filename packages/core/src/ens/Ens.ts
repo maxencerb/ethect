@@ -7,6 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
+import type * as Hex from "../primitives/Hex.ts";
 import * as Service from "../transport/service.ts";
 // What a signature names is named through the public module: a program that exports what a
 // lookup gives, and emits its declarations, can then name it too.
@@ -15,11 +16,15 @@ import * as Avatar from "./avatar.ts";
 import { following } from "../call/ccip/following.ts";
 import { EnsError } from "./errors.ts";
 import * as Lookups from "./lookups.ts";
+import { namehash as nodeOf } from "./name.ts";
 import { read } from "./read.ts";
+import { type Records, recordsOf, type Resolver, resolverOf } from "./records.ts";
 import { mainnet } from "./resolver.ts";
 import type { Resolving } from "./resolving.ts";
 
 export { EnsError as Error };
+export { EACUnauthorizedAccountRoles } from "./records.ts";
+export type { Records, Resolver } from "./records.ts";
 
 type Lookup<A> = Effect.Effect<Option.Option<A>, EnsError | Transport.Error>;
 
@@ -37,6 +42,7 @@ export class Ens extends Context.Service<
     ) => Lookup<string>;
     readonly text: (name: string, key: string) => Lookup<string>;
     readonly avatar: (name: string) => Lookup<string>;
+    readonly resolver: (name: string) => Lookup<Resolver>;
   }
 >()("@ethect/core/Ens") {}
 
@@ -66,6 +72,61 @@ export const avatar = (
   name: string,
 ): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
   Ens.use((ens) => ens.avatar(name));
+
+/**
+ * The resolver of a name: the contract that answers for it, and how it takes a record. A name
+ * under another can have none of its own: it has its parent's, when that one answers for the
+ * names under it. To write, `Ens.records` gives the calls.
+ */
+export const resolver = (
+  name: string,
+): Effect.Effect<Option.Option<Resolver>, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.resolver(name));
+
+/**
+ * The calls that write the records of a name, for `Tx.send`. Its resolver is found first, and
+ * each call is the one that resolver takes. Nothing is sent by this: a call is data.
+ *
+ * ```ts
+ * const records = yield* Ens.records("alice.eth")
+ * yield* Tx.send(records.setText("url", "https://alice.example"))
+ * ```
+ *
+ * It fails with an `EnsError` `"Resolver"` for a name that has no resolver, and for one whose
+ * resolver has no function that writes on this chain.
+ *
+ * ```text
+ * service   Ens
+ * RPC       eth_call to the Universal Resolver, then to the resolver it finds
+ * ```
+ */
+export const records = (name: string): Effect.Effect<Records, EnsError | Transport.Error, Ens> =>
+  Effect.flatMap(resolver(name), (found) => recordsOf(name, found));
+
+/**
+ * The one spelling of a name (ENSIP-15): `Vitalik.ETH` is `vitalik.eth`. A name made to look
+ * like another fails, with the reason. Every lookup here does it by itself: this is for a name
+ * to show, to store or to compare.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const normalize = (name: string): Effect.Effect<string, EnsError> =>
+  Lookups.normalized(name);
+
+/**
+ * The node of a name (EIP-137): the 32 bytes the contracts of ENSv1 know it by. The name is
+ * normalised first: `Alice.ETH` has the node of `alice.eth`.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
+  Effect.map(Lookups.normalized(name), nodeOf);
 
 /**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
@@ -106,6 +167,7 @@ export const layer = (
         name: Lookups.name(resolving),
         text: Lookups.text(resolving),
         avatar: Avatar.avatar(resolving),
+        resolver: resolverOf(resolving),
       };
     }),
   );

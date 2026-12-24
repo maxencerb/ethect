@@ -54,6 +54,28 @@ export const resolve = Fn.view<[name: _, data: _, gateways: _]>()("resolveWithGa
   errors,
 });
 
+/**
+ * The resolver of a name, DNS-encoded: its own, else the one of the closest parent that has
+ * one (ENSIP-10). The zero address when there is none. For a name of ENSv1 it is a relay, the
+ * same for all of them, which says with {@link getResolver} the one it asks.
+ */
+export const findResolver = Fn.view<[name: _]>()("findResolver", {
+  inputs: [Abi.bytes],
+  outputs: { resolver: Abi.address, node: Abi.bytes32, offset: Abi.uint256 },
+});
+
+/** The resolver behind a relay, and whether it is on another chain (`ICompositeResolver`). */
+export const getResolver = Fn.view<[name: _]>()("getResolver", {
+  inputs: [Abi.bytes],
+  outputs: { resolver: Abi.address, offchain: Abi.bool },
+});
+
+/** Whether a contract has an interface (ERC-165). */
+export const supportsInterface = Fn.view<[id: _]>()("supportsInterface", {
+  inputs: [Abi.bytes4],
+  output: Abi.bool,
+});
+
 /** The primary name of an address on the chain of a coin type, checked to resolve back to it. */
 export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("reverseWithGateways", {
   inputs: [Abi.bytes, Abi.uint256, Abi.array(Abi.string)],
