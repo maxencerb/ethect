@@ -84,7 +84,8 @@ this one.
 What a transaction did cost, from its receipt. No node is asked.
 
 - **On a chain that is not of the OP Stack**, it is the cost of the gas alone.
-- **A deposit costs nothing on the L2.** Its gas was bought on Ethereum.
+- **A deposit costs nothing on the L2.** Its gas was bought on Ethereum. The transaction of type
+  `0x7d` that a sequencer adds at the end of a block costs nothing either: nobody sent it.
 
 It reads four fields that a chain of the OP Stack adds to a
 [receipt](/rpc/types/receipt/#fields): `l1Fee`, `operatorFeeScalar`, `operatorFeeConstant` and

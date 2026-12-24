@@ -105,13 +105,17 @@ export const estimate: <A, E, F>(
   return { gas: asked.gas, ...feeOf(asked.gas * priceOf(fees, base), l1, operator) };
 });
 
-/** The type of a deposit, which pays for nothing on the L2: its gas was bought on the L1. */
-const DEPOSIT = "0x7e";
+/**
+ * The transactions that pay for nothing: a deposit (`0x7e`), whose gas was bought on the L1, and
+ * what the sequencer adds at the end of a block (`0x7d`), which nobody sent. Their receipts
+ * hold the numbers of the operator all the same: those are the block's.
+ */
+const FREE: ReadonlyArray<Receipt.Receipt["type"]> = ["0x7e", "0x7d"];
 
 /** What the operator charged for the gas of a transaction, from the two numbers of its receipt. */
 const operatorOf = (receipt: Receipt.Receipt): bigint => {
   const { type, gasUsed, operatorFeeScalar, operatorFeeConstant, daFootprintGasScalar } = receipt;
-  if (type === DEPOSIT) return 0n;
+  if (FREE.includes(type)) return 0n;
   const scaled = gasUsed * (operatorFeeScalar ?? 0n);
   // the unit of the scalar changed with the fork that also wrote `daFootprintGasScalar` in receipts
   const charged = daFootprintGasScalar === undefined ? scaled / 1_000_000n : scaled * 100n;
