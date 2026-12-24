@@ -436,8 +436,11 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         );
         yield* looked(1);
         yield* Chain.drop(hash);
-        yield* skip(TWO_MINUTES);
-        yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { times: 5 });
+        // two minutes until the node is asked for it again, and two more once it says it has it not
+        for (const _ of ["had it", "forgot it"]) {
+          yield* skip(TWO_MINUTES);
+          yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { times: 4 });
+        }
         assert.isFalse(isDone(waiting));
         // the first look is over: the nonce is what is left to know it by
         const other = yield* Eth.sendTransaction({ ...request, to: alice, value: 0n, ...more });
