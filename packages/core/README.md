@@ -96,7 +96,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 |                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
 |                        | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
 |                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                             |
-| `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
+| `@ethect/core/chains`  | `mainnet`, `base` and thirty-one more chains, each with its public URLs and where Multicall3 is     |
 | `@ethect/core/ens`     | `Ens`: names                                                                                        |
 | `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
@@ -121,7 +121,7 @@ Alpha: the versions are published under the `alpha` tag of npm, and the API can 
 from one to the next. Everything is tested against anvil, and the reads of the JSON-RPC layer
 have also been run against Geth, reth, Erigon and Nethermind.
 
-It has no React package, no WalletConnect connector, ten chains only, and no unit helpers:
+It has no React package, no WalletConnect connector, and no unit helpers:
 Effect's `BigDecimal` does that. "Why ethect" has the whole list.
 
 ## License
