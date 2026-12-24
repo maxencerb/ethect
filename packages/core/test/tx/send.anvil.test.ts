@@ -427,6 +427,38 @@ anvil("Tx.send: several calls, with a local key", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("are sent one by one when the signer takes them, and not together", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* depositing();
+      const [pay] = calls;
+      const apart = ["atomic", "upgradeRejected", "gas"] as const;
+      // any other is about a call or its fields: alone, it would be refused too
+      const whole = ["capability", "signing", "simulation", "creation"] as const;
+      for (const reason of [...apart, ...whole]) {
+        const asked: Array<number> = [];
+        const sending = Tx.send([pay, pay]).pipe(
+          Effect.updateService(Signer.Sender, (sender) => ({
+            ...sender,
+            submit: (request) => {
+              asked.push(request.calls.length);
+              return request.calls.length === 1
+                ? sender.submit(request)
+                : Effect.fail(new Tx.Unsupported({ reason, message: "Not these" }));
+            },
+          })),
+        );
+        if (apart.some((each) => each === reason)) {
+          assert.strictEqual((yield* sending).length, 2, reason);
+          assert.deepStrictEqual(asked, [2, 1, 1], reason);
+        } else {
+          const error = yield* Effect.flip(sending);
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, reason);
+          assert.deepStrictEqual(asked, [2], reason);
+        }
+      }
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect('batch: "atomic" fails before anything is signed', () =>
     Effect.gen(function* () {
       const requests = Counting.make();

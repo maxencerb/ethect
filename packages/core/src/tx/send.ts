@@ -8,8 +8,9 @@
  *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) })
  *              without its check of the chain: the step was submitted on this transport
  *
- * One rule on top. Under batch "auto", a step of several calls that the signer refuses
- * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
+ * One rule on top. Under batch "auto", a step of several calls that cannot go together
+ * (TxUnsupported "atomic", "upgradeRejected" or "gas") is planned again with batch "never", and
+ * the loop goes on with those steps. Any other refusal ends the send: nothing went out.
  * ```
  */
 import { Effect } from "effect";
@@ -93,6 +94,9 @@ const sign = Effect.fnUntraced(
     Effect.mapError(signed, placed(first, [...receipts])),
 );
 
+/** The reasons that mean "not together": each call may still go alone. */
+const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
+
 /** The one rule: calls the signer refuses to take together are planned again, one each. */
 const signOrSplit = (
   options: SendOptions,
@@ -104,7 +108,7 @@ const signOrSplit = (
     ? sign(options, receipts, step, first)
     : Effect.catchIf(
         sign(options, receipts, step, first),
-        (error) => error instanceof TxUnsupported,
+        (error) => error instanceof TxUnsupported && APART.has(error.reason),
         () =>
           Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
             run(options, receipts, each, first),
