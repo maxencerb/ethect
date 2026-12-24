@@ -75,7 +75,7 @@ Written this way, a wallet that does not answer at one visit is forgotten: what 
 | `connected` | that wallet |
 | `connecting` to a wallet | that wallet as `asked`, beside the one that was connected, if one was |
 | `connecting`, then given up or refused | the wallet that was connected, if one was |
-| `disconnected` by the user or by the wallet | no wallet to ask, and the one the user `left` |
+| `disconnected` by the user, whether the wallet had answered or not, or by the wallet | no wallet to ask, and the one the user `left` |
 | `disconnected` since the wallet did not answer at this visit | what it had before: it is asked again at the next one |
 
 At the next visit, `reconnect` asks `asked` first, without a prompt. A user who approved on their

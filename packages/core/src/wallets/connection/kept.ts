@@ -32,7 +32,16 @@ export interface Kept {
   readonly asking?: Asking | undefined;
   /** The wallet `settled` is connected to. */
   readonly session?: Open | undefined;
+  /** The remembered wallet that gave nothing at this visit. It may still have the app connected. */
+  readonly unanswered?: string | undefined;
 }
+
+/** `now`, once the reconnection that started `from` ended in `to`, unless something else ended it. */
+export const settle = (now: Kept, from: Kept["settled"], to: Disconnected | Reconnecting): Kept => {
+  if (now.settled !== from) return now;
+  const missed = from.status === "reconnecting" && to.status === "disconnected";
+  return { ...now, settled: to, ...(missed && { unanswered: from.wallet }) };
+};
 
 /** What was shown last for a wallet being asked: the same state is the same object. */
 const connecting = new WeakMap<Asking, { readonly over: Kept["settled"]; state: Connecting }>();
@@ -52,8 +61,8 @@ export const shown = ({ asking, settled }: Kept): State => {
 };
 
 /** Disconnected by the user, who left the wallet that was connected, asked or remembered. */
-export const leaving = ({ settled, asking, session }: Kept): Disconnected => {
+export const leaving = ({ settled, asking, session, unanswered }: Kept): Disconnected => {
   const known = settled.status === "disconnected" ? settled.left : settled.wallet;
-  const left = session?.wallet.id ?? asking?.wallet.id ?? known;
+  const left = session?.wallet.id ?? asking?.wallet.id ?? known ?? unanswered;
   return left === undefined ? disconnected : { ...disconnected, left };
 };

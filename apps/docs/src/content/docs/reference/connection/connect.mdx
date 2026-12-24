@@ -127,7 +127,8 @@ const onDisconnect = Connection.disconnect.pipe(
 
 An installed wallet is asked nothing, and keeps the permission it gave. A wallet that keeps a
 session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
-A `connect` whose prompt is still open is given up, and its wallet ends what it opened too.
+A `connect` whose prompt is still open is given up, and its wallet ends what it opened too. So does
+a remembered wallet that did not answer at this visit: the next one asks it nothing.
 
 ## Returns
 

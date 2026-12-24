@@ -290,6 +290,66 @@ describe("Connection.remembered: what the cookie has", () => {
       assert.deepStrictEqual<unknown>(held(), { ...none, left: "one" });
     }),
   );
+
+  it.effect("nothing, once the user left the wallet that did not answer", () =>
+    Effect.gen(function* () {
+      const no = scripted({
+        eth_requestAccounts: () => Effect.fail({ code: 4001, message: "No" }),
+      });
+      const broken = scripted({
+        eth_accounts: gives([]),
+        eth_requestAccounts: () => Effect.fail({ code: -32603, message: "Broken" }),
+      });
+      const refused = Effect.exit(Connection.connect(listed("two", no)));
+      const ways = [
+        [listed("one", locked()), Effect.void],
+        [listed("one", locked()), refused],
+        // around the page, it was asked with a prompt
+        [{ ...listed("one", broken), host: true }, Effect.void],
+      ] as const;
+      for (const [wallet, first] of ways) {
+        const { held } = yield* holding();
+        let ended = 0;
+        const one = { ...wallet, disconnect: Effect.sync(() => void ended++) };
+        yield* Effect.gen(function* () {
+          yield* until("disconnected");
+          yield* turn;
+          yield* first;
+          yield* Connection.disconnect;
+          assert.deepStrictEqual(yield* Connection.get, { ...none, left: "one" });
+          yield* turn;
+        }).pipe(visit(Wallets.of([one])));
+        assert.strictEqual(ended, 1);
+        assert.deepStrictEqual<unknown>(held(), { ...none, left: "one" });
+
+        // the next visit asks nobody
+        const again = willing();
+        yield* Effect.andThen(turn, TestClock.adjust("4 seconds")).pipe(
+          visit(Wallets.of([listed("one", again)])),
+        );
+        assert.deepStrictEqual(asked(again), []);
+      }
+    }),
+  );
+
+  it.effect("the wallet that took the place of the one that did not answer, which is ended", () =>
+    Effect.gen(function* () {
+      const { held } = yield* holding();
+      let ended = 0;
+      const one = { ...listed("one", locked()), disconnect: Effect.sync(() => void ended++) };
+      yield* Effect.gen(function* () {
+        yield* until("disconnected");
+        yield* Connection.connect(listed("two", willing()));
+        yield* turn;
+        assert.strictEqual(ended, 1);
+        assert.deepStrictEqual<unknown>(held(), { ...stored, wallet: "two" });
+        // It is no longer the one to leave.
+        yield* Connection.disconnect;
+        assert.strictEqual(ended, 1);
+        assert.deepStrictEqual(yield* Connection.get, { ...none, left: "two" });
+      }).pipe(visit(Wallets.of([one])));
+    }),
+  );
 });
 
 describe("Connection.remembered", () => {

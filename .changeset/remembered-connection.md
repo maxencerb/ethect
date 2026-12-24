@@ -24,7 +24,7 @@ const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 const runtime = ManagedRuntime.make(App);
 ```
 
-It takes `reconnectTimeout`, and the options of `Connection.toCookie`. It also keeps a wallet that did not answer at one visit, because it was late or locked: that one is asked again at the next. The parts are still there, for another store.
+It takes `reconnectTimeout`, and the options of `Connection.toCookie`. It also keeps a wallet that did not answer at one visit, because it was late or locked: that one is asked again at the next, unless the user calls `Connection.disconnect`. The parts are still there, for another store.
 
 - **A user who approves on their phone after the page was closed is connected at the next visit.** What is stored has the wallet that was being asked, as `asked`, and `Connection.reconnect` asks it first, without a prompt.
 - **`Connection.cancel`** gives up the wallet that is being asked: its popup or its code goes, and the state is the one before.

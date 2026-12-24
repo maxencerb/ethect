@@ -50,7 +50,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { INJECTED, type Wallet as Listed, type Wallets } from "../service.ts";
-import { type Kept, shown } from "./kept.ts";
+import { type Kept, settle as settling, shown } from "./kept.ts";
 import {
   type Connected,
   type Disconnected,
@@ -133,7 +133,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
 
   /** Ends in `to` the reconnection that started `from`, unless something else ended it. */
   const settle = (from: Disconnected | Reconnecting, to: Disconnected | Reconnecting) =>
-    SubscriptionRef.update(kept, (now) => (now.settled === from ? { ...now, settled: to } : now));
+    SubscriptionRef.update(kept, (now) => settling(now, from, to));
 
   /** The first wallet that `wanted` finds, in the list now or in a later one. */
   const first = (wanted: Wanted) =>

@@ -14,7 +14,8 @@
  * connected                                  that wallet
  * connecting to B                            B as `asked`, beside the wallet that was connected, if one was
  * connecting, given up or refused            the wallet that was connected, if one was
- * disconnected by the user or by the wallet  nothing, and the wallet the user `left`
+ * disconnected by the user or by the wallet  nothing, and the wallet the user `left`, one that did not
+ *                                            answer at this visit included
  * disconnected since the wallet did not
  * answer at this visit                       what it had before: it is asked again at the next one
  * ```

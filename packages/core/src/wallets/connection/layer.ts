@@ -23,7 +23,8 @@
  *
  * disconnect              the wallet is let go, state → disconnected, `left`
  *                         the own `disconnect` of the connected wallet, of the one that was being
- *                         asked, and of those that were remembered
+ *                         asked, and of those that were remembered, one that did not answer at this
+ *                         visit included
  * ```
  */
 import {
@@ -46,10 +47,17 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
-import { type Asking, type Kept, leaving, type Open, shown } from "./kept.ts";
+import { type Asking, type Kept, leaving, type Open, settle, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
 import { beingAsked, Connection, noWallet } from "./service.ts";
-import { type Connected, disconnected, restored, type State } from "./state.ts";
+import {
+  type Connected,
+  type Disconnected,
+  disconnected,
+  type Reconnecting,
+  restored,
+  type State,
+} from "./state.ts";
 import { type Answer, answer, over, switchTo } from "./wallet.ts";
 
 // An event carries what the request of the same name answers.
@@ -75,10 +83,11 @@ export const layer = (
       const get = Effect.map(SubscriptionRef.get(kept), shown);
 
       /** The wallets that may keep something open for the app, by id, and how each is found. */
-      const holders = ({ asking, session, settled }: Kept) => {
+      const holders = ({ asking, session, settled, unanswered }: Kept) => {
         const found = new Map<string, Effect.Effect<Listed | undefined>>();
         // One that was stored may have it open without having been confirmed, or asked, here.
-        const stored = settled.status === "connected" ? [] : [settled.asked];
+        const stored = [unanswered];
+        if (settled.status !== "connected") stored.push(settled.asked);
         if (settled.status === "reconnecting") stored.push(settled.wallet);
         for (const wanted of stored) {
           if (wanted === undefined) continue;
@@ -167,14 +176,14 @@ export const layer = (
           const base = from(now);
           return base === undefined
             ? [undefined, now]
-            : [now, { ...base, settled: connected, session }];
+            : [now, { ...base, settled: connected, session, unanswered: undefined }];
         });
         if (before === undefined) {
           yield* Scope.close(session.scope, Exit.void);
           return false;
         }
         if (before.session !== undefined) yield* Scope.close(before.session.scope, Exit.void);
-        const others = holders({ settled: before.settled, session: before.session });
+        const others = holders({ ...before, asking: undefined });
         others.delete(wallet.id);
         yield* Effect.forEach(others, ([id, found]) => end(id, found), { discard: true });
         return true;
@@ -238,7 +247,7 @@ export const layer = (
       const ask = <E>(
         wallet: Listed,
         given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
-        over?: Pick<Kept, "settled"> & { readonly from: Kept["settled"] },
+        over?: { readonly from: Reconnecting; readonly settled: Disconnected },
       ) => {
         let asking: Asking | undefined;
         let showing = true;
@@ -260,9 +269,10 @@ export const layer = (
           change((now) => {
             const left = now.settled.status === "disconnected" ? now.settled.left : undefined;
             asking = { wallet, left };
-            const settled =
-              over !== undefined && now.settled === over.from ? over.settled : now.settled;
-            return { ...now, settled, asking };
+            return {
+              ...(over === undefined ? now : settle(now, over.from, over.settled)),
+              asking,
+            };
           }),
           () =>
             Effect.andThen(
