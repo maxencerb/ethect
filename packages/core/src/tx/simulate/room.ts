@@ -46,14 +46,14 @@ export const limits: (
     const limits = answered.calls.map(({ gasUsed }) => (gasUsed * 3n) / 2n);
     // the field a block has since Glamsterdam: before it, there is nothing to try
     if (answered.blockAccessListHash == null) return limits;
+    // nor when a call failed with no limit: the simulation ends with that failure
+    if (answered.calls.some(({ status }) => status === "failure")) return limits;
     for (let left = TRIES; left > 0; left -= 1) {
       const calls = simulated.calls.map((call, index) => ({ ...call, gas: limits[index]! }));
       const [tried] = yield* ask(
         simulateV1({ blockStateCalls: [{ ...simulated, calls }] }, block),
       ).pipe(Effect.orElseSucceed(() => []));
-      const short = answered.calls.findIndex(
-        ({ status }, index) => status === "success" && tried?.calls[index]?.status === "failure",
-      );
+      const short = tried?.calls.findIndex(({ status }) => status === "failure") ?? -1;
       if (short === -1) return limits;
       limits[short] = larger(limits[short]! * 2n, RAISED);
     }

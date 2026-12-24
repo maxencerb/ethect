@@ -66,6 +66,24 @@ anvil(
       }).pipe(Effect.provide(Alice)),
     );
 
+    it.effect("a call that reverts is run once: no limit is looked for", () =>
+      Effect.gen(function* () {
+        const counter = Counting.make();
+        const reverts = yield* deploy({ creation: "0x6005600c60003960056000f360006000fd" });
+        const calls = [
+          { to: bob.address, value: 1n },
+          { to: reverts, data: "0x" },
+        ] as const;
+        const error = yield* Tx.simulate(calls, {
+          from: alice.address,
+          method: "simulateV1",
+        }).pipe(counter.provide, Effect.flip);
+        assert.instanceOf(error, Tx.Reverted);
+        assert.strictEqual(error.call, 1);
+        assert.strictEqual(counter.count("eth_simulateV1"), 1);
+      }).pipe(Effect.provide(Alice)),
+    );
+
     it.effect("a node that measures once and refuses to try the limits changes nothing", () =>
       Effect.gen(function* () {
         let asked = 0;
