@@ -14,7 +14,7 @@ const reverted = (reason: Reason): string => {
   switch (reason._tag) {
     case "ExecutionFailed":
       // The router ran its commands, and one of them failed with an error of its own.
-      return reverted(Err.decode(errors, reason.message));
+      return reverted(Err.decode(errors, reason.message_));
     case "V3TooLittleReceived":
       return "The price moved more than your slippage allows. Try again, or allow more";
     case "TransactionDeadlinePassed":
