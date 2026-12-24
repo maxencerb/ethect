@@ -6,6 +6,7 @@ import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { blobbed, listed, ofEach, set, uncreatable } from "../internal/fields.ts";
+import { type Failure, unmeasured } from "../internal/halts.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -77,21 +78,22 @@ const KIND = "batch";
 
 /**
  * The gas to send a transaction with: what was set, or the node's estimate and
- * the margin of `Tx.GasMargin`, as a signer with a key asks for. A revert found while estimating
- * fails with what `reverted` makes of its data, and nothing is sent. `override` is the state the
+ * the margin of `Tx.GasMargin`, as a signer with a key asks for. A call that fails while it is
+ * estimated fails with what `reverted` makes of it, and nothing is sent. `override` is the state the
  * estimate runs on.
  */
 const gasOf = (
   request: TransactionRequest.TransactionRequest,
-  reverted: (data: Hex.Hex | undefined) => Reverted,
+  reverted: (failure: Failure) => Reverted,
   override?: StateOverride.StateOverride,
 ) =>
   request.gas !== undefined
     ? Effect.succeed(request.gas)
     : Batch.gasOf(request, override).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-          Effect.fail(reverted(data)),
-        ),
+        Effect.catchTag("RpcError", (error) => {
+          const failure = unmeasured(error);
+          return Effect.fail(failure === undefined ? error : reverted(failure));
+        }),
       );
 
 /** The node was asked to send: what is no refusal is no answer. */
@@ -133,7 +135,9 @@ const service = (
   ) =>
     Effect.gen(function* () {
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
-      const gas = yield* gasOf(request, (data) => lone(new Reverted({ call: 0, data }), alone));
+      const gas = yield* gasOf(request, (failure) =>
+        lone(new Reverted({ call: 0, ...failure }), alone),
+      );
       return yield* sending(ask(sendTransaction({ ...request, gas })));
     }).pipe(Effect.mapError(explained));
 
@@ -156,11 +160,13 @@ const service = (
           ),
           Effect.mapError((error) => {
             if (index === 0 || error._tag === "TxLost") return error;
-            const cause =
-              error._tag === "EstimateReverted"
-                ? reverted({ call: 0, data: error.data, alone: true }, { errors: [] }, [])
-                : error;
-            return new TxPartial({ sent: sent(), receipts: [], failedAt: index, cause });
+            const partial = { sent: sent(), receipts: [], failedAt: index };
+            if (error._tag !== "EstimateReverted") {
+              return new TxPartial({ ...partial, cause: error });
+            }
+            const { data, cause } = error;
+            const known = { call: 0, data, alone: true, ...(cause && { cause }) };
+            return new TxPartial({ ...partial, cause: reverted(known, { errors: [] }, []) });
           }),
         );
         hashes.push(hash);
@@ -190,7 +196,7 @@ const service = (
       const request = { ...Batch.request(from, batch), ...shared };
       const gas = yield* gasOf(
         request,
-        (data) => new Reverted(Batch.failure(data)),
+        ({ data, cause }) => new Reverted({ ...Batch.failure(data), ...(cause && { cause }) }),
         Batch.override(from),
       );
       const id = yield* batches.send(from, batch, { ...shared, gas }, sending);

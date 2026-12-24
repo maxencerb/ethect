@@ -5,9 +5,8 @@
  */
 import { Effect } from "effect";
 import * as RpcError from "../../errors/RpcError.ts";
-import { ask } from "../../internal/ask.ts";
+import * as OneBlock from "../../internal/oneBlock.ts";
 import { unserved } from "../../internal/unserved.ts";
-import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import { GasMargin, ofUsed } from "../../signer/local/gasMargin.ts";
@@ -29,15 +28,22 @@ export const outcome = ({ status, returnData, error, logs }: Simulate.Call): Out
   return { success: false, data: returnData, ...(said && { cause: said }) };
 };
 
+/** What the calls did, and what was run around them. */
+export interface Between extends Answer {
+  readonly before: Outcome | undefined;
+  /** Nothing when a call burnt the gas of the block. */
+  readonly after: Outcome | undefined;
+}
+
 /**
- * Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. `around`,
- * which changes nothing, is run before them and again after them: the outcomes then hold its two
- * too, the first and the last. The gas is that of the calls alone.
+ * Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed, but for one
+ * that left no gas to the next. `around`, which changes nothing, is run before them and again after
+ * them.
  */
 export const run: (
   simulated: Simulated,
   around?: TransactionRequest.TransactionRequest,
-) => Effect.Effect<Answer, NotServed | Error, Transport> = Effect.fnUntraced(function* (
+) => Effect.Effect<Between, NotServed | Error, Transport> = Effect.fnUntraced(function* (
   { from, calls, block, stateOverride, blockOverride, authorizationList },
   around,
 ) {
@@ -50,7 +56,7 @@ export const run: (
     ...(stateOverride && { stateOverrides: stateOverride }),
     calls: [...beside, ...requests, ...beside],
   };
-  const blocks = yield* ask(simulateV1({ blockStateCalls: [asked] }, block)).pipe(
+  const simulated = yield* OneBlock.run(asked, block).pipe(
     Effect.catchIf(unserved, (error) =>
       Effect.fail(
         new NotServed({
@@ -60,19 +66,23 @@ export const run: (
       ),
     ),
   );
-  // the last: a node fills the blocks up to a `number` that is pretended with empty ones
-  const simulated = blocks.at(-1);
-  if (simulated?.calls.length !== asked.calls.length) {
+  const done = simulated?.calls ?? [];
+  if (
+    simulated === undefined ||
+    (done.length !== asked.calls.length && done.at(-1)?.status !== "failure")
+  ) {
     return yield* new NotServed({
       why: "eth_simulateV1 did not answer for each call",
       lasting: true,
     });
   }
-  const first = beside.length;
-  const own = simulated.calls.slice(first, first + calls.length);
+  const [before, after] = around ? [done[0], done[calls.length + 1]] : [];
+  const own = done.slice(beside.length, beside.length + calls.length);
   const margin = yield* GasMargin;
   return {
-    outcomes: simulated.calls.map(outcome),
+    before: before && outcome(before),
+    outcomes: own.map(outcome),
+    after: after && outcome(after),
     // as a signer with a key sends several: each from what it used, which is less than it needs
     gas: own.map((call) => ofUsed(call, margin, simulated.gasLimit)),
   };

@@ -29,6 +29,7 @@ import {
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const zero = `0x${"00".repeat(20)}` as Address.Address;
+const burner = `0x${"fe".repeat(20)}` as Address.Address;
 
 /** A transaction with other fields, under the hash they have. */
 const having = Effect.fnUntraced(function* (
@@ -335,6 +336,14 @@ anvil("A Safe, one step at a time", (it) => {
       const { reason } = reverted as Tx.Reverted<never> & { readonly reason: Revert.Unknown };
       expect(reason).toMatchObject({ _tag: "RevertUnknown" });
       expect(Err.decode([Failed], reason.data!)).toMatchObject({ sender: safe, value: 3n });
+      // one that takes all the gas and says nothing, as the `assert` of an old contract
+      yield* Anvil.setCode(burner, "0xfe");
+      const burns = yield* Safe.sign(
+        yield* Safe.prepare(safe, [probe.set(3n), { to: burner }, { to: nobody }]),
+      );
+      const burnt = yield* Effect.flip(Safe.execute(burns));
+      expect(burnt).toMatchObject({ _tag: "TxReverted", call: 1 });
+      expect(burnt.message).toMatch(/reverted without data \(the node said: .*opcode/i);
       expect(yield* probe.value()).toBe(0n);
     }).pipe(as(alice)),
   );

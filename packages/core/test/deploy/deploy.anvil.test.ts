@@ -184,7 +184,7 @@ anvil("Deploy.deterministic", (it) => {
           yield* zeros(65_537).pipe(Deploy.deterministic(salt), Tx.send, Effect.flip),
         ] as const;
       }).pipe(Effect.provide(Alice), counting.provide);
-      assert.strictEqual(plain._tag, "RpcError");
+      assert.strictEqual(plain._tag, "TxReverted");
       assert.include(plain.message, "CreateContractSizeLimit");
       // the factory reverts with no data: what the node says of the contract is asked
       assert.strictEqual(through._tag, "TxReverted");
