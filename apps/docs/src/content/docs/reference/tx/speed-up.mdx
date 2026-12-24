@@ -164,6 +164,10 @@ A transaction priced by `gasPrice` keeps its type, and has its `gasPrice` raised
 - **After a cancellation left your program, nothing in it sends the payment again.** The signer
   forgets the first bytes [before the new ones leave](/reference/signer/nonces/#what-the-node-forgets).
   A `Tx.speedUp` with the pending of before sends nothing.
+- **Once a wait on the same transport said that it is over, nothing is sent in its place.** A reorg
+  that takes it back changes nothing: you may have signed the payment again.
+- **When all of them are lost**, the wait fails with one `Tx.Lost`. Its `nonce` is where to
+  [send the payment again](/reference/tx/failures/#sent-again-at-its-nonce).
 - **Another payment at that nonce is left alone.** After a `Tx.Lost`, the signer gives the nonce to
   the next send. Neither function then replaces that one, in the same program and on the same
   transport.
