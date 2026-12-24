@@ -32,11 +32,15 @@ export interface Options {
  * The link to the wallet, and how it is brought to a chain: what its `Signer` and its
  * `Sender` share. One at a time, a signature of either moves the wallet to its chain.
  */
-const linked = (provider: Eip1193.Provider, onWrongChain: Chain.OnWrongChain = "switch") =>
+const linked = (
+  provider: Eip1193.Provider,
+  onWrongChain: Chain.OnWrongChain = "switch",
+  told?: Chain.Told,
+) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(eip1193(provider));
     const wallet: Link = Effect.provideService(Transport, Context.get(context, Transport));
-    const chain = yield* Chain.make(wallet, onWrongChain);
+    const chain = yield* Chain.make(wallet, onWrongChain, told);
     const accounts = wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts")));
     return { wallet, chain, accounts };
   });
@@ -49,8 +53,9 @@ const linked = (provider: Eip1193.Provider, onWrongChain: Chain.OnWrongChain = "
 export const signer = (
   provider: Eip1193.Provider,
   options: Pick<Options, "onWrongChain"> = {},
+  told?: Chain.Told,
 ): Effect.Effect<Signer["Service"], never, Scope.Scope> =>
-  Effect.map(linked(provider, options.onWrongChain), ({ wallet, chain, accounts }) => ({
+  Effect.map(linked(provider, options.onWrongChain, told), ({ wallet, chain, accounts }) => ({
     accounts,
     ...Signing.messages(wallet, chain),
   }));
@@ -67,9 +72,10 @@ export const signer = (
 export const make = (
   provider: Eip1193.Provider,
   options: Options = {},
+  told?: Chain.Told,
 ): Effect.Effect<Both, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const { wallet, chain, accounts } = yield* linked(provider, options.onWrongChain);
+    const { wallet, chain, accounts } = yield* linked(provider, options.onWrongChain, told);
     return {
       signer: { accounts, ...Signing.messages(wallet, chain) },
       sender: {

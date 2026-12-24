@@ -113,7 +113,7 @@ const Strict = Signer.connected({ onWrongChain: "fail" });
 | on another chain | is asked to switch, then signs | `SignerError` `"ChainMismatch"`: it is not asked to switch |
 
 When the wallet switches, the [state](/reference/connection/state/) follows: its `chainId` is
-the wallet's new chain. The rest is as for
+the wallet's new chain, even when the wallet says no `chainChanged`. The rest is as for
 [`Signer.wallet`](/reference/signer/wallet/#a-wallet-on-another-chain).
 
 ## Returns
@@ -170,7 +170,7 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 - **`connecting` is not connected.** While a wallet is being asked, nothing is signed, even
   when another wallet was connected before.
 - **The chain is checked by the wallet's signer.** The `chainId` of the state is for your
-  app to show. Before each signature the wallet is asked where it is.
+  app to show. Before each signature the wallet is asked where it is, and the state has its answer.
 - **Nothing is thrown.** With no wallet, every function fails with a value.
 
 ## Errors

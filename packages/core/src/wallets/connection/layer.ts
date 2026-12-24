@@ -12,7 +12,9 @@
  *                         interrupted before the wallet gave its accounts: its own `cancel`
  *
  * accountsChanged(list)   the accounts. An empty list → disconnected
- * chainChanged(id)        the chain
+ * chainChanged(id)        the chain. After an answer that no event has said yet, one that says
+ *                         another chain may be late: eth_chainId tells
+ * a signature             the chain its signer was told by the wallet, before and after a switch
  * disconnect              eth_accounts: the wallet lost its chains, which may be for a moment
  *                           accounts → the accounts. None, or a failure → disconnected
  *
@@ -47,7 +49,7 @@ import { type Asking, type Kept, leaving, type Open, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
 import { Connection, noWallet } from "./service.ts";
 import { type Connected, disconnected, remembered, type State } from "./state.ts";
-import { type Answer, answer, over, switchTo } from "./wallet.ts";
+import { type Answer, answer, over, soonChainId, switchTo } from "./wallet.ts";
 
 // An event carries what the request of the same name answers.
 const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
@@ -65,6 +67,8 @@ export const layer = (
     Effect.gen(function* () {
       const wallets = yield* Wallets;
       const scope = yield* Effect.scope;
+      // For what an event of the wallet starts: with the clock and the loggers of the app.
+      const run = Effect.runForkWith(yield* Effect.context<never>());
       const kept = yield* SubscriptionRef.make<Kept>({
         settled: remembered(options.initial ?? disconnected),
       });
@@ -80,6 +84,60 @@ export const layer = (
             ? { ...now, settled: to(now.settled) }
             : now,
         );
+
+      /**
+       * The wallet of a session answered which chain it is on. A wallet answers in order, so of
+       * two switches at once the last answer is where it is.
+       */
+      const answered = (session: Open, chainId: number) =>
+        change((now) =>
+          now.session === session &&
+          now.settled.status === "connected" &&
+          now.settled.chainId !== chainId
+            ? { ...now, settled: { ...now.settled, chainId }, unsaid: (now.unsaid ?? 0) + 1 }
+            : now,
+        );
+
+      /**
+       * The wallet of a session says its chain changed. MetaMask says it up to a second after it
+       * answered, and says nothing of a chain it left at once. So while an answer waits for its
+       * event, one that says another chain is either late or the user's doing: the wallet is asked,
+       * for as long as it is the connected one. With no answer in 3 seconds, the event is believed.
+       */
+      const moved = Effect.fnUntraced(function* (session: Open, chainId: number) {
+        const before = yield* SubscriptionRef.modify(kept, (now): [number | undefined, Kept] => {
+          if (now.session !== session || now.settled.status !== "connected") {
+            return [undefined, now];
+          }
+          const { settled, unsaid = 0 } = now;
+          const left = Math.max(0, unsaid - 1);
+          return unsaid > 0 && settled.chainId !== chainId
+            ? [settled.chainId, { ...now, unsaid: left }]
+            : [undefined, { ...now, settled: { ...settled, chainId }, unsaid: left }];
+        });
+        if (before === undefined) return;
+        const asked = Effect.orElseSucceed(
+          over(session.provider)(soonChainId("3 seconds")),
+          () => chainId,
+        );
+        const settle = (is: number) =>
+          change((now) =>
+            // Unless the wallet said something else meanwhile.
+            now.session === session &&
+            now.settled.status === "connected" &&
+            now.settled.chainId === before
+              ? {
+                  ...now,
+                  settled: { ...now.settled, chainId: is },
+                  // The event was the last one: those that did not come never will.
+                  unsaid: is === chainId ? 0 : (now.unsaid ?? 0),
+                }
+              : now,
+          );
+        yield* Effect.flatMap(asked, settle).pipe(
+          Effect.forkIn(session.scope, { startImmediately: true }),
+        );
+      });
 
       /** The wallet of a session is gone: nothing listens to it any more. */
       const leave = (session: Open) =>
@@ -106,26 +164,26 @@ export const layer = (
         );
 
       // Called by the wallet, outside of any fiber. What it says of its accounts and its chain
-      // has changed the state when the listener returns. A payload that does not read says
-      // nothing.
+      // has changed the state when the listener returns, unless the wallet has to be asked. A
+      // payload that does not read says nothing.
       const hear = (session: Open) =>
         listen(session.provider, {
           accountsChanged: (payload) =>
-            void Effect.runFork(
+            void run(
               Option.match(accountsOf(payload), {
                 onNone: () => Effect.void,
                 onSome: holds(session),
               }),
             ),
           chainChanged: (payload) =>
-            void Effect.runFork(
+            void run(
               Option.match(chainOf(payload), {
                 onNone: () => Effect.void,
-                onSome: (chainId) => says(session, (connected) => ({ ...connected, chainId })),
+                onSome: (chainId) => moved(session, chainId),
               }),
             ),
           // It lasts as long as the layer, not as the wallet: closing the session is its to do.
-          disconnect: () => void Effect.runFork(Effect.forkIn(lost(session), scope)),
+          disconnect: () => void run(Effect.forkIn(lost(session), scope)),
         });
 
       /**
@@ -137,10 +195,17 @@ export const layer = (
         { provider, connected }: Answer,
         still: (now: Kept) => boolean,
       ) {
-        const session: Open = { wallet, provider, scope: yield* Scope.fork(scope) };
+        const session: Open = {
+          wallet,
+          provider,
+          scope: yield* Scope.fork(scope),
+          answered: (chainId) => answered(session, chainId),
+        };
         yield* Scope.provide(hear(session), session.scope);
         const replaced = yield* SubscriptionRef.modify(kept, (now) =>
-          still(now) ? [now.session, { ...now, settled: connected, session }] : [session, now],
+          still(now)
+            ? [now.session, { ...now, settled: connected, session, unsaid: 0 }]
+            : [session, now],
         );
         if (replaced !== undefined) yield* Scope.close(replaced.scope, Exit.void);
         return replaced !== session;
@@ -346,7 +411,7 @@ export const layer = (
         const asked = typeof chain === "number" ? chain : chain.id;
         const chainId = yield* over(wallet.provider)(switchTo(chain));
         // Not every wallet says `chainChanged`: the state has what the wallet answered.
-        yield* says(wallet, (connected) => ({ ...connected, chainId }));
+        yield* wallet.answered(chainId);
         if (chainId !== asked) {
           return yield* new SignerError({
             reason: "ChainMismatch",
