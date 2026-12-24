@@ -4,10 +4,23 @@ import { createPublicClient, custom, encodeFunctionData, parseAbi } from "viem";
 import { base as viemBase } from "viem/chains";
 import { buildProveWithdrawal } from "viem/op-stack";
 import { base, mainnet, optimism } from "../../src/chains.ts";
-import { Abi, Address, Call, Contract, Ev, Fn, type Hash, Transport, Tx } from "../../src/index.ts";
+import {
+  Abi,
+  Address,
+  Call,
+  Contract,
+  Ev,
+  Fn,
+  Hash,
+  type Hex,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
+import * as Bytes from "../../src/crypto/bytes.ts";
 import { OptimismPortal, Withdrawal } from "../../src/op-stack.ts";
 import { WithdrawalFinalized } from "../../src/op-stack/OptimismPortal.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
+import { storage } from "../harness/trie.ts";
 import {
   alice,
   as,
@@ -427,29 +440,74 @@ recorded(
   "prove takes no game in whose state the withdrawal is not, whatever the root says",
   Effect.gen(function* () {
     const withdrawal = yield* started(base, ON_BASE);
-    const games = gamesOf(yield* statusOf(withdrawal));
-    // a node that finds nothing in the slot of the withdrawal
-    const empty = Effect.updateService(Transport.Transport, (inner) =>
-      Transport.Transport.of({
-        ...inner,
-        request: (method, params) => {
-          if (method === "eth_chainId") return Effect.succeed("0x2105");
-          const answer = inner.request(method, params);
-          if (method !== "eth_getProof") return answer;
-          return Effect.map(answer, (proof) => {
-            const { storageProof, ...rest } = proof as { storageProof: ReadonlyArray<object> };
-            return {
-              ...rest,
-              storageProof: storageProof.map((slot) => ({ ...slot, value: "0x0" })),
-            };
-          });
-        },
-      }),
-    );
+    const [game] = gamesOf(yield* statusOf(withdrawal));
+    assert(game.at._tag === "Block");
+    interface Wire {
+      readonly storageProof: ReadonlyArray<{ readonly proof: ReadonlyArray<Hex.Hex> }>;
+    }
+    /** A node that answers something else about the storage of the withdrawals. */
+    const answering = (change: (proof: Wire) => object) =>
+      Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          ...inner,
+          request: (method, params) => {
+            if (method === "eth_chainId") return Effect.succeed("0x2105");
+            const answer = inner.request(method, params);
+            return method === "eth_getProof"
+              ? Effect.map(answer, (proof) => change(proof as Wire))
+              : answer;
+          },
+        }),
+      );
+    const slotsOf = (proof: Wire, change: object) => ({
+      ...proof,
+      storageProof: proof.storageProof.map((slot) => ({ ...slot, ...change })),
+    });
+
+    // a storage without the withdrawal, proved, and a game that claims it
+    const other = storage(new Map([[1n, 1n]]));
+    const { hash, stateRoot } = (yield* Eth.getBlockByNumber(game.at.number, false).pipe(
+      Transport.on(base),
+    ))!;
+    const claim = [FIRST, stateRoot, other.root, hash!].map((word) => word.slice(2)).join("");
+    const lie = { ...game, root: Hash.keccak256(Bytes.fromDigits(claim)) };
+    const without = answering((proof) => ({
+      ...slotsOf(proof, { value: "0x1", proof: other.prove("0".repeat(64)) }),
+      storageHash: other.root,
+    }));
     const none = yield* Effect.flip(
-      Withdrawal.prove(withdrawal, [games[0]]).pipe(empty, Transport.on(base)),
+      Withdrawal.prove(withdrawal, [lie]).pipe(without, Transport.on(base)),
     );
     assert.strictEqual(none._tag, "WithdrawalNoGame");
+
+    // the storage of the game, and a proof that does not hold there
+    const short = answering((proof) =>
+      slotsOf(proof, { proof: proof.storageProof[0]!.proof.slice(0, -1) }),
+    );
+    const cut = yield* Effect.flip(
+      Withdrawal.prove(withdrawal, [game]).pipe(short, Transport.on(base)),
+    );
+    assert(cut._tag === "ProofInvalid");
+    assert.strictEqual(cut.part, "storage");
+    assert.include(cut.message, "does not hold: it stops before its end");
+    // it is said whatever the other games fail with, and stops nothing when one of them is right
+    const elsewhere = { ...game, at: { _tag: "Block", number: 1n } as const };
+    for (const games of [
+      [game, lie],
+      [game, elsewhere],
+      [elsewhere, game],
+    ] as const) {
+      const said = yield* Effect.flip(
+        Withdrawal.prove(withdrawal, games).pipe(short, Transport.on(base)),
+      );
+      assert.strictEqual(said._tag, "ProofInvalid");
+    }
+
+    // the proof is what counts, and not the value that is written beside it
+    const call = yield* Withdrawal.prove(withdrawal, [game]).pipe(Transport.on(base));
+    const zero = answering((proof) => slotsOf(proof, { value: "0x0" }));
+    const same = yield* Withdrawal.prove(withdrawal, [game]).pipe(zero, Transport.on(base));
+    assert.deepStrictEqual(same.data.args, call.data.args);
   }),
 );
 

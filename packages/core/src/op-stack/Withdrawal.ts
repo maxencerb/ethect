@@ -42,10 +42,13 @@ import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
 import { pointAt } from "./withdrawal/blocks.ts";
 import { WithdrawalNoGame, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
+import type { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
 import { status as statusOf } from "./withdrawal/status.ts";
 
 export { WithdrawalNoGame as NoGame, WithdrawalUnsupported as Unsupported };
+// `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
+export type { ProofInvalid };
 
 /** A withdrawal that was started. */
 export interface Withdrawal {
@@ -335,7 +338,8 @@ export const watch = (
  * it is disputed, and a withdrawal proved with a false claim has to be proved again.
  *
  * A node keeps the state of the past for some time only. When it has the one of no game, this
- * fails with what the node answered.
+ * fails with what the node answered. It fails with `Proof.Invalid` when a game claims the state
+ * of the node, and the proof the node gave does not hold there: ask another node.
  *
  * ```text
  * service   Transport, of the L2
@@ -348,7 +352,7 @@ export const prove: (
   games: readonly [Game, ...Array<Game>],
 ) => Effect.Effect<
   Call.Write<void, ProveError>,
-  WithdrawalNoGame | Transport.UnknownChain | Transport.Error,
+  WithdrawalNoGame | ProofInvalid | Transport.UnknownChain | Transport.Error,
   Transport.Transport
 > = proveWith;
 
