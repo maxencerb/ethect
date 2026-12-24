@@ -96,8 +96,8 @@ const short = Amount.format(1_999_999n, 6, { digits: 2 }); // "1.99"
   is cut, toward zero, so nobody is shown more than they hold. A negative amount is then shown
   closer to zero than it is. By default every digit is written.
 - **Returns:** `` `${number}` ``, text that `Intl.NumberFormat` takes: digits, a point when
-  there is a fraction, a minus sign when the units are negative. There is no exponent, no
-  separator and no zero at the end.
+  there is a fraction, a minus sign below zero. There is no exponent, no separator and no zero
+  at the end of a fraction. When `digits` leaves only zeros, it is `"0"`, with no minus sign.
 - **With decimals no token has**, such as `NaN` or `-1`, it gives `"NaN"`. It has no error to
   give, and nobody takes that for an amount.
 
