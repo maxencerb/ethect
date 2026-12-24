@@ -51,6 +51,26 @@ describe("the page around", () => {
     }),
   );
 
+  it.effect("is one the browser says nothing of, when the page may not read who it is", () =>
+    Effect.gen(function* () {
+      const page = yield* opened;
+      const parent = framed(page);
+      const refuses = () => {
+        throw new DOMException("Blocked a frame from reading it", "SecurityError");
+      };
+      for (const location of [
+        Object.defineProperty({}, "ancestorOrigins", { get: refuses }),
+        { ancestorOrigins: Object.defineProperty([], 0, { get: refuses }) },
+      ]) {
+        Object.assign(page, { location });
+        const frame = around()!;
+        assert.isUndefined(frame.parent);
+        frame.post({ id: "1" }, "*");
+      }
+      assert.strictEqual(parent.posted.length, 2);
+    }),
+  );
+
   it.effect("is written to by its origin, and heard alone", () =>
     Effect.gen(function* () {
       const page = yield* opened;
