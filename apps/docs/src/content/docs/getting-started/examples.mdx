@@ -1,6 +1,6 @@
 ---
 title: Example apps
-description: Seven whole apps to run on your machine and copy. Five pages, in React or with no framework, and two programs for a server, each with its tests on a local chain.
+description: Eight whole apps to run on your machine and copy. Six pages, in React or with no framework, and two programs for a server, each with its tests on a local chain.
 ---
 
 Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, test
@@ -21,6 +21,7 @@ the local chain.
 | [`morpho-deposit`](https://github.com/maxencerb/ethect/tree/main/examples/morpho-deposit) | Deposit in a Morpho vault, and withdraw. React | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle of a transaction |
 | [`swap`](https://github.com/maxencerb/ethect/tree/main/examples/swap) | Swap tokens on Uniswap. React | twenty quotes in one request, a warning when the swap moves the price, a slippage |
 | [`sign-in`](https://github.com/maxencerb/ethect/tree/main/examples/sign-in) | Sign in with a wallet, and keep a list on the server. React | one prompt or two, a session in a cookie, two tabs, a server that restarts |
+| [`wallet`](https://github.com/maxencerb/ethect/tree/main/examples/wallet) | A wallet that apps connect to, and a small app to try it with. React | WalletConnect from both sides, a request in words before it is signed, a restart in the middle, two tabs |
 | [`portfolio`](https://github.com/maxencerb/ethect/tree/main/examples/portfolio) | What accounts hold on three chains. React, rendered on a server | one call per chain, ENS names, node URLs that stay on the server, a chain that is away |
 | [`indexer`](https://github.com/maxencerb/ethect/tree/main/examples/indexer) | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again |
 | [`keeper`](https://github.com/maxencerb/ethect/tree/main/examples/keeper) | A bot that liquidates positions of a Morpho market | many transactions at once, fees that are raised, a cancel, a budget, a crash |
@@ -50,6 +51,8 @@ What is in `src/` runs as it is.
 | what a person typed, and what a balance shows | [Amounts and decimals](/guides/amounts/) |
 | each failure in words | [Errors](/guides/errors/) |
 | a wallet whose user is the test | [Testing](/guides/testing/) |
+| a wallet that apps connect to | [Make a WalletConnect wallet](/guides/walletconnect-wallet/) |
+| what a transaction does, before it is signed | [Simulate before sending](/guides/simulation/) |
 | who the visitor is, checked by a server | [Sign in with Ethereum](/guides/sign-in/) |
 | many reads in one request | [Read many things at once](/guides/reading/) |
 | several chains at once | [Several chains](/guides/multi-chain/) |

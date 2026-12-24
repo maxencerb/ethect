@@ -1,6 +1,6 @@
 # Examples
 
-Seven apps to read, run, and copy to start your own. Each is a folder with its own README.
+Eight apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -8,6 +8,7 @@ Seven apps to read, run, and copy to start your own. Each is a folder with its o
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
 | [`sign-in`](./sign-in)               | Sign in with a wallet, in React, with its server     | one prompt or two, a session in a cookie, a key, a smart account and a Safe               |
+| [`wallet`](./wallet)                 | A wallet that apps connect to, in React              | WalletConnect from both sides, a request in words, a restart in the middle, two tabs      |
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                                |
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash              |
@@ -23,7 +24,8 @@ the variables of your shell from a script. The commands of the READMEs that take
 `vp install` builds the library, which the apps read from its `dist`. After a change of it, or a pull,
 `vp run @ethect/core#build` builds it again. The script `dev` of an app does it for you.
 
-From the root, `vp run examples` builds the library, then type checks and tests all of them.
+From the root, `vp run examples` builds the library, then type checks and tests all of them. It builds
+`@ethect/walletconnect` too, which `wallet` reads.
 
 ## How they are written
 
@@ -40,6 +42,8 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 | `Erc20` reads the `approve` of USDT                             | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`         |
 | the library has a reason for a wallet without ether for the gas | `errors.ts`, `weth/src/main.ts`            | `feat/send-errors`        |
 | a revert is read on the block it was mined in                   | `swap/src/swap.ts`                         | `fix/replay-block`        |
+| `Wallet.pair` says that the relay is away                       | `wallet/src/ethect.ts`                     | none yet                  |
+| the node is asked for the nonce, whatever sends a transaction   | `wallet/src/nonces.ts`                     | none yet                  |
 | `TestWallet` gives gas a margin                                 | `devnet/src/wallets.ts`                    | none yet                  |
 
 ## `devnet`
