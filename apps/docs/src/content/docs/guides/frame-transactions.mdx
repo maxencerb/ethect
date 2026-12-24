@@ -158,14 +158,14 @@ const depositAndTip = (key: Redacted.Redacted<string>, usdc: Address.Address, va
 The receipt of a frame transaction says how each frame ended, at the place you wrote it.
 
 ```ts {6-7}
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Hash } from "@ethect/core";
 import { FrameTx } from "@ethect/core/experimental";
 
 const outcomes = Effect.fnUntraced(function* (hash: Hash.Hash) {
   const receipt = yield* FrameTx.receipt(hash);
-  return receipt?.frames.map((frame) => frame.outcome) ?? "in no block yet";
-  // ["succeeded", "succeeded", "rolledBack", "failed", "succeeded"]
+  return Option.map(receipt, ({ frames }) => frames.map((frame) => frame.outcome));
+  // none in no block yet, or ["succeeded", "succeeded", "rolledBack", "failed", "succeeded"]
 });
 ```
 
@@ -197,7 +197,7 @@ Hegotá, has no date.
 
 | May change | What it is today | What would change for you |
 | --- | --- | --- |
-| the encoding | RLP. SSZ is proposed for the next test network | the bytes of `FrameTx.encode`, and the hash |
+| the encoding | RLP. SSZ is proposed for the next test network | the bytes of `FrameTx.serialize`, and the hash |
 | the gas limits | two for each frame: execution, and what it adds to the state | [`Frame.Gas`](/reference/experimental/frame/#framegas), if you set them |
 | the base cost | 9,000 gas in the text, 12,000 on `hegota-devnet-1` | `FrameTx.maxGas` is 3,000 too low there: leave room in a `maxFee` you set |
 | the nonce | one per account. Several at once is another proposal, [EIP-8250](https://eips.ethereum.org/EIPS/eip-8250) | one transaction waiting at a time |

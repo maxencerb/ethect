@@ -9,12 +9,12 @@
  * submit    to the network, and its hash            Transport
  * ```
  *
- * `check`, `hash`, `encode`, `decode` and `maxGas` are arithmetic. `get` and `receipt` read one
+ * `check`, `hash`, `serialize`, `parse` and `maxGas` are arithmetic. `get` and `receipt` read one
  * from a node. `FrameSigner` does all of it behind `Tx.send`.
  *
  * What this module exports can change in any release.
  */
-import { Effect, Result } from "effect";
+import { Effect, type Option, Result } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -154,33 +154,53 @@ export const sign: (
 export const submit = (
   transaction: Signed,
 ): Effect.Effect<Hash.Hash, FrameTxInvalid | SignerError | Transport.Error, Transport.Transport> =>
-  Effect.fromResult(Result.all({ raw: encode(transaction), hash: hash(transaction) })).pipe(
+  Effect.fromResult(
+    Result.all({ raw: serializeResult(transaction), hash: hashResult(transaction) }),
+  ).pipe(
     Effect.tap(() => onChain(transaction.chainId)),
     Effect.flatMap(deliver),
   );
 
+/** {@link check} as a `Result`, for code that is not inside an `Effect`. */
+export const checkResult = <T extends Unsigned | Signed>(
+  transaction: T,
+): Result.Result<T, FrameTxInvalid> => checked(transaction);
+
 /** The transaction, when the rules of the text hold: those that need no node. */
 export const check = <T extends Unsigned | Signed>(
   transaction: T,
-): Result.Result<T, FrameTxInvalid> => checked(transaction);
+): Effect.Effect<T, FrameTxInvalid> => Effect.fromResult(checked(transaction));
+
+/** {@link hash} as a `Result`. */
+export const hashResult = (
+  transaction: Unsigned | Signed,
+): Result.Result<Hash.Hash, FrameTxInvalid> => Result.map(hashes(transaction), (all) => all[32]);
 
 /**
  * What is signed, and what a node knows the transaction by: SHAKE256 of its bytes without its
  * proofs. The same before it is signed and after.
  */
-export const hash = (transaction: Unsigned | Signed): Result.Result<Hash.Hash, FrameTxInvalid> =>
-  Result.map(hashes(transaction), (all) => all[32]);
+export const hash = (transaction: Unsigned | Signed): Effect.Effect<Hash.Hash, FrameTxInvalid> =>
+  Effect.fromResult(hashResult(transaction));
 
-/** The bytes a node takes. */
-export const encode = (transaction: Signed): Result.Result<Hex.Hex, FrameTxInvalid> =>
+/** {@link serialize} as a `Result`. */
+export const serializeResult = (transaction: Signed): Result.Result<Hex.Hex, FrameTxInvalid> =>
   Result.map(Result.map(checked(transaction), written), Hex.fromBytes);
 
-/** Reads the bytes of a transaction. {@link encode} gives the same bytes back. */
-export const decode = (bytes: Hex.Hex): Result.Result<Signed, FrameTxInvalid> =>
+/** The bytes a node takes. */
+export const serialize = (transaction: Signed): Effect.Effect<Hex.Hex, FrameTxInvalid> =>
+  Effect.fromResult(serializeResult(transaction));
+
+/** {@link parse} as a `Result`. */
+export const parseResult = (raw: Hex.Hex): Result.Result<Signed, FrameTxInvalid> =>
   Result.flatMap(
-    Result.mapError(Hex.toBytesResult(bytes), ({ message }) => new FrameTxInvalid({ message })),
+    Result.mapError(Hex.toBytesResult(raw), ({ message }) => new FrameTxInvalid({ message })),
     read,
   );
+
+/** Reads the bytes of a transaction. {@link serialize} gives the same bytes back. */
+export const parse = (raw: Hex.Hex): Effect.Effect<Signed, FrameTxInvalid> =>
+  Effect.fromResult(parseResult(raw));
 
 /** The most gas it can use, of both kinds: `maxFee` covers it at the base fee of its block. */
 export const maxGas = (transaction: Unsigned | Signed): bigint => {
@@ -189,7 +209,7 @@ export const maxGas = (transaction: Unsigned | Signed): bigint => {
 };
 
 /**
- * A frame transaction by its hash, pending or in a block. `null` when the node does not know it.
+ * A frame transaction by its hash, pending or in a block: none when the node does not know it.
  * One of another type fails with `FrameTx.Invalid`. What a later text adds is given as its number,
  * where there is a place for it: {@link check} says whether it could be sent.
  *
@@ -200,11 +220,11 @@ export const maxGas = (transaction: Unsigned | Signed): bigint => {
  */
 export const get: (
   hash: Hash.Hash,
-) => Effect.Effect<Signed | null, FrameTxInvalid | Transport.Error, Transport.Transport> =
+) => Effect.Effect<Option.Option<Signed>, FrameTxInvalid | Transport.Error, Transport.Transport> =
   Known.transaction;
 
 /**
- * The receipt of a frame transaction, with what became of each frame. `null` when it is in no
+ * The receipt of a frame transaction, with what became of each frame: none when it is in no
  * block. One that failed is given too: `Tx.receipt` and `Tx.wait` fail for it.
  *
  * ```text
@@ -214,5 +234,5 @@ export const get: (
  */
 export const receipt: (
   hash: Hash.Hash,
-) => Effect.Effect<Receipt | null, FrameTxInvalid | Transport.Error, Transport.Transport> =
+) => Effect.Effect<Option.Option<Receipt>, FrameTxInvalid | Transport.Error, Transport.Transport> =
   Known.receipt;

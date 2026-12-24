@@ -3,7 +3,7 @@
  * (geth, reth and ethrex, `hegota-devnet-1`): what they leave out is absent, whether they say
  * `null` or nothing.
  */
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { ask } from "../../internal/ask.ts";
 import type { _ } from "../../internal/names.ts";
 import { nullish } from "../../internal/schema.ts";
@@ -110,12 +110,14 @@ export const has = (
 ): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
   Effect.map(ask(getTransaction(hash)), (found) => found !== null);
 
-/** The transaction of a hash. `null` when the node does not know it. */
+/** The transaction of a hash: none when the node does not know it. */
 export const transaction = (
   hash: Hash.Hash,
-): Effect.Effect<Signed | null, FrameTxInvalid | Transport.Error, Transport.Transport> =>
+): Effect.Effect<Option.Option<Signed>, FrameTxInvalid | Transport.Error, Transport.Transport> =>
   Effect.flatMap(ask(getTransaction(hash)), (found) =>
-    found === null ? Effect.succeed(null) : Effect.fromResult(read(hash, found)),
+    found === null
+      ? Effect.succeedNone
+      : Effect.fromResult(Result.map(read(hash, found), Option.some)),
   );
 
 /** The statuses of a frame. Any other is of a later text. */
@@ -174,11 +176,11 @@ const inBlock = Effect.fnUntraced(function* (hash: Hash.Hash) {
   return { sent, receipt };
 });
 
-/** The receipt of a hash. `null` when it is in no block. */
+/** The receipt of a hash: none when it is in no block. */
 export const receipt = (
   hash: Hash.Hash,
-): Effect.Effect<Receipt | null, FrameTxInvalid | Transport.Error, Transport.Transport> =>
-  Effect.map(inBlock(hash), (found) => found?.receipt ?? null);
+): Effect.Effect<Option.Option<Receipt>, FrameTxInvalid | Transport.Error, Transport.Transport> =>
+  Effect.map(inBlock(hash), (found) => Option.fromNullishOr(found?.receipt));
 
 /** A transaction that is in a block, and its receipt. `null` when it is in none. */
 export const mined = (

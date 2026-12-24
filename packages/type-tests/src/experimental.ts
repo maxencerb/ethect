@@ -10,7 +10,7 @@ import {
   Tx,
 } from "@ethect/core";
 import { Frame, FrameSigner, FrameTx, Prover } from "@ethect/core/experimental";
-import { Effect, type Layer, type Redacted } from "effect";
+import { Effect, type Layer, Option, type Redacted, type Result } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 declare const key: Redacted.Redacted<string>;
@@ -58,7 +58,7 @@ export const byHand = Effect.gen(function* () {
   });
   expectType<Same<typeof transaction, FrameTx.Unsigned>>();
   // @ts-expect-error it is not signed
-  FrameTx.encode(transaction);
+  FrameTx.serialize(transaction);
   const signed = yield* FrameTx.sign(transaction);
   expectType<Same<typeof signed, FrameTx.Signed>>();
   return yield* FrameTx.submit(signed);
@@ -93,9 +93,24 @@ export const other: Prover.Prover = {
   prove,
 };
 
-// --- read back: `null` for one the node does not have ---
+// --- read back: none for one the node does not have ---
 export const outcomes = Effect.gen(function* () {
   const receipt = yield* FrameTx.receipt(hash);
-  return receipt?.frames.map(({ outcome }) => (outcome === "failed" ? "no" : "yes")) ?? [];
+  return Option.match(receipt, {
+    onNone: () => [],
+    onSome: ({ frames }) => frames.map(({ outcome }) => (outcome === "failed" ? "no" : "yes")),
+  });
 });
 expectType<Same<Effect.Success<typeof outcomes>, Array<"no" | "yes">>>();
+
+// --- its bytes, as `Transaction` gives those of the other types: an effect, and a `Result` beside ---
+declare const signed: FrameTx.Signed;
+expectType<Same<ReturnType<typeof FrameTx.serialize>, Effect.Effect<Hex.Hex, FrameTx.Invalid>>>();
+expectType<
+  Same<ReturnType<typeof FrameTx.parse>, Effect.Effect<FrameTx.Signed, FrameTx.Invalid>>
+>();
+expectType<Same<ReturnType<typeof FrameTx.hash>, Effect.Effect<Hash.Hash, FrameTx.Invalid>>>();
+export const checkedOf = FrameTx.check(signed);
+expectType<Same<typeof checkedOf, Effect.Effect<FrameTx.Signed, FrameTx.Invalid>>>();
+export const checkedNow = FrameTx.checkResult(signed);
+expectType<Same<typeof checkedNow, Result.Result<FrameTx.Signed, FrameTx.Invalid>>>();

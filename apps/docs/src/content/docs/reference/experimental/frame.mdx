@@ -92,8 +92,8 @@ const sponsored = (sponsor: Address.Address, call: Call.Call<unknown, never> & {
 The sponsor signs the whole transaction: check every frame first. Its proof counts for each frame
 that asks its account, whether to send or to pay.
 
-geth, reth and ethrex refuse such a transaction when anyone sends it to them today. It can be
-[encoded](/reference/experimental/frame-tx/#encode), for a block builder that takes it.
+geth, reth and ethrex refuse such a transaction when anyone sends it to them today. Its
+[bytes](/reference/experimental/frame-tx/#serialize) can go to a block builder that takes it.
 
 ## expiry
 
