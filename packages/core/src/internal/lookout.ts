@@ -19,6 +19,8 @@ export interface Over {
    * transaction is at its nonce. Or nobody knows.
    */
   readonly became: "mined" | "outrun" | "lost";
+  /** What took its nonce, when that is known. */
+  readonly by?: Hash.Hash | undefined;
 }
 
 interface Lookout {

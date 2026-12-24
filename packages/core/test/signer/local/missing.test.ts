@@ -33,8 +33,8 @@ const refused = (fields: Tx.Fields = open) =>
   Effect.flip(submit(alice.address, [pay(bob.address)], { fields }));
 
 /** What a wait tells the signer once it is over. */
-const told = (hash: Hash.Hash, became: Lookout.Over["became"], nonce?: number) =>
-  Lookout.tell({ hash, nonce, became }, nonce === undefined ? undefined : alice.address);
+const told = (hash: Hash.Hash, became: Lookout.Over["became"], nonce?: number, by?: Hash.Hash) =>
+  Lookout.tell({ hash, nonce, became, by }, nonce === undefined ? undefined : alice.address);
 
 /** The look a wait has done at each head. */
 const waits = Effect.andThen(Lookout.look(alice.address), TestClock.adjust(1));
@@ -489,13 +489,35 @@ describe("what a wait says of a nonce, and what is kept there", () => {
     const node = pool();
     return Effect.gen(function* () {
       const { hashes } = yield* send(set, 1000n);
-      yield* send(instead(0), 2000n);
-      yield* told(hashes[0]!, "outrun", 0);
+      const other = yield* send(instead(0), 2000n);
+      yield* told(hashes[0]!, "outrun", 0, other.hashes[0]);
       yield* node.forget(0);
       yield* send(open, 1n);
       assert.deepStrictEqual(node.paid(), [2000n, 1n]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
+
+  // whoever waits is told that the payment is over, and signs it again: what was to be mined in its
+  // place would pay a second time
+  for (const [how, by] of [
+    ["the payment reverted", undefined],
+    ["another program took the nonce", `0x${"02".repeat(32)}`],
+  ] as const) {
+    it.effect(`more fees for a payment, and ${how}: neither is sent again`, () => {
+      const node = pool();
+      return Effect.gen(function* () {
+        const { hashes } = yield* send(set, 1000n);
+        yield* send(instead(0), 1000n);
+        yield* told(hashes[0]!, "outrun", 0, by);
+        const again = yield* send(set, 1000n);
+        assert.deepStrictEqual(again.nonces, [1]);
+        yield* node.forget(0, 1);
+        yield* Effect.exit(send(open, 1n));
+        yield* waits;
+        assert.strictEqual(node.sends.filter((raw) => nonceOf(raw) === 0).length, 2);
+      }).pipe(node.provide, Effect.provide(Alice));
+    });
+  }
 
   it.effect("mined for a first wait, lost for a second: its nonce is free again", () => {
     const node = pool();

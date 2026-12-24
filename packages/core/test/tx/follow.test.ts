@@ -1825,15 +1825,15 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
 
   /** A signer of alice that sent these, and keeps what it hears. */
   const listening = (chainId = 1, sent = new Map<Hash.Hash, number>()) => {
-    const told: Array<readonly [Hash.Hash, string, number | undefined]> = [];
+    const told: Array<readonly [Hash.Hash, string, number | undefined, by?: Hash.Hash]> = [];
     const state = { looks: 0, quiet: Effect.void as Effect.Effect<void> };
     const leave = Lookout.leave({
       account: alice,
       chainId,
       look: Effect.sync(() => void state.looks++),
       quiet: Effect.suspend(() => state.quiet),
-      over: ({ hash, became, nonce }) => {
-        told.push([hash, became, nonce]);
+      over: ({ hash, became, nonce, by }) => {
+        told.push(by === undefined ? [hash, became, nonce] : [hash, became, nonce, by]);
         return sent.get(hash);
       },
     });
@@ -1877,7 +1877,7 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
     Effect.gen(function* () {
       const node = scriptedNode();
       taken(node, { value: "0x2" });
-      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5]]);
+      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5, B]]);
     }),
   );
 
@@ -1886,6 +1886,14 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
       const node = scriptedNode();
       taken(node, {});
       assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[B, "mined", 5]]);
+    }),
+  );
+
+  it.effect("its nonce is taken by what may do the same: it is over, and by which one", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      taken(node, { type: "0x7f" });
+      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5, B]]);
     }),
   );
 
