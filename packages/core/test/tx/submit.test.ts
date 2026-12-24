@@ -84,7 +84,7 @@ describe("Tx.submit: what the signer is asked", () => {
     }),
   );
 
-  it.effect("a step is submitted without planning: the node and the signer say nothing first", () =>
+  it.effect("a step is submitted without planning: the signer says nothing first", () =>
     Effect.gen(function* () {
       const signer = taking();
       const step: Tx.Step = {
@@ -94,7 +94,6 @@ describe("Tx.submit: what the signer is asked", () => {
         from: bob,
         chainId: 10,
       };
-      // `onChain` would die on any request but eth_chainId, and that one is not needed either
       yield* Tx.submit(step).pipe(signer.provide, onChain(1));
       const [request] = signer.asked.submits;
       assert.deepStrictEqual(

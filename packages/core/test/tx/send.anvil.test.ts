@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Schedule } from "effect";
 import { Abi, type Address, Call, Err, Fn, Revert, RpcError, Signer, Tx } from "../../src/index.ts";
-import { Eth, Txpool } from "../../src/rpc.ts";
+import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -476,6 +476,7 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
         max: Abi.uint256,
       }) {}
       const to = `0x${"9b".repeat(20)}` as Address.Address;
+      yield* Anvil.setCode(to, "0x00");
       const calls = [
         { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [Elsewhere] })() },
         { to: vault, data: Vault.deposit(CAP + 1n, alice) },

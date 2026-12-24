@@ -8,6 +8,7 @@
  * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
  *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
+ * the first call is looked at, beside the capabilities: is its contract there, contract.ts
  *
  *                                  "auto"          "atomic"         "never"
  * atomic "supported" or "ready"    one step        one step         one per call
@@ -27,7 +28,8 @@ import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxUnsupported } from "./errors.ts";
+import { deployed, looked } from "./contract.ts";
+import { type TxNoContract, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import type { PlanOptions, Step } from "./Tx.ts";
@@ -78,7 +80,7 @@ export const plan: <
         : never
     >
   >,
-  TxUnsupported | SignerError | Transport.Error,
+  TxUnsupported | TxNoContract | SignerError | Transport.Error,
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (input: Input, given?: PlanOptions) {
   const { batch = "auto", from: asked } = merge(yield* Options, given);
@@ -92,11 +94,19 @@ export const plan: <
     chainId,
   });
   const each = calls.map((call) => step([call], true));
-  // One call is one signature, and so is each call when none may go together: nothing to ask.
-  if (calls.length < 2 || batch === "never") return each;
-  const signer = yield* Sender;
-  const can = yield* signer.capabilities(from, chainId);
-  if (can.atomic !== "unsupported") return [step(calls, true)];
-  if (batch === "atomic") return yield* notAsOne();
-  return can.unattended ? [step(calls, false)] : each;
+  const split = Effect.gen(function* () {
+    // One call is one signature, and so is each call when none may go together: nothing to ask.
+    if (calls.length < 2 || batch === "never") return each;
+    const signer = yield* Sender;
+    const can = yield* signer.capabilities(from, chainId);
+    if (can.atomic !== "unsupported") return [step(calls, true)];
+    if (batch === "atomic") return yield* notAsOne();
+    return can.unattended ? [step(calls, false)] : each;
+  });
+  const [steps] = yield* Effect.all([split, deployed({ calls, from, chainId })], {
+    concurrency: "unbounded",
+  });
+  // looked at here, so not once more when it is submitted: a click waits for no node
+  if (steps[0] !== undefined) looked(steps[0]);
+  return steps;
 }) as never;

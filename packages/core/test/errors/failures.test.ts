@@ -179,6 +179,7 @@ describe("failures", () => {
           | Tx.Dropped
           | Tx.Lost
           | Tx.Unsupported
+          | Tx.NoContract
           | Tx.Partial
           | AbiError.AbiError
           | Signer.Error

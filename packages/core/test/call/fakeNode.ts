@@ -213,9 +213,9 @@ export const make = (options: Options = {}) => {
 
   /** A header as the node gives it: with its base fee, where the chain has one. */
   const served = (method: string, given: ReadonlyArray<unknown>) => {
-    // the only code this node is asked for is the one of ArbSys
+    // every address has a contract, but for ArbSys on a chain that is not ArbOS
     if (method === "eth_getCode") {
-      return String(given[0]).toLowerCase() === ARBSYS && options.arbos ? "0xfe" : "0x";
+      return String(given[0]).toLowerCase() === ARBSYS && !options.arbos ? "0x" : "0xfe";
     }
     const answer = chain.answer(method, given);
     const header = method.startsWith("eth_getBlockBy") && answer !== null;

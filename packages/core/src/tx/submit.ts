@@ -3,6 +3,8 @@
  *
  * ```text
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
+ * the first call is looked at      is its contract there: contract.ts. → TxNoContract. Not again
+ *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
  * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields })
@@ -21,7 +23,14 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { type TxLost, type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
+import { deployed } from "./contract.ts";
+import {
+  type TxLost,
+  type TxNoContract,
+  type TxPartial,
+  type TxReverted,
+  TxUnsupported,
+} from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { reverted } from "./declared.ts";
 import { Options } from "./options.ts";
@@ -88,6 +97,7 @@ export const submit: <
   Pending,
   | SignerRejected
   | TxUnsupported
+  | TxNoContract
   | TxPartial
   | TxLost
   // the errors a step holds, or those the calls declare
@@ -117,6 +127,7 @@ export const submit: <
   const step = isStep(input) ? input : yield* together(input, options.from);
   const { calls, atomic, from, chainId } = step;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
+  yield* deployed(step);
   const signer = yield* Sender;
   const capabilities = yield* offered(options.capabilities, () =>
     signer.capabilities(from, chainId),

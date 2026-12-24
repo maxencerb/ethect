@@ -2,9 +2,9 @@
  * All of it, as a loop over the other three:
  *
  * ```text
- * steps = Tx.plan(calls, options)
+ * steps = Tx.plan(calls, options), which looks at the first call: is its contract there
  * for each step
- *   pending  = Tx.submit(step, options)
+ *   pending  = Tx.submit(step, options), which looks at the first call of the later steps
  *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
  *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport

@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { type Address, Err, Fn, type Hash, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -621,9 +621,12 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
     { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] })() },
     { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] })() },
   ] as const;
+  /** A contract at `to`, which does nothing: a call is not sent where there is none. */
+  const contract = Anvil.setCode(to, "0x00");
 
   it.effect("is read with the errors of the call it names first", () =>
     Effect.gen(function* () {
+      yield* contract;
       const { transactionHash } = yield* Chain.transfer;
       const failingAt = (call: number) =>
         Tx.send(poke).pipe(
@@ -652,6 +655,7 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
     said: { readonly call?: number },
     at = 0,
   ) {
+    yield* contract;
     const { transactionHash } = yield* Chain.transfer;
     const hashes = [transactionHash];
     let signed = 0;
@@ -696,6 +700,7 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
 
   it.effect("its call is counted among all those sent, whatever the steps", () =>
     Effect.gen(function* () {
+      yield* contract;
       const { transactionHash } = yield* Chain.transfer;
       let signed = 0;
       const signer = scripted({

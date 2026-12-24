@@ -3,6 +3,7 @@ import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
@@ -207,6 +208,18 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
 }> {}
 
 /**
+ * There is no contract at the address of a call, so that call was not sent: it would have
+ * succeeded, done nothing, and kept its ether. It is no Schema: `Err.schema(Tx.NoContract)` is
+ * its Schema. `new` checks nothing, and never throws.
+ */
+export class TxNoContract extends Data.TaggedError("TxNoContract")<{
+  readonly to: Address.Address;
+  /** The chain the call was for, where there is no code at `to`. */
+  readonly chainId: number;
+  readonly message: string;
+}> {}
+
+/**
  * A list was stopped half way: the calls before `failedAt` went out, and that one did not. Wait
  * for `sent`, then send the calls from `failedAt` on.
  *
@@ -225,6 +238,7 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
     | SignerRejected
     | SignerError
     | TxUnsupported
+    | TxNoContract
     | TxReverted<unknown>
     | AbiError
     | RpcError

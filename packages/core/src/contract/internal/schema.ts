@@ -13,7 +13,14 @@ import { TransportError } from "../../errors/TransportError.ts";
 import { ofClass, type Tagged } from "../../internal/errorSchema.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
-import { TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "../../tx/errors.ts";
+import {
+  TxDropped,
+  TxLost,
+  TxNoContract,
+  TxPartial,
+  TxReverted,
+  TxUnsupported,
+} from "../../tx/errors.ts";
 import * as Tx from "../../tx/schemas.ts";
 import type * as Err from "../Err.ts";
 import * as Revert from "../Revert.ts";
@@ -37,6 +44,7 @@ export type Schemable =
   | typeof TxDropped
   | typeof TxLost
   | typeof TxUnsupported
+  | typeof TxNoContract
   | typeof TxPartial
   | typeof TransportUnknownChain
   | typeof EnsError;
@@ -60,6 +68,7 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [TxDropped, Tx.txDropped],
     [TxLost, Tx.txLost],
     [TxUnsupported, Tx.txUnsupported],
+    [TxNoContract, Tx.txNoContract],
     [TxPartial, Tx.txPartial],
     [TransportUnknownChain, Known.unknownChain],
     [EnsError, Known.ensError],

@@ -74,8 +74,8 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
 };
 
 /**
- * A node that says its chain, and has no transaction: what planning and submitting ask of a
- * transport.
+ * A node that says its chain, has a contract at every address, and no transaction: what planning
+ * and submitting ask of a transport.
  */
 export const onChain = (chainId: number) =>
   Effect.provideService(
@@ -84,9 +84,11 @@ export const onChain = (chainId: number) =>
       request: (method) =>
         method === "eth_chainId"
           ? Effect.succeed(`0x${chainId.toString(16)}`)
-          : method === "eth_getTransactionByHash"
-            ? Effect.succeed(null)
-            : Effect.die(new Error(`The node was asked ${method}`)),
+          : method === "eth_getCode"
+            ? Effect.succeed("0xfe")
+            : method === "eth_getTransactionByHash"
+              ? Effect.succeed(null)
+              : Effect.die(new Error(`The node was asked ${method}`)),
     }),
   );
 
