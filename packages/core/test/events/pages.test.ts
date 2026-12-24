@@ -268,6 +268,38 @@ describe("Ev.pages", () => {
     }),
   );
 
+  it.effect("waits for a node that does not have yet the block another one showed", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const refusal = RpcError.fromWire({ code: -32000, message: "header not found" });
+      let behind = 0;
+      // one URL, several nodes: the one asked for the logs is behind the one that gave the head
+      const balanced = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() =>
+            method === "eth_getLogs" &&
+            "blockHash" in (params as ReadonlyArray<object>)[0]! &&
+            behind-- > 0
+              ? Effect.fail(refusal)
+              : node.transport.request(method, params),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(pages());
+        yield* has(1);
+        behind = 2;
+        node.emit();
+        yield* poll;
+        yield* poll;
+        yield* has(2);
+        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..3 +1@3"]);
+      }).pipe(
+        Effect.provideService(Transport.Transport, balanced),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+    }),
+  );
+
   it.effect("fails when a node refuses a block that is on the chain", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });

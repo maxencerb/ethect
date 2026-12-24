@@ -2,13 +2,14 @@
  * The blocks a watcher of events remembers, and what a new head of
  * `Block.watch` changes in them.
  */
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { ask } from "../internal/ask.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getBlockByHash, getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
+import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
 
 /** What is remembered of a block. */
@@ -53,10 +54,18 @@ export const hashAt = (number: bigint): Effect.Effect<Hash.Hash, Error, Transpor
     head === undefined ? Effect.fail(noBlock(number)) : Effect.succeed(head.hash),
   );
 
+/** How long a node is given to get a block that another one already has: 250 ms, 500 ms, 1 s. */
+const arrival = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3)]);
+
 /**
  * What the read of one block by its hash gave, or `undefined` when the node refused it and no
  * longer has that block at its height: the chain replaced it, and the block that took its
- * place comes with a next head. Any other refusal is the failure.
+ * place comes with a next head.
+ *
+ * A block that is on the chain and is refused may not have reached the node that was asked:
+ * behind one URL there are often several, and the one that showed the block is ahead of the
+ * others. It is asked for again, for about two seconds. A refusal that no block changes, and
+ * one that lasts, is the failure.
  */
 export const onChain = <A, R>(
   block: Block,
@@ -66,6 +75,12 @@ export const onChain = <A, R>(
     Effect.flatMap(byNumber(block.number), (now) =>
       now?.hash === block.hash ? Effect.fail(refusal) : Effect.succeed(undefined),
     ),
+  ).pipe(
+    Effect.retry({
+      while: (error) =>
+        error._tag === "RpcError" && error.reason._tag !== "LimitExceeded" && !refusesAll(error),
+      schedule: arrival,
+    }),
   );
 
 /** The blocks with one more, in order. A height that is remembered keeps the block it has. */

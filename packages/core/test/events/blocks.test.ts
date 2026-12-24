@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { RpcError, Transport } from "../../src/index.ts";
 import * as Blocks from "../../src/events/blocks.ts";
 import * as MockChain from "../harness/mockChain.ts";
@@ -165,15 +166,73 @@ describe("a block read by its hash", () => {
     }),
   );
 
-  it.effect("fails with the refusal when the block is still on the chain", () =>
+  /** A read that the node refuses as many times, then answers. */
+  const refusedFor = (times: number, error = refusal) => {
+    let reads = 0;
+    return {
+      reads: () => reads,
+      read: Effect.suspend(() =>
+        ++reads > times ? Effect.succeed("logs") : Effect.fail<Transport.Error>(error),
+      ),
+    };
+  };
+
+  it.effect("is asked for again when the node that was asked does not have it yet", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 6 });
       const [last] = blocks(node, 5);
-      const error = yield* Blocks.onChain(last!, Effect.fail(refusal)).pipe(
-        Effect.flip,
-        over(node),
+      const { read, reads } = refusedFor(2);
+      const fiber = yield* Effect.forkChild(Blocks.onChain(last!, read).pipe(over(node)));
+      yield* TestClock.adjust("249 millis");
+      assert.strictEqual(reads(), 1);
+      yield* TestClock.adjust("501 millis");
+      assert.strictEqual(yield* Fiber.join(fiber), "logs");
+      assert.strictEqual(reads(), 3);
+    }),
+  );
+
+  it.effect("is given up when the chain replaces it while it is waited for", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      const { read, reads } = refusedFor(9);
+      const fiber = yield* Effect.forkChild(Blocks.onChain(last!, read).pipe(over(node)));
+      yield* TestClock.adjust("100 millis");
+      node.reorg(1);
+      yield* TestClock.adjust("150 millis");
+      assert.isUndefined(yield* Fiber.join(fiber));
+      assert.strictEqual(reads(), 2);
+    }),
+  );
+
+  it.effect("fails with the refusal when it lasts and the block is still on the chain", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      const { read, reads } = refusedFor(9);
+      const fiber = yield* Effect.forkChild(
+        Blocks.onChain(last!, read).pipe(Effect.flip, over(node)),
       );
-      assert.strictEqual(error, refusal);
+      yield* TestClock.adjust("1750 millis");
+      assert.strictEqual(yield* Fiber.join(fiber), refusal);
+      assert.strictEqual(reads(), 4);
+    }),
+  );
+
+  it.effect("fails at once when no block changes the refusal", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      for (const [code, message] of [
+        [-32005, "limit exceeded"],
+        [-32000, "rate limit exceeded"],
+      ] as const) {
+        const error = RpcError.fromWire({ code, message });
+        const { read, reads } = refusedFor(9, error);
+        const failure = yield* Blocks.onChain(last!, read).pipe(Effect.flip, over(node));
+        assert.strictEqual(failure, error);
+        assert.strictEqual(reads(), 1);
+      }
     }),
   );
 

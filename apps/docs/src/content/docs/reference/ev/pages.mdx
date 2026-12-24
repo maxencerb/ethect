@@ -257,6 +257,9 @@ How often a transport that cannot push is asked for its latest block. It sets
 - **A block the chain replaced before it was read gives no page.** A node may not know such a
   block any more. The block that took its place comes with a next head, and its page follows
   the page before.
+- **A block that is on the chain and is refused is asked for again**, for about two seconds.
+  Behind one URL there are often several nodes, and the one that showed the block is ahead of the
+  others.
 - **When the stream of blocks starts over, the pages check what they gave.** That is after
   more than 256 blocks were missed, or a very deep reorg. The block before the cursor is read
   by its number. When its hash is not the one remembered, the blocks remembered are read back
@@ -275,7 +278,7 @@ How often a transport that cannot push is asked for its latest block. It sets
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
-| [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain |
+| [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after two seconds |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
 | `TransportError` | the node does not have a block it was asked for by number |
 
@@ -322,5 +325,6 @@ One service is asked: the `Transport`. The blocks come from
 | replaces blocks no page covered yet | nothing: they were not deep enough |
 | has a parent that was never given | `eth_getBlockByNumber(cursor - 1)`, and further back while the hash differs |
 | was replaced before its block was read | `eth_getBlockByNumber(n)` after the node refused the block: another hash, so no page |
+| has a block the node that was asked does not have yet | `eth_getBlockByNumber(n)` after the refusal: the same hash, so its logs are asked for again after 250 ms, 500 ms and 1 s |
 
 At the head of the chain, a new block costs one `eth_getLogs`.

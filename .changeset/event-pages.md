@@ -28,6 +28,7 @@ What changes:
 - `Ev.Page` has `head`, the latest block when the page was read. A page you build by hand, as in a test, needs it.
 - The blocks that come while a page is read or saved are one page, and no longer one each. At the head a page is still one block, when each is saved before the next one comes.
 - The limit of eight more nodes is read from their refusal: Nitro, 1RPC, Blast, BlockPI, MEV Blocker, Pocket, Tenderly and Base Azul. They refuse one request, and no longer one for each half.
+- `Ev.pages` and `Ev.watch` no longer end when a node behind a gateway does not have a new block yet ("header not found"): its logs are asked for again, for about two seconds.
 - When a node runs out of time over a range, the message of the failure names `maxRange`.
 
 New types: `Ev.Cursor` and `Ev.PagesOptions`.
