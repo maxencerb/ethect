@@ -96,6 +96,21 @@ const { apart = false } = Astro.props;
     background-color: var(--ethect-surface-2);
   }
 
+  /* The list is not text of the page, whose links have a style of their own: the same one here. */
+  .ethect-rq a {
+    color: var(--ethect-accent);
+    font-weight: 450;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 0.18em;
+  }
+
+  .ethect-rq a:hover {
+    color: var(--ethect-heading);
+    text-decoration-color: var(--ethect-accent);
+  }
+
   .ethect-rq-row {
     position: relative;
     align-items: baseline;
