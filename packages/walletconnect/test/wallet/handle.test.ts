@@ -1,6 +1,6 @@
 /** What a request asks, done with the signer of the program, and what the app is told of it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Logger, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { RpcError } from "@ethect/core/RpcError";
@@ -291,6 +291,38 @@ describe("a signer that does not do it", () => {
       const { code, message } = yield* Effect.flip(ask("personal_sign", ["0x00"]));
       assert.strictEqual(code, -32603);
       assert.strictEqual(message, "The wallet could not do this");
+    }),
+  );
+
+  it.effect("has in the log what the signer said, without the address of the node", () =>
+    Effect.gen(function* () {
+      const logged: Array<string> = [];
+      const logger = Logger.make(({ message }) => void logged.push(String(message)));
+      const { app, wallet } = yield* Phone.reached();
+      const why = "limited by https://rpc.example.com/v2/marker, try later";
+      const { layer } = scripted({
+        submit: () =>
+          Effect.fail(
+            new RpcError({
+              code: -32005,
+              reason: { _tag: "LimitExceeded" },
+              message: why,
+              data: undefined,
+            }),
+          ),
+      });
+      yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      yield* Effect.flatMap(Phone.next(wallet.requests), (request) =>
+        Effect.flip(Wallet.handle(request)),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(layer, Layer.succeed(Wallet.Wallet)(wallet), Logger.layer([logger])),
+        ),
+      );
+      assert.lengthOf(logged, 1);
+      assert.include(logged[0], "It may have been sent");
+      assert.include(logged[0], "limited by (address) try later");
+      assert.notInclude(logged[0], "marker");
     }),
   );
 });

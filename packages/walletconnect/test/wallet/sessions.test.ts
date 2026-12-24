@@ -1,6 +1,6 @@
 /** A session, on the side that decides what is in it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Queue } from "effect";
+import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
 import * as App from "../harness/app.ts";
@@ -120,6 +120,24 @@ describe("a session of a wallet", () => {
       const asking = yield* app.say("wc_sessionUpdate", update);
       assert.strictEqual((yield* Effect.flip(asking)).code, 3003);
       assert.deepStrictEqual(yield* session.get, before);
+    }),
+  );
+
+  it.effect("does not say that it changed when an update comes late, or again", () =>
+    Effect.gen(function* () {
+      const { app, session, wallet } = yield* Phone.reached();
+      yield* session.update({ chains: [App.mainnet], accounts: [bob] });
+      let changes = 0;
+      yield* wallet.changes.pipe(
+        Stream.runForEach(() => Effect.sync(() => void changes++)),
+        Effect.forkScoped,
+      );
+      const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      yield* settled;
+      assert.strictEqual(changes, 1);
+      yield* app.say("wc_sessionUpdate", { namespaces: approving([1, 10]) }, 1);
+      yield* settled;
+      assert.strictEqual(changes, 1);
     }),
   );
 

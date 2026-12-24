@@ -1,6 +1,6 @@
 /** The loop of a wallet: which question is on the screen, when it closes, and what comes next. */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Fiber, Layer, Logger, type Scope } from "effect";
+import { Cause, Deferred, Effect, Fiber, Layer, Logger, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type * as Signer from "@ethect/core/Signer";
 import type * as Transport from "@ethect/core/Transport";
@@ -124,6 +124,48 @@ describe("a wallet that runs", () => {
       }
       assert.deepStrictEqual(open, ["open"]);
       assert.deepStrictEqual(events, ["open open"]);
+    }),
+  );
+
+  it.effect("has nobody asked for a read, with no question open either", () =>
+    Effect.gen(function* () {
+      const asked: Array<string | undefined> = [];
+      const { app } = yield* running({
+        onRequest: (request) => {
+          asked.push(textOf(request));
+          return Wallet.answer(request);
+        },
+      });
+      const { ask } = yield* app;
+      assert.strictEqual(yield* Effect.flatten(ask("eth_chainId", [])), "0x1");
+      yield* Effect.flatten(ask("personal_sign", message("one")));
+      assert.strictEqual(yield* Effect.flatten(ask("eth_chainId", [])), "0x1");
+      yield* settled;
+      assert.deepStrictEqual(asked, ["one"]);
+    }),
+  );
+
+  it.effect("runs until it is stopped, also when nothing more can come", () =>
+    Effect.gen(function* () {
+      const nothing = Layer.succeed(Wallet.Wallet)({
+        pair: () => Effect.void,
+        proposals: Stream.empty,
+        requests: Stream.empty,
+        sessions: Effect.succeed([]),
+        changes: Stream.empty,
+        batches: {
+          get: () => Effect.succeed(undefined),
+          set: () => Effect.void,
+          remove: () => Effect.void,
+        },
+      });
+      const loop = yield* Wallet.run({
+        onProposal: () => Effect.void,
+        onRequest: () => Effect.void,
+      }).pipe(Effect.provide(Layer.merge(nothing, scripted({}).layer)), Effect.forkChild);
+      yield* settled;
+      assert.isUndefined(loop.pollUnsafe());
+      yield* Fiber.interrupt(loop);
     }),
   );
 

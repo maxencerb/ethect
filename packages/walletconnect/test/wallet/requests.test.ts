@@ -710,6 +710,18 @@ describe("a fault of the wallet", () => {
     }),
   );
 
+  it.effect("in what its store reads leaves a no as it is", () =>
+    Effect.gen(function* () {
+      const { app, store, wallet } = yield* Phone.reached();
+      const asking = yield* app.ask("personal_sign", sign);
+      const { reject } = yield* Phone.next(wallet.requests);
+      const broken = new KeyValueStore.KeyValueStoreError({ method: "get", message: "broken" });
+      Object.assign(store, { get: () => Effect.fail(broken) });
+      yield* reject;
+      assert.strictEqual((yield* Effect.flip(asking)).code, 4001);
+    }),
+  );
+
   it.effect("in its store has a request forgotten: it is not asked again at the next start", () =>
     Effect.gen(function* () {
       const full = new KeyValueStore.KeyValueStoreError({ method: "set", message: "full" });
