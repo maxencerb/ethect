@@ -82,3 +82,43 @@ it.effect("a send that is interrupted while it looks gives the lane back", () =>
     assert.strictEqual(yield* send(lanes, 3), 0n);
   }).pipe(Effect.provide(node(0n))),
 );
+
+it.effect("a lane goes on from its last operation when the node is a block behind", () =>
+  Effect.gen(function* () {
+    const lanes = Lanes.make(account, 0n);
+    const { lane, nonce } = yield* lanes.on((lane) =>
+      Effect.map(lanes.nonce(lane), (nonce) => {
+        lanes.sent(hash(1), { lane, nonce, since: 0n, deploys: false });
+        return { lane, nonce };
+      }),
+    );
+    lanes.settled(hash(1));
+    // the node still says the nonce that was used
+    assert.deepStrictEqual([nonce, yield* lanes.nonce(lane)], [4n, 5n]);
+    // the bundler refused that one: the node is believed again
+    lanes.refused(lane);
+    assert.strictEqual(yield* lanes.nonce(lane), 4n);
+  }).pipe(Effect.provide(node(4n))),
+);
+
+it.effect("a send that fails gives its lane back", () =>
+  Effect.gen(function* () {
+    const lanes = Lanes.make(account, 0n);
+    const refused = yield* Effect.flip(lanes.on((lane) => Effect.fail(lane.key)));
+    assert.deepStrictEqual([refused, yield* send(lanes, 1)], [0n, 0n]);
+  }).pipe(Effect.provide(node(0n))),
+);
+
+it.effect(
+  "an operation that is over with its nonce unused leaves it: the bundler has it still",
+  () =>
+    Effect.gen(function* () {
+      const lanes = Lanes.make(account, 0n);
+      const keys = [yield* send(lanes, 1), yield* send(lanes, 2)];
+      lanes.settled(hash(1), false);
+      keys.push(yield* send(lanes, 3));
+      lanes.settled(hash(3));
+      keys.push(yield* send(lanes, 4));
+      assert.deepStrictEqual(keys, [0n, 1n, 2n, 2n]);
+    }).pipe(Effect.provide(node(0n))),
+);

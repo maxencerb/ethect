@@ -1,7 +1,8 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { RpcError, Signer, TransportError, Tx } from "../../src/index.ts";
+import { type Address, RpcError, Signer, TransportError, Tx } from "../../src/index.ts";
+import type { StateOverride } from "../../src/rpc/shapes/execution/StateOverride.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -13,6 +14,7 @@ import {
   between,
   betweenNode,
   bob,
+  ether,
   funded,
   giving,
   key,
@@ -328,8 +330,14 @@ anvil("A smart account: what is refused", (it) => {
       /** What Alto answers. Asked as if the account had ether, it estimates, or does not either. */
       const strict = (estimates: boolean) =>
         between((request) => (method, params) => {
-          const [, , override] = params as ReadonlyArray<unknown>;
-          return method === "eth_estimateUserOperationGas" && !(estimates && override !== undefined)
+          const [{ sender }, , override] = params as readonly [
+            { readonly sender: Address.Address },
+            unknown,
+            StateOverride?,
+          ];
+          // it looks at the balance it is told, as it does at the one of the chain
+          const rich = BigInt(override?.[sender]?.balance ?? 0) > ether;
+          return method === "eth_estimateUserOperationGas" && !(estimates && rich)
             ? Effect.fail(RpcError.fromWire({ code: -32500, message: "AA21 didn't pay prefund" }))
             : request(method, params);
         });
@@ -350,6 +358,32 @@ anvil("A smart account: what is refused", (it) => {
         "The account A cannot pay for this operation on Anvil, with the 0 ETH it has",
       );
     }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("calls for another chain, and a key that no nonce has", () =>
+    Effect.gen(function* () {
+      const call = { to: bob, value: 0n, data: "0x" } as const;
+      const elsewhere = Effect.flatMap(Signer.address, (from) =>
+        Effect.flatMap(Signer.Sender, ({ submit }) =>
+          submit({ calls: [call], atomic: false, from, chainId: 1 }),
+        ),
+      );
+      const error = yield* Effect.flip(Effect.provide(elsewhere, Owned()));
+      assert.deepStrictEqual(error._tag === "SignerError" && [error.reason, error.message], [
+        "ChainMismatch",
+        "The calls are for chain 1, and the bundler is on chain 31337",
+      ]);
+      yield* setup;
+      for (const firstNonceKey of [-1n, 1n << 192n]) {
+        const Wrong = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey }).pipe(
+          Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
+        );
+        assert.include(
+          (yield* Effect.flip(Effect.provide(Tx.send(call), Wrong))).message,
+          "is no key of a nonce: a key is from 0 to 2^192 - 1",
+        );
+      }
+    }),
   );
 
   it.effect("a signature of somebody who is no owner", () =>

@@ -109,6 +109,25 @@ describe("UserOperation.Refused", () => {
     });
   }
 
+  it("reads every code of the entry point", () => {
+    const codes: { readonly [reason in UserOperation.Reason]?: ReadonlyArray<string> } = {
+      Deployment: ["AA10", "AA13", "AA14", "AA15", "AA20"],
+      CannotPay: ["AA21"],
+      Expired: ["AA22", "AA32"],
+      Validation: ["AA23"],
+      Signature: ["AA24"],
+      Nonce: ["AA25"],
+      Gas: ["AA26", "AA36", "AA40", "AA41", "AA51", "AA94", "AA95"],
+      Paymaster: ["AA30", "AA31", "AA33", "AA34", "AA50"],
+    };
+    for (const [reason, all] of Object.entries(codes)) {
+      for (const code of all) {
+        const refusal = read(RpcError.fromWire({ code: -32500, message: `${code} no` }), about);
+        assert.deepStrictEqual([refusal.reason, refusal.code], [reason, code]);
+      }
+    }
+  });
+
   it("repeats what a bundler says in the data", () => {
     const cause = RpcError.fromWire({
       code: -32602,

@@ -128,6 +128,33 @@ anvil("A payment is made once", (it) => {
     );
   }
 
+  it.effect("when its answer was lost, and the bundler knows the same bytes", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { said, layer } = warnings();
+      const answers: Array<string> = [];
+      const losing = between(
+        (request) => (method, params) =>
+          method !== "eth_sendUserOperation"
+            ? request(method, params)
+            : Effect.tapError(request(method, params), (error) =>
+                Effect.sync(() => answers.push(error.message)),
+              ).pipe(
+                Effect.tap(() => Effect.sync(() => answers.push("taken"))),
+                Effect.andThen(silence),
+              ),
+      );
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const handle = yield* hurried(Tx.submit(giving(token, me)));
+        yield* TestBundler.bundle;
+        yield* Tx.wait(handle);
+      }).pipe(Effect.provide([Mine(), layer]), losing);
+      assert.deepStrictEqual([answers, said], [["taken", "Already known"], []]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
   it.effect("when it left the account with too little to be sent again", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;

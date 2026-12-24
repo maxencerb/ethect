@@ -309,13 +309,16 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
   const take = Effect.fnUntraced(function* (wire: Wire.Any, entryPoint: Address.Address) {
     const operation = yield* read(wire);
     const from = yield* bundler;
-    const same = waiting.some(
+    const hash = yield* hashOf(wire, operation, entryPoint);
+    const same = waiting.find(
       ({ operation: { sender, nonce } }) =>
         sender === operation.sender && nonce === operation.nonce,
     );
-    if (same) {
+    if (same !== undefined) {
       return yield* Effect.fail(
-        refusal(-32500, "AA25 invalid account nonce: another operation is waiting with it"),
+        same.hash === hash
+          ? refusal(-32602, "Already known")
+          : refusal(-32500, "AA25 invalid account nonce: another operation is waiting with it"),
       );
     }
     const refused = yield* refusedOf([{ operation, wire, entryPoint }], from);
@@ -327,7 +330,6 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
           : refusal(codeOf(reason), reason),
       );
     }
-    const hash = yield* hashOf(wire, operation, entryPoint);
     const one: Known = { hash, operation, wire, entryPoint };
     known.set(hash, one);
     if (manual) waiting = [...waiting, one];
