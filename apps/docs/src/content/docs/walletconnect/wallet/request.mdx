@@ -23,6 +23,8 @@ const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
 });
 ```
 
+The guide has [the text to show](/guides/walletconnect-wallet/#what-to-show) for each kind of question.
+
 | Field | Type | Holds |
 | --- | --- | --- |
 | `session` | [`Wallet.Session`](/walletconnect/wallet/session/) | The app that asks. |
@@ -51,7 +53,7 @@ What the app asks, and what gets signed. Show this one. `from` is an account of 
 | `_tag` | Fields | Notes |
 | --- | --- | --- |
 | `Message` | `from`, `message`, `text?` | `text` is the message, with every character that hides or turns text [written out](/walletconnect/wallet/#visible). It is absent when the bytes are not text. |
-| `TypedData` | `from`, `data` | Only what the types declare: the rest is not in the signature. Its strings are as the app wrote them: show them through [`Wallet.visible`](/walletconnect/wallet/#visible). |
+| `TypedData` | `from`, `data` | Only what the types declare: the rest is not in the signature. Its strings are as the app wrote them: show them through [`Wallet.visible`](/walletconnect/wallet/#visible). So are its numbers: `1`, `"0x1"` and `"01"` are signed the same. |
 | `Transaction` | `from`, `call`, `fields`, `sends` | `call` is `{ to, data, value }`, with no `to` for a new contract. |
 | `Calls` | `from`, `calls`, `atomicRequired`, `capabilities`, `id?` | Several calls ([EIP-5792](/rpc/wallet/send-calls/)). |
 | `Read` | | Nothing is signed and nothing is sent. It is not kept when the wallet closes. |
@@ -61,7 +63,7 @@ A transaction is of one of two kinds:
 
 | `sends` | The app called | `fields` holds |
 | --- | --- | --- |
-| `true` | `eth_sendTransaction` | the `gas` and the `accessList` the app set. Your wallet decides the fee and the nonce. |
+| `true` | `eth_sendTransaction` | the `gas` and the `accessList` the app set. Your wallet decides the fee and the nonce: [what you add here](/guides/walletconnect-wallet/#the-most-it-can-cost) is used. |
 | `false` | `eth_signTransaction`: it wants the signed bytes, to send them itself | all the app set, its fee and its nonce too. Show the most it can cost: the value, and `gas` times the highest fee. |
 
 ### What an app cannot do
@@ -75,7 +77,9 @@ What an app sends is not to be trusted. Some of it never reaches your screen: th
 | adds an authorization or a blob, which the wallet would drop | `4200` |
 | sends typed data, a transaction or a call for another chain than the one it asks on | `-32602` |
 | writes two different `data` in one transaction | `-32602` |
-| sends typed data that nobody could sign: a domain field no type declares, names over 256 characters, values nested over 64 deep | `-32602` |
+| gives a type or a field of typed data a name that is no identifier, such as `a b` | `-32602` |
+| sends typed data that nobody could sign, or read: a domain field no type declares, names over 256 characters, more than 64 types, values nested over 64 deep | `-32602` |
+| writes a `value` or a `gas` of more than 256 bits | `-32602` |
 | has 20 requests that wait, or 400,000 characters of them | `-32005`, for the next one |
 
 The rest is taken out or written out, and the request goes on:
@@ -88,17 +92,17 @@ The rest is taken out or written out, and the request goes on:
 
 ## answer
 
-- **Type:** `(request: Wallet.Request) => Effect<void, never, Wallet | Signer | Sender | Transport.Chains>`
+- **Type:** `(request: Wallet.Request) => Effect<boolean, never, Wallet | Signer | Sender | Transport.Chains>`
 
 Does what is asked with the signer in context, on the chain of the request, and tells the app what came of it.
-It is `request.answerWith(Wallet.handle(request))`.
+It is `request.answerWith(Wallet.handle(request))`, and [gives the same `boolean`](#true-or-false).
 
 It never fails: a refusal or a failure of the signer is what the app is told. Read
 [what it is told](#what-the-app-is-told) below.
 
 ## answerWith
 
-- **Type:** `<R>(work: Effect<object | string | number | boolean | null, Wallet.Refusal, R>) => Effect<void, never, R>`
+- **Type:** `<R>(work: Effect<object | string | number | boolean | null, Wallet.Refusal, R>) => Effect<boolean, never, R>`
 
 Does the work, and tells the app: its result, which is JSON, or its [`Refusal`](#refusal). Work with nothing to say
 gives `null`.
@@ -113,18 +117,26 @@ gives `null`.
 If the work crashes or is interrupted, the app is told that it may have been done. A crash is logged, and your
 program goes on.
 
-```ts {6-13}
+### True or false
+
+| It gives | When | Your work |
+| --- | --- | --- |
+| `true` | this call answered the app | was done, or was refused. To know which, listen to the work, as below |
+| `true` | the store takes or reads nothing, and the app was told so | was not done |
+| `false` | nobody waits any more: another tab answered, the time is over, or the session is | was not done |
+
+```ts {7-13}
 import { Effect } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-declare const save: (sent: unknown) => Effect.Effect<void>;
+declare const tell: (text: string) => Effect.Effect<void>;
 
-// The same as `Wallet.answer`, and it keeps what was sent.
+// The same as `Wallet.answer`, and the user reads what came of it.
 const answer = (request: Wallet.Request) =>
   request.answerWith(
     Wallet.handle(request).pipe(
-      Effect.tap(save),
-      Effect.tapError((refusal) => Effect.log(refusal.message)),
+      Effect.tap(() => tell("Done")),
+      Effect.tapError(({ message }) => tell(message)),
     ),
   );
 ```
@@ -207,6 +219,7 @@ without the address of the node, which may hold a key.
   </Phase>
   <Phase when="`answerWith`">
     <Request to="program">looks once more: still waiting, still in time, still allowed</Request>
+    <Case when="the store does not say" fails="-32603">"Look in the wallet before you ask again". Another tab may have done it</Case>
     <Request to="program">writes that it begins, and does the work</Request>
     <Request to="program">writes the answer</Request>
     <Request to="other" label="the relay" method="irn_publish">the answer, sealed. Tried again while the app may wait for it</Request>
