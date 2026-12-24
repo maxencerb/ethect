@@ -21,7 +21,7 @@
  * | any other error of the wallet                | as it is                                     |
  *
  * A request that was sent and has no answer may have been done: what it fails with says so. Every
- * other failure of ours is of a request nobody got.
+ * other failure of ours is of a request nobody got, and has `sent: false` in its `data`.
  */
 import {
   Cache,

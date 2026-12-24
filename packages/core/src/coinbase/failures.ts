@@ -10,7 +10,7 @@ import { notSent } from "../signer/refusals.ts";
 
 export type Failure = typeof RpcError.Wire.Type;
 
-/** The person said no, or closed the window. */
+/** The person said no, or closed the window before anything could be sent. */
 export const rejected = (message: string): Failure => ({
   code: codes.UserRejectedRequest,
   message,

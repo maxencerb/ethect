@@ -202,7 +202,7 @@ const hashOf = (pending: Tx.Pending) =>
 | `TxUnsupported` | `"atomic"` | several calls that cannot be one transaction: they have different nonces, or the chain has no contract of Safe that runs several. [`Tx.send`](/reference/tx/send/) sends them one by one |
 | `TxUnsupported` | `"creation"` | a call that deploys a contract |
 | `TxUnsupported` | `"capability"` | a capability that is not optional: a Safe has none |
-| `TxUnsupported` | `"signing"` | a field other than the nonce, for one call or several. `Signer.signTransaction`: a Safe signs no transaction of a node |
+| `TxUnsupported` | `"signing"` | a field other than the nonce, for one call or several. `Tx.delegate`: a Safe is a contract. `Signer.signTransaction`: a Safe signs no transaction of a node |
 | `TxDropped` | | from `Tx.wait`: the owners executed another transaction with its nonce |
 | `TxLost` | `"unanswered"` | from `Tx.submit`: the wallet of who pays did not say whether it sent it. Wait for its `pending`: the node says whether the Safe ran this transaction |
 | `TxLost` | `"unknownBatch"` | from `Tx.wait`: nobody has the transaction, neither the queue nor the node, and the Safe did not run it. It is no proof that nothing will run. The message of its `cause` says what to do |

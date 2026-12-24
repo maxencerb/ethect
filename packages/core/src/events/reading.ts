@@ -2,7 +2,7 @@
  * The logs of a chain, one range of blocks at a time, past then live: what `Ev.pages` gives, and
  * what `Ev.watch` reads.
  */
-import { Cause, Effect, Queue, Stream } from "effect";
+import { Cause, Effect, identity, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
 import { TransportError } from "../errors/TransportError.ts";
@@ -29,36 +29,45 @@ import * as Pace from "./range.ts";
 
 /**
  * How many blocks next to the head are read one by one, by their hash. A range is read by
- * number, and a node that is a little behind answers it with the logs it has, and no error.
+ * number, and a node that is a little behind answers it with the logs it has, and no error. One
+ * that is late to a reorg gives those of the chain of before: they are as many as such a node is
+ * behind, plus how deep the reorg was.
  *
- * They are as many as a reorg is followed while the head is that near one. What was replaced is
- * read again then, and a node that is behind answers a range with the logs that were there.
+ * For as many blocks after a reorg, all that is remembered is read by its hash.
  */
-export const near = 8n;
+export const near = 16n;
 
 /** How many of the latest blocks are remembered, as `Block.watch` does: a reorg is that deep at most. */
 export const recent = followed;
 
-/** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. */
+/** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. No block is ever infinitely deep. */
 const depthOf = (confirmations: number) =>
-  BigInt(Number.isFinite(confirmations) ? Math.max(0, Math.floor(confirmations)) : 0);
+  confirmations > 0 ? BigInt(Math.floor(Math.min(confirmations, Number.MAX_SAFE_INTEGER))) : 0n;
 
-/** The number of the block a node gives for a tag. Not every chain has one. */
-const taggedBy = (tag: "safe" | "finalized"): Effect.Effect<bigint, Error, Transport> => {
+/**
+ * The number of the block a node gives for a tag. Not every chain has one. A node that gives none
+ * after one was known has just started: that one stays.
+ */
+const taggedBy = (
+  tag: "safe" | "finalized",
+  known: bigint | undefined,
+): Effect.Effect<bigint, Error, Transport> => {
   const none = (cause?: Error) =>
-    new TransportError({
-      reason: { _tag: "MalformedResponse", body: null },
-      message: `The node gives no "${tag}" block${cause === undefined ? "" : ` (${cause.message})`}: its chain may have none. Give confirmations as a number of blocks`,
-      cause,
-    });
-  return ask(getBlockByNumber(tag, false)).pipe(
-    Effect.mapError((error) =>
-      error._tag === "RpcError" && !refusesAll(error) ? none(error) : error,
-    ),
-    Effect.flatMap((block) =>
-      block === null || block.number === null ? Effect.fail(none()) : Effect.succeed(block.number),
-    ),
-  );
+    known !== undefined
+      ? Effect.succeed(known)
+      : Effect.fail(
+          new TransportError({
+            reason: { _tag: "MalformedResponse", body: null },
+            message: `The node gives no "${tag}" block${cause === undefined ? "" : ` (${cause.message})`}: its chain may have none. Give confirmations as a number of blocks`,
+            cause,
+          }),
+        );
+  return Effect.matchEffect(ask(getBlockByNumber(tag, false)), {
+    onFailure: (error) =>
+      error._tag === "RpcError" && !refusesAll(error) ? none(error) : Effect.fail(error),
+    onSuccess: (block) =>
+      block === null || block.number === null ? none() : Effect.succeed(block.number),
+  });
 };
 
 /** Where to start, and how to read. */
@@ -73,19 +82,25 @@ export interface Options {
    * chain has one of them at most, and both are kept until it is asked.
    */
   readonly after: Blocks;
+  /** Reads a range by number until it holds what is known to be in it: a node that is late gives less. */
+  readonly whole?: ((read: Effect.Effect<Logs, Error, Transport>) => typeof read) | undefined;
   /** What such an end is called in a failure. */
   readonly names: { readonly last: string; readonly all: string };
 }
 
-/** The logs of a range of blocks, with where it ends. */
-export interface Range {
+/** The logs of a range of blocks. */
+export interface Logs {
   readonly fromBlock: bigint;
   readonly toBlock: bigint;
+  readonly logs: Read["logs"];
+}
+
+/** The logs of a range of blocks, with where it ends. */
+export interface Range extends Logs {
   /** The hash of `toBlock`. */
   readonly hash: Hash.Hash;
   /** The latest block when the range was read, or the one of the tag in `confirmations`. */
   readonly head: bigint;
-  readonly logs: Read["logs"];
 }
 
 /** The ends to go on from, oldest first: as many as a reorg is followed. */
@@ -106,13 +121,13 @@ interface Read {
  * - A range is tied to the one before it by a hash: its first block follows the last block of
  *   that one. Where it does not, the ranges go back to the last one that is still on the chain.
  * - The past comes in ranges as wide as the node accepts. The blocks next to the head are read
- *   by their hash: up to 8 are one range.
+ *   by their hash: up to 16 are one range.
  * - The blocks that come while a range is read, or while the program saves it, are read with
  *   what is left: a program that is late is given wider ranges, and not more.
  */
 export const reading = (
   criteria: Criteria | undefined,
-  { fromBlock, toBlock, confirmations = 0, most, after, names }: Options,
+  { fromBlock, toBlock, confirmations = 0, most, after, whole = identity, names }: Options,
 ): Stream.Stream<Range, Error, Transport> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -137,7 +152,7 @@ export const reading = (
       /** Whether what is known of the chain is not enough to go on: a head says more. */
       let stuck = true;
       /** The block that has the tag. */
-      let tagged = 0n;
+      let tagged: bigint | undefined;
       /** The number of the head before the last reorg, or after it when that is higher. */
       let replacedAt: bigint | undefined;
 
@@ -146,7 +161,7 @@ export const reading = (
 
       const latest = () => chain.at(-1)!.number;
       /** The block the depth is counted from. The node of the tag may be ahead of the one of the heads. */
-      const top = () => (tag === undefined ? latest() : smaller(tagged, latest()));
+      const top = () => smaller(latest(), tagged);
       /** How many blocks next to the head are read by their hash. */
       const byHash = () =>
         replacedAt !== undefined && latest() - replacedAt <= near ? BigInt(remembered) : near;
@@ -224,7 +239,7 @@ export const reading = (
       /** What the heads that wait say, and which block has the tag by now. */
       const take = Effect.fnUntraced(function* (waiting: ReadonlyArray<Block.Head>) {
         for (const head of waiting) yield* reach(head);
-        if (tag !== undefined && waiting.length > 0) tagged = yield* taggedBy(tag);
+        if (tag !== undefined && waiting.length > 0) tagged = yield* taggedBy(tag, tagged);
       });
 
       /** Whether a block follows the page before it. */
@@ -263,9 +278,15 @@ export const reading = (
       const wide = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const { hash } = yield* headerOf(to);
         const tied = ends.length > 0 && latest() - from <= recent;
-        const { logs, block } = yield* Effect.all(
+        const asked = { fromBlock: from, toBlock: to };
+        const {
+          range: { logs },
+          block,
+        } = yield* Effect.all(
           {
-            logs: Pace.logsOver(criteria, { fromBlock: from, toBlock: to }),
+            range: whole(
+              Effect.map(Pace.logsOver(criteria, asked), (logs) => ({ ...asked, logs })),
+            ),
             block: tied ? headerOf(from) : Effect.succeed(undefined),
           },
           { concurrency: "unbounded" },

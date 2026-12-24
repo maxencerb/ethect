@@ -294,6 +294,98 @@ describe("which calls are looked at", () => {
   );
 });
 
+describe("a list that is split once something was sent", () => {
+  /** The signer of a wallet that takes no batch. Asked for one, `asked` runs first. */
+  const refusing = (asked: Effect.Effect<void> = Effect.void) => {
+    const signer = signing("supported");
+    const { provide } = scripted({
+      capabilities: () => Effect.succeed({ atomic: "supported", unattended: false, all: {} }),
+      submit: (request) =>
+        request.calls.length > 1
+          ? Effect.andThen(
+              asked,
+              Effect.fail(new Tx.Unsupported({ reason: "upgradeRejected", message: "No" })),
+            )
+          : signer.service.submit(request),
+    });
+    return { asked: signer.asked, account: signer.account, provide };
+  };
+  const deployment = { data: "0x6000" } as const;
+  const carried: Tx.Fields = {
+    authorizationList: [{ chainId: 1n, address: TOKEN, nonce: 0n, yParity: 0, r: "0x1", s: "0x2" }],
+  };
+
+  it.effect("each call has its own fields: one that brings its contract is not looked at", () =>
+    Effect.gen(function* () {
+      const [signer, empty] = [refusing(), node()];
+      const sent = yield* later(
+        Tx.send([deployment, transfer, { to: bob, value: 1n }], { fields: [{}, carried, {}] }),
+      ).pipe(signer.provide, empty.provide);
+      assert(Result.isSuccess(sent), "it was refused");
+      assert.lengthOf(sent.success, 3);
+      assert.deepStrictEqual(
+        signer.asked.submits.map(({ fields }) => fields),
+        [[{}], [carried], [{}]],
+      );
+      assert.isEmpty(empty.codes().filter((asked) => asked.includes(TOKEN)));
+    }),
+  );
+
+  it.effect("a contract that is not there: what was sent is said, and counted from the first", () =>
+    Effect.gen(function* () {
+      const [signer, half] = [refusing(), node(TOKEN)];
+      const result = yield* later(Tx.send([deployment, transfer, deposit])).pipe(
+        signer.provide,
+        half.provide,
+      );
+      assert(Result.isFailure(result), "it was sent");
+      const { failure } = result;
+      assert.instanceOf(failure, Tx.Partial);
+      assert.instanceOf(failure.cause, Tx.NoContract);
+      assert.deepStrictEqual(
+        [failure.failedAt, failure.sent.hashes.length, failure.receipts.length],
+        [2, 2, 2],
+      );
+    }),
+  );
+
+  it.effect("a wallet that moved while it was asked: the calls stay on the chain of the plan", () =>
+    Effect.gen(function* () {
+      const wallet = node(TOKEN, VAULT);
+      mark(wallet.service);
+      const signer = refusing(
+        Effect.sync(() => {
+          wallet.state.id = 10;
+        }),
+      );
+      const sent = yield* later(Tx.send([transfer, deposit])).pipe(signer.provide, wallet.provide);
+      assert(Result.isSuccess(sent), "it was refused");
+      assert.deepStrictEqual(
+        signer.asked.submits.map(({ chainId, from }) => [chainId, from]),
+        [
+          [1, signer.account],
+          [1, signer.account],
+        ],
+      );
+    }),
+  );
+
+  it.effect("the first contract is looked at once, even when the node did not say", () =>
+    Effect.gen(function* () {
+      const [signer, silent] = [refusing(), node(TOKEN, VAULT)];
+      silent.state.next.push(Effect.never);
+      yield* later(Tx.send([transfer, deposit]), "2000 millis").pipe(
+        signer.provide,
+        silent.provide,
+      );
+      assert.deepStrictEqual(silent.codes(), [
+        `eth_getCode ${TOKEN} pending`,
+        `eth_getCode ${VAULT} pending`,
+      ]);
+    }),
+  );
+});
+
 describe("before a click", () => {
   it.effect("a step that was planned asks nothing when it is submitted, whatever was found", () =>
     Effect.gen(function* () {

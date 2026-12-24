@@ -112,6 +112,7 @@ before you ship.
 | --- | --- | --- |
 | no popup opens | the browser blocked it | [show a button](#the-browser-blocks-it) |
 | it closes at once, or never answers | a header of your page | [change the header](#the-page-cuts-it-off) |
+| the user closes it while they pay | they said no, or had just approved | [ask them to look](#the-user-closes-it) |
 | no popup opens, and the message asks for https | the page is not served over https | serve it over https. `localhost` works too. An old browser, such as Safari 15.3, fails the same way |
 
 ### The browser blocks it
@@ -154,6 +155,54 @@ Cross-Origin-Opener-Policy: same-origin-allow-popups
 ```
 
 A page without this header has nothing to change.
+
+### The user closes it
+
+A popup closed on a connection or a signature is a no: `SignerRejected`. A payment is different. The
+user may have approved it just before, and nothing tells the page. Your program gets
+[`TxLost`](/reference/tx/failures/#txlost): show no "Try again" until the user has looked.
+
+```tsx title="PayButton.tsx" {17-22,29-30}
+import { useState } from "react";
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { run } from "./ethect";
+
+export function PayButton({ shop, amount }: { shop: Address.Address; amount: bigint }) {
+  const [text, setText] = useState("");
+  const [unsure, setUnsure] = useState(false);
+
+  const pay = Effect.gen(function* () {
+    setText("Approve in Coinbase Wallet");
+    yield* Tx.send({ to: shop, value: amount });
+    setText("Paid");
+  }).pipe(
+    // a no in the popup: nothing was sent
+    Effect.catchTag("SignerRejected", () => Effect.sync(() => setText(""))),
+    Effect.catchTag("TxLost", () =>
+      Effect.sync(() => {
+        setUnsure(true);
+        setText("This may be paid already. Look at the activity of your account");
+      }),
+    ),
+    Effect.catch((error) => Effect.sync(() => setText(error.message))),
+  );
+
+  return (
+    <p>
+      {unsure ? (
+        <button onClick={() => setUnsure(false)}>I looked, and it is not there</button>
+      ) : (
+        <button onClick={() => void run(pay)}>Pay</button>
+      )}
+      {text}
+    </p>
+  );
+}
+```
+
+For several calls, `error.pending` is the batch: [`Tx.wait(error.pending)`](/reference/tx/wait/) asks
+the node of the wallet what became of it.
 
 ## Two wallets of the same name
 
@@ -249,6 +298,7 @@ speaks the wallet's protocol, and needs no browser.
     <Request to="wallet" label="popup" method="handshake">the first time: each side gives its public key</Request>
     <Request to="wallet" label="popup" method="wallet_connect, eth_sendTransaction, wallet_sendCalls…">sealed with the key the two share</Request>
     <Case when="the user refuses, or closes the popup" fails="`SignerRejected`" />
+    <Case when="the popup closes once it was asked to pay" fails="`TxLost`">it may be sent</Case>
   </Phase>
   <Phase when="the page opens again">
     <Request to="program">the account and the chain are read from the store. No popup</Request>

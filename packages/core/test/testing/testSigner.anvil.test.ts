@@ -359,6 +359,21 @@ anvil("TestSigner: several calls as one", (it) => {
     }).pipe(Effect.provide(Batching)),
   );
 
+  it.effect("refuses fields of each call for what runs as one transaction", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const counter = Counting.make();
+      const calls = [call(probe, set(7n)), call(probe, set(8n))];
+      const refused = yield* submit(alice, calls, { fields: [{}, { gas: 300_000n }] }).pipe(
+        counter.provide,
+        Effect.flip,
+      );
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.deepStrictEqual(counter.requests, []);
+    }).pipe(Effect.provide(Batching)),
+  );
+
   it.effect("says why the node refused them", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;

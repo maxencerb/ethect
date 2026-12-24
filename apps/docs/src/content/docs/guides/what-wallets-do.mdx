@@ -10,7 +10,7 @@ the differences for you. Here are the ones your user sees, and what your app doe
 | --- | --- |
 | "It asks me twice" | Rabby signs each call alone. So do the others on some chains. [Show each step](#it-asks-for-two-signatures) |
 | "I cannot confirm it" | Rainbow and Ambire do not send what would revert. [Simulate first](#it-cannot-be-confirmed-or-fails-without-a-reason) |
-| "It failed", and your app has no reason to show | MetaMask does not say why a batch reverted. [Simulate first](#it-cannot-be-confirmed-or-fails-without-a-reason) |
+| "It failed", and your app says that it may have gone through | MetaMask gives no proof that a batch reverted. [Simulate first](#it-cannot-be-confirmed-or-fails-without-a-reason) |
 | "Nothing opens when I sign" | MetaMask refuses, on a chain your app just added. [Ask for the accounts again](#nothing-opens-on-a-chain-your-app-added) |
 | "It says I am not connected" | Rabby or Ambire is locked. [Show your list of wallets](#the-wallet-is-locked) |
 | "It is stuck" | MetaMask or Rainbow is locked. [Say that the wallet waits](#the-wallet-is-locked) |
@@ -43,7 +43,7 @@ the one that failed.
 
 Rainbow and Ambire run a transaction before they show it. When it would revert, their user can only
 refuse, and your app gets `SignerRejected`, as for any refusal. MetaMask sends a batch that
-reverts, and does not say why.
+reverts, and gives no proof of it: the wait ends with [`TxLost`](/reference/tx/failures/#txlost).
 
 Simulate first: the reason is there before the wallet opens.
 
@@ -103,14 +103,14 @@ The same in all of them:
 | An approval and a deposit | one signature | two signatures | one signature | one signature |
 | The same, on a chain the app added | refused, with no window | two signatures | two signatures | two signatures |
 | A transaction that reverts | sent, with its reason | sent, with its reason | not sent, the user can only refuse | not sent, the user can only refuse |
-| A batch that reverts | sent, with no reason | no batch | not sent, the user can only refuse | not sent, the user can only refuse |
+| A batch that reverts | sent, and the wallet cannot prove it reverted | no batch | not sent, the user can only refuse | not sent, the user can only refuse |
 | Locked while the page is open | a signature waits | disconnected | a signature waits | disconnected |
 | Locked when the page comes back | connected | disconnected | connected | disconnected |
 
 ### MetaMask
 
 - **Batches.** The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.
-- **A batch that reverts.** It says a batch that reverted failed with status 500, and gives no receipt: there is no error to read.
+- **A batch that reverts.** It says a batch that reverted failed with status 500, and gives no receipt. It says the same of one that was sped up and mined, so `Tx.wait` ends with `TxLost`: look in the wallet before you send again.
 - **A chain your app added.** It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).
 - **Locked.** It says nothing to the app: the connection stays, and a request waits for the password.
 - **Locked, after a reload.** It gives its accounts to a page it knows, locked or not.
@@ -119,7 +119,7 @@ The same in all of them:
 ### Rabby Wallet
 
 - It has no EIP-5792: the user signs each call.
-- **Direct requests.** A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in `data.originalError`.
+- **Direct requests.** A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in the `originalError` of its `data`.
 
 ### Rainbow
 
@@ -138,7 +138,6 @@ The same in all of them:
 - **A transaction that reverts.** It runs a transaction first, and does not let the user sign one that would revert.
 - **Batches.** It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.
 - **A batch that reverts.** It runs a batch first, and does not let the user sign one that would revert.
-- **A batch it does not know.** It answers -32602 for an id it does not know, where EIP-5792 has 5730.
 - **A chain your app added.** On a chain it was just given it has no batch: each call is a transaction.
 - **Direct requests.** The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch.
 

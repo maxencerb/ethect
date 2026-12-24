@@ -106,6 +106,17 @@ anvil("A smart account: what a program is given", (it) => {
     }).pipe(Effect.provide(Owned())),
   );
 
+  it.effect("a handle of another signer is one it does not know: the wait is over at once", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const from = yield* funded;
+      const handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from, chainId: 31337 } as const;
+      const error = yield* Effect.flip(Tx.wait(handle));
+      assert(error._tag === "TxLost" && error.cause?._tag === "SignerError");
+      assert.deepStrictEqual([error.reason, error.cause.reason], ["unknownBatch", "UnknownBatch"]);
+    }).pipe(Effect.provide(Owned())),
+  );
+
   it.effect("which call reverted, for an account that says it", () =>
     Effect.gen(function* () {
       const deployed = yield* deploySimple("0.8");

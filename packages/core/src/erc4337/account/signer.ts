@@ -304,7 +304,7 @@ const make = Effect.fnUntraced(function* (
       handle.kind !== KIND
         ? Effect.fail(
             failed(
-              "Unknown",
+              "UnknownBatch",
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )

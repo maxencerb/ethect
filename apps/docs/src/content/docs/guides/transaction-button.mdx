@@ -136,7 +136,6 @@ const sign = (step: Tx.Step, update: Update) =>
 const isOver = ({ step, status }: Row) => status === "done" || (!step && status === "failed");
 
 export function useFlow(calls: Calls, account: Address.Address | undefined) {
-  const [batch, setBatch] = useState<"auto" | "never">("auto");
   const [rows, setRows] = useState<ReadonlyArray<Row>>();
   const [problem, setProblem] = useState<string>(); // why there is nothing to sign
   const updating =
@@ -156,7 +155,7 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
         setRows([row]);
         yield* check(left, [], updating(row));
       }
-      const steps = yield* Tx.plan(calls, { batch });
+      const steps = yield* Tx.plan(calls);
       const todo = steps.map((step) => rowOf({ step, status: "todo" }));
       setRows((rows) => [...(rows ?? []), ...todo]);
     }).pipe(
@@ -171,11 +170,19 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
     );
     const fiber = runtime.runFork(planned);
     return () => void runtime.runFork(Fiber.interrupt(fiber));
-  }, [calls, batch, account]);
+  }, [calls, account]);
 
   const row = rows?.find((row) => !isOver(row)); // the one the buttons are for
   const unsure = row?.status === "unsure";
   const busy = !rows || row?.status === "signing" || row?.status === "pending";
+
+  // The wallet will not take the calls as one after all: one row per call, in the place of theirs.
+  const split = (id: string, step: Tx.Step) => {
+    const each = step.calls.map((call) =>
+      rowOf({ step: { ...step, calls: [call], atomic: true }, status: "todo" }),
+    );
+    setRows((rows) => rows?.flatMap((row) => (row.id === id ? each : [row])));
+  };
 
   // One click waits for what was sent, or signs. Never both.
   const next = () => {
@@ -184,10 +191,10 @@ export function useFlow(calls: Calls, account: Address.Address | undefined) {
     if (status === "unsure") return void run(check(sent!, step?.calls ?? [], update));
     void run(
       sign(step!, (change) => {
-        // The wallet will not take the calls as one after all: plan again, one row per call.
         const { error } = change;
-        if (error instanceof Tx.Unsupported && APART.includes(error.reason)) setBatch("never");
-        update(change);
+        const apart = error instanceof Tx.Unsupported && APART.includes(error.reason);
+        if (apart && step!.calls.length > 1) split(row!.id, step!);
+        else update(change);
       }),
     );
   };
@@ -288,6 +295,9 @@ at the address of the first call. With none it fails with
 [`TxNoContract`](/reference/tx/failures/#txnocontract), and the page says so under a button that
 cannot be clicked. The click itself then asks the node nothing.
 
+**A row that is done stays done.** When the wallet refuses a batch, its row becomes one row per call.
+Nothing is planned again: a row above may have sent something already.
+
 The contract of a second row is checked when that row is signed, since the first may deploy it. A
 missing one is a `failed` row, and nothing was sent for it.
 
@@ -342,7 +352,7 @@ itself is what holds.
 | has a wallet that batches | one, `approve + deposit`: all or nothing | one click |
 | has a wallet that does not | two, `approve` then `deposit` | one click each, the second once the first is in a block |
 | refuses a signature | that row is `failed`, with `SignerRejected` | asks again for the same row |
-| declines the upgrade a batch needs, or has a wallet that refuses the batch | planned again: two rows, and no error shown | one click each |
+| declines the upgrade a batch needs, or has a wallet that refuses the batch | two rows in the place of that one, and no error shown | one click each |
 | has a wallet that cannot do what is asked, one by one either | that row is `failed`, with what the wallet said. Nothing went out | asks again for the same row |
 | sees a call revert | that row is `failed`, with the reason | asks again for the same row |
 | opens the page on a chain without the token | none: the message of `TxNoContract` under the button | cannot be clicked |
@@ -353,8 +363,9 @@ itself is what holds.
 A row shows `error.message`. For a call that fails before it is signed, it names the call with
 whole addresses: `The first call, deposit(101, 0x…) at 0x…, reverted: …`. The end alone is
 `error.reason.message`: `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the
-wallet may not give it: MetaMask says that the batch reverted, and not why. To always have a
-sentence to show, [simulate](/guides/simulation/) before you ask for a signature.
+wallet may not give it: MetaMask gives no receipt of a batch that reverted, and the row says that
+it may have gone through. To always have the reason, [simulate](/guides/simulation/) before you
+ask for a signature.
 
 `Calls` types every call alike, so in `settled` the reason is typed `unknown`: a row shows only
 its `message`. `Err.of(calls)` still decodes it when the program runs. To match on the reason,

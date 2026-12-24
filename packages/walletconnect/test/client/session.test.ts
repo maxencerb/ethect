@@ -519,7 +519,11 @@ describe("the end of a session", () => {
       ]) {
         const late = yield* Effect.flip(requested(session, { method }));
         assert.deepStrictEqual([late.code, late.message.includes("connect again")], [4900, true]);
-        assert.deepStrictEqual(late.data, { _tag: "WalletConnectError", reason: "Ended" });
+        assert.deepStrictEqual(late.data, {
+          _tag: "WalletConnectError",
+          reason: "Ended",
+          sent: false,
+        });
       }
     }),
   );

@@ -16,6 +16,7 @@
  * the same connection asked twice at once is asked once: both get its answer
  * given up by the app, a connection or a signature of a message closes the popup. It stays for a
  * transaction that waits in it, whose hash is wanted
+ * a window that is over while a payment waits in it is -32603, and says that it may be sent
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
  * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
  * an answer is kept if the page did not give the request up, and if the store still has the keys
@@ -79,6 +80,9 @@ const PERSON = new Set([
 ]);
 
 const CONNECTS = new Set(["eth_requestAccounts", "wallet_connect"]);
+
+/** What the wallet sends once the person approves, whether the page still hears it or not. */
+const PAYS = new Set(["eth_sendTransaction", "wallet_sendCalls"]);
 
 /** What is worth nothing once nobody waits for it. A transaction is not in it: it may be sent. */
 const PASSING = new Set([
@@ -314,7 +318,7 @@ export const make = Effect.fnUntraced(function* (options: {
             ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
             : request;
         const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
-        const answer = yield* window.ask(keys.public, { encrypted });
+        const answer = yield* window.ask(keys.public, { encrypted }, PAYS.has(request.method));
         const { learn, said } = yield* read(asked, answer, secret);
         // Kept or not, the answer is the wallet's: a transaction it sent is sent.
         yield* keep(asked, learn);
