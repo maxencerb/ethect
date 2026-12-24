@@ -7,8 +7,10 @@
 import { Context, Effect } from "effect";
 import { Write } from "../contract/internal/bound.ts";
 import type * as Call from "../call/Call.ts";
+import { type Delegating as Request, delegating } from "../delegation/request.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
+import { Authorizer } from "../signer/service.ts";
 import type { Fields, SendOptions } from "./Tx.ts";
 import { merge } from "../internal/merge.ts";
 
@@ -55,3 +57,34 @@ export const value =
   (wei: bigint) =>
   <A, E, F>(call: Call.Write<A, E, "payable", F>): Call.Write<A, E, "payable", F> =>
     new Write(call.to, call.data, wei) as never;
+
+/**
+ * What `Tx.delegate` said, for the account and the chain of a submit. It is no key of the
+ * options: an option cannot change what a verb requires, and this one needs an `Authorizer`.
+ */
+export const Delegating: Context.Reference<
+  ((account: Address.Address, chainId: number) => Request) | undefined
+> = Context.Reference<((account: Address.Address, chainId: number) => Request) | undefined>(
+  "@ethect/core/Tx/Delegating",
+  { defaultValue: () => undefined },
+);
+
+/**
+ * The account that sends takes the code of the contract at `address` in the same transaction,
+ * before its calls run (EIP-7702). It is piped after one send or one submit: of several
+ * transactions, the first carries it. The delegation stays when the calls revert.
+ *
+ * It needs a signer with a key: a wallet is no `Authorizer`, and signs no authorization a page
+ * suggests.
+ *
+ * ```text
+ * service   Authorizer, with what the send needs
+ * RPC       what the send asks, its gas asked twice: with the authorization and without it
+ * ```
+ */
+export const delegate =
+  (address: Address.Address) =>
+  <A, E, R>(send: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Authorizer> =>
+    Authorizer.use((authorizer) =>
+      Effect.provideService(send, Delegating, delegating(authorizer, address)),
+    );

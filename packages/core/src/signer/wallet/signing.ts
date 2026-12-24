@@ -54,6 +54,7 @@ export const messages = (
 /** What a wallet signs without sending, for its `Sender`: a transaction. */
 export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["signTransaction"] =>
   Effect.fnUntraced(function* (account, call, fields) {
+    if (fields.authorizationList !== undefined) return yield* Request.unauthorized();
     // the chain of the caller's transport is the chain the transaction is for
     const chainId = yield* chainOfTransport;
     const raw = yield* chain.on(

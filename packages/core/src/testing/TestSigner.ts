@@ -165,8 +165,14 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set }) =>
+      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set, delegate }) =>
         Effect.gen(function* () {
+          if (delegate !== undefined) {
+            return yield* unsupported(
+              "signing",
+              "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
+            );
+          }
           const lacking = Batch.required(capabilities);
           if (lacking !== undefined) {
             return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);

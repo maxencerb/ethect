@@ -41,7 +41,7 @@ const scalar = (name: string, hex: Hex.Hex): Result.Result<Uint8Array, Transacti
 };
 
 /** Hex of exactly `size` bytes: an address, a storage key. */
-const sized = (
+export const sized = (
   name: string,
   hex: Hex.Hex,
   size: number,

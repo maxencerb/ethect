@@ -1,13 +1,17 @@
 import { Effect } from "effect";
 import * as Call from "../../call/Call.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
+import { ask } from "../../internal/ask.ts";
+import { chainId as chainOfTransport } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
-import { Sender, type Signed, Signer, type TypedData } from "../service.ts";
+import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
 import { sender } from "./sender.ts";
 
 /** Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. */
@@ -43,4 +47,38 @@ export const signTransaction: (
   const from = yield* sender(signer, options.from);
   const encoded = yield* Call.encode(call);
   return yield* signer.signTransaction(from, encoded, options.fields ?? {});
+});
+
+/**
+ * Signs that an account runs the code of `delegate` as its own (EIP-7702), for a transaction
+ * someone else sends. It is plain data: `JSON.stringify` writes it. In a transaction the account
+ * sends itself, `Tx.delegate` signs it, for another nonce.
+ *
+ * ```text
+ * service   Authorizer, Transport
+ * RPC       eth_getTransactionCount of the account, "pending", unless `nonce` is given
+ * ```
+ */
+export const signAuthorization: (
+  delegate: Address.Address,
+  options?: {
+    readonly from?: Address.Address;
+    /** The nonce of the account when the chain reads the authorization. Default its next one. */
+    readonly nonce?: number;
+    /**
+     * Signs for chain id 0 rather than the chain of the transport: whoever holds the
+     * authorization can use it on every chain where the account is at that nonce.
+     */
+    readonly everyChain?: boolean;
+  },
+) => Effect.Effect<
+  Authorization.Authorization,
+  SignerRejected | SignerError | Transport.Error,
+  Authorizer | Transport.Transport
+> = Effect.fnUntraced(function* (delegate, options = {}) {
+  const authorizer = yield* Authorizer;
+  const from = yield* sender(authorizer, options.from);
+  const chainId = options.everyChain === true ? 0 : yield* chainOfTransport;
+  const nonce = options.nonce ?? (yield* ask(getTransactionCount(from, "pending")));
+  return yield* authorizer.signAuthorization(from, { chainId, address: delegate, nonce });
 });

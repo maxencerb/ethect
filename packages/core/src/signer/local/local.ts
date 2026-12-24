@@ -4,6 +4,13 @@
  * `Signer.privateKey` provide it with the `Signer` of `signs.ts`, from the same signatures:
  * they differ in how the account signs and whether its signatures are recovered, and in
  * nothing else.
+ *
+ * A transaction in which the account delegates (EIP-7702) takes two nonces, its own and that of
+ * the authorization. The nonce is taken first, since the authorization is signed for it:
+ *
+ * ```text
+ * nonce n → the authorization signed for n + 1 → the gas, with it → the transaction signed → sent
+ * ```
  */
 import { Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
@@ -15,14 +22,22 @@ import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import type { Both, Capabilities, Sender } from "../service.ts";
+import type { Both, Capabilities, Sender, Three } from "../service.ts";
 import type { Unsigned } from "./account.ts";
+import { carrying, ownOf, unsigned } from "./authorizations.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
-import { failed, holds, type Signatures, signer } from "./signs.ts";
+import {
+  type Authorizations as Authorizes,
+  authorizer,
+  failed,
+  holds,
+  type Signatures,
+  signer,
+} from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
 type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
@@ -43,13 +58,11 @@ const serialised = <A>(result: Result.Result<A, TransactionError>) =>
       : failed("Unknown", error.message),
   );
 
-/** The types that need what no field of a call gives: blobs, or accounts that take code. */
-const beyondFields: ReadonlyArray<string | undefined> = ["eip4844", "eip7702"];
-
 /** A transaction as it would be signed, for whether it can be: its bytes are not kept. */
 const signable = (transaction: Unsigned) =>
-  beyondFields.includes(transaction.type)
-    ? Effect.fail(unsendable(`A local signer sends no transaction of type ${transaction.type}`))
+  // no field of a call gives its blobs
+  transaction.type === "eip4844"
+    ? Effect.fail(unsendable("A local signer sends no transaction of type eip4844"))
     : serialised(Encode.encode(transaction));
 
 /** A transaction is for the chain of the transport it is sent on. */
@@ -67,11 +80,19 @@ const onChain = (chainId: number) =>
 
 /**
  * What a transaction went out with, as the fields that would send it again:
- * the nonce it took, its gas, its fees, and the access list or the type that
- * were set. A field it does not have is left out.
+ * the nonce it took, its gas, its fees, its authorizations, and the access list
+ * or the type that were set. A field it does not have is left out.
  */
 const sentWith = (
-  { gas, maxFeePerGas, maxPriorityFeePerGas, gasPrice, accessList, type }: Prepared,
+  {
+    gas,
+    maxFeePerGas,
+    maxPriorityFeePerGas,
+    gasPrice,
+    accessList,
+    authorizationList,
+    type,
+  }: Prepared,
   nonce: number,
 ): Tx.Fields =>
   Object.fromEntries(
@@ -82,6 +103,7 @@ const sentWith = (
       maxPriorityFeePerGas,
       gasPrice,
       accessList,
+      authorizationList,
       type,
     }).filter(([, value]) => value !== undefined),
   );
@@ -103,13 +125,47 @@ export const sender = (
     return { raw: Hex.fromBytes(bytes), hash: Hash.keccak256(bytes) };
   });
 
+  /** Every transaction with all but its nonce, from the fees and the gas of each. */
+  const assemble = (
+    chainId: number,
+    calls: ReadonlyArray<Call.Encoded>,
+    fields: ReadonlyArray<Tx.Fields>,
+    fees: ReadonlyArray<Fees.Fees>,
+    gas: ReadonlyArray<bigint | undefined>,
+  ): ReadonlyArray<Prepared> =>
+    calls.map((call, index) => ({
+      ...call,
+      ...fields[index],
+      ...fees[index],
+      chainId,
+      gas: gas[index] ?? 0n,
+    }));
+
+  /** The fees of each transaction. */
+  const feesOn = (fields: ReadonlyArray<Tx.Fields>, market: Fees.Market) =>
+    Effect.forEach(fields, (fields) => Fees.of(fields, market));
+
+  /**
+   * What the fields make impossible to sign is found before the node is asked
+   * anything: a type that is not sent from here, a tip above its cap. Each
+   * transaction is tried with nothing for what is still to be asked.
+   */
+  const possible = Effect.fnUntraced(function* (
+    chainId: number,
+    calls: ReadonlyArray<Call.Encoded>,
+    fields: ReadonlyArray<Tx.Fields>,
+  ) {
+    const fees = yield* feesOn(fields, Fees.nothing);
+    const gas = fields.map(({ gas }) => gas);
+    // encoded and not hashed: whether it can be is all that is asked here
+    yield* Effect.forEach(assemble(chainId, calls, fields, fees, gas), (draft) =>
+      signable({ ...draft, nonce: draft.nonce ?? 0 }),
+    );
+  });
+
   /**
    * Every transaction with all but its nonce: what `fields` set, and the
    * node's suggestion for the rest.
-   *
-   * What the fields make impossible to sign is found first, before the node is
-   * asked anything: a type that is not sent from here, a tip above its
-   * cap. Each transaction is tried with nothing for what is still to be asked.
    */
   const prepare = Effect.fnUntraced(function* <E, R>(
     chainId: number,
@@ -117,30 +173,11 @@ export const sender = (
     fields: ReadonlyArray<Tx.Fields>,
     gas: Effect.Effect<ReadonlyArray<bigint>, E, R>,
   ) {
-    const feesOn = (market: Fees.Market) =>
-      Effect.forEach(fields, (fields) => Fees.of(fields, market));
-    const assemble = (
-      fees: ReadonlyArray<Fees.Fees>,
-      gas: ReadonlyArray<bigint | undefined>,
-    ): ReadonlyArray<Prepared> =>
-      calls.map((call, index) => ({
-        ...call,
-        ...fields[index],
-        ...fees[index],
-        chainId,
-        gas: gas[index] ?? 0n,
-      }));
-    const drafts = assemble(
-      yield* feesOn(Fees.nothing),
-      fields.map(({ gas }) => gas),
-    );
-    // encoded and not hashed: whether it can be is all that is asked here
-    yield* Effect.forEach(drafts, (draft) => signable({ ...draft, nonce: draft.nonce ?? 0 }));
     const asked = yield* Effect.all(
-      { fees: feesOn(yield* Fees.market), gas },
+      { fees: feesOn(fields, yield* Fees.market), gas },
       { concurrency: "unbounded" },
     );
-    return assemble(asked.fees, asked.gas);
+    return assemble(chainId, calls, fields, asked.fees, asked.gas);
   });
 
   /** Signs a transaction at a nonce and hands it to the network. */
@@ -159,20 +196,24 @@ export const sender = (
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
   /**
-   * One transaction: at the next nonce of the account, or at the one it sets.
-   * A nonce that is set does not go through `nonces`. Once it is accepted,
-   * the counter is at least past it.
+   * One transaction: at the next nonce of the account, or at the one its
+   * fields set. A nonce that is set does not go through `nonces`. Once it is
+   * accepted, the counter is at least past it. `count` is how many nonces it
+   * takes: its own, and one for each authorization of the account it carries.
    */
-  const one = (transaction: Prepared) => {
-    const { chainId, nonce } = transaction;
-    return nonce === undefined
-      ? nonces
-          .use(address, chainId, send(transaction))
-          .pipe(Effect.provideService(Filler, fill(chainId)))
-      : Effect.tap(send(transaction)(nonce), () =>
-          Effect.map(Counter.of(address, chainId), (counter) => Counter.accepted(counter, nonce)),
+  const one = <A, E, R>(
+    chainId: number,
+    nonce: number | undefined,
+    count: number,
+    send: (nonce: number) => Effect.Effect<A, E, R>,
+  ) =>
+    nonce === undefined
+      ? nonces.use(address, chainId, send, count).pipe(Effect.provideService(Filler, fill(chainId)))
+      : Effect.tap(send(nonce), () =>
+          Effect.map(Counter.of(address, chainId), (counter) =>
+            Counter.accepted(counter, nonce, count),
+          ),
         );
-  };
 
   return {
     accounts: Effect.succeed([address]),
@@ -183,6 +224,7 @@ export const sender = (
       from,
       chainId,
       capabilities: asked,
+      delegate: wanted,
       fields: set,
     }) {
       yield* held(from);
@@ -201,8 +243,40 @@ export const sender = (
         });
       }
       yield* onChain(chainId);
-      const fields = calls.map((_, index) => (Array.isArray(set) ? set[index] : set) ?? {});
-      const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
+      const fields = calls.map(
+        (_, index): Tx.Fields => (Array.isArray(set) ? set[index] : set) ?? {},
+      );
+      const own = yield* Effect.forEach(fields, (fields) =>
+        Effect.fromResult(ownOf(address, chainId, fields)),
+      );
+      const [first = {}, ...others] = fields;
+      // the fields of a transaction that went out hold the authorization it had: it is that one
+      const carried = own[0]?.at(-1)?.address === wanted?.address;
+      const delegate = carried ? undefined : wanted;
+      yield* possible(
+        chainId,
+        calls,
+        delegate === undefined
+          ? fields
+          : [carrying(first, unsigned(delegate.address, chainId)), ...others],
+      );
+
+      /** Every transaction, on the state of an account at `nonce` when one is given. */
+      const ready = (fields: ReadonlyArray<Tx.Fields>, nonce?: number) =>
+        prepare(chainId, calls, fields, Gas.of(from, calls, fields, nonce));
+      // with an authorization of the account, the nonce of the first transaction is known
+      const signs = own.findIndex((own) => own.length > 0);
+      const at = fields[signs]?.nonce;
+      let prepared: ReadonlyArray<Prepared> =
+        delegate === undefined ? yield* ready(fields, at === undefined ? at : at - signs) : [];
+
+      /** The first transaction, in which the account delegates: prepared once its nonce is known. */
+      const delegating = (delegate: NonNullable<typeof wanted>) =>
+        Effect.fnUntraced(function* (nonce: number) {
+          const authorization = yield* delegate.authorize(nonce + 1 + (own[0]?.length ?? 0));
+          prepared = yield* ready([carrying(first, authorization), ...others], nonce);
+          return yield* send(prepared[0]!)(nonce);
+        });
 
       const hashes: Array<Hash.Hash> = [];
       const used: Array<number> = [];
@@ -215,8 +289,15 @@ export const sender = (
         from,
         chainId,
       });
-      for (const [index, transaction] of prepared.entries()) {
-        const { hash, nonce } = yield* one(transaction).pipe(
+      for (const [index, { nonce: at }] of fields.entries()) {
+        const delegates = index === 0 && delegate !== undefined;
+        const count = 1 + (own[index]?.length ?? 0) + (delegates ? 1 : 0);
+        const { hash, nonce } = yield* one(
+          chainId,
+          at,
+          count,
+          delegates ? delegating(delegate) : send(prepared[index]!),
+        ).pipe(
           Effect.mapError((error) =>
             index === 0
               ? error
@@ -242,7 +323,12 @@ export const sender = (
     signTransaction: Effect.fnUntraced(function* (asked, call, fields) {
       yield* held(asked);
       const chainId = yield* transportChainId;
-      const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
+      const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
+      yield* possible(chainId, [call], [fields]);
+      const gas = Effect.map(
+        Gas.single(address, call, fields, own.length === 0 ? undefined : fields.nonce),
+        (gas) => [gas],
+      );
       const [transaction] = yield* prepare(chainId, [call], [fields], gas);
       if (transaction === undefined) return yield* failed("Unknown", "No call was given");
       // The nonce the next send would take. It is not taken: nothing is sent.
@@ -259,3 +345,9 @@ export const local = (signatures: Signatures, options?: LocalOptions): Both => (
   signer: signer(signatures),
   sender: sender(signatures, options),
 });
+
+/** The three services of an account that signs authorizations too. */
+export const authorizing = (
+  signatures: Signatures & Authorizes,
+  options?: LocalOptions,
+): Three => ({ ...local(signatures, options), authorizer: authorizer(signatures) });

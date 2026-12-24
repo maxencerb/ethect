@@ -19,6 +19,11 @@ export interface Counter {
   holes: ReadonlyArray<number>;
   /** The highest nonce a node accepted, -1 before any. */
   top: number;
+  /**
+   * The last nonce an authorization took beside that of its transaction (EIP-7702), -1 before
+   * any. Another transaction in the place of that one gives it back.
+   */
+  authorized: number;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
   doubts: number;
   /** How many of those doubts the node's count has answered. */
@@ -45,6 +50,7 @@ export const of = (
         next: 0,
         holes: [],
         top: -1,
+        authorized: -1,
         doubts: 1,
         answered: 0,
         lock: Semaphore.makeUnsafe(1),
@@ -75,14 +81,25 @@ const settle = (counter: Counter): Effect.Effect<void, Error, Transport> =>
     });
   });
 
-/** Takes the next nonce: the lowest one given back, or the first never handed out. */
-export const take = (counter: Counter): Effect.Effect<number, Error, Transport> =>
+/** Takes `count` nonces out of those given back. */
+const without = (counter: Counter, nonce: number, count: number) =>
+  counter.holes.filter((hole) => hole < nonce || hole >= nonce + count);
+
+/**
+ * Takes the next nonce: the lowest one given back, or the first never handed out. A
+ * transaction that takes several has them in a row, and is given the first.
+ */
+export const take = (counter: Counter, count = 1): Effect.Effect<number, Error, Transport> =>
   settle(counter).pipe(
     Effect.map(() => {
-      const [hole, ...rest] = counter.holes;
-      if (hole === undefined) return counter.next++;
-      counter.holes = rest;
-      return hole;
+      const isFree = (nonce: number) => nonce >= counter.next || counter.holes.includes(nonce);
+      const nonce =
+        counter.holes.find((hole) =>
+          Array.from({ length: count }, (_, index) => hole + index).every(isFree),
+        ) ?? counter.next;
+      counter.holes = without(counter, nonce, count);
+      counter.next = Math.max(counter.next, nonce + count);
+      return nonce;
     }),
     Semaphore.withPermit(counter.lock),
   );
@@ -98,16 +115,23 @@ export const peek = (counter: Counter): Effect.Effect<number, Error, Transport> 
     ),
   );
 
-/** Gives a nonce back: nothing was sent with it, so the next {@link take} gives it again. */
-export const release = (counter: Counter, nonce: number): void => {
-  counter.holes = [...new Set([...counter.holes, nonce])].sort((a, b) => a - b);
+/** Gives nonces back: nothing was sent with them, so the next {@link take} gives them again. */
+export const release = (counter: Counter, nonce: number, count = 1): void => {
+  const free = Array.from({ length: count }, (_, index) => nonce + index);
+  counter.holes = [...new Set([...counter.holes, ...free])].sort((a, b) => a - b);
 };
 
-/** A node accepted a transaction at `nonce`: the counter is at least past it. */
-export const accepted = (counter: Counter, nonce: number): void => {
-  counter.top = Math.max(counter.top, nonce);
-  counter.next = Math.max(counter.next, nonce + 1);
-  counter.holes = counter.holes.filter((hole) => hole !== nonce);
+/** A node accepted a transaction that takes `count` nonces: the counter is at least past them. */
+export const accepted = (counter: Counter, nonce: number, count = 1): void => {
+  counter.top = Math.max(counter.top, nonce + count - 1);
+  counter.next = Math.max(counter.next, nonce + count);
+  counter.holes = without(counter, nonce, count);
+  if (count > 1) counter.authorized = nonce + count - 1;
+  else if (counter.authorized === nonce + 1) {
+    // it takes the place of one that authorized: nothing uses the nonce of the authorization
+    counter.authorized = -1;
+    release(counter, nonce + 1);
+  }
 };
 
 /** The counter may be wrong: the node's count is read again before the next nonce is taken. */

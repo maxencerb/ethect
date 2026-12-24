@@ -7,6 +7,8 @@
  * several calls, or capabilities wallet_sendCalls({ version: "2.0.0", id, from, chainId,
  *                                                   atomicRequired: true, calls, capabilities })
  *                                → a handle: only the wallet knows its id
+ * authorizations (EIP-7702)      nothing is asked: TxUnsupported "signing". Several wallets drop
+ *                                them, send the transaction all the same, and say nothing
  * ```
  *
  * What a wallet refuses a batch with, beyond the rows of `failures.ts`:
@@ -134,5 +136,9 @@ export const make = (wallet: Link, chain: Chain): Submit => {
     return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
   });
 
-  return (request) => (isPlain(request) ? one(request) : batch(request));
+  return (request) => {
+    const listed = fieldsOf(request).some((fields) => fields?.authorizationList !== undefined);
+    if (listed || request.delegate !== undefined) return Effect.fail(Request.unauthorized());
+    return isPlain(request) ? one(request) : batch(request);
+  };
 };

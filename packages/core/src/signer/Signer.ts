@@ -1,14 +1,16 @@
 /**
  * Signers: what holds accounts and makes them sign. A local key, a wallet, or
  * the wallet an app is connected to, each a `Layer` providing {@link Signer},
- * which signs, and {@link Sender}, which sends. The signers of the `Signing`
- * module provide `Signer` alone.
+ * which signs, and {@link Sender}, which sends. A key provides {@link Authorizer} too, which
+ * signs that an account runs the code of a contract (EIP-7702). The signers of the `Signing`
+ * module send nothing.
  */
 import type { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../transport/service.ts";
 import type * as Tx from "../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "./errors.ts";
@@ -24,8 +26,8 @@ export { capabilities } from "./local/capabilities.ts";
 export { fromSign } from "./local/fromSign.ts";
 export { privateKey } from "./local/privateKey.ts";
 export { address } from "./local/sender.ts";
-export { signMessage, signTransaction, signTypedData } from "./local/signing.ts";
-export { Sender, Signer } from "./service.ts";
+export { signAuthorization, signMessage, signTransaction, signTypedData } from "./local/signing.ts";
+export { Authorizer, Sender, Signer } from "./service.ts";
 export { wallet } from "./wallet/wallet.ts";
 
 /** What a signer can do for an account on a chain. */
@@ -78,14 +80,34 @@ export interface Account {
 }
 
 /**
+ * What an account signs to run the code of the contract at `address` as its own (EIP-7702).
+ * `nonce` is the one the account has when the chain reads it. `chainId` 0 is every chain.
+ */
+export type UnsignedAuthorization = Pick<
+  Authorization.Authorization,
+  "chainId" | "address" | "nonce"
+>;
+
+/** An {@link Account} that signs authorizations too (EIP-7702): the same 65 bytes, or 64. */
+export interface AuthorizingAccount extends Account {
+  readonly signAuthorization: (
+    authorization: UnsignedAuthorization,
+  ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+}
+
+/**
  * Hands out nonces, and decides how many transactions may be on their way at once.
  * `use` runs `send` with the next nonce of the account. If `send` fails, the nonce is given back.
+ *
+ * `count` is how many nonces the transaction takes, 1 when it is not given: an account that
+ * delegates in it takes the nonce after it too, with its authorization (EIP-7702).
  */
 export interface Nonces {
   readonly use: <A, E, R>(
     account: Address.Address,
     chainId: number,
     send: (nonce: number) => Effect.Effect<A, E, R>,
+    count?: number,
   ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
 }
 

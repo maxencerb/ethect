@@ -63,6 +63,27 @@ const withNonces: Tx.Transactions = {
   chainId: 1,
 };
 
+/** What a key gives for calls its account runs as one, and delegates for (EIP-7702). */
+const ofABatch: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa")],
+  nonces: [7],
+  fields: [
+    {
+      nonce: 7,
+      gas: 21_000n,
+      maxFeePerGas: 20_000_000_000n,
+      maxPriorityFeePerGas: 10n ** 9n,
+      authorizationList: [
+        { chainId: 1, address: alice, nonce: 8, yParity: 1, r: hashOf("a1"), s: "0x2c" },
+      ],
+    },
+  ],
+  from: alice,
+  chainId: 1,
+  atomic: true,
+};
+
 const AA = hashOf("aa");
 const BB = hashOf("bb");
 const CC = hashOf("cc");
@@ -102,6 +123,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
   for (const [name, pending] of [
     ["of a key, with what each transaction went out with", ofAKey],
     ["of a wallet, which says the hash alone", ofAWallet],
+    ["of a batch, with what its account authorized", ofABatch],
     ["that is a handle", handle],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {
@@ -123,6 +145,20 @@ describe("Tx.toJson and Tx.fromJson", () => {
       maxFeePerGas: "0x4a817c800",
       maxPriorityFeePerGas: "0x3b9aca00",
     });
+  });
+
+  it("an authorization is written as a node takes it, and a batch says it is one", () => {
+    const { fields, atomic } = JSON.parse(Tx.toJson(ofABatch));
+    assert.isTrue(atomic);
+    assert.deepStrictEqual(fields[0].authorizationList, [
+      { chainId: "0x1", nonce: "0x8", address: ALICE, yParity: "0x1", r: hashOf("a1"), s: "0x2c" },
+    ]);
+    // what is not one does not say it
+    assert.notInclude(Tx.toJson(ofAKey), "atomic");
+    assert.deepStrictEqual(
+      Tx.fromJson(Tx.toJson(ofABatch).replace('"atomic":true', '"atomic":false')),
+      Option.none(),
+    );
   });
 
   it("the addresses are written in EIP-55: the sender, and those of an access list", () => {

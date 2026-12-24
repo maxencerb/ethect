@@ -17,6 +17,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
+import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
@@ -34,7 +35,7 @@ export {
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { fromJson, toJson } from "./json.ts";
-export { batch, capabilities, confirmations, fields, from, value } from "./options.ts";
+export { batch, capabilities, confirmations, delegate, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
 export { receipt } from "./receipt.ts";
 export { send } from "./send.ts";
@@ -50,6 +51,12 @@ export interface Fields {
   readonly maxPriorityFeePerGas?: bigint | undefined;
   readonly gasPrice?: bigint | undefined;
   readonly accessList?: AccessList.AccessList | undefined;
+  /**
+   * Accounts that take the code of a contract before the call runs, each signed by its account
+   * (EIP-7702, `Signer.signAuthorization`). The account that sends goes with `Tx.delegate`
+   * instead: it signs for another nonce.
+   */
+  readonly authorizationList?: Authorization.List | undefined;
   /** The transaction type. Open: a chain may have its own. */
   readonly type?:
     | "legacy"
@@ -131,12 +138,12 @@ export type Pending = Transactions | Handle;
 /** Transaction hashes: any node knows where they stand. */
 export interface Transactions {
   readonly _tag: "Transactions";
-  /** One per call, in order. */
+  /** One per call, in order. One for all the calls when they are {@link atomic}. */
   readonly hashes: ReadonlyArray<Hash.Hash>;
   readonly nonces?: ReadonlyArray<number>;
   /**
    * What each transaction went out with, one per hash, in order: its nonce, its
-   * gas, its fees, and what else was set. Given back as the `fields` of a
+   * gas, its fees, its authorizations, and what else was set. Given back as the `fields` of a
    * submit, with more fees, it sends another one in its place.
    *
    * Only a signer that signs in the program knows them. A wallet says the hash
@@ -145,6 +152,8 @@ export interface Transactions {
   readonly fields?: ReadonlyArray<Fields>;
   readonly from: Address.Address;
   readonly chainId: number;
+  /** One transaction carries all the calls, all or nothing: the account runs them itself. */
+  readonly atomic?: true;
 }
 
 /** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
@@ -191,6 +200,7 @@ export declare namespace pendingSchema {
         readonly fields?: ReadonlyArray<Fields> | undefined;
         readonly from: string;
         readonly chainId: number;
+        readonly atomic?: true | undefined;
       }
     | {
         readonly _tag: "Handle";
@@ -199,6 +209,15 @@ export declare namespace pendingSchema {
         readonly from: string;
         readonly chainId: number;
       };
+  /** A signed authorization, as JSON data. */
+  interface Authorization {
+    readonly chainId: string;
+    readonly nonce: string;
+    readonly address: string;
+    readonly yParity: string;
+    readonly r: string;
+    readonly s: string;
+  }
   /** What one transaction went out with, as JSON data. */
   interface Fields {
     readonly nonce?: number | undefined;
@@ -209,6 +228,7 @@ export declare namespace pendingSchema {
     readonly accessList?:
       | ReadonlyArray<{ readonly address: string; readonly storageKeys: ReadonlyArray<string> }>
       | undefined;
+    readonly authorizationList?: ReadonlyArray<Authorization> | undefined;
     readonly type?: string | undefined;
   }
 }
@@ -281,6 +301,11 @@ export interface SimulateOptions {
   readonly from?: Address.Address;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
+  /**
+   * Accounts that take the code of a contract before the calls run, as a transaction that
+   * carries this list does (EIP-7702). Several calls are then run with `"simulateV1"`.
+   */
+  readonly authorizationList?: Authorization.List;
   /**
    * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration.
    *   A sender with code (a contract, an account that delegates) loses it: a call that reaches

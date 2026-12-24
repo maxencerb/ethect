@@ -22,7 +22,7 @@ import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
-import { Options } from "./options.ts";
+import { Delegating, Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
@@ -82,7 +82,11 @@ const sign = Effect.fnUntraced(
   ) {
     const { confirmations, fields: set } = options;
     const fields = fieldsOf(set, first, step);
-    const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
+    const submitted = submit(step, { ...options, ...(fields && { fields }) });
+    // the account delegates once: in the first transaction
+    const pending = yield* first === 0
+      ? submitted
+      : Effect.provideService(submitted, Delegating, undefined);
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
     receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));

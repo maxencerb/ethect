@@ -5,13 +5,15 @@ import * as Refusals from "../../../src/signer/local/refusals.ts";
 
 const root = new URL("../../fixtures/refusals/", import.meta.url);
 
-/** What a file holds, by its name: `nonce-too-low`, `already-known`, or a refusal that is neither. */
+/** What a file holds, by its name: `nonce-too-low`, `already-known`, `busy`, or another refusal. */
 const expected = (file: string): Refusals.Refusal | undefined =>
   file.startsWith("nonce-too-low")
     ? "nonceTooLow"
     : file.startsWith("already-known")
       ? "alreadyKnown"
-      : undefined;
+      : file.startsWith("busy")
+        ? "busy"
+        : undefined;
 
 /**
  * What each client answered `eth_sendRawTransaction` with: one folder per
@@ -47,13 +49,16 @@ describe("what a node means by refusing a transaction", () => {
     }
   });
 
-  it("every client of the table has both answers, and every text of the table has one", () => {
+  it("every client of the table has its answers, and every text of the table has one", () => {
     for (const [client, texts] of Object.entries(Refusals.clients)) {
-      for (const refusal of ["nonceTooLow", "alreadyKnown"] as const) {
+      for (const refusal of ["nonceTooLow", "alreadyKnown", "busy"] as const) {
         const messages = answers
           .filter((answer) => answer.client === client && answer.refusal === refusal)
           .map((answer) => answer.error.message.toLowerCase());
-        assert.isNotEmpty(messages, `${client} ${refusal}`);
+        // anvil has no word for "busy": it queues such a transaction
+        if (client !== "anvil" || refusal !== "busy") {
+          assert.isNotEmpty(messages, `${client} ${refusal}`);
+        }
         for (const text of texts[refusal]) {
           assert.isTrue(
             messages.some((message) => message.includes(text)),
@@ -74,14 +79,16 @@ describe("what a node means by refusing a transaction", () => {
     assert.strictEqual(refused("rejected: nonce too low (tx 3, state 5)"), "nonceTooLow");
     assert.strictEqual(refused("ALREADY KNOWN"), "alreadyKnown");
     assert.strictEqual(refused("Known transaction"), "alreadyKnown");
+    assert.strictEqual(refused("rejected: Authority Already Reserved (0x12)"), "busy");
   });
 
-  it("takes no other refusal for one of the two", () => {
+  it("takes no other refusal for one of them", () => {
     const refused = (message: string) => Refusals.of(RpcError.fromWire({ code: -32000, message }));
     for (const message of [
       "unknown transaction type",
       "nonce too high",
       "transaction underpriced",
+      "Transaction nonce is consumed by a pending code delegation of the sender, so it can never be executed",
       "intrinsic gas too low",
       "execution reverted",
       "",

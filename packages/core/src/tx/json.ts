@@ -18,6 +18,7 @@ import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
+import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type { Pending, pendingSchema } from "./Tx.ts";
 
 /** A count that JSON holds as a number: a nonce, a chain id. */
@@ -49,6 +50,7 @@ const Fields = Schema.Struct({
   maxPriorityFeePerGas: absent(Quantity.schema),
   gasPrice: absent(Quantity.schema),
   accessList: absent(AccessList.schema),
+  authorizationList: absent(Authorization.listSchema),
   type: absent(Schema.String),
 });
 
@@ -60,6 +62,7 @@ const Stored = Schema.Union([
     fields: absent(Schema.Array(Fields)),
     from: Address.wireSchema,
     chainId: Count,
+    atomic: absent(Schema.Literal(true)),
   }),
   Schema.Struct({
     _tag: Schema.Literal("Handle"),

@@ -1,7 +1,7 @@
 /**
  * Handing a signed transaction to the network. A node accepts it, refuses it,
- * or does not answer. Only the last is tried again, and with the same bytes:
- * a nonce is never used twice on a guess.
+ * or does not answer. The last is tried again, and so is a refusal that says to
+ * wait, always with the same bytes: a nonce is never used twice on a guess.
  */
 import { Duration, Effect, Schedule } from "effect";
 import { ask } from "../../internal/ask.ts";
@@ -23,6 +23,10 @@ const again = Schedule.exponential("200 millis").pipe(
 const unanswered = (error: Transport.Error): boolean =>
   error._tag === "TransportError" && error.reason._tag !== "Unserializable";
 
+/** Whether the same bytes may get another answer. */
+const passing = (error: Transport.Error): boolean =>
+  unanswered(error) || Refusals.of(error) === "busy";
+
 /**
  * Whether the node has the transaction, pending or mined. Only that is read
  * of its answer: a chain's own kind of transaction is one too.
@@ -41,6 +45,9 @@ const known = (hash: Hash.Hash) =>
  *
  * - No answer: the same bytes again, for two minutes. An answer that is no
  *   hash is no answer: the `CodecError` of a broadcast is read as one.
+ * - "in-flight transaction limit reached for delegated accounts", or another client's words for
+ *   it: the same bytes again, for as long. The node takes them once the transaction before this
+ *   one is mined.
  * - "already known": the node has it, which is what was asked.
  * - "nonce too low": after an answer that was lost, this very transaction may
  *   be the one that used the nonce. The node is asked for it by its hash, and
@@ -54,7 +61,7 @@ export const deliver: (signed: {
   function* (signed) {
     const { send } = yield* Broadcast;
     return yield* ask(send(signed.raw)).pipe(
-      Effect.retry({ while: unanswered, schedule: again }),
+      Effect.retry({ while: passing, schedule: again }),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);
         if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);

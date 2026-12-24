@@ -43,20 +43,26 @@ const refused = (exit: Exit.Exit<unknown, unknown>): boolean =>
       !Predicate.isTagged(error, "TransportError") && Refusals.of(error) !== "nonceTooLow",
   });
 
-/** What becomes of a nonce once its send is over. */
-const settle = (counter: Counter.Counter, nonce: number, exit: Exit.Exit<unknown, unknown>) => {
-  if (Exit.isSuccess(exit)) return Counter.accepted(counter, nonce);
-  Counter.release(counter, nonce);
+/** What becomes of the nonces of a send once it is over. */
+const settle = (
+  counter: Counter.Counter,
+  nonce: number,
+  count: number,
+  exit: Exit.Exit<unknown, unknown>,
+) => {
+  if (Exit.isSuccess(exit)) return Counter.accepted(counter, nonce, count);
+  Counter.release(counter, nonce, count);
   if (!refused(exit)) Counter.doubt(counter);
 };
 
 /** One send, at the next nonce of the counter. */
 const attempt = <A, E, R>(
   counter: Counter.Counter,
+  count: number,
   send: (nonce: number) => Effect.Effect<A, E, R>,
 ) =>
-  Effect.flatMap(Counter.take(counter), (nonce) =>
-    Effect.onExit(send(nonce), (exit) => Effect.sync(() => settle(counter, nonce, exit))),
+  Effect.flatMap(Counter.take(counter, count), (nonce) =>
+    Effect.onExit(send(nonce), (exit) => Effect.sync(() => settle(counter, nonce, count, exit))),
   );
 
 /**
@@ -74,7 +80,7 @@ const fill = Effect.fnUntraced(
         `The nonce ${nonce} of ${counter.account} on chain ${chainId} was given back, and transactions above it were accepted: an empty transaction is sent in its place`,
       );
       yield* Effect.onExit(filler(nonce), (exit) =>
-        Effect.sync(() => settle(counter, nonce, exit)),
+        Effect.sync(() => settle(counter, nonce, 1, exit)),
       );
     }
   },
@@ -103,10 +109,11 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
       account: Address.Address,
       chainId: number,
       send: (nonce: number) => Effect.Effect<A, E, R>,
+      count = 1,
     ) {
       const counter = yield* Counter.of(account, chainId);
       const flight = flightOf(counter);
-      const once = attempt(counter, send);
+      const once = attempt(counter, count, send);
       const exit = yield* Effect.acquireUseRelease(
         Effect.sync(() => flight.asked++),
         () =>
