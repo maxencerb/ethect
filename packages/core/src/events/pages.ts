@@ -93,7 +93,7 @@ export const pages: <const E extends Ev.Events>(
       let first = 0n;
       /** Whether what is known of the chain is not enough to go on: a head says more. */
       let stuck = true;
-      /** The head that showed the last reorg. */
+      /** The number of the head before the last reorg, or after it when that is higher. */
       let replacedAt: bigint | undefined;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
@@ -159,7 +159,7 @@ export const pages: <const E extends Ev.Events>(
         const parent = chain[index];
         // further ahead than that, the blocks in between were missed, and not replaced
         if (tip !== undefined && parent !== tip && head.number - tip.number <= recent) {
-          replacedAt = head.number;
+          replacedAt = tip.number > head.number ? tip.number : head.number;
         }
         chain = [...chain.slice(0, index + 1), head].slice(-recent);
         // the blocks start here, or start over: the pages are asked about

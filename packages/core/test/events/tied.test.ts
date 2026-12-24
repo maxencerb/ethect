@@ -7,6 +7,8 @@ import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
 import { noting, over, poll, until } from "./unit.ts";
 
+type Page = Ev.Page<typeof Transfer>;
+
 const pages = (options: Ev.PagesOptions<typeof Transfer>) =>
   Ev.pages(Transfer, { address: MockNode.token, fromBlock: 0n, ...options });
 
@@ -226,6 +228,90 @@ describe("the pages are tied to each other", () => {
         assert.deepStrictEqual(store.logs(), onChain(node));
         yield* Fiber.interrupt(reading);
       }).pipe(through(split));
+    }),
+  );
+
+  it.effect("the hash of a range is of the chain its logs are of, or of the one before", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 1 });
+      // the last block of each range has no log, so none names it
+      for (let block = 1; block <= 40; block++) node.emit(block % 10 === 9 ? 0 : 1);
+      let isReplaced = false;
+      const changing = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.gen(function* () {
+            const answer = yield* node.transport.request(method, params);
+            const [filter] = params as ReadonlyArray<{ readonly toBlock?: string }>;
+            if (method === "eth_getLogs" && filter!.toBlock === "0x13" && !isReplaced) {
+              isReplaced = true;
+              // blocks 15 to 40 are replaced just after the logs of 10 to 19 were read
+              node.reorg(26, 0);
+              for (let block = 15; block <= 41; block++) node.emit();
+            }
+            return answer;
+          }) as never,
+      });
+      const store = storing();
+      yield* Effect.gen(function* () {
+        const reading = yield* pages({ maxRange: 10 }).pipe(
+          Stream.runForEach((page) => Effect.sync(() => store.save(page))),
+          Effect.forkChild,
+        );
+        yield* caughtUp(node, store);
+        assert.deepStrictEqual(store.logs(), onChain(node));
+        yield* Fiber.interrupt(reading);
+      }).pipe(through(changing));
+    }),
+  );
+
+  it.effect("a program that is late is given no page of two chains, nor a range of a new one", () =>
+    Effect.gen(function* () {
+      for (const isSeen of [true, false]) {
+        const node = MockNode.make({ length: 101 });
+        const seen: Array<Page> = [];
+        yield* Effect.gen(function* () {
+          const reading = yield* pages({ fromBlock: 90n }).pipe(
+            Stream.runForEach((page) =>
+              Effect.andThen(
+                Effect.sync(() => seen.push(page)),
+                Effect.suspend(() => Effect.sleep(seen.length === 1 ? "5500 millis" : 0)),
+              ),
+            ),
+            Effect.forkChild,
+          );
+          yield* until(() => seen.length === 1);
+          for (let block = 101; block <= 140; block++) node.emit(block === 132 ? 0 : 1);
+          yield* poll;
+          yield* poll;
+          yield* poll;
+          const before = node.called("eth_getLogs").length;
+          const change = Effect.sync(() => {
+            node.reorg(20, 0);
+            for (let block = 121; block <= 141; block++) node.emit(block === 132 ? 0 : 1);
+          });
+          // the new chain is seen while the program saves, or its logs are read before its blocks
+          if (isSeen) yield* change;
+          yield* poll;
+          yield* poll;
+          if (!isSeen) yield* change;
+          yield* TestClock.adjust("500 millis");
+          for (let polls = 0; polls < 5; polls++) yield* poll;
+          assert.strictEqual(seen.at(-1)!.hash, node.chain.at(141).hash);
+          for (const { events, hash, toBlock } of seen) {
+            const fork = hash === node.chain.at(Number(toBlock)).hash;
+            for (const { log } of events) {
+              const isNew = log.blockHash === node.chain.at(Number(log.blockNumber)).hash;
+              assert.isTrue(isNew === fork || log.blockNumber <= 120n, `page to ${toBlock}`);
+            }
+          }
+          const ranges = node.called("eth_getLogs").slice(before);
+          assert.strictEqual(
+            ranges.some(([filter]) => "fromBlock" in (filter as object)),
+            !isSeen,
+          );
+          yield* Fiber.interrupt(reading);
+        }).pipe(over(node));
+      }
     }),
   );
 
