@@ -259,3 +259,78 @@ describe("a definition with a required param after an optional one", () => {
     }),
   );
 });
+
+describe("the message of params a method refuses", () => {
+  const message = (
+    call: Effect.Effect<unknown, { readonly message: string }, Transport.Transport>,
+  ) => Effect.map(refused(call), (error) => error.message);
+
+  /** A method as code with no types calls it. */
+  const untyped = (method: unknown) =>
+    method as (
+      ...args: ReadonlyArray<unknown>
+    ) => Effect.Effect<unknown, { readonly message: string }, Transport.Transport>;
+
+  it.effect("says how many the method takes, and which one is missing, in words", () =>
+    Effect.gen(function* () {
+      const block = untyped(Eth.getBlockByNumber);
+      const prefix = "Invalid params for eth_getBlockByNumber";
+      assert.strictEqual(
+        yield* message(block(1n)),
+        `${prefix}: it takes 2 parameters, the second is missing`,
+      );
+      assert.strictEqual(
+        yield* message(block()),
+        `${prefix}: it takes 2 parameters, the first is missing`,
+      );
+      assert.strictEqual(
+        yield* message(block(1n, true, 3)),
+        `${prefix}: it takes 2 parameters, not 3`,
+      );
+      const balance = untyped(Eth.getBalance);
+      assert.strictEqual(
+        yield* message(balance()),
+        "Invalid params for eth_getBalance: it takes 1 or 2 parameters, the first is missing",
+      );
+      const transaction = untyped(Eth.getTransactionByHash);
+      assert.strictEqual(
+        yield* message(transaction()),
+        "Invalid params for eth_getTransactionByHash: it takes 1 parameter, which is missing",
+      );
+      const number = untyped(Eth.blockNumber);
+      assert.strictEqual(
+        yield* message(number(1)),
+        "Invalid params for eth_blockNumber: it takes no parameters, not 1",
+      );
+    }),
+  );
+
+  it.effect("says which one is wrong, and where in it", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* message(Eth.feeHistory(-1, "latest", [])),
+        "Invalid params for eth_feeHistory: Expected a value between 0 and 9007199254740991\n  at the first of 3 parameters",
+      );
+      assert.strictEqual(
+        yield* message(Eth.call({ to: "0x12" as Address.Address }, "latest")),
+        'Invalid params for eth_call: Expected a 0x-prefixed 20-byte hex address\n  at ["to"] in the first of 4 parameters',
+      );
+      // with one param, there is no place to say
+      assert.strictEqual(
+        yield* message(Eth.getTransactionByHash("0x12" as never)),
+        "Invalid params for eth_getTransactionByHash: Expected 32 bytes of 0x-prefixed hex",
+      );
+    }),
+  );
+
+  it.effect("leaves the path in the issue of the cause, as Schema gives it", () =>
+    Effect.gen(function* () {
+      const error = yield* refused(Eth.feeHistory(-1, "latest", []));
+      assert(error._tag === "CodecError" && Schema.isSchemaError(error.cause));
+      assert(error.cause.issue._tag === "Composite");
+      const [first] = error.cause.issue.issues;
+      assert(first?._tag === "Pointer");
+      assert.deepStrictEqual(first.path, [0]);
+    }),
+  );
+});

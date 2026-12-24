@@ -129,11 +129,12 @@ const run = Effect.fnUntraced(function* (
 });
 
 /**
- * All of it: `plan`, then `submit` and `wait` for each signature. A call is what a contract
- * gives, `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw
- * bytes, or ether alone, `{ to, value }`. `value` goes only with a payable function
- * (`Tx.value`), raw bytes or no data. Its options are its second argument, or piped after it:
- * `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`. The argument wins.
+ * Sends calls and waits until they are in a block: the verb to start with. It is `plan`, then
+ * `submit` and `wait` for each signature. A call is what a contract gives,
+ * `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw bytes, or
+ * ether alone, `{ to, value }`. `value` goes only with a payable function (`Tx.value`), raw bytes
+ * or no data. Its options are its second argument, or piped after it: `Tx.confirmations`,
+ * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`. The argument wins.
  *
  * ```text
  * service   Sender (a signer), Transport

@@ -22,9 +22,9 @@ import type { Needs, Provides, Request, Self, Wrap } from "./Transport.ts";
 export type { Self, Wrap } from "./Transport.ts";
 
 /**
- * A wrap around the requests of a transport: a function of a chain that gives the chain with
- * its transport wrapped. It pipes after a transport, `base.pipe(Transport.http(url), logged)`,
- * and wraps the public URL of a chain that was given none, `mainnet.pipe(logged)`.
+ * Wrap: around the requests of a transport: a function of a chain that gives the chain with its
+ * transport wrapped. It pipes after a transport, `base.pipe(Transport.http(url), logged)`, and
+ * wraps the public URL of a chain that was given none, `mainnet.pipe(logged)`.
  *
  * ```ts
  * // At most 8 requests at a time to each node.

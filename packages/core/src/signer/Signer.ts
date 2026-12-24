@@ -90,7 +90,7 @@ export interface Nonces {
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
-/** The two ways nonces are handed out: one transaction of an account at a time, or several. */
+/** Options: how nonces are handed out, one transaction of an account at a time or several. */
 export const Nonces: typeof nonces = nonces;
 
 /** What a signer that signs here can be told. */
@@ -98,7 +98,7 @@ export interface LocalOptions {
   readonly nonces?: Nonces;
 }
 
-/** The accounts the signer holds. */
+/** Reads the accounts the signer holds. */
 export const accounts: Effect.Effect<
   ReadonlyArray<Address.Address>,
   SignerError,

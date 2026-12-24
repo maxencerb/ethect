@@ -18,8 +18,8 @@ const named = (reason: unknown): string => {
 };
 
 /**
- * A call reverted: on chain, or before anything was sent. Its message names the call where it
- * is known, and `Call.askedOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A
+ * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
+ * it is known, and `Call.askedOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A
  * `Tx.wait` is given no call: it says the index alone.
  *
  * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
@@ -80,9 +80,9 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
 }
 
 /**
- * A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch.
- * It is no Schema: `Err.schema(Tx.Dropped)` is its Schema, which writes the receipts as a node
- * writes them. `new` checks nothing, and never throws.
+ * Error: a transaction left the mempool, another one took its nonce, or a wallet gave up on a
+ * batch. It is no Schema: `Err.schema(Tx.Dropped)` is its Schema, which writes the receipts as a
+ * node writes them. `new` checks nothing, and never throws.
  */
 export class TxDropped extends Data.TaggedError("TxDropped")<{
   readonly transaction?: Hash.Hash;
@@ -99,16 +99,16 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 }
 
 /**
- * Whether a failure of a wait says how it ended: reverted in a block (`TxReverted`), or never
- * to be in one (`TxDropped`). Anything else means nobody could tell: a node or a wallet that
- * did not answer, or a wallet that does not know the batch. What was sent may still be mined,
- * and waiting again can see it.
+ * Tells whether a failure of a wait says how it ended: reverted in a block (`TxReverted`), or never
+ * to be in one (`TxDropped`). Anything else means nobody could tell: a node or a wallet that did
+ * not answer, or a wallet that does not know the batch. What was sent may still be mined, and
+ * waiting again can see it.
  */
 export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDropped =>
   Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
 
 /**
- * The signer cannot do what was asked. It is no Schema: `Err.schema(Tx.Unsupported)` is its
+ * Error: the signer cannot do what was asked. It is no Schema: `Err.schema(Tx.Unsupported)` is its
  * Schema. `new` checks nothing, and never throws.
  */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
@@ -117,9 +117,9 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
 }> {}
 
 /**
- * Some of the calls went out before one was refused. It is no Schema: `Err.schema(Tx.Partial)`
- * is its Schema, which writes what went out as `Tx.pendingSchema` writes a pending. `new`
- * checks nothing, and never throws.
+ * Error: some of the calls went out before one was refused. It is no Schema:
+ * `Err.schema(Tx.Partial)` is its Schema, which writes what went out as `Tx.pendingSchema` writes a
+ * pending. `new` checks nothing, and never throws.
  */
 export class TxPartial extends Data.TaggedError("TxPartial")<{
   /** What did go out: it can be waited for. */

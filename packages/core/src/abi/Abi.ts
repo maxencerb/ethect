@@ -12,7 +12,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, Values } from "../internal/abi.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { bytesOf } from "./codec/hex.ts";
-import { decodeParameters, effectOf, encodeParameters } from "./codec/parameters.ts";
+import { decodeParameters, effectOf, encodeParameters, resultOf } from "./codec/parameters.ts";
 import { type Codec, TypeId } from "./Type.ts";
 
 type Types = ReadonlyArray<Type<any, any>>;
@@ -82,6 +82,16 @@ export type Fields = { readonly [name: string]: Type<any, any> };
 /** One type, or a list of them. A type is never an array. */
 const isList = (types: Type<any, any> | Types): types is Types => Array.isArray(types);
 
+/** The encoding of a value, or of several. */
+const bytesAsHex = (types: Type<any, any> | Types, values: unknown) =>
+  // values that are no list count as one: there are then too few, or too many
+  Result.map(
+    isList(types)
+      ? encodeParameters(types, Array.isArray(values) ? values : [values])
+      : encodeParameters([types], [values]),
+    Hex.fromBytes,
+  );
+
 /**
  * The ABI encoding of a value, or of several, as `abi.encode` gives it.
  *
@@ -101,15 +111,26 @@ export const encode: {
     values: NoInfer<Values<Items>>,
   ): Effect.Effect<Hex.Hex, AbiError | ErrorOf<Items>>;
 } = (types: Type<any, any> | Types, values: unknown): Effect.Effect<Hex.Hex, any> =>
-  effectOf(() =>
-    // values that are no list count as one: there are then too few, or too many
-    Result.map(
-      isList(types)
-        ? encodeParameters(types, Array.isArray(values) ? values : [values])
-        : encodeParameters([types], [values]),
-      Hex.fromBytes,
-    ),
-  );
+  effectOf(() => bytesAsHex(types, values));
+
+/**
+ * {@link encode} as a `Result`, for code that is no effect: a hash taken in a render, a table
+ * built when a file loads. It takes the same types and values, and fails with the same errors.
+ *
+ * ```ts
+ * const data = Abi.encodeResult(Abi.uint256, 1n) // Result<Hex, AbiError>
+ * ```
+ *
+ * A function you gave to `Abi.map` that throws throws here: there is no effect to hold it.
+ */
+export const encodeResult: {
+  <T, E>(type: Type<T, E>, value: NoInfer<T>): Result.Result<Hex.Hex, AbiError | E>;
+  <const Items extends Types>(
+    types: Items,
+    values: NoInfer<Values<Items>>,
+  ): Result.Result<Hex.Hex, AbiError | ErrorOf<Items>>;
+} = (types: Type<any, any> | Types, values: unknown): Result.Result<Hex.Hex, any> =>
+  resultOf(bytesAsHex(types, values));
 
 /**
  * The value ABI-encoded bytes hold, or the values, as `abi.decode` reads them.

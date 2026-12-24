@@ -26,30 +26,38 @@ const said =
     Effect.updateService(effect, Options, (options) => merge(options, more));
 
 /**
- * How deep the transactions sent inside must be before a send gives their receipts: a number,
- * `"safe"` or `"finalized"`. The key `confirmations` of `Tx.send` and `Tx.wait`.
+ * Option: how deep the transactions sent inside must be before a send gives their receipts: a
+ * number, `"safe"` or `"finalized"`. The key `confirmations` of `Tx.send` and `Tx.wait`.
  */
 export const confirmations = (depth: number | "safe" | "finalized") =>
   said({ confirmations: depth });
 
-/** How the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and `Tx.plan`. */
+/**
+ * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and
+ * `Tx.plan`.
+ */
 export const batch = (mode: "auto" | "atomic" | "never") => said({ batch: mode });
 
-/** The account that sends inside: the key `from` of `Tx.send`, `Tx.plan` and `Tx.submit`. */
+/**
+ * Option: the account that sends inside: the key `from` of `Tx.send`, `Tx.plan` and `Tx.submit`.
+ */
 export const from = (account: Address.Address) => said({ from: account });
 
-/** The EIP-5792 capabilities asked of the wallet inside: the key `capabilities` of `Tx.send` and `Tx.submit`. */
+/**
+ * Option: the EIP-5792 capabilities asked of the wallet inside: the key `capabilities` of `Tx.send`
+ * and `Tx.submit`.
+ */
 export const capabilities = (asked: WalletCapabilities.Request) => said({ capabilities: asked });
 
 /**
- * Transaction fields for what is sent inside, nonce, gas and fees: what is set is not
+ * Option: the transaction fields for what is sent inside, nonce, gas and fees: what is set is not
  * estimated. The key `fields` of `Tx.send` and `Tx.submit`.
  */
 export const fields = (set: Fields | ReadonlyArray<Fields>) => said({ fields: set });
 
 /**
- * The call, with ether: only the call of a payable function takes some. It changes the call,
- * so it is piped before the verb: `Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send)`.
+ * Option: the ether sent with a call. Only the call of a payable function takes some. It changes
+ * the call, so it is piped before the verb: `Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send)`.
  */
 export const value =
   (wei: bigint) =>

@@ -136,7 +136,7 @@ export type Call<A = unknown, E = never, F = never> =
 export type Error = Revert.Revert | AbiError | Transport.Error;
 
 /**
- * The Schema of {@link Error}: a revert, an `AbiError`, an `RpcError` or a `TransportError`,
+ * Schema: the one of {@link Error}: a revert, an `AbiError`, an `RpcError` or a `TransportError`,
  * each written as its tag and its fields, and read back as its class.
  */
 export const Error = Schema.Union([
@@ -268,16 +268,14 @@ export interface Reader {
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
 /**
- * The reader every read asks for: a service with no default. A program without one does not
- * compile. `Transport.layer` and `Transport.chains` give the one that batches;
- * `Transport.bare` gives none.
+ * Service: the reader every read asks for, with no default. A program without one does not compile.
+ * `Transport.layer` and `Transport.chains` give the one that batches; `Transport.bare` gives none.
  */
 export const Reader: Context.Service<Reader, Reader> = reader;
 
 /**
- * A stable name for a call: a cache key. The address, the signature of the
- * function, the arguments and the value, as text. Nothing is encoded, so it
- * cannot fail.
+ * Gives a stable name for a call: a cache key. The address, the signature of the function, the
+ * arguments and the value, as text. Nothing is encoded, so it cannot fail.
  */
 export const key = (call: Call<any, any, any>): string =>
   written(
@@ -287,8 +285,8 @@ export const key = (call: Call<any, any, any>): string =>
   );
 
 /**
- * The call as a transaction carries it. The only place a call is encoded. An argument a type
- * of your own refuses fails with its error, beside `AbiError`.
+ * Encodes the call as a transaction carries it. The only place a call is encoded. An argument a
+ * type of your own refuses fails with its error, beside `AbiError`.
  */
 export const encode = <F = never>(call: Call<any, any, F>): Effect.Effect<Encoded, AbiError | F> =>
   effectOf(() => Internal.encode(call)) as Effect.Effect<Encoded, AbiError | F>;
@@ -299,9 +297,8 @@ const said =
     Effect.updateService(effect, Options, (options) => merge(options, more));
 
 /**
- * Raw bytes at an address, as a call that reads: run, it gives the bytes returned. Without
- * `to`, the bytes run as the code of a deployment. It is still `{ to, data }`, so `Call.all`
- * takes it.
+ * Reads with raw bytes at an address: run, it gives the bytes returned. Without `to`, the bytes run
+ * as the code of a deployment. It is still `{ to, data }`, so `Call.all` takes it.
  *
  * ```text
  * service   Call.Reader, Transport
@@ -314,47 +311,54 @@ export const raw = (call: Raw): RawRead => new Bound(call.to, call.data) as neve
 export interface RawRead extends Raw, Effect.Effect<Hex.Hex, Error, Reader | Transport.Transport> {}
 
 /**
- * Every read inside is made at `block`: a number, a tag or a hash. The key `block` of
+ * Option: every read inside is made at `block`: a number, a tag or a hash. The key `block` of
  * `Call.all` says the same, and wins.
  */
 export const block = (
   at: BlockId.BlockId,
 ): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => said({ block: at });
 
-/** Every read inside is made as `from`: `msg.sender`. Each is then a call of its own. */
+/** Option: every read inside is made as `from`: `msg.sender`. Each is then a call of its own. */
 export const from = (
   sender: Address.Address,
 ): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => said({ from: sender });
 
-/** Every read inside is given this much gas. Each is then a call of its own. */
+/** Option: every read inside is given this much gas. Each is then a call of its own. */
 export const gas = (
   limit: bigint,
 ): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => said({ gas: limit });
 
-/** Every read inside sees this state in place of the chain's. Each is then a call of its own. */
+/**
+ * Option: every read inside sees this state in place of the chain's. Each is then a call of its
+ * own.
+ */
 export const stateOverride = (
   state: StateOverride.StateOverride,
 ): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) =>
   said({ stateOverride: state });
 
-/** Every read inside sees this block in place of the one it is made at. Each is then a call of its own. */
+/**
+ * Option: every read inside sees this block in place of the one it is made at. Each is then a call
+ * of its own.
+ */
 export const blockOverride = (
   fields: BlockOverride.BlockOverride,
 ): (<A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) =>
   said({ blockOverride: fields });
 
-/** Every read inside is its own `eth_call`, out of the multicall: the key `batch: false`. */
+/**
+ * Option: every read inside is its own `eth_call`, out of the multicall: the key `batch: false`.
+ */
 export const unbatched: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = said({
   batch: false,
 });
 
 /**
- * Every read inside asks the node even when an answer is kept, and keeps the new one in its
- * place for every reader (`Cache.refresh`): the key `fresh: true`. A read on its way is not
- * joined. A fresh read that fails drops the kept answer: the next read asks the node. Two fresh
- * reads at once ask twice: on `Call.direct`, two requests; the reader that batches sends the
- * same call of one wave once. A function with no rule keeps nothing to refresh: it is asked,
- * as always.
+ * Option: every read inside asks the node even when an answer is kept, and keeps the new one in its
+ * place for every reader (`Cache.refresh`): the key `fresh: true`. A read on its way is not joined.
+ * A fresh read that fails drops the kept answer: the next read asks the node. Two fresh reads at
+ * once ask twice: on `Call.direct`, two requests; the reader that batches sends the same call of
+ * one wave once. A function with no rule keeps nothing to refresh: it is asked, as always.
  *
  * ```text
  * service   none: it sets what the reads inside it are
@@ -366,8 +370,8 @@ export const fresh: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A
 });
 
 /**
- * Every read inside asks the node and keeps nothing, past the memory of its function: the key
- * `cache: false`. It does not wait for the same read on its way, and no read waits for it. The
+ * Option: every read inside asks the node and keeps nothing, past the memory of its function: the
+ * key `cache: false`. It does not wait for the same read on its way, and no read waits for it. The
  * reader that batches still sends the same call of one wave once, whoever asks it.
  *
  * ```text

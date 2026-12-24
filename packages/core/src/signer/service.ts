@@ -19,7 +19,7 @@ import type { Capabilities, Signed, TypedData } from "./Signer.ts";
 // Declared in the file of their module, `Signer`.
 export type { Capabilities, Signed, TypedData } from "./Signer.ts";
 
-/** What signs: the accounts it holds, and their signatures of messages and typed data. */
+/** Service: what signs. The accounts it holds, and their signatures of messages and typed data. */
 export class Signer extends Context.Service<
   Signer,
   {
@@ -36,9 +36,9 @@ export class Signer extends Context.Service<
 >()("@ethect/core/Signer") {}
 
 /**
- * What sends: the accounts it sends from, what it can do on a chain, and its transactions.
- * Its accounts are its own: what sends is not always what signs. A smart account sends from
- * its own address, and its owner's key signs for it.
+ * Service: what sends. The accounts it sends from, what it can do on a chain, and its transactions.
+ * Its accounts are its own: what sends is not always what signs. A smart account sends from its own
+ * address, and its owner's key signs for it.
  */
 export class Sender extends Context.Service<
   Sender,

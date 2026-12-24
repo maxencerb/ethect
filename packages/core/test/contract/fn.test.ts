@@ -217,7 +217,7 @@ describe("Fn.encode", () => {
       assert.strictEqual(tooMuch._tag, "AbiError");
       assert.match(
         tooMuch.message,
-        /^deposit: Cannot encode uint256, value 0 of \(uint256,address\)/,
+        /^deposit: Cannot encode uint256, the first of \(uint256,address\)/,
       );
       const deposit = Vault.deposit as (...args: Array<unknown>) => Fn.Data<bigint, unknown>;
       const tooFew = yield* Effect.flip(Fn.encode(deposit(100n)));

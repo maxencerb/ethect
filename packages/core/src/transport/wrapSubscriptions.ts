@@ -19,7 +19,7 @@ import { remade, remaking } from "./through.ts";
 import type { Needs, Provides, Request, Self, Wrap } from "./Transport.ts";
 
 /**
- * A wrap around the subscriptions of a transport. It pipes as `Transport.wrap` does: after a
+ * Wrap: around the subscriptions of a transport. It pipes as `Transport.wrap` does: after a
  * transport, `base.pipe(Transport.webSocket(url), counted)`, or around several as one.
  *
  * ```ts

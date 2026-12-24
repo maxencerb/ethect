@@ -16,7 +16,7 @@ import type { Needs, On, Provides } from "./Transport.ts";
 
 export { TransportUnknownChain } from "./unknownChain.ts";
 
-/** Several chains, each transport built once and kept. */
+/** Service: several chains, each transport built once and kept. */
 export class Chains extends Context.Service<
   Chains,
   {
@@ -82,9 +82,9 @@ const onChain = <R>(
   );
 
 /**
- * One chain, as the `Transport` of an app on that chain alone, with `Subscriptions` when its
- * transport can push, and no reader. A chain that was given no transport is reached over HTTP,
- * at its first public URL. For a program that reads no contract, or one that picks its reader:
+ * Layer: one chain, as the `Transport` of an app on that chain alone, with `Subscriptions` when its
+ * transport can push, and no reader. A chain that was given no transport is reached over HTTP, at
+ * its first public URL. For a program that reads no contract, or one that picks its reader:
  * `Layer.merge(Transport.bare(chain), Call.direct)`.
  *
  * The node is asked `eth_chainId` when the layer is built: one on another chain fails it with
@@ -103,7 +103,7 @@ export const bare = <const Entry extends Chain.Chain | Connected<any, any>>(
 const reads = Layer.succeed(Reader)(complete(batched));
 
 /**
- * One chain, as `Transport.bare` gives it, and the reader that batches: a call run as an
+ * Layer: one chain, as `Transport.bare` gives it, and the reader that batches: a call run as an
  * effect, `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs
  * want.
  *
@@ -116,17 +116,17 @@ export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
   Layer.merge(bare(chain), reads);
 
 /**
- * Every chain of an app, and the reader that batches. A chain that was given no transport is
- * reached over HTTP, at its first public URL. Each transport is built the first time its chain
- * is used, and kept: its node is asked `eth_chainId` then. Of two entries with one id, the
- * last is the chain. `Transport.on(chain)` picks the chain of what it is piped on.
+ * Layer: every chain of an app, and the reader that batches. A chain that was given no transport is
+ * reached over HTTP, at its first public URL. Each transport is built the first time its chain is
+ * used, and kept: its node is asked `eth_chainId` then. Of two entries with one id, the last is the
+ * chain. `Transport.on(chain)` picks the chain of what it is piped on.
  */
 export const chains = <const Entries extends ReadonlyArray<Chain.Chain | Connected<any, any>>>(
   entries: Entries,
 ): Layer.Layer<Chains | Reader, never, Needs<Entries[number]>> =>
   Layer.merge(reads, bareChains(entries));
 
-/** Every chain of an app, as `Transport.chains` gives them, and no reader. */
+/** Layer: every chain of an app, as `Transport.chains` gives them, and no reader. */
 export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Connected<any, any>>>(
   entries: Entries,
 ): Layer.Layer<Chains, never, Needs<Entries[number]>> =>

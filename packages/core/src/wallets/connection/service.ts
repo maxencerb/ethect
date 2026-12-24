@@ -7,7 +7,7 @@ import type { Connected, Session, State } from "../Connection.ts";
 // Declared in the file of its module, `Connection`.
 export type { Session } from "../Connection.ts";
 
-/** The connection of an app. */
+/** Service: the connection of an app. */
 export class Connection extends Context.Service<
   Connection,
   {

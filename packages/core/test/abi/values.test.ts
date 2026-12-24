@@ -212,7 +212,50 @@ describe("a value its type refuses is a failure of encoding", () => {
     assert.strictEqual(message([address]), "(address,uint256) takes 2 values, not 1");
     assert.strictEqual(
       message([address, -5n]),
-      "Cannot encode uint256, value 1 of (address,uint256): -5 does not fit in uint256",
+      "Cannot encode uint256, the second of (address,uint256): -5 does not fit in uint256",
     );
   });
+
+  it("the place of a value is a word up to the tenth, and a number after it", () => {
+    const refusedAt = (index: number) => {
+      const values = Array.from({ length: 12 }, (_, at) => at !== index);
+      const types = values.map(() => Abi.bool);
+      const given = values.map((right) => (right ? true : "no"));
+      return (Result.getOrThrow(Result.flip(encodeParameters(types, given))) as AbiError).message;
+    };
+    assert.include(refusedAt(0), "Cannot encode bool, the first of (bool,");
+    assert.include(refusedAt(9), "Cannot encode bool, the tenth of (bool,");
+    assert.include(refusedAt(10), "Cannot encode bool, number 11 of (bool,");
+  });
+});
+
+describe("Abi.encodeResult", () => {
+  it.effect("gives what Abi.encode gives, for one value and for several", () =>
+    Effect.gen(function* () {
+      const one = Abi.encodeResult(Abi.uint256, 1n);
+      assert.deepStrictEqual(one, Result.succeed(yield* Abi.encode(Abi.uint256, 1n)));
+      const several = Abi.encodeResult([Abi.uint8, Abi.string], [1, "one"]);
+      assert.deepStrictEqual(
+        several,
+        Result.succeed(yield* Abi.encode([Abi.uint8, Abi.string], [1, "one"])),
+      );
+    }),
+  );
+
+  it.effect("fails with the same errors, the one of a type of your own included", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(Effect.fromResult(Abi.encodeResult(Abi.uint8, 256)));
+      assert.strictEqual(failure._tag, "AbiError");
+      assert.strictEqual(failure.message, "Cannot encode uint8: 256 does not fit in uint8");
+      const Even = Abi.uint256.pipe(
+        Abi.mapOrFail({
+          decode: (value: bigint) => Result.succeed(value),
+          encode: (value: bigint) =>
+            value % 2n === 0n ? Result.succeed(value) : Result.fail("odd" as const),
+        }),
+      );
+      assert.strictEqual(Result.getOrThrow(Result.flip(Abi.encodeResult(Even, 3n))), "odd");
+      assert.strictEqual(Result.getOrThrow(Result.flip(Abi.encodeResult([Even], [3n]))), "odd");
+    }),
+  );
 });

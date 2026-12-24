@@ -19,9 +19,9 @@ import { succeeded } from "./wait/reason.ts";
 import * as Receipts from "./wait/receipts.ts";
 
 /**
- * The receipt of a transaction, when it is in a block: none when it is not. It
- * asks once and does not wait. A transaction that reverted is a failure, as for
- * `Tx.wait`: a receipt that is given is always of a transaction that succeeded.
+ * Reads the receipt of a transaction, when it is in a block: none when it is not. It asks once and
+ * does not wait. A transaction that reverted is a failure, as for `Tx.wait`: a receipt that is
+ * given is always of a transaction that succeeded.
  */
 export const receipt: <
   const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly [],

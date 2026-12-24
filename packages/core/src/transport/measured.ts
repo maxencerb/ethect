@@ -38,7 +38,7 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
 };
 
 /**
- * Spans and metrics, as a wrap: `base.pipe(Transport.http(url), Transport.measured)`.
+ * Wrap: spans and metrics, `base.pipe(Transport.http(url), Transport.measured)`.
  *
  * Each request is a span named `transport <method>`, as `transport eth_call`, with the
  * attributes `rpc.method`, `chain.id` and `transport`, and `error` when it fails. It is inside

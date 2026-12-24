@@ -18,7 +18,7 @@ const first = (holds: Holds): Effect.Effect<Address.Address, SignerError> =>
       : Effect.succeed(first),
   );
 
-/** The first of them: the account that signs when no `from` is given. */
+/** Reads the first account of the signer: the one that signs when no `from` is given. */
 export const address: Effect.Effect<Address.Address, SignerError, Signer> = Signer.use(first);
 
 /**

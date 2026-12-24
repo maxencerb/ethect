@@ -8,8 +8,8 @@ import { make } from "./reader.ts";
 export type { Batching } from "../Call.ts";
 
 /**
- * The reader that merges reads into multicalls, tuned: how long a group waits, how many calls
- * and bytes one `eth_call` carries, which aggregator. `Transport.layer` gives it untuned.
+ * Layer: the reader that merges reads into multicalls, tuned: how long a group waits, how many
+ * calls and bytes one `eth_call` carries, which aggregator. `Transport.layer` gives it untuned.
  *
  * ```text
  * service   gives Call.Reader

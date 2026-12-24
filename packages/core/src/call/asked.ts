@@ -14,9 +14,9 @@ export interface Asked {
 }
 
 /**
- * The call a failure is of, as data for a log or a report: that of a read that failed, inside
- * `Call.all` too, and that of a `Tx.Reverted` whose call is known. None for a failure of the
- * node, which every read of one request shares, and for an error read back from JSON.
+ * Gives the call a failure is of, as data for a log or a report: that of a read that failed, inside
+ * `Call.all` too, and that of a `Tx.Reverted` whose call is known. None for a failure of the node,
+ * which every read of one request shares, and for an error read back from JSON.
  *
  * ```ts
  * Effect.tapError((error) => Effect.logError("A read failed", Call.askedOf(error)))
@@ -39,9 +39,9 @@ export const askedOf = (error: unknown): Option.Option<Asked> => {
 };
 
 /**
- * The tags of a read the contract refused, where the node answered: what `Effect.catchTag`
- * takes. An error the contract declares is added by its name, `[...Call.refusals, "Paused"]`.
- * What is left is the node's: `Transport.Error`.
+ * List: the tags of a read the contract refused, where the node answered: what `Effect.catchTag`
+ * takes. An error the contract declares is added by its name, `[...Call.refusals, "Paused"]`. What
+ * is left is the node's: `Transport.Error`.
  *
  * ```ts
  * Erc20(token).symbol().pipe(Effect.catchTag(Call.refusals, () => Effect.succeed("?")))

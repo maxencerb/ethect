@@ -4,8 +4,8 @@ import { retrying } from "./retrying.ts";
 import type { Connector, Member, Needs, Provides, Retrying } from "./Transport.ts";
 
 /**
- * Several transports for one chain, each with a weight: a request goes to a member drawn at
- * random, a member of weight 3 three times as often as one of weight 1. When it fails, and
+ * Transport: several transports for one chain, each with a weight: a request goes to a member drawn
+ * at random, a member of weight 3 three times as often as one of weight 1. When it fails, and
  * `when` says that the failure is the node's, the others are asked in the order of the list.
  *
  * ```ts

@@ -78,7 +78,7 @@ type Built<L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>> = La
   Layer.Services<L[number]>
 >;
 
-/** Several signers as one: `from` picks the account. Each signs and sends. */
+/** Layer: several signers as one: `from` picks the account. Each signs and sends. */
 export const all = <const L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>>(
   ...signers: L
 ): Layer.Layer<Signer | Sender, Layer.Error<L[number]>, Layer.Services<L[number]>> =>

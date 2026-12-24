@@ -3,8 +3,8 @@ import { merged } from "./merged.ts";
 import type { Connector, Error, Member, Needs, Provides, Request } from "./Transport.ts";
 
 /**
- * Several transports for one chain, each request sent where `route` says. The members come
- * built, in the order of the list: each has its `index`, its `name` (the host of its URL, or
+ * Transport: several transports for one chain, each request sent where `route` says. The members
+ * come built, in the order of the list: each has its `index`, its `name` (the host of its URL, or
  * `<redacted>` for a secret one) and a `request` that goes to that member alone.
  *
  * ```ts

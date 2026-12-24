@@ -5,8 +5,8 @@ import type { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 
 /**
- * A transport over the node's IPC socket, which also serves subscriptions, for the chain it
- * is piped into: `mainnet.pipe(Transport.ipc())`.
+ * Transport: over the node's IPC socket, which also serves subscriptions, for the chain it is piped
+ * into: `mainnet.pipe(Transport.ipc())`.
  *
  * The socket comes from context, since opening one is the platform's job:
  * `NodeSocket.layerNet({ path })` from `@effect/platform-node`, or the Bun
