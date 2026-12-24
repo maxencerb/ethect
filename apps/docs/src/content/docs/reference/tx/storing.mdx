@@ -94,7 +94,8 @@ const received = (data: unknown) =>
 - **Decoding reads what `Tx.fromJson` reads**: an address in any case, as the lowercase
   `Address`, and a pending stored before it held its fees. A key it does not know is left out.
 - **What a local key sent holds its calls**, for [`Tx.speedUp`](/reference/tx/speed-up/): the text is
-  as long as their data. To store less, leave `calls` out. A wait does not need them.
+  as long as their data. To store less, leave `calls` out: a wait does not need them, and
+  `Tx.speedUp` and `Tx.cancel` then fail with `Tx.Unsupported`.
 - **Data that is no pending fails**, with a `SchemaError`, where `Tx.fromJson` gives none. So
   does encoding a pending no signer gives, such as one with a chain id that is no count.
 - **A pending is the data to keep, and a [step](/reference/tx/plan/#txstep) is not**: its calls

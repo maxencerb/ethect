@@ -10,9 +10,9 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 | --- | --- | --- | --- |
 | [`Tx.Reverted`](#txreverted) | is over: a call reverted | `receipts`. Empty when the revert was found before anything was sent | sign again if it is still wanted |
 | [`Tx.Dropped`](#txdropped) | is over: another transaction took its nonce | `receipts` | the same |
-| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on |
+| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on. After `Tx.speedUp` or `Tx.cancel` there are none |
 | [`Tx.Lost`](#txlost) | nobody can say | `pending`, `nonce`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. With a `nonce`: [send it again at it](#sent-again-at-its-nonce). Otherwise, **look in the wallet before you sign again** |
-| anything else | is nothing | | try again |
+| anything else | is nothing. From `Tx.speedUp` or `Tx.cancel`, what was sent before still stands | | try again. After those two, wait for the pending you have |
 
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
@@ -42,11 +42,11 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | --- | --- | --- | --- |
 | [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate` | a call reverted |
 | [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | another transaction took the nonce |
-| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | a list was stopped half way |
+| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `"TxLost"` | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | the signer, or the node, cannot do this |
-| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | the user refused |
-| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
+| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
+| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send`, `speedUp`, `cancel` | the user refused |
+| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | an argument is no value of its type |
 | [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | the node refused a request |
 | [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | the node did not answer |
@@ -345,12 +345,13 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | the same as `"atomic"`. Or set `fields.gas` |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
-| `"replacement"` | the signer cannot [speed up or cancel](/reference/tx/speed-up/) this: a wallet sent it, or a wallet is asked to | do it in the wallet: `Tx.wait` follows it |
+| `"replacement"` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, or it was stored without its `calls` | read the `message`: it says which. `Tx.wait` still follows it |
 
 ## Tx.Partial
 
-A list was stopped half way: the calls before `failedAt` went out, and that one did not. The
-user said no to the second signature, or the node refused the third transaction of a key.
+A list was stopped half way: some of it was sent, and one was not. The user said no to the second
+signature, or the node refused the third transaction of a key. From `Tx.submit` and `Tx.send`, the
+calls before `failedAt` went out.
 
 | Field | Type | Holds |
 | --- | --- | --- |

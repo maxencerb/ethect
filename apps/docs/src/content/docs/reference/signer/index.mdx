@@ -60,6 +60,7 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
 | | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
+| | `replace(request)` | Sends another transaction [in the place of one that waits](#replace-a-transaction), or says that it cannot. |
 | | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 
 Which functions need which:
@@ -125,9 +126,25 @@ A wallet gives neither field: EIP-5792 has no place for them.
 
 ### Replace a transaction
 
-[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) ask a `Sender` for its `replace`. It is
-optional. A signer that leaves it out is one that does not decide its nonces, and both fail with
-`Tx.Unsupported` `"replacement"`. Sent at another nonce, the call would be made twice.
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) ask a `Sender` for its `replace`. A signer
+that does not decide its nonces cannot do it: sent at another nonce, the call would be made twice. It
+says so, and where its user can do it.
+
+```ts {5-11}
+import { Effect } from "effect";
+import { type Signer, Tx } from "@ethect/core";
+
+// the `replace` of a signer whose service decides the nonces
+const replace: Signer.Sender["Service"]["replace"] = () =>
+  Effect.fail(
+    new Tx.Unsupported({
+      reason: "replacement",
+      message: "Speed it up or cancel it on the page of the service",
+    }),
+  );
+```
+
+One that decides them sends it:
 
 | It is given | |
 | --- | --- |
@@ -137,6 +154,8 @@ optional. A signer that leaves it out is one that does not decide its nonces, an
 | `replaces` | what may wait at that nonce, each as in the [`contents`](/reference/tx/wait/#txtransactions) of a pending. With something else there, send nothing |
 
 It gives the hash of what it sent, or `undefined` when it sent nothing, because the nonce is used.
+Fail with `Signer.Error` `"ReplacementUnderpriced"` when the node asks for more: without `fees`, you
+are asked once more with a higher tip.
 
 ## Failures
 
