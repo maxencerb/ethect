@@ -30,19 +30,21 @@ left out.
 Give an array of events. The result follows the order of the logs, and `_tag` tells the events
 apart.
 
-```ts {8-11}
-import { Erc4626, Ev } from "@ethect/core";
+```ts {8,10}
+import { type Address, Erc4626, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 
 const { Deposit, Transfer } = Erc4626;
 
-const moved = (receipt: Receipt.Receipt) => {
-  let total = 0n;
+const told = (vault: Address.Address, receipt: Receipt.Receipt) => {
+  const lines: Array<string> = [];
   for (const event of Ev.decode([Transfer, Deposit], receipt.logs)) {
-    if (event._tag === "Transfer") total += event.value;
-    else total -= event.assets;
+    // the asset has a `Transfer` too, and so has ether
+    if (event.log.address !== vault) continue;
+    if (event._tag === "Transfer") lines.push(`${event.value} shares to ${event.to}`);
+    else lines.push(`deposit of ${event.assets}`);
   }
-  return total;
+  return lines;
 };
 ```
 
@@ -73,15 +75,16 @@ has after the first.
 import { Erc20, Erc721, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 
-// a log with two topics after the first is the transfer of a token, one with three of an NFT
+// two topics after the first: an amount, of a token or of ether. Three: an NFT
 const both = (receipt: Receipt.Receipt) =>
   Ev.decode({ tokens: Erc20.Transfer, nfts: Erc721.Transfer }, receipt.logs);
 ```
 
 In an array, both have the tag `"Transfer"`: tell them apart with `instanceof`, or by a field.
 
-Since the Glamsterdam fork, the ether a transaction carries is an `Erc20.Transfer` too, and comes
-first. Its `log.address` is [`Ev.ether`](/reference/ev/ether/).
+Since the Glamsterdam fork, ether that moves is an `Erc20.Transfer` too: first the ether the
+transaction carries, then what contracts send, among the other logs. Keep
+[`log.address !== Ev.ether`](/reference/ev/ether/#tokens-only) for tokens only.
 
 ## Returns
 

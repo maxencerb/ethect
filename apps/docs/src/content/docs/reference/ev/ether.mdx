@@ -21,21 +21,23 @@ const received = (me: Address.Address, since: bigint) =>
   });
 ```
 
-It holds what no list of transactions shows: ether a contract sent to the account. It works
-with [`Ev.watch`](/reference/ev/watch/) and [`Ev.pages`](/reference/ev/pages/) too.
+This includes ether that contracts sent, which no list of transactions shows. It works with [`Ev.watch`](/reference/ev/watch/) and [`Ev.pages`](/reference/ev/pages/) too.
 
 ### Tokens only
 
 Transfers asked for with no `address` come from every token, and from ether since the fork.
 Leave ether out by the address of its logs:
 
-```ts {8}
+```ts {11}
 import { Effect } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const tokensReceived = (me: Address.Address, since: bigint) =>
   Effect.gen(function* () {
-    const transfers = yield* Ev.logs(Erc20.Transfer, { args: { to: me }, fromBlock: since });
+    const transfers = yield* Ev.logs(Erc20.Transfer, {
+      args: { to: me },
+      fromBlock: since,
+    });
     // the same before and after the fork
     return transfers.filter(({ log }) => log.address !== Ev.ether);
   });
@@ -71,14 +73,15 @@ It is no token. It answers no call, and ether sent to it is lost.
 | --- | --- |
 | with a transaction, or with a call of a contract | yes |
 | to a contract that is created | yes |
+| when a contract destroys itself, to another account | yes |
 | from an account to itself, or an amount of zero | no |
 | as a fee, or as a withdrawal of a validator | no |
+| in a call that reverts | no |
 
 ## Behavior
 
-- **It starts with a block.** Mainnet runs the fork from 26 January 2027, Sepolia since
-  6 October 2026, and Hoodi since 15 December 2026. Earlier blocks have no such log, and an L2
-  has its own date.
+- **It starts with a block.** The first block with these logs: Sepolia, 6 October 2026. Hoodi,
+  15 December 2026. Mainnet, 26 January 2027. An L2 has its own date.
 - **An NFT is never taken for ether.** [`Erc721.Transfer`](/reference/standards/erc721/) has its
   three fields in topics, and ether has two.
 - **The rule is [EIP-7708](https://eips.ethereum.org/EIPS/eip-7708).**

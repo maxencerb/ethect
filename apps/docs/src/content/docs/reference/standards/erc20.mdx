@@ -285,11 +285,14 @@ The events are the classes [`Ev.make`](/reference/ev/make/) gives, for
 import { Erc20, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
-// the transfers among the logs of any token
+// the transfers among these logs: of any token, and of ether since the Glamsterdam fork
 const moved = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Erc20.Transfer, logs);
 // the first topic of an approval
 Erc20.Approval.topic;
 ```
+
+[`Ev.ether`](/reference/ev/ether/) is the `log.address` of the transfers of ether: leave them out
+by it, or keep them alone.
 
 ## Extend
 

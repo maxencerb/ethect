@@ -532,7 +532,7 @@ export const guides = {
       },
       {
         label: "Receipt",
-        summary: "Follow one transaction hash to the transfers and deposits in its receipt.",
+        summary: "Follow one transaction hash to what the vault did in it.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
           [
@@ -552,7 +552,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Read each event’s `_tag`. The two transfers move `100n` assets and mint `90n` shares. The deposit records `100n` assets.",
+            "Leave out the transfer of the asset: its `log.address` is not the vault. The vault mints `90n` shares and records a deposit of `100n` assets.",
             "assets or value",
           ],
         ],
