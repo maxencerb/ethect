@@ -176,7 +176,7 @@ practice: see [An allowance without a limit](/guides/amounts/#an-allowance-witho
 | `_tag` | `"AmountError"` | the tag `Effect.catchTag` matches |
 | `reason` | `"Empty"`, `"NotANumber"`, `"Negative"`, `"TooManyDecimals"` | why the text is no amount |
 | | `"InvalidDecimals"` | the decimals are no whole number from 0 to 255 |
-| `value` | `string` | the text, as it was given |
+| `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | a sentence to show beside the field |
 
 The messages, for nothing, `1,5`, `-1` and `1.1234567` at 6 decimals, then for `NaN` decimals:
@@ -189,8 +189,12 @@ Expected 6 decimals at most, got 1.1234567
 Expected the decimals of a token, a whole number from 0 to 255, got NaN
 ```
 
-A message quotes the first 40 characters of a long text. A character that does not show, such as
-a space of no width that was pasted, is written as its code: `1.5<U+200B>`.
+A message quotes a text of 24 characters at most. Of a longer one it says the length alone, since
+it can be a private key in the wrong field: `got a text of 66 characters`. A character that does
+not show, such as a space of no width that was pasted, is written as its code: `1.5<U+200B>`.
+
+`value` holds the whole text, and so does the error printed as an object, with `console.log` or
+`JSON.stringify`. Log `message`.
 
 ## Behavior
 

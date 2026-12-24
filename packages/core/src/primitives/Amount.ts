@@ -38,8 +38,12 @@ const trimmedEnd = (digits: string): string => {
   return digits.slice(0, end);
 };
 
-/** How much of a text a message quotes. */
-const QUOTED = 40;
+/** The longest text a message quotes. */
+const QUOTED = 24;
+
+/** A text, for a message. A long one can be a private key in the wrong field: none of it is quoted. */
+const shown = (text: string): string =>
+  text.length > QUOTED ? `a text of ${text.length} characters` : quoted(text);
 
 // digits, with one point at most: `1`, `1.5`, `1.` and `.5`. A point alone is told apart after
 const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;
@@ -53,22 +57,16 @@ export const parseResult = (text: string, decimals: number): Result.Result<bigin
   if (trimmed === "") return refused("Empty", "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
   if (whole === "" && written === "") {
-    return refused(
-      "NotANumber",
-      `Expected an amount such as 1250.5, got ${quoted(trimmed, QUOTED)}`,
-    );
+    return refused("NotANumber", `Expected an amount such as 1250.5, got ${shown(trimmed)}`);
   }
   if (sign === "-")
-    return refused(
-      "Negative",
-      `Expected an amount with no minus sign, got ${quoted(trimmed, QUOTED)}`,
-    );
+    return refused("Negative", `Expected an amount with no minus sign, got ${shown(trimmed)}`);
   // zeros at the end take no place: 1.50 is an amount of a token of one decimal
   const fraction = trimmedEnd(written);
   return fraction.length > decimals
     ? refused(
         "TooManyDecimals",
-        `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${quoted(trimmed, QUOTED)}`,
+        `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${shown(trimmed)}`,
       )
     : Result.succeed(BigInt(`${whole}${fraction.padEnd(decimals, "0")}`));
 };
