@@ -55,7 +55,7 @@ import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts"
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
-import { isOver } from "../growing.ts";
+import { isOver } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
 import type * as Safe from "../Safe.ts";
 import { asking, signed } from "./answers.ts";

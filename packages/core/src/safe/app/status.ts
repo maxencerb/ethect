@@ -25,7 +25,7 @@
  */
 import { type Duration, Effect, Schedule } from "effect";
 import { SafeAppError } from "../../internal/safeAppError.ts";
-import { growing } from "../growing.ts";
+import { pauses } from "../waiting.ts";
 import type * as Safe from "../Safe.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { info, transaction, type Transaction } from "./answers.ts";
@@ -91,14 +91,14 @@ type Asked = Effect.Effect<Safe.Status, SafeAppError, SafeApp>;
 
 /** Where what was submitted stands. It fails when Safe{Wallet} cannot say for 7.5 seconds. */
 export const status = (pending: Tx.Pending): Asked =>
-  again(Effect.flatMap(ofSafe(pending), asked), Schedule.upTo(growing, { times: 4 }));
+  again(Effect.flatMap(ofSafe(pending), asked), Schedule.upTo(pauses, { times: 4 }));
 
 /** What to follow of what was submitted, asked until Safe{Wallet} can say which Safe it is. */
-export const known = (pending: Tx.Pending) => again(ofSafe(pending), growing);
+export const known = (pending: Tx.Pending) => again(ofSafe(pending), pauses);
 
 /** Where a transaction stands. It fails when Safe{Wallet} cannot say for ten minutes. */
 export const patiently = (safeTxHash: string): Asked =>
-  again(asked(safeTxHash), Schedule.max([growing, Schedule.during("10 minutes")]));
+  again(asked(safeTxHash), Schedule.max([pauses, Schedule.during("10 minutes")]));
 
 /** The same, asked until Safe{Wallet} can say. */
-export const persistently = (safeTxHash: string): Asked => again(asked(safeTxHash), growing);
+export const persistently = (safeTxHash: string): Asked => again(asked(safeTxHash), pauses);

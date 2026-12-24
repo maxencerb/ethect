@@ -32,7 +32,7 @@ import { around } from "./app/frame.ts";
 import { make } from "./app/messages.ts";
 import { SafeApp } from "./app/service.ts";
 import * as Status from "./app/status.ts";
-import { isOver } from "./growing.ts";
+import { isOver } from "./waiting.ts";
 import { hash as hashOf } from "./message.ts";
 import type * as Safe from "./Safe.ts";
 

@@ -18,7 +18,7 @@ import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { approvedBy, onItsChain, type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
-import { growing, isOver } from "./growing.ts";
+import { isOver, pauses } from "./waiting.ts";
 import { read, type Sent } from "./handle.ts";
 import { outcome, type Outcome } from "./outcome.ts";
 import type * as Safe from "./Safe.ts";
@@ -171,11 +171,11 @@ const following = (
   options?: { readonly interval?: Duration.Input },
 ): Stream.Stream<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
   asked.pipe(
-    Effect.retry({ while: passes, schedule: growing }),
+    Effect.retry({ while: passes, schedule: pauses }),
     // what a node refuses once it may take the next time, and what it always refuses is said
     Effect.retry({
       while: (error) => error._tag === "RpcError",
-      schedule: Schedule.upTo(growing, { times: 4 }),
+      schedule: Schedule.upTo(pauses, { times: 4 }),
     }),
     (asked) => Stream.fromEffectSchedule(asked, Schedule.spaced(options?.interval ?? "15 seconds")),
     Stream.changes,
