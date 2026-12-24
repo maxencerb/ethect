@@ -36,6 +36,16 @@ export interface Wallet {
    * answer puts its own limit on it.
    */
   readonly disconnect?: Effect.Effect<void>;
+  /**
+   * Gives up what the wallet shows for a connection nobody waits for any more: a popup, a code to
+   * scan. What the wallet has open already, a session, stays.
+   *
+   * `Connection` runs it when a connection is interrupted, or when another wallet is picked, and
+   * never when this one has answered. Nobody waits for it but a `Connection.connect` to this same
+   * wallet, which asks again once it has ended. As for `disconnect`, a wallet that may not answer
+   * puts its own limit on it.
+   */
+  readonly cancel?: Effect.Effect<void>;
 }
 
 /** The wallets known now. */
