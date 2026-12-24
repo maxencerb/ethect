@@ -111,11 +111,12 @@ test says what its user does.
 | changes account, or chain | `wallet.setAccounts([bob])`, `wallet.setChain(1)`: the wallet emits the event a wallet emits |
 | has a wallet that batches, or not | `atomic: "supported"`, `"ready"`, `"unsupported"` or `"none"` |
 | has Ambire, MetaMask, Rainbow or Rabby | `like: TestWallet.profiles.ambire`: the wallet answers as that one does |
-| has a wallet that is locked | `silent: ["wallet_getCapabilities"]`, until `wallet.unlock` |
+| locks Rabby or Ambire | `wallet.setAccounts([])`: the app is disconnected |
+| locks MetaMask or Rainbow | `silent: ["personal_sign", "eth_sendTransaction", "wallet_sendCalls"]`: a signature waits, until `wallet.unlock` |
 | disconnects | `wallet.disconnect` |
 
-[What each wallet does](/guides/what-wallets-do/) says where they differ, and is written by tests
-that run in the real ones.
+[What each wallet does](/guides/what-wallets-do/) says where they differ, and what your app does
+about it.
 
 `wallet.requests` gives every request the wallet received: the place to check what your code
 asked. For what a wallet over a node does not cover:
@@ -198,7 +199,7 @@ address, give each test a memory of its own: see [What a test keeps](#what-a-tes
   `wallet_getCallsStatus` off the shape EIP-5792 gives, MetaMask batches only on the chains of
   its EIP-7702 list, Rainbow needs a `from`, Rabby has no EIP-5792 at all. Every profile, and the
   file each behaviour was read in: [`TestWallet`](/reference/testing/test-wallet/#profiles).
-- **A locked wallet does not answer.** Ambire opens its unlock popup and waits.
+- **A wallet may not answer.** Asked while it is locked, Ambire opens its unlock popup and waits.
   `capabilitiesRequestTimeout` is how long a plan waits before it goes on without the answer.
   `wallet.unlock` gives the late answer, which the next plan uses.
 

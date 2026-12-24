@@ -40,6 +40,10 @@
       "message": true,
       "typedData": true
     },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
     "transaction": {
       "refused": "SignerRejected",
       "sent": "sent",
@@ -93,6 +97,7 @@
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
       "anotherAccount": "refused: 4001",
+      "typedElsewhere": "refused: -32600",
       "unknownChain": "refused: -32600",
       "unknownMethod": "refused: -32004",
       "sendCalls": "{ id: 32 bytes }",
@@ -103,13 +108,13 @@
     }
   },
   "because": {
-    "permissions": "It cannot be asked what it permits. Given its permission back, it disconnects the page as it should, and answers -32603 all the same.",
+    "permissions": "It has no method to read them. Given its permission back, it disconnects the page, and answers -32603 all the same.",
     "transaction": "It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.",
-    "capabilities": "It upgrades an account to a smart account with its first batch.",
-    "batchReverts": "As a transaction that reverts: it does not send it, and its user can only refuse.",
+    "capabilities": "The first batch asks the user to upgrade their account.",
+    "batchReverts": "The same: it is not sent, and the user can only refuse.",
     "elsewhere": "It batches on the chains it has a contract on, and on no other.",
     "locked": "It answers for its account while it is locked, and a request to sign waits for the password.",
     "lockedReturn": "It answers for its account while it is locked.",
-    "answers": "It asks its user to sign for an account it does not hold. A chain it does not know is an invalid request, -32600, a method it does not have is -32004, and the id of a batch is a hash."
+    "answers": "It asks its user to sign for an account it does not hold. The id of a batch is a hash."
   }
 }

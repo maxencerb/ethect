@@ -211,7 +211,7 @@ export const rainbow: Extension = {
   differs: {
     permissions: {
       because:
-        "It cannot be asked what it permits. Given its permission back, it disconnects the page as it should, and answers -32603 all the same.",
+        "It has no method to read them. Given its permission back, it disconnects the page, and answers -32603 all the same.",
       facts: { held: "RpcError MethodNotSupported", revoked: "RpcError InternalError" },
     },
     transaction: {
@@ -220,11 +220,11 @@ export const rainbow: Extension = {
       facts: { reverts: "SignerRejected" },
     },
     capabilities: {
-      because: "It upgrades an account to a smart account with its first batch.",
+      because: "The first batch asks the user to upgrade their account.",
       facts: { atomic: "ready" },
     },
     batchReverts: {
-      because: "As a transaction that reverts: it does not send it, and its user can only refuse.",
+      because: "The same: it is not sent, and the user can only refuse.",
       facts: { ended: "SignerRejected" },
     },
     elsewhere: {
@@ -247,9 +247,10 @@ export const rainbow: Extension = {
     },
     answers: {
       because:
-        "It asks its user to sign for an account it does not hold. A chain it does not know is an invalid request, -32600, a method it does not have is -32004, and the id of a batch is a hash.",
+        "It asks its user to sign for an account it does not hold. The id of a batch is a hash.",
       facts: {
         anotherAccount: "refused: 4001",
+        typedElsewhere: "refused: -32600",
         unknownChain: "refused: -32600",
         unknownMethod: "refused: -32004",
         sendCalls: "{ id: 32 bytes }",

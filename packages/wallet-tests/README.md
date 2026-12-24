@@ -5,8 +5,17 @@ chains, signatures, transactions, EIP-5792 batches, and a wallet that locks.
 
 Nothing here is published, and `vp run -r test` does not run it.
 
-The same scenarios run twice: in Node, on `TestWallet` and on the code the wallets publish, in about
-a minute, and in a browser, on the extensions.
+The same scenarios run in two places. Install the repository first (`vp install`), and
+[Foundry](https://getfoundry.sh) for `anvil`: CI has v1.9.0.
+
+|                                   | Runs on                                                 | Takes                     | Downloads, the first time      |
+| --------------------------------- | ------------------------------------------------------- | ------------------------- | ------------------------------ |
+| [In Node](#in-node)               | `TestWallet`, and the code MetaMask and Rainbow publish | half a minute to two      | 29 MB of npm packages          |
+| [The extensions](#the-extensions) | MetaMask, Rabby, Rainbow and Ambire, in Chromium        | under a minute per wallet | 93 MB of wallets, and Chromium |
+
+What is downloaded is kept outside the repository, in `~/.cache/ethect-wallet-tests` (or
+`WALLET_TESTS_CACHE`): about 600 MB once the four wallets are unpacked and set up. Delete the folder
+to start again.
 
 ## In Node
 
@@ -28,29 +37,32 @@ into one file, and only that file is kept. To change a version, edit `handlers/p
 npm install --package-lock-only --ignore-scripts --prefix packages/wallet-tests/handlers
 ```
 
-A page that finds the wallet and a wallet that locks need a browser: those scenarios are not run here.
+Three scenarios need a browser, and only the extensions give their facts: how the page finds the
+wallet, the wallet locked while the page is open, and locked when it is loaded again. No profile is
+held to them.
 
 ## The extensions
 
 ```sh
-vp run @ethect/wallet-tests#test:extensions
+cd packages/wallet-tests
+vp exec playwright install chromium --no-shell   # once
+vp test run test/extensions/rabby.test.ts        # one wallet
+vp test run test/extensions/rabby.test.ts -t "locks"   # one scenario, by its title
+vp run test:extensions                           # the four, one after the other
 ```
 
 Each test is a scenario on one wallet. It has a Chromium with the wallet in it, three anvils
 (Base, Ethereum, and a chain no wallet knows), and a page that uses ethect. A script clicks in the
 windows of the wallet.
 
-It needs `anvil`, `openssl`, `unzip`, and the Chromium of Playwright:
+It needs `anvil`, `openssl`, `unzip`, and the Chromium of Playwright, about 380 MB on disk.
 
-```sh
-vp exec playwright install chromium
-```
+The archive of each wallet is downloaded from its release the first time, and must then have the
+SHA-256 pinned beside it. It is kept with a browser profile where the wallet is set up. The code of the
+contracts the wallets use is read once from a public node of Base. None of it is ever committed.
 
-The archive of each wallet is downloaded from its release the first time, and must have the SHA-256
-pinned beside it. It is kept in `~/.cache/ethect-wallet-tests` (or `WALLET_TESTS_CACHE`), with a
-browser profile where the wallet is set up. None of it is ever committed.
-
-Once it runs, nothing a wallet asks leaves the machine: every host name leads to one local server.
+Once it runs, nothing a wallet asks leaves the machine: every address leads to one local server, or
+nowhere, and `network.test.ts` tries the ways out.
 The nodes of the wallet are answered by the anvils, and the few servers it cannot do without by its
 driver. Everything else is a 404.
 
@@ -74,5 +86,15 @@ vp run @ethect/wallet-tests#test:node -- -u
 
 ## A new version of a wallet
 
-Change its `release` in `src/extension/wallets/`: the version, the address of the archive, and its
-SHA-256. Then run its tests with `-u`, and read what changed in `results/`.
+For Rabby, in `packages/wallet-tests`:
+
+1. In `src/extension/wallets/rabby.ts`, change `release`: the version, the address of the archive,
+   and its SHA-256 (`shasum -a 256 <archive>`).
+2. Run `vp test run test/extensions/rabby.test.ts`. A scenario that fails is one of two things. A
+   button has moved: correct `hands` or `setUp` in the same file. Or the wallet does something
+   else: write it in `differs`, with the reason.
+3. When every scenario passes, run it again with `-u`: it writes `results/rabby.json`. While one
+   fails, `-u` writes nothing.
+4. Run `vp run test:node -- -u`: it writes the documentation page, and says where the profile of
+   `TestWallet` is no longer what the wallet does. That one is in
+   `packages/core/src/testing/profiles.ts` and `quirks.ts`.

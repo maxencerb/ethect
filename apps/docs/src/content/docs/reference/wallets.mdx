@@ -100,9 +100,8 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 - **`"injected"` goes when a wallet announces itself**, even a moment later. Rabby, Rainbow and
   Ambire announce one object and leave another in `window.ethereum`: with both in the list, their
   users would see one wallet under two names.
-- **A wallet that does not announce itself is hidden beside one that does.** Wallets have announced
-  themselves for years, so few are left. To keep `window.ethereum` in your list whatever else is
-  there, [add it yourself](#windowethereum-beside-the-others).
+- **A wallet that does not announce itself is hidden beside one that does.** To list it all the
+  same, [add `window.ethereum` yourself](#windowethereum-beside-the-others).
 - **The same id again replaces the wallet**, in the place it had. An announcement that
   changes nothing is not said again.
 
@@ -140,21 +139,35 @@ A wallet that two sources know is listed once: the first one is kept.
 
 ### window.ethereum beside the others
 
-A source of your own can hold `window.ethereum`, for the users of an old wallet that does not
-announce itself. The users of Rabby, Rainbow and Ambire then see theirs twice.
+An old wallet that does not announce itself is only in `window.ethereum`. To list it beside the
+wallets that do, add it as a source:
 
-```ts {7,10}
+```ts {15-19}
 import { Effect } from "effect";
 import { type Eip1193, Wallets } from "@ethect/core";
 
-const Injected = (provider: Eip1193.Provider) =>
-  Wallets.of([
-    // The id `browser` gives it too: the wallet is listed once, and a connection to it is found again.
-    { id: "injected", name: "Browser wallet", provider: Effect.succeed(provider) },
-  ]);
+declare global {
+  interface Window {
+    ethereum?: Eip1193.Provider;
+  }
+}
 
-const Sources = (provider: Eip1193.Provider) => Wallets.all(Wallets.browser, Injected(provider));
+// Nothing on a server, and nothing in a browser without a wallet.
+const provider = typeof window === "undefined" ? undefined : window.ethereum;
+
+const Sources = Wallets.all(
+  Wallets.browser,
+  Wallets.of(
+    provider === undefined
+      ? []
+      : [{ id: "injected", name: "Browser wallet", provider: Effect.succeed(provider) }],
+  ),
+);
 ```
+
+Keep the id `"injected"`: it is the one `Wallets.browser` gives, so the wallet is never listed twice
+under it, and a stored connection finds it again. The users of Rabby, Rainbow and Ambire will see
+their wallet by its name, and once more as "Browser wallet".
 
 ## get
 

@@ -292,8 +292,23 @@ until its password is typed, `wallet_getCapabilities` included: `silent:
 of that release (`sources`). A weekly check fetches those files at each wallet's latest release,
 and fails when one has changed: the profile is then read again.
 
-Each profile is also run through the same scenarios as the extension it stands for, and the two are
-compared: [What each wallet does](/guides/what-wallets-do/) has what they were seen to do.
+Each profile is also compared with the wallet's extension, over the same scenarios. For what your
+user sees with each, read [What each wallet does](/guides/what-wallets-do/). To play that user:
+
+- **Give `atomic: "ready"` with `metamask` and `rainbow`.** Both ask their user to upgrade the
+  account at the first batch. Without it, the account is one that was upgraded before.
+- **A call that reverts is sent by every profile.** The real Rainbow and Ambire do not let their
+  user confirm one, and your app gets `SignerRejected`. For that test, refuse it in `approve`.
+- **A batch that reverts gives its error.** The real MetaMask gives no receipt, and `Tx.wait` fails
+  with a `Revert.Unknown`. Your page needs a text for it.
+- **A profile does not lock itself.** Only the extensions show what a locked wallet does: play it
+  with `setAccounts([])` for Rabby and Ambire, and with [`silent`](#optionssilent-optional) for
+  MetaMask and Rainbow.
+
+Every profile refuses typed data for another chain than the one it is on: `-32603` for `metamask`,
+`-32602` for `rabby`, `-32600` for `rainbow` and `ambire`.
+[`Signer.signTypedData`](/reference/signer/wallet/) switches the wallet first, so only a request you
+send to the provider yourself meets it.
 
 Only what a profile names differs from [what it answers](#what-it-answers) as EIP-5792 writes
 it. `atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792.
@@ -323,8 +338,8 @@ that is [`silent`](#optionssilent-optional).
 ### `metamask`
 
 MetaMask's `@metamask/eip-5792-middleware` 4.1.1, with `@metamask/transaction-controller`
-74.6.0, in the extension v13.61.1. It runs several calls as one only on the chains of its signed EIP-7702 list, which is
-`eip7702`: none in `profiles.metamask`, as for any chain of a test.
+74.6.0, as in the extension v13.61.1. MetaMask batches only on the chains of a list it signs. That
+list is `eip7702`, and it is empty in `profiles.metamask`: a chain of a test is not on it.
 
 | Request | It answers |
 | --- | --- |
@@ -334,7 +349,21 @@ MetaMask's `@metamask/eip-5792-middleware` 4.1.1, with `@metamask/transaction-co
 | `wallet_sendCalls`, when the user refuses the upgrade | `4001`, and not `5750`. |
 | signing and sending, on a chain the app gave it | `4100`, until the app asks for the accounts again with `wallet_requestPermissions`. |
 
-To have a chain of the test on its list: `{ ...TestWallet.profiles.metamask, eip7702: [31337] }`.
+For a MetaMask that batches on the chain of your test:
+
+```ts {8-9}
+import { Effect } from "effect";
+import { Eth } from "@ethect/core/rpc";
+import { TestWallet } from "@ethect/core/testing";
+
+const metamask = Effect.flatMap(Eth.accounts(), ([alice]) =>
+  TestWallet.make({
+    accounts: [alice!],
+    like: { ...TestWallet.profiles.metamask, eip7702: [31337] },
+    atomic: "ready", // the first batch asks to upgrade the account
+  }),
+);
+```
 
 Read in [`processSendCalls.ts`](https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware/src/hooks/processSendCalls.ts#L407-L441),
 [`getCapabilities.ts`](https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware/src/hooks/getCapabilities.ts#L81-L129),
@@ -382,8 +411,8 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d
 | --- | --- |
 | `eth_requestAccounts` | Asks `approve`. Yes: the accounts. |
 | `eth_accounts`, `eth_chainId` | Answers without asking. |
-| `wallet_getPermissions` | `eth_accounts`, or nothing once the app gave it back. |
-| `wallet_requestPermissions` | Asks `approve`. Yes: the app has its accounts, and the permission it has. |
+| `wallet_getPermissions` | The permission `eth_accounts`, or an empty list once the app gave it back. |
+| `wallet_requestPermissions` | Asks `approve`. Yes: the app has its accounts again, and the answer is `eth_accounts`. |
 | `wallet_revokePermissions` | Takes the accounts back and emits `accountsChanged` with none. The app has them again after `eth_requestAccounts` or `wallet_requestPermissions`. |
 | `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |

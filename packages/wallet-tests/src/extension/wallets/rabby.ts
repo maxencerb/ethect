@@ -1,6 +1,6 @@
 /** Rabby, from the archive of its release. */
 import type { Page } from "playwright";
-import type { Browser, Extension } from "../Extension.ts";
+import { type Browser, type Extension, shows } from "../Extension.ts";
 import { type Answer, type Ask, json, nodeUrl, type Route } from "../Network.ts";
 
 /** The chains of the test, as Rabby's servers name them. */
@@ -161,9 +161,10 @@ export const rabby: Extension = {
     elsewhere: { because: NO_BATCH, facts: { signatures: 2 } },
     answers: {
       because:
-        "It has no method of EIP-5792. A chain it does not know is -32603, with the 4902 inside, and an account it does not hold is -32602.",
+        "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in `data.originalError`.",
       facts: {
         anotherAccount: "refused: -32602",
+        typedElsewhere: "refused: -32602",
         unknownChain: "refused: -32603",
         unknownMethod: "refused: -32601",
         sendCalls: "refused",
@@ -210,9 +211,11 @@ export const rabby: Extension = {
     lock: async () => {
       const page = await opened(browser);
       await page.waitForURL("**/dashboard");
-      // The last button of the bar opens the settings.
-      await page.mouse.click(368, 28);
-      await page.getByText("Lock Wallet").click();
+      // The last button of the bar opens the settings, once the page listens to it.
+      const lock = page.getByText("Lock Wallet");
+      do await page.mouse.click(368, 28);
+      while (!(await shows(lock, 2_000)));
+      await lock.click();
       await page.locator("input[type=password]").waitFor();
       await page.close();
     },

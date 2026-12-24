@@ -40,6 +40,10 @@
       "message": true,
       "typedData": true
     },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
     "transaction": {
       "refused": "SignerRejected",
       "sent": "sent",
@@ -96,6 +100,7 @@
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
       "anotherAccount": "refused: 4100",
+      "typedElsewhere": "refused: -32600",
       "unknownChain": "refused: 4902",
       "unknownMethod": "refused: -32601",
       "sendCalls": "{ id: string }",
@@ -112,6 +117,6 @@
     "batchReverts": "It runs a batch first, and does not let the user sign one that would revert.",
     "unknownBatch": "It answers -32602 for an id it does not know, where EIP-5792 has 5730.",
     "elsewhere": "On a chain it was just given it has no batch: each call is a transaction.",
-    "answers": "The id of a batch is a string of its own, `Transaction:0x…`, and its status gives that id in parts, no chain at the top, and block numbers that are not hex. An unknown capability is not refused by the wallet: the user sees the batch."
+    "answers": "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch."
   }
 }

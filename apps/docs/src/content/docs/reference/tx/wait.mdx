@@ -399,10 +399,9 @@ mined.
 - **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
   transaction among its hashes: among the calls of one step, not of a whole plan.
 - **The reason of a batch is what the wallet's code reverted with.** A wallet runs a batch with
-  code of its own. MetaMask and Ambire revert with the error of the call, as
-  [`TestWallet`](/reference/testing/test-wallet/) does: it is read with `errors`. Rainbow puts
-  that error inside `CallFailed(bytes)`, and the reason is then a `Revert.Unknown` with all of
-  it as its `data`.
+  code of its own. MetaMask gives no receipt for one that reverted, and Rainbow wraps the error:
+  the reason is then a `Revert.Unknown`, whatever is in `errors`. See
+  [which wallet gives what](/reference/tx/failures/#txreverted).
 - **A wallet that does not know a batch has not dropped it.** `TxDropped` is for a wallet that
   says so, with a status from 400 to 499. One that answers 5730 fails the wait with
   `SignerError` `"UnknownBatch"`: wait again with the wallet that took the batch.

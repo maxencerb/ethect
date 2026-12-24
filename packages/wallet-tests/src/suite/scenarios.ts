@@ -232,6 +232,23 @@ const signatures = Scenario.make(
   }),
 );
 
+const typedElsewhere = Scenario.make(
+  "The user signs typed data for another chain than the wallet is on",
+  Effect.gen(function* () {
+    const { other } = yield* Setting;
+    const address = yield* arrived;
+    const data = typedData(other.id, address);
+    const signature = yield* approving(Signer.signTypedData(data));
+    const { provider } = yield* Connection.session;
+    const chainId = yield* Effect.promise(() => provider.request({ method: "eth_chainId" }));
+    return {
+      signed: yield* Signature.verifyTypedData({ address, data, signature }),
+      // the wallet was asked to go there first, and stays
+      there: Number(chainId) === other.id,
+    };
+  }),
+);
+
 // --- transactions -------------------------------------------------------------
 
 const transaction = Scenario.make(
@@ -446,7 +463,7 @@ const shape = (value: unknown): string => {
 const answers = Scenario.make(
   "What the wallet answers, word for word",
   Effect.gen(function* () {
-    const { accounts, home, stranger } = yield* Setting;
+    const { accounts, home, other, stranger } = yield* Setting;
     const from = yield* arrived;
     const { provider } = yield* Connection.session;
     const chainId = `0x${home.id.toString(16)}`;
@@ -465,6 +482,13 @@ const answers = Scenario.make(
       { to: accounts[1], value: "0x1" },
       { to: accounts[1], value: "0x1" },
     ];
+    const { types, ...mail } = typedData(other.id, from);
+    const EIP712Domain = [
+      { name: "name", type: "string" },
+      { name: "version", type: "string" },
+      { name: "chainId", type: "uint256" },
+    ];
+    const elsewhere = JSON.stringify({ ...mail, types: { EIP712Domain, ...types } });
     const request = { version: "2.0.0", from, chainId, atomicRequired: true, calls };
     const sent = yield* approving(
       Effect.option(ask("wallet_sendCalls", request) as Effect.Effect<{ readonly id: string }>),
@@ -486,6 +510,7 @@ const answers = Scenario.make(
         answer("eth_sendTransaction", { from, to: accounts[1], value: "0x1" }),
       ),
       anotherAccount: yield* refusing(answer("personal_sign", "0x00", `0x${"ab".repeat(20)}`)),
+      typedElsewhere: yield* refusing(answer("eth_signTypedData_v4", from, elsewhere)),
       unknownChain: yield* refusing(
         answer("wallet_switchEthereumChain", { chainId: `0x${stranger.id.toString(16)}` }),
       ),
@@ -512,6 +537,7 @@ export const scenarios = {
   chains,
   permissions,
   signatures,
+  typedElsewhere,
   transaction,
   capabilities,
   batch,

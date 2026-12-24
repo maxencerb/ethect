@@ -40,6 +40,10 @@
       "message": true,
       "typedData": true
     },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
     "transaction": {
       "refused": "SignerRejected",
       "sent": "sent",
@@ -94,6 +98,7 @@
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
       "anotherAccount": "refused: 4100",
+      "typedElsewhere": "refused: -32603",
       "unknownChain": "refused: 4902",
       "unknownMethod": "refused: -32601",
       "sendCalls": "{ id: hex }",
@@ -104,11 +109,11 @@
     }
   },
   "because": {
-    "capabilities": "The first batch asks the user to upgrade their account, so it says `ready` until then. It names only the chains it batches on.",
+    "capabilities": "The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.",
     "batchReverts": "It says a batch that reverted failed with status 500, and gives no receipt: there is no error to read.",
-    "elsewhere": "It batches only on the chains of its own list. On a chain it was just given, it refuses to sign (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) it has since 13.55.0.",
+    "elsewhere": "It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).",
     "locked": "It says nothing to the app: the connection stays, and a request waits for the password.",
     "lockedReturn": "It gives its accounts to a page it knows, locked or not.",
-    "answers": "A method it does not have is -32601, as in JSON-RPC, and a batch for another chain than its own is -32602."
+    "answers": "It refuses a batch for another chain than the one it is on."
   }
 }

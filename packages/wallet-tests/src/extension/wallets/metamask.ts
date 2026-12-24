@@ -69,7 +69,7 @@ export const metamask: Extension = {
   differs: {
     capabilities: {
       because:
-        "The first batch asks the user to upgrade their account, so it says `ready` until then. It names only the chains it batches on.",
+        "The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.",
       facts: { atomic: "ready", names: ["atomic", "auxiliaryFunds"], everyChain: false },
     },
     batchReverts: {
@@ -79,7 +79,7 @@ export const metamask: Extension = {
     },
     elsewhere: {
       because:
-        "It batches only on the chains of its own list. On a chain it was just given, it refuses to sign (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) it has since 13.55.0.",
+        "It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).",
       facts: { signatures: 2, ended: "SignerError Unauthorized" },
     },
     locked: {
@@ -97,9 +97,12 @@ export const metamask: Extension = {
       facts: { comesBack: "connected" },
     },
     answers: {
-      because:
-        "A method it does not have is -32601, as in JSON-RPC, and a batch for another chain than its own is -32602.",
-      facts: { unknownMethod: "refused: -32601", batchElsewhere: "refused: -32602" },
+      because: "It refuses a batch for another chain than the one it is on.",
+      facts: {
+        typedElsewhere: "refused: -32603",
+        unknownMethod: "refused: -32601",
+        batchElsewhere: "refused: -32602",
+      },
     },
   },
   setUp: async ({ context, url }, phrase, password) => {

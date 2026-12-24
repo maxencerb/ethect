@@ -15,10 +15,17 @@ yield* Wallets.get; // [{ id: "io.rabby", … }]
 **This breaks** a program that looks for `"injected"` in a browser where a wallet announces itself. Take the wallet by its own id, or add `window.ethereum` as a source:
 
 ```ts
-Wallets.all(
+// `ethereum` declared on `Window`: https://ethect.dev/guides/wallets/#getting-the-provider
+const provider = typeof window === "undefined" ? undefined : window.ethereum;
+
+const Sources = Wallets.all(
   Wallets.browser,
-  Wallets.of([{ id: "injected", name: "Browser wallet", provider: Effect.succeed(window.ethereum) }]),
+  Wallets.of(
+    provider === undefined
+      ? []
+      : [{ id: "injected", name: "Browser wallet", provider: Effect.succeed(provider) }],
+  ),
 );
 ```
 
-A person whose browser remembers a connection to `"injected"` beside such a wallet comes back disconnected, and connects once more. `Connection.reconnect` says so at once: it no longer waits for a wallet that cannot come.
+A person whose browser remembers a connection to `"injected"` beside such a wallet comes back disconnected, once `Connection.reconnect` has waited for it as long as for any wallet (`reconnectTimeout`, 2 seconds), and connects once more.

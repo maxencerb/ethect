@@ -33,6 +33,7 @@ export const standard: Expected = {
     message: true,
     typedData: true,
   },
+  typedElsewhere: { signed: true, there: true },
   transaction: {
     refused: "SignerRejected",
     sent: "sent",
@@ -64,6 +65,8 @@ export const standard: Expected = {
     refusedSignature: "refused: 4001",
     refusedTransaction: "refused: 4001",
     anotherAccount: "refused: 4100",
+    // EIP-712 says to refuse it, and with no code: the user is asked
+    typedElsewhere: "refused: 4001",
     unknownChain: "refused: 4902",
     unknownMethod: "refused: 4200",
     sendCalls: "{ id: hex }",

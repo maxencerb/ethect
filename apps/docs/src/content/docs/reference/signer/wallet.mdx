@@ -296,8 +296,8 @@ or it has forgotten it, and the batch may still be mined. See
   one.
 - **Every address is sent in its EIP-55 form.** The account of `wallet_getCapabilities`,
   `personal_sign` and `eth_signTypedData_v4`, the `from` and `to` of a transaction or a batch,
-  and every address inside typed data. Ambire looks an account up by its checksum, and says
-  that one in lowercase batches nowhere: a plan of two calls would be two steps. The accounts a
+  and every address inside typed data. Asked about an account in lowercase, Ambire answers
+  that it cannot batch, and a plan of two calls would be two steps. The accounts a
   wallet answers are read in any case, to the lowercase `Address`.
 - **Typed data is checked first.** It has to have a digest, as for a local key: the wallet is
   not asked to sign data that does not. `EIP712Domain` is declared from the fields of the
@@ -325,7 +325,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
-| `SignerError` | `"UnknownChain"` | `4902`, or `-32600`: the wallet does not know the chain to switch to |
+| `SignerError` | `"UnknownChain"` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
 | `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |

@@ -40,6 +40,10 @@
       "message": true,
       "typedData": true
     },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
     "transaction": {
       "refused": "SignerRejected",
       "sent": "sent",
@@ -91,6 +95,7 @@
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
       "anotherAccount": "refused: -32602",
+      "typedElsewhere": "refused: -32602",
       "unknownChain": "refused: -32603",
       "unknownMethod": "refused: -32601",
       "sendCalls": "refused",
@@ -108,6 +113,6 @@
     "batchReload": "It has no EIP-5792: the user signs each call.",
     "unknownBatch": "It has no EIP-5792: the user signs each call.",
     "elsewhere": "It has no EIP-5792: the user signs each call.",
-    "answers": "It has no method of EIP-5792. A chain it does not know is -32603, with the 4902 inside, and an account it does not hold is -32602."
+    "answers": "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in `data.originalError`."
   }
 }

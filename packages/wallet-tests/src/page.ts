@@ -16,49 +16,48 @@ const say = (words: Readonly<Record<string, string>>, fact: string | number | bo
 const yes = { true: "yes", false: "no" };
 
 const reverted = {
-  "TxReverted ERC20InsufficientBalance": "sent, and the error is read",
-  "TxReverted ERC4626ExceededMaxDeposit": "sent, and the error is read",
-  "TxReverted RevertUnknown": "sent, and the wallet does not say why",
-  SignerRejected: "not sent: the user can only refuse",
+  "TxReverted ERC20InsufficientBalance": "sent, with its reason",
+  "TxReverted ERC4626ExceededMaxDeposit": "sent, with its reason",
+  "TxReverted RevertUnknown": "sent, with no reason",
+  SignerRejected: "not sent, the user can only refuse",
 };
 
 /** What an app meets, and how each wallet does it. */
 const rows: ReadonlyArray<readonly [what: string, how: (facts: Facts) => string]> = [
-  ["Found by the page (EIP-6963)", ({ discovery }) => say(yes, discovery.name && discovery.icon)],
   [
-    "Found again after a reload, with no prompt",
+    "the page finds the wallet (EIP-6963)",
+    ({ discovery }) => say(yes, discovery.name && discovery.icon),
+  ],
+  [
+    "a reload finds it connected, with no prompt",
     ({ reconnect }) => say({ connected: "yes", disconnected: "no" }, reconnect.after),
   ],
-  ["Tells the page of another account", ({ account }) => say(yes, account.told && account.signs)],
   [
-    "Takes a chain the app offers",
+    "the page follows the account the user picks",
+    ({ account }) => say(yes, account.told && account.signs),
+  ],
+  [
+    "a chain the app offers is added",
     ({ chains }) => say(yes, chains.added === "switched" && chains.there),
   ],
   [
-    "Signs messages and typed data",
+    "messages and typed data are signed",
     ({ signatures }) => say(yes, signatures.message && signatures.typedData),
   ],
   [
-    "Several calls as one",
-    ({ capabilities }) =>
-      say(
-        { supported: "yes", ready: "yes, once the account is upgraded", unsupported: "no" },
-        capabilities.atomic,
-      ),
+    "typed data for another chain is signed, once ethect has switched the wallet to it",
+    ({ typedElsewhere }) => say(yes, typedElsewhere.signed && typedElsewhere.there),
   ],
   [
     "An approval and a deposit",
     ({ batch }) => say({ 1: "one signature", 2: "two signatures" }, batch.signatures),
   ],
   [
-    "The same, on a chain the app gave it",
+    "The same, on a chain the app added",
     ({ elsewhere }) =>
       elsewhere.ended === "included"
         ? say({ 1: "one signature", 2: "two signatures" }, elsewhere.signatures)
-        : say(
-            { "SignerError Unauthorized": "refused, until the app asks for the accounts again" },
-            elsewhere.ended,
-          ),
+        : say({ "SignerError Unauthorized": "refused, with no window" }, elsewhere.ended),
   ],
   ["A transaction that reverts", ({ transaction }) => say(reverted, transaction.reverts)],
   [
@@ -71,7 +70,7 @@ const rows: ReadonlyArray<readonly [what: string, how: (facts: Facts) => string]
     ({ locked }) =>
       say(
         {
-          connected: "still connected, and a signature waits for the password",
+          connected: "a signature waits",
           disconnected: "disconnected",
         },
         locked.state,
@@ -90,30 +89,48 @@ const refused = (answer: string) => {
   return `\`${code}\``;
 };
 
+/** The user of the suite refuses what they are asked: 4001 is theirs, and the wallet refused nothing. */
+const byItself = (answer: string) =>
+  answer === "refused: 4001" ? "asks the user" : refused(answer);
+
 /** The code each wallet refuses with, where it is the wallet that refuses. */
 const codes: ReadonlyArray<readonly [what: string, answer: (facts: Facts["answers"]) => string]> = [
-  ["The user refuses a signature", (it) => refused(it.refusedSignature)],
-  ["The user refuses a transaction", (it) => refused(it.refusedTransaction)],
-  ["An account the page is not connected with", (it) => refused(it.anotherAccount)],
-  ["A chain it does not know", (it) => refused(it.unknownChain)],
-  ["A method it does not have", (it) => refused(it.unknownMethod)],
-  ["The status of a batch it does not know", (it) => refused(it.unknownBatch)],
-  ["A batch on a chain it does not know", (it) => refused(it.batchElsewhere)],
-  ["A batch that asks for a capability it does not have", (it) => refused(it.unknownCapability)],
+  ["a signature the user refuses", (it) => refused(it.refusedSignature)],
+  ["a transaction the user refuses", (it) => refused(it.refusedTransaction)],
+  ["a signature of an account it does not hold", (it) => byItself(it.anotherAccount)],
+  ["typed data for another chain than the one it is on", (it) => byItself(it.typedElsewhere)],
+  ["a switch to a chain it does not know", (it) => refused(it.unknownChain)],
+  ["a method it does not have", (it) => refused(it.unknownMethod)],
+  ["the status of a batch it does not know", (it) => refused(it.unknownBatch)],
+  ["a batch on a chain it does not know", (it) => byItself(it.batchElsewhere)],
+  ["a batch with a capability it does not have", (it) => byItself(it.unknownCapability)],
 ];
+
+/** What a reason is about, for an app. */
+const about: Readonly<Partial<Record<Name, string>>> = {
+  permissions: "Permissions",
+  transaction: "A transaction that reverts",
+  capabilities: "Batches",
+  batchReverts: "A batch that reverts",
+  unknownBatch: "A batch it does not know",
+  elsewhere: "A chain your app added",
+  locked: "Locked",
+  lockedReturn: "Locked, after a reload",
+  answers: "Direct requests",
+};
 
 const line = (cells: ReadonlyArray<string>) => `| ${cells.join(" | ")} |`;
 
-const table = (
-  head: string,
-  wallets: ReadonlyArray<Results>,
-  body: ReadonlyArray<readonly [string, (facts: Facts) => string]>,
-) =>
+type Row = readonly [what: string, ...cells: ReadonlyArray<string>];
+
+const table = (head: string, wallets: ReadonlyArray<Results>, body: ReadonlyArray<Row>) =>
   [
     line([head, ...wallets.map((wallet) => wallet.name)]),
     line(["---", ...wallets.map(() => "---")]),
-    ...body.map(([what, how]) => line([what, ...wallets.map(({ facts }) => how(facts as Facts))])),
+    ...body.map(line),
   ].join("\n");
+
+const same = ([, first, ...others]: Row) => others.every((cell) => cell === first);
 
 /** Why a wallet does something its own way: each reason once, with what it is about when that is one thing. */
 const reasons = (because: Results["because"]) => {
@@ -121,25 +138,39 @@ const reasons = (because: Results["because"]) => {
   return [...new Set(names.map((name) => because[name]!))]
     .map((reason) => {
       const [name, ...others] = names.filter((one) => because[one] === reason);
-      return others.length > 0 ? `- ${reason}` : `- **${scenarios[name!].title}.** ${reason}`;
+      if (others.length > 0) return `- ${reason}`;
+      const what = about[name!];
+      if (what === undefined) throw new Error(`The page has no words for ${name}`);
+      return `- **${what}.** ${reason}`;
     })
     .join("\n");
 };
 
 /** The part of the page the results write. */
-export const page = (wallets: ReadonlyArray<Results>): string =>
-  [
-    table("", wallets, [["Version tested", () => ""], ...rows]).replace(
-      /^\| Version tested .*$/m,
-      line(["Version tested", ...wallets.map((wallet) => wallet.version)]),
-    ),
-    "## The codes they refuse with",
-    "`Connection`, `Signer` and `Tx` read these for you. They matter to a program that\n[talks to a wallet directly](/guides/wallets/).",
-    table(
-      "",
-      wallets,
-      codes.map(([what, answer]) => [what, ({ answers }) => answer(answers)] as const),
-    ),
-    "## What each does its own way",
+export const page = (wallets: ReadonlyArray<Results>): string => {
+  const did = rows.map(([what, how]): Row => [
+    what,
+    ...wallets.map(({ facts }) => how(facts as Facts)),
+  ]);
+  const said = codes.map(([what, answer]): Row => [
+    what,
+    ...wallets.map(({ facts }) => answer((facts as Facts).answers)),
+  ]);
+  // What is the same everywhere is a line, and leaves the table to what is not.
+  const everywhere = did.filter((row) => same(row) && row[1] === "yes");
+  return [
+    "## Side by side",
+    "What each extension did when ethect ran against it in a browser. How the page finds the\nwallet, and what a lock does, is known from the extensions alone: a profile of\n[`TestWallet`](/reference/testing/test-wallet/#profiles) does neither by itself.",
+    ...(everywhere.length === 0
+      ? []
+      : ["The same in all of them:", everywhere.map(([what]) => `- ${what}`).join("\n")]),
+    table("", wallets, [
+      ["Version tested", ...wallets.map(({ version }) => version)],
+      ...did.filter((row) => !everywhere.includes(row)),
+    ]),
     ...wallets.flatMap(({ name, because }) => [`### ${name}`, reasons(because)]),
+    "## Codes",
+    "`Connection`, `Signer` and `Tx` read these for you. You need them when your program\n[talks to a wallet directly](/guides/wallets/).",
+    table("The wallet is asked for", wallets, said),
   ].join("\n\n");
+};

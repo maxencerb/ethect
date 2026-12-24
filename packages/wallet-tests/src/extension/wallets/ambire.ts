@@ -100,8 +100,9 @@ export const ambire: Extension = {
     },
     answers: {
       because:
-        "The id of a batch is a string of its own, `Transaction:0x…`, and its status gives that id in parts, no chain at the top, and block numbers that are not hex. An unknown capability is not refused by the wallet: the user sees the batch.",
+        "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch.",
       facts: {
+        typedElsewhere: "refused: -32600",
         unknownMethod: "refused: -32601",
         sendCalls: "{ id: string }",
         callsStatus:
@@ -164,6 +165,12 @@ export const ambire: Extension = {
         // A list of calls is signed once it was read to its end.
         if (signs && (await calls.isVisible())) {
           await calls.hover({ timeout: 2_000 });
+          await page.mouse.wheel(0, 5_000);
+        }
+        // Typed data longer than the window too, and there the button says so.
+        const unread = page.getByText("Read the message", { exact: true });
+        if (signs && (await unread.isVisible())) {
+          await page.mouse.move(210, 480);
           await page.mouse.wheel(0, 5_000);
         }
         await clickAny(page, signs ? YES : NO);
