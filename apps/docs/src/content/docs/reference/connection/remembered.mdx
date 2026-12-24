@@ -79,8 +79,8 @@ Written this way, a wallet that does not answer at one visit is forgotten: what 
 | `disconnected` since the wallet did not answer at this visit | what it had before: it is asked again at the next one |
 
 At the next visit, `reconnect` asks `asked` first, without a prompt. A user who approved on their
-phone once the page was closed is connected. If that wallet has no connection to give, the other
-one is asked.
+phone once the page was closed is connected. If that wallet has no connection to give within
+`reconnectTimeout`, the other one is asked.
 
 ## Returns
 

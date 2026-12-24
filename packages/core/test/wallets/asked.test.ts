@@ -9,6 +9,7 @@ import {
   gives,
   refuses,
   wallet as scripted,
+  wire,
 } from "../signer/wallet/scripted.ts";
 import { announcing, app, interrupted, listed, turn, watched } from "./app.ts";
 
@@ -78,6 +79,46 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
       }).pipe(app({ initial }, Wallets.of([wallet])));
       assert.deepStrictEqual(asked(provider), ["eth_accounts", "eth_chainId"]);
       assert.deepStrictEqual(events, []);
+    }),
+  );
+
+  it.effect("is asked again until its approval reaches the page, or time is over", () =>
+    Effect.gen(function* () {
+      const initial = yield* closed();
+      let accounts: ReadonlyArray<string> = [];
+      let providers = 0;
+      const provider = scripted({
+        eth_accounts: () => Effect.sync(() => accounts),
+        eth_chainId: gives("0x1"),
+      });
+      const { events, wallet } = phone(provider);
+      const once = {
+        ...wallet,
+        provider: Effect.tap(wallet.provider, () => Effect.sync(() => providers++)),
+      };
+      yield* Effect.gen(function* () {
+        const opening = yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("900 millis");
+        assert.strictEqual((yield* Connection.get).status, "connecting");
+        accounts = [wire.alice];
+        yield* TestClock.adjust("200 millis");
+        assert.deepStrictEqual(yield* Fiber.join(opening), connectedTo("phone"));
+        const { length } = asked(provider);
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual(asked(provider).length, length);
+        assert.deepStrictEqual([providers, events], [1, []]);
+      }).pipe(app({ initial }, Wallets.of([once])));
+
+      // nobody approved: it is asked no more
+      const never = phone();
+      yield* Effect.gen(function* () {
+        const opening = yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("2 seconds");
+        assert.deepStrictEqual(yield* Fiber.join(opening), disconnected);
+        const { length } = asked(never.provider);
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual(asked(never.provider).length, length);
+      }).pipe(app({ initial }, Wallets.of([never.wallet])));
     }),
   );
 

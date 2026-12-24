@@ -331,8 +331,9 @@ export const layer = (
           ),
         );
 
-      const cancel = Effect.suspend(() =>
-        SubscriptionRef.getUnsafe(kept).asking === undefined
+      /** Gives up whatever a wallet is being asked. */
+      const giveUp = Effect.suspend(() =>
+        Option.isNone(FiberHandle.getUnsafe(attempts))
           ? Effect.void
           : Effect.andThen(reconnection.stop, FiberHandle.clear(attempts)),
       );
@@ -392,7 +393,7 @@ export const layer = (
         get,
         changes: SubscriptionRef.changes(kept).pipe(Stream.map(shown), Stream.changes),
         connect,
-        cancel,
+        cancel: giveUp,
         reconnect: reconnection.run,
         disconnect,
         switchChain,

@@ -8,7 +8,8 @@
  * `asked`                  the wallet the user was picking when the page closed, before any other: they may
  *                          have approved since. Waited for as a remembered one, state → connecting
  *                          its provider, eth_accounts, eth_chainId: up to `patience`. No prompt
- *                            accounts → connected. None, a failure, or too late → as without it
+ *                            none → eth_accounts again, every 200 ms: an approval may be on its way
+ *                            accounts → connected. A failure, or too late → as without it
  *
  * a host in the list       unless `left` names it, or the user connected or disconnected a wallet
  *                          since the page opened
@@ -39,6 +40,7 @@ import {
   Fiber,
   FiberHandle,
   Option,
+  Schedule,
   type Scope,
   Stream,
   SubscriptionRef,
@@ -144,15 +146,14 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     Effect.map(Effect.timeoutOption(first(wanted), patience), Option.flatten);
 
   /**
-   * Takes the provider of a wallet, once, and asks it without a prompt. It is `connected` when
-   * it has an account to give. A wallet that dies is a wallet that fails.
+   * Takes the provider of a wallet, once, and asks it something that shows no prompt. A wallet that
+   * dies is a wallet that fails.
    */
-  const silently = (wallet: Listed) =>
-    Effect.flatMap(wallet.provider, (provider) =>
-      Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
-        Effect.succeed({ provider, connected: undefined }),
-      ),
-    ).pipe(
+  const unprompted = <A>(
+    wallet: Listed,
+    ask: (provider: Eip1193.Provider) => Effect.Effect<A, SignerRejected | SignerError>,
+  ) =>
+    Effect.flatMap(wallet.provider, ask).pipe(
       Effect.timeout(patience),
       Effect.catchDefect((defect) =>
         Effect.andThen(
@@ -160,6 +161,23 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
           Effect.fail(broke),
         ),
       ),
+    );
+
+  /** What a wallet gives without a prompt. It is `connected` when it has an account to give. */
+  const silently = (wallet: Listed) =>
+    unprompted(wallet, (provider) =>
+      Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
+        Effect.succeed({ provider, connected: undefined }),
+      ),
+    );
+
+  /** The same, asked again until it has one: an approval on a phone may be on its way. */
+  const patiently = (wallet: Listed) =>
+    unprompted(wallet, (provider) =>
+      Effect.retry(answer(wallet, provider, Wallet.accounts()), {
+        while: isUnauthorized,
+        schedule: Schedule.spaced("200 millis"),
+      }),
     );
 
   /** Asks the host as a click does. A refusal is remembered: the next page would ask again. */
@@ -277,15 +295,10 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     const found = yield* soon((list) => list.find(({ id }) => id === from.asked));
     if (Option.isSome(found) && !acted) {
       const wallet = found.value;
-      const given = Effect.flatMap(silently(wallet), ({ provider, connected }) =>
-        connected === undefined
-          ? Effect.fail(new SignerError({ reason: "Unauthorized", message: "No account" }))
-          : Effect.succeed({ provider, connected }),
-      );
       const asking = yield* ask(wallet, (answered) =>
         // It shows its user nothing: there is nothing to give up.
         answered.pipe(
-          Effect.andThen(given),
+          Effect.andThen(patiently(wallet)),
           Effect.onError(() => settle(from, rest)),
         ),
       );

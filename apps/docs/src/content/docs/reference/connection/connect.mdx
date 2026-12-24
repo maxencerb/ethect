@@ -68,7 +68,9 @@ wallet, it stays `disconnected`.
 
 A wallet that was being asked when the page closed goes first, as
 [`asked`](/reference/connection/state/#the-four-states) in the state. It is asked without a prompt,
-and is connected if its user approved meanwhile. If not, the rest goes as if it had never been asked.
+and is connected if its user approved meanwhile. The approval of a phone may still be on its way, so
+it is asked again every 200 ms, for `reconnectTimeout` at most. After that, the rest goes as if it had
+never been asked.
 
 The host goes before the remembered wallet. With no host, the remembered wallet is asked without
 a prompt.
@@ -218,10 +220,10 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
     <Case when="a wallet was being asked when the page closed">
       <Request to="program" gives="`connecting`">waits for it, up to `reconnectTimeout`</Request>
-      <Request to="wallet" method="eth_accounts">no prompt, up to `reconnectTimeout`</Request>
+      <Request to="wallet" method="eth_accounts">no prompt. Every 200 ms until it has an account, up to `reconnectTimeout`</Request>
       <Request to="wallet" method="eth_chainId" />
       <Case when="accounts" gives="`connected`, and listened to" />
-      <Case when="none, a failure, or too late">goes on as below</Case>
+      <Case when="a failure, or too late">goes on as below</Case>
     </Case>
     <Request to="program">looks for a wallet with `host: true` among `Wallets`</Request>
     <Case when="there is one, and the user did not leave it">
