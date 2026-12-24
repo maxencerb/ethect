@@ -31,8 +31,10 @@ export interface Lane {
 }
 
 /** An operation this program sent: what the chain is asked about it. */
-export interface Flight extends Pick<Given, "nonce" | "since" | "deploys"> {
+export interface Flight extends Pick<Given, "nonce" | "deploys"> {
   readonly lane: Lane;
+  /** Where the next look for it starts: the block it was given at, then the last one looked at. */
+  since: bigint;
 }
 
 type Asked<A> = Effect.Effect<A, AbiError | Error, Transport>;
@@ -47,6 +49,8 @@ export interface Lanes {
   readonly nonce: (lane: Lane) => Asked<bigint>;
   /** The nonce of a lane was refused: what was known of it is forgotten, and the chain is read. */
   readonly refused: (lane: Lane) => void;
+  /** The same for all of them: the blocks that used their nonces are gone. */
+  readonly forget: () => void;
   readonly sent: (hash: Hash.Hash, flight: Flight) => void;
   readonly flight: (hash: Hash.Hash) => Flight | undefined;
   /**
@@ -121,6 +125,9 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
       ),
     refused: (lane) => {
       lane.next = 0n;
+    },
+    forget: () => {
+      for (const lane of lanes) lane.next = 0n;
     },
     sent: (hash, flight) => {
       flight.lane.next = flight.nonce + 1n;

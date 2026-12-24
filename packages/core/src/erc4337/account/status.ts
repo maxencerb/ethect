@@ -10,6 +10,7 @@
  * node      operation/fate.ts                       its nonce is used by it: as above
  *                                                   by another one, or it can never run → dropped
  *                                                   nobody says                         → pending
+ *                                                   (the next look starts where this one ended)
  * ```
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
@@ -75,6 +76,7 @@ export const statusOf: (
         status = dropped;
         spent = fate.spent;
       }
+      if (fate._tag === "open" && fate.seen !== undefined) flight.since = fate.seen;
     }
     if (status !== undefined) {
       lanes.settled(hash, spent);
