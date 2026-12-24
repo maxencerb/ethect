@@ -255,10 +255,10 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 
 | `reason` | Means | Then |
 | --- | --- | --- |
-| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
+| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
 | `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
-| `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | set `fields.gas`, or send one per call |
+| `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | set `fields.gas`. `Tx.send` also tries one per call under `"auto"` |
 | `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, or an authorization the chain would pass over | read the message. Use another signer, or sign the authorization again |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 | `"creation"` | a deployment beside an authorization: a transaction of that type creates no contract | send the deployment without it |

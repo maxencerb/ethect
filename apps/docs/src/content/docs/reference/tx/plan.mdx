@@ -40,7 +40,7 @@ What `batch` gives for several calls, by what the signer says of itself
 
 | The signer | `"auto"`, the default | `"atomic"` | `"never"` |
 | --- | --- | --- | --- |
-| runs calls as one: `atomic` is `"supported"` or `"ready"` | one step, atomic | one step, atomic | one step per call |
+| runs calls as one: `atomic` is `"supported"` or `"ready"`, as with a wallet that batches or a key with [`Delegation.batching`](/reference/delegation/batching/) | one step, atomic | one step, atomic | one step per call |
 | signs without asking anyone: `unattended`, a local key | one step, not atomic | `TxUnsupported` | one step per call |
 | neither: a wallet that does not batch | one step per call | `TxUnsupported` | one step per call |
 

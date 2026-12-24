@@ -115,8 +115,19 @@ together, and the program above does not change.
 
 Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` turns it off.
 
-An account that [delegates](/guides/batch-from-a-key/) in a transaction uses two nonces: one for
-the transaction, one for its authorization. The counter knows.
+## An account that delegates
+
+An account that [batches from a key](/guides/batch-from-a-key/) runs the code of a contract. Two
+things change for its nonces.
+
+- **One pending transaction at a time.** Most nodes take no second one from such an account until
+  the first is mined. The signer waits, for up to two minutes. Do not use this account to send
+  many at once: keep another key for that, and leave this one on the default, `serial`.
+- **Two nonces for the transaction that delegates**: one for itself, one for its authorization.
+  The signer counts both.
+
+An authorization that went out stays good until the account sends again, also when you cancelled
+the transaction that carried it. Send one more transaction to end it.
 
 ## When it goes wrong
 

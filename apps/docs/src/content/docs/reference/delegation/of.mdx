@@ -17,8 +17,8 @@ const program = (account: Address.Address) =>
   Effect.gen(function* () {
     const delegate = yield* Delegation.of(account);
     return Option.match(delegate, {
-      onNone: () => "runs no contract of another",
-      onSome: (address) => `runs ${address}`,
+      onNone: () => "delegates to nothing",
+      onSome: (address) => `delegates to ${address}`,
     });
   });
 ```
@@ -77,7 +77,8 @@ const tried = (account: Address.Address, data: Hex.Hex) =>
 ```
 
 - **Parameters:** `delegate`, an `Address.Address`.
-- **Returns:** `Hex.Hex`, 23 bytes.
+- **Returns:** `Hex.Hex`, 23 bytes. For the zero address, `0x`: an account that delegates to
+  nothing has no code.
 
 ## Errors
 

@@ -3083,7 +3083,7 @@ export const signing = {
           api: "Delegation.set → Delegation.of",
           moves: [
             ["pack", ["chain 1", "simple7702", "nonce 7"], "Signed", "3 fields"],
-            ["sign", "0x0502…", "Signed", "r, s, parity"],
+            ["sign", "0x0091…8826", "Signed", "r, s, parity"],
             ["Node", "0x04…", "Code", "0xef0100e6ca…"],
             ["Node", "call to account", "Runs", "simple7702"],
           ],
@@ -3135,27 +3135,27 @@ export const signing = {
       },
       {
         label: "Has to delegate",
-        summary: "Check the contract, sign an authorization, and estimate twice.",
+        summary: "Check the contract, estimate twice, then sign that the account delegates.",
         demo: {
           api: "Tx.send([approve, deposit])",
           moves: [
             ["Node", "eth_getCode", "Account", "0x"],
             ["Node", "code of delegate", "Contract", "There"],
+            ["Node", "gas × 2", "Batch", "Both pass"],
             ["sign", "nonce 8", "Batch", "Authorized"],
-            ["Node", "gas × 2", "Batch", "130064 gas"],
             ["Node", "0x04…", "Account", "0xef0100e6ca…"],
           ],
         },
-        names: ["Code", "Contract", "Sign", "Estimate", "Send"],
+        names: ["Code", "Contract", "Estimate", "Sign", "Send"],
         steps: [
           ["Node", "Say that the account runs nothing.", "eth_getCode"],
           ["Node", "Say that the contract is on this chain.", "eth_getCode"],
-          ["Signer", "Sign the authorization for the next nonce but one.", "Authorization"],
           [
             "Node",
-            "Estimate with it and without it. The same gas twice fails the send.",
+            "Estimate with an authorization and without. The same gas twice refuses the batch.",
             "eth_estimateGas × 2",
           ],
+          ["Signer", "Sign for the nonce after the transaction’s.", "Authorization"],
           ["Node", "Take the batch and the authorization together.", "Type eip7702"],
         ],
       },
@@ -3166,7 +3166,7 @@ export const signing = {
           api: "Tx.send → Tx.Reverted",
           moves: [
             ["Node", "eth_estimateGas", "Data", "0x5a154675…", true],
-            ["decode", "ExecuteError(1, …)", "Call", "1"],
+            ["decode", "ExecuteError", "Call", "1"],
             ["decode", "0x79012fb2…", "Reason", "MaxDeposit"],
           ],
         },
@@ -3254,7 +3254,7 @@ export const signing = {
           api: "Delegation.of(account)",
           moves: [
             ["Node", "eth_getCode", "Code", "0x"],
-            ["test", ["0 bytes", "0xef0100"], "Delegate", "None"],
+            ["test", ["0 bytes", "0xef0100"], "Delegate", "None", true],
           ],
         },
         names: ["Code", "Check"],
