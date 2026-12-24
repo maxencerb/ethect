@@ -11,13 +11,13 @@ cd examples/connect && vp run dev
 You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain, and
 someone to play each wallet. No account, no phone and no project id is needed.
 
-| Pick                           | What answers                                                                         |
-| ------------------------------ | ------------------------------------------------------------------------------------ |
-| Batching Wallet, Plain Wallet  | two test extensions, which ask you in a window of the page                           |
-| Coinbase Wallet with a passkey | a popup that approves by itself                                                      |
-| WalletConnect                  | a phone that approves by itself. Click the code: that is the phone scanning it       |
-| Local key                      | an account of the local node, with no prompt. It is not in a build                   |
-| Safe                           | the link at the top opens the page inside a Safe. It is the only wallet listed there |
+| Pick                          | What answers                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| Batching Wallet, Plain Wallet | two test extensions, which ask you in a window of the page                           |
+| Coinbase Wallet (passkey)     | a popup that approves by itself                                                      |
+| WalletConnect                 | a phone that approves by itself. Click the code: that is the phone scanning it       |
+| Local key                     | an account of the local node, with no prompt. It is not in a build                   |
+| Safe                          | the link at the top opens the page inside a Safe. It is the only wallet listed there |
 
 Then sign, pay, pick another wallet, and reload the page.
 
@@ -42,14 +42,14 @@ in 21 more lines.
 
 The JavaScript of a build, minified and gzipped. React is in it.
 
-| The page                                | Gzipped  |
-| --------------------------------------- | -------- |
-| with extensions alone                   | 185.9 kB |
-| with every wallet                       | 243.3 kB |
-| of which the Safe                       | 4.3 kB   |
-| of which Coinbase Wallet with a passkey | 5.8 kB   |
-| of which WalletConnect                  | 39.6 kB  |
-| of which drawing its code               | 6.2 kB   |
+| The page                           | Gzipped  |
+| ---------------------------------- | -------- |
+| with extensions alone              | 185.9 kB |
+| with every wallet                  | 243.3 kB |
+| of which the Safe                  | 4.3 kB   |
+| of which Coinbase Wallet (passkey) | 5.8 kB   |
+| of which WalletConnect             | 39.6 kB  |
+| of which drawing its code          | 6.2 kB   |
 
 Remove the lines of a wallet from `src/ethect.ts` and `src/Asking.tsx`, and it is no longer in the build.
 

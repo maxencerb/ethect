@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-Coinbase Wallet with a passkey, at `@ethect/core/coinbase`: the wallet at `keys.coinbase.com`, not the extension and not the phone app. There is nothing to install: a click opens the wallet in a popup, the user signs there with a passkey, and the app holds no key. It is listed with the wallets of the browser, and `Connection`, `Signer` and `Tx` use it as any other.
+Coinbase Wallet with a passkey, at `@ethect/core/coinbase`: the wallet at `keys.coinbase.com`, not the extension and not the phone app. There is nothing to install: a click opens the wallet in a popup, the user signs there with a passkey, and the app holds no key. It is listed with the wallets of the browser, as "Coinbase Wallet (passkey)", and `Connection`, `Signer` and `Tx` use it as any other.
 
 ```ts
 const Coinbase = CoinbaseWallet.layer({

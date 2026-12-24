@@ -9,11 +9,11 @@ type Shown = Pick<App["page"], "getByRole" | "getByText" | "getByLabel">;
 const button = (page: Shown, name: string | RegExp) => page.getByRole("button", { name });
 const status = (page: Shown) => page.getByRole("status");
 const account = (page: Shown, wallet: string) =>
-  page.getByText(new RegExp(`^0x.{4}….{4} in ${wallet}$`));
+  page.getByText(new RegExp(`^0x.{4}….{4} in ${wallet.replace(/[()]/g, "\\$&")}$`));
 const list = (page: Shown) => page.getByRole("dialog").getByRole("button");
 
 const EXTENSION = "Plain Wallet";
-const PASSKEY = "Coinbase Wallet with a passkey";
+const PASSKEY = "Coinbase Wallet (passkey)";
 const PHONE = "WalletConnect";
 const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 

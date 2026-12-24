@@ -53,10 +53,7 @@ const Remote = Layer.mergeAll(
 const Every = Wallets.all(
   SafeApp.wallets, // the Safe around the page
   Wallets.browser, // the extensions, or the app the page is open in
-  CoinbaseWallet.wallets.pipe(
-    // a passkey, in a popup. Coinbase's extension has the same name
-    Wallets.map((wallet) => ({ ...wallet, name: "Coinbase Wallet with a passkey" })),
-  ),
+  CoinbaseWallet.wallets, // a passkey, in a popup
   WalletConnect.wallets, // a phone
   DEV ? localKey() : Wallets.of([]), // an account of the local node
 );

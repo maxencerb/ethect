@@ -112,7 +112,7 @@ const page = (coinbase: TestCoinbase.TestCoinbase) =>
 - **Type:** `Layer<Wallets.Wallets, never, CoinbaseWallet>`
 
 A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`, which is `CoinbaseWallet.id`,
-`name: "Coinbase Wallet"`, no icon. Its `disconnect` drops the session. Its `cancel` closes the popup
+`name: "Coinbase Wallet (passkey)"`, no icon. Its `disconnect` drops the session. Its `cancel` closes the popup
 of a connection that was given up: the user picked another wallet, or `connect` was interrupted. So
 it does for the signature of [`Siwe.connect`](/reference/siwe/connect/).
 
@@ -132,8 +132,8 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
 
 Give a server [layers without a wallet](/guides/ssr/#reading-on-the-server).
 
-Coinbase's extension has the id `"com.coinbase.wallet"` and the same name. Both are listed: give
-one of them [another name](/guides/coinbase-wallet/#two-wallets-of-the-same-name).
+Coinbase's extension has the id `"com.coinbase.wallet"` and the name
+`"Coinbase Wallet"`. A user who has it sees both.
 
 ## blocked
 

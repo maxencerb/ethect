@@ -335,8 +335,8 @@ const toList = (wallets: ReadonlyArray<Wallets.Wallet>) => {
 };
 ```
 
-**Give a name or an icon of your own.** Coinbase's extension and its passkey have the same name, and
-WalletConnect and the passkey come without an icon:
+**Give an icon of your own.** WalletConnect and the passkey come without one. `Wallets.map` changes
+whatever the list shows, a name too:
 
 ```ts
 import { Wallets } from "@ethect/core";
@@ -344,11 +344,7 @@ import { CoinbaseWallet } from "@ethect/core/coinbase";
 
 // In the place of `CoinbaseWallet.wallets`.
 const Passkey = CoinbaseWallet.wallets.pipe(
-  Wallets.map((wallet) => ({
-    ...wallet,
-    name: "Coinbase Wallet with a passkey",
-    icon: "/coinbase.svg",
-  })),
+  Wallets.map((wallet) => ({ ...wallet, icon: "/coinbase.svg" })),
 );
 ```
 
