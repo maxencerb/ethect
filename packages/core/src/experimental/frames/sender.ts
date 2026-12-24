@@ -21,6 +21,7 @@ import { ask } from "../../internal/ask.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -116,15 +117,12 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   const { address, proofs } = account;
   const held = holds(address);
 
-  const lanes = new WeakMap<Transport["Service"], Lane>();
-  const lane = Transport.useSync((transport) => {
-    const known = lanes.get(transport);
-    if (known !== undefined) return known;
-    const one = Semaphore.makeUnsafe;
-    const made: Lane = { turn: one(1), lock: one(1), sent: new Map(), last: undefined };
-    lanes.set(transport, made);
-    return made;
-  });
+  const lane = Transport.useSync(
+    perTransport((): Lane => {
+      const one = Semaphore.makeUnsafe;
+      return { turn: one(1), lock: one(1), sent: new Map(), last: undefined };
+    }),
+  );
 
   /** The frames of the calls, after those that come before them. */
   const framed = Effect.fnUntraced(function* (
