@@ -33,3 +33,5 @@ authorization.chainId === 0n;
 - `fields` takes the names of `Tx.Fields`, and nothing else. A whole transaction given there, such as one a node answered, replaced the `to` and the `value` of the call that was sent.
 - Every signer refuses fields that hold blobs or authorizations with `Tx.Unsupported` and the reason `"signing"`, before anything is asked. A type this signer does not know is refused by its own name.
 - What a wallet signed with `Signer.signTransaction` is read strictly. Bytes that are not the one encoding of a transaction are refused, and so is a transaction that has no signature.
+
+**Fix:** the message of an error about hex or an address shows the first hundred characters of what it was given. It held all of it, megabytes of calldata included. `value` still does.

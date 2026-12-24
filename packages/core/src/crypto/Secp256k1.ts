@@ -6,6 +6,7 @@
  */
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { Result } from "effect";
+import { quoted } from "../internal/quoted.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -36,7 +37,7 @@ const sized = (
     () =>
       new Hex.InvalidHexError({
         value: hex,
-        message: `Expected ${name}: ${size} bytes of 0x-prefixed hex, got ${hex}`,
+        message: `Expected ${name}: ${size} bytes of 0x-prefixed hex, got ${quoted(hex)}`,
       }),
   );
 

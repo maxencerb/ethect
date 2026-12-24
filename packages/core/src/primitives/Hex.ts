@@ -5,6 +5,7 @@
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
 import * as Plain from "../internal/plain.ts";
+import { quoted } from "../internal/quoted.ts";
 
 /**
  * A `0x`-prefixed hexadecimal string, of bytes or of a number. What this library
@@ -177,7 +178,10 @@ const wholeBytes = (digits: string) => (digits.length % 2 === 0 ? digits : `0${d
 
 const invalidHex = (hex: string) =>
   Result.fail(
-    new InvalidHexError({ value: hex, message: `Expected a 0x-prefixed hex string, got ${hex}` }),
+    new InvalidHexError({
+      value: hex,
+      message: `Expected a 0x-prefixed hex string, got ${quoted(hex)}`,
+    }),
   );
 
 /** Pure parser behind {@link toBytes}, for callers that compose `Result`s. */
