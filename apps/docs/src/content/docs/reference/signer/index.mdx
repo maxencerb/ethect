@@ -60,14 +60,15 @@ of [`Signing`](/reference/signing/) provide no `Signer.Sender`. A signer of your
 that provides the services it can. Calls arrive encoded: a signer never sees an ABI. It uses
 the `Transport` of whoever calls it, and keeps none of its own.
 
-| | `Signer` | `Sender` | `Authorizer` | `Digests` |
-| --- | --- | --- | --- | --- |
-| a key: `Signer.privateKey`, `Signer.fromSign` | yes | yes | yes | yes |
-| [`Signer.make`](/reference/signer/make/) | yes | yes | when the account signs authorizations | no |
-| a wallet: `Signer.wallet`, `Signer.connected` | yes | yes | no | no |
-| [`Signer.all`](/reference/signer/all/) | yes | yes | when one of its signers does | when one of its signers does |
-| a key that only signs: `Signing.privateKey`, `Signing.fromSign` | yes | no | yes | yes |
-| a smart account: [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) | yes | yes | no | no |
+| Service | Who gives it |
+| --- | --- |
+| `Signer.Signer` | Every signer, and every constructor of [`Signing`](/reference/signing/). |
+| `Signer.Sender` | Every signer, a [smart account](/reference/erc4337/smart-account/signer/) included. |
+| `Signer.Authorizer` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. An [account of your own](/reference/signer/make/#authorizingaccount) that signs authorizations. |
+| `Signer.Digests` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. |
+
+[`Signer.all`](/reference/signer/all/) gives one of the last two when one of its signers does. A
+wallet and a smart account give neither.
 
 | Service | Member | Does |
 | --- | --- | --- |
