@@ -60,6 +60,15 @@ const endingOf = (
   });
 };
 
+/** What the bytes are, when they are not a list as long as their type has fields. */
+const foundIn = (type: Type, list: Rlp.Item): string => {
+  if (list instanceof Uint8Array) return "bytes";
+  // a node is given a transaction with its blobs beside it: the first item is the transaction
+  return type === "eip4844" && list[0] !== undefined && !(list[0] instanceof Uint8Array)
+    ? "the transaction with its blobs beside it, as a node takes it: Blob.detach takes them apart"
+    : `a list of ${list.length}`;
+};
+
 /** The transaction `bytes` are: `encode` of what this gives is `bytes` again. */
 export const parse = (bytes: Uint8Array): Result.Result<Parsed, TransactionError> =>
   Result.gen(function* () {
@@ -70,9 +79,8 @@ export const parse = (bytes: Uint8Array): Result.Result<Parsed, TransactionError
     );
     const signed = fields.length + 3;
     if (list instanceof Uint8Array || (list.length !== fields.length && list.length !== signed)) {
-      const found = list instanceof Uint8Array ? "bytes" : `a list of ${list.length}`;
       return yield* unreadable(
-        `A transaction of type ${type} is a list of ${fields.length}, or of ${signed} with its signature. These are ${found}`,
+        `A transaction of type ${type} is a list of ${fields.length}, or of ${signed} with its signature. These are ${foundIn(type, list)}`,
       );
     }
     const read: Record<string, unknown> = { type };

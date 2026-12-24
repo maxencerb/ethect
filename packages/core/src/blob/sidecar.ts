@@ -46,8 +46,9 @@ export const versionedHash = (commitment: Uint8Array): Hash.Hash => {
 /** What a signer is asked to send, as far as a sidecar looks at it. */
 type Request = Pick<Parameters<Sender["Service"]["submit"]>[0], "calls" | "delegate" | "fields">;
 
-const unsupported = (reason: "signing" | "gas", message: string) =>
-  Result.fail(new TxUnsupported({ reason, message }));
+/** Refused as it would be alone: a list that holds it is not sent one by one, up to it. */
+const unsupported = (message: string) =>
+  Result.fail(new TxUnsupported({ reason: "signing", message }));
 
 /** What a unit of blob gas may cost, from what it costs now. */
 const suggested = ask(blobBaseFee()).pipe(
@@ -56,7 +57,6 @@ const suggested = ask(blobBaseFee()).pipe(
     Effect.fromResult(
       fee === null
         ? unsupported(
-            "gas",
             "The node gives no blob fee, as on a chain that takes no blobs. If its chain takes them, set maxFeePerBlobGas",
           )
         : // a full block raises it by a twelfth at most: the cap holds for eight of them in a row
@@ -138,22 +138,19 @@ export class Sidecar {
     const { authorizationList, blobVersionedHashes = this.versionedHashes } = fields;
     const [first] = Array.isArray(given) ? given : [given];
     const { problem } = this;
-    if (problem !== undefined) return unsupported("signing", problem);
+    if (problem !== undefined) return unsupported(problem);
     if (!this.isOf(blobVersionedHashes)) {
       return unsupported(
-        "signing",
         "blobVersionedHashes are not those of the sidecar: leave them out, or give the sidecar the transaction went out with",
       );
     }
     if (calls.length > 1 && !Array.isArray(given)) {
       return unsupported(
-        "signing",
         `The blobs would go out with each of the ${calls.length} transactions, and be paid each time: give fields as a list, with the sidecar at the place of its call`,
       );
     }
     return authorizationList !== undefined || (delegate !== undefined && first?.sidecar === this)
       ? unsupported(
-          "signing",
           "A transaction carries blobs (EIP-4844) or authorizations (EIP-7702), and not both: delegate first, in a transaction of its own",
         )
       : Result.succeed({ ...fields, blobVersionedHashes, sidecar: this });

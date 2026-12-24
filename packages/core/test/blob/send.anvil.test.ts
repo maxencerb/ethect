@@ -316,10 +316,15 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
         () => Effect.succeed(null),
         () => Effect.fail(notFound),
       ];
-      const errors = yield* Effect.forEach(answers, (answer) =>
-        Effect.flip(
-          Effect.flatMap(sidecar, (sidecar) => Tx.submit(pay, { fields: { sidecar } })),
-        ).pipe(
+      const made = yield* sidecar;
+      const sends = [
+        Effect.asVoid(Tx.send(pay, { fields: { sidecar: made } })),
+        // the call before it would be accepted alone: a list is refused before any of it goes out
+        Effect.asVoid(Tx.send([pay, pay], { fields: [{}, { sidecar: made }] })),
+      ];
+      const cases = answers.flatMap((answer) => sends.map((send) => [answer, send] as const));
+      const errors = yield* Effect.forEach(cases, ([answer, send]) =>
+        Effect.flip(send).pipe(
           Effect.updateService(Transport.Transport, (inner) =>
             Transport.Transport.of({
               request: (method, params) =>
@@ -331,7 +336,7 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
         ),
       );
       for (const error of errors) {
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
         assert.include(error.message, "The node gives no blob fee");
       }
       assert.strictEqual(yield* mined(alice.address), 0);

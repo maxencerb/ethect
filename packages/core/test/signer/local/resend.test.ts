@@ -2,8 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
-import { type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
+import { Blob, type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
+import { first, sidecarOf } from "../../fixtures/blobs.ts";
 import { written } from "../../harness/leaks.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
 
@@ -162,6 +163,53 @@ describe("a node that does not answer", () => {
         assert.deepStrictEqual((yield* send).nonces, [0]);
         assert.strictEqual(slow.count("eth_getTransactionCount"), 2);
       }).pipe(slow.provide);
+    }).pipe(Effect.provide(Alice)),
+  );
+});
+
+describe("blobs", () => {
+  it.effect("go out again as the same bytes, theirs included, until the node answers", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first);
+      const fields = { ...transaction, maxFeePerBlobGas: 1n, sidecar };
+      const blobs = sent(alice.address, [pay(bob.address)], { fields });
+      const answers = [
+        // the answer is lost, and then a transaction without blobs is still on its way
+        unreachable,
+        refusal("address already reserved"),
+        refusal("pending transaction type conflict"),
+      ];
+      let known: Hex.Hex | undefined;
+      const down = node({
+        send: () => {
+          const answer = answers.shift();
+          return answer === undefined ? Effect.succeed(known) : Effect.fail(answer);
+        },
+      });
+      const fiber = yield* Effect.forkChild(blobs.pipe(down.provide));
+      yield* TestClock.adjust("199 millis");
+      const { raw } = down.sends[0]!;
+      const apart = yield* Blob.detach(raw);
+      assert.deepStrictEqual(apart.sidecar.blobs, sidecar.blobs);
+      assert.deepStrictEqual(apart.sidecar.proofs, sidecar.proofs);
+      // the hash is that of the transaction without them
+      known = keccak256(apart.raw);
+      yield* TestClock.adjust("30 seconds");
+      const pending = yield* Fiber.join(fiber);
+      assert.deepStrictEqual(pending.hashes, [known]);
+      assert.strictEqual(down.sends.length, 4);
+      assert.isTrue(down.sends.every((send) => send.raw === raw));
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("the node has already are accepted: the hash is that of the transaction alone", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first);
+      const fields = { ...transaction, maxFeePerBlobGas: 1n, sidecar };
+      const has = node({ send: () => Effect.fail(refusal("already known")) });
+      const pending = yield* sent(alice.address, [pay(bob.address)], { fields }).pipe(has.provide);
+      const { raw } = yield* Blob.detach(has.sends[0]!.raw);
+      assert.deepStrictEqual(pending.hashes, [keccak256(raw)]);
     }).pipe(Effect.provide(Alice)),
   );
 });

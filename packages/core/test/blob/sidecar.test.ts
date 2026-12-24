@@ -162,6 +162,10 @@ describe("the bytes a node takes", () => {
       // more than two blobs, their proofs, and what the lists take
       assert.isAbove(whole.length, 2 * (2 * 131_072 + 256 * 48));
       assert.isTrue(whole.startsWith("0x03"));
+      // they are no transaction, and the failure says what to do with them
+      const error = yield* Effect.flip(Transaction.parse(whole));
+      assert.strictEqual(error.reason, "InvalidBytes");
+      assert.include(error.message, "with its blobs beside it, as a node takes it: Blob.detach");
       const apart = yield* Blob.detach(whole);
       assert.strictEqual(apart.raw, raw);
       assert.isTrue(apart.sidecar instanceof Blob.Sidecar);
