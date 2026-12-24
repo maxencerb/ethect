@@ -1,13 +1,13 @@
 import { Effect, Layer, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Revert from "../../contract/Revert.ts";
+import { servers } from "../../internal/http.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import type * as Call from "../Call.ts";
 import { complete } from "../complete.ts";
 import { Reader } from "../Reader.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { Error } from "../../transport/service.ts";
-import { CONCURRENCY } from "./batch.ts";
 import { following } from "./following.ts";
 import type { Unanswered } from "./gateway.ts";
 
@@ -58,7 +58,7 @@ export const ccipRead = (
     Effect.gen(function* () {
       const inner = yield* Reader;
       const client = yield* HttpClient.HttpClient;
-      const { follow } = following(inner, { client, hosts: options.hosts });
+      const { follow } = following(inner, yield* servers(client, options.hosts));
 
       const call: Call.Reader["call"] = (request) =>
         Effect.catchTag(inner.call(request), "RevertUnknown", (revert) =>
@@ -105,7 +105,7 @@ export const ccipRead = (
                   ? Effect.succeed(answer)
                   : settled(request, answer.failure);
               },
-              { concurrency: CONCURRENCY },
+              { concurrency: "unbounded" },
             ),
           ),
       });

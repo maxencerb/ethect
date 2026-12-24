@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { encodeErrorResult } from "viem";
 import {
   type Address,
@@ -118,6 +119,50 @@ describe("Call.ccipRead in a Call.all", () => {
       while (http.requests.length < 2) yield* Effect.yieldNow;
       yield* Fiber.interrupt(fiber);
       assert.strictEqual(stopped, 2);
+    }),
+  );
+});
+
+describe("the servers of a Call.ccipRead", () => {
+  /** Servers that take nine seconds, and how many were asked at once at most. */
+  const slow = () => {
+    const seen = { now: 0, most: 0 };
+    const http = FakeHttp.make(() =>
+      Effect.sync(() => (seen.most = Math.max(seen.most, ++seen.now))).pipe(
+        Effect.andThen(Effect.sleep("9 seconds")),
+        Effect.andThen(Effect.sync(() => (seen.now--, FakeHttp.json({ data: "0x12" })))),
+      ),
+    );
+    return { seen, http };
+  };
+  const answer = (request: Call.Request): Answer =>
+    isCallback(request) ? Effect.succeed("0x01") : asks("https://gateway.test/{data}", request.to!);
+
+  it.effect("are asked sixteen at once, and a lookup that waits its turn loses no time", () =>
+    Effect.gen(function* () {
+      const { seen, http } = slow();
+      const calls = Array.from({ length: 80 }, (_, index) => raw(at(index + 1)));
+      const fiber = yield* Call.all(calls).pipe(reads(answer, http), Effect.forkChild);
+      yield* TestClock.adjust("9 seconds");
+      assert.strictEqual(http.requests.length, 32);
+      // five rounds: the last lookups leave at 36 seconds, and have their thirty from there
+      yield* TestClock.adjust("36 seconds");
+      assert.strictEqual((yield* Fiber.join(fiber)).length, 80);
+      assert.strictEqual(seen.most, 16);
+    }),
+  );
+
+  it.effect("the same sixteen are for the reads made one by one", () =>
+    Effect.gen(function* () {
+      const { seen, http } = slow();
+      const each = Array.from({ length: 40 }, (_, index) => raw(at(index + 1)));
+      const fiber = yield* Effect.all(each, { concurrency: "unbounded" }).pipe(
+        reads(answer, http),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("27 seconds");
+      assert.strictEqual((yield* Fiber.join(fiber)).length, 40);
+      assert.strictEqual(seen.most, 16);
     }),
   );
 });

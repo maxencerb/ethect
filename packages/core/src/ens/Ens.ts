@@ -6,6 +6,7 @@ import { Context, Effect, Layer, type Option } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
+import { servers } from "../internal/http.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import * as Service from "../transport/service.ts";
@@ -159,13 +160,13 @@ export const layer = (
       // The names have a transport of their own: every read of a lookup is made on it.
       const transport = yield* Service.Transport;
       const onTransport = Effect.provideService(Service.Transport, transport);
-      const servers = { client: yield* HttpClient.HttpClient, hosts: options.hosts };
-      const reading = read(following(yield* Call.Reader, servers));
+      const asked = yield* servers(yield* HttpClient.HttpClient, options.hosts);
+      const reading = read(following(yield* Call.Reader, asked));
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,
         read: (call) => onTransport(reading(call)),
         chainId: onTransport(chainId),
-        servers,
+        servers: asked,
         gateways: options.gateways ?? {},
       };
       return {

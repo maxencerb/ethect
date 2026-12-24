@@ -36,9 +36,6 @@ const Answers = [Abi.array(Abi.bool), Abi.array(Abi.bytes)] as const;
 /** `Error(string)`: what a query that failed is answered with, unless a gateway gave an HTTP error. */
 const ERROR = "0x08c379a0";
 
-/** How many gateways are asked at once. */
-export const CONCURRENCY = 16;
-
 /** How deep a batch may hold another. */
 const MAX_DEPTH = 4;
 
@@ -82,8 +79,8 @@ const answerOne = (
 };
 
 /**
- * Answers a batch: each query from its own gateways, sixteen at a time. A
- * query that fails does not fail the batch: the contract is told, and judges.
+ * Answers a batch: each query from its own gateways, all at once. A query
+ * that fails does not fail the batch: the contract is told, and judges.
  */
 export const answer: (
   http: Http,
@@ -99,7 +96,7 @@ export const answer: (
   const outcomes = yield* Effect.forEach(
     queries,
     (query) => Effect.result(answerOne(http, query, depth)),
-    { concurrency: CONCURRENCY },
+    { concurrency: "unbounded" },
   );
   const responses = yield* Effect.forEach(outcomes, (outcome) =>
     Result.isSuccess(outcome)

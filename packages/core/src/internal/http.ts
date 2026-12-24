@@ -3,7 +3,7 @@
  * names, or where an NFT keeps its metadata. It is bounded, and it carries
  * nothing but what is asked.
  */
-import { Clock, Effect, Ref, Result, Stream } from "effect";
+import { Clock, Deferred, Effect, Ref, Result, Semaphore, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -14,11 +14,16 @@ const TIMEOUT = 10;
 /** How long a lookup may take, from the first server it asks, in seconds. */
 const MAX_TIME = 30;
 
+const OVER = `the lookup has taken its ${MAX_TIME} seconds`;
+
 /** How many bytes a lookup reads from servers, all their answers together: 10 MiB. */
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /** How many requests a lookup makes, whatever it is told to ask. */
 const MAX_REQUESTS = 256;
+
+/** How many requests a layer has on their way, those of all its lookups together. */
+const MAX_AT_ONCE = 16;
 
 /** What `fetch` says of a server that is down, and of one that redirects, is the same failure. */
 const UNREACHED = "it cannot be reached, or it answered with a redirect";
@@ -27,13 +32,15 @@ const UNREACHED = "it cannot be reached, or it answered with a redirect";
 interface Budget {
   readonly requests: Ref.Ref<number>;
   readonly bytes: Ref.Ref<number>;
-  /** When its time is over, in milliseconds. Unset until the first server is asked. */
-  readonly end: Ref.Ref<number | undefined>;
+  /** When its time is over, in milliseconds: set as its first request leaves. */
+  readonly end: Deferred.Deferred<number>;
 }
 
-/** What the lookups of a layer ask servers with: a client, and which servers. */
+/** What the lookups of a layer ask servers with. */
 export interface Servers {
   readonly client: HttpClient.HttpClient;
+  /** A request holds a place while it is on its way. */
+  readonly places: Semaphore.Semaphore;
   /** The only hosts asked, when the program names some. */
   readonly hosts: ReadonlyArray<string> | undefined;
 }
@@ -43,13 +50,20 @@ export interface Http extends Servers {
   readonly budget: Budget;
 }
 
+/** The servers of a layer: any, or the `hosts` named. */
+export const servers = (
+  client: HttpClient.HttpClient,
+  hosts: ReadonlyArray<string> | undefined,
+): Effect.Effect<Servers> =>
+  Effect.map(Semaphore.make(MAX_AT_ONCE), (places) => ({ client, hosts, places }));
+
 /** The servers of a layer, with the whole budget of one lookup. */
 export const within = (servers: Servers): Effect.Effect<Http> =>
   Effect.map(
     Effect.all({
       requests: Ref.make(MAX_REQUESTS),
       bytes: Ref.make(MAX_BYTES),
-      end: Ref.make<number | undefined>(undefined),
+      end: Deferred.make<number>(),
     }),
     (budget) => ({ ...servers, budget }),
   );
@@ -65,12 +79,20 @@ const spend = (
     (enough) => (enough ? Effect.void : Effect.fail(reason)),
   );
 
-/** The milliseconds a lookup has left. The first time it is asked starts its time. */
-const timeLeft = ({ end }: Budget): Effect.Effect<number> =>
+/** Starts the time of a lookup, unless it has started, and gives the milliseconds it has left. */
+const started = ({ end }: Budget): Effect.Effect<number> =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.map(
-      Ref.updateAndGet(end, (set) => set ?? now + MAX_TIME * 1_000),
-      (set) => set! - now,
+    Deferred.succeed(end, now + MAX_TIME * 1_000).pipe(
+      Effect.andThen(Deferred.await(end)),
+      Effect.map((at) => at - now),
+    ),
+  );
+
+/** Fails when the time of a lookup is over, once it has started. */
+const over = ({ end }: Budget): Effect.Effect<never, string> =>
+  Effect.flatMap(Deferred.await(end), (at) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Effect.andThen(Effect.sleep(Math.max(0, at - now)), Effect.fail(OVER)),
     ),
   );
 
@@ -139,6 +161,10 @@ const exchange = Effect.fnUntraced(function* (
  * of bytes or of time, and when the server does not answer in time. An HTTP
  * error status is an answer.
  *
+ * It waits for a place among the sixteen of its layer. The time of a lookup
+ * starts when its first request leaves, not while that one waits: a lookup is
+ * not late for those before it. From then on, waiting is of its time.
+ *
  * Nothing is added to the request. The trace headers that Effect's client
  * writes by default are turned off: they would tell the server about the
  * program, and a browser would refuse the request over them. No cookie goes
@@ -154,19 +180,19 @@ export const send: (
   const { body, redirect = "error" } = options ?? {};
   const reason = refused(url, http.hosts);
   if (reason !== undefined) return yield* Effect.fail(reason);
-  const over = `the lookup has taken its ${MAX_TIME} seconds`;
-  const left = yield* timeLeft(http.budget);
-  if (left <= 0) return yield* Effect.fail(over);
   yield* spend(http.budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
-  const own = TIMEOUT * 1_000;
-  return yield* exchange(http, url, body).pipe(
+  const asked = exchange(http, url, body).pipe(
     Effect.timeoutOrElse({
-      duration: Math.min(own, left),
-      orElse: () => Effect.fail(left < own ? over : `it did not answer within ${TIMEOUT} seconds`),
+      duration: TIMEOUT * 1_000,
+      orElse: () => Effect.fail(`it did not answer within ${TIMEOUT} seconds`),
     }),
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.provideService(FetchHttpClient.RequestInit, { credentials: "omit", redirect }),
   );
+  const placed = http.places.withPermit(
+    Effect.flatMap(started(http.budget), (left) => (left > 0 ? asked : Effect.fail(OVER))),
+  );
+  return yield* Effect.raceFirst(placed, over(http.budget));
 });
 
 /** A body read as JSON. What is not JSON reads as `undefined`. */
