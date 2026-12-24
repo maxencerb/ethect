@@ -9,7 +9,7 @@ import { runtime } from "../../../src/internal/bytecode/Executor.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { pack } from "../../../src/tx/simulate/pack.ts";
-import { Failed, Probe, Token, Vault } from "../../contract/definitions.ts";
+import { Closed, Failed, Probe, Token, Vault, Window } from "../../contract/definitions.ts";
 import { fieldsOf } from "../../contract/logs.ts";
 import { ok } from "../../crypto/keys.ts";
 import * as CompiledPool from "../../fixtures/contracts/Pool.ts";
@@ -17,6 +17,7 @@ import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
 import * as CompiledTeller from "../../fixtures/contracts/Teller.ts";
 import * as CompiledToken from "../../fixtures/contracts/Token.ts";
 import * as CompiledVault from "../../fixtures/contracts/Vault.ts";
+import * as CompiledWindow from "../../fixtures/contracts/Window.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
@@ -193,7 +194,7 @@ anvil("Tx.simulate", (it) => {
         });
         assert.strictEqual(
           failure.message,
-          `The call at index 1 reverted: Failed(sender: ${bob}, value: 7)`,
+          `The second call, fail() at ${probe}, reverted: Failed(sender: ${bob}, value: 7)`,
         );
       }
       // one call fails the same way
@@ -203,6 +204,18 @@ anvil("Tx.simulate", (it) => {
       assert.instanceOf(alone, Tx.Reverted);
       assert.strictEqual(alone.call, 0);
       assert.deepStrictEqual(fieldsOf(alone.reason), { _tag: "Failed", sender: bob, value: 0n });
+      const reverted = `fail() at ${probe} reverted: Failed(sender: ${bob}, value: 0)`;
+      assert.strictEqual(alone.message, reverted);
+      // the sender piped around the program is one that was given
+      const piped = yield* Effect.flip(Tx.simulate(calls[1]).pipe(Tx.from(bob)));
+      assert.include(piped.message, `value: 0)`);
+      assert.notInclude(piped.message, "zero address");
+      // with none, it says who called
+      const nobody = yield* Effect.flip(Tx.simulate(calls[1]));
+      assert.strictEqual(
+        nobody.message,
+        `fail() at ${probe} reverted: Failed(sender: ${Address.zero}, value: 0) (simulated from the zero address: give \`from\`)`,
+      );
     }),
   );
 
@@ -220,14 +233,17 @@ anvil("Tx.simulate", (it) => {
       assert.match(said.cause.message, /invalid .*opcode/i);
       assert.strictEqual(
         said.message,
-        `The call at index 1 reverted: Reverted without data (the node said: ${said.cause.message})`,
+        `The second call, a call without data to ${broken}, reverted without data (the node said: ${said.cause.message})`,
       );
       // the executor sees that the call failed, and nothing of why: there is no node to say it
       const unsaid = yield* Effect.flip(Tx.simulate(calls, { ...options, method: "override" }));
       assert.instanceOf(unsaid, Tx.Reverted);
       assert.strictEqual(unsaid.call, 1);
       assert.isUndefined(unsaid.cause);
-      assert.strictEqual(unsaid.message, "The call at index 1 reverted: Reverted without data");
+      assert.strictEqual(
+        unsaid.message,
+        `The second call, a call without data to ${broken}, reverted without data`,
+      );
     }),
   );
 
@@ -755,6 +771,65 @@ anvil("Tx.simulate", (it) => {
         },
       );
       assert.deepStrictEqual(alone.results, [42n]);
+    }),
+  );
+
+  it.effect("runs in the block the options pretend, one call or several, whichever the way", () =>
+    Effect.gen(function* () {
+      const at = yield* deploy(CompiledWindow);
+      const head = yield* Eth.getBlockByNumber("latest", false);
+      const blockOverride = { time: head!.timestamp + 600n, number: head!.number! + 50n };
+      const seen = { number: blockOverride.number, time: blockOverride.time };
+      const look = { to: at, data: Window.look() };
+      const alone = yield* Tx.simulate(look, { blockOverride });
+      assert.deepStrictEqual(alone.results, [seen]);
+      for (const way of ways) {
+        const given = yield* Tx.simulate([look, look], { blockOverride, ...way });
+        assert.deepStrictEqual(given.results, [seen, seen], way.method);
+        // piped around it, and what it is given wins
+        const piped = Tx.simulate([look, look], way).pipe(Call.blockOverride(blockOverride));
+        assert.deepStrictEqual((yield* piped).results, [seen, seen], way.method);
+        const other = { ...blockOverride, time: blockOverride.time + 1n };
+        const both = Tx.simulate([look, look], { ...way, blockOverride: other });
+        const later = { ...seen, time: other.time };
+        assert.deepStrictEqual(
+          (yield* both.pipe(Call.blockOverride(blockOverride))).results,
+          [later, later],
+          way.method,
+        );
+      }
+      // the revert of a door that is closed in ten minutes, before anything is sent
+      const enter = { to: at, data: Window.enter(blockOverride.time) };
+      yield* Tx.simulate(enter);
+      const failure = yield* Effect.flip(Tx.simulate(enter, { blockOverride }));
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.instanceOf(failure.reason, Closed);
+    }),
+  );
+
+  it.effect("does not take a node that refuses a block for one that refuses the executor", () =>
+    Effect.gen(function* () {
+      const at = yield* deploy(CompiledWindow);
+      const head = yield* Eth.getBlockByNumber("latest", false);
+      const blockOverride = { time: head!.timestamp + 600n };
+      const calls = [
+        { to: at, data: Window.look() },
+        { to: at, data: Window.look() },
+      ] as const;
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        const { results } = yield* Tx.simulate(calls, { blockOverride });
+        assert.strictEqual(results[0].time, blockOverride.time);
+        // the executor is still asked for what has no block to pretend
+        yield* Tx.simulate(calls);
+      }).pipe(counting.provide, Refusing.over({ blockOverrides: true }));
+      assert.deepStrictEqual(methodsOf(counting), [
+        "eth_getCode",
+        "eth_call",
+        "eth_simulateV1",
+        "eth_getCode",
+        "eth_call",
+      ]);
     }),
   );
 

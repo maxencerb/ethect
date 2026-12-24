@@ -15,7 +15,7 @@ const inputs = [first.moves[0][1]].flat();
   <div class="api">{first.api}</div>
   <div class="device app">
     <Device actor="Program" />
-    <span>App</span>
+    <span>{first.app ?? 'App'}</span>
   </div>
   {peers.map(name => (
     <div class="device peer" data-peer={name} hidden={!active.includes(name)}

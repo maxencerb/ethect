@@ -54,7 +54,7 @@ const Script = Layer.unwrap(
 
 // A page in a browser, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
+  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node
   Layer.provide(FetchHttpClient.layer),
@@ -77,7 +77,7 @@ No function chooses between the node and the wallet. Each need has one home.
 | --- | --- | --- |
 | Reads, simulations, logs, blocks | `Transport` | `eth_call`, `eth_getLogs`, `eth_subscribe` |
 | Accounts, and what the wallet can batch | `Signer` | `eth_accounts`, `wallet_getCapabilities` |
-| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls |
+| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls and for a smart account |
 | Signing, with a key | `Signer`, in the process | no request |
 | Nonce, fees and gas for a key | `Transport` | `eth_getTransactionCount`, `eth_maxPriorityFeePerGas`, `eth_estimateGas` |
 | Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |
@@ -158,18 +158,19 @@ Eth.getBalance.result; // schema: a hex quantity, decoded to bigint
 The same schema runs both ways, so a test can answer in place of a node with typed values: see
 [`MockProvider`](/reference/testing/mock-provider/). A definition is a pure value, so a
 bundler drops the ones a program does not call: see
-[bundle size](/getting-started/installation/#bundle-size).
+[bundle size](/getting-started/bundle-size/).
 
 ## The parts you can replace
 
-Six decisions have a default and one place to change it. The reader comes with the layer of
-the transport. The other five have a default value: a program provides one only to replace it.
+Seven decisions have a default and one place to change it. The reader comes with the layer of
+the transport. The other six have a default value: a program provides one only to replace it.
 
 | Part | Decides | Default |
 | --- | --- | --- |
 | [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls, by the reader `Transport.layer` gives. `Transport.bare` gives none |
 | [`Call.caching`](/reference/call/caching/) | how long answers are kept, and where | what each definition says, one memory per chain for the process, no store |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
+| [`Tx.GasMargin`](/reference/tx/gas-margin/) | how much more gas than measured a key asks for | a fifth |
 | [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
 | [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |
 | [`Block.Interval`](/reference/block/#interval) | how often a transport that cannot push is asked | the pace of the blocks |

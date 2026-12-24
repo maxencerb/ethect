@@ -379,10 +379,9 @@ describe("a group", () => {
         { mode: "result" },
       ).pipe(node.provide);
       assert.deepStrictEqual(fine, Result.succeed(1n));
-      assert.deepStrictEqual(
-        reverted,
-        Result.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
-      );
+      const failure = Result.isFailure(reverted) ? reverted.failure : undefined;
+      assert.instanceOf(failure, Revert.Unknown);
+      assert.deepInclude(failure, { selector: "0xdeadbeef", data: "0xdeadbeef" });
     }),
   );
 });
@@ -860,7 +859,8 @@ describe("the state of the chain, in a group", () => {
       );
       assert.deepStrictEqual(
         node.requests.find(
-          ({ params }) => (params[0] as { to?: string } | undefined)?.to === ARBSYS,
+          ({ method, params }) =>
+            method === "eth_call" && (params[0] as { to?: string } | undefined)?.to === ARBSYS,
         )?.params,
         [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
       );

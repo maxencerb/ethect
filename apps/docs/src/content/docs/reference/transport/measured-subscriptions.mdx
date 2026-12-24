@@ -131,10 +131,10 @@ nothing: it pipes after a transport, and composes with `flow` as a member.
 `Transport.metrics`: the metrics of a transport, as values, for a program that reads them
 itself. `Transport.measuredSubscriptions` updates two of them.
 
-| Field | Type | Name | Updated |
-| --- | --- | --- | --- |
-| `subscriptions` | `Metric.Counter<number>` | `ethect_transport_subscriptions` | by 1, each time a node takes a subscription |
-| `pushed` | `Metric.Counter<number>` | `ethect_transport_pushed` | by 1, for each item a node pushes |
+| Field | Metric | Updated |
+| --- | --- | --- |
+| `subscriptions` | `ethect_transport_subscriptions`, a `Metric.Counter<number>` | by 1, each time a node takes a subscription |
+| `pushed` | `ethect_transport_pushed`, a `Metric.Counter<number>` | by 1, for each item a node pushes |
 
 The three others are updated by
 [`Transport.measured`](/reference/transport/measured/#metrics).
@@ -144,8 +144,8 @@ The three others are updated by
 - **It is asked for.** No transport counts what it pushes by itself, and
   `Transport.measured` does not either: a program that does not name
   `Transport.measuredSubscriptions` ships neither the two counters nor the wrap. Around
-  `Transport.webSocket` it adds 4.2 kB to a minified bundle, 1.4 kB gzipped, and around a
-  `Transport.fallback` 5.1 kB, 1.7 kB gzipped.
+  `Transport.webSocket` it adds 4.3 kB to a minified bundle, 1.6 kB gzipped, and around a
+  `Transport.fallback` 4.1 kB, 1.5 kB gzipped.
 - **Only the kind is written.** `kind` is the first param of `eth_subscribe`. What follows
   it, the addresses and the topics of a filter of logs, is in no attribute. Neither is the
   URL: `transport` is the host, and `<redacted>` for a

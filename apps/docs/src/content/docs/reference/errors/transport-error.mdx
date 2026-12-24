@@ -4,7 +4,8 @@ description: A call that got no JSON-RPC answer. The node was not reached, said 
 ---
 
 A call that got no JSON-RPC answer: the node was not reached, said nothing in time, is on another
-chain, or answered something else.
+chain, or answered something else. It is also what a server of an offchain
+lookup that gives no answer is, with [`Call.ccipRead`](/reference/call/ccip-read/#errors).
 
 ```ts {6-8}
 import { Effect } from "effect";

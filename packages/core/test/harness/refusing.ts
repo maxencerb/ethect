@@ -7,6 +7,8 @@ export interface Refusals {
   readonly methods?: ReadonlyArray<string>;
   /** `eth_call` and `eth_estimateGas` with a state override: answered `-32602`. */
   readonly stateOverrides?: boolean;
+  /** `eth_call` and `eth_estimateGas` with a block override: answered `-32602`, as Scroll does. */
+  readonly blockOverrides?: boolean;
   /** `eth_newFilter` and every other filter method: answered `-32601`. */
   readonly filters?: boolean;
   /** `eth_getLogs` over more blocks than this: answered `-32005`. */
@@ -62,6 +64,9 @@ export const over = (refusals: Refusals) =>
           const overridden = method === "eth_call" || method === "eth_estimateGas";
           if (refusals.stateOverrides && overridden && args.length > 2) {
             return yield* refuse(-32602, "too many arguments, want at most 2");
+          }
+          if (refusals.blockOverrides && overridden && args.length > 3) {
+            return yield* refuse(-32602, "too many arguments, want at most 3");
           }
           const { maxRange } = refusals;
           if (maxRange !== undefined && method === "eth_getLogs") {

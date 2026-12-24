@@ -9,9 +9,8 @@ Events of a contract. Each one is a class whose instances are its decoded logs. 
 decoded from the logs of a receipt, asked for over a range of blocks, or watched as they
 happen.
 
-```ts {5-9,13}
-import { Abi, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {4-8,12}
+import { Abi, Ev, type Tx } from "@ethect/core";
 
 // event Transfer(address indexed from, address indexed to, uint256 value)
 class Transfer extends Ev.make("Transfer", {
@@ -21,7 +20,7 @@ class Transfer extends Ev.make("Transfer", {
 }) {}
 
 // the transfers of a transaction, from its receipt
-const transfers = (receipt: Receipt.Receipt) =>
+const transfers = (receipt: Tx.Receipt) =>
   Ev.decode(Transfer, receipt.logs).map((event) => [event.from, event.to, event.value]);
 ```
 
@@ -43,10 +42,12 @@ const transfers = (receipt: Receipt.Receipt) =>
 | `Ev.Any` | type | Any event class. |
 | [`Ev.Events`](/reference/ev/logs/#events) | type | One event, or several. |
 | [`Ev.Of<E>`](/reference/ev/logs/#returns) | type | What the events decode to: an instance of one of them. |
-| [`Ev.Filter<E>`](/reference/ev/logs/#parameters) | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`. |
+| [`Ev.Filter<E>`](/reference/ev/logs/#parameters) | type | Which logs to ask for: `address`, `args`, `fromBlock`, `toBlock`, and `maxRange`, the most blocks of one request. |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | type | What the indexed fields of the events fail with when a filter is encoded: the errors of their [types of your own](/reference/abi/#abimaporfail), `never` for the others. |
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
-| [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
+| [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `head`, `events`. |
+| [`Ev.Cursor`](/reference/ev/pages/#stop-and-start-again) | type | Where a page ends: `toBlock`, `hash`. A page is one. |
+| [`Ev.PagesOptions<E>`](/reference/ev/pages/#parameters) | type | The options of a watch, with `toBlock` and `after`. |
 
 ## Under the hood
 

@@ -40,6 +40,7 @@ import * as Message from "../../../core/dist/crypto/Message.mjs";
 import * as Rlp from "../../../core/dist/crypto/Rlp.mjs";
 import * as Secp256k1 from "../../../core/dist/crypto/Secp256k1.mjs";
 import * as Transaction from "../../../core/dist/crypto/Transaction.mjs";
+import * as Encode from "../../../core/dist/crypto/transaction/encode.mjs";
 import * as TypedData from "../../../core/dist/crypto/TypedData.mjs";
 import { toHex as signatureToHex } from "../../../core/dist/crypto/signature/hex.mjs";
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -128,7 +129,7 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
     FILE,
     "serialize EIP-1559 unsigned ×100",
     {
-      ethect: times(100, () => Result.getOrThrow(Transaction.serialize(eip1559 as never))),
+      ethect: times(100, () => Result.getOrThrow(Transaction.serializeResult(eip1559 as never))),
       "ethect (proposed)": times(100, () => Result.getOrThrow(PC.serialize(eip1559))),
       viem: times(100, () => serializeTransaction({ ...eip1559, type: "eip1559" })),
       ox: times(100, () =>
@@ -144,7 +145,7 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
     "serialize EIP-1559 + access list unsigned ×100",
     {
       ethect: times(100, () =>
-        Result.getOrThrow(Transaction.serialize({ ...eip1559, accessList } as never)),
+        Result.getOrThrow(Transaction.serializeResult({ ...eip1559, accessList } as never)),
       ),
       "ethect (proposed)": times(100, () =>
         Result.getOrThrow(PC.serialize({ ...eip1559, accessList })),
@@ -162,7 +163,7 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
     FILE,
     "serialize legacy (EIP-155) unsigned ×100",
     {
-      ethect: times(100, () => Result.getOrThrow(Transaction.serialize(legacy as never))),
+      ethect: times(100, () => Result.getOrThrow(Transaction.serializeResult(legacy as never))),
       "ethect (proposed)": times(100, () => Result.getOrThrow(PC.serialize(legacy))),
       viem: times(100, () => serializeTransaction({ ...legacy, type: "legacy" })),
       ox: times(100, () =>
@@ -213,7 +214,10 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
 
 {
   const key = Redacted.make(PRIVATE_KEY);
-  /** The local signer's key handling (`signer/local/privateKey.ts`): read from its `Redacted`, used, wiped. */
+  /**
+   * The local signer's key handling (`signer/local/privateKey.ts`): read from its `Redacted`, used,
+   * wiped.
+   */
   const withKey = <A>(use: (bytes: Uint8Array) => Result.Result<A, unknown>) => {
     const bytes = Result.getOrThrow(Secp256k1.privateKey(Redacted.value(key)));
     const used = use(bytes);
@@ -241,9 +245,9 @@ const accessList = [{ address: address(71), storageKeys: [word(1, 72), word(2, 7
   const signed = Signer.signTransaction(call, { fields });
   /** The signer's steps without the Effect around it: hashed once, its own signature trusted. */
   const steps = (transaction: typeof eip1559) => {
-    const digest = Result.getOrThrow(Transaction.digest(transaction as never));
+    const digest = Result.getOrThrow(Transaction.digestResult(transaction as never));
     const signature = withKey((bytes) => Secp256k1.sign(digest, bytes));
-    const bytes = Result.getOrThrow(Transaction.encode(transaction as never, signature));
+    const bytes = Result.getOrThrow(Encode.encode(transaction as never, signature));
     return { raw: Hex.fromBytes(bytes), hash: Hex.fromBytes(keccak_256(bytes)) };
   };
   await compare(

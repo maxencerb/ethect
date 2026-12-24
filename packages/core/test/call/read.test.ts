@@ -35,8 +35,9 @@ const fortyTwo = encodeFunctionResult({
   functionName: "balanceOf",
   result: 42n,
 });
-const revert = (data: Hex.Hex) =>
-  Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data }));
+const reverted = (data: Hex.Hex) =>
+  new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data });
+const revert = (data: Hex.Hex) => Effect.fail(reverted(data));
 
 /** A read option, piped: `Call.block(n)`. */
 type Said = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -252,15 +253,17 @@ describe("a read run as an effect: what it gives", () => {
         abi: [{ type: "error", name: "Error", inputs: [{ type: "string" }] }],
         args: ["paused"],
       });
+      const which = `balanceOf(${alice}) at ${TOKEN} reverted`;
       const cases = [
+        // the words of the contract, as they are
         [message, "RevertReason", "paused"],
         [
           `0x4e487b71${"12".padStart(64, "0")}`,
           "RevertPanic",
-          "Panic 0x12: a division or a modulo by zero",
+          `${which}: Panic 0x12: a division or a modulo by zero`,
         ],
-        ["0xdeadbeef", "RevertUnknown", "Reverted with data no declared error matches: 0xdeadbeef"],
-        ["0x", "RevertUnknown", "Reverted without data"],
+        ["0xdeadbeef", "RevertUnknown", `${which} with data no declared error matches: 0xdeadbeef`],
+        ["0x", "RevertUnknown", `${which} without data`],
       ] as const;
       for (const [reverted, tag, text] of cases) {
         const reader = FakeReader.make(() => revert(reverted));
@@ -321,15 +324,28 @@ describe("the parts of a read", () => {
         args: [42n],
       });
       assert.instanceOf(
-        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, nonexistent),
+        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, reverted(nonexistent)),
         NonexistentToken,
       );
-      assert.instanceOf(failureOf(balanceOf, "0x"), Revert.Unknown);
+      assert.instanceOf(failureOf(balanceOf, reverted("0x")), Revert.Unknown);
       // raw bytes are as they are, and what they return is bytes
       const raw: Call.Raw = { to: TOKEN, data: "0xdeadbeef" };
       assert.strictEqual((yield* requestOf(raw)).data, "0xdeadbeef");
       assert.strictEqual(yield* Effect.fromResult(resultOf(raw, "0x1234")), "0x1234");
-      assert.instanceOf(failureOf(raw, nonexistent), Revert.Unknown);
+      assert.instanceOf(failureOf(raw, reverted(nonexistent)), Revert.Unknown);
+      // why an offchain lookup has no answer is kept, after the name of the read
+      const cause = new TransportError.TransportError({
+        message: "The server of the lookup is down",
+        reason: { _tag: "HttpStatus", status: 503, body: "" },
+      });
+      const lookup = new Revert.Unknown({ selector: "0x", data: "0x", cause });
+      const failure = failureOf(balanceOf, lookup) as Revert.Unknown;
+      assert.strictEqual(failure.cause, cause);
+      assert.strictEqual(
+        failure.message,
+        `balanceOf(${alice}) at ${TOKEN} reverted without data. ${cause.message}`,
+      );
+      assert.notStrictEqual(failure, lookup);
     }),
   );
 });

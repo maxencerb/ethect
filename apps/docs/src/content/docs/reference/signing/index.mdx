@@ -1,13 +1,13 @@
 ---
 title: Signers that only sign (Signing)
-description: The signers of Signer, for a program that signs and sends nothing. Each is a Layer that provides Signer.Signer alone, and ships no nonce, gas, fee or submission.
+description: The signers of Signer, for a program that signs and sends nothing. Each is a Layer with no Signer.Sender, and ships no nonce, gas, fee or submission.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The [signers](/reference/signer/) of `Signer`, for a program that signs and sends nothing: a
-login, a permit, an order signed off-chain. Each is a `Layer` that provides `Signer.Signer`
-alone. The program ships no nonce, gas, fee or submission.
+login, a permit, an order signed off-chain. Each is a `Layer` that provides `Signer.Signer`,
+and no `Signer.Sender`. The program ships no nonce, gas, fee or submission.
 
 ```ts
 import { Signing } from "@ethect/core";
@@ -61,7 +61,7 @@ const pay = (to: Address.Address) =>
 // Effect<Receipt, …, Signer.Sender | Transport>: still needs what sends
 ```
 
-To send, build the signer with `Signer`: each of its constructors provides both services.
+To send, build the signer with `Signer`: each of its constructors provides what sends too.
 
 ### Next to Signer
 
@@ -70,7 +70,7 @@ To send, build the signer with `Signer`: each of its constructors provides both 
 | [`Signing.privateKey(key)`](/reference/signing/private-key/) | [`Signer.privateKey(key, options?)`](/reference/signer/private-key/) | the nonces, the gas, the fees, the submission |
 | [`Signing.fromSign(signer)`](/reference/signing/from-sign/) | [`Signer.fromSign(signer, options?)`](/reference/signer/from-sign/) | the same |
 | [`Signing.make(account)`](/reference/signing/make/) | [`Signer.make(account, options?)`](/reference/signer/make/) | the same, and `signTransaction` of the account |
-| [`Signing.wallet(provider, options?)`](/reference/signing/wallet/) | [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | `capabilitiesRequestTimeout`, the capabilities and what listens for them |
+| [`Signing.wallet(provider, options?)`](/reference/signing/wallet/) | [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | the capabilities, their timeout, and what listens for them |
 | [`Signing.connected(options?)`](/reference/signing/connected/) | [`Signer.connected(options?)`](/reference/signer/connected/) | the same |
 
 There is no `Signing.all`: [`Signer.all`](/reference/signer/all/) gathers signers that send,
@@ -80,21 +80,24 @@ and a layer of `Signing` given to it does not compile.
 
 | One `Signer.signMessage` with a local key | Minified | Gzipped |
 | --- | --- | --- |
-| `Signing.privateKey(key)` | 93.6 kB | 33.8 kB |
-| `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
+| `Signing.privateKey(key)` | 103.5 kB | 36.3 kB |
+| `Signer.privateKey(key)` | 232.3 kB | 80.9 kB |
 
-Bundled as on the [installation page](/getting-started/installation/#bundle-size), with
+Bundled as on the [bundle size page](/getting-started/bundle-size/), with
 rolldown.
 
 ## Returns
 
-`Layer<Signer.Signer, E, R>`
+`Layer<Signer.Signer, E, R>`, with `Signer.Authorizer` and `Signer.Digests` for a key.
 
 Every constructor gives a layer that provides the
-[`Signer.Signer`](/reference/signer/#the-services) service alone. `Signing.privateKey` fails
-with `SignerError` `"InvalidKey"` when the value is no key, and `Signing.connected` needs the
-[`Connection`](/reference/connection/layer/) it follows. The others need nothing and cannot
-fail.
+[services](/reference/signer/#the-services) that sign. A key also provides
+`Signer.Authorizer`, for [`Signer.signAuthorization`](/reference/signer/sign-authorization/), and
+[`Signer.Digests`](/reference/signer/#signerdigests). A wallet does not.
+
+`Signing.privateKey` fails with `SignerError` `"InvalidKey"` when the value is no key, and
+`Signing.connected` needs the [`Connection`](/reference/connection/layer/) it follows. The others
+need nothing and cannot fail.
 
 ## Under the hood
 

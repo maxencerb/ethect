@@ -86,7 +86,7 @@ A second node is asked only for what may be done twice.
 | The request | When the first member fails |
 | --- | --- |
 | a read, a filter, a subscription | goes to the next member |
-| `eth_sendRawTransaction`, `eth_sendRawTransactionSync` | goes to the next member. The bytes are signed: every node gets the same transaction, with the same hash |
+| `eth_sendRawTransaction`, `eth_sendRawTransactionSync`, `eth_sendUserOperation` | goes to the next member. What is sent is signed: every node gets the same transaction, with the same hash |
 | `eth_sendTransaction`, `eth_sign…`, `wallet_…`, and a method the library does not know | goes on only when the member certainly did not take it: it is over its rate, answered HTTP 401 or 403, has no such method, or is a socket with no connection |
 
 **Why the last row stops.** The node or the wallet that gets `eth_sendTransaction` signs it. When
@@ -322,6 +322,12 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
   again: each round would wait for that member as long.
 - **A silent member is left after [`Transport.Timeout`](/reference/transport/retries/#timeout).**
   With a second node, a shorter one, such as `"5 seconds"`, reaches it sooner.
+- **For a transaction, a lost answer is never hidden by a refusal.** The first node may have taken
+  it before its answer was lost. When no other node takes it, the failure is that lost answer, and
+  not what the last one refused. `eth_sendRawTransactionSync` follows the same rule, and so does
+  `eth_sendUserOperation`, with the codes of bundlers as refusals.
+- **For a transaction, what is not known to be a refusal moves on**, unless `when` is yours. See
+  [what is a refusal](/reference/signer/nonces/#a-refusal-or-no-answer).
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)
   above the merged transport, and a JSON-RPC [batch](/rpc/guides/batching/) is made inside
   each HTTP member.
@@ -363,7 +369,7 @@ Each member is asked through its own `Transport`.
     <Case when="it answers, or `when` says that the failure is the answer">that is the result</Case>
     <Case when="it fails, and `when` says so">
       <Request to="program">the member cools down</Request>
-      <Request to="other" label="the next member">the same request, when it [may be given twice](#what-is-given-to-a-second-node). Those cooling down are asked last. After the last one, the last failure</Request>
+      <Request to="other" label="the next member">the same request, when it [may be given twice](#what-is-given-to-a-second-node). Those cooling down are asked last. After the last one, the last failure. For `eth_sendRawTransaction`, a lost answer before a refusal</Request>
     </Case>
   </Phase>
   <Phase when="`Transport.weighted`: a request">

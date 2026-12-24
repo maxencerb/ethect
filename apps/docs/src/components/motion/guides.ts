@@ -1,6 +1,97 @@
 import type { Trace } from "./trace.ts";
 
 export const guides = {
+  "guides/deploy": {
+    question: "How does a bytecode become a contract at an address?",
+    paths: [
+      {
+        label: "Plain",
+        summary: "Send the bytecode and two arguments, and read the address in the receipt.",
+        demo: {
+          api: 'deploySavings("Main", 1000n)',
+          moves: [
+            ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
+            ["Node", "run constructor", "Data", "accepted"],
+            ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
+            ["decode", "contractAddress", "Savings", "0x5fbd…0aa3"],
+          ],
+        },
+        names: ["Encode", "Try", "Send", "Address"],
+        steps: [
+          [
+            "Program",
+            "Write the arguments after the bytecode: `bytecode ‖ abi(name, cap)`.",
+            "Bytecode + arguments",
+          ],
+          [
+            "Node",
+            "`eth_estimateGas` runs the constructor. One that reverts stops here.",
+            "eth_estimateGas",
+          ],
+          ["Program", "`Tx.send` signs a transaction with no `to`, and waits.", "Tx.send"],
+          [
+            "Program",
+            "`Deploy.deployed` gives the `contractAddress` of the receipt.",
+            "Deploy.deployed",
+          ],
+        ],
+      },
+      {
+        label: "Known address",
+        summary: "Compute the address first, then deploy through a factory most chains have.",
+        demo: {
+          api: "Deploy.deterministic(salt)",
+          moves: [
+            ["pack", ["salt", "init code"], "Address", "0x7c3a…91e2"],
+            ["Node", "code there?", "Code", "0x"],
+            ["Node", "call factory", "Receipt", "success"],
+            ["Node", "code there?", "Code", "0x6080…"],
+          ],
+        },
+        names: ["Compute", "Look", "Send", "Find"],
+        steps: [
+          [
+            "Program",
+            "Hash the factory, the salt and the init code. No request.",
+            "Deploy.address",
+          ],
+          ["Node", "`Deploy.find` asks for the code there. There is none yet.", "eth_getCode"],
+          [
+            "Program",
+            "`Tx.send` calls the factory, which runs CREATE2 with your salt.",
+            "salt + init code",
+          ],
+          [
+            "Node",
+            "The contract is at the address computed first, on this chain as on any other.",
+            "Code at the address",
+          ],
+        ],
+      },
+      {
+        label: "Already there",
+        summary: "Send the same deployment twice. The second stops before it is signed.",
+        demo: {
+          api: "deployment.pipe(Tx.send)",
+          moves: [
+            ["Node", "try the factory", "Revert", "no data"],
+            ["Node", "code there?", "Code", "0x6080…"],
+            ["test", ["same salt", "same code"], "Deploy", "Refused", true],
+          ],
+        },
+        names: ["Try", "Look", "Fail"],
+        steps: [
+          ["Node", "`eth_estimateGas` reverts. The factory gives no reason.", "Revert, no data"],
+          ["Node", "`eth_getCode` finds the contract at the address.", "eth_getCode"],
+          [
+            "Program",
+            "`TxReverted` has `AlreadyDeployed` as its `reason`, with the address in `at`.",
+            "AlreadyDeployed",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/amounts": {
     question: "How does `pay` turn text into a USDC transfer?",
     paths: [
@@ -536,7 +627,7 @@ export const guides = {
       },
       {
         label: "Receipt",
-        summary: "Follow one transaction hash to the transfers and deposits in its receipt.",
+        summary: "Follow one transaction hash to what the vault did in it.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
           [
@@ -556,7 +647,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Read each event’s `_tag`. The two transfers move `100n` assets and mint `90n` shares. The deposit records `100n` assets.",
+            "Leave out the transfer of the asset: its `log.address` is not the vault. The vault mints `90n` shares and records a deposit of `100n` assets.",
             "assets or value",
           ],
         ],
@@ -645,7 +736,8 @@ export const guides = {
     paths: [
       {
         label: "First block",
-        summary: "Open the block stream and fetch the starting nonce before the bot’s first send.",
+        summary:
+          "Open the block stream, check the contract and fetch the starting nonce before the bot’s first send.",
         exchange: {
           moves: [
             [0, "send", "Chain ID? →", "WebSocket"],
@@ -654,20 +746,22 @@ export const guides = {
             [4.45, "receive", "← Listening", "ID 0x7"],
             [6, "send", "Head? →", "latest"],
             [7.45, "receive", "← Head", "#104"],
-            [9, "send", "Nonce? →", "pending"],
-            [10.45, "receive", "← Nonce", "7"],
-            [12, "local", "Bot", "set(104n)"],
-            [13.45, "sign", "Sign locally", "Nonce 7"],
-            [15, "send", "Submit →", "Signed bytes"],
-            [16.45, "receive", "← Tx hash", "0xa1…7e"],
+            [9, "send", "Contract? →", "ORACLE"],
+            [10.45, "receive", "← Code", "0x60…"],
+            [12, "send", "Nonce? →", "pending"],
+            [13.45, "receive", "← Nonce", "7"],
+            [15, "local", "Bot", "set(104n)"],
+            [16.45, "sign", "Sign locally", "Nonce 7"],
+            [18, "send", "Submit →", "Signed bytes"],
+            [19.45, "receive", "← Tx hash", "0xa1…7e"],
           ],
           slots: [
             ["Head", [8.85, "#104"]],
-            ["Nonce", [11.8, "7"]],
-            ["Requests", [0, "1"], [3, "2"], [6, "3"], [9, "4"], [15, "5"]],
+            ["Nonce", [14.8, "7"]],
+            ["Requests", [0, "1"], [3, "2"], [6, "3"], [9, "4"], [12, "5"], [18, "6"]],
           ],
         },
-        names: ["Chain", "Watch", "Read", "Nonce", "Sign", "Hash"],
+        names: ["Chain", "Watch", "Read", "Code", "Nonce", "Sign", "Hash"],
         steps: [
           ["Transport", "Check mainnet’s chain ID before the first subscription.", "eth_chainId"],
           [
@@ -679,6 +773,11 @@ export const guides = {
             "Program",
             "Once the subscription is open, read the current block. Here the bot starts at block 104.",
             "Read latest head",
+          ],
+          [
+            "Node",
+            "Say once, before the first send, that there is a contract at `ORACLE`.",
+            "eth_getCode",
           ],
           ["Node", "Give the signer its starting nonce from the pending count.", "Pending nonce"],
           [
@@ -738,7 +837,7 @@ export const guides = {
         label: "64 confirmations",
         summary: "Save only deposits that are at least 64 blocks deep.",
         demo: {
-          api: "Ev.pages → store.cursor",
+          api: "Ev.pages → store.save(page)",
           moves: [
             ["store", "19_000_000n", "Cursor", "19000000"],
             ["pack", ["19000067", "− 64"], "Through", "19000003"],
@@ -750,7 +849,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Start `Ev.pages` at `store.cursor`, initially `19_000_000n`.",
+            "Start `Ev.pages` at `fromBlock` when nothing was saved, and after the last page otherwise.",
             "Block 19,000,000",
           ],
           ["Program", "Stop each range at least 64 blocks behind the current head.", "Head − 64"],
@@ -761,8 +860,8 @@ export const guides = {
           ],
           [
             "Program",
-            "Save the events and `page.toBlock + 1n` together, even for an empty page.",
-            "Save next cursor",
+            "Save the events and where the page ends together, even for an empty page.",
+            "Save the page",
           ],
         ],
       },
@@ -795,33 +894,88 @@ export const guides = {
             "Keep only deposits from blocks before `page.fromBlock`.",
             "Trim old deposits",
           ],
-          ["Program", "Save the replacement events and the new cursor.", "Save replacements"],
+          ["Program", "Save the replacement events, and where the page ends.", "Save replacements"],
         ],
       },
       {
         label: "Restart",
-        summary: "Start 64 blocks below the cursor, and replace what was saved from there on.",
+        summary: "Go on after the last saved page that is still on the chain.",
         demo: {
-          api: "start → Ev.pages(Deposit, options)",
+          api: "Ev.pages → after: store.ends",
           moves: [
-            ["pack", ["20000001", "− 64"], "Cursor", "19999937"],
-            ["Node", "19999937…", "Deposits", "4"],
+            ["Node", "#20000000", "Hash", "0xbe…ef"],
+            ["test", ["0xab…cd", "0xbe…ef"], "Next page", "19999999", true],
             ["store", "4 new logs", "Deposits", "4"],
           ],
         },
-        names: ["Rewind", "Read", "Replace"],
+        names: ["Compare", "Rewind", "Replace"],
+        steps: [
+          ["Node", "Return the block where the last saved page ended.", "End of last page"],
+          [
+            "Program",
+            "Its hash is not the one saved. The page before it ended at 19,999,998, which is still on the chain.",
+            "Page before it",
+          ],
+          [
+            "Program",
+            "Replace saved deposits from the first new page’s `fromBlock` onward.",
+            "Replace deposits",
+          ],
+        ],
+      },
+    ],
+  },
+  "guides/coinbase-wallet": {
+    question: "What happens between the click and the wallet's answer?",
+    paths: [
+      {
+        label: "Connect",
+        summary: "Open the popup in the click, agree on a key, and get the account.",
+        demo: {
+          api: "Connection.connect → popup",
+          moves: [
+            ["test", ["window.open", "in the click"], "Popup", "Open"],
+            ["Wallet", "public key", "Key", "shared"],
+            ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
+            ["Store", "keys + account", "Key", "kept"],
+          ],
+        },
+        names: ["Open", "Agree", "Approve", "Keep"],
         steps: [
           [
             "Program",
-            "`start` gives a block 64 below `store.cursor`: a reorg may have replaced what is above it.",
-            "Rewind 64 blocks",
+            "Call `window.open` in the click, before anything is waited for.",
+            "window.open",
           ],
-          ["Node", "Return the vault’s deposit logs from that block on.", "Logs"],
+          ["Wallet", "Say `PopupLoaded`, then exchange public keys with the page.", "handshake"],
+          ["Wallet", "The user approves `wallet_connect` with their passkey.", "wallet_connect"],
+          ["Service", "Keep the keys and the account in the `KeyValueStore`.", "Store session"],
+        ],
+      },
+      {
+        label: "Blocked",
+        summary: "Wait for a click when the browser refuses the popup, then go on.",
+        demo: {
+          api: "CoinbaseWallet.blocked → open",
+          moves: [
+            ["test", ["window.open", "a click"], "Popup", "Blocked", true],
+            ["wait", "blocked.open", "Popup", "Open"],
+            ["Wallet", "eth_sendTransaction", "Tx", "0xa1…7e"],
+          ],
+        },
+        names: ["Refused", "Click", "Send"],
+        steps: [
           [
             "Program",
-            "Replace saved deposits from the first page’s `fromBlock` onward.",
-            "Replace deposits",
+            "The browser refuses a popup that comes too long after the click.",
+            "Popup blocked",
           ],
+          [
+            "Program",
+            "`blocked` gives the request. The user clicks, and `open` runs.",
+            "blocked.open",
+          ],
+          ["Wallet", "The user approves the same request in the popup.", "eth_sendTransaction"],
         ],
       },
     ],
@@ -1285,6 +1439,95 @@ export const guides = {
       },
     ],
   },
+  "guides/sign-in": {
+    question: "What opens the session?",
+    paths: [
+      {
+        label: "Sign in",
+        summary: "The user signs, and the server answers with a cookie.",
+        demo: {
+          api: "the button of SignIn.tsx",
+          app: "Browser",
+          moves: [
+            ["Server", "POST /api/nonce", "Nonce", "9f2c…d354"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+            ["Server", "POST /api/session", "Session", "Cookie"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Session"],
+        steps: [
+          ["Service", "The server gives a nonce, and keeps it.", "POST /api/nonce"],
+          ["Wallet", "The user reads the message and signs it.", "personal_sign"],
+          [
+            "Service",
+            "The server checks what was signed, and opens a session.",
+            "POST /api/session",
+          ],
+        ],
+      },
+      {
+        label: "On the server",
+        summary: "What `session.ts` does with the message.",
+        demo: {
+          api: "Siwe.verify → open(address)",
+          app: "Server",
+          moves: [
+            ["test", ["example.com", "example.com"], "Checks", "Domain"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Checks", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["pack", "0xf39f…2266", "Session", "Cookie"],
+          ],
+        },
+        names: ["Domain", "Account", "Nonce", "Session"],
+        steps: [
+          ["Program", "The message is for this site, and in time.", "Domain · times"],
+          ["Program", "The account it names signed it.", "Address match"],
+          ["Service", "The nonce was there: it is taken.", "take(nonce)"],
+          ["Program", "A session opens for the account.", "Set-Cookie"],
+        ],
+      },
+      {
+        label: "Smart wallet",
+        summary: "The account is a contract, so the server asks its node.",
+        demo: {
+          api: "Siwe.verify → open(address)",
+          app: "Server",
+          moves: [
+            ["store", "9f2c…d354", "Nonce", "Kept"],
+            ["Node", "validator", "Contract", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["pack", "0x5afe…01", "Session", "Cookie"],
+          ],
+        },
+        names: ["Nonce", "Ask", "Take", "Session"],
+        steps: [
+          ["Service", "The server gives a nonce, and the user signs it.", "POST /api/nonce"],
+          ["Node", "No key matches: one `eth_call` asks the contract.", "Validator eth_call"],
+          ["Service", "The nonce was there: it is taken.", "take(nonce)"],
+          ["Program", "A session opens for the contract.", "Set-Cookie"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt.",
+        demo: {
+          api: "the button of SignIn.tsx",
+          app: "Browser",
+          moves: [
+            ["Server", "POST /api/nonce", "Nonce", "9f2c…d354"],
+            ["Wallet", "message", "Signature", "4001", true],
+            ["store", "Refused", "Button", "Says so", true],
+          ],
+        },
+        names: ["Nonce", "Refuse", "Show"],
+        steps: [
+          ["Service", "The server gives a nonce, and keeps it for 10 minutes.", "POST /api/nonce"],
+          ["Wallet", "The user says no.", "User refusal"],
+          ["Program", "The page shows the message of `SignerRejected`.", "SignerRejected"],
+        ],
+      },
+    ],
+  },
   "guides/ssr": {
     question: "When does the account in the first HTML become a connected account?",
     paths: [
@@ -1413,7 +1656,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "On a fresh node, set `approve: () => false` on `TestWallet`.",
+            "On a fresh node, give `TestWallet` an `approve` that answers `false`.",
             "Refuse prompts",
           ],
           ["Wallet", "Return error `4001` without forwarding the transaction.", "Error 4001"],
@@ -1446,6 +1689,91 @@ export const guides = {
             "Program",
             "Looking up the original transaction’s receipt now gives `null`.",
             "Receipt: null",
+          ],
+        ],
+      },
+    ],
+  },
+  "guides/send-errors": {
+    question: "How does the button know why the send failed?",
+    paths: [
+      {
+        label: "Not enough ETH",
+        summary: "The wallet passes on the node’s words, and `reason` names what they mean.",
+        demo: {
+          api: "Tx.submit(deposit)",
+          moves: [
+            ["Wallet", "deposit 100", "Answer", "-32603", true],
+            ["test", ["no funds", "known text"], "Match", "true"],
+            ["decode", "-32603", "Reason", "Funds"],
+          ],
+        },
+        names: ["Send", "Match", "Reason"],
+        steps: [
+          [
+            "Wallet",
+            "MetaMask signs, the node refuses, and MetaMask answers `-32603` with the node’s words.",
+            "eth_sendTransaction",
+          ],
+          [
+            "Program",
+            "The code says nothing, so the words are compared with those of the known clients.",
+            "insufficient funds",
+          ],
+          [
+            "Program",
+            'Fail with `SignerError`, reason `"InsufficientFunds"`. `cause` keeps the answer.',
+            "InsufficientFunds",
+          ],
+        ],
+      },
+      {
+        label: "Already asking",
+        summary: "A window is open in the wallet, so a second request is not shown.",
+        demo: {
+          api: "Connection.connect(wallet)",
+          moves: [
+            ["Wallet", "accounts", "Answer", "-32002", true],
+            ["decode", "-32002", "Reason", "Pending"],
+          ],
+        },
+        names: ["Ask", "Reason"],
+        steps: [
+          [
+            "Wallet",
+            "MetaMask already shows a connection. It answers `-32002` to the second one.",
+            "eth_requestAccounts",
+          ],
+          [
+            "Program",
+            'Fail with `SignerError`, reason `"RequestPending"`: tell the person to open the wallet.',
+            "RequestPending",
+          ],
+        ],
+      },
+      {
+        label: "Before the click",
+        summary: "Measure the cost first, and compare it with what the account holds.",
+        demo: {
+          api: "Tx.estimate + Call.balance",
+          moves: [
+            ["Node", "estimate", "Max fee", "0.002"],
+            ["Node", "balance", "Balance", "0.001"],
+            ["test", ["0.001", "0.002"], "Enough", "false", true],
+          ],
+        },
+        names: ["Cost", "Balance", "Compare"],
+        steps: [
+          [
+            "Node",
+            "`Tx.estimate` gives the most the deposit can cost, also when the account cannot pay.",
+            "Tx.estimate",
+          ],
+          ["Node", "`Call.balance` reads the ether the account holds.", "Call.balance"],
+          [
+            "Program",
+            "The balance is too low: the page says so, and the wallet is never opened.",
+            "0.001 < 0.002",
           ],
         ],
       },
@@ -1542,25 +1870,25 @@ export const guides = {
           moves: [
             ["decode", "storage", "Batch", "ID 0x7"],
             ["Wallet", "status 0x7", "Status", "Unknown", true],
-            ["store", "ID 0x7", "Retry", "Check again"],
+            ["store", "ID 0x7", "Next", "Ask the user"],
           ],
         },
         names: ["Restore", "Lookup", "Pending"],
         steps: [
           [
             "Program",
-            "After a reload, `resume` reads this account’s pending batch from storage.",
+            "After a reload, the page reads this account’s pending batch from storage.",
             "Restore pending",
           ],
           [
             "Wallet",
-            "The wallet cannot identify the batch. `Tx.wait` reports `UnknownBatch`.",
-            "UnknownBatch",
+            "The wallet cannot identify the batch. `Tx.wait` fails with `TxLost`.",
+            "TxLost",
           ],
           [
             "Program",
-            "Keep the pending data. A click checks again before any new signature.",
-            "Keep pending",
+            "Keep the pending data. Sign again only when the user says it is not in their wallet.",
+            "Ask the user",
           ],
         ],
       },
@@ -1864,6 +2192,244 @@ export const guides = {
             "`signIn` returns `undefined` without switching chains or signing.",
             "Return undefined",
           ],
+        ],
+      },
+    ],
+  },
+  "guides/batch-from-a-key": {
+    question: "How does one key send two calls in one transaction?",
+    paths: [
+      {
+        label: "First batch",
+        summary: "Delegate and deposit in one transaction, with one signature for each.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "code of account", "Account", "0x"],
+            ["pack", ["approve", "deposit"], "Batch", "executeBatch"],
+            ["Node", "gas × 2", "Batch", "Both pass"],
+            ["sign", ["simple7702", "nonce 8"], "Batch", "Authorized"],
+            ["Node", "0x04…, nonce 7", "Account", "0xef0100e6ca…"],
+            ["Node", "receipt", "Receipts", "1"],
+          ],
+        },
+        names: ["Code", "Encode", "Estimate", "Sign", "Send", "Receipt"],
+        steps: [
+          ["Node", "Say that the account runs no code: it has to delegate.", "eth_getCode"],
+          [
+            "Program",
+            "Write both calls as the data of one call of the account to itself.",
+            "executeBatch",
+          ],
+          [
+            "Node",
+            "Run the calls as the account will, with an authorization and without: a node that ignores it gives the same gas twice.",
+            "Two estimates",
+          ],
+          [
+            "Signer",
+            "Sign the authorization for the nonce after the transaction’s, then the transaction.",
+            "2 signatures",
+          ],
+          [
+            "Node",
+            "Take one transaction, which delegates and then runs both calls.",
+            "Type eip7702",
+          ],
+          ["Program", "Receive one receipt for the two calls.", "1 receipt"],
+        ],
+      },
+      {
+        label: "Next batches",
+        summary: "The account runs the contract already: a transaction to itself is enough.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "code of account", "Code", "0xef0100e6ca…"],
+            ["pack", ["approve", "deposit"], "Batch", "executeBatch"],
+            ["Node", "0x02…, nonce 9", "Batch", "0x4f…85"],
+            ["Node", "receipt", "Receipts", "1"],
+          ],
+        },
+        names: ["Code", "Encode", "Send", "Receipt"],
+        steps: [
+          ["Node", "Say that the account runs the contract of the batch.", "eth_getCode"],
+          ["Program", "Write both calls as one call of the account to itself.", "executeBatch"],
+          ["Node", "Take a transaction like any other, with no authorization.", "Type eip1559"],
+          ["Program", "Receive one receipt.", "1 receipt"],
+        ],
+      },
+      {
+        label: "Another contract",
+        summary: "The account runs something else: it is not replaced.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "code of account", "Code", "0xef010063c0…"],
+            ["test", ["0x63c0…", "0xe6ca…"], "Batch", "Refused", true],
+            ["Node", "approve", "Receipts", "1"],
+            ["Node", "deposit", "Receipts", "2"],
+          ],
+        },
+        names: ["Code", "Compare", "First", "Second"],
+        steps: [
+          ["Node", "Say that the account runs another contract.", "eth_getCode"],
+          [
+            "Program",
+            'Leave it in place. With `batch: "atomic"`, fail here with `Tx.Unsupported`.',
+            "Not replaced",
+          ],
+          ["Node", "Take the approval as a transaction of its own.", "1 of 2"],
+          ["Node", "Take the deposit, after the approval is in a block.", "2 of 2"],
+        ],
+      },
+    ],
+  },
+  "guides/seed-phrases": {
+    question: "How do twelve words become two accounts that send?",
+    paths: [
+      {
+        label: "Two accounts",
+        summary: "Check the phrase, derive two keys, and send from each account.",
+        demo: {
+          api: "Mnemonic.signer → Tx.send",
+          moves: [
+            ["test", ["12 words", "checksum"], "Phrase", "Checked"],
+            ["hash", "2048 rounds", "Derived", "64-byte seed"],
+            ["hash", ["path(0)", "path(1)"], "Derived", "2 accounts"],
+            ["Node", "0xf39f… sends", "Receipt", "Mined #105"],
+            ["Node", "0x7099… sends", "Receipt", "Mined #106"],
+          ],
+        },
+        names: ["Check", "Seed", "Derive", "First", "Second"],
+        steps: [
+          ["Program", "Look up each word in the list and compare the checksum.", "Mnemonic.make"],
+          ["Program", "Make the seed once, when the layer is built.", "BIP-39 seed"],
+          ["Program", "Derive a key and its address at each path.", "BIP-32 keys"],
+          [
+            "Signer",
+            "With no `from`, the key of the first account signs and the node mines it.",
+            "Default: first",
+          ],
+          ["Signer", "`from` picks the second account, with a nonce of its own.", "from: second"],
+        ],
+      },
+      {
+        label: "Mistyped word",
+        summary: "Stop at the phrase, before any key is derived.",
+        demo: {
+          api: "Mnemonic.make → MnemonicError",
+          moves: [
+            ["test", "12 words", "Count", "12 ✓"],
+            ["test", ["word 3", "English list"], "Word", "Not in it", true],
+            ["store", "word 3 of 12", "Failure", "UnknownWord", true],
+          ],
+        },
+        names: ["Count", "Look up", "Fail"],
+        steps: [
+          ["Program", "Count the words: 12, 15, 18, 21 or 24.", "Word count"],
+          ["Program", "Look each one up. The third is not in the English list.", "Look up words"],
+          ["Program", "Fail with the place of the word, and never the word itself.", "UnknownWord"],
+        ],
+      },
+    ],
+  },
+  "guides/inside-a-safe": {
+    question: "What happens between a click and the receipt, in a Safe?",
+    paths: [
+      {
+        label: "Pay",
+        summary: "Submit in the Safe, show who signs, then give the receipt.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["Wallet", "getSafeInfo", "Account", "0x5afe…5afe"],
+            ["Wallet", "sendTransactions", "Payment", "1 of 2"],
+            ["Wallet", "getTxBySafeTxHash", "Payment", "Executed"],
+            ["Node", "receipt 0x3c…07", "Payment", "Paid"],
+          ],
+        },
+        names: ["Open", "Submit", "Follow", "Paid"],
+        steps: [
+          ["Wallet", "The page opens, and `reconnect` connects the Safe around it.", "getSafeInfo"],
+          ["Wallet", "The owner signs. The page shows who has not.", "sendTransactions"],
+          [
+            "Wallet",
+            "A day later, the second owner has signed and executed it.",
+            "getTxBySafeTxHash",
+          ],
+          ["Node", "`Tx.wait` reads the receipt of the real transaction.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "Come back",
+        summary: "Open the page again, and find the payment where it stands.",
+        demo: {
+          api: "SafeApp.changes(pending)",
+          moves: [
+            ["decode", "localStorage", "Pending", "0x91…4e"],
+            ["Wallet", "getTxBySafeTxHash", "Payment", "1 of 2"],
+            ["Wallet", "getTxBySafeTxHash", "Payment", "Executed"],
+            ["store", "nothing", "Pending", "Forgotten"],
+          ],
+        },
+        names: ["Restore", "Ask", "Follow", "Forget"],
+        steps: [
+          ["Program", "Read the pending kept under the address of this Safe.", "Tx.fromJson"],
+          ["Wallet", "Say where it stands: one owner is still missing.", "getTxBySafeTxHash"],
+          ["Wallet", "The second owner has signed and executed it.", "getTxBySafeTxHash"],
+          [
+            "Program",
+            "It is over: forget it. The next visit has the button again.",
+            "Remove the pending",
+          ],
+        ],
+      },
+    ],
+  },
+  "guides/send-from-a-safe": {
+    question: "What happens between a submit and the receipt, with two owners?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "One signs and leaves it, the other signs and executes.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["sign", "alice", "Payroll", "1 of 2"],
+            ["Queue", "put 0x9f…e1", "Payroll", "Waiting"],
+            ["sign", "bob", "Payroll", "2 of 2"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+            ["Node", "receipt 0x3c…07", "Payroll", "Paid"],
+          ],
+        },
+        names: ["Sign", "Leave", "Second", "Execute", "Paid"],
+        steps: [
+          ["Signer", "Your program signs as the first owner.", "Tx.submit"],
+          ["Service", "Keep it for the others. No gas was paid.", "SafeQueue.put"],
+          ["Signer", "A day later, the second owner finds it, and signs.", "Safe{Wallet}"],
+          ["Node", "That owner executes it, and pays the gas.", "execTransaction"],
+          ["Node", "`Tx.wait` finds the transaction, and gives its receipt.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "The same nonce",
+        summary: "Replace a payment that waits with a right one.",
+        demo: {
+          api: "Tx.fields({ nonce: 42 })",
+          moves: [
+            ["queue", ["#41", "#42"], "Queue", "2 wait"],
+            ["sign", "#42 again", "Queue", "2 at #42"],
+            ["Node", "execute the new one", "Nonce 42", "Used"],
+            ["store", "Replaced", "The old one", "Never runs"],
+          ],
+        },
+        names: ["Waiting", "Replace", "Execute", "Replaced"],
+        steps: [
+          ["Service", "A payment with a wrong amount waits at 42.", "Safe.waiting"],
+          ["Signer", "Submit the right one with the same nonce.", "Tx.fields"],
+          ["Node", "The owners execute the right one first.", "execTransaction"],
+          ["Program", "The wrong one can never run.", "Replaced"],
         ],
       },
     ],

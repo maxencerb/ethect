@@ -95,6 +95,9 @@ A URL in a page is public, with its key: restrict the key to your domain where t
 allows it. On a server, read a URL with a key as a secret, so that no failure or log shows it:
 [`Config.Redacted`](/reference/transport/http/#a-url-with-a-key-in-it).
 
+To fail instead, read it with `Config.Redacted("RPC_URL")`: a missing one is a `ConfigError`, and
+the URL stays out of the logs.
+
 ## Choosing one
 
 | You have | Use | Subscriptions |

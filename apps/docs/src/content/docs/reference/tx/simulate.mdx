@@ -6,7 +6,8 @@ description: Runs calls in order, each seeing the ones before it, and gives what
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is
-sent, and no signer is needed.
+sent, and no signer is needed. Give `from`, the account that would send: without it, the calls are
+made from the zero address.
 
 ## Usage
 
@@ -59,8 +60,10 @@ export const wrap = Fn.payable()("deposit", { inputs: [] });
 The simulation says what sending would do. Here the user has to hold the 100 USDC, or it
 fails with `Tx.Reverted` as the deposit would: see [a call that reverts](#a-call-that-reverts).
 
-Give `from`. Without it the sender is the zero address, which holds no token and has approved
-nothing. The examples below leave the transport out.
+Without `from`, the answer is that of the zero address. It holds some WETH, so
+`Tx.simulate(Erc20(WETH).transfer(to, 1n))` gives `true` where the same transfer reverts for a user
+who has none. When a call reverts, its message says it: ``simulated from the zero address: give
+`from` ``. The examples below leave the transport out.
 
 ### A call that reverts
 
@@ -144,11 +147,28 @@ const wrapped = (weth: Address.Address, user: Address.Address) =>
   });
 ```
 
+### In a block that does not exist
+
+`blockOverride` changes the block the calls see: its `time`, its `number`. Here a deposit is
+run as it would be in ten minutes, when a limit in time may have passed.
+
+```ts {7}
+import { Tx, type Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const inTenMinutes = (vault: Address.Address, user: Address.Address, now: bigint) =>
+  Tx.simulate(Vault(vault).deposit(100_000_000n, user), {
+    from: user,
+    blockOverride: { time: now + 600n },
+  });
+```
+
 ### Options piped around it
 
 What is piped around a simulation holds, and its argument wins. [`Tx.from`](/reference/tx/options/#from)
-gives the sender, [`Call.block`](/reference/call/options/#block) the block and
-[`Call.stateOverride`](/reference/call/options/#stateoverride) the state.
+gives the sender, [`Call.block`](/reference/call/options/#block) the block,
+[`Call.stateOverride`](/reference/call/options/#stateoverride) the state and
+[`Call.blockOverride`](/reference/call/options/#blockoverride) the fields of the block.
 
 ```ts {7-8}
 import { Call, Tx, type Address } from "@ethect/core";
@@ -165,8 +185,9 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 | Piped | Reaches a simulation |
 | --- | --- |
 | `Tx.from` | yes: its sender. `options.from` wins |
-| `Call.block`, `Call.stateOverride` | yes: `options.block` and `options.stateOverride` win |
-| `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | no: they speak of reads |
+| `Call.block`, `Call.stateOverride`, `Call.blockOverride` | yes: `options.block`, `options.stateOverride` and `options.blockOverride` win |
+| `Tx.delegate` | yes: the sender runs the code of the contract from the first call on. It needs a signer with a key. Without one, give the sender that code: `stateOverride: { [user]: { code: Delegation.toCode(delegate) } }` |
+| `Call.from`, `Call.gas`, `Call.unbatched` | no: they speak of reads |
 | `method` | never piped: a key only |
 
 ## Returns
@@ -193,7 +214,9 @@ For a list whose length is not known, `gas` is a `ReadonlyArray<bigint>`.
 
 ## Parameters
 
-`options` is a `Tx.SimulateOptions`. Every field of it is optional.
+`options` is a `Tx.SimulateOptions`. Every field of it is optional. The
+[`fields`](/reference/tx/submit/#txfields) of a send are not read: a contract that asks for a
+`blobhash` finds none.
 
 ### calls
 
@@ -208,7 +231,7 @@ function, piped as [`Tx.value`](/reference/tx/options/), beside raw bytes, or al
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
-  the zero address
+  the zero address, and then a call that reverts says so in its message
 
 The sender of every call: what each contract sees as `msg.sender` and as `tx.origin`. Value is
 paid from its balance.
@@ -233,6 +256,33 @@ else given for it is kept.
 With no method named, the `code` given for the sender is the one it has for the calls, and not
 the node's: code runs them with `"simulateV1"`, and `"0x"` makes it an account.
 
+### options.blockOverride (optional)
+
+- **Type:** [`BlockOverride.BlockOverride`](/rpc/types/block-override/)
+- **Default:** the fields of [`Call.blockOverride`](/reference/call/options/#blockoverride)
+  piped around it, else those the node gives
+
+Fields of the block the calls see: `time`, `number`, `feeRecipient` and others. The two methods
+take them in different ways.
+
+| | One call, or `"override"` | `"simulateV1"` |
+| --- | --- | --- |
+| `time`, in seconds | any | after the block it starts from. An earlier one is an `RpcError` |
+| `number` | any | after the block it starts from, by 256 at most on Geth, reth and Nethermind |
+| `baseFeePerGas` | no effect on most nodes: an `eth_call` that pays nothing runs with a base fee of 0 | what the calls see |
+
+Not every node can pretend a block. Scroll refuses with `-32602`: one call fails with that
+`RpcError`, several are tried with `eth_simulateV1`. zkSync Era ignores the fields and answers for
+the current block, with no error. On Arbitrum, `number` changes nothing: contracts there see
+Ethereum's block number.
+
+### options.authorizationList (optional)
+
+- **Type:** [`Authorization.List`](/rpc/types/authorization/)
+
+Accounts that take the code of a contract before the calls run, as a transaction that carries
+this list does (EIP-7702). Several calls then run with `"simulateV1"`.
+
 ### options.method (optional)
 
 - **Type:** `"override" | "simulateV1"`
@@ -244,7 +294,8 @@ How several calls are run. A method you name is the only one tried, also for one
 Named, `"override"` places the executor on a sender that has code too: a contract, or an
 account that delegates. A call that reaches back to such a sender reaches the executor, and
 can revert where the transaction would not. See
-[what the executor cannot do](#what-the-executor-cannot-do).
+[what the executor cannot do](#what-the-executor-cannot-do). With `Tx.delegate` around it, the
+named method fails with `Tx.Unsupported`: the executor would take the place of the new code.
 
 ```ts {10}
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -299,7 +350,8 @@ block later.
   calls of a sender with code run with `"simulateV1"`, unless you name `"override"`.
 - **Create a contract.**
 - **Return logs.** Neither method gives them here.
-  [`Eth.simulateV1`](/rpc/eth/simulate-v1/) does.
+  [`Eth.simulateV1`](/rpc/eth/simulate-v1/) does. For what the calls give and take, see
+  [`Tx.preview`](/reference/tx/preview/).
 
 ### What the executor answers
 
@@ -347,7 +399,7 @@ contracts take one from an account.
 - **What the node said of such a call is its `cause`.** `eth_simulateV1` gives an error for
   each call that failed. When that error is no revert, it is the `cause` of the failure, an
   [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
-  `The call at index 1 reverted: Reverted without data (the node said: out of gas)`. The
+  `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted without data (the node said: out of gas)`. The
   executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
 - **A token that returns nothing gives `true`.** `Tx.simulate` then asks for its code, once per
   address, and fails with an `AbiError` where there is none. See [a token that returns
@@ -383,20 +435,20 @@ One service is asked: the `Transport`. No [`Call.Reader`](/reference/call/reader
 a simulation is never batched with reads.
 
 <Requests>
-  <Phase when="`Tx.simulate(calls, { from, block, stateOverride, method })`">
+  <Phase when="`Tx.simulate(calls, { from, block, stateOverride, blockOverride, method })`">
     <Request to="program">every call is encoded. No request</Request>
   </Phase>
   <Phase when="one call, no method named">
-    <Request to="node" method="eth_call({ from, to, data, value }, block, stateOverride?)" />
+    <Request to="node" method="eth_call({ from, to, data, value }, block, stateOverride?, blockOverride?)" />
   </Phase>
   <Phase when="several calls, no method named">
     <Case when='1. together, one HTTP batch when batching is on. The code is not asked when `stateOverride` gives it, and neither is sent when a call creates a contract or the transport refused the override before'>
       <Request to="node" method="eth_getCode(from, block)">the sender's code</Request>
-      <Request to="node" method="eth_call({ from, to: from, data: packed }, block, { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } })" />
+      <Request to="node" method="eth_call({ from, to: from, data: packed }, block, { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } }, blockOverride?)" />
     </Case>
     <Case when="2. the sender has no code" gives="the executor's answer" />
     <Case when='3. `"simulateV1"`: the sender has code, or the node refused the override or ignored it'>
-      <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, calls }] }, block)" />
+      <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, blockOverrides: blockOverride, calls }] }, block)" />
     </Case>
     <Case when="4. not served" fails="`Tx.Unsupported`" />
   </Phase>
@@ -421,7 +473,7 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | The node answers | Read as |
 | --- | --- |
 | `eth_getCode` with code, any code | the sender runs its own: `eth_simulateV1`, whatever `eth_call` answered |
-| `eth_call` with error `-32602`, `-32601`, `-32004` or `4200` | it refuses state overrides: `eth_simulateV1` is tried |
+| `eth_call` with error `-32602`, `-32601`, `-32004` or `4200` | it refuses the overrides: `eth_simulateV1` is tried |
 | `eth_call` with bytes that are not outcomes | it ignored the override: `eth_simulateV1` is tried |
 | `eth_simulateV1` with error `-32601`, `-32004` or `4200` | it does not serve the method |
 | a failed call in the outcomes | `Tx.Reverted`, with its data read as an error |
@@ -429,4 +481,8 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | any other error | passed on as it is |
 
 The `gas` of `"simulateV1"` is what the node says each call used, and half as much again: a
-refund lowers what is used below what had to be there.
+fourth, since a refund lowers what is used below what had to be there, then the fifth of
+[`Tx.GasMargin`](/reference/tx/gas-margin/#the-limit). The simulation knows what a call used, and
+not what had to be there: for one call, [`Tx.estimate`](/reference/tx/estimate/) asks the node for
+that, and its limit is lower. On Monad, `gas` is no measure: its nodes give the limit of a block as
+what each call used.

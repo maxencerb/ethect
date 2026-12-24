@@ -1,0 +1,103 @@
+---
+title: Siwe.connect
+description: Connects a wallet and signs in. One prompt when the wallet has ERC-7846, two when it does not.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Connects a wallet and signs in. One prompt when the wallet has
+[ERC-7846](https://eips.ethereum.org/EIPS/eip-7846), two when it does not.
+
+## Usage
+
+```ts {8-13}
+import { Effect, Layer } from "effect";
+import { Connection, Wallets } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+
+const App = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
+
+// A click on a wallet of the picker.
+const onPick = (wallet: Wallets.Wallet, nonce: string) =>
+  Siwe.connect(wallet, {
+    domain: location.host,
+    uri: location.origin,
+    chainId: 1,
+    nonce,
+  }).pipe(Effect.provide(App));
+```
+
+The app is then connected, as after [`Connection.connect`](/reference/connection/connect/). Send
+the result to your server, as with [`Siwe.signIn`](/reference/siwe/sign-in/).
+
+- **`chainId` is the chain your server reads.** The wallet's own is not known yet.
+- **`App` is built once**, in the runtime of your app. It holds the connection.
+
+## Returns
+
+`Effect<Siwe.Signed, Siwe.Failure, Connection.Connection>`
+
+The text and its signature: [`Siwe.Signed`](/reference/siwe/#signed).
+
+## Parameters
+
+### wallet
+
+- **Type:** [`Wallets.Wallet`](/reference/wallets/#wallet)
+
+The wallet to connect, as [`Wallets`](/reference/wallets/) lists it.
+
+### fields
+
+- **Type:** [`Siwe.Fields`](/reference/siwe/make/#fields), without `address`
+
+What the message says. The account is the one the user picks in the wallet.
+
+## Behavior
+
+- **The same code for every wallet.** A wallet that does not know the method, or that connects
+  and leaves the sign-in out, is asked for a signature next.
+- **A wrong answer is not used.** Every field that was sent is compared with the message the
+  wallet signed. If one is different, or if the signature cannot be one, the wallet is asked again
+  with `personal_sign`.
+- **The state is `connecting` while the wallet connects**, as with `Connection.connect`.
+- **A sign-in given up takes its prompt away.** You interrupt it, another wallet is picked, or the
+  user disconnects: the wallet's own [`cancel`](/reference/wallets/#a-wallet-that-shows-something)
+  runs, at either prompt. Interrupted at the second, the wallet stays connected. A wallet with no
+  `cancel` goes on showing it, such as [the Safe around a page](/reference/safe/app/wallets/#behavior).
+- **Refusing the second prompt leaves the app connected.** The user is connected and not signed
+  in: offer [`Siwe.signIn`](/reference/siwe/sign-in/) again.
+- **To test the one prompt**, give [`TestWallet`](/reference/testing/test-wallet/#optionssignin-optional)
+  `signIn: true`.
+
+## Errors
+
+`Siwe.Failure` is their union.
+
+| Error | When |
+| --- | --- |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field EIP-4361 does not allow: no prompt was opened |
+| `SignerRejected` | the user refused, whichever prompt it was |
+| `SignerError` | the wallet did not connect, or did not sign: the errors of [`Connection.connect`](/reference/connection/connect/#errors) |
+
+## Under the hood
+
+<Trace />
+
+Only the wallet is asked.
+
+<Requests>
+  <Request to="program" gives="`connecting`">the state</Request>
+  <Request to="wallet" method="wallet_connect">with the capability `signInWithEthereum`: the fields of the message</Request>
+  <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
+  <Case when="anything but a signature">it goes on: the wallet is asked to sign at the end</Case>
+  <Request to="wallet" method="eth_requestAccounts">the first prompt, when the wallet does not know `wallet_connect`. No prompt otherwise</Request>
+  <Request to="wallet" method="eth_chainId" />
+  <Request to="program" gives="`connected`">the state</Request>
+  <Case when="the wallet has not signed">
+    <Request to="wallet" method="personal_sign">the text: the second prompt</Request>
+    <Case when="interrupted, or another wallet is picked, before it signed">the wallet's own `cancel` runs</Case>
+  </Case>
+</Requests>
+
+`wallet_connect` as it is on the wire is [`Wallet.connect`](/rpc/wallet/connections/#connect).

@@ -5,7 +5,7 @@ import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
-import { collector } from "./batching/collect.ts";
+import { type Answer, collector } from "./batching/collect.ts";
 import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
 import { ofNode, type Sink } from "./cache/memory.ts";
 import { aroundOf, moves, plan, run } from "./read.ts";
@@ -21,7 +21,7 @@ type Reads = ReadonlyArray<Internal.Any>;
 const sinkOf = (reader: ReaderOf): Sink => {
   const many = reader.callMany;
   if (many === undefined) return reader.call;
-  const wait = collector((requests) =>
+  const answered: Answer = (requests) =>
     Effect.map(Effect.exit(many(requests)), (exit) => {
       if (Exit.isFailure(exit))
         return requests.map(() => exit as Exit.Exit<never, Transport.Error>);
@@ -36,8 +36,9 @@ const sinkOf = (reader: ReaderOf): Sink => {
       return answers.map((answer) =>
         Result.isSuccess(answer) ? Exit.succeed(answer.success) : Exit.fail(answer.failure),
       );
-    }),
-  );
+    });
+  // given up, a `Call.all` stops what it asked: a lookup can hold a server for long
+  const wait = collector(answered, true);
   return (request) =>
     Effect.withFiber((fiber) =>
       wait(request, fiber.context as Context.Context<Transport.Transport>),
@@ -70,7 +71,7 @@ const outcomesOf = (
       const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
       const reads = calls.map((call) => {
         const planned = plan(around, call, undefined, sink, fresh);
-        return Effect.exit("memory" in planned ? run(planned) : planned);
+        return Effect.exit("memory" in planned ? run(planned, call) : planned);
       });
       const read = Effect.all(reads, { concurrency: "unbounded" }) as Effect.Effect<
         ReadonlyArray<Exit.Exit<unknown, unknown>>,

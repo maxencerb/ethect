@@ -16,8 +16,10 @@ import { Effect, Predicate, Result } from "effect";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
+import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Signer from "../signer/Signer.ts";
 import type * as Transport from "../transport/Transport.ts";
+import * as Signed from "./authorization.ts";
 import * as Bytes from "./bytes.ts";
 import { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
@@ -87,7 +89,9 @@ export const hashMessage = (
   message: string | { readonly raw: Hex.Hex },
 ): Effect.Effect<Hash.Hash, SignatureError> => Effect.fromResult(messageDigest(message));
 
-/** The digest of typed data as `Signer.signTypedData` and `eth_signTypedData_v4` sign it (EIP-712). */
+/**
+ * The digest of typed data as `Signer.signTypedData` and `eth_signTypedData_v4` sign it (EIP-712).
+ */
 export const hashTypedData = (data: Signer.TypedData): Effect.Effect<Hash.Hash, SignatureError> =>
   Effect.fromResult(typedDataDigest(data));
 
@@ -146,6 +150,21 @@ export const recoverTypedData = (
 ): Effect.Effect<Address.Address, SignatureError> =>
   Effect.fromResult(recoverTypedDataResult(data, signature));
 
+/** {@link recoverAuthorization} as a `Result`. */
+export const recoverAuthorizationResult = (
+  authorization: Authorization.Authorization,
+): Result.Result<Address.Address, SignatureError> => Signed.recover(authorization);
+
+/**
+ * The account that signed an EIP-7702 authorization, as `Signer.signAuthorization` signs it. A
+ * signature a chain refuses for how it is written is signed by nobody. No node is asked:
+ * `Delegation.check` says whether a chain would apply it.
+ */
+export const recoverAuthorization = (
+  authorization: Authorization.Authorization,
+): Effect.Effect<Address.Address, SignatureError> =>
+  Effect.fromResult(recoverAuthorizationResult(authorization));
+
 /**
  * Whether `address` signed the digest, when there is one.
  *
@@ -177,6 +196,8 @@ const signedBy = (
  * - The signature recovers to the address: `true`, and no request.
  * - Otherwise one `eth_call` with no `to`, which runs the validator of
  *   ERC-6492 on the account, the digest and the signature.
+ * - A signature of less than 32 bytes is asked of the account itself. An empty
+ *   one is what a Safe has for a message its owners signed on chain.
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
  * is the answer. Only a node that does not answer is a failure.
@@ -188,7 +209,8 @@ const signedBy = (
  * ```text
  * service   Transport
  * RPC       none when the signature recovers to the address, else one eth_call
- *           with no `to`, at the block piped with Call.block or "latest"
+ *           with no `to` (to the account for less than 32 bytes), at the block
+ *           piped with Call.block or "latest"
  * ```
  */
 export const verify = (claim: {

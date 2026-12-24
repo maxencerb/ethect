@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { afterEach, vi } from "vite-plus/test";
 import { createPublicClient, custom, encodeAbiParameters, RpcRequestError } from "viem";
 import { parseAvatarRecord } from "viem/ens";
@@ -19,13 +20,14 @@ interface Scenario {
   readonly metadata?: { readonly body: string; readonly status?: number };
   readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
   readonly chainId?: number;
+  readonly hosts?: ReadonlyArray<string>;
 }
 
 const reverted = () =>
   Names.reverting({ abi: Names.universal, errorName: "Error", args: ["no such token"] });
 
 /** The avatar, as `Ens.avatar` gives it, with every read and request it made. */
-const ours = ({ record, tokenUri, metadata, gateways, chainId }: Scenario) =>
+const ours = ({ record, tokenUri, metadata, gateways, chainId, hosts }: Scenario) =>
   Effect.gen(function* () {
     const http = FakeHttp.make(() =>
       metadata === undefined
@@ -36,6 +38,7 @@ const ours = ({ record, tokenUri, metadata, gateways, chainId }: Scenario) =>
       http,
       ...(gateways && { gateways }),
       ...(chainId !== undefined && { chainId }),
+      ...(hosts && { hosts }),
       answer: (_, index) => {
         if (index === 0) return Names.resolved(text(record));
         return tokenUri === undefined ? reverted() : text(tokenUri);
@@ -287,6 +290,73 @@ describe("an avatar record that names a token", () => {
         metadata: { ...metadata, status: 404 },
       });
       assert.strictEqual(missing.avatar, null);
+    }),
+  );
+
+  it.effect("asks for metadata on the hosts the layer names, and on none with an address", () =>
+    Effect.gen(function* () {
+      const at = (tokenUri: string, hosts?: ReadonlyArray<string>) =>
+        ours({
+          record: erc721,
+          tokenUri,
+          metadata: json({ image: PNG }),
+          ...(hosts && { hosts }),
+        });
+      const allowed = ["api.test"];
+      assert.strictEqual((yield* at("https://api.test/42", allowed)).avatar, PNG);
+      for (const refused of [
+        yield* at("https://elsewhere.test/42", allowed),
+        yield* at(`ipfs://${CID}`, allowed),
+        yield* at("https://10.0.0.1/42"),
+      ]) {
+        assert.strictEqual(refused.avatar, null);
+        assert.deepStrictEqual(refused.requests, []);
+      }
+    }),
+  );
+
+  it.effect("follows a redirect to the metadata, with no cookie, unless hosts are named", () =>
+    Effect.gen(function* () {
+      const asked: Array<RequestInit> = [];
+      const fetch = Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
+        asked.push(init);
+        if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+        return new Response(json({ image: PNG }).body);
+      });
+      // Arweave's own gateway answers with one
+      const avatar = (hosts?: ReadonlyArray<string>) =>
+        Ens.avatar("a.eth").pipe(
+          Effect.provide(
+            Names.make({
+              http: { layer: FetchHttpClient.layer },
+              answer: (_, index) =>
+                index === 0 ? Names.resolved(text(erc721)) : text("ar://rgW4h3ff/42.json"),
+              ...(hosts && { hosts }),
+            }).layer,
+          ),
+          Effect.provide(fetch),
+        );
+      assert.deepStrictEqual(yield* avatar(), Option.some(PNG));
+      assert.deepStrictEqual(yield* avatar(["arweave.net"]), Option.none());
+      assert.deepStrictEqual(
+        asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
+        [
+          { credentials: "omit", redirect: "follow" },
+          { credentials: "omit", redirect: "error" },
+        ],
+      );
+    }),
+  );
+
+  it.effect("a chain that is not written in digits alone names no token", () =>
+    Effect.gen(function* () {
+      for (const chain of ["1abc", "0x1", "1.0", " 1", "", "9007199254740993"]) {
+        const record = `eip155:${chain}/erc721:${NFT}/42`;
+        const { avatar, reads } = yield* ours({ record, tokenUri: "https://api.test/42" });
+        assert.strictEqual(avatar, null, chain);
+        // the token is not asked
+        assert.strictEqual(reads.length, 1, chain);
+      }
     }),
   );
 

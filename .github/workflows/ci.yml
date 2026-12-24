@@ -15,8 +15,8 @@ permissions:
 env:
   FOUNDRY_VERSION: v1.9.0 # pinned: the tests run against this anvil
 
-# Jobs side by side, each a few minutes on a runner with two cores. The first two run what
-# `vp run ready` runs, and the last one what `vp run examples` runs.
+# Jobs side by side, a few minutes each on a runner with two cores. `test` and `checks` together
+# run what `vp run ready` runs, and `examples` what `vp run examples` runs.
 jobs:
   test:
     name: Tests (${{ matrix.shard }} of 2)
@@ -39,6 +39,27 @@ jobs:
       - name: Tests
         run: vp run --filter './packages/*' test -- --shard=${{ matrix.shard }}/2
 
+  # The wallets apps are tested with, held to the real ones, and the code MetaMask and Rainbow
+  # publish. The extensions themselves run at night: `wallets.yml`.
+  wallets:
+    name: Wallets, in Node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job runs the packages of MetaMask and Rainbow
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ethect-wallet-tests/handlers
+          key: wallet-handlers-${{ hashFiles('packages/wallet-tests/handlers/**', 'packages/wallet-tests/src/node/handlers.ts') }}
+      - name: Tests
+        run: vp run @ethect/wallet-tests#test:node
+
   # In this order: the type checkers and the docs gates read the built package.
   checks:
     name: Check → build → type checkers → docs gates
@@ -52,9 +73,9 @@ jobs:
 
       - name: Format, lint and type check
         run: vp check
-      - name: Build the package, then the documentation site
+      - name: Build the packages, then the documentation site
         run: vp run -r build
-      # the package, its tests and the fixtures of packages/type-tests, under each checker
+      # the packages, their tests and the fixtures of packages/type-tests, under each checker
       - name: Type check under TypeScript 7, bun check and tsrs
         run: vp run typecheck:checkers
       - name: Documentation snippets type check

@@ -1,0 +1,161 @@
+---
+title: What each wallet does
+description: It works in one wallet and not in another. What MetaMask, Rabby, Rainbow and Ambire do differently, and what your app does about it. Checked in a browser against each extension.
+---
+
+"It does not work in Rabby." Two wallets can answer one request in two ways. ethect reads most of
+the differences for you. Here are the ones your user sees, and what your app does about each.
+
+| Your user says | What happens |
+| --- | --- |
+| "It asks me twice" | Rabby signs each call alone. So do the others on some chains. [Show each step](#it-asks-for-two-signatures) |
+| "I cannot confirm it" | Rainbow and Ambire do not send what would revert. [Simulate first](#it-cannot-be-confirmed-or-fails-without-a-reason) |
+| "It failed", and your app says that it may have gone through | MetaMask gives no proof that a batch reverted. [Simulate first](#it-cannot-be-confirmed-or-fails-without-a-reason) |
+| "Nothing opens when I sign" | MetaMask refuses, on a chain your app just added. [Ask for the accounts again](#nothing-opens-on-a-chain-your-app-added) |
+| "It says I am not connected" | Rabby or Ambire is locked. [Show your list of wallets](#the-wallet-is-locked) |
+| "It is stuck" | MetaMask or Rainbow is locked. [Say that the wallet waits](#the-wallet-is-locked) |
+
+## It asks for two signatures
+
+Rabby signs calls one by one. The others run an approval and a deposit as one, on the chains where
+they can. [`Tx.plan`](/reference/tx/plan/) asks the wallet, and gives one step per signature:
+
+```ts title="deposit.ts" {7,9-10}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const deposit = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    // one step for both calls in a wallet that batches, two steps in Rabby
+    const steps = yield* Tx.plan(calls);
+    for (const step of steps) {
+      const pending = yield* Tx.submit(step); // the wallet asks its user
+      yield* Tx.wait(pending);
+    }
+  });
+```
+
+Signed one by one, the approval stays when the deposit fails. In a batch, neither is kept.
+[A button with steps](/guides/transaction-button/) shows a row per signature, and asks again for
+the one that failed.
+
+## It cannot be confirmed, or fails without a reason
+
+Rainbow and Ambire run a transaction before they show it. When it would revert, their user can only
+refuse, and your app gets `SignerRejected`, as for any refusal. MetaMask sends a batch that
+reverts, and gives no proof of it: the wait ends with [`TxLost`](/reference/tx/failures/#txlost).
+
+Simulate first: the reason is there before the wallet opens.
+
+```ts {7}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, from: Address.Address) =>
+  Effect.gen(function* () {
+    // fails with `TxReverted`, and its reason, when a call would revert
+    yield* Tx.simulate(calls, { from });
+    return yield* Tx.send(calls);
+  });
+```
+
+## Nothing opens on a chain your app added
+
+MetaMask adds the chain, switches to it, then refuses every signature there with no window. Your
+app gets `SignerError` `"Unauthorized"`. Ask for the accounts again, from a button:
+[A chain just added to MetaMask](/reference/connection/switch-chain/#a-chain-just-added-to-metamask)
+has the code.
+
+## The wallet is locked
+
+- **Rabby and Ambire disconnect.** The [state](/reference/connection/state/) is `disconnected`, at
+  once and after a reload. Show your list of wallets.
+- **MetaMask and Rainbow stay connected.** A signature waits until the user types their password.
+  While it is pending, tell them to open their wallet.
+
+## Rainbow goes quiet
+
+- **It no longer follows the account.** When the user disconnects and connects again in the same
+  page, Rainbow stops saying that the account or the chain changed. A reload repairs it.
+- **A signature is never answered.** A request sent the moment another is answered can be lost.
+  When you ask for two signatures in a row, let the user ask for the second one again.
+
+{/* Written by the tests of the wallets, from here */}
+
+## Side by side
+
+What each extension did when ethect ran against it in a browser. How the page finds the
+wallet, and what a lock does, is known from the extensions alone: a profile of
+[`TestWallet`](/reference/testing/test-wallet/#profiles) does neither by itself.
+
+The same in all of them:
+
+- the page finds the wallet (EIP-6963)
+- a reload finds it connected, with no prompt
+- the page follows the account the user picks
+- a chain the app offers is added
+- messages and typed data are signed
+- typed data for another chain is signed, once ethect has switched the wallet to it
+
+|  | MetaMask | Rabby Wallet | Rainbow | Ambire |
+| --- | --- | --- | --- | --- |
+| Version tested | 13.61.1 | 0.94.21 | 1.6.3 | 7.3.2 |
+| An approval and a deposit | one signature | two signatures | one signature | one signature |
+| The same, on a chain the app added | refused, with no window | two signatures | two signatures | two signatures |
+| A transaction that reverts | sent, with its reason | sent, with its reason | not sent, the user can only refuse | not sent, the user can only refuse |
+| A batch that reverts | sent, and the wallet cannot prove it reverted | no batch | not sent, the user can only refuse | not sent, the user can only refuse |
+| Locked while the page is open | a signature waits | disconnected | a signature waits | disconnected |
+| Locked when the page comes back | connected | disconnected | connected | disconnected |
+
+### MetaMask
+
+- **Batches.** The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.
+- **A batch that reverts.** It says a batch that reverted failed with status 500, and gives no receipt. It says the same of one that was sped up and mined, so `Tx.wait` ends with `TxLost`: look in the wallet before you send again.
+- **A chain your app added.** It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).
+- **Locked.** It says nothing to the app: the connection stays, and a request waits for the password.
+- **Locked, after a reload.** It gives its accounts to a page it knows, locked or not.
+- **Direct requests.** It refuses a batch for another chain than the one it is on.
+
+### Rabby Wallet
+
+- It has no EIP-5792: the user signs each call.
+- **Direct requests.** A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in the `originalError` of its `data`.
+
+### Rainbow
+
+- **Permissions.** It has no method to read them. Given its permission back, it disconnects the page, and answers -32603 all the same.
+- **A transaction that reverts.** It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.
+- **Batches.** The first batch asks the user to upgrade their account.
+- **A batch that reverts.** The same: it is not sent, and the user can only refuse.
+- **A chain your app added.** It batches on the chains it has a contract on, and on no other.
+- **Locked.** It answers for its account while it is locked, and a request to sign waits for the password.
+- **Locked, after a reload.** It answers for its account while it is locked.
+- **Direct requests.** It asks its user to sign for an account it does not hold. The id of a batch is a hash.
+
+### Ambire
+
+- **Permissions.** It names no permission before the app asked for one with `wallet_requestPermissions`.
+- **A transaction that reverts.** It runs a transaction first, and does not let the user sign one that would revert.
+- **Batches.** It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.
+- **A batch that reverts.** It runs a batch first, and does not let the user sign one that would revert.
+- **A chain your app added.** On a chain it was just given it has no batch: each call is a transaction.
+- **Direct requests.** The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch.
+
+## Codes
+
+`Connection`, `Signer` and `Tx` read these for you. You need them when your program
+[talks to a wallet directly](/guides/wallets/).
+
+| The wallet is asked for | MetaMask | Rabby Wallet | Rainbow | Ambire |
+| --- | --- | --- | --- | --- |
+| a signature the user refuses | `4001` | `4001` | `4001` | `4001` |
+| a transaction the user refuses | `4001` | `4001` | `4001` | `4001` |
+| a signature of an account it does not hold | `4100` | `-32602` | asks the user | `4100` |
+| typed data for another chain than the one it is on | `-32603` | `-32602` | `-32600` | `-32600` |
+| a switch to a chain it does not know | `4902` | `-32603` | `-32600` | `4902` |
+| a method it does not have | `-32601` | `-32601` | `-32004` | `-32601` |
+| the status of a batch it does not know | `5730` | `-32601` | `5730` | `-32602` |
+| a batch on a chain it does not know | `-32602` | `-32601` | `5710` | `4901` |
+| a batch with a capability it does not have | `5700` | `-32601` | `5700` | asks the user |
+
+{/* to here */}

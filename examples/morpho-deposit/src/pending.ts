@@ -41,33 +41,26 @@ export type Progress =
 export type Tell = (progress: Progress) => void;
 
 /** Another wallet than the one that took the batch: it cannot say, and the batch may be mined. */
-export const isUnknown = (error: unknown) => {
-  if (!(error instanceof Signer.Error)) return false;
-  if (error.reason === "UnknownBatch") return true;
-  // Until a wallet that never heard of batches gives `UnknownBatch` too: it refuses the method.
-  return (
-    error.cause instanceof RpcError.RpcError &&
-    /^(MethodNotFound|MethodNotSupported|UnsupportedMethod)$/.test(error.cause.reason._tag)
-  );
-};
+export const isUnknown = (error: unknown) =>
+  error instanceof Tx.Lost && error.reason === "unknownBatch";
 
 /** Failures that do not say whether a transaction counts: the user looks in their wallet. */
 export const isOpen = (error: unknown) => {
-  if (error instanceof Tx.Dropped) return error.replacedBy === undefined;
+  if (error instanceof Tx.Lost) return true;
   if (!(error instanceof Signer.Error)) return error instanceof TransportError.TransportError;
   // A wallet that refuses says so. One that is gone, or says nothing readable, may have sent it.
   const isSilent = error.reason === "Unknown" && !(error.cause instanceof RpcError.RpcError);
-  return isSilent || error.reason === "Disconnected" || isUnknown(error);
+  return isSilent || error.reason === "Disconnected";
 };
 
 /**
- * Waits for the outcome: in a block, reverted, or dropped. Any other failure says that nobody could
- * tell, so it asks again, but for a wallet that does not know the batch.
+ * Waits for the outcome: in a block, reverted, or dropped. After any other failure it asks again,
+ * but for a transaction that is lost: asking again changes nothing.
  */
 export const settle = (pending: Tx.Pending) =>
   Tx.wait(pending, { errors }).pipe(
     Effect.retry({
-      while: (error) => !Tx.isOutcome(error) && !isUnknown(error),
+      while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
       schedule: Schedule.spaced("3 seconds"),
     }),
   );

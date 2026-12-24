@@ -6,9 +6,9 @@
  *
  * Checkers: `tsc` (TypeScript 7, the workspace compiler), `bun` (`bun check`) and `tsrs` (the
  * Rust port, which `vp check` also runs through its linter).
- * Projects: `@ethect/core` with its tests, and this package's fixtures, which use the built
- * declarations through the `exports` map as an application would, once under Node's module
- * resolution and once under a bundler's. The library has to be built first.
+ * Projects: `@ethect/core` and `@ethect/walletconnect` with their tests, and this package's
+ * fixtures, which use the built declarations through the `exports` map as an application would,
+ * once under Node's module resolution and once under a bundler's. Both have to be built first.
  *
  * Then the declarations: `tsconfig.declarations.json` compiles `src/exported` with
  * `declaration: true`, as a library or a `composite` package of a monorepo is compiled. Each of
@@ -16,8 +16,9 @@
  * module it does not import: that type has to be named through a path of the package's `exports`,
  * which has one for each module that exports types. Every checker reports a type that cannot be
  * (TS2883, TS4023). The two that write files, `tsc` and `tsrs`, also emit the declarations: what
- * they wrote must import nothing by a path into a package, and must type-check when it is read
- * back as a dependency reads it (`tsconfig.emitted.json`).
+ * they wrote must import nothing by a path into a package, must say `Receipt` for a receipt and
+ * not its fields, and must type-check when it is read back as a dependency reads it
+ * (`tsconfig.emitted.json`).
  *
  * Then the programs that are alone: each file of `src/exported/alone` is compiled the same way,
  * as a program of its own. None imports `@ethect/core` itself: one imports another entry point,
@@ -25,12 +26,17 @@
  * through a module the program has loaded: a public type declared in a private file is found
  * only if what the program imports loads its module. In one program with the files above, some
  * file always does. Alone, a program finds out.
+ *
+ * Then the table of the docs that says what to provide for each service an error names: the
+ * words are those of each checker, and what the page gives makes the program compile
+ * (`missing.ts`).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as Missing from "./missing.ts";
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(packageDir, "../..");
@@ -39,6 +45,7 @@ const require = createRequire(join(packageDir, "package.json"));
 /** A project's directory, or its `tsconfig` file when it is not `tsconfig.json`. */
 const PROJECTS = [
   "packages/core",
+  "packages/walletconnect",
   "packages/type-tests",
   "packages/type-tests/tsconfig.bundler.json",
 ];
@@ -150,6 +157,23 @@ const pathsIn = (directory: string): ReadonlyArray<string> =>
   );
 
 /**
+ * The declarations that spell out the fields of a receipt. What a compiler writes for a value is
+ * what an editor shows over it: a receipt has a name, and is shown by it.
+ */
+const spelledIn = (directory: string): ReadonlyArray<string> =>
+  filesIn(directory).flatMap((file) =>
+    /\bcumulativeGasUsed\??: bigint\b/.test(readFileSync(file, "utf8"))
+      ? [`${relative(repoRoot, file)} spells out a receipt, where it could say \`Receipt\``]
+      : [],
+  );
+
+/** What is wrong with the declarations that were emitted. */
+const wrongIn = (directory: string): ReadonlyArray<string> => [
+  ...pathsIn(directory),
+  ...spelledIn(directory),
+];
+
+/**
  * The project of one file of `src/exported/alone`: the options of the declarations project,
  * and that file as the whole program. It is emitted beside the others, to be read back with them.
  */
@@ -177,8 +201,9 @@ const aloneProjectsOf = (): ReadonlyArray<string> =>
     .map((name) => aloneProject(join(repoRoot, ALONE, name)));
 
 const main = (): number => {
-  if (!existsSync(join(repoRoot, "packages/core/dist/index.d.mts"))) {
-    console.error("packages/core/dist is missing: run `vp run -r build` first.");
+  for (const built of ["packages/core/dist", "packages/walletconnect/dist"]) {
+    if (existsSync(join(repoRoot, built, "index.d.mts"))) continue;
+    console.error(`${built} is missing: run \`vp run -r build\` first.`);
     return 1;
   }
   // a checker that cannot run is a failure in CI, where every one of them is installed
@@ -219,7 +244,7 @@ const main = (): number => {
     }
     failures += 1;
     if (found.length > 0) {
-      console.log(`FAIL  ${cell}  (a path in what was emitted)`);
+      console.log(`FAIL  ${cell}  (what was emitted)`);
       console.log(report(found.join("\n")));
     }
     if (failed.length > 0) {
@@ -236,11 +261,33 @@ const main = (): number => {
     return false;
   };
 
+  const table = Missing.rows(repoRoot);
+  const gaps = Missing.unmatched(repoRoot, table);
+  if (gaps.length > 0) {
+    failures += 1;
+    console.log(`FAIL  ${"the page".padEnd(13)} what is missing\n${report(gaps.join("\n"))}`);
+  }
+  const missing = gaps.length > 0 ? undefined : Missing.projects(packageDir, table);
+
   const alone = aloneProjectsOf();
   const each = `${ALONE} (${alone.length} programs, each alone)`;
   for (const checker of selectedCheckers(process.argv.slice(2))) {
     for (const project of PROJECTS) {
       run(checker, project, [checker.command(join(repoRoot, project))]);
+    }
+    if (missing !== undefined) {
+      const label = `what is missing, as the docs say it (${table.length} names)`;
+      const command = checker.command(missing.without);
+      if (!("unavailable" in command)) {
+        const [bin = "", ...args] = command;
+        const { stdout, stderr } = spawnSync(bin, args, { cwd: repoRoot, encoding: "utf8" });
+        const wrong = Missing.misquoted(table, `${stdout}${stderr}`);
+        if (wrong.length > 0) {
+          failures += 1;
+          console.log(`FAIL  ${checker.label.padEnd(13)} ${label}\n${report(wrong.join("\n"))}`);
+        }
+      }
+      run(checker, label, [checker.command(missing.provided)]);
     }
     const { emit } = checker;
     if (emit === undefined) {
@@ -251,9 +298,9 @@ const main = (): number => {
     // what an earlier checker emitted is not what this one is asked about
     rmSync(emittedDir, { recursive: true, force: true });
     const emitted = run(checker, DECLARATIONS, [emit(join(repoRoot, DECLARATIONS))], () =>
-      pathsIn(emittedDir),
+      wrongIn(emittedDir),
     );
-    const emittedAlone = run(checker, each, alone.map(emit), () => pathsIn(emittedDir));
+    const emittedAlone = run(checker, each, alone.map(emit), () => wrongIn(emittedDir));
     if (emitted && emittedAlone) run(checker, EMITTED, [checker.command(join(repoRoot, EMITTED))]);
   }
   if (skipped > 0) console.log(`\n${skipped} check(s) skipped: not every checker is installed.`);

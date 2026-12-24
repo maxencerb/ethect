@@ -2,15 +2,16 @@
 // Sidebar tree for the docs site, imported by `astro.config.mjs`, by `Sidebar.astro` and by the
 // llms outputs.
 //
-// It is written in three parts, in the order a reader needs them. `Sidebar.astro` draws a
+// It is written in four parts, in the order a reader needs them. `Sidebar.astro` draws a
 // separator with a title before each part that has one:
 //
-//   (no title)   what is read first: Introduction, Guides, Concepts
-//   Reference    the API of `@ethect/core`, in sections named after what a program does:
-//                Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values
-//                and errors, and Testing for `@ethect/core/testing`
-//   JSON-RPC     the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
-//                definitions and its wire types
+//   (no title)      what is read first: Introduction, Guides, Concepts
+//   Reference       the API of `@ethect/core`, in sections named after what a program does:
+//                   Contracts, Reading and sending, Wallets and signing, Smart accounts for
+//                   `@ethect/core/erc4337`, Nodes and chains, Values and errors, and Testing for `@ethect/core/testing`
+//   WalletConnect   the package `@ethect/walletconnect`, by side: an app, a wallet, and the relay
+//   JSON-RPC        the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
+//                   definitions and its wire types
 //
 // A module is a row of its section: a plain name a newcomer can read, with the name of the API
 // as its badge, since that name is what is typed (`Functions` + `Fn`). A module of one page is
@@ -47,6 +48,7 @@ export const parts = [
           { label: "Quick start", slug: "getting-started/quick-start" },
           { label: "Coming from viem", slug: "getting-started/coming-from-viem" },
           { label: "Example apps", slug: "getting-started/examples" },
+          { label: "Bundle size", slug: "getting-started/bundle-size" },
         ],
       },
       {
@@ -63,6 +65,7 @@ export const parts = [
               { label: "Decode and watch events", slug: "guides/events" },
               { label: "Errors", slug: "guides/errors" },
               { label: "Amounts and decimals", slug: "guides/amounts" },
+              { label: "Deploy a contract", slug: "guides/deploy" },
             ],
           },
           // What a read keeps, under the word a reader looks for: the common case first, then
@@ -89,23 +92,38 @@ export const parts = [
             label: "In a browser",
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
+              { label: "Connect with WalletConnect", slug: "guides/walletconnect" },
+              { label: "Make a WalletConnect wallet", slug: "guides/walletconnect-wallet" },
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
+              { label: "Coinbase Wallet with a passkey", slug: "guides/coinbase-wallet" },
+              { label: "Sign in with Ethereum", slug: "guides/sign-in" },
+              { label: "An app inside Safe{Wallet}", slug: "guides/inside-a-safe" },
+              { label: "Send from a Safe", slug: "guides/send-from-a-safe" },
               { label: "A button with steps", slug: "guides/transaction-button" },
+              { label: "When a send fails", slug: "guides/send-errors" },
+              { label: "Bridge to an L2", slug: "guides/bridge" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
+              { label: "What each wallet does", slug: "guides/what-wallets-do" },
+              { label: "Smart accounts and passkeys", slug: "guides/smart-accounts" },
             ],
           },
           {
             label: "Scripts and bots",
             items: [
+              { label: "Batch from a key", slug: "guides/batch-from-a-key" },
+              { label: "Use a seed phrase", slug: "guides/seed-phrases" },
+              { label: "Send blobs", slug: "guides/blobs" },
               { label: "How nonces are managed", slug: "guides/nonces" },
               { label: "An indexer that survives reorgs", slug: "guides/indexer" },
               { label: "Simulate before sending", slug: "guides/simulation" },
               { label: "Send fast", slug: "guides/fast-sending" },
               { label: "Several chains", slug: "guides/multi-chain" },
+              { label: "A gasless treasury", link: "/guides/smart-accounts/#from-a-server" },
               { label: "Resolve ENS names", slug: "guides/names" },
               { label: "Testing", slug: "guides/testing" },
+              { label: "A wallet for development", slug: "guides/browser-wallet" },
             ],
           },
         ],
@@ -139,6 +157,7 @@ export const parts = [
               { label: "rules", slug: "reference/contract/rules" },
             ],
           },
+          { label: "Deployments", badge: "Deploy", slug: "reference/deploy" },
           { label: "ERC-20 token", badge: "Erc20", slug: "reference/standards/erc20" },
           { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },
@@ -231,9 +250,11 @@ export const parts = [
               { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
               { label: "Reader: direct, your own", slug: "reference/call/reader" },
               { label: "batching", slug: "reference/call/batching" },
+              { label: "ccipRead", slug: "reference/call/ccip-read" },
               { label: "caching, rule, Store", slug: "reference/call/caching" },
               { label: "cacheOf, keyOf", slug: "reference/call/cache" },
               { label: "dehydrate, recorded, hydrate", slug: "reference/call/dehydrate" },
+              { label: "suffix, attribution", slug: "reference/call/suffix" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },
             ],
@@ -249,10 +270,28 @@ export const parts = [
               { label: "plan", slug: "reference/tx/plan" },
               { label: "submit", slug: "reference/tx/submit" },
               { label: "wait", slug: "reference/tx/wait" },
+              { label: "Speed up or cancel", slug: "reference/tx/speed-up" },
               { label: "receipt", slug: "reference/tx/receipt" },
+              { label: "Storing a pending", slug: "reference/tx/storing" },
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
+              { label: "GasMargin", slug: "reference/tx/gas-margin" },
               { label: "simulate", slug: "reference/tx/simulate" },
+              { label: "estimate", slug: "reference/tx/estimate" },
+              { label: "preview", slug: "reference/tx/preview" },
+            ],
+          },
+          {
+            label: "Blobs",
+            badge: "Blob",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/blob" },
+              { label: "fromBytes, toBytes", slug: "reference/blob/from-bytes" },
+              { label: "sidecar", slug: "reference/blob/sidecar" },
+              { label: "kzg", slug: "reference/blob/kzg" },
+              { label: "ofTransaction, beacon", slug: "reference/blob/of-transaction" },
+              { label: "attach, detach", slug: "reference/blob/attach" },
             ],
           },
           { label: "Blocks", badge: "Block", slug: "reference/block" },
@@ -267,7 +306,7 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/signer" },
-              { label: "privateKey", slug: "reference/signer/private-key" },
+              { label: "privateKey, generatePrivateKey", slug: "reference/signer/private-key" },
               { label: "fromSign", slug: "reference/signer/from-sign" },
               { label: "make", slug: "reference/signer/make" },
               { label: "all", slug: "reference/signer/all" },
@@ -278,6 +317,20 @@ export const parts = [
               { label: "signMessage", slug: "reference/signer/sign-message" },
               { label: "signTypedData", slug: "reference/signer/sign-typed-data" },
               { label: "signTransaction", slug: "reference/signer/sign-transaction" },
+              { label: "signAuthorization", slug: "reference/signer/sign-authorization" },
+            ],
+          },
+          { label: "Typed data", badge: "TypedData", slug: "reference/signer/typed-data" },
+          {
+            label: "Seed phrases",
+            badge: "Mnemonic",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/mnemonic" },
+              { label: "signer", slug: "reference/mnemonic/signer" },
+              { label: "generate", slug: "reference/mnemonic/generate" },
+              { label: "make", slug: "reference/mnemonic/make" },
+              { label: "privateKey, toSeed, path", slug: "reference/mnemonic/private-key" },
             ],
           },
           {
@@ -293,6 +346,7 @@ export const parts = [
               { label: "connected", slug: "reference/signing/connected" },
             ],
           },
+          { label: "Keystore files", badge: "Keystore", slug: "reference/keystore" },
           {
             label: "Signatures",
             badge: "Signature",
@@ -305,12 +359,62 @@ export const parts = [
               { label: "recoverMessage", slug: "reference/signature/recover-message" },
               { label: "recoverTypedData", slug: "reference/signature/recover-typed-data" },
               { label: "recover", slug: "reference/signature/recover" },
+              { label: "recoverAuthorization", slug: "reference/signature/recover-authorization" },
               { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
               { label: "toCompact, fromCompact", slug: "reference/signature/to-compact" },
               { label: "hashMessage, hashTypedData", slug: "reference/signature/hash-message" },
             ],
           },
+          {
+            label: "Sign in with Ethereum",
+            badge: "Siwe",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/siwe" },
+              { label: "signIn", slug: "reference/siwe/sign-in" },
+              { label: "connect", slug: "reference/siwe/connect" },
+              { label: "nonce, Nonces", slug: "reference/siwe/nonces" },
+              { label: "verify", slug: "reference/siwe/verify" },
+              { label: "make", slug: "reference/siwe/make" },
+              { label: "parse", slug: "reference/siwe/parse" },
+              { label: "Capabilities (Recap)", slug: "reference/siwe/recap" },
+            ],
+          },
+          {
+            label: "Accounts that run code",
+            badge: "Delegation",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/delegation" },
+              { label: "batching", slug: "reference/delegation/batching" },
+              { label: "set, revoke", slug: "reference/delegation/set" },
+              { label: "of, fromCode, toCode", slug: "reference/delegation/of" },
+              { label: "check, digest", slug: "reference/delegation/check" },
+            ],
+          },
+          {
+            label: "Transaction bytes",
+            badge: "Transaction",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/transaction" },
+              { label: "parse", slug: "reference/transaction/parse" },
+              { label: "sender", slug: "reference/transaction/sender" },
+              { label: "serialize", slug: "reference/transaction/serialize" },
+              { label: "digest", slug: "reference/transaction/digest" },
+              { label: "hash", slug: "reference/transaction/hash" },
+            ],
+          },
           { label: "Installed wallets", badge: "Wallets", slug: "reference/wallets" },
+          {
+            label: "Coinbase passkey wallet",
+            badge: "CoinbaseWallet",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/coinbase" },
+              { label: "Popup", slug: "reference/coinbase/popup" },
+            ],
+          },
           {
             label: "Wallet connection",
             badge: "Connection",
@@ -318,13 +422,80 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/connection" },
               { label: "layer", slug: "reference/connection/layer" },
+              { label: "remembered", slug: "reference/connection/remembered" },
               { label: "State", slug: "reference/connection/state" },
               { label: "connect", slug: "reference/connection/connect" },
               { label: "switchChain", slug: "reference/connection/switch-chain" },
+              { label: "watchAsset", slug: "reference/connection/watch-asset" },
               { label: "toCookie", slug: "reference/connection/cookie" },
               { label: "toJson", slug: "reference/connection/json" },
             ],
           },
+          {
+            label: "Safe accounts",
+            badge: "Safe",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/safe" },
+              { label: "Safe.signer, proposer", slug: "reference/safe/signer" },
+              { label: "Safe.prepare, nextNonce", slug: "reference/safe/prepare" },
+              { label: "Safe.waiting, describe", slug: "reference/safe/waiting" },
+              { label: "Safe.sign", slug: "reference/safe/sign" },
+              { label: "Safe.propose", slug: "reference/safe/propose" },
+              { label: "Safe.execute", slug: "reference/safe/execute" },
+              { label: "Safe.status, changes", slug: "reference/safe/status" },
+              { label: "Safe.info, Contract", slug: "reference/safe/info" },
+              { label: "Safe.messageTypedData", slug: "reference/safe/message" },
+              { label: "Safe.predict, deploy", slug: "reference/safe/deploy" },
+              { label: "The queue", slug: "reference/safe/queue" },
+            ],
+          },
+          {
+            label: "Inside Safe{Wallet}",
+            badge: "SafeApp",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/safe/app" },
+              { label: "layer", slug: "reference/safe/app/layer" },
+              { label: "wallets", slug: "reference/safe/app/wallets" },
+              { label: "info", slug: "reference/safe/app/info" },
+              { label: "status", slug: "reference/safe/app/status" },
+              { label: "signedMessage", slug: "reference/safe/app/signed-message" },
+            ],
+          },
+        ],
+      },
+      {
+        label: "Smart accounts",
+        items: [
+          { label: "Overview", slug: "reference/erc4337" },
+          {
+            label: "Smart accounts",
+            badge: "SmartAccount",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/erc4337/smart-account" },
+              { label: "signer, sponsored", slug: "reference/erc4337/smart-account/signer" },
+              { label: "coinbase", slug: "reference/erc4337/smart-account/coinbase" },
+              { label: "simple7702", slug: "reference/erc4337/smart-account/simple7702" },
+              { label: "An account of your own", slug: "reference/erc4337/smart-account/custom" },
+            ],
+          },
+          { label: "Bundlers", badge: "Bundler", slug: "reference/erc4337/bundler" },
+          { label: "Paymasters", badge: "Paymaster", slug: "reference/erc4337/paymaster" },
+          { label: "Passkeys", badge: "Passkey", slug: "reference/erc4337/passkey" },
+          {
+            label: "User operations",
+            badge: "UserOperation",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/erc4337/user-operation" },
+              { label: "prepare, sign, send", slug: "reference/erc4337/user-operation/prepare" },
+              { label: "refused", slug: "reference/erc4337/user-operation/refused" },
+              { label: "hash, pack, logs", slug: "reference/erc4337/user-operation/hash" },
+            ],
+          },
+          { label: "Entry points", badge: "EntryPoint", slug: "reference/erc4337/entry-point" },
         ],
       },
       {
@@ -370,6 +541,37 @@ export const parts = [
               { label: "name", slug: "reference/ens/name" },
               { label: "text", slug: "reference/ens/text" },
               { label: "avatar", slug: "reference/ens/avatar" },
+              { label: "records", slug: "reference/ens/records" },
+              { label: "resolver", slug: "reference/ens/resolver" },
+              { label: "normalize, namehash", slug: "reference/ens/normalize" },
+            ],
+          },
+          // An entry point of its own, with several modules: each row is one, with its badge.
+          {
+            label: "OP Stack",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/op-stack" },
+              { label: "Deposits", badge: "Deposit", slug: "reference/op-stack/deposit" },
+              { label: "Withdrawals", badge: "Withdrawal", slug: "reference/op-stack/withdrawal" },
+              { label: "Withdrawal.status", slug: "reference/op-stack/withdrawal/status" },
+              { label: "Withdrawal.prove", slug: "reference/op-stack/withdrawal/prove" },
+              { label: "Transaction costs", badge: "Fee", slug: "reference/op-stack/fee" },
+              {
+                label: "The portal",
+                badge: "OptimismPortal",
+                slug: "reference/op-stack/optimism-portal",
+              },
+              {
+                label: "The fee oracle",
+                badge: "GasPriceOracle",
+                slug: "reference/op-stack/gas-price-oracle",
+              },
+              {
+                label: "A bridged token",
+                badge: "MintableErc20",
+                slug: "reference/op-stack/mintable-erc20",
+              },
             ],
           },
         ],
@@ -411,7 +613,44 @@ export const parts = [
           { label: "AnvilNode.placeMulticall3", slug: "reference/testing/place-multicall3" },
           { label: "MockProvider", slug: "reference/testing/mock-provider" },
           { label: "TestWallet", slug: "reference/testing/test-wallet" },
+          { label: "TestWallet.profiles", slug: "reference/testing/profiles" },
+          { label: "TestSafe", slug: "reference/testing/test-safe" },
           { label: "TestSigner", slug: "reference/testing/test-signer" },
+          { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
+          { label: "TestBundler", slug: "reference/testing/test-bundler" },
+          { label: "TestPasskey", slug: "reference/testing/test-passkey" },
+        ],
+      },
+    ],
+  },
+  // The package `@ethect/walletconnect`, and only it. Every page of it is under `/walletconnect/`.
+  {
+    title: "WalletConnect",
+    note: "@ethect/walletconnect",
+    groups: [
+      {
+        label: "WalletConnect in an app",
+        items: [
+          { label: "Overview", badge: "WalletConnect", slug: "walletconnect" },
+          { label: "connect", slug: "walletconnect/connect" },
+          { label: "Session", slug: "walletconnect/session" },
+          { label: "wallets", slug: "walletconnect/wallets" },
+        ],
+      },
+      {
+        label: "WalletConnect in a wallet",
+        items: [
+          { label: "Overview", badge: "Wallet", slug: "walletconnect/wallet" },
+          { label: "Proposal", slug: "walletconnect/wallet/proposal" },
+          { label: "Request", slug: "walletconnect/wallet/request" },
+          { label: "Session", slug: "walletconnect/wallet/session" },
+        ],
+      },
+      {
+        label: "WalletConnect relay",
+        items: [
+          { label: "The relay", badge: "Relay", slug: "walletconnect/relay" },
+          { label: "A relay server", badge: "RelayServer", slug: "walletconnect/server" },
         ],
       },
     ],
@@ -610,6 +849,8 @@ export const parts = [
               { label: "Txpool", slug: "rpc/txpool" },
               { label: "Net", slug: "rpc/net" },
               { label: "Web3", slug: "rpc/web3" },
+              { label: "BundlerRpc", slug: "rpc/bundlerrpc" },
+              { label: "PaymasterRpc", slug: "rpc/paymasterrpc" },
             ],
           },
         ],
@@ -705,6 +946,13 @@ export const parts = [
               { label: "WalletCapabilities", slug: "rpc/types/wallet-capabilities" },
               { label: "WalletAsset", slug: "rpc/types/wallet-asset" },
               { label: "SubAccount", slug: "rpc/types/sub-account" },
+            ],
+          },
+          {
+            label: "Smart accounts",
+            items: [
+              { label: "UserOperation", slug: "rpc/types/user-operation" },
+              { label: "PaymasterData", slug: "rpc/types/paymaster-data" },
             ],
           },
         ],

@@ -173,8 +173,7 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
 
 A read follows the rule of its function: [`cache`](/reference/fn/view/#definitioncache-optional) on
 its definition, or [`Call.rule`](/reference/call/caching/#rule) in the program. A function that says
-nothing has no rule: it is read past the cache, as before rules existed, and a read of
-`balanceOf` costs what it cost. A rule that keeps nothing, `cache: { timeToLive: 0 }`, is still
+nothing has no rule: it is read past the cache, and each read of `balanceOf` asks the node. A rule that keeps nothing, `cache: { timeToLive: 0 }`, is still
 a rule: a read on its way is shared. A read at a block hash goes through the memory with a rule
 or none, unless the function is off: see
 [At a block hash](/reference/call/caching/#at-a-block-hash). Two words change one read, or every

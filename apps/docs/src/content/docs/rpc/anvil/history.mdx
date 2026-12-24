@@ -6,13 +6,13 @@ description: The five methods that save the chain and bring it back. Snapshots t
 The five methods that save the chain and bring it back: snapshots to revert to, the whole state
 as a blob to load again, and a rollback of the latest blocks.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`snapshot`](#snapshot) | `anvil_snapshot` | `Hex` | Saves the state of the chain and returns an id. |
-| [`revert`](#revert) | `anvil_revert` | `boolean` | Brings the chain back to a snapshot. |
-| [`dumpState`](#dumpstate) | `anvil_dumpState` | `Hex` | The state of the chain as one blob. |
-| [`loadState`](#loadstate) | `anvil_loadState` | `boolean` | Merges a dumped state into the chain. |
-| [`rollback`](#rollback) | `anvil_rollback` | `null` | Removes the latest blocks, one by default. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`snapshot`](#snapshot) | `Hex` | Saves the state of the chain and returns an id. |
+| [`revert`](#revert) | `boolean` | Brings the chain back to a snapshot. |
+| [`dumpState`](#dumpstate) | `Hex` | The state of the chain as one blob. |
+| [`loadState`](#loadstate) | `boolean` | Merges a dumped state into the chain. |
+| [`rollback`](#rollback) | `null` | Removes the latest blocks, one by default. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). To
 replace the latest blocks with other ones, use [`Anvil.reorg`](/rpc/anvil/reorg/).
@@ -68,6 +68,8 @@ const undone = Effect.gen(function* () {
   not know the snapshot.
 - Reverting spends the snapshot and every snapshot taken after it: a second `revert` to any of
   them returns `false`. Take a new snapshot to revert to the same point again.
+- A signer with a local key takes a revert for a reorg, and sends again what the chain lost. Call
+  [`Signer.Nonces.reset`](/reference/signer/nonces/#reset) after it.
 
 ## dumpState
 

@@ -282,7 +282,7 @@ export const layer = (
   );
 
 /**
- * A transport that POSTs each call to `url`, for the chain it is piped into:
+ * Transport: POSTs each call to `url`, for the chain it is piped into:
  * `base.pipe(Transport.http(url))`.
  *
  * It uses the `HttpClient` in context, so the runtime's client (fetch, undici)

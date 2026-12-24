@@ -1,0 +1,80 @@
+---
+title: Mnemonic.generate
+description: Makes a new seed phrase of 12 words, or as many as asked, from the random bytes of the platform.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Makes a new seed phrase of 12 words, or as many as asked, from the random bytes of the
+platform.
+
+## Usage
+
+```ts {7,10}
+import { Console, Effect, Redacted } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+const program = Effect.gen(function* () {
+  // Effect<Mnemonic.Mnemonic>: it cannot fail
+  const phrase = yield* Mnemonic.generate(english);
+  // The phrase is a secret: taken out here, to be shown once to the person who writes it down.
+  yield* Console.log("Write these words down, in this order:");
+  yield* Console.log(Redacted.value(phrase));
+  return phrase;
+});
+```
+
+Run this on your own machine. In CI or on a server, what is printed stays in the logs.
+
+It is an effect: each time it is run, it gives another phrase. The phrase is ready to use: it
+does not need [`Mnemonic.make`](/reference/mnemonic/make/).
+
+If you need an account and no phrase, use
+[`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey): it ships no
+word list.
+
+## Returns
+
+`Effect<Mnemonic.Mnemonic>`
+
+The words, with the separator of their list between two: a space, or the ideographic space in
+Japanese.
+
+## Parameters
+
+### wordlist
+
+- **Type:** `Mnemonic.Wordlist`
+
+The list the words are taken from: see [the word lists](/reference/mnemonic/#the-word-lists).
+
+### options.words (optional)
+
+- **Type:** `12 | 15 | 18 | 21 | 24`
+- **Default:** `12`
+
+| Words | Random bits |
+| --- | --- |
+| 12 | 128 |
+| 15 | 160 |
+| 18 | 192 |
+| 21 | 224 |
+| 24 | 256 |
+
+## Behavior
+
+- **The random bytes are those of Effect's `WebCrypto`**: `globalThis.crypto`, unless the
+  program provides another one. A test gives bytes of its own, and gets the same phrase each
+  time.
+- **A platform without `crypto.getRandomValues` is a defect.** There is no other source to
+  fall back on.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program" method="crypto.getRandomValues">16 bytes for 12 words, 32 for 24</Request>
+  <Request to="program">the first bits of their SHA-256 are the checksum. Each 11 bits are a word. No request</Request>
+</Requests>

@@ -14,7 +14,7 @@ import {
   Tx,
 } from "../../../src/index.ts";
 
-import { Eth } from "../../../src/rpc.ts";
+import { type Authorization, Eth } from "../../../src/rpc.ts";
 
 // Values that are never read: the layers and the effects built from them are never run.
 const key = Redacted.make("never read");
@@ -25,7 +25,9 @@ const account: Signer.Account = {
   signMessage: never,
   signTypedData: never,
 };
+const authorizing: Signer.AuthorizingAccount = { ...account, signAuthorization: never };
 const call = {} as Call.Call<unknown, never>;
+type Local = Signer.Signer | Signer.Sender | Signer.Authorizer;
 const remote = Layer.empty as unknown as Layer.Layer<
   Signer.Signer | Signer.Sender,
   "down",
@@ -36,7 +38,7 @@ const remote = Layer.empty as unknown as Layer.Layer<
 describe("types of the local signers", () => {
   it("a key is a secret, and its layer can fail to be built", () => {
     expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<
-      Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>
+      Layer.Layer<Local | Signer.Digests, Signer.Error>
     >();
     expectTypeOf(Signer.privateKey).toBeCallableWith(key, { nonces: Signer.Nonces.serial });
     // @ts-expect-error a private key is never a plain string
@@ -53,13 +55,30 @@ describe("types of the local signers", () => {
       address: Address.zero,
       sign: (digest) => Effect.succeed(digest),
     });
-    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signer.Signer | Signer.Sender>>();
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Local | Signer.Digests>>();
     expectTypeOf(Signer.fromSign)
       .parameter(0)
       .toHaveProperty("sign")
       .toEqualTypeOf<(digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>>();
     // @ts-expect-error what signs a digest fails as a signer does
     void Signer.fromSign({ address: Address.zero, sign: () => Effect.fail("no") });
+  });
+
+  it("an account that signs authorizations is an Authorizer, and one that does not is none", () => {
+    expectTypeOf(Signer.make(authorizing)).toEqualTypeOf<Layer.Layer<Local>>();
+    expectTypeOf(Signer.make).toBeCallableWith(authorizing, { nonces: Signer.Nonces.serial });
+    const authorization = Signer.signAuthorization(Address.zero, { nonce: 0, everyChain: true });
+    expectTypeOf(authorization).toEqualTypeOf<
+      Effect.Effect<
+        Authorization.Authorization,
+        Signer.Rejected | Signer.Error | Transport.Error,
+        Signer.Authorizer | Transport.Transport
+      >
+    >();
+    const signed = authorization.pipe(Effect.provide(Signer.make(account)));
+    expectTypeOf<Effect.Services<typeof signed>>().toEqualTypeOf<
+      Signer.Authorizer | Transport.Transport
+    >();
   });
 
   it("a transaction to sign is flat, with its nonce and its gas decided", () => {
@@ -79,11 +98,18 @@ describe("types of the local signers", () => {
     expectTypeOf(Signer.all(Signer.make(account))).toEqualTypeOf<
       Layer.Layer<Signer.Signer | Signer.Sender>
     >();
+    // one of them authorizes, and signs digests: so do they together
     expectTypeOf(Signer.all(Signer.privateKey(key), Signer.make(account))).toEqualTypeOf<
-      Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>
+      Layer.Layer<Local | Signer.Digests, Signer.Error>
+    >();
+    expectTypeOf(Signer.all(Signer.make(authorizing), Signer.make(account))).toEqualTypeOf<
+      Layer.Layer<Local>
     >();
     expectTypeOf(Signer.all(Signer.privateKey(key), remote)).toEqualTypeOf<
-      Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error | "down", Transport.Transport>
+      Layer.Layer<Local | Signer.Digests, Signer.Error | "down", Transport.Transport>
+    >();
+    expectTypeOf(Signer.all(remote, Signer.make(account))).toEqualTypeOf<
+      Layer.Layer<Signer.Signer | Signer.Sender, "down", Transport.Transport>
     >();
     // each of them sends: a signer that only signs is not one of them
     // @ts-expect-error `Signing.privateKey` provides no `Signer.Sender`
@@ -103,7 +129,9 @@ describe("types of the local signers", () => {
     void Signer.Nonces.pipelined({});
     // @ts-expect-error a hole is filled or left
     void Signer.Nonces.pipelined({ inFlight: 16, gap: "skip" });
+    // a strategy that does not look at how many nonces a transaction takes is still one
     const own: Signer.Nonces = { use: (_account, _chainId, send) => send(0) };
+    expectTypeOf(own.use).parameter(3).toEqualTypeOf<number | undefined>();
     expectTypeOf<Signer.LocalOptions>().toEqualTypeOf<{ readonly nonces?: Signer.Nonces }>();
     expectTypeOf(Signer.make).toBeCallableWith(account, { nonces: own });
   });
@@ -154,6 +182,14 @@ describe("types of the local signers", () => {
     // @ts-expect-error with no chain and no transport, it does not compile
     const stuck: Answer<never> = Signer.capabilities().pipe(Effect.provide(signer));
     void [ready, stuck];
+  });
+
+  it("a counter that starts over needs the transport, whose chain it is on", () => {
+    expectTypeOf(Signer.Nonces.reset(Address.zero)).toEqualTypeOf<
+      Effect.Effect<void, Transport.Error, Transport.Transport>
+    >();
+    // the nonce that is missing is on the failure
+    expectTypeOf<Signer.Error["nonce"]>().toEqualTypeOf<number | undefined>();
   });
 
   it("how signed bytes go out is a reference: one function, replaced for what is inside", () => {

@@ -44,7 +44,7 @@ const toBase = Connection.switchChain(base);
 | knows the chain | switches | switches. The chain is not offered |
 | does not know it | fails with `SignerError` `"UnknownChain"` | is offered the chain, then switches |
 
-[`@ethect/core/chains`](/reference/chains/) has a few chains ready. One that is not there is
+[`@ethect/core/chains`](/reference/chains/) has more than thirty chains ready. One that is not there is
 written with [`Chain.make`](/reference/chain/):
 
 ```ts {5-11,13}
@@ -52,15 +52,15 @@ import { Chain, Connection } from "@ethect/core";
 
 // What the wallet shows the user, and where it will send their requests:
 // public URLs only.
-const katana = Chain.make({
-  id: 747474,
-  name: "Katana",
+const mine = Chain.make({
+  id: 99_999,
+  name: "My chain",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: ["https://rpc.katana.network"] },
-  explorers: [{ name: "Katanascan", url: "https://katanascan.com" }],
+  rpc: { http: ["https://rpc.my-chain.example"] },
+  explorers: [{ name: "My explorer", url: "https://my-chain.example" }],
 });
 
-const toKatana = Connection.switchChain(katana);
+const toMine = Connection.switchChain(mine);
 ```
 
 | The wallet is given | From |
@@ -72,6 +72,36 @@ const toKatana = Connection.switchChain(katana);
 The transport of your program is never given to the wallet. A chain piped into
 `Transport.http(url)` is offered with its public URLs, and not with `url`, which may hold a
 key.
+
+### A chain just added to MetaMask
+
+Your user adds the chain, clicks "Send", and no window opens. MetaMask refuses every signature on a
+chain it was just given, until your app asks for the accounts again. `Tx.send`, `Tx.submit` and
+`Signer.signMessage` fail with `SignerError` `"Unauthorized"`. A chain it already knew is not
+affected.
+
+For that failure, show a button, "Allow this chain in MetaMask":
+
+```ts {8}
+import { Effect } from "effect";
+import { Connection, Eip1193 } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+// MetaMask opens its connection window, with the accounts to allow.
+const allow = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  yield* Wallet.requestPermissions({ eth_accounts: {} }).pipe(
+    Effect.provide(Eip1193.layer(provider)),
+  );
+});
+```
+
+Once the user accepts, ask for the signature again. If they refuse, `allow` fails with an `RpcError`
+whose reason is `UserRejectedRequest`, and they stay connected.
+
+It is a [bug of MetaMask](https://github.com/MetaMask/metamask-extension/issues/47773), in 13.55.0
+and still in 13.61.1. `switchChain` succeeds and cannot warn you: `eth_accounts` and
+`wallet_getPermissions` answer as if the account was allowed.
 
 ### What it is for
 
@@ -103,10 +133,12 @@ for a wallet to add it.
 - **A switch is checked.** A wallet that answers yes and is still on another chain fails with
   `SignerError` `"ChainMismatch"`. The state then has the chain the wallet is on.
 - **A chain is offered once.** A wallet that still does not know the chain after it was
-  offered fails with `"UnknownChain"`.
+  offered fails with `"UnknownChain"`, and the message ends with the wallet's own words.
+- **Not every wallet says `4902`.** Rabby puts it inside a `-32603`, and Rainbow answers `-32600`.
+  Both are read as an unknown chain, and are offered it.
 - **A refusal changes nothing.** Whether the user refuses to switch or to add the chain, the
   failure is `SignerRejected` and the state is as it was.
-- **It waits for a reconnection.** While the state is `reconnecting` and
+- **It waits for a reconnection.** While
   [`reconnect`](/reference/connection/connect/#reconnect) runs, it waits for it to end.
 - **The chain of your program does not move.** Reads still go to the node of your
   [`Transport`](/reference/transport/). To read on the wallet's chain, write
@@ -116,10 +148,12 @@ for a wallet to add it.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerRejected` | | `4001`: the user refused to switch, or to add the chain |
+| `SignerRejected` | | `4001`: the user refused to switch, or to add the chain. Rainbow answers `-32003` for the second |
 | `SignerError` | `"Disconnected"` | no wallet is connected, or it answered `4900`, `4901` |
-| `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain, and no `Chain` was given. `cause` is the wallet's error |
+| `SignerError` | `"UnknownChain"` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain, and no `Chain` was given. `cause` is the wallet's error |
 | `SignerError` | `"ChainMismatch"` | the wallet said it switched, and is on another chain |
+| `SignerError` | `"RequestPending"` | the wallet is already asking its user something: tell them to open it |
+| `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet does not have the method |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`, or the `CodecError` of an answer that cannot be read |
 
 ## Under the hood
@@ -130,11 +164,11 @@ Only the wallet is asked.
 
 <Requests>
   <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
-  <Case when="4902, and a `Chain` was given">
+  <Case when="4902 or -32600, and a `Chain` was given">
     <Request to="wallet" method="wallet_addEthereumChain({ chainId, chainName, nativeCurrency, rpcUrls, blockExplorerUrls })" />
     <Request to="wallet" method="wallet_switchEthereumChain({ chainId })">again</Request>
   </Case>
-  <Case when="4902, and only an id" fails='`SignerError` `"UnknownChain"`' />
+  <Case when="4902 or -32600, and only an id" fails='`SignerError` `"UnknownChain"`' />
   <Case when="4001" fails="`SignerRejected`" />
   <Request to="wallet" method="eth_chainId">where the wallet is now: the state has it</Request>
   <Case when="another chain than asked" fails='`SignerError` `"ChainMismatch"`' />

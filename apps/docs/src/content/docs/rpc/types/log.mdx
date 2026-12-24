@@ -22,9 +22,9 @@ const emitters = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `Log.schema` | `Log.Log` | one log | [`Eth.getLogs`](/rpc/eth/get-logs/), [`Eth.getFilterChanges`](/rpc/eth/filters/#getfilterchanges), [`Eth.getFilterLogs`](/rpc/eth/filters/#getfilterlogs), [`Eth.subscribe.logs`](/rpc/eth/subscribe/logs/) |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `Log.schema`, `Log.Log` | one log | [`Eth.getLogs`](/rpc/eth/get-logs/), [`Eth.getFilterChanges`](/rpc/eth/filters/#getfilterchanges), [`Eth.getFilterLogs`](/rpc/eth/filters/#getfilterlogs), [`Eth.subscribe.logs`](/rpc/eth/subscribe/logs/) |
 
 A log is also what the `logs` of a [`Receipt`](/rpc/types/receipt/) hold, and the `logs`
 of a simulated call in [`Simulate`](/rpc/types/simulate/).

@@ -1,0 +1,107 @@
+---
+title: Seed phrases (Mnemonic)
+description: A seed phrase, or mnemonic, is 12 to 24 words that hold every key of a wallet. Make one, check one, and send from its accounts.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+A seed phrase, or mnemonic, is 12 to 24 words that hold every key of a wallet. Make one,
+check one, and send from its accounts.
+
+The words are those of [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki)
+and the keys are derived as
+[BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki) says, as in other
+wallets. Which account comes first depends on
+[the path a wallet uses](/guides/seed-phrases/#which-account-is-at-which-path).
+
+```ts title="accounts.ts" {9-10}
+import { Config, Effect, Layer } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+// The phrase is read from the environment as a secret, checked, and made a signer.
+export const Accounts = Layer.unwrap(
+  Effect.gen(function* () {
+    // a phrase that is not one stops here, before any key is derived
+    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    return Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] });
+  }),
+);
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Mnemonic.signer(mnemonic, options?)`](/reference/mnemonic/signer/) | layer | The accounts of a phrase as one signer. |
+| [`Mnemonic.generate(wordlist, options?)`](/reference/mnemonic/generate/) | function | A new phrase. |
+| [`Mnemonic.make(phrase, wordlist)`](/reference/mnemonic/make/) | function | Checks a phrase someone gives. |
+| [`Mnemonic.toSeed(mnemonic, options?)`](/reference/mnemonic/private-key/#toseed) | function | The seed every key of the phrase is derived from. |
+| [`Mnemonic.path(index)`](/reference/mnemonic/private-key/#path) | function | Where wallets derive the account at `index`: `m/44'/60'/0'/0/<index>`. |
+| [`Mnemonic.privateKey(seed, path)`](/reference/mnemonic/private-key/) | function | The private key at one path. |
+| `Mnemonic.Mnemonic` | type | A phrase that was checked: a `Redacted<string>` with a brand. `make` and `generate` are the two ways to one. |
+| `Mnemonic.Wordlist` | type | A list of 2048 words: its `name`, its `words` with one space between two, and the `separator` of a phrase. |
+| `Mnemonic.Options` | type | What a seed is made with beside the phrase: `passphrase`, optional and `Redacted`. |
+| [`Mnemonic.Error`](#failures) | error | The phrase is not one, or a key cannot be derived. Its `_tag` is `"MnemonicError"`, and `reason` says why. |
+
+## The word lists
+
+A list is an import of its own, so a program ships the ones it names and no other. They are
+the ten of BIP-39. The size is that of the words alone, gzipped.
+
+| Import | From | Gzipped |
+| --- | --- | --- |
+| `english` | `@ethect/core/mnemonic/english` | 6.4 kB |
+| `czech` | `@ethect/core/mnemonic/czech` | 7.1 kB |
+| `french` | `@ethect/core/mnemonic/french` | 7.6 kB |
+| `italian` | `@ethect/core/mnemonic/italian` | 7.3 kB |
+| `japanese` | `@ethect/core/mnemonic/japanese` | 7.3 kB |
+| `korean` | `@ethect/core/mnemonic/korean` | 8.2 kB |
+| `portuguese` | `@ethect/core/mnemonic/portuguese` | 7.2 kB |
+| `simplifiedChinese` | `@ethect/core/mnemonic/simplifiedChinese` | 5.4 kB |
+| `spanish` | `@ethect/core/mnemonic/spanish` | 6.6 kB |
+| `traditionalChinese` | `@ethect/core/mnemonic/traditionalChinese` | 5.4 kB |
+
+- **Make new phrases in `english`.** BIP-39 discourages any other list for a new phrase: most
+  wallets read the English one alone.
+- **You name the language.** It is not guessed: the French and English lists share words, and
+  the two Chinese lists share characters.
+- **A list of your own has 2048 words, with one space between two.** Any other text is a defect,
+  such as the file of BIP-39, which has a word per line.
+
+## Secrets stay secret
+
+A phrase, a passphrase, a seed and a key are each a
+[`Redacted`](https://effect.website/docs/data-types/redacted/): no failure, log or span of
+ethect shows them. `Redacted.value(phrase)` takes the words out. From there, keeping them out of
+a log is up to you.
+
+No node is asked to make, check or derive a phrase.
+
+## Failures
+
+`Mnemonic.Error` has a `reason` and a `message`. The message says where a word is, never what
+it is.
+
+| `reason` | Means | From |
+| --- | --- | --- |
+| `"WordCount"` | not 12, 15, 18, 21 or 24 words | `make` |
+| `"UnknownWord"` | a word that is not in the list. `message` says which one by its place | `make` |
+| `"Checksum"` | every word is in the list, and they are not a phrase together: one is another word of the list, or two are swapped | `make` |
+| `"InvalidPath"` | not a path of BIP-32, such as `m/44'/60'/0'/0/0` | `signer`, `privateKey` |
+| `"InvalidSeed"` | not the 16 to 64 bytes BIP-32 derives from, or all of them zero, as in a seed that was wiped | `privateKey` |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Mnemonic.make`, `Mnemonic.generate`">
+    <Request to="program">the words are looked up in the list, and their checksum is a SHA-256. No request</Request>
+  </Phase>
+  <Phase when="building `Mnemonic.signer`">
+    <Request to="program">one seed for the phrase: 2048 rounds of HMAC-SHA512, about 5 ms</Request>
+    <Request to="program">one key per path, derived from the seed: about 1 ms each</Request>
+  </Phase>
+  <Phase when="sending">
+    <Request to="node" method="eth_sendRawTransaction">as [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood) does, for the account that sends</Request>
+  </Phase>
+</Requests>

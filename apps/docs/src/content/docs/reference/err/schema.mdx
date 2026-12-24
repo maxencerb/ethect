@@ -32,7 +32,8 @@ read.needed; // 1n
 
 No error class is a Schema: a program that never writes a failure ships none. Declared in the
 failure of a query, of a command or of an RPC, the Schema `Err.schema` gives writes an error as
-its tag and its fields, and reads it back as an instance of its class, with its message.
+its tag and its fields, and reads it back as an instance of its class. Its message no longer says
+the read.
 
 ### Several errors
 
@@ -95,14 +96,20 @@ The class.
 | a custom error, of [`Err.make`](/reference/err/make/) or [`Err.of`](/reference/err/of/) | its tag and its fields, [by their Solidity types](#how-a-field-is-written) |
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | its tag and its `message` |
 | [`Revert.Reason`, `Revert.Panic`, `Revert.Unknown`](/reference/revert/) | its tag and its fields: the `message`, the `code`, the `selector` and the `data` |
-| [`Signer.Error`, `Signer.Rejected`](/reference/signer/#failures) | its tag, its `reason` and its `message`, and its `cause` when it has one |
+| [`Signer.Error`, `Signer.Rejected`](/reference/signer/#failures) | its tag, its `reason` and its `message`, and its `cause` and its `nonce` when it has them |
 | [`RpcError.RpcError`](/reference/errors/rpc-error/#as-a-schema) | its tag, its `code`, `message` and `reason`, and the `data` the node sent as JSON |
 | [`TransportError.TransportError`](/reference/errors/transport-error/#as-a-schema) | its tag, its `reason` and its `message`. Its `cause` is never written |
 | [`CodecError.CodecError`](/reference/errors/codec-error/#as-a-schema) | its tag, `method`, `on`, the `value` as JSON, and its `cause` as a name and a message |
+| [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) | its tag, its `replay`, its `message`, and `likely` as a plain revert. [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) reads it as one of your errors |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | its tag and its fields, with every custom error as a `Revert.Unknown`: [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) lists the errors to read |
-| [`Tx.Dropped`, `Tx.Unsupported`, `Tx.Partial`](/reference/tx/failures/) | its tag and its fields: the receipts as a node writes them, what was sent as `Tx.pendingSchema` writes it |
+| [`Tx.Dropped`, `Tx.Lost`, `Tx.Unsupported`, `Tx.Partial`](/reference/tx/failures/) | its tag and its fields: the receipts as a node writes them, what was sent as `Tx.pendingSchema` writes it |
+| [`Delegation.Skipped`](/reference/delegation/check/#skipped) | its tag, its `reason` and its `message`, and its `authority` when it has one |
+| [`Blob.Error`](/reference/blob/#failures) | its tag, its `reason` and its `message` |
 | [`Transport.UnknownChain`](/reference/transport/chains/) | its tag, its `chainId` and its `message` |
 | [`Ens.Error`](/reference/ens/) | its tag, its `reason` and its `message` |
+| [`SafeApp.Error`](/reference/safe/app/#failures) | its tag, its `reason` and its `message`, and its `answer` and its `cause` when it has them |
+| [`Safe.Error`](/reference/safe/#failures) | its tag, its `reason` and its `message` |
+| [`SafeQueue.Error`](/reference/safe/queue/#failures) | its tag, its `reason` and its `message`, and its `mayHaveIt`, its `retryAt` and its `cause` when it has them |
 
 ## Behavior
 
@@ -114,7 +121,8 @@ The class.
 - **Reading checks every field.** An integer out of the range of its type, an address that is
   not 20 bytes, a number where a decimal string is due: the error is not read, and the failure
   is a `SchemaError`.
-- **The message of a custom error is not written.** It is made from the fields, on either side.
-  A field named `message` is written, as any field is.
+- **The message of a custom error is not written.** It is made again from the fields, without
+  the read. A `string` field named `message` is written. Of another type, it is written as
+  [`message_`](/reference/err/make/#behavior).
 - **Read back, an error is an instance of its class.** `instanceof`, `Effect.catchTag` and
   `Match.valueTags` see it as they do where it failed.

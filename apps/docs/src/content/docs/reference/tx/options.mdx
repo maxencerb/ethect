@@ -1,6 +1,6 @@
 ---
 title: Send options
-description: Tx.confirmations, Tx.batch, Tx.from, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.value gives ether to a call, before the verb.
+description: Tx.confirmations, Tx.batch, Tx.from, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
@@ -111,12 +111,19 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
   );
 ```
 
+`dataSuffix` says which app sent the calls. A wallet that lacks it needs
+[`Call.suffix`](/reference/call/suffix/):
+[Say which app sent it](/guides/transactions/#say-which-app-sent-it) has both.
+
 ## fields
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
-nonce, gas, fees. What is set is not estimated. One set for every transaction, or a list with one
-set per call. Also a key of `Tx.submit`, and of
-[`Signer.signTransaction`](/reference/signer/sign-transaction/).
+nonce, gas, fees, authorizations, blobs. What is set is not estimated. A `gas` that is left out is the estimate and
+[a fifth more](/reference/tx/gas-margin/) with a key, and the wallet's own choice with a wallet.
+One set for every transaction, or a list with one set per call. Around a program, it holds for each
+send in it: give a nonce, authorizations or blobs to one send. Also a key of `Tx.submit`, and of
+[`Signer.signTransaction`](/reference/signer/sign-transaction/). A chain that prices a transaction
+its own way, as Linea does, has [an example](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own).
 
 ```ts {5}
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -128,9 +135,48 @@ const urgent = (usdc: Address.Address, to: Address.Address) =>
   );
 ```
 
+## delegate
+
+`Tx.delegate(delegate)`: the account that sends takes the code of a contract in the same
+transaction, before the call runs (EIP-7702).
+
+```ts {6}
+import { type Address, Delegation, Erc20, Tx } from "@ethect/core";
+
+const upgraded = (usdc: Address.Address, to: Address.Address) =>
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(
+    Tx.send,
+    Tx.delegate(Delegation.simple7702.address),
+  );
+```
+
+It can only be piped, because it needs a key: a
+[`Signer.Authorizer`](/reference/signer/#the-services), which a wallet does not provide. Of
+several transactions, the first one delegates.
+
+Pipe it after `Tx.send` or `Tx.submit`, after
+[`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it) to sign and
+send later, or after [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) to run the
+calls on an account that has the code.
+
+- **The code of the contract can move everything the account holds.** Read
+  [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
+- **It replaces what the account delegates to**, and stays, also when the call reverts.
+- **The transaction takes [two nonces](/reference/signer/nonces/#an-account-that-delegates)**,
+  and its gas is asked twice: with the authorization, and without it.
+- **A deployment cannot carry one.** It fails with `Tx.Unsupported` `"creation"`.
+- **Only the account of a key delegates.** Around a wallet, a Safe or a smart account, it
+  fails with `Tx.Unsupported` `"signing"`, and nothing is sent.
+- **No call, no transaction.** To delegate and do nothing else, use
+  [`Delegation.set`](/reference/delegation/set/#set).
+
+To send several calls as one, use [`Delegation.batching`](/reference/delegation/batching/): it
+delegates when it has to.
+
 ## value
 
-`Tx.value(wei)` gives ether to the call of a payable function. It is no option of a send: it
+`Tx.value(wei)` gives ether to the call of a payable function, or to the deployment of a payable
+constructor. It is no option of a send: it
 changes the call, a call in and a call out, so it is piped before the verb. On a function that is
 not payable it does not compile.
 
@@ -160,14 +206,16 @@ Four keys have no piped form: they change what comes back, or name one request. 
 `<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`
 
 Each option is a function that takes an effect and gives it back, with its sends made that way.
-`Tx.value(wei)` takes the call of a payable function and gives it back with its value:
-`Call.Write<A, E, "payable">`.
+`Tx.value(wei)` takes the call of a payable function and gives it back with its value, of the type
+it had: a `Call.Write<A, E, "payable">`, or a `Call.Creation<E, "payable">`.
 
 ## Behavior
 
-- **Sends follow them, and a simulation takes `Tx.from`.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it)
-  runs from the sender `Tx.from` says. Reads have [their own options](/reference/call/options/),
-  and no send option reaches them.
+- **Sends follow them, and so does [`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it).**
+  [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
+  [`Tx.preview`](/reference/tx/preview/) take `Tx.from` and `Tx.delegate`,
+  [`Tx.estimate`](/reference/tx/estimate/) takes those and `Tx.fields`. Reads have
+  [their own options](/reference/call/options/), and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
 - **A key given as `undefined` is not set.** `Tx.send(call, { confirmations: undefined })` waits

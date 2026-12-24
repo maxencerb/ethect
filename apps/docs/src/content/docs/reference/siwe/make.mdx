@@ -1,0 +1,139 @@
+---
+title: Siwe.make
+description: Makes a sign-in message of its fields, as EIP-4361 writes it. It fails on a field the format cannot hold, before anyone is asked to sign.
+---
+
+import { Case, Request, Requests, Trace } from '~/components/docs';
+
+Makes a sign-in message of its fields, as EIP-4361 writes it. It fails on a field the format
+cannot hold, before anyone is asked to sign.
+
+## Usage
+
+```ts {7-13}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+
+const program = (address: Address.Address, nonce: string) =>
+  Effect.gen(function* () {
+    const { text } = yield* Siwe.make({
+      domain: "app.example.com",
+      address,
+      uri: "https://app.example.com",
+      chainId: 1,
+      nonce,
+    });
+    return text; // app.example.com wants you to sign in with your Ethereum…
+  });
+```
+
+A browser does not need it: [`Siwe.signIn`](/reference/siwe/sign-in/) makes the message and has
+it signed.
+
+### Every field
+
+```ts {14-18}
+import { DateTime, Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+
+const program = (address: Address.Address, nonce: string) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    return yield* Siwe.make({
+      domain: "app.example.com",
+      address,
+      uri: "https://app.example.com/login",
+      chainId: 1,
+      nonce,
+      scheme: "https",
+      statement: "I accept the Terms of Service: https://app.example.com/tos",
+      issuedAt: now,
+      expirationTime: DateTime.add(now, { minutes: 10 }),
+      resources: ["https://app.example.com/tos"],
+    });
+  });
+```
+
+## Returns
+
+`Effect<Siwe.Message, Siwe.Malformed>`
+
+The [message](/reference/siwe/parse/#message): the fields, and the `text` a wallet signs.
+
+## Fields
+
+`Siwe.Fields` is what a message says. `signIn` and `connect` take the same fields.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `domain` | `string` | the host that asks, with its port when it has one: `location.host` in a page |
+| `address` | [`Address`](/reference/primitives/address/) | the account that signs in |
+| `uri` | `string` | what the user signs in to: `location.origin`, or the URL of a page |
+| `chainId` | `number` | the chain of the session. A contract account is looked up on it |
+| `nonce` | `string` | the nonce the server gave: 8 letters and digits or more |
+| `statement` | `string`, optional | a sentence for the user |
+| `issuedAt` | `DateTime`, optional | when it was made. Default: now |
+| `expirationTime` | `DateTime`, optional | the server refuses it from this time on |
+| `notBefore` | `DateTime`, optional | the server refuses it before this time |
+| `requestId` | `string`, optional | an id of your own, in the characters of a URL path: no space and no slash |
+| `resources` | list of `string`, optional | URIs the user is shown |
+| `scheme` | `string`, optional | the scheme of the site. A message without one is for `https` |
+
+## Behavior
+
+- **A statement is one line of plain ASCII.** Letters, digits, spaces and the punctuation of a
+  URL. An accent, a `"`, a `%` or a line break is refused: EIP-4361 allows nothing else.
+- **`domain` has no scheme.** `https://app.example.com` is refused: write `app.example.com`, and
+  the scheme in `scheme`.
+- **The address is written with its checksum**, and every time in UTC, to the millisecond.
+- **A field cannot forge another line.** The text is read back before it is given to you.
+- **A message has 65,536 characters at most**, a [ReCap](/reference/siwe/recap/) included.
+- **An empty `statement` or `requestId` is left out**, as if it were not given.
+
+## Malformed
+
+`Siwe.Malformed` is a tagged error: its `_tag` is `"SiweMalformed"`. It has the `field` that is
+wrong, and a `message` that says what the field is made of.
+
+```ts {15-17}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+
+const textOf = (address: Address.Address, nonce: string, statement: string) =>
+  Siwe.make({
+    domain: "app.example.com",
+    address,
+    uri: "https://app.example.com",
+    chainId: 1,
+    nonce,
+    statement,
+  }).pipe(
+    Effect.map(({ text }) => text),
+    Effect.catchTag("SiweMalformed", ({ field, message }) =>
+      Effect.succeed(`${field}: ${message}`),
+    ),
+  );
+```
+
+`field` is a field above, or one of these:
+
+| `field` | When |
+| --- | --- |
+| `"version"` | the text is of another version |
+| `"message"` | the lines are not those of a sign-in message, or the text is too long |
+| `"signature"` | from [`Siwe.verify`](/reference/siwe/verify/): what came with the text is no signature |
+
+## Under the hood
+
+<Trace />
+
+Nothing is sent.
+
+<Requests>
+  <Request to="program">the time of the `Clock`, when `issuedAt` is left out</Request>
+  <Request to="program">writes the lines, then reads them back by the grammar of EIP-4361</Request>
+  <Case when="the grammar does not allow a field" fails="`SiweMalformed`" />
+</Requests>

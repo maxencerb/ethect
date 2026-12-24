@@ -159,17 +159,31 @@ export const several = (outputs: Written): Outputs => {
   };
 };
 
+const functions = new WeakMap<object, Fn.Any>();
+
+/**
+ * The function a failure is of. A read of `Fn.firstOf` fails as one of its functions does, which
+ * is not the one called. None for the error of a type of your own, an `AbiError` too.
+ */
+export const functionOf = (failure: object): Fn.Any | undefined => functions.get(failure);
+
+/** Says of which function a failure is. The first one said is kept. */
+export const failedIn = <E extends object>(fn: Fn.Any, failure: E): E => {
+  if (!functions.has(failure)) functions.set(failure, fn);
+  return failure;
+};
+
 /** An `AbiError` of a function says which one. The error of a type of your own is as it is. */
 const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, Failed> =>
   Result.mapError(result, (failure) =>
     failure instanceof AbiError
-      ? new AbiError({ message: `${fn.name}: ${failure.message}` })
+      ? failedIn(fn, new AbiError({ message: `${fn.name}: ${failure.message}` }))
       : failure,
   );
 
 /** What is said of a function that returned no bytes where it returns something. */
 export const noData = (fn: Fn.Any, cause: string): AbiError =>
-  new AbiError({ message: `${fn.name}: it returned no data: ${cause}` });
+  failedIn(fn, new AbiError({ message: `${fn.name}: it returned no data: ${cause}` }));
 
 /** The calldata of a call: the selector, then the arguments. */
 export const encodeInput = (
@@ -183,6 +197,18 @@ export const encodeInput = (
       (bytes) => `${fn.selector}${Hex.fromBytes(bytes).slice(2)}` as Hex.Hex,
     ),
   );
+
+/** The calldata of the data of a function, with the bytes said to follow it. */
+export const encodeData = ({
+  fn,
+  args,
+  suffix,
+}: Fn.Data<any, any, any, any>): Result.Result<Hex.Hex, Failed> => {
+  const bytes = encodeInput(fn, args);
+  return suffix === undefined
+    ? bytes
+    : Result.map(bytes, (bytes) => `${bytes}${suffix.slice(2)}` as Hex.Hex);
+};
 
 /** The arguments of a call, from its calldata, which starts with the function's selector. */
 export const decodeInput = (

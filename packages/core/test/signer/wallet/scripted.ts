@@ -124,17 +124,24 @@ export const over = (provider: Eip1193.Provider, options?: Parameters<typeof Sig
   }));
 
 /**
- * The node of the application, on `chainId`. It says its chain and nothing
- * else: a wallet signer asks the wallet, and a test that reaches the node dies.
+ * The node of the application, on `chainId`. It says its chain and the code of an account,
+ * `code`, or none: `asked` counts those. A wallet signer asks the wallet the rest, and a test
+ * that reaches the node dies.
  */
-export const node = (chainId = 1) =>
+export const node = (chainId = 1, code: Answer = gives("0x"), asked: Array<unknown> = []) =>
   Effect.provideService(
     Transport.Transport,
     Transport.Transport.of({
-      request: (method) =>
-        method === "eth_chainId"
-          ? Effect.succeed(`0x${chainId.toString(16)}`)
-          : Effect.die(new Error(`The node was asked ${method}, which is the wallet's to answer`)),
+      request: (method, params) => {
+        if (method === "eth_chainId") return Effect.succeed(`0x${chainId.toString(16)}`);
+        if (method === "eth_getCode") {
+          asked.push(params);
+          return code(params) as Effect.Effect<unknown, Transport.Error>;
+        }
+        return Effect.die(
+          new Error(`The node was asked ${method}, which is the wallet's to answer`),
+        );
+      },
     }),
   );
 

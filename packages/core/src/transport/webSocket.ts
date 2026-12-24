@@ -62,9 +62,9 @@ export const layer = (
   );
 
 /**
- * A transport over one WebSocket connection to `url`, which also serves
- * subscriptions, for the chain it is piped into: `base.pipe(Transport.webSocket(url))`.
- * It sends a keep-alive call every 30 seconds unless told otherwise.
+ * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
+ * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
+ * seconds unless told otherwise.
  *
  * The WebSocket implementation comes from context: provide
  * `Socket.layerWebSocketConstructorGlobal` where a global `WebSocket` exists

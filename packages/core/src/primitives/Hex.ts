@@ -5,6 +5,7 @@
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
 import * as Plain from "../internal/plain.ts";
+import { quoted } from "../internal/quoted.ts";
 
 /**
  * A `0x`-prefixed hexadecimal string, of bytes or of a number. What this library
@@ -20,7 +21,8 @@ export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
 }> {}
 
 // What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it.
+// build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
+// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
 const DIGITS = (() => {
   const digits = new Uint8Array(128).fill(16);
   for (let digit = 0; digit < 16; digit++) {
@@ -177,7 +179,10 @@ const wholeBytes = (digits: string) => (digits.length % 2 === 0 ? digits : `0${d
 
 const invalidHex = (hex: string) =>
   Result.fail(
-    new InvalidHexError({ value: hex, message: `Expected a 0x-prefixed hex string, got ${hex}` }),
+    new InvalidHexError({
+      value: hex,
+      message: `Expected a 0x-prefixed hex string, got ${quoted(hex)}`,
+    }),
   );
 
 /** Pure parser behind {@link toBytes}, for callers that compose `Result`s. */
@@ -228,7 +233,9 @@ export const concat = (...values: ReadonlyArray<Hex>): Hex => {
 /** The most bytes a text of hex holds: V8 has no string of more than 2^29 - 24 characters. */
 const MOST_BYTES = 2 ** 28 - 13;
 
-/** The digits a value is filled up to. A size that is none, or that no text holds, fills nothing. */
+/**
+ * The digits a value is filled up to. A size that is none, or that no text holds, fills nothing.
+ */
 const filled = (size: number): number => (size <= MOST_BYTES ? Math.trunc(size) * 2 : 0);
 
 /** Zero bytes before the value, up to `size` bytes. A value as long or longer is as it is. */
@@ -273,7 +280,8 @@ export const toUtf8Result = (hex: Hex): Result.Result<string, InvalidHexError> =
   Result.flatMap(toBytesResult(hex), (bytes) =>
     Result.try({
       try: () => utf8.decode(bytes),
-      catch: () => new InvalidHexError({ value: hex, message: `Expected UTF-8 bytes, got ${hex}` }),
+      catch: () =>
+        new InvalidHexError({ value: hex, message: `Expected UTF-8 bytes, got ${quoted(hex)}` }),
     }),
   );
 

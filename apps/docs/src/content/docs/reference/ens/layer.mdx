@@ -54,6 +54,29 @@ const profile = (user: Address.Address) =>
   }).pipe(Effect.provide(App));
 ```
 
+### On a node your app already has
+
+An app that reads mainnet has a node there. [`Transport.fromChains`](/reference/transport/chains/#fromchains)
+gives it to the names: one node, one URL, and a lookup leaves with the reads of mainnet made at the
+same time. Building it asks no node. It fails with `TransportUnknownChain` when mainnet is not in the
+list.
+
+```ts {8}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Ens.layer().pipe(
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(
+    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
 ### A node whose URL holds a key
 
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
@@ -72,30 +95,26 @@ const Names = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-### On a server
+### Only the servers you name
 
-A gateway of an [offchain name](/reference/ens/#offchain-names) is a server the owner of a name
-chose, and it can answer with a redirect to anywhere. Give the names a client that does not
-follow one when your program resolves names someone else typed.
+An [offchain name](/reference/ens/#offchain-names) is read from a server the owner of the name
+chose. `hosts` names the only ones to ask. Name them on a server that resolves what someone else
+typed: see [only some gateways](/reference/ens/#only-some-gateways).
 
-```ts {7,8,13}
+```ts {8}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Client = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-);
-
-const Names = Ens.layer().pipe(
+const Names = Ens.layer({
+  hosts: ["api.coinbase.com", "ipfs.io"], // *.base.eth, and avatars on IPFS
+}).pipe(
   Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(Client),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
-
-See [redirects](/reference/ens/#on-a-server-redirects). In a browser there is nothing to do.
 
 ### Another resolver
 
@@ -143,8 +162,9 @@ A layer that provides [the service](/reference/ens/#the-service). It needs a
 [`Transport`](/reference/transport/), which becomes the transport of the names, a
 [`Call.Reader`](/reference/call/reader/), which reads them, and Effect's `HttpClient`, which
 the gateways of offchain names and the metadata of NFT avatars are asked with.
-[`Transport.layer`](/reference/transport/layer/) gives the first two. It cannot fail to be
-built.
+[`Transport.layer`](/reference/transport/layer/) gives the first two, and so does
+[`Transport.fromChains`](/reference/transport/chains/#fromchains) beside `Transport.chains`. `Ens.layer`
+itself cannot fail to be built.
 
 ## Parameters
 
@@ -153,8 +173,8 @@ built.
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** `0xeeeeeeee14d718c2b47d9923deab1335e144eeee`, the Universal Resolver on mainnet
 
-The contract every lookup is read from. It has to answer `resolveWithGateways` and
-`reverseWithGateways`, as the Universal Resolver does.
+The contract every lookup is read from. It has to answer `resolveWithGateways`,
+`reverseWithGateways` and `findResolver`, as the Universal Resolver does.
 
 ### options.gateways (optional)
 
@@ -165,17 +185,30 @@ Where the avatars kept on IPFS and on Arweave are loaded from. A slash at the en
 These are not the gateways of an [offchain name](/reference/ens/#offchain-names): those are
 named by the name's resolver.
 
+### options.hosts (optional)
+
+- **Type:** `ReadonlyArray<string>`
+- **Default:** any host with a domain name
+
+The only servers asked, written as [`Call.ccipRead`](/reference/call/ccip-read/#optionshosts-optional)
+takes them. A gateway on another host is passed over, and a name with no other fails with an
+`EnsError` `"Gateway"`.
+
+They are also the only ones asked for the metadata of an NFT avatar. Those on IPFS and Arweave need
+their gateway here, and an avatar whose host is missing is `Option.none`. A redirect to the
+metadata is followed only without `hosts`: Arweave's gateway answers with one.
+
 ## Behavior
 
 - **Nothing is sent when the layer is built.** The first request is the first lookup.
 - **The transport is kept.** Every lookup reads on the transport the layer was given, wherever
   it is called from. `Transport.on` and the transport of your program do not change it.
-- **The client is kept, and it is yours.** What it adds to a request, it adds for a gateway.
-  Whether it follows a redirect is its own rule: on a server, give one that
-  [does not](#on-a-server).
+- **The client is kept, and it is yours.** What it adds to a request, it adds for a gateway. No
+  cookie goes with one, whatever the client says.
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
-  lookups followed on top of it. By default that reader merges the lookups made together into
+  lookups followed on top of it. A `Call.ccipRead` below would follow them first, and fail with a
+  `TransportError`: give the names the reader without it, and `hosts` here. By default that reader merges the lookups made together into
   one `eth_call`. Build the layer on `Layer.merge(Transport.bare(mainnet), reader)` to choose
   another: [`Call.batching(…)`](/reference/call/batching/) tunes the merging for the names, and
   `Call.direct` turns it off.
@@ -185,7 +218,6 @@ named by the name's resolver.
   app's reads: none of them reaches the reads of ENS.
 - **A lookup goes past the cache.** Each one asks the node: no
   [rule](/reference/call/caching/) or memory of your program keeps what ENS reads.
-
 - **The default resolver was created at block 23,085,558.** On another chain there is no
   contract at its address: a lookup then fails with an `EnsError` that says so.
 
@@ -216,4 +248,5 @@ Two services are asked: the [`Transport`](/reference/transport/) the layer was g
 
 Each page says which of these its lookup makes: [`address`](/reference/ens/address/#under-the-hood),
 [`name`](/reference/ens/name/#under-the-hood), [`text`](/reference/ens/text/#under-the-hood),
-[`avatar`](/reference/ens/avatar/#under-the-hood).
+[`avatar`](/reference/ens/avatar/#under-the-hood),
+[`resolver`](/reference/ens/resolver/#under-the-hood).

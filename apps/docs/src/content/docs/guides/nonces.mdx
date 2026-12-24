@@ -1,6 +1,6 @@
 ---
 title: How nonces are managed
-description: Send twenty transactions at once from one key. The signer keeps one counter per account, asks the node once, and knows what to do with each answer of the node.
+description: Send twenty transactions at once from one key. The signer keeps one counter per account, knows what to do with each answer of the node, and sends again what the node forgot.
 ---
 
 import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -54,7 +54,7 @@ unless the account was given a `nonceManager`. Here the counter is the default.
 ## One counter, one lock
 
 The signer keeps one counter per account, on each chain and each node it sends through. It
-asks the node once where the account stands, with
+starts where the node says the account stands, with
 `eth_getTransactionCount(account, "pending")`. Then it counts by itself.
 
 A lock is held while one transaction is signed and handed to the node. It is not held while
@@ -76,15 +76,42 @@ What the node answers to a send decides what becomes of its nonce.
 | The node | The nonce | Your send |
 | --- | --- | --- |
 | accepts the transaction | is used: the counter moves on | goes on to wait for its receipt |
-| refuses it: no funds, a fee too low | is given back: the next send takes it | fails with the node's `RpcError` |
+| refuses it: no funds, a fee too low | is given back: the next send takes it | fails with a [`Signer.Error`](/guides/send-errors/), whose `reason` says why |
 | says "nonce too low" | was used elsewhere | is tried once more, after the count is read again |
-| does not answer | is kept | sends the same bytes again, for two minutes. Then it fails with a `TransportError` |
+| answers HTTP 401 or 403 | is given back | fails at once with a `TransportError`: nothing was sent |
+| does not answer | is kept | sends the same bytes again, for two minutes. Then it goes on to wait for its receipt |
 
 - **A nonce is never used again on a guess.** A send that got no answer may have arrived. The
-  same bytes sent twice are safe: the node says "already known", which counts as accepted.
-  Another transaction at that nonce would not be.
-- **"nonce too low" may be about your own transaction.** After a lost answer, the node is
-  asked for the transaction by its hash. When it has it, the send succeeded.
+  same bytes sent twice are safe. Another transaction at that nonce would not be.
+- **A refusal in words that nobody knows is heard again**, for three seconds, before your send fails.
+  [Which words are known](/reference/signer/nonces/#a-refusal-or-no-answer).
+- **After a lost answer, a refusal is not believed.** A transaction already mined has spent the
+  funds, and some nodes then answer "insufficient funds". Your send goes on to wait for it.
+- **When it never arrived, the signer sends the same bytes again:** while a `Tx.wait` runs, and
+  before the next send. If the node still refuses them after two minutes, the wait fails with
+  `TxLost`.
+- **When nobody answers any more, `Tx.send` fails with `TxLost`.** Its `pending` is what to wait
+  for once the node is back.
+
+One refusal is worth trying again by itself: a fee that went up between the estimate and the
+send.
+
+```ts {8-10}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const send = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
+    Effect.retry({
+      // The fees are read again at each try.
+      while: (error) => error._tag === "SignerError" && error.reason === "FeeTooLow",
+      times: 2,
+    }),
+  );
+```
+
+A cap that is too low may not fail. Geth, Erigon and Nethermind take a transaction whose cap is
+below the base fee, and keep it waiting.
 
 ## More at once
 
@@ -115,60 +142,83 @@ together, and the program above does not change.
 
 Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` turns it off.
 
+## An account that delegates
+
+An account that [batches from a key](/guides/batch-from-a-key/) runs the code of a contract. Two
+things change for its nonces.
+
+- **One pending transaction at a time.** Most nodes take no second one from such an account until
+  the first is mined. The signer waits, for up to two minutes. Do not use this account to send
+  many at once: keep another key for that, and leave this one on the default, `serial`.
+- **Two nonces for the transaction that delegates**: one for itself, one for its authorization.
+  The signer counts both.
+
+An authorization that went out stays good until the account sends again, also when you cancelled
+the transaction that carried it. Send one more transaction to end it.
+
+## An account that sends blobs
+
+Nodes hold transactions with [blobs](/guides/blobs/) and transactions without for the same account
+one kind at a time. The other kind waits until the first is mined. Use a key for blobs alone.
+
+**Keep the default, `serial`, for that key.** With `pipelined`, a node that refuses one of them for
+good may hold the later ones. They then wait: the empty transaction that fills the hole has no
+blobs, so the node does not take it.
+
 ## When it goes wrong
 
-**Two processes on one key.** Each has its own counter, and both hand out the same nonce.
+**A transaction the node forgot.** A reorg takes its block back, or the pool drops it. Every
+transaction after it then waits, for good. The signer reads the node's count beside the fees of
+each send, and sees that the nonce is free again. It sends the same bytes once more, and goes on
+with yours. A `Tx.wait` does the same while it waits. When the node refuses those bytes now, as
+with an account that has no funds left, your send fails with that refusal, and nothing is sent
+behind them.
+
+**A payment that is lost.** A wait can end in a `Tx.Lost`: the node forgot the transaction, and may
+still get it from another one. Send it again
+[at its nonce](/reference/tx/failures/#sent-again-at-its-nonce), and only one of the two can be paid.
+
+**A nonce is missing.** Sometimes the signer has nothing to send again: another program sent the
+transaction, or you set a nonce too high. When something it sent waits above, your send
+fails with a `Signer.Error` whose `reason` is `"MissingNonce"`, and nothing is sent behind the
+hole. `nonce` says which one to fill.
+
+```ts title="fill.ts" {9-11}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+/** Sends a call. A nonce that is missing below it is taken first, by nothing sent to yourself. */
+export const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
+  Tx.submit(call).pipe(
+    Effect.catchTag("SignerError", (error) =>
+      error.reason === "MissingNonce"
+        ? Effect.andThen(Tx.submit({ to: me }, { fields: { nonce: error.nonce } }), Tx.submit(call))
+        : Effect.fail(error),
+    ),
+  );
+```
+
+[What the node forgets](/reference/signer/nonces/#what-the-node-forgets) has every case.
+
+**Two processes on one key.** Each has its own counter. A send sees what the other process sent
+before, and goes on after it. Two sends at the same moment take the same nonce, and so do sends
+with [every field set](/guides/fast-sending/#set-every-field), which ask nothing.
+
+What a [relay](/guides/fast-sending/#a-relay) has not shown to your node is not in its count: two
+processes that send through one still take the same nonce.
 
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
 | in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |
-| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with an `RpcError` |
+| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `"ReplacementUnderpriced"` |
 | pending, and yours pays a tenth more | takes yours in its place | the other process's transaction is gone |
 
 Use one key per process. Or share the counter: a strategy is one function, and a row lock in
 a database implements it. See [`Signer.Nonces`](/reference/signer/nonces/#use).
 
 **A stuck transaction.** A transaction whose fees are too low stays pending, and every later
-nonce waits behind it. Send another one at its nonce: with more fees to replace it, or with
-nothing in it to cancel it. [`Tx.submit`](/reference/tx/submit/) gives what it sent each
-transaction with, in `fields`: its nonce, its gas and its fees. Nothing is kept aside.
-
-```ts title="stuck.ts" {15,19-21,25}
-import { type Address, type Call, Tx } from "@ethect/core";
-
-const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-/** Twice the fees it went out with. */
-const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
-  maxFeePerGas: twice(maxFeePerGas),
-  maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
-  gasPrice: twice(gasPrice), // a transaction priced the old way has this one alone
-});
-
-/** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
-export const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-  // `sent` has its gas with its nonce: see below
-  Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
-
-/** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-export const cancel = (me: Address.Address, sent: Tx.Fields) =>
-  Tx.submit({ to: me }, {
-    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
-  });
-
-/** What the first transaction of a pending went out with. A wallet does not say: undefined. */
-export const sentWith = (pending: Tx.Pending) =>
-  pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
-```
-
-- **Set `gas` with the `nonce`.** A field you leave out is estimated, and a node may estimate
-  on its pending state, where the stuck transaction has already run. The replacement then
-  gets less gas than it needs alone, and runs out of gas.
-- **Most nodes replace a transaction only when both fees are at least a tenth higher.**
-- **A wait on the first transaction fails with `TxDropped`.** Its `replacedBy` is the hash of
-  the transaction that took its nonce: wait for that one.
-- **A nonce you set does not go through the counter.** Once the node accepted it, the counter
-  is at least that nonce plus one.
+nonce waits behind it. [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) send another one at
+its nonce, with more fees.
 
 ## Under the hood
 
@@ -180,7 +230,10 @@ for a signer that signs in your program, such as
 
 <Requests>
   <Phase when="the first send of an account">
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>once: then the counter is the truth</Request>
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>where the counter starts</Request>
+  </Phase>
+  <Phase when="every send that asks for its fees or its gas">
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>beside them: is an earlier nonce missing? Sends at the same time share it</Request>
   </Phase>
   <Phase when="every send">
     <Request to="node" method="eth_sendRawTransaction(signed)" repeat="one per transaction, under the lock" />

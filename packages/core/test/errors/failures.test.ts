@@ -1,7 +1,18 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { AbiError, Address, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import {
+  AbiError,
+  Address,
+  Blob,
+  Delegation,
+  Revert,
+  RpcError,
+  Signer,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import { SafeApp } from "../../src/safe.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
@@ -11,6 +22,13 @@ const sent: Tx.Transactions = {
   from: Address.zero,
   chainId: 1,
 };
+
+/** What every message of a `TxLost` ends with. */
+const look =
+  ". It may still be mined, or have been sped up: look in the wallet before you sign again";
+
+/** What the message of one about a batch ends with: its transactions may be in a block already. */
+const lookFor = ". It may have gone through, or still do: look in the wallet before you sign again";
 
 /** Every failure of the library: its tag, and the message it has. */
 const failures = [
@@ -47,15 +65,25 @@ const failures = [
     "The user refused to sign",
   ],
   [
+    new Blob.Error({ reason: "InvalidBlob", message: "blobs[0] is not a blob" }),
+    "BlobError",
+    "blobs[0] is not a blob",
+  ],
+  [
+    new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
+    "DelegationSkipped",
+    "Nobody signed it",
+  ],
+  [
     new Signer.Estimate.Reverted({ call: 1, data: "0x" }),
     "EstimateReverted",
-    "The call at index 1 would revert",
+    "The second call would revert",
   ],
   [new Signer.Estimate.Reverted({ data: "0x" }), "EstimateReverted", "A call would revert"],
   [
     new Tx.Reverted({ reason: new Revert.Reason({ message: "paused" }), call: 1, receipts: [] }),
     "TxReverted",
-    "The call at index 1 reverted: paused",
+    "The second call reverted: paused",
   ],
   [
     new Tx.Reverted({ reason: new Revert.Panic({ code: 0x12 }), receipts: [] }),
@@ -63,30 +91,88 @@ const failures = [
     "A call reverted: Panic 0x12: a division or a modulo by zero",
   ],
   [
-    new Tx.Dropped({ transaction: hash, receipts: [] }),
+    new Tx.Dropped({ reason: "cancelled", transaction: hash, replacedBy: other, receipts: [] }),
     "TxDropped",
-    `The transaction ${hash} left the mempool`,
+    `The transaction ${hash} was cancelled: ${other} took its nonce, and does nothing`,
   ],
   [
-    new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [] }),
+    new Tx.Dropped({ reason: "replaced", transaction: hash, replacedBy: other, receipts: [] }),
     "TxDropped",
     `The transaction ${hash} was replaced by ${other}, which took its nonce`,
   ],
-  [new Tx.Dropped({ receipts: [] }), "TxDropped", "The wallet gave up on the batch"],
+  [
+    new Tx.Dropped({ reason: "replaced", receipts: [] }),
+    "TxDropped",
+    "What was submitted was replaced: something else took its nonce",
+  ],
+  [
+    new Tx.Dropped({ reason: "replaced", handle: { kind: "eip4337", id: hash }, receipts: [] }),
+    "TxDropped",
+    `What was submitted (eip4337 ${hash}) will not be mined: something else took its nonce, or its time is over`,
+  ],
+  [
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, receipts: [] }),
+    "TxLost",
+    `The node does not know the transaction ${hash}: it never heard of it, or it forgot it. A contract account, such as a Safe, can answer a hash that is no transaction's${look}`,
+  ],
+  [
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
+    "TxLost",
+    `The node does not know the transaction ${hash}: it never heard of it, or it forgot it. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: 7 }`,
+  ],
+  [
+    new Tx.Lost({ reason: "nonceTaken", transaction: hash, receipts: [] }),
+    "TxLost",
+    `The nonce of the transaction ${hash} is taken, and what took it was not found${look}`,
+  ],
+  [
+    new Tx.Lost({ reason: "nonceTaken", transaction: hash, replacedBy: other, receipts: [] }),
+    "TxLost",
+    `The nonce of the transaction ${hash} was taken by ${other}, and nothing says whether that one does the same${look}`,
+  ],
+  [
+    new Tx.Lost({
+      reason: "nonceTaken",
+      transaction: hash,
+      receipts: [],
+      cause: RpcError.fromWire({ code: -32000, message: "missing trie node" }),
+    }),
+    "TxLost",
+    `The nonce of the transaction ${hash} is taken, and the node could not look for what took it. It may no longer have the state of older blocks: missing trie node${look}`,
+  ],
+  [
+    new Tx.Lost({
+      reason: "unknownBatch",
+      receipts: [],
+      cause: new Signer.Error({ reason: "UnknownBatch", message: "The wallet has no such batch" }),
+    }),
+    "TxLost",
+    `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
+  ],
   [
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     "TxUnsupported",
     "The wallet cannot run calls as one",
   ],
   [
-    new Tx.Partial({ sent, failedAt: 1, message: "The call at index 1 was refused" }),
+    new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    }),
     "TxPartial",
-    "The call at index 1 was refused",
+    "1 call went out, and the second did not: The user said no",
   ],
   [
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     "EnsError",
     "A label is empty",
+  ],
+  [
+    new SafeApp.Error({ reason: "Outside", message: "The page is not open in Safe{Wallet}" }),
+    "SafeAppError",
+    "The page is not open in Safe{Wallet}",
   ],
   [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
@@ -107,7 +193,9 @@ describe("failures", () => {
       readonly _tag = "Paused";
     }
     const failure = new Tx.Reverted({ reason: new Paused(), call: 0, receipts: [] });
-    assert.strictEqual(failure.message, "The call at index 0 reverted: Paused");
+    assert.strictEqual(failure.message, "The first call reverted: Paused");
+    const eleventh = new Tx.Reverted({ reason: new Paused(), call: 10, receipts: [] });
+    assert.strictEqual(eleventh.message, "Call number 11 reverted: Paused");
   });
 
   it.effect("each is caught by its tag, which takes it out of the failures", () =>
@@ -120,9 +208,11 @@ describe("failures", () => {
       );
       expectTypeOf(handled).toEqualTypeOf<
         Effect.Effect<
-          number | "RevertReason" | "RevertPanic" | "RevertUnknown" | "refused",
+          number | "RevertReason" | "RevertPanic" | "RevertUnknown" | "TxUnexplained" | "refused",
           | Tx.Dropped
+          | Tx.Lost
           | Tx.Unsupported
+          | Tx.NoContract
           | Tx.Partial
           | AbiError.AbiError
           | Signer.Error
@@ -144,8 +234,10 @@ describe("failures", () => {
     class Paused {
       readonly _tag = "Paused";
     }
-    expectTypeOf<Tx.Reverted<Paused>["reason"]>().toEqualTypeOf<Paused | Revert.Revert>();
-    expectTypeOf<Tx.Reverted<never>["reason"]>().toEqualTypeOf<Revert.Revert>();
+    expectTypeOf<Tx.Reverted<Paused>["reason"]>().toEqualTypeOf<
+      Paused | Revert.Revert | Tx.Unexplained
+    >();
+    expectTypeOf<Tx.Reverted<never>["reason"]>().toEqualTypeOf<Revert.Revert | Tx.Unexplained>();
     expectTypeOf<Revert.Revert>().toEqualTypeOf<Revert.Reason | Revert.Panic | Revert.Unknown>();
     // covariant: what fails with fewer errors is used where more are expected
     expectTypeOf<Tx.Reverted<never>>().toExtend<Tx.Reverted<Paused>>();

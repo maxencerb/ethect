@@ -1,0 +1,187 @@
+---
+title: TestWallet.profiles
+description: The wallets a TestWallet can answer as, each read in its source at one release, and what each one does differently from EIP-5792. Ambire, MetaMask, Rainbow, Rabby and Safe.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Does your app work with an Ambire, or with a Rabby? A [`TestWallet`](/reference/testing/test-wallet/)
+given one of these profiles answers as that wallet does, read in its source.
+
+## Usage
+
+```ts {8,13}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { TestWallet } from "@ethect/core/testing";
+
+const wallets = (alice: Address.Address) =>
+  Effect.gen(function* () {
+    // an Ambire
+    const ambire = yield* TestWallet.make({ accounts: [alice], like: TestWallet.profiles.ambire });
+    // a MetaMask whose list has the chain of the test: it batches there
+    const metamask = yield* TestWallet.make({
+      accounts: [alice],
+      like: { ...TestWallet.profiles.metamask, eip7702: [31337] },
+    });
+    return { ambire, metamask };
+  });
+```
+
+Only what a profile names differs from
+[what `TestWallet` answers](/reference/testing/test-wallet/#what-it-answers) as EIP-5792 writes it.
+`atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792. A test that runs
+once for each: [Wallets as they are](/guides/testing/#wallets-as-they-are).
+
+Under each wallet are the files it was read in, at the commit of its release. A weekly check fetches them
+at the latest release, and fails when one has changed: the profile is then read again.
+
+## Play its user
+
+Each profile is also compared with the wallet's extension, over the same scenarios. For what your
+user sees with each, read [What each wallet does](/guides/what-wallets-do/).
+To play that user:
+
+- **Give `atomic: "ready"` with `metamask` and `rainbow`.** Both ask their user to upgrade the
+  account at the first batch. Without it, the account is one that was upgraded before.
+- **A call that reverts is sent by every profile.** The real Rainbow and Ambire do not let their
+  user confirm one, and your app gets `SignerRejected`. For that test, refuse it in `approve`.
+- **A batch that reverts gives its error.** The real MetaMask gives no receipt, and `Tx.wait` fails
+  with [`TxLost`](/reference/tx/failures/#txlost). Your page needs a text for it.
+- **A profile does not lock itself.** Only the extensions show what a locked wallet does: play it
+  with `setAccounts([])` for Rabby and Ambire, and for MetaMask and Rainbow with
+  [`silent`](/reference/testing/test-wallet/#optionssilent-optional).
+
+The profiles refuse typed data for another chain than the one they are on: `-32603` for `metamask`,
+`-32602` for `rabby`, `-32600` for `rainbow` and `ambire`. `safe` alone gives it to its owners.
+[`Signer.signTypedData`](/reference/signer/wallet/) switches the wallet first, so only a request you
+send to the provider yourself meets it.
+
+## ambire
+
+Ambire v7.3.2: extension `0dad3307`, ambire-common `29b6a016`.
+
+| Request | It answers |
+| --- | --- |
+| `wallet_getCapabilities` | The account by its EIP-55 checksum: asked in another case, every chain is `unsupported`. Every chain it knows, whatever was asked, each with `atomicBatch` and `atomic`. A chain the app gave it is `unsupported`. |
+| `wallet_sendCalls` | Needs `from`: without it, `4100`. Its id is `Transaction:` and the hash of the transaction it sent. The id the app gave is not read, and neither is a capability it does not have. It runs on the chain it names, whichever the app is on: `4901` for one the wallet does not know. |
+| `wallet_getCallsStatus` | `{ status: 100 }` while pending, `{ status: 400 }` once dropped: the status alone. In a block, `200` whether it reverted or not: its receipt's `status` is `"0x0"` or `"0x1"`. `id` is the object `{ type, identifier, bundler }`, there is no `chainId`, `blockNumber` is a JSON number, `gasUsed` is hex in whole bytes and `logs` is empty. |
+| the same, after a switch | `-32602` "invalid identifier passed": a status is looked up under the chain and the account the app is on now. |
+| `wallet_getPermissions` | None, until the app asked for one with `wallet_requestPermissions`. |
+| `wallet_requestPermissions` | From a page that reads the accounts already, the answer without a prompt. |
+
+Read in [`ProviderController.ts`](https://github.com/AmbireTech/extension/blob/0dad3307d6e839bb04964b501e773e55bf723f4e/src/common/modules/provider/ProviderController.ts#L498-L747),
+[`requests.ts`](https://github.com/AmbireTech/ambire-common/blob/29b6a016d9ade4d503ac671edd00fb418905084d/src/controllers/requests/requests.ts#L2703-L2717),
+[`submittedAccountOp.ts`](https://github.com/AmbireTech/ambire-common/blob/29b6a016d9ade4d503ac671edd00fb418905084d/src/libs/accountOp/submittedAccountOp.ts#L249-L253),
+[`5792.ts`](https://github.com/AmbireTech/ambire-common/blob/29b6a016d9ade4d503ac671edd00fb418905084d/src/libs/5792/5792.ts#L1-L22),
+[`getBaseAccount.ts`](https://github.com/AmbireTech/ambire-common/blob/29b6a016d9ade4d503ac671edd00fb418905084d/src/libs/account/getBaseAccount.ts#L20-L34)
+and [`activity.ts`](https://github.com/AmbireTech/ambire-common/blob/29b6a016d9ade4d503ac671edd00fb418905084d/src/controllers/activity/activity.ts#L1944-L1948).
+Locked, it holds every request until its password is typed
+([`rpcFlow.ts`](https://github.com/AmbireTech/extension/blob/0dad3307d6e839bb04964b501e773e55bf723f4e/src/common/modules/provider/rpcFlow.ts#L46-L79)):
+that is [`silent`](/reference/testing/test-wallet/#optionssilent-optional).
+
+## metamask
+
+MetaMask's `@metamask/eip-5792-middleware` 4.1.1, with `@metamask/transaction-controller`
+74.6.0, as in the extension v13.61.1. MetaMask batches only on the chains of a list it signs. That
+list is `eip7702`, and it is empty in `profiles.metamask`: a chain of a test is not on it.
+
+| Request | It answers |
+| --- | --- |
+| `wallet_getCapabilities` | A chain off the list is left out, and so is a chain where the account can neither batch nor be upgraded. The others have `auxiliaryFunds` too. |
+| `wallet_sendCalls` of several calls | Off the list, `5710`, even when atomic is not required. |
+| `wallet_sendCalls` for another chain than the app's | `-32602`, before anything else. |
+| `wallet_sendCalls`, when the user refuses the upgrade | `4001`, and not `5750`. |
+| signing and sending, on a chain the app gave it | `4100`, until the app asks for the accounts again with `wallet_requestPermissions`. |
+
+For a MetaMask that batches on the chain of your test, see [Usage](#usage).
+
+Read in [`processSendCalls.ts`](https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware/src/hooks/processSendCalls.ts#L407-L441),
+[`getCapabilities.ts`](https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware/src/hooks/getCapabilities.ts#L81-L129),
+[`batch.ts`](https://github.com/MetaMask/core/blob/5baecf3b96dafae29c3be692a0ab625f1b913a09/packages/transaction-controller/src/utils/batch.ts#L199-L258)
+and [`ethereum-chain-utils.ts`](https://github.com/MetaMask/metamask-extension/blob/41db38e6b39716b0b24951a2c0b755f7ca070427/app/scripts/lib/rpc-method-middleware/handlers/ethereum-chain-utils.ts#L305-L325).
+
+## rainbow
+
+Rainbow v1.6.11, with `@rainbow-me/provider` 0.2.0. It batches only through an EIP-7702
+delegation, and has EIP-5792 behind a remote flag.
+
+| Request | It answers |
+| --- | --- |
+| `wallet_sendCalls` | Needs `version`, `chainId`, `calls`, `from` and `atomicRequired`: without one, `-32602`. |
+| `wallet_getCapabilities`, `wallet_sendCalls`, for an account it cannot delegate | `-32004`, its "method not supported", where EIP-5792 says `unsupported`: `atomic: "unsupported"` is that account. |
+| all three, `atomic: "none"` | `-32004`: its flag is off. |
+| `wallet_switchEthereumChain`, to a chain it does not know | `-32600`, "Chain Id not supported", where other wallets answer `4902`. |
+| `wallet_addEthereumChain`, when the user refuses | `-32003`, and not `4001`. |
+| `wallet_getCapabilities`, for a chain the app gave it | `unsupported`. |
+| `wallet_sendCalls`, when the user refuses the upgrade | `4001`, and not `5750`. |
+| `wallet_getPermissions`, `wallet_requestPermissions` | `-32004`. |
+| `wallet_revokePermissions` | Takes the accounts back, then answers the error `-32603` "next". |
+
+Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and
+[`errorCodes.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/references/errorCodes.ts#L39-L42) of the provider, and in the extension's
+[`handleProviderRequest.ts`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/entries/background/handlers/handleProviderRequest.ts#L429-L447)
+and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/core/resources/delegations/featureStatus.ts#L42-L82).
+
+## rabby
+
+Rabby v0.94.21. It has no EIP-5792. Brave and Frame have none either, and answer the same.
+
+| Request | It answers |
+| --- | --- |
+| `wallet_getCapabilities`, `wallet_sendCalls`, `wallet_getCallsStatus` | `-32601`, whatever `atomic` says. |
+| `wallet_switchEthereumChain`, to a chain it does not know | `-32603`, with the `4902` in the `originalError` of its `data`. |
+| signing and sending, for another account than the first | `-32602`, "from should be same as current address". |
+| `wallet_watchAsset` | Nothing for a token the user took, where EIP-747 says `true`. |
+| `wallet_getPermissions` | `{ parentCapability: "eth_accounts" }`, and no more. |
+| `wallet_requestPermissions` | From a page that reads the accounts already, the answer without a prompt. |
+
+Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d8b483f03a97e78ce81707/src/background/controller/provider/rpcFlow.ts#L99-L123)
+and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d8b483f03a97e78ce81707/src/background/controller/provider/controller.ts#L1640-L1846).
+
+## safe
+
+Safe\{Wallet} web-v1.117.0, connected by WalletConnect. The account is a contract, and what it
+answers is the hash its owners sign, not the hash of a transaction. Its owners have all signed
+here, and the transaction is mined at once.
+
+| Request | It answers |
+| --- | --- |
+| `eth_sendTransaction` | The hash the owners sign. No node knows it. |
+| `wallet_sendCalls` | The same, as the `id`. The id the app gave is not read. Another chain, or a `from` that is not its address in EIP-55 form: `-32000`. |
+| `wallet_getCallsStatus` | `receipts` only once a transaction ran the calls: one per call, all of that transaction. An id it does not know: `-32000`, not `5730`. |
+| `wallet_getCapabilities` | Its address in EIP-55 form, and no other case: `{}` in lowercase. |
+| `wallet_watchAsset`, the three methods of permissions, and any other `wallet_` method | `-32000`: it has none of them. |
+
+The accounts have code for as long as the wallet lives, as a contract has.
+
+Read in [`safe-wallet-provider/index.ts`](https://github.com/safe-global/safe-wallet-monorepo/blob/37ffe790823fb6c4b80cdd89b6126f3fa866f5fa/apps/web/src/services/safe-wallet-provider/index.ts#L342-L527).
+
+## Profile
+
+`TestWallet.Profile` is the type of each: plain data.
+
+| Field | Is |
+| --- | --- |
+| `_tag` | the wallet: `"Ambire"`, `"MetaMask"`, `"Rainbow"`, `"Rabby"` or `"Safe"` |
+| `release` | the release that was read |
+| `sources` | a link to each file it was read in, at the commit of that release |
+| `eip7702` | MetaMask alone: the chains of its signed list. `[]` in `profiles.metamask` |
+
+## Under the hood
+
+<Trace />
+
+A profile is data. `TestWallet` looks at it before it answers.
+
+<Requests>
+  <Phase when="a request that the wallet of `like` answers in its own way">
+    <Request to="wallet">that answer, from what the wallet knows</Request>
+    <Case when="it needs the state of a batch">
+      <Request to="node" method="eth_getTransactionReceipt(hash)" />
+    </Case>
+  </Phase>
+  <Phase when="any other request">
+    <Request to="wallet">as with no `like`: see [`TestWallet`](/reference/testing/test-wallet/#under-the-hood)</Request>
+  </Phase>
+</Requests>

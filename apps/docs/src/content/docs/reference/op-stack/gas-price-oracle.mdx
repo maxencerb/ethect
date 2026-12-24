@@ -1,0 +1,64 @@
+---
+title: The fee oracle (GasPriceOracle)
+description: GasPriceOracle, the contract of an OP Stack chain that says what a transaction costs beside its gas. Its address is the same on every chain.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+The contract of an OP Stack chain that says what a transaction costs beside its gas. Its
+address is the same on every chain, so you do not pass one.
+
+```ts {9-14}
+import { type Hex, Address, Call, Erc20, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { GasPriceOracle } from "@ethect/core/op-stack";
+
+const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+
+/** For a transaction that was written and not signed. */
+export const costs = (transaction: Hex.Hex, me: Address.Address) =>
+  // one request, with a balance among the reads
+  Call.all({
+    l1: GasPriceOracle.getL1Fee(transaction),
+    operator: GasPriceOracle.getOperatorFee(65_000n),
+    balance: Erc20(USDC).balanceOf(me),
+  }).pipe(Transport.on(base));
+```
+
+For what a call costs, use [`Fee.estimate`](/reference/op-stack/fee/#estimate): it fills the
+transaction, writes its bytes and asks this contract. Use the contract itself for bytes of your
+own, or to read a price among other reads.
+
+| Export | Kind | Gives |
+| --- | --- | --- |
+| `GasPriceOracle.getL1Fee(transaction)` | `view` | `bigint`: what the chain charges to publish the transaction, in wei |
+| `GasPriceOracle.getL1FeeUpperBound(unsignedSize)` | `view` | `bigint`: the most it can be, for a transaction of that many bytes |
+| `GasPriceOracle.getOperatorFee(gasUsed)` | `view` | `bigint`: what the operator, whoever runs the chain, charges for that gas, in wei. It reverts on a chain older than this fee |
+| `GasPriceOracle.l1BaseFee()` | `view` | `bigint`: the base fee of Ethereum |
+| `GasPriceOracle.blobBaseFee()` | `view` | `bigint`: the blob base fee of Ethereum |
+| `GasPriceOracle.baseFeeScalar()`, `GasPriceOracle.blobBaseFeeScalar()` | `view` | `number`: the weight of each in the L1 fee |
+
+Each definition is also exported alone from `@ethect/core/op-stack/GasPriceOracle`, not bound to
+an address.
+
+## Behavior
+
+- **`getL1Fee` takes the bytes before they are signed.**
+  [`Transaction.serialize`](/reference/transaction/serialize/) writes them. The oracle counts the
+  signature itself.
+- **The prices of Ethereum are those the chain last heard of**, one to three minutes ago.
+- **Nothing is kept.** Each read asks the node.
+
+## Errors
+
+A read fails with [`Call.Error`](/reference/call/#what-a-read-fails-with). On a chain that is not
+of the OP Stack there is no contract at the address, and what comes back is not a number:
+[`AbiError`](/reference/errors/abi-error/).
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="node" label="node of the L2" method="eth_call({ to: 0x4200…000F, data })">one read alone, or one request for those issued together</Request>
+</Requests>

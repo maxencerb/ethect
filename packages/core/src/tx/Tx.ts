@@ -2,10 +2,13 @@
  * Sending calls as transactions, in four functions: {@link plan} says how many
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
+ * {@link estimate} says what they cost, before anything is sent.
+ * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
 import type { Context, Effect, Schema } from "effect";
+import type { Sidecar } from "../blob/sidecar.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -17,39 +20,85 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
-import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as Authorizations from "../rpc/shapes/chain/Authorization.ts";
+import type * as Shape from "../rpc/shapes/chain/Receipt.ts";
+import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
+import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import type {
+  TxDropped,
+  TxLost,
+  TxNoContract,
+  TxPartial,
+  TxReverted,
+  TxUnsupported,
+} from "./errors.ts";
 import { schema as pending } from "./json.ts";
 
 export {
   isOutcome,
   TxDropped as Dropped,
+  TxLost as Lost,
+  TxNoContract as NoContract,
   TxPartial as Partial,
   TxReverted as Reverted,
+  TxUnexplained as Unexplained,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
+export { estimate } from "./estimate.ts";
 export { fromJson, toJson } from "./json.ts";
-export { batch, capabilities, confirmations, fields, from, value } from "./options.ts";
+export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
+export { batch, capabilities, confirmations, delegate, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
+export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
+export { cancel, speedUp } from "./replace.ts";
 export { send } from "./send.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
 export { wait } from "./wait.ts";
 
-/** Transaction fields to set, instead of leaving them to the wallet or to an estimate. */
+/**
+ * Transaction fields to set, instead of leaving them to the wallet or to an estimate.
+ *
+ * A transaction that `Transaction.parse` read can be given whole, to send a call with its fees and
+ * its nonce: these fields are taken, and the call decides where it goes, its value and its data.
+ */
 export interface Fields {
+  /**
+   * The nonce of one transaction. As `authorizationList`, `sidecar` and `blobVersionedHashes`, it
+   * is refused when it is given once for several: fields are then a list, one set per call.
+   */
   readonly nonce?: number | undefined;
+  /**
+   * The gas limit, sent as it is. Left out, a signer with a key asks for what the node
+   * estimates and the margin of {@link GasMargin}, and a wallet for what it decides.
+   */
   readonly gas?: bigint | undefined;
   readonly maxFeePerGas?: bigint | undefined;
   readonly maxPriorityFeePerGas?: bigint | undefined;
   readonly gasPrice?: bigint | undefined;
   readonly accessList?: AccessList.AccessList | undefined;
+  /**
+   * Accounts that take the code of a contract before the call runs, each signed by its account
+   * (EIP-7702, `Signer.signAuthorization`). The account that sends goes with `Tx.delegate`
+   * instead: it signs for another nonce.
+   */
+  readonly authorizationList?: Authorizations.List | undefined;
+  /**
+   * The blobs of the transaction, with what proves them (EIP-4844, `Blob.sidecar`). A signer with
+   * a key sends them. A pending does not hold them: they are given again to send another
+   * transaction in its place.
+   */
+  readonly sidecar?: Sidecar | undefined;
+  /** The names of the blobs. They come from the sidecar: what is given has to be the same. */
+  readonly blobVersionedHashes?: ReadonlyArray<Hash.Hash> | undefined;
+  /** What each unit of blob gas may cost. Default twice what the node says it costs now. */
+  readonly maxFeePerBlobGas?: bigint | undefined;
   /** The transaction type. Open: a chain may have its own. */
   readonly type?:
     | "legacy"
@@ -59,6 +108,31 @@ export interface Fields {
     | "eip7702"
     | (string & {})
     | undefined;
+}
+
+/** Who the cost is for, and what is already decided of the transactions. */
+export interface EstimateOptions {
+  /** The sender of every call. Default the one of `Tx.from`, else the zero address. */
+  readonly from?: Address.Address;
+  /** Fields for every transaction, or one set per call. What is set is kept as it is. */
+  readonly fields?: Fields | ReadonlyArray<Fields>;
+}
+
+/** What calls cost to send, in wei. What they transfer, their `value`, is not in it. */
+export interface Cost {
+  /** What they cost at the price of the latest block. A label shows this one. */
+  readonly fee: bigint;
+  /**
+   * The most they can cost when they are sent with `fields`: the gas limits at the fee caps.
+   * The account has to hold it, beside the `value`.
+   */
+  readonly maxFee: bigint;
+  /**
+   * The fields `maxFee` is counted with, one set per call: the gas limit, the fees, and what
+   * was set. For the `fields` of a send. A signer with a key uses them as they are. A wallet may
+   * show its user other fees, and takes none for several calls as one.
+   */
+  readonly fields: ReadonlyArray<Fields>;
 }
 
 /** How calls are grouped into signatures. */
@@ -80,7 +154,10 @@ export interface SubmitOptions {
   readonly id?: string;
   /** EIP-5792 capabilities to ask of the wallet. */
   readonly capabilities?: WalletCapabilities.Request;
-  /** Fields for every transaction, or one set per call. What is set is not estimated. */
+  /**
+   * Fields for every transaction, or a list with one set per call. What is set is not estimated.
+   * A list of another length than the calls is a {@link Unsupported} `"signing"`.
+   */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
 
@@ -90,6 +167,17 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly confirmations?: number | "safe" | "finalized";
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
   readonly errors?: Errors;
+}
+
+/** What {@link speedUp} and {@link cancel} pay. */
+export interface ReplaceOptions {
+  /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
+  readonly limit?: bigint;
+  /**
+   * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
+   * what the node suggests when that is more.
+   */
+  readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
 }
 
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
@@ -131,47 +219,100 @@ export type Pending = Transactions | Handle;
 /** Transaction hashes: any node knows where they stand. */
 export interface Transactions {
   readonly _tag: "Transactions";
-  /** One per call, in order. */
+  /**
+   * One per call, in order: the last transaction that was sent to make it. One for all the calls
+   * when they are {@link atomic}.
+   */
   readonly hashes: ReadonlyArray<Hash.Hash>;
+  /**
+   * The others that {@link speedUp} and {@link cancel} sent at the nonce of each, in its place: the
+   * same call with lower fees, or a cancellation. One of them all is mined.
+   */
+  readonly others?: ReadonlyArray<ReadonlyArray<Hash.Hash>>;
+  /**
+   * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
+   * chain whose accounts have other nonces leaves it out.
+   */
   readonly nonces?: ReadonlyArray<number>;
   /**
-   * What each transaction went out with, one per hash, in order: its nonce, its
-   * gas, its fees, and what else was set. Given back as the `fields` of a
-   * submit, with more fees, it sends another one in its place.
+   * What was sent last at each nonce went out with, in order: its nonce, its gas, its fees, its
+   * authorizations, and what else was set.
    *
    * Only a signer that signs in the program knows them. A wallet says the hash
    * and nothing else: what is not known is absent, never guessed.
    */
   readonly fields?: ReadonlyArray<Fields>;
+  /**
+   * What each call does, as one hash, one per call, in order. It tells whether what took the nonce
+   * of one does the same, with other fees. Only a signer that signs in the program says it: a
+   * person can change a call in their wallet.
+   */
+  readonly contents?: ReadonlyArray<Hash.Hash>;
+  /**
+   * What was sent last at each nonce, with the `fields` beside it: what {@link speedUp} sends
+   * again. After {@link cancel}, it is the cancellation. Only a signer that signs in the program
+   * says it.
+   */
+  readonly calls?: ReadonlyArray<Call.Encoded>;
   readonly from: Address.Address;
   readonly chainId: number;
+  /** One transaction carries all the calls, all or nothing: the account runs them itself. */
+  readonly atomic?: true;
 }
 
-/** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
+/** An id only the signer can resolve: a batch of a wallet, the operation of a smart account. */
 export interface Handle {
   readonly _tag: "Handle";
-  readonly kind: "eip5792" | (string & {});
+  readonly kind: "eip5792" | "erc4337" | (string & {});
   readonly id: string;
+  /**
+   * The transactions the calls went out in, when the signer said them as it took the calls. Some
+   * wallets do. A wait then follows them on the node as well, and is over as soon as they are in a
+   * block: a wallet on a phone may not answer until its user opens it.
+   *
+   * They are not one per call, and in no known order. The wallet may have sent others in their
+   * place since, with more fees. Absent when the signer did not say.
+   *
+   * A signer gives them only when `from` sends the transactions itself: their receipts then decide.
+   * The one of a bundler can succeed while the calls failed, so a wait asks the signer instead.
+   */
+  readonly hashes?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
   readonly chainId: number;
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give.
+   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
+   * give.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
    * reverted with, without what the code that ran the batch puts around it: `"0x"` for a revert
-   * with no data. What is not known is absent.
+   * with no data. What is not known is absent. One of the two is needed when the transactions
+   * succeeded and the calls did not, as a user operation does: the chain is believed otherwise.
+   *
+   * `"dropped"` says that the calls will never be made, and that the signer proved it on the
+   * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
+   * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
+   *
+   * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
+   * a transaction with those of others, as in the bundle of a smart account: from the index
+   * `from` among the logs of that transaction, up to and without `to`. `Tx.wait` gives the
+   * receipt with those alone.
    */
   type Status =
     | { readonly _tag: "pending" }
-    | { readonly _tag: "included"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | {
+        readonly _tag: "included";
+        readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly logs?: { readonly from: number; readonly to: number };
+      }
     | {
         readonly _tag: "reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
+        readonly logs?: { readonly from: number; readonly to: number };
       }
     | { readonly _tag: "dropped" };
 }
@@ -187,18 +328,38 @@ export declare namespace pendingSchema {
     | {
         readonly _tag: "Transactions";
         readonly hashes: ReadonlyArray<string>;
+        readonly others?: ReadonlyArray<ReadonlyArray<string>> | undefined;
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
+        readonly contents?: ReadonlyArray<string> | undefined;
+        readonly calls?: ReadonlyArray<EncodedCall> | undefined;
         readonly from: string;
         readonly chainId: number;
+        readonly atomic?: true | undefined;
       }
     | {
         readonly _tag: "Handle";
         readonly kind: string;
         readonly id: string;
+        readonly hashes?: ReadonlyArray<string> | undefined;
         readonly from: string;
         readonly chainId: number;
       };
+  /** A signed authorization, as JSON data. */
+  interface Authorization {
+    readonly chainId: string;
+    readonly nonce: string;
+    readonly address: string;
+    readonly yParity: string;
+    readonly r: string;
+    readonly s: string;
+  }
+  /** A call as it was signed, as JSON data. `to` is `null` for one that deploys. */
+  interface EncodedCall {
+    readonly to: string | null;
+    readonly data: string;
+    readonly value: string;
+  }
   /** What one transaction went out with, as JSON data. */
   interface Fields {
     readonly nonce?: number | undefined;
@@ -209,15 +370,18 @@ export declare namespace pendingSchema {
     readonly accessList?:
       | ReadonlyArray<{ readonly address: string; readonly storageKeys: ReadonlyArray<string> }>
       | undefined;
+    readonly authorizationList?: ReadonlyArray<Authorization> | undefined;
+    readonly blobVersionedHashes?: ReadonlyArray<string> | undefined;
+    readonly maxFeePerBlobGas?: string | undefined;
     readonly type?: string | undefined;
   }
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
 /**
- * The schema of a {@link Pending}: it decodes JSON data to a pending and encodes one to the data
- * {@link toJson} writes as text. For a pending in data a framework keeps, such as the arguments of
- * a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
+ * Schema: reads and writes a {@link Pending}: it decodes JSON data to a pending and encodes one to
+ * the data {@link toJson} writes as text. For a pending in data a framework keeps, such as the
+ * arguments of a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
  *
  * - **Encoding** writes each `bigint` as a hex quantity, each address in its EIP-55 form, and the
  *   nonces and the chain id as numbers. A key set to `undefined` is left out.
@@ -227,18 +391,25 @@ export declare namespace pendingSchema {
  */
 export const pendingSchema: pendingSchema = pending;
 
-/** The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or of a plain revert. */
+/**
+ * The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or
+ * of a plain revert.
+ */
 export interface ReasonEncoded {
   readonly _tag: string;
 }
 
-/** A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a decimal string. */
+/**
+ * A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a
+ * decimal string.
+ */
 export interface RevertedEncoded {
   readonly _tag: "TxReverted";
   readonly reason: ReasonEncoded;
   readonly call?: number;
-  readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
-  readonly cause?: RpcError.Encoded;
+  readonly receipts: ReadonlyArray<(typeof Shape.schema)["Encoded"]>;
+  readonly outOfGas?: true;
+  readonly cause?: RpcError.Encoded | { readonly _tag: "TransportError"; readonly message: string };
 }
 
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
@@ -252,7 +423,9 @@ export type Failure<E, F = never> =
   | SignerRejected
   | TxReverted<E>
   | TxDropped
+  | TxLost
   | TxUnsupported
+  | TxNoContract
   | TxPartial
   | AbiError
   | SignerError
@@ -272,15 +445,38 @@ export interface Broadcast {
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
-/** How signed bytes go out: a reference, whose default sends them with `eth_sendRawTransaction`. */
+/** Reference: how signed bytes go out. Its default sends them with `eth_sendRawTransaction`. */
 export const Broadcast: Context.Reference<Broadcast> = broadcast;
+
+/**
+ * Reference: how much more gas a transaction asks for than was measured, as a share of it,
+ * `0.2` by default, and `0` for none. What is measured holds for the last block, and the
+ * transaction runs in a later one.
+ *
+ * It is for the signers that sign here, and for {@link estimate} and {@link simulate}, which
+ * say what those would send. A plain transfer to an account that exists keeps the 21,000 it is
+ * estimated at. The limit is never above that of a block, nor above 2^24, the most a transaction
+ * may have on Ethereum, unless what was measured is. A `gas` that is set is used as it is.
+ */
+export const GasMargin: Context.Reference<number> = gasMargin;
 
 /** How calls are simulated. */
 export interface SimulateOptions {
-  /** The sender of every call. */
+  /**
+   * The sender of every call: give it. Without one, here or in a `Tx.from` around the program, it
+   * is the zero address. That one holds tokens sent there to burn them: a transfer of WETH it
+   * could pay gives `true`, and reverts for your user.
+   */
   readonly from?: Address.Address;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
+  /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
+  readonly blockOverride?: BlockOverride.BlockOverride;
+  /**
+   * Accounts that take the code of a contract before the calls run, as a transaction that
+   * carries this list does (EIP-7702). Several calls are then run with `"simulateV1"`.
+   */
+  readonly authorizationList?: Authorizations.List;
   /**
    * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration.
    *   A sender with code (a contract, an account that delegates) loses it: a call that reaches
@@ -309,4 +505,132 @@ export interface Simulation<
   };
   /** A gas limit for each call as its own transaction, in order. Only from `eth_simulateV1`. */
   readonly gas: { readonly [I in keyof C]: bigint } | Unmeasured;
+}
+
+/** How calls are previewed. */
+export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit<
+  SimulateOptions,
+  "method"
+> {
+  /** Whose balances and approvals are read. Default: the sender. */
+  readonly account?: Address.Address;
+  /**
+   * Tokens to read besides those the calls lead to: one that moves with no event, or one you
+   * expect, which then takes no second request.
+   */
+  readonly tokens?: ReadonlyArray<Address.Address>;
+  /** Also reads the `symbol` and the `decimals` of the tokens, in the same request. */
+  readonly metadata?: Metadata;
+}
+
+/**
+ * Something an account holds, and how much of it before the calls and after them: ether, a token
+ * or an NFT. `diff` is `after - before`: below zero, the account gives it.
+ */
+export type Change = Change.Ether | Change.Token | Change.Nft;
+export declare namespace Change {
+  /** Ether, in wei. The fees of the transactions are not in it. */
+  interface Ether {
+    readonly _tag: "Ether";
+    readonly before: bigint;
+    readonly after: bigint;
+    readonly diff: bigint;
+  }
+  /** An ERC-20 token, in its smallest unit. */
+  interface Token {
+    readonly _tag: "Token";
+    readonly token: Address.Address;
+    readonly before: bigint;
+    readonly after: bigint;
+    readonly diff: bigint;
+  }
+  /** One id of an ERC-721, of which an account holds 0 or 1, or of an ERC-1155. */
+  interface Nft {
+    readonly _tag: "Nft";
+    readonly token: Address.Address;
+    readonly id: bigint;
+    readonly before: bigint;
+    readonly after: bigint;
+    readonly diff: bigint;
+  }
+  /** A token with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedToken extends Token {
+    readonly symbol: string | undefined;
+    readonly decimals: number | undefined;
+  }
+  /** An NFT with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedNft extends Nft {
+    readonly symbol: string | undefined;
+  }
+  /** A change read with `metadata: true`. */
+  type Described = Ether | DescribedToken | DescribedNft;
+}
+
+/**
+ * What somebody else may take from the account once the calls are done, and could not before.
+ * What the calls use up or take back themselves is no approval.
+ */
+export type Approval = Approval.Token | Approval.Nft | Approval.All;
+export declare namespace Approval {
+  /** `spender` may take up to `amount` of an ERC-20 token, in its smallest unit. */
+  interface Token {
+    readonly _tag: "Token";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+    readonly amount: bigint;
+  }
+  /** `spender` may take one id of an ERC-721. */
+  interface Nft {
+    readonly _tag: "Nft";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+    readonly id: bigint;
+  }
+  /**
+   * `spender` may take all the account has in a contract, what comes later too: every NFT of an
+   * ERC-721, every id of an ERC-1155 or an ERC-6909, the balance of an ERC-777.
+   */
+  interface All {
+    readonly _tag: "All";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+  }
+  /** Of a token, with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedToken extends Token {
+    readonly symbol: string | undefined;
+    readonly decimals: number | undefined;
+  }
+  /** Of one NFT, with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedNft extends Nft {
+    readonly symbol: string | undefined;
+  }
+  /** Of all of them, with what the contract says of itself: `undefined` when it does not say. */
+  interface DescribedAll extends All {
+    readonly symbol: string | undefined;
+  }
+  /** An approval read with `metadata: true`. */
+  type Described = DescribedToken | DescribedNft | DescribedAll;
+}
+
+/**
+ * What may have changed and could not be read: a balance of `token`, or of its `id`. With a
+ * `spender`, what it may take of them.
+ */
+export interface Unread {
+  readonly token: Address.Address;
+  readonly id?: bigint;
+  readonly spender?: Address.Address;
+}
+
+/** What previewed calls did: what each returned, its gas, and what they changed for an account. */
+export interface Preview<
+  C extends ReadonlyArray<Call.Call<any, any, any>>,
+  Metadata extends boolean = false,
+> extends Simulation<C, never> {
+  /** What the account holds more or less of: ether first. What did not change is not in it. */
+  readonly changes: ReadonlyArray<Metadata extends true ? Change.Described : Change>;
+  /** What somebody else may take from the account, and could not before the calls. */
+  readonly approvals: ReadonlyArray<Metadata extends true ? Approval.Described : Approval>;
+  /** What the calls lead to and nobody could read. Say it: the two lists above are not complete. */
+  readonly unread: ReadonlyArray<Unread>;
 }

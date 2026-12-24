@@ -145,7 +145,7 @@ asked, what a contract account is asked, and the zero address.
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="otherwise">
-    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`</Request>
+    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, are asked of the account itself</Request>
   </Case>
 </Requests>
 

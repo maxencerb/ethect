@@ -6,10 +6,10 @@ description: The two methods that return the blobs of EIP-4844 transactions a te
 The two methods that return the blobs of EIP-4844 transactions a test node has seen: one blob
 by its versioned hash, or every blob of a transaction.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getBlobByHash`](#getblobbyhash) | `anvil_getBlobByHash` | `Hex \| null` | A blob the node has seen, by its versioned hash. |
-| [`getBlobsByTransactionHash`](#getblobsbytransactionhash) | `anvil_getBlobsByTransactionHash` | `Hex[] \| null` | The blobs a transaction carried. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getBlobByHash`](#getblobbyhash) | `Hex \| null` | A blob the node has seen, by its versioned hash. |
+| [`getBlobsByTransactionHash`](#getblobsbytransactionhash) | `Hex[] \| null` | The blobs a transaction carried. |
 
 Each takes one [`Hash`](/reference/primitives/hash/) and returns an
 [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). A blob is not part
@@ -66,5 +66,6 @@ const blobSizes = (hash: `0x${string}`) =>
   `getBlobsByTransactionHash` given a versioned hash both return `null`.
 - **Sending a blob transaction.** [`Eth.sendTransaction`](/rpc/eth/send-transaction/)
   takes the blobs with their commitments and proofs in the `blobs`, `commitments` and `proofs`
-  fields of the [request](/rpc/types/transaction-request/). ethect computes none of the
-  three: they come from a KZG library.
+  fields of the [request](/rpc/types/transaction-request/).
+  [`Blob.sidecar`](/reference/blob/sidecar/) computes the three, and
+  [`Tx.send`](/guides/blobs/) with a key sends them.

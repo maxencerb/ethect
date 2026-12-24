@@ -11,7 +11,7 @@ const copies: ReadonlyArray<readonly [file: string, apps: ReadonlyArray<string>]
   ["src/WalletPicker.tsx", pages],
   ["src/main.tsx", pages],
   ["src/amounts.ts", [...pages, "weth", "portfolio"]],
-  ["src/node.ts", [...pages, "weth", "portfolio"]],
+  ["src/node.ts", [...pages, "weth", "portfolio", "sign-in"]],
   ["src/node.ts", ["indexer", "keeper"]],
 ];
 

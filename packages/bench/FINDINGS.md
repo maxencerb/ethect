@@ -74,6 +74,7 @@ From `packages/bench`, after `vp pack` in `packages/core` (the suite reads `dist
 
 - speed: `vpx src/speed/<area>.bench.ts`, areas `floor primitives abi abi-jit abi-define crypto ens rpc-decode rpc-call rpc-overhead` (rpc files take words that filter groups);
 - size: `vpx src/size/run.ts [--only=…] [--bundler=rolldown|esbuild] [--markdown]`, attribution `vpx src/size/attribute.ts <program> [library] [--bundler=esbuild] [--why=…]`, another tree `vpx src/size/compare.ts --core=<tree>/packages/core`;
+- the sizes written in the documentation: `vpx src/size/pages.ts`, from the programs of `src/size/pages.programs.ts`;
 - cold start: `vpx src/startup/run.ts [--runs=15]`.
 
 Variants named `ethect (proposed)`, `(lean schema)`, `(hand-written)`… are copies of a fix built inside the bench, checked to give the same output as the built package. Where the fix is now in the package, its copy times about the same as `ethect`.

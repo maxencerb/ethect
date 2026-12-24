@@ -431,6 +431,15 @@ button.sl-menu-button {
   padding-block: 0.625rem;
 }
 
+/* A name that is too long for the line has its package under it. */
+.menu-package > summary .menu-package-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.375rem;
+}
+
 .menu-package > summary code {
   background: transparent;
   padding: 0;

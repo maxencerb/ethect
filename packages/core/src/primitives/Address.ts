@@ -20,6 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
+import { quoted } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -35,7 +36,10 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
   readonly message: string;
 }> {}
 
-/** The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped first. */
+/**
+ * The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped
+ * first.
+ */
 const checksums = Bounded.make<string, ChecksumAddress>(8192);
 
 // The digits as ASCII, and the checksum as it is written: one buffer of each, filled and read
@@ -81,7 +85,7 @@ const read = (value: unknown): string | Refused => {
     };
   }
   if (!ADDRESS_REGEXP.test(value)) {
-    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${value}` };
+    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${quoted(value)}` };
   }
   const lower = value.toLowerCase();
   // lowercase and capitals carry no checksum; mixed case is one, and has to hold
@@ -141,7 +145,10 @@ const creatorOf = (from: Address): Effect.Effect<Uint8Array, InvalidAddressError
   const creator = Bytes.sized(from, 20);
   return creator === undefined
     ? Effect.fail(
-        new InvalidAddressError({ value: from, message: `Expected 20 bytes in from, got ${from}` }),
+        new InvalidAddressError({
+          value: from,
+          message: `Expected 20 bytes in from, got ${quoted(from)}`,
+        }),
       )
     : Effect.succeed(creator);
 };
@@ -151,7 +158,10 @@ const wordOf = (name: string, value: Hex.Hex): Effect.Effect<Uint8Array, Hex.Inv
   const word = Bytes.sized(value, 32);
   return word === undefined
     ? Effect.fail(
-        new Hex.InvalidHexError({ value, message: `Expected 32 bytes in ${name}, got ${value}` }),
+        new Hex.InvalidHexError({
+          value,
+          message: `Expected 32 bytes in ${name}, got ${quoted(value)}`,
+        }),
       )
     : Effect.succeed(word);
 };

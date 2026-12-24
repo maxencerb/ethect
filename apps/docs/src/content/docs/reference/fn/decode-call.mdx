@@ -8,7 +8,7 @@ signed, or to read one that was sent.
 
 ## Usage
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Erc20, Fn, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -16,6 +16,7 @@ import { Eth } from "@ethect/core/rpc";
 const describe = (hash: Hash.Hash) =>
   Effect.gen(function* () {
     const transaction = yield* Eth.getTransactionByHash(hash);
+    // no such transaction, or one that is a list of calls and has no `input`
     if (transaction?.input === undefined) return "No calldata to read";
     const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.approve], transaction.input);
     return `${call.name}: ${call.args[0]}`; // "transfer: 0x7099…"

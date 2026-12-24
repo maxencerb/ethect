@@ -93,6 +93,13 @@ export const entries = [
     href: "/reference/chains/",
   },
   {
+    path: `${pkg.name}/coinbase`,
+    title: "Coinbase Wallet",
+    detail: "Let a user connect and sign with a passkey, in a popup. There is nothing to install.",
+    names: "CoinbaseWallet · Popup",
+    href: "/reference/coinbase/",
+  },
+  {
     path: `${pkg.name}/ens`,
     title: "ENS",
     detail:
@@ -101,10 +108,39 @@ export const entries = [
     href: "/reference/ens/",
   },
   {
+    path: `${pkg.name}/mnemonic`,
+    title: "Seed phrases",
+    detail: "Make a phrase, check one a user types, and send from its accounts.",
+    names: "Mnemonic · english · nine more word lists",
+    href: "/reference/mnemonic/",
+  },
+  {
+    path: `${pkg.name}/op-stack`,
+    title: "OP Stack",
+    detail:
+      "Bridge between Ethereum and Base, OP Mainnet or Unichain, and know what a transaction costs there.",
+    names: "Deposit · Withdrawal · Fee",
+    href: "/reference/op-stack/",
+  },
+  {
+    path: `${pkg.name}/safe`,
+    title: "Safe accounts",
+    detail: "Open your app inside Safe{Wallet}, and show who has signed what it submitted.",
+    names: "SafeApp · Safe",
+    href: "/reference/safe/",
+  },
+  {
+    path: `${pkg.name}/siwe`,
+    title: "Sign in with Ethereum",
+    detail: "Have a wallet sign the message in the browser, and verify it on your server.",
+    names: "Siwe · Recap",
+    href: "/reference/siwe/",
+  },
+  {
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
-    names: "AnvilNode · MockProvider · TestWallet · TestSigner",
+    names: "AnvilNode · MockProvider · TestWallet · TestSafe",
     href: "/reference/testing/",
   },
 ] as const;
@@ -129,9 +165,8 @@ export const status = {
     "Match failures by tag, including a contract’s own errors. Keep keys and private URLs in Redacted values.",
   ],
   lacks: [
-    "No React package or WalletConnect connector. Supply your own provider.",
-    "Ten chains ship with the package. Define another with Chain.make.",
-    "No automatic retries. Apply a retry policy to the reads that need one.",
+    "No React package. The hooks of a wallet picker are a few lines you copy.",
+    "Not every chain ships with the package. Define another with Chain.make.",
   ],
 } as const;
 
@@ -189,7 +224,7 @@ export const landingMarkdown: Record<string, () => string[]> = {
     ]),
   ],
   Entries: () => [
-    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (Keccak-256). Peer dependency: \`${peers.join(", ")}\`.`,
+    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (hashes). Peer dependency: \`${peers.join(", ")}\`.`,
     "",
     ...entries.map(
       (entry) =>

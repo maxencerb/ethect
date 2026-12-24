@@ -7,12 +7,12 @@ import {
   Exit,
   Layer,
   PubSub,
-  Schedule,
   Stream,
   SubscriptionRef,
 } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
+import { growing } from "../internal/growing.ts";
 import { closed } from "./closed.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
@@ -25,7 +25,7 @@ import type { SocketOptions as Options } from "./Transport.ts";
 // Declared in the file of its module, `Transport`.
 export type { SocketOptions as Options } from "./Transport.ts";
 
-const defaultReconnect = Schedule.min([Schedule.exponential(500, 1.5), Schedule.spaced(5000)]);
+const defaultReconnect = growing(500, 5000, 1.5);
 
 // How long a connection has to last to count as one that worked. Replacing
 // those at once, and only those, bounds how fast a node that accepts

@@ -1,0 +1,55 @@
+/**
+ * Web Locks: a name that one tab of a site holds at a time, and that is free as soon as the tab is
+ * closed, however it was closed.
+ */
+import { Deferred, Effect, Exit, type Scope } from "effect";
+
+/**
+ * Asks for a lock, or takes it from whoever has it, until the scope closes. It gives two waits:
+ * `got` for the lock, and `lost` for its end, which comes first where a page may not have locks.
+ */
+export const request = (
+  locks: LockManager,
+  name: string,
+  steal = false,
+): Effect.Effect<
+  { readonly got: Effect.Effect<void>; readonly lost: Effect.Effect<void> },
+  never,
+  Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const got = yield* Deferred.make<void>();
+    const lost = yield* Deferred.make<void>();
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const waiting = new AbortController();
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const ended = () => void Deferred.doneUnsafe(lost, Exit.void);
+        locks
+          .request(name, steal ? { steal } : { signal: waiting.signal }, () => {
+            Deferred.doneUnsafe(got, Exit.void);
+            return held;
+          })
+          .then(ended, ended);
+        return () => {
+          waiting.abort();
+          release();
+        };
+      }),
+      (release) => Effect.sync(release),
+    );
+    return { got: Deferred.await(got), lost: Deferred.await(lost) };
+  });
+
+/**
+ * Keeps the other tabs out of what goes by this name, until the scope closes. Without Web Locks it
+ * keeps nobody out: a program that is not a page has its store for itself.
+ */
+export const alone = (name: string): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.suspend(() => {
+    const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
+    return locks === undefined
+      ? Effect.void
+      : Effect.flatMap(request(locks, name), ({ got, lost }) => Effect.raceFirst(got, lost));
+  });

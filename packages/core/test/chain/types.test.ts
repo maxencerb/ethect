@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Context, type Duration, Effect, Layer, type Pipeable, Stream } from "effect";
+import { Context, type Duration, Effect, Layer, type Pipeable, type Result, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
@@ -11,6 +11,8 @@ import {
   Transport,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+
+class Greeting extends Context.Service<Greeting, string>()("test/Greeting") {}
 
 declare const failing: Layer.Layer<Transport.Transport, "no node">;
 
@@ -29,6 +31,20 @@ describe("types of blocks and chains", () => {
       readonly baseFeePerGas?: bigint;
     }>();
     expectTypeOf(Block.Interval).toEqualTypeOf<Context.Reference<Duration.Input | "auto">>();
+  });
+
+  it("a refresh gives what each run ended with, and fails with nothing", () => {
+    const heights = Block.refresh((head) =>
+      head.number > 10n ? Effect.fail("late" as const) : Effect.succeed(head.number),
+    );
+    expectTypeOf(heights).toEqualTypeOf<
+      Stream.Stream<Result.Result<bigint, "late" | Transport.Error>, never, Transport.Transport>
+    >();
+    // what the run needs, the stream needs
+    const read = Block.refresh(() => Effect.service(Greeting));
+    expectTypeOf(read).toEqualTypeOf<
+      Stream.Stream<Result.Result<string, Transport.Error>, never, Greeting | Transport.Transport>
+    >();
   });
 
   it("a program that reads does not compile against several chains unless it says its chain", () => {
@@ -102,14 +118,22 @@ describe("types of blocks and chains", () => {
       readonly testnet?: boolean;
       readonly local?: boolean;
       readonly sourceId?: number;
+      readonly opStack?: Chain.OpStackContracts;
     }>();
     expectTypeOf<Chain.Deployment>().toEqualTypeOf<{
       readonly address: Address.Address;
       readonly blockCreated: bigint;
     }>();
-    expectTypeOf(Chain.make).toEqualTypeOf<(fields: Chain.Fields) => Chain.Chain>();
+    expectTypeOf(Chain.make).toEqualTypeOf<{
+      (fields: Chain.Fields & Pick<Chain.OpStack, "sourceId" | "opStack">): Chain.OpStack;
+      (fields: Chain.Fields): Chain.Chain;
+    }>();
     expectTypeOf<Chain.Chain>().toExtend<Chain.Fields & Pipeable.Pipeable>();
-    expectTypeOf(base).toEqualTypeOf<Chain.Chain>();
+    expectTypeOf(mainnet).toEqualTypeOf<Chain.Chain>();
+    // a chain of the OP Stack says where its contracts are, and is a chain like any other
+    expectTypeOf(base).toEqualTypeOf<Chain.OpStack>();
+    expectTypeOf<Chain.OpStack>().toExtend<Chain.Chain>();
+    expectTypeOf<Chain.Chain>().not.toExtend<Chain.OpStack>();
     // a chain alone says that it has no transport, and one with a transport is no chain alone
     expectTypeOf<Chain.Chain["transport"]>().toEqualTypeOf<undefined>();
     expectTypeOf<Chain.Any["transport"]>().toEqualTypeOf<unknown>();

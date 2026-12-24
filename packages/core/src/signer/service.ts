@@ -1,25 +1,28 @@
 /**
- * The two services of a signer. `Signer` signs: messages and typed data. `Sender` sends:
- * transactions, through the node or the wallet. A local key and a wallet provide both, and a
- * signer of the `Signing` module provides `Signer` alone. Sending is written against `Sender`,
- * and knows no wallet and no key.
+ * The services of a signer. `Signer` signs: messages and typed data. `Sender` sends:
+ * transactions, through the node or the wallet. `Authorizer` signs that an account runs the code
+ * of a contract (EIP-7702), and `Digests` signs any 32 bytes. A local key provides the four, a
+ * wallet the first two, and a signer of the `Signing` module does not provide `Sender`. Sending
+ * is written against `Sender`, and knows no wallet and no key.
  */
 import { Context, Effect, Layer, type Scope } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxPartial, TxUnsupported } from "../tx/errors.ts";
+import type { TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "./errors.ts";
 import type * as Estimate from "./Estimate.ts";
-import type { Capabilities, Signed, TypedData } from "./Signer.ts";
+import type { Capabilities, Signed, TypedData, UnsignedAuthorization } from "./Signer.ts";
 
 // Declared in the file of their module, `Signer`.
-export type { Capabilities, Signed, TypedData } from "./Signer.ts";
+export type { Capabilities, Signed, TypedData, UnsignedAuthorization } from "./Signer.ts";
 
-/** What signs: the accounts it holds, and their signatures of messages and typed data. */
+/** Service: what signs. The accounts it holds, and their signatures of messages and typed data. */
 export class Signer extends Context.Service<
   Signer,
   {
@@ -36,9 +39,9 @@ export class Signer extends Context.Service<
 >()("@ethect/core/Signer") {}
 
 /**
- * What sends: the accounts it sends from, what it can do on a chain, and its transactions.
- * Its accounts are its own: what sends is not always what signs. A smart account sends from
- * its own address, and its owner's key signs for it.
+ * Service: what sends. The accounts it sends from, what it can do on a chain, and its transactions.
+ * Its accounts are its own: what sends is not always what signs. A smart account sends from its own
+ * address, and its owner's key signs for it.
  */
 export class Sender extends Context.Service<
   Sender,
@@ -48,7 +51,13 @@ export class Sender extends Context.Service<
       account: Address.Address,
       chainId: number,
     ) => Effect.Effect<Capabilities, SignerError>;
-    /** Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never sees an ABI. */
+    /**
+     * Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never
+     * sees an ABI.
+     *
+     * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`,
+     * nobody can say. A signer that was not answered fails with `Tx.Lost`, reason `"unanswered"`.
+     */
     readonly submit: (request: {
       readonly calls: ReadonlyArray<Call.Encoded>;
       readonly atomic: boolean;
@@ -57,14 +66,49 @@ export class Sender extends Context.Service<
       readonly id?: string;
       readonly capabilities?: WalletCapabilities.Request;
       readonly fields?: Tx.Fields | ReadonlyArray<Tx.Fields>;
+      /**
+       * The contract whose code the account takes in the first transaction (EIP-7702), as
+       * `Tx.delegate` asks. `authorize` signs it for a nonce: the one the account has when the
+       * chain reads the authorization, so one more than the nonce of a transaction the account
+       * sends itself. A sender that cannot do it fails with `Tx.Unsupported`: the chain passes
+       * over what it is not given in silence.
+       */
+      readonly delegate?: {
+        readonly address: Address.Address;
+        readonly authorize: (
+          nonce: number,
+        ) => Effect.Effect<Authorization.Authorization, SignerRejected | SignerError>;
+      };
     }) => Effect.Effect<
       Tx.Pending,
       | SignerRejected
       | TxUnsupported
       | TxPartial
+      | TxLost
       | Estimate.Reverted
       | SignerError
       | Transport.Error,
+      Transport.Transport
+    >;
+    /**
+     * Sends a call at the nonce of `fields`, in place of what was sent there, and gives its hash.
+     * `undefined`: nothing was sent, since the nonce is used. `replaces` is what may wait at that
+     * nonce, each as the `contents` of a pending. A signer that knows of something else there
+     * sends nothing either.
+     *
+     * `Tx.speedUp` and `Tx.cancel` ask for it. A signer that does not decide the nonce of its
+     * transactions, such as a wallet, fails with `Tx.Unsupported`, reason `"replacement"`: a call
+     * sent at another nonce would be made twice.
+     */
+    readonly replace: (request: {
+      readonly call: Call.Encoded;
+      readonly from: Address.Address;
+      readonly chainId: number;
+      readonly fields: Tx.Fields & { readonly nonce: number; readonly gas: bigint };
+      readonly replaces: ReadonlyArray<Hash.Hash>;
+    }) => Effect.Effect<
+      Hash.Hash | undefined,
+      SignerRejected | TxUnsupported | SignerError | Transport.Error,
       Transport.Transport
     >;
     /** Where a handle this signer gave stands. */
@@ -83,10 +127,48 @@ export class Sender extends Context.Service<
   }
 >()("@ethect/core/Signer/Sender") {}
 
+/**
+ * Service: what signs that an account runs the code of a contract (EIP-7702): a key, or what signs
+ * with one. A wallet does not provide it, since none signs an authorization a page suggests: a
+ * program that needs one does not compile with a wallet.
+ */
+export class Authorizer extends Context.Service<
+  Authorizer,
+  {
+    readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
+    readonly signAuthorization: (
+      account: Address.Address,
+      authorization: UnsignedAuthorization,
+    ) => Effect.Effect<Authorization.Authorization, SignerRejected | SignerError>;
+  }
+>()("@ethect/core/Signer/Authorizer") {}
+
+/**
+ * Service: what signs 32 bytes as they are: a local key, a KMS. A contract that checks the
+ * signature of a hash needs it, as a smart account that hashes its operations its own way. No
+ * wallet gives it: a wallet signs what it can show, a message or typed data.
+ */
+export class Digests extends Context.Service<
+  Digests,
+  {
+    readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
+    /** The signature of `digest`, `r ‖ s ‖ v` in 65 bytes. */
+    readonly signDigest: (
+      account: Address.Address,
+      digest: Hash.Hash,
+    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+  }
+>()("@ethect/core/Signer/Digests") {}
+
 /** The two services of a signer that signs and sends, built together. */
 export interface Both {
   readonly signer: Signer["Service"];
   readonly sender: Sender["Service"];
+}
+
+/** The three services of a signer that authorizes too. */
+export interface Three extends Both {
+  readonly authorizer: Authorizer["Service"];
 }
 
 /** A layer of both services, from what builds them together. */
@@ -96,5 +178,18 @@ export const both = <E, R>(
   Layer.effectContext(
     Effect.map(build, ({ signer, sender }) =>
       Context.add(Context.make(Signer, signer), Sender, sender),
+    ),
+  );
+
+/** A layer of the three services, from what builds them together. */
+export const three = <E, R>(
+  build: Effect.Effect<Three, E, R>,
+): Layer.Layer<Signer | Sender | Authorizer, E, Exclude<R, Scope.Scope>> =>
+  Layer.effectContext(
+    Effect.map(build, ({ signer, sender, authorizer }) =>
+      Context.make(Signer, signer).pipe(
+        Context.add(Sender, sender),
+        Context.add(Authorizer, authorizer),
+      ),
     ),
   );

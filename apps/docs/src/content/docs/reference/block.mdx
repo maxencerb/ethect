@@ -31,6 +31,7 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Block.watch`](#watch) | stream | The latest block at once, then every new one. |
+| [`Block.refresh(run)`](#refresh) | function | Runs an effect at each new block, one at a time, and gives what each run ended with. |
 | [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
 | [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
 
@@ -133,6 +134,7 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **A failure ends the stream for all who watch.** The next watcher starts it again, from the
   latest block.
 - **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow.
+  To act on the newest block only, use [`Block.refresh`](#refresh).
 
 ### Errors
 
@@ -143,8 +145,10 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 | `TransportError` | `MalformedResponse` | a block the node sent does not have the shape of a block |
 | `RpcError` | the node's | the node answered a request for a block with an error, such as a rate limit |
 
+[`Block.refresh`](#refresh) goes on after each of these.
+
 A socket transport that is reconnecting does not fail the stream, nor does a request it was
-making when the connection went: the stream waits, then reads what it missed. See
+making when the connection went. The stream waits, then reads what it missed. See
 [Connection lifecycle](/concepts/connection-lifecycle/).
 
 ### Under the hood
@@ -178,6 +182,85 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
     <Request to="node" method="eth_unsubscribe(id)" />
   </Phase>
 </Requests>
+
+## refresh
+
+Runs an effect at the latest block, then at each new one, and gives what each run ended with.
+It is for what must stay fresh, such as a price on a page, and for what must act on the newest
+block, such as a bot.
+
+```ts {9,14-17}
+import { Effect, Result, Stream } from "effect";
+import { type Address, Block, Erc4626 } from "@ethect/core";
+
+/** What a share is worth, at each new block. `show` and `stale` draw the page. */
+const price = (
+  vault: Address.Address,
+  page: { show: (assets: bigint) => void; stale: (why: string) => void },
+) =>
+  Block.refresh(() => Erc4626(vault).convertToAssets(10n ** 18n)).pipe(
+    Stream.runForEach((read) =>
+      Effect.sync(() =>
+        // keep the last value on the page, and say it is old
+        Result.match(read, {
+          onSuccess: page.show,
+          onFailure: (error) => page.stale(error.message),
+        }),
+      ),
+    ),
+  );
+```
+
+### Parameters
+
+`run: (head: Block.Head) => Effect<A, E, R>`
+
+What to run. It is given the block: a read piped into
+[`Call.block({ blockHash: head.hash })`](/reference/call/options/#block) is the one of that
+block. A read with no block is the one of the latest.
+
+### Returns
+
+`Stream<Result<A, E | Transport.Error>, never, R | Transport>`
+
+It never fails, and does not end by itself. A defect in `run` ends it, and so does a run that is
+interrupted. A run that hangs holds the next one: give it an `Effect.timeout`.
+
+### Behavior
+
+| What happens | The stream |
+| --- | --- |
+| a run ends | gives its `Result`, a success or a failure |
+| blocks come while one runs | lets it end, then runs once, at the newest. The others are skipped |
+| no block came | waits: nothing runs |
+| the node does not give its blocks | gives the failure, and asks again after 1 s, then after twice as long each time, up to 30 s |
+| the node is back | runs at its latest block, also when it ran at that one before |
+| a socket is reconnecting | gives nothing until it is back. To show that a value is old, compare `head.timestamp` with the clock |
+
+- **`run` may see the same block twice after a failure.** That is right for a price. For what must
+  happen once per block, such as a send, compare `head.hash` with the one of the last run.
+- **It keeps nothing.** The last value, and whether one is there yet, belong to your app.
+- **It is for state, not for a history.** A block is skipped when a run is slow. To read every
+  block use [`Block.watch`](#watch), and [`Ev.pages`](/reference/ev/pages/) for events.
+
+### What it is made of
+
+At its core it is these lines. `Block.refresh` also watches again after the node failed.
+
+```ts {7-9}
+import { Effect, Result, Stream } from "effect";
+import { Block, type Transport } from "@ethect/core";
+
+const refresh = <A, E>(run: (head: Block.Head) => Effect.Effect<A, E, Transport.Transport>) =>
+  Block.watch.pipe(
+    // the newest block only, while a run is under way
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.mapEffect((head) => Effect.result(run(head))),
+    Stream.catch((error) => Stream.succeed(Result.fail(error))),
+  );
+```
+
+It asks the node what [`Block.watch`](#under-the-hood) asks, and what `run` asks.
 
 ## Head
 

@@ -1,0 +1,58 @@
+---
+title: A bridged token (MintableErc20)
+description: OptimismMintableERC20, a token that the bridge mints on the L2 for one that is locked on Ethereum. It says which token it stands for.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+A token that the bridge mints on the L2, for one that is locked on Ethereum. It says which token
+it stands for.
+
+```ts {10}
+import { Effect } from "effect";
+import { Address, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { MintableErc20 } from "@ethect/core/op-stack";
+
+// cbETH, on Base
+const CBETH = Address.makeUnsafe("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22");
+
+export const program = Effect.gen(function* () {
+  return yield* MintableErc20(CBETH).remoteToken();
+  // "0xbe9895146f7af43049ca1c1ae358b0541ea49704", cbETH on Ethereum
+}).pipe(Transport.on(base));
+```
+
+Read it before [a deposit](/reference/op-stack/deposit/#erc20): if the two addresses are not the
+same token, the deposit is lost.
+
+| Export | Kind | Gives |
+| --- | --- | --- |
+| `MintableErc20.remoteToken()` | `view` | `Address`: the token it stands for, on the other chain |
+| `MintableErc20.bridge()` | `view` | `Address`: the bridge that mints it |
+
+Only what it adds to an ERC-20 is here. [`Erc20(token)`](/reference/standards/erc20/) has its
+balances and its transfers.
+
+## Behavior
+
+- **Both are kept for good.** They never change, so each is asked once per token and chain. See
+  [the rules of a definition](/reference/fn/rules/).
+- **The first tokens of the bridge work too**, as USDT and WBTC on OP Mainnet. They have the same
+  functions under the names `l1Token()` and `l2Bridge()`. Both names are asked in one request.
+- **It is a [contract](/reference/contract/)**, with `remoteToken` and `bridge` also exported
+  alone from `@ethect/core/op-stack/MintableErc20`.
+
+## Errors
+
+A read fails with [`Call.Error`](/reference/call/#what-a-read-fails-with). A token the bridge did
+not make has neither function, and the read reverts: USDC on Base is one.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="node" label="node of the L2" method="eth_call({ to: token, data })">the first time: `remoteToken()` and `l1Token()`, in one request</Request>
+  <Request to="program">every other time: nothing is sent</Request>
+</Requests>

@@ -1,0 +1,375 @@
+---
+title: An app inside Safe{Wallet}
+description: Two layers connect your app to the Safe it is opened in. What it submits then waits for the owners of the Safe, and your page can say who has signed.
+---
+
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A Safe is an account that several people own. Two layers and one line connect your app to the Safe
+it is opened in.
+
+```ts {10-11,17}
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { SafeApp } from "@ethect/core/safe";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  // the Safe, before the wallets of the browser
+  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(SafeApp.layer()),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const runtime = ManagedRuntime.make(App);
+runtime.runFork(Connection.reconnect); // when the page opens
+```
+
+`Tx.submit` and `Signer.signMessage` stay as they are. One thing changes for a person: **they press
+the button and sign, and somebody else may execute the transaction tomorrow.** Meanwhile,
+[show who has signed](#show-who-has-signed).
+
+There is no transaction yet, so there is nothing to link to. The hash you have is the one the
+owners sign, and no explorer knows it. [`Tx.wait`](/reference/tx/wait/) goes on for as long as the
+owners take, and gives the receipt of the real transaction.
+
+`Tx.send` waits for that receipt, so it can wait for days. Use `Tx.submit` for a button.
+
+## Open it in a Safe
+
+[`Connection.reconnect`](/reference/connection/connect/#reconnect) is the same line as for
+[any wallet around a page](/guides/inside-a-wallet/). The same build works everywhere:
+
+| The page is open in | `Connection.reconnect` |
+| --- | --- |
+| Safe\{Wallet} | connects the Safe, with no click |
+| the frame of another site | goes on as in a browser: at once when the browser says which site it is, after 2 s otherwise |
+| a tab of its own | goes on as in a browser, at once |
+
+Safe\{Wallet} needs two things from your server.
+
+**Say what the app is.** `manifest.json` is next to the page, and is served with
+`Access-Control-Allow-Origin: *`.
+
+```json title="public/manifest.json"
+{
+  "name": "Payroll",
+  "description": "Pays the team from a Safe",
+  "iconPath": "logo.svg"
+}
+```
+
+**Let the page be framed.** Send no `X-Frame-Options`. This header is optional, and keeps every
+other site from framing you:
+
+```txt
+Content-Security-Policy: frame-ancestors 'self' https://app.safe.global
+```
+
+### Try it before it is listed
+
+Open a Safe, go to Apps, choose **Add custom Safe App**, paste the URL of your app and accept the
+warning. The URL is `https`, or `localhost`. Your app does not have to be listed for this.
+
+Safe decides which apps it lists. It has
+[paused new listings](https://help.safe.global/articles/1158568108-how-to-build-a-safe-app-and-get-it-listed-in-safewallet)
+for now.
+
+## Show who has signed
+
+[`SafeApp.changes`](/reference/safe/app/status/#changes) says where a transaction stands,
+each time that changes. This page pays salaries: one transaction, however many people it pays.
+
+<Files>
+```tsx title="Payroll.tsx" {15,24,40,48,53}
+import { useMemo, useState } from "react";
+import { Effect, Option } from "effect";
+import { type Address, Erc20, type Tx } from "@ethect/core";
+import { run, useStream } from "./ethect";
+import { forget, progress, stored, submit } from "./pending";
+
+type Props = {
+  safe: Address.Address; // the connected account
+  usdc: Address.Address;
+  salaries: ReadonlyArray<{ to: Address.Address; amount: bigint }>;
+};
+
+export function Payroll({ safe, usdc, salaries }: Props) {
+  // What this Safe was asked for a minute ago, or last week.
+  const [pending, setPending] = useState(() => Option.getOrUndefined(stored(safe)));
+  const [paying, setPaying] = useState(false);
+  const [error, setError] = useState("");
+
+  const pay = async () => {
+    setPaying(true);
+    setError("");
+    const calls = salaries.map(({ to, amount }) => Erc20(usdc).transfer(to, amount));
+    // Safe{Wallet} shows it, and this owner signs. Or refuses: the message says so.
+    const submitted = Effect.match(submit(calls), {
+      onSuccess: setPending,
+      onFailure: ({ message }) => setError(message),
+    });
+    await run(submitted);
+    setPaying(false);
+  };
+
+  const forgetIt = () => {
+    void run(forget(safe));
+    setPending(undefined);
+  };
+
+  if (pending) return <Progress pending={pending} onForget={forgetIt} />;
+  return (
+    <>
+      <button disabled={paying} onClick={() => void pay()}>Pay {salaries.length} people</button>
+      <p>{error}</p>
+    </>
+  );
+}
+
+// "1 of 2 signed. 1 more needed, from: 0x7099…, 0x3C44…", then "Paid"
+function Progress({ pending, onForget }: { pending: Tx.Pending; onForget: () => void }) {
+  const sentences = useMemo(() => progress(pending), [pending]);
+  return (
+    <>
+      <p>{useStream(sentences, "…")}</p>
+      {/* The owners may have deleted it in Safe{Wallet}: look there first. */}
+      <button onClick={onForget}>Forget this payment</button>
+    </>
+  );
+}
+```
+```ts title="pending.ts" uses="guides/transaction-button/settled.ts"
+import { Effect, Result, Stream } from "effect";
+import { Address, Tx } from "@ethect/core";
+import { type Safe, SafeApp } from "@ethect/core/safe";
+import { type Calls, key, settled } from "./settled"; // from "A button with steps"
+
+// One per Safe: an owner opens the app from several. A browser that blocks the storage of a page
+// in a frame throws here. The page then forgets at a reload, and the Safe still has it.
+export const stored = (safe: Address.Address) =>
+  Tx.fromJson(Result.getOrNull(Result.try(() => localStorage.getItem(key(safe)))));
+
+const keep = (pending: Tx.Pending) =>
+  Effect.ignore(Effect.try(() => localStorage.setItem(key(pending.from), Tx.toJson(pending))));
+
+export const forget = (safe: Address.Address) =>
+  Effect.ignore(Effect.try(() => localStorage.removeItem(key(safe))));
+
+export const submit = (calls: Calls) => Effect.tap(Tx.submit(calls), keep);
+
+const sentence = (status: Safe.Status): string => {
+  switch (status._tag) {
+    case "Confirming": {
+      const { confirmedBy, notYet, required } = status;
+      const owners = notYet.map((owner) => Address.checksum(owner)).join(", ");
+      const missing = required - confirmedBy.length;
+      return `${confirmedBy.length} of ${required} signed. ${missing} more needed, from: ${owners}`;
+    }
+    case "Confirmed":
+      return "Signed. An owner has to execute it";
+    case "Executed": // `status.hash` is the transaction: this one can be linked to
+      return "Paid";
+    case "Failed":
+      return "The payment reverted, and nobody was paid";
+    case "Replaced":
+      return "The owners did something else instead";
+  }
+};
+
+// A sentence each time something changes. The last one is for good.
+export const progress = (pending: Tx.Pending) =>
+  SafeApp.changes(pending).pipe(
+    Stream.map(sentence),
+    Stream.onEnd(forget(pending.from)),
+    Stream.catch(({ message, reason }) =>
+      // In no Safe, or paid with another wallet: `settled` waits for the block, and forgets it.
+      reason === "Outside" ? Stream.fromEffect(paid(pending)) : Stream.make(message),
+    ),
+  );
+
+// No calls: after a reload the page has the pending alone.
+const paid = (pending: Tx.Pending) =>
+  Effect.match(settled(pending, []), {
+    onSuccess: () => "Paid",
+    onFailure: ({ message }) => message,
+  });
+```
+```tsx title="ethect.tsx" {6,11-12,39-40}
+import { useEffect, useState } from "react";
+import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { SafeApp } from "@ethect/core/safe";
+
+// The file of "Let the user pick a wallet", with the lines that are marked.
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(SafeApp.layer()),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+type Services = Layer.Success<typeof App>;
+
+// Built once, for the life of the page.
+export const runtime = ManagedRuntime.make(App);
+
+// Runs an effect from an event handler. A failure is in the Exit: nothing is thrown.
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+
+// The latest value of a stream, as React state.
+export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    const fiber = runtime.runFork(
+      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
+    );
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [stream]);
+  return value;
+}
+
+export const useWallets = () => useStream(Wallets.changes, []);
+export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+
+// When the page opens. In Safe{Wallet}, it connects the Safe.
+runtime.runFork(Connection.reconnect);
+```
+</Files>
+
+The five states are the ones of [`Safe.Status`](/reference/safe/#safestatus), and the last three
+are for good.
+
+**Keep what was submitted.** The owner closes the page, and comes back the next day. `pending.ts`
+stores the pending under the address of the Safe, and `progress` picks it up where it stands. Once
+it is over it is forgotten, and the next visit has the button again.
+
+**Let the user forget it.** An owner can delete a transaction in Safe\{Wallet} before it is
+executed. Safe\{Wallet} then answers as when its service is down, so your page cannot tell, and
+goes on asking. "Forget this payment" brings the button back, and changes nothing in the Safe.
+`Tx.wait` does not go on for ever then: it fails with `SignerError` after about half an hour with no
+answer. That is no outcome, and the payment may still be there.
+
+**A wallet that does not batch refuses several salaries**, and the page shows why. To pay there too,
+one signature per person, plan the calls with [`Tx.plan`](/reference/tx/plan/) and show a row for
+each: [A button with steps](/guides/transaction-button/), where `settled.ts` comes from, does it.
+
+That button submits in a Safe too: an approval and a deposit are one row and one click. After a
+reload it shows `…` until the owners have executed. Show `progress` there instead.
+
+## What else changes
+
+| In a Safe | So |
+| --- | --- |
+| **There is one chain**, the one of the Safe | nothing can switch. On another chain, `Tx.submit` fails with `SignerError`, and its message names the chain of the Safe |
+| **Calls may revert days later**, when they are executed | the whole transaction reverts: the state stays `Confirmed`, and an owner can try again. [Simulate](/guides/simulation/) before you ask for signatures |
+| **An owner may set a gas limit** for the calls, in Safe\{Wallet} | calls that revert use up the nonce: the state is `Failed`, for good |
+| **The wallet decides the gas and the fees** | [`Tx.fields`](/reference/tx/options/) are refused, with `TxUnsupported` |
+| **A Safe deploys nothing itself** | `Tx.send` refuses a deployment, and a list that has one, with `TxUnsupported`. [`Deploy.deterministic`](/reference/deploy/#deterministic) goes through a factory |
+| **Anyone can look at a Safe**, without being an owner | [`SafeApp.info`](/reference/safe/app/info/) says `readOnly: true`: hide the button |
+| **An owner may choose "Add to batch"** | Safe\{Wallet} keeps the calls for later and tells your page nothing: `Tx.submit` goes on waiting. A reload gives the button back |
+| **A Safe over WalletConnect, or another smart account**, needs none of these layers | one call goes by `wallet_sendCalls` when its wallet runs calls as one: see [One call of a contract account](/reference/signer/wallet/#one-call-of-a-contract-account) |
+
+### Sign a message
+
+`Signer.signMessage` answers once enough owners have signed. An owner who closes the window before
+that gives `SignerRejected`, yet the Safe keeps what was signed. Look for that signature first. When
+there is none, the answer takes 5 seconds: show that something is happening.
+
+```ts title="sign-in.ts" {8,12}
+import { Effect, Option } from "effect";
+import { Signer } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+export const signIn = (message: string) =>
+  Effect.gen(function* () {
+    // Complete since the last visit? Nothing opens. None in a page that is in no Safe.
+    const earlier = yield* SafeApp.signedMessage(message).pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    if (Option.isSome(earlier)) return earlier.value;
+    return yield* Signer.signMessage(message).pipe(Effect.timeout("10 minutes"));
+  });
+```
+
+- **Ask for the same text again.** A signature is found by its message, so keep the message, with
+  its nonce, until you have it.
+- **Give it a time limit.** Some Safes sign with a transaction, and Safe\{Wallet} does not say when
+  its user closes that window.
+- **A session cookie needs three words more.** Your app is in a frame of another site there, and a
+  browser drops a `SameSite=Lax` cookie without a word. Set it with
+  `SameSite=None; Secure; Partitioned`: see
+  [Inside a frame](/guides/sign-in/#inside-a-frame-as-in-safewallet).
+- **To sign in with Ethereum**, write the text with [`Siwe.make`](/reference/siwe/make/), and check
+  it with [`Siwe.verify`](/reference/siwe/verify/) on your server, which takes the signature of a
+  Safe. A nonce lasts 10 minutes there by default: give several owners
+  [a longer `lifetime`](/reference/siwe/nonces/#noncesinmemory).
+- **A sign-in the user gives up in your page stays open in Safe\{Wallet}.** The next prompt fails
+  with `SignerError`, and says to close that window first.
+- **Check any other message with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, which asks
+  the Safe. It is the signature of a contract: recovering an address from it gives a wrong one.
+
+To send from a Safe in your own page or a server, see [Send from a Safe](/guides/send-from-a-safe/).
+
+## Test it
+
+[`TestSafe`](/reference/testing/test-safe/) plays Safe\{Wallet} around your app, on a local node,
+and the test plays the owners. Your app keeps its layers, with `page.layer` in place of
+`SafeApp.layer()`.
+
+```ts {9-11}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import type { TestSafe } from "@ethect/core/testing";
+
+// `page` is `yield* TestSafe.make({ owners: [alice, bob], threshold: 2 })`.
+const paidByBoth = (page: TestSafe.TestSafe, bob: Address.Address) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit({ to: bob }); // alice looks at the page, and signs
+    const [waiting] = yield* page.waiting;
+    yield* page.confirm(waiting!.safeTxHash, bob);
+    yield* page.execute(waiting!.safeTxHash);
+    return yield* Tx.wait(pending); // the receipt of bob's transaction
+  });
+```
+
+The reference has [the whole test file](/reference/testing/test-safe/#usage).
+
+:::note[Not tried in Safe\{Wallet} yet]
+This follows the source of Safe\{Wallet}, and Safe's own SDK is run against `TestSafe`. It has not
+been opened in the real Safe\{Wallet}. Try your app there before you ship it.
+:::
+
+## Under the hood
+
+<Trace />
+
+Your page and Safe\{Wallet} talk with `postMessage`. Your page listens to `https://app.safe.global`
+only, and sends nothing to any other site.
+
+<Requests>
+  <Phase when="the page opens">
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo" repeat="until it answers. After 2 s the app goes on without it">which Safe, which chain, which owners</Request>
+    <Request to="program" gives="`connected`">the state, with the Safe as the account</Request>
+  </Phase>
+  <Phase when="`Tx.submit(calls)`">
+    <Request to="node" method="eth_getCode">for one call only: the account is a contract, so it goes as a batch</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">the first time: is the Safe deployed?</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="a `Tx.Handle`">the owner signs. `id` is the hash the others sign too</Request>
+  </Phase>
+  <Phase when="`Tx.wait(pending)`, at each new block">
+    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most">where it stands. Asked again while its service is down</Request>
+    <Case when="it is executed">
+      <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getTransactionReceipt">from the node of Safe\{Wallet}</Request>
+      <Request to="node" method="eth_getTransactionReceipt" gives="the receipt">from yours</Request>
+    </Case>
+  </Phase>
+</Requests>
+
+`SafeApp.changes` asks which Safe it is, then the same `getTxBySafeTxHash`, every 5 s. The
+[reference](/reference/safe/app/) lists the rest.

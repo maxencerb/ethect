@@ -11,6 +11,8 @@ export function sectionFor(id: string) {
       return "Guides";
     case "reference":
       return "Reference";
+    case "walletconnect":
+      return "WalletConnect";
     case "rpc":
       return "JSON-RPC";
     default:

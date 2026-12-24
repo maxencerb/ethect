@@ -11,4 +11,5 @@ export const arbitrum: Chain.Chain = Chain.make({
   explorers: [{ name: "Arbiscan", url: "https://arbiscan.io" }],
   blockTime: Duration.millis(250),
   contracts: { multicall3: multicall3(7_654_707n) },
+  sourceId: 1,
 });

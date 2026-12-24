@@ -141,6 +141,18 @@ describe('Signer.wallet: a wallet on another chain, with "switch"', () => {
     }).pipe(node()),
   );
 
+  it.effect("reads an invalid request (-32600) as a chain the wallet does not know", () =>
+    Effect.gen(function* () {
+      const provider = wallet({
+        eth_chainId: gives("0x1"),
+        wallet_switchEthereumChain: refuses(-32600),
+      });
+      const signer = yield* over(provider);
+      const error = yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }));
+      assert.strictEqual(tagged(error), "SignerError UnknownChain");
+    }).pipe(node()),
+  );
+
   it.effect("fails with SignerRejected when the user refuses to switch", () =>
     Effect.gen(function* () {
       const provider = wallet({
@@ -245,7 +257,7 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       // the second is asked nothing while the first prompt is open, not even its chain
       assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
       // what asks for no signature does not wait
-      assert.strictEqual(tagged(yield* Effect.flip(signer.accounts)), "SignerError Unknown");
+      assert.strictEqual(tagged(yield* Effect.flip(signer.accounts)), "SignerError Unsupported");
       yield* Fiber.interrupt(first);
       assert.strictEqual((yield* Fiber.join(second))._tag, "Transactions");
       assert.strictEqual(paramsOf(provider, "eth_sendTransaction").length, 2);

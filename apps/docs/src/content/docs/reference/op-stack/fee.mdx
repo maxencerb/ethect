@@ -1,0 +1,129 @@
+---
+title: Transaction costs (Fee)
+description: What a transaction costs on a chain of the OP Stack. Its gas, its bytes published on Ethereum, and a fee of the chain itself, before it is sent and after.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction on
+Ethereum, and may add a fee of its own.
+
+```ts {9,13}
+import { Effect } from "effect";
+import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Fee } from "@ethect/core/op-stack";
+
+export const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const transfer = Erc20(token).transfer(to, amount);
+    const expected = yield* Fee.estimate(transfer, { from: yield* Signer.address });
+    yield* Effect.log(`at about ${expected.total} wei`);
+
+    const receipt = yield* Tx.send(transfer);
+    return Fee.paid(receipt).total;
+  }).pipe(Transport.on(base));
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Fee.estimate(call, options)`](#estimate) | function | What a call would cost, sent now. |
+| [`Fee.paid(receipt)`](#paid) | function | What a transaction did cost. |
+| [`Fee.Fee`](#the-three-parts) | type | The three parts, and their total. |
+| [`Fee.Estimate`](#estimate) | type | A `Fee` and the `gas` it is for. |
+
+## The three parts
+
+A `Fee.Fee` is in wei.
+
+| Field | Is |
+| --- | --- |
+| `execution` | the gas of the transaction, at the price of the chain |
+| `l1` | its bytes, published on Ethereum |
+| `operator` | what the operator, whoever runs the chain, adds. Often 0 |
+| `total` | the three together. The ether the transaction sends is not in it |
+
+`eth_estimateGas` covers the first part only. To send all the ether of an account, leave `total`
+behind.
+
+## estimate
+
+- **Type:** `(call: Call.Call<A, E, F>, options: { from: Address; fields?: Tx.Fields }) => Effect<Fee.Estimate, E | F | Tx.Unsupported | Call.Error, Call.Reader | Transport>`
+
+What a call would cost, sent now by `from`. The program is on the L2.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `from` | [`Address`](/reference/primitives/address/) | the account that would send it |
+| `fields` (optional) | [`Tx.Fields`](/reference/tx/submit/#txfields) | the fields of the transaction. What is set is not asked for |
+
+```ts {10,12-13}
+import { Effect } from "effect";
+import { type Address, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Eth } from "@ethect/core/rpc";
+import { Fee } from "@ethect/core/op-stack";
+
+// the most ether an account can send to another one
+export const most = (from: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const { total } = yield* Fee.estimate({ to, value: 1n }, { from });
+    const balance = yield* Eth.getBalance(from, "latest");
+    // twice the cost is left, for a price that moves until the transaction is in a block
+    return balance > total * 2n ? balance - total * 2n : 0n;
+  }).pipe(Transport.on(base));
+```
+
+The price moves with each block: the cost of the transaction in its block is another number, near
+this one.
+
+## paid
+
+- **Type:** `(receipt: Receipt.Receipt) => Fee.Fee`
+
+What a transaction did cost, from its receipt. No node is asked.
+
+- **On a chain that is not of the OP Stack**, it is the cost of the gas alone.
+- **A deposit costs nothing on the L2.** Its gas was bought on Ethereum. Neither does the `0x7d`
+  transaction that the chain itself adds to a block.
+- **On Celo, a transaction of type `0x7b` pays its gas in a token.** `execution` is then an amount
+  of that token, and `total` is no amount of ether.
+
+It reads four fields that a chain of the OP Stack adds to a
+[receipt](/rpc/types/receipt/#fields): `l1Fee`, `operatorFeeScalar`, `operatorFeeConstant` and
+`daFootprintGasScalar`.
+
+## Behavior
+
+- **An older chain has no fee of an operator.** Its oracle does not have the function, and
+  `operator` is 0.
+- **The size of the transaction is what is charged**, compressed. The oracle is given the bytes
+  the account would sign, so a long `data` costs more than its gas says.
+- **The signature is counted** by the oracle.
+
+## Errors
+
+`paid` cannot fail. `estimate` fails with:
+
+| Error | When |
+| --- | --- |
+| the errors of the function | the call would revert, as when it is [read](/reference/call/read/) |
+| `TxUnsupported` | the `fields` make no transaction that can be written. `reason` is `"signing"` |
+| [`Call.Error`](/reference/call/#what-a-read-fails-with) | the node did not answer, or answered an error. On another chain, there is no oracle to read |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Fee.estimate(call, { from })`">
+    <Request to="node" method="eth_estimateGas">the gas</Request>
+    <Request to="node" method="eth_getTransactionCount">together with it: the nonce</Request>
+    <Request to="node" method="eth_getBlockByNumber, eth_maxPriorityFeePerGas">together with them: the price</Request>
+    <Request to="program">writes the bytes of the transaction</Request>
+    <Request to="node" method="eth_call">`getL1Fee(bytes)` and `getOperatorFee(gas)` of the [oracle](/reference/op-stack/gas-price-oracle/), in one request</Request>
+  </Phase>
+  <Phase when="`Fee.paid(receipt)`">
+    <Request to="program">no request: the numbers are those of the receipt</Request>
+  </Phase>
+</Requests>

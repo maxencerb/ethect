@@ -103,8 +103,8 @@ const result = Eth.call({ to: TO }, "latest").pipe(
 ## Other tagged errors
 
 Other errors exist outside the call path. They never come out of a method of the JSON-RPC
-layer. These five belong to the base. The main APIs have their own, such as `TxReverted` and
-`SignerRejected`: the [Errors guide](/guides/errors/#every-failure) lists them all.
+layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
+[Errors guide](/guides/errors/#every-failure) lists them all.
 
 | Error | Raised by | When |
 | --- | --- | --- |
@@ -112,6 +112,7 @@ layer. These five belong to the base. The main APIs have their own, such as `TxR
 | [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
 | [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
 | [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
+| [`Deploy.NotDeployed`](/reference/deploy/#notdeployed) | [`Deploy.deployed`](/reference/deploy/#deployed), [`Deploy.find`](/reference/deploy/#find) | there is no contract to give the address of |
 | [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
 `AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it

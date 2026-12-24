@@ -275,6 +275,15 @@ describe("a chain", () => {
     }),
   );
 
+  it.effect("an address in any other number of bytes is no record", () =>
+    Effect.gen(function* () {
+      // twenty-two bytes, the first two of them zero
+      const answer = Names.resolved(`0x0000${VITALIK.slice(2)}`);
+      const error = yield* failed(Ens.address("a.eth", { chainId: BASE }), answer);
+      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+    }),
+  );
+
   it.effect("is of the primary name too", () =>
     Effect.gen(function* () {
       const { requests } = yield* lookup(Ens.name(VITALIK, { chainId: BASE }), () =>
@@ -353,17 +362,19 @@ describe("what cannot be asked, and what misbehaves", () => {
           errorName: "Error",
           args: ["out of names"],
         }),
-        "The Universal Resolver reverted: Panic 0x11: an arithmetic operation overflowed or underflowed":
+        "The Universal Resolver: resolveWithGateways(…) at … reverted: Panic 0x11: an arithmetic operation overflowed or underflowed":
           Names.reverting({ abi: Names.universal, errorName: "Panic", args: [0x11n] }),
-        "The Universal Resolver: Reverted with data no declared error matches: 0xdeadbeef":
+        "The Universal Resolver: resolveWithGateways(…) at … reverted with data no declared error matches: 0xdeadbeef":
           Effect.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
       };
       for (const [message, answer] of Object.entries(reverts)) {
         const error = yield* Effect.flip(
           Effect.provide(Ens.address("a.eth"), Names.make({ answer: () => answer }).layer),
         );
+        // the call it was, without its arguments and its address
+        const said = error.message.replace(/\(0x.*\) at 0x\w+/, "(…) at …");
         assert.deepStrictEqual(
-          { tag: error._tag, reason: (error as Ens.Error).reason, message: error.message },
+          { tag: error._tag, reason: (error as Ens.Error).reason, message: said },
           { tag: "EnsError", reason: "Resolver", message },
         );
       }

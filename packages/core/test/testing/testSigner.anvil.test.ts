@@ -1,14 +1,26 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult, decodeFunctionResult, encodeFunctionData } from "viem";
-import { type Address, type Call, type Hex, Signer, type Tx } from "../../src/index.ts";
-import { Eth, Txpool } from "../../src/rpc.ts";
+import {
+  type Address,
+  type Call,
+  Delegation,
+  type Hex,
+  Signer,
+  Signing,
+  type Tx,
+} from "../../src/index.ts";
+import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
+import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { bob as Bob, keyOf } from "../signer/local/kit.ts";
+import { first, sidecarOf } from "../fixtures/blobs.ts";
+import { blobless, parsed } from "../signer/parsed.ts";
 
 const ANVIL = 31337;
 
@@ -108,7 +120,7 @@ anvil("TestSigner: what it is", (it) => {
 });
 
 anvil("TestSigner: one transaction per call", (it) => {
-  it.effect("sends a call with the node's estimate of its gas", () =>
+  it.effect("sends a call with the node's estimate of its gas, and the margin", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
@@ -119,10 +131,13 @@ anvil("TestSigner: one transaction per call", (it) => {
       assert.deepStrictEqual(rest, { _tag: "Transactions", from: alice, chainId: ANVIL });
       assert.deepStrictEqual(
         counter.requests.map((request) => request.method),
-        ["eth_estimateGas", "eth_sendTransaction"],
+        // the block says the most a transaction may ask for
+        ["eth_estimateGas", "eth_getBlockByNumber", "eth_sendTransaction"],
       );
       const receipt = yield* Chain.mined(hashes[0]!);
       assert.strictEqual(receipt.status, "success");
+      const { gas } = (yield* Eth.getTransactionByHash(hashes[0]!))!;
+      assert.isTrue(gas! > (receipt.gasUsed * 6n) / 5n - 2n);
       assert.strictEqual(yield* Eth.getBalance(probe, "latest"), 5n);
     }).pipe(Effect.provide(Plain)),
   );
@@ -158,6 +173,73 @@ anvil("TestSigner: one transaction per call", (it) => {
     }).pipe(Effect.provide(Plain)),
   );
 
+  it.effect("sends the call, with the fees of a transaction that was read and given whole", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const pending = yield* submit(alice, [call(bob, "0x", 5n)], { fields: parsed });
+      const { transactionHash } = yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
+      const mined = (yield* Eth.getTransactionByHash(transactionHash))!;
+      assert.deepStrictEqual([mined.to, mined.value, mined.input], [bob, 5n, "0x"]);
+      assert.strictEqual(mined.type === "eip1559" && mined.chainId, ANVIL);
+      assert.strictEqual(mined.type === "eip1559" && mined.maxFeePerGas, parsed.maxFeePerGas);
+    }).pipe(Effect.provide(Plain)),
+  );
+
+  it.effect("refuses a transaction of blobs, and sends nothing", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const counter = Counting.make();
+      const calls = [call(bob, "0x"), call(bob, "0x")];
+      const refused = yield* Effect.forEach(
+        [...blobless, ["with them", { sidecar: yield* sidecarOf(first) }] as const],
+        ([, fields]) => Effect.flip(submit(alice, calls, { atomic: false, fields: [{}, fields] })),
+      ).pipe(counter.provide);
+      assert.strictEqual(refused.length, 6);
+      for (const error of refused) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+        assert.strictEqual(
+          error.message,
+          "TestSigner sends no blobs: send them with Signer.privateKey",
+        );
+      }
+      assert.deepStrictEqual(counter.requests, []);
+    }).pipe(Effect.provide(Plain)),
+  );
+
+  it.effect("sends the authorizations of another account, and delegates to nothing itself", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const authorization = yield* Signer.signAuthorization(simple7702.address).pipe(
+        Effect.provide(Signing.privateKey(keyOf(Bob))),
+      );
+      const fields = { authorizationList: [authorization] };
+      const pending = yield* submit(alice, [call(bob, "0x")], { fields });
+      yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
+      const code = yield* Eth.getCode(bob, "latest");
+      assert.strictEqual(code, Delegation.toCode(simple7702.address));
+
+      const counter = Counting.make();
+      const refused = yield* Effect.all([
+        Effect.flip(submit(alice, [{ to: undefined, data: "0x6001", value: 0n }], { fields })),
+        Effect.flip(
+          submit(alice, [call(bob, "0x")], {
+            delegate: {
+              address: simple7702.address,
+              authorize: () => Effect.succeed(authorization),
+            },
+          }),
+        ),
+      ]).pipe(counter.provide);
+      assert.deepStrictEqual(
+        refused.map((error) => error._tag === "TxUnsupported" && error.reason),
+        ["creation", "signing"],
+      );
+      assert.match(refused[0]!.message, /deploys no contract/);
+      assert.match(refused[1]!.message, /holds no key/);
+      assert.deepStrictEqual(counter.requests, []);
+    }).pipe(Effect.provide(Plain)),
+  );
+
   it.effect("sends several calls in order when they need not be one, each with its fields", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
@@ -176,7 +258,7 @@ anvil("TestSigner: one transaction per call", (it) => {
           second!.transactionIndex > first!.transactionIndex);
       assert.isTrue(later, "the second call is after the first");
       const sent = yield* Effect.forEach(hashes, (hash) => Eth.getTransactionByHash(hash));
-      assert.strictEqual(sent[1]!.nonce, sent[0]!.nonce + 1);
+      assert.strictEqual(sent[1]!.nonce, sent[0]!.nonce! + 1);
       assert.deepStrictEqual(
         sent.map((transaction) => transaction!.gas),
         [90_000n, 80_000n],
@@ -192,7 +274,8 @@ anvil("TestSigner: one transaction per call", (it) => {
       const calls = [call(probe, set(1n)), call(probe, fail), call(probe, set(3n))];
       const partial = yield* Effect.flip(submit(alice, calls, { atomic: false }));
       assert.strictEqual(partial._tag, "TxPartial");
-      const { failedAt, sent } = partial as Tx.Partial;
+      const { failedAt, message, sent } = partial as Tx.Partial;
+      assert.match(message, /^1 call went out, and the second did not: /);
       assert.strictEqual(failedAt, 1);
       assert.strictEqual(sent.hashes.length, 1);
       // the node signed: this signer knows the hash, and says nothing it does not know
@@ -276,6 +359,34 @@ anvil("TestSigner: several calls as one", (it) => {
     }).pipe(Effect.provide(Batching)),
   );
 
+  it.effect("refuses fields of each call for what runs as one transaction", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const counter = Counting.make();
+      const calls = [call(probe, set(7n)), call(probe, set(8n))];
+      const refused = yield* submit(alice, calls, { fields: [{}, { gas: 300_000n }] }).pipe(
+        counter.provide,
+        Effect.flip,
+      );
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.deepStrictEqual(counter.requests, []);
+    }).pipe(Effect.provide(Batching)),
+  );
+
+  it.effect("says why the node refused them", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const calls = [call(probe, set(7n)), call(probe, set(8n))];
+      yield* Anvil.setBalance(alice, 1n);
+      for (const fields of [{}, { gas: 300_000n }]) {
+        const poor = yield* Effect.flip(submit(alice, calls, { fields }));
+        assert.strictEqual(poor._tag === "SignerError" && poor.reason, "InsufficientFunds");
+      }
+    }).pipe(Effect.provide(Batching)),
+  );
+
   it.effect("mines a batch that reverts when its gas is set, and nothing of it is kept", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
@@ -289,16 +400,20 @@ anvil("TestSigner: several calls as one", (it) => {
     }).pipe(Effect.provide(Batching)),
   );
 
-  it.effect("says a batch whose transaction left the pool is dropped", () =>
-    Effect.gen(function* () {
-      const { alice } = yield* users;
-      const probe = yield* deploy(Probe);
-      yield* Chain.automine(false);
-      const handle = yield* submit(alice, [call(probe, set(7n)), call(probe, set(8n))]);
-      yield* Chain.drop((handle as Tx.Handle).id as Hex.Hex);
-      assert.deepStrictEqual(yield* status(handle), { _tag: "dropped" });
-      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
-    }).pipe(Effect.provide(Batching)),
+  it.effect(
+    "does not know a batch whose transaction left the pool, and gives the account its code back",
+    () =>
+      Effect.gen(function* () {
+        const { alice } = yield* users;
+        const probe = yield* deploy(Probe);
+        yield* Chain.automine(false);
+        const handle = yield* submit(alice, [call(probe, set(7n)), call(probe, set(8n))]);
+        yield* Chain.drop((handle as Tx.Handle).id as Hex.Hex);
+        const error = yield* Effect.flip(status(handle));
+        assert(error._tag === "SignerError");
+        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+      }).pipe(Effect.provide(Batching)),
   );
 
   it.effect("does not answer for a handle it did not give, nor deploy in a batch", () =>
@@ -313,12 +428,12 @@ anvil("TestSigner: several calls as one", (it) => {
         chainId: ANVIL,
       };
       const error = yield* Effect.flip(status(foreign));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason, "UnknownBatch");
       assert.include(error.message, "eip5792");
 
       const deployment: Call.Encoded = { to: undefined, data: Probe.creation, value: 0n };
       const refused = yield* Effect.flip(submit(alice, [call(probe, set(1n)), deployment]));
-      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "creation");
     }).pipe(Effect.provide(Batching)),
   );
 

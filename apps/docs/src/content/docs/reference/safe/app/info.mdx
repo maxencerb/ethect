@@ -1,0 +1,92 @@
+---
+title: SafeApp.info
+description: The Safe around the page. Its owners, its threshold, its nonce, and whether whoever looks at the page can sign. SafeApp.balances says what it holds.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The Safe around the page: its owners, its threshold, its nonce, and whether whoever looks at the
+page can sign.
+
+## Usage
+
+```ts {6}
+import { Effect } from "effect";
+import { SafeApp } from "@ethect/core/safe";
+
+// The header of the app, and whether its buttons can be used.
+const header = Effect.gen(function* () {
+  const { owners, readOnly, threshold } = yield* SafeApp.info;
+  return { title: `Safe, ${threshold} of ${owners.length}`, disabled: readOnly };
+});
+```
+
+## Returns
+
+`Effect<SafeApp.Info, SafeApp.Error, SafeApp.SafeApp>`
+
+`SafeApp.Info` is a [`Safe.Info`](/reference/safe/#safeinfo) with one more field:
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `readOnly` | `boolean` | `true` for someone who is not an owner, and may propose nothing. Safe\{Wallet} shows them each transaction, and they cannot submit it. |
+
+It is asked each time. The nonce moves as the Safe executes transactions.
+
+## balances
+
+- **Type:** `(options?: { currency?: string }) => Effect<ReadonlyArray<SafeApp.Balance>, SafeApp.Error, SafeApp.SafeApp>`
+
+What the Safe holds, as Safe\{Wallet} shows it: its coin and its tokens, and what each is worth.
+`currency` is `"USD"` when none is given.
+
+```ts {6}
+import { BigDecimal, Effect } from "effect";
+import { SafeApp } from "@ethect/core/safe";
+
+// "1.25 ETH, 4120.5 EUR"
+const holdings = Effect.map(
+  SafeApp.balances({ currency: "EUR" }),
+  (balances) =>
+    balances.map(({ amount, decimals, symbol, worth }) => {
+      const units = BigDecimal.format(BigDecimal.make(amount, decimals));
+      return `${units} ${symbol}, ${worth} EUR`;
+    }),
+);
+```
+
+These figures are for a person to read. To decide with an amount, read the chain:
+[`Erc20.balanceOf`](/reference/standards/erc20/).
+
+### SafeApp.Balance
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `token` | `Address.Address`, optional | The token. Absent for the coin of the chain. |
+| `name`, `symbol` | `string` | What the token calls itself. |
+| `decimals` | `number` | `0` for a collectible. |
+| `logo` | `string`, optional | The URL of an image. |
+| `amount` | `bigint` | What the Safe has, in the smallest unit. |
+| `worth` | `string` | What it is worth in the currency, as Safe\{Wallet} writes it: `"1204.55"`. |
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeAppError` | `"Outside"` | the page is in no Safe |
+| `SafeAppError` | `"NoAnswer"` | Safe\{Wallet} did not answer in 10 seconds |
+| `SafeAppError` | `"Refused"` | it refused, or Safe's service failed |
+| `SafeAppError` | `"Unreadable"` | it answered in another shape |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`SafeApp.info`">
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo" gives="`SafeApp.Info`">once the handshake is done</Request>
+  </Phase>
+  <Phase when='`SafeApp.balances({ currency: "EUR" })`'>
+    <Request to="wallet" label="Safe{Wallet}" method='getSafeBalances({ currency: "eur" })'>it asks Safe's service</Request>
+  </Phase>
+</Requests>

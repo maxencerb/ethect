@@ -39,6 +39,11 @@ export const phone: Wallets.Wallet = { ...ledger, host: true, disconnect: Effect
 expectType<Same<Wallets.Wallet["disconnect"], Effect.Effect<void> | undefined>>();
 // @ts-expect-error ending a session cannot fail: its source says what happens then
 export const failing: Wallets.Wallet = { ...ledger, disconnect: Effect.fail("offline") };
+// What a wallet does to forget the page is its own to say, and as a session's end it cannot fail.
+export const forgetting: Wallets.Wallet = { ...ledger, forget: Effect.void };
+expectType<Same<Wallets.Wallet["forget"], Effect.Effect<void> | undefined>>();
+// @ts-expect-error it cannot fail
+export const stubborn: Wallets.Wallet = { ...ledger, forget: Effect.fail("offline") };
 
 // @ts-expect-error a source is a layer of wallets, not a list
 Wallets.all([ledger]);
@@ -90,6 +95,16 @@ expectType<
 Signer.connected({ onWrongChain: "ignore" });
 // @ts-expect-error what storage held is read with `Connection.fromJson` first
 Connection.layer({ initial: '{"v":1}' });
+
+export const remembered = Connection.remembered({
+  reconnectTimeout: "5 seconds",
+  name: "wallet",
+  maxAge: "30 days",
+  sameSite: "strict",
+});
+expectType<Same<typeof remembered, ReturnType<typeof Connection.layer>>>();
+// @ts-expect-error what storage held is the cookie
+Connection.remembered({ initial: { status: "disconnected" } });
 
 // --- the connection --------------------------------------------------------------
 

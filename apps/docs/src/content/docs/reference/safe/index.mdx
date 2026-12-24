@@ -1,0 +1,216 @@
+---
+title: Safe accounts (Safe)
+description: Multisig accounts of Safe (Gnosis Safe), from the @ethect/core/safe entry point. Send from a Safe, sign what another owner proposed, follow a transaction until it is executed.
+---
+
+A Safe is a multisig: an account that is a contract, with several owners. A transaction runs once
+enough of them have signed it, two of three for example.
+
+```ts {6}
+import { Effect, Layer, type Redacted } from "effect";
+import { type Address, Erc20, Signer, Tx } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+const pay = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
+  Tx.submit(Erc20(usdc).transfer(to, 2_000_000_000n)).pipe(Effect.provide(Safe.signer(safe)));
+
+// The signer of one owner, and where the others find what it signed.
+const owner = (key: Redacted.Redacted<string>) =>
+  Layer.merge(Signer.privateKey(key), SafeQueue.layer());
+```
+
+The import is `@ethect/core/safe`, an entry point of its own. It holds three modules:
+
+| Module | For |
+| --- | --- |
+| `Safe`, on this page | a program that sends from a Safe: [Send from a Safe](/guides/send-from-a-safe/) is the guide |
+| [`SafeQueue`](/reference/safe/queue/) | where a transaction waits for the other owners |
+| [`SafeApp`](/reference/safe/app/) | an app opened inside Safe\{Wallet}: [its guide](/guides/inside-a-safe/) |
+
+## One step at a time
+
+[`Safe.signer`](/reference/safe/signer/) does the steps of this table for you. Call them yourself to
+show a transaction to a person, to ask several owners, or to do without a service.
+
+| Export | Needs | Description |
+| --- | --- | --- |
+| [`Safe.signer(safe, options?)`](/reference/safe/signer/) | an owner, the queue, the node | A Safe as the signer of a program. |
+| [`Safe.proposer(safe, options?)`](/reference/safe/signer/#proposer) | an owner, the queue, the node | The same, for an owner that only signs. |
+| [`Safe.prepare(safe, calls, options?)`](/reference/safe/prepare/) | the node | Calls as a transaction, at a nonce. |
+| [`Safe.rejection(transaction)`](/reference/safe/prepare/#rejection) | nothing | An empty transaction that takes the place of another. |
+| [`Safe.nextNonce(safe)`](/reference/safe/prepare/#nextnonce) | the queue, the node | The nonce after the last that waits. |
+| [`Safe.waiting(safe)`](/reference/safe/waiting/) | the queue, the node | What the owners still have to sign or execute. |
+| [`Safe.describe(transaction, contracts?)`](/reference/safe/waiting/#describe) | nothing | What it does and what it pays, a line for each. |
+| [`Safe.sign(transaction, options?)`](/reference/safe/sign/) | an owner, the node | Hashes its fields again, then asks for a signature. |
+| [`Safe.propose(transaction)`](/reference/safe/propose/) | the queue | Leaves it to the other owners. |
+| [`Safe.execute(transaction, options?)`](/reference/safe/execute/) | who pays, the node | Runs it, with the signatures it has. |
+| [`Safe.status(transaction)`](/reference/safe/status/) | the queue, the node | Where it stands, and who has signed. |
+| [`Safe.changes(transaction, options?)`](/reference/safe/status/#changes) | the queue, the node | The same, now and each time it changes. |
+| [`Safe.submitted(pending)`](/reference/safe/signer/#submitted) | nothing | The hash the owners sign and the nonce, of what was submitted. |
+
+**The account itself**
+
+| Export | Needs | Description |
+| --- | --- | --- |
+| [`Safe.info(safe)`](/reference/safe/info/) | the node | Its owners, its threshold, its nonce, its modules. |
+| [`Safe.Contract(address)`](/reference/safe/info/#contract) | | Its functions and its events. |
+| [`Safe.previous(list, address)`](/reference/safe/info/#previous) | nothing | What `swapOwner` and `removeOwner` ask for. |
+| [`Safe.predict(setup)`](/reference/safe/deploy/) | nothing | The address of a new Safe. |
+| [`Safe.deploy(setup)`](/reference/safe/deploy/#deploy) | nothing | The call that puts it on the chain. |
+
+**By hand**
+
+| Export | Needs | Description |
+| --- | --- | --- |
+| [`Safe.toJson(transaction)`](/reference/safe/propose/#tojson) | nothing | A transaction as text, for the next owner. |
+| [`Safe.fromJson(text)`](/reference/safe/propose/#fromjson) | nothing | Reads it, and checks it. |
+| [`Safe.hash(transaction)`](/reference/safe/sign/#hash) | nothing | The hash the owners sign. |
+| [`Safe.typedData(transaction)`](/reference/safe/sign/#typeddata) | nothing | The same as typed data, for a signer of your own. |
+| [`Safe.messageTypedData(message)`](/reference/safe/message/) | nothing | What the owners sign for a message. |
+| [`Safe.pack(confirmations)`](/reference/safe/message/#pack) | nothing | Their signatures as one. |
+
+**Types and errors**
+
+| Export | Description |
+| --- | --- |
+| [`Safe.Status`](#safestatus) | Where a transaction stands, from the first signature to its execution. |
+| [`Safe.Missing`](/reference/safe/status/#safemissing) | Where a transaction stands that neither the queue nor the Safe has. |
+| [`Safe.Progress`](#safeprogress) | What every state of it says: its hash, its nonce, who signed. |
+| [`Safe.Info`](#safeinfo) | A Safe: its owners, its threshold, its nonce, and what acts for it. |
+| [`Safe.Transaction`](#safetransaction) | A transaction, with the signatures it has. |
+| [`Safe.Fields`](#safefields) | The ten fields its owners sign. |
+| [`Safe.Action`](#safeaction) | One thing a Safe does. |
+| [`Safe.Described`](/reference/safe/waiting/#safedescribed) | An entry of `Safe.describe`: a call, or a refund. |
+| [`Safe.Refund`](/reference/safe/waiting/#saferefund) | What a Safe pays beside the calls of a transaction. |
+| [`Safe.Confirmation`](#safeconfirmation) | The signature of an owner. |
+| [`Safe.Submitted`](/reference/safe/signer/#submitted) | What the handle of a submit holds. |
+| [`Safe.SignerOptions`](/reference/safe/signer/#options-optional) | Which account is the owner. |
+| [`Safe.Setup`](/reference/safe/deploy/#setup) | What a new Safe is made of. |
+| [`Safe.Error`](#failures) | A Safe cannot do what was asked. |
+
+Safes of version 1.3.0, 1.4.1 and 1.5.0 are read, signed for and executed. `Safe.predict` and
+`Safe.deploy` make the last two.
+
+## Safe.Status
+
+A [`Safe.Progress`](#safeprogress) with a `_tag`. The last three states are for good.
+
+| `_tag` | Means | It has |
+| --- | --- | --- |
+| `"Confirming"` | owners still have to sign: `required - confirmedBy.length` of them | |
+| `"Confirmed"` | enough have signed. Someone has to execute it, once those before it are | |
+| `"Executed"` | its calls ran | `hash`, the transaction that ran them |
+| `"Failed"` | it was executed, and its calls reverted. Nothing of them is kept, and it will not run again | `hash`, the transaction |
+| `"Replaced"` | the owners executed another transaction with its nonce. This one never will be | |
+
+**A transaction that reverts is often not over.** Its nonce is free, and whoever has the signatures can
+execute it again: the state stays `"Confirmed"`. `"Failed"` is for the two that cannot run again:
+
+- one your program sent at once, without giving a nonce. Sending it was the approval of the owner, which
+  ended with it. **Its nonce is still free**;
+- one that somebody gave a gas limit (`safeTxGas`) or a [refund](/reference/safe/waiting/#saferefund).
+  Its nonce is used.
+
+After `"Failed"` you can submit the same calls again: the two can never both run.
+
+## Safe.Progress
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `safeTxHash` | `Hash.Hash` | What the owners sign. It is no transaction hash: no node knows it. |
+| `nonce` | `number` | Its place in the queue. A Safe executes its transactions in this order. One sent at once may run at a later one. |
+| `required` | `number` | How many owners have to sign it. |
+| `confirmedBy` | `ReadonlyArray<Address.Address>` | The owners who have. |
+| `notYet` | `ReadonlyArray<Address.Address>` | The owners who have not. Only some of them may have to. |
+
+## Safe.Info
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `address`, `chainId` | `Address.Address`, `number` | Where it is. The same address on another chain is another Safe, or none. |
+| `version` | `string`, optional | `"1.4.1"`. Absent for a contract that is not one of Safe's own. |
+| `owners` | `ReadonlyArray<Address.Address>` | Who can sign. |
+| `threshold` | `number` | How many of them have to. |
+| `nonce` | `number` | The nonce of the next transaction it executes. |
+| `modules` | `ReadonlyArray<Address.Address>` | Contracts that can act for it without the owners. |
+| `guard` | `Address.Address`, optional | The contract that checks each transaction before and after. |
+| `fallbackHandler` | `Address.Address`, optional | The contract that answers what the Safe does not answer itself, such as whether it signed a message. |
+
+[`Safe.info`](/reference/safe/info/) reads it from the chain. In an app opened in Safe\{Wallet},
+[`SafeApp.info`](/reference/safe/app/info/) gives it with whether the person can sign.
+
+## Safe.Transaction
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `safe`, `chainId` | `Address.Address`, `number` | whose transaction it is |
+| `safeTxHash` | `Hash.Hash` | the hash of `fields` for this Safe on this chain: what the owners sign |
+| `fields` | [`Safe.Fields`](#safefields) | what is hashed |
+| `calls` | `ReadonlyArray<Safe.Action>` | what it does, read from `fields`: each call of a batch, or the one call it is |
+| `confirmations` | `ReadonlyArray<Safe.Confirmation>` | the signatures it has |
+| `since` | `{ block: bigint, nonce: number }` | the nonce of the Safe at the block it was made at. What the Safe ran since is counted from there |
+| `note` | `string`, optional | a line for the owners |
+| `origin` | [`SafeQueue.Origin`](/reference/safe/queue/), optional | the app that asked for it |
+| `proposedBy`, `proposedAt` | `Address.Address`, `DateTime.Utc`, optional | who left it in the queue, and when |
+
+Nobody signs the last four rows: they are what the queue says.
+
+## Safe.Action
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `to` | `Address.Address` | the contract, or who receives the ether |
+| `value` | `bigint` | in wei |
+| `data` | `Hex.Hex` | the calldata |
+| `operation` | `"call"` or `"delegatecall"` | with `"delegatecall"`, the code of `to` runs as the Safe itself, and can take all it holds |
+
+## Safe.Fields
+
+A [`Safe.Action`](#safeaction), and what else the owners sign.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `nonce` | `number` | its place in the queue |
+| `safeTxGas` | `bigint` | gas set aside for the calls. When it or `gasPrice` is not 0, calls that fail use up the nonce |
+| `baseGas`, `gasPrice`, `gasToken`, `refundReceiver` | `bigint`, `bigint`, `Address.Address`, `Address.Address` | a [refund](/reference/safe/waiting/#saferefund) the Safe pays to whoever executes it. All are 0 unless somebody asked for one. Refuse one you did not expect |
+
+`Safe.prepare` leaves all but the nonce at zero.
+
+## Safe.Confirmation
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `owner` | `Address.Address` | who signed |
+| `signature` | `Hex.Hex` | the 65 bytes of a key, or whatever a contract takes |
+| `contract` | `boolean`, optional | the owner is a contract, and says itself what it signed |
+
+## Size
+
+An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.layer` add 51 kB to
+a program that signs with a key, 19 kB compressed. A page whose wallet signs also gets the curve that
+checks signatures: 101 kB with `Safe.info` and `Safe.changes`, 37 kB compressed. Both are bundled for the
+browser and minified with rolldown.
+
+## Failures
+
+`Safe.Error` is a tagged error: its `_tag` is `"SafeError"`. Nothing was sent when a
+function fails with it.
+
+| `reason` | When |
+| --- | --- |
+| `"NotASafe"` | no Safe at the address, or one older than 1.3.0 |
+| `"NotAnOwner"` | no account of the signer owns the Safe |
+| `"Contract"` | the owner is a contract, and this version of the Safe takes no signature of one. It [approves on chain](/reference/safe/info/#approve-on-chain) |
+| `"Mismatch"` | what is said of a transaction is not what its fields say: another hash, other calls. Nothing was signed |
+| `"Signature"` | a signature is not of the owner it names |
+| `"NotEnough"` | owners still have to sign |
+| `"Nonce"` | the nonce is used, or one before it still waits |
+| `"Refund"` | the Safe would also pay whoever executes it, and nobody said that this is expected. Nothing was signed |
+| `"NoMultiSend"` | several calls, on a chain without the contract of Safe that runs them |
+| `"Setup"` | owners given twice, a threshold they cannot reach |
+| `"Unreadable"` | a text that is no transaction, or a pending that is not of a Safe |
+
+Through [`Safe.signer`](/reference/safe/signer/), `Tx.submit` and `Tx.wait` fail as with any signer:
+`SignerError` has the message.
+
+The class is no Schema: [`Err.schema(Safe.Error)`](/reference/err/schema/) is its Schema.

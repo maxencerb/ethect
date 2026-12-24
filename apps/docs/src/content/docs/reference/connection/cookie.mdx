@@ -8,7 +8,7 @@ import { Trace } from '~/components/docs';
 The [state](/reference/connection/state/) of a connection as a cookie, so that a server
 renders with the account before any wallet answers. [`Connection.fromCookie`](#fromcookie)
 reads it back from `document.cookie` or from a `Cookie` header. Neither fails, and neither
-throws.
+throws. In a page, [`Connection.remembered`](/reference/connection/remembered/) calls both.
 
 ## Usage
 
@@ -60,7 +60,7 @@ A server that writes the cookie itself sends the same text as a `Set-Cookie` hea
 
 ### Another name, another lifetime
 
-```ts {7-15,17}
+```ts {7-16,18}
 import { Connection } from "@ethect/core";
 
 declare const state: Connection.State;
@@ -74,6 +74,7 @@ const cookie = Connection.toCookie(state, {
   domain: "example.com",
   secure: true,
   sameSite: "strict",
+  partitioned: false,
 });
 // "wallet=%7B…%7D; Path=/app; Domain=example.com; Max-Age=2592000; SameSite=Strict; Secure"
 
@@ -88,14 +89,29 @@ Reads the connection in the text of cookies. The result is a state to start from
 ```ts
 import { Connection } from "@ethect/core";
 
-Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22io.metamask%22%2C%22accounts%22%3A%5B%220xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266%22%5D%2C%22chainId%22%3A1%7D");
-// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39fd6e5…fffb92266"], chainId: 1 }
+// the value `toCookie` wrote, as the header has it
+const value = encodeURIComponent(
+  '{"v":1,"wallet":"io.metamask",' +
+    '"accounts":["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],"chainId":1}',
+);
 
-Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%7D"); // { status: "disconnected" }
-Connection.fromCookie("theme=dark"); // { status: "disconnected" }: no such cookie
-Connection.fromCookie(null); // { status: "disconnected" }: no cookie at all
-Connection.fromCookie("connection=%7B%22v%2"); // { status: "disconnected" }: cut
+Connection.fromCookie(`theme=dark; connection=${value}`);
+// {
+//   status: "reconnecting", wallet: "io.metamask",
+//   accounts: ["0xf39fd6e5…fffb92266"], chainId: 1,
+// }
+
+// { status: "disconnected" } for each of these
+Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%7D"); // no wallet
+Connection.fromCookie("theme=dark"); // no such cookie
+Connection.fromCookie(null); // no cookie at all
+Connection.fromCookie("connection=%7B%22v%2"); // cut
 ```
+
+:::caution[In a `<script>` tag]
+The `id` of a wallet comes from the cookie as it is, and may hold `</script>`. A framework that passes
+`initial` to the browser escapes it, as React does. In a tag you write yourself, escape `<` as `\u003c`.
+:::
 
 A framework that hands you the value of one cookie, already decoded, has done this part: give
 that value to [`Connection.fromJson`](/reference/connection/json/#fromjson).
@@ -111,12 +127,14 @@ that value to [`Connection.fromJson`](/reference/connection/json/#fromjson).
 | `Max-Age` | `31536000`: a year | `maxAge` |
 | `SameSite` | `Lax` | `sameSite` |
 | `Secure` | left out | `secure` |
+| `Partitioned` | left out | `partitioned` |
 | `HttpOnly` | never | |
 
 | What is read | `fromCookie` gives |
 | --- | --- |
 | a cookie of that name with a stored connection | `reconnecting`, with its wallet, accounts and chain |
 | a cookie of that name with `{"v":1}`, or `{"v":1,"left":"io.metamask"}` | `disconnected`, with that `left` if there is one |
+| either, with `"asked":"walletConnect"` | the same, with that `asked` |
 | no text, no cookie of that name, a value that is cut, that is not percent-encoded, or that is not what `toJson` writes | `disconnected` |
 
 ## Returns
@@ -148,7 +166,7 @@ header on a server. `null` and `undefined` are a request with no cookie.
 - **Default:** `"connection"`
 
 The name of the cookie, for `toCookie` and for `fromCookie` alike: read under the name you
-wrote.
+wrote. A browser drops a name that starts with `__Host-` or `__Secure-` unless `secure` is `true`.
 
 ### options.maxAge (optional)
 
@@ -186,6 +204,22 @@ Whether the cookie is only sent over HTTPS.
 
 Whether another site that links to yours, or embeds it, has the cookie sent.
 
+### options.partitioned (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+For a page in a frame of another site, where a browser drops any other cookie. The browser keeps one
+for each site that frames the page, apart from the one of its own tab. It is always written with
+`SameSite=None; Secure`, whatever the other options say.
+
+It does not take the place of a usual cookie of the same name: a browser may have both, and the older
+one is read first. An app that moves to `partitioned: true` deletes the usual one, by writing it once
+more with `partitioned: false` and `maxAge: 0`. [`Connection.remembered`](/reference/connection/remembered/)
+does it for you.
+
+The options of the cookie have a type of their own, `Connection.CookieOptions`.
+
 ## Behavior
 
 - **A cookie is a hint, never an identity.** Anyone can write a cookie with any address in
@@ -195,8 +229,8 @@ Whether another site that links to yours, or embeds it, has the cookie sent.
   say that it is connected: [`reconnect`](/reference/connection/connect/#reconnect) asks it.
 - **Neither function fails, and neither throws**, whatever text and whatever options it is
   given.
-- **Accounts are written in EIP-55, and read in any case.** A cookie written in lowercase,
-  as ethect wrote them before, reads as it did.
+- **Accounts are written in EIP-55, and read in any case.** A cookie written in lowercase
+  reads as well.
 - **The cookie is never `HttpOnly`.** The page has to read it with `document.cookie`, to know
   which wallet to ask. It holds nothing to hide: the id of a wallet, its accounts and its
   chain. No provider, no permission, no key and no signature.
@@ -213,9 +247,8 @@ Whether another site that links to yours, or embeds it, has the cookie sent.
 - **An option that cannot be written is the default.** A path or a domain with a `;`, a space
   or a character that is not ASCII is left out, and a `maxAge` that is not a finite duration
   is a year.
-- **A browser keeps about 4,000 bytes per cookie.** An account takes 51 once encoded. A
-  wallet that gives more than seventy-five accounts makes a cookie the browser drops, and
-  the next visit then starts `disconnected`.
+- **A browser keeps about 4,000 bytes per cookie.** An account takes 51 once encoded. From 79
+  accounts on, the browser drops the cookie without a word, and keeps the one it had.
 
 ## Under the hood
 
@@ -226,7 +259,7 @@ Nothing is sent, and no wallet is asked: these are two pure functions.
 ```text
 toCookie(state, options)
   name = percent-encoded toJson(state)
-  ; Path ; Domain, if given ; Max-Age, in seconds ; SameSite ; Secure, if asked or SameSite=None
+  ; Path ; Domain, if given ; Max-Age, in seconds ; SameSite ; Secure, if asked or SameSite=None ; Partitioned, if asked
 
 fromCookie(cookies, options)
   the text is split at each ";"

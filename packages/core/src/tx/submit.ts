@@ -3,9 +3,11 @@
  *
  * ```text
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
+ * the first call is looked at      is its contract there: contract.ts. → TxNoContract. Not again
+ *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, delegate })
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
  *                                    Nothing was sent
@@ -16,17 +18,26 @@ import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
+import { shared, miscounted } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
+import { deployed } from "./contract.ts";
+import {
+  creation,
+  type TxLost,
+  type TxNoContract,
+  type TxPartial,
+  type TxReverted,
+  TxUnsupported,
+} from "./errors.ts";
 import { merge } from "../internal/merge.ts";
-import { reverted } from "./declared.ts";
-import { Options } from "./options.ts";
-import { origin, plan } from "./plan.ts";
+import { Delegating, Options } from "./options.ts";
+import { creates, origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
+import { measured } from "./why.ts";
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
@@ -41,7 +52,10 @@ const notAsOne = () =>
 /** The one step the calls make together. A signer that would take several signatures cannot. */
 const together = Effect.fnUntraced(function* (input: Input, from: Address.Address | undefined) {
   const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
-  if (more.length > 0) return yield* notAsOne();
+  if (more.length > 0) {
+    const deploys = [step!, ...more].some(({ calls }) => calls.some(creates));
+    return yield* deploys ? creation() : notAsOne();
+  }
   // no call: a step of nothing, which asks no signature
   return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
 });
@@ -70,7 +84,13 @@ const offered = Effect.fnUntraced(function* (
   );
 });
 
-/** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
+/**
+ * Submits one signature: a step, or calls to sign as one. Hands them to the network, and does not
+ * wait.
+ *
+ * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`, the
+ * wallet did not say.
+ */
 export const submit: <
   const I extends
     | Step<any, any>
@@ -83,7 +103,9 @@ export const submit: <
   Pending,
   | SignerRejected
   | TxUnsupported
+  | TxNoContract
   | TxPartial
+  | TxLost
   // the errors a step holds, or those the calls declare
   | TxReverted<
       I extends Step<infer E, any>
@@ -110,23 +132,28 @@ export const submit: <
   const options: SubmitOptions = merge(yield* Options, given);
   const step = isStep(input) ? input : yield* together(input, options.from);
   const { calls, atomic, from, chainId } = step;
+  const { id, fields } = options;
+  // calls that do not go as one are a transaction each
+  const refused = miscounted(fields, calls.length) ?? shared(fields, atomic ? 1 : calls.length);
+  if (refused !== undefined) return yield* refused;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
+  yield* deployed(step, options.fields);
   const signer = yield* Sender;
   const capabilities = yield* offered(options.capabilities, () =>
     signer.capabilities(from, chainId),
   );
-  const { id, fields } = options;
+  const encoded = yield* Effect.forEach(calls, Call.encode);
+  const delegating = yield* Delegating;
   return yield* signer
     .submit({
-      calls: yield* Effect.forEach(calls, Call.encode),
+      calls: encoded,
       atomic,
       from,
       chainId,
       ...(id !== undefined && { id }),
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
       ...(fields !== undefined && { fields }),
+      ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
     })
-    .pipe(
-      Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(found, { calls }, []))),
-    );
+    .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
 }) as never;

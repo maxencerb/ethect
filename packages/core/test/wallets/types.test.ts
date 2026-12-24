@@ -109,6 +109,8 @@ describe("types of Connection", () => {
       expectTypeOf(state).toEqualTypeOf<Connection.Connecting>();
       // @ts-expect-error a wallet that is being asked has given no account yet
       void state.accounts;
+      // the account to go on showing, when it takes the place of a wallet
+      expectTypeOf(state.replaces?.accounts[0]).toEqualTypeOf<Address.Address | undefined>();
     }
   });
 
@@ -119,11 +121,25 @@ describe("types of Connection", () => {
     expectTypeOf(Connection.reconnect).toEqualTypeOf<
       Effect.Effect<Connection.State, never, Connection.Connection>
     >();
+    expectTypeOf(Connection.cancel).toEqualTypeOf<
+      Effect.Effect<void, never, Connection.Connection>
+    >();
     expectTypeOf(Connection.disconnect).toEqualTypeOf<
       Effect.Effect<void, never, Connection.Connection>
     >();
     // @ts-expect-error a wallet of the list, not its id
     void Connection.connect("io.metamask");
+  });
+
+  it("shows a token, and says no more than that the wallet took it", () => {
+    const address = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address.Address;
+    expectTypeOf(Connection.watchAsset({ type: "ERC20", options: { address } })).toEqualTypeOf<
+      Effect.Effect<void, Signer.Rejected | Signer.Error, Connection.Connection>
+    >();
+    // @ts-expect-error a token has an address
+    void Connection.watchAsset({ type: "ERC20", options: { symbol: "USDC" } });
+    // @ts-expect-error decimals are a number
+    void Connection.watchAsset({ type: "ERC20", options: { address, decimals: 6n } });
   });
 
   it("switches to a chain given as an id, or as what a wallet needs to add it", () => {
@@ -149,6 +165,9 @@ describe("types of Connection", () => {
 
   it("writes the state as a cookie, and reads it from the text of cookies or from none", () => {
     expectTypeOf(Connection.toCookie(state)).toEqualTypeOf<string>();
+    const options: Connection.CookieOptions = { name: "wallet", partitioned: true };
+    void Connection.toCookie(state, options);
+    void Connection.remembered({ ...options, reconnectTimeout: "5 seconds" });
     expectTypeOf(Connection.fromCookie("")).toEqualTypeOf<
       Connection.Disconnected | Connection.Reconnecting
     >();

@@ -26,14 +26,20 @@ const history = Eth.feeHistory(-1, "latest", []).pipe(
 | `method` | `string` | the wire name of the method |
 | `on` | `"params" \| "result"` | which side failed |
 | `value` | `unknown` | what failed, as it was: the params as given, or the result as it was received |
-| `cause` | `Error` | the schema failure, with the path of the value that did not fit: a `Schema.SchemaError` where it was made |
+| `cause` | `Error` | the schema failure: a `Schema.SchemaError` where it was made, whose `issue` has the path of the value that did not fit |
 | `message` | `string` | `Invalid params for eth_feeHistory: …`, built from `on`, `method` and `cause` |
 
 The message of the example above, as it prints:
 
 ```txt
 Invalid params for eth_feeHistory: Expected a value between 0 and 9007199254740991
-  at [0]
+  at the first of 3 parameters
+```
+
+It says how many parameters the method takes when one is missing, or when there is one too many:
+
+```txt
+Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is missing
 ```
 
 `value` stays out of the message, which it could make large. Read it to see what a node or a

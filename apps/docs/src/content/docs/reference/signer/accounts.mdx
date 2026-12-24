@@ -60,14 +60,15 @@ does.
 `Signer.capabilities(options?)` says what the signer can do for an account on a chain.
 [`Tx.plan`](/reference/tx/plan/) reads it to decide how many signatures calls take.
 
-```ts {5,7}
+```ts {5}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
 const describe = Effect.gen(function* () {
   const { atomic, unattended } = yield* Signer.capabilities({ chainId: 8453 });
   // a local key: "unsupported" and true. A wallet that batches: "supported" and false.
-  return atomic === "unsupported" && unattended ? "one transaction per call" : "asks a person";
+  if (!unattended) return "asks a person";
+  return atomic === "unsupported" ? "one transaction per call" : "one transaction";
 });
 ```
 
@@ -104,10 +105,12 @@ const needsItsChain = Signer.capabilities();
 | --- | --- | --- |
 | `atomic` | `"supported" \| "ready" \| "unsupported"` | whether several calls can be one transaction, all or nothing. `"ready"`: after an upgrade the user has to accept |
 | `unattended` | `boolean` | whether it signs without asking anyone, so that several transactions can go out at once |
+| `creates` | `false`, optional | that it sends calls to contracts, and no deployment. A list with one is refused before any of it goes out. A signer that takes deployments leaves it out |
 | `all` | `Record<string, unknown>` | every capability a wallet reports for the chain, as it reports them |
 
 A signer that signs here answers `{ atomic: "unsupported", unattended: true, all: {} }`, on
-every chain.
+every chain. With [`Delegation.batching`](/reference/delegation/batching/), `atomic` is
+`"supported"`.
 
 A wallet is asked once per account and chain, and its answer kept until it changes account.
 One that does not answer within `capabilitiesRequestTimeout`, 3 seconds by default, has no

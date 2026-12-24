@@ -41,8 +41,6 @@ exported alone from `@ethect/core/Erc721`, for a program that ships one function
 | [`Erc721.balanceOf(owner)`](#functions) | `view` | `bigint` |
 | `Erc721.ownerOf(tokenId)` | `view` | `Address.Address` |
 | [`Erc721.safeTransferFrom(from, to, tokenId, data?)`](#functions) | `payable` | `void`. One name for two functions: the arguments say which |
-| `Erc721["safeTransferFrom(address,address,uint256)"]` | `payable` | `void`: `safeTransferFrom(address,address,uint256)` alone |
-| `Erc721["safeTransferFrom(address,address,uint256,bytes)"]` | `payable` | `void`: `safeTransferFrom(address,address,uint256,bytes)` alone |
 | `Erc721.transferFrom(from, to, tokenId)` | `payable` | `void` |
 | `Erc721.approve(approved, tokenId)` | `payable` | `void` |
 | `Erc721.setApprovalForAll(operator, approved)` | `nonpayable` | `void` |
@@ -128,10 +126,13 @@ const calls = (from: Address.Address, to: Address.Address) => {
 ```
 
 The name `safeTransferFrom` is a [name that two functions share](/reference/contract/#several-functions-of-one-name):
-one function that takes the arguments of either. Each is also exported under its signature,
-`Erc721["safeTransferFrom(address,address,uint256)"]` and
-`Erc721["safeTransferFrom(address,address,uint256,bytes)"]`, as
-[`Abi.parse`](/reference/abi/parse/) puts them.
+one function that takes the arguments of either. Each is also exported under its signature, as
+[`Abi.parse`](/reference/abi/parse/) puts them:
+
+| Export | Takes |
+| --- | --- |
+| `Erc721["safeTransferFrom(address,address,uint256)"]` | `from`, `to`, `tokenId` |
+| `Erc721["safeTransferFrom(address,address,uint256,bytes)"]` | `from`, `to`, `tokenId`, `data` |
 
 ## Events
 

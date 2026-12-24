@@ -1,9 +1,10 @@
 /**
  * The publish step of `.github/workflows/release.yml`, which changesets/action runs as its
- * script (`vp run changeset:publish`).
+ * script.
  *
- *   node packages/core/scripts/publish.ts          publishes, then tags
- *   node packages/core/scripts/publish.ts --plan   says whether there is something to do
+ *   node packages/core/scripts/publish.ts             publishes, then tags. In GitHub's Actions alone
+ *   node packages/core/scripts/publish.ts --plan      says whether there is something to do
+ *   node packages/core/scripts/publish.ts --dry-run   `npm publish --dry-run`: no upload, no tag
  *
  * It is not `changeset publish`, and not `bun publish`:
  *
@@ -13,27 +14,49 @@
  * - `bun publish` cannot do npm's trusted publishing (OIDC), so the upload is `npm publish` of
  *   that tarball. The job's `id-token: write` is the only credential: there is no token.
  *
- * So: `bun pm pack`, then `npm publish <tarball>`, then `changeset git-tag`. The tag is
- * reported through `CHANGESETS_OUTPUT`, which the action sets: it pushes the tag and creates
- * the GitHub release.
+ * So, for each package: `bun pm pack`, then `npm publish <tarball>`. Then `changeset git-tag`,
+ * once for all of them. The tags are reported through `CHANGESETS_OUTPUT`, which the action
+ * sets: it pushes them and creates the GitHub releases.
  *
  * Nothing is published at version `0.0.0`: it is the version of a package that was never
  * released, and the first release starts with a changeset.
+ *
+ * npm takes a trusted publisher only for a package it has. The first version of a new package
+ * is published by hand, and the workflow of that version then finds it there and tags it.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { modeOf } from "./publish-mode.ts";
+
+// Before anything else: a run that is not to publish does not get as far as npm.
+const mode = modeOf(process.argv.slice(2), process.env);
+if (typeof mode !== "string") {
+  console.error(mode.refused);
+  process.exit(1);
+}
 
 /** The version of a package that was never released. */
 const UNRELEASED = "0.0.0";
 /** The first npm that publishes with OIDC. */
 const NPM_WITH_OIDC = [11, 5, 1] as const;
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const workspace = join(root, "../..");
+const workspace = fileURLToPath(new URL("../../..", import.meta.url));
+
+/** The packages that are published, in the order they are: a package after those it needs. */
+const PACKAGES = ["packages/core", "packages/walletconnect"].map((folder) =>
+  join(workspace, folder),
+);
 
 /** Runs a command and gives what it printed. A command that fails ends the script with its output. */
 const run = (command: string, args: ReadonlyArray<string>, cwd: string): string => {
@@ -45,57 +68,94 @@ const run = (command: string, args: ReadonlyArray<string>, cwd: string): string 
   return result.stdout;
 };
 
-const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-if (
-  typeof manifest !== "object" ||
-  manifest === null ||
-  !("name" in manifest) ||
-  !("version" in manifest) ||
-  typeof manifest.name !== "string" ||
-  typeof manifest.version !== "string"
-) {
-  throw new Error("packages/core/package.json: `name` and `version` have to be strings");
+/** A version of a package, as its `package.json` has it. */
+interface Release {
+  /** Where the package is. */
+  readonly root: string;
+  readonly name: string;
+  readonly version: string;
+  readonly tag: string;
 }
-const { name, version } = manifest;
-const tag = `${name}@${version}`;
+
+const releaseOf = (root: string): Release => {
+  const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  if (
+    typeof manifest !== "object" ||
+    manifest === null ||
+    !("name" in manifest) ||
+    !("version" in manifest) ||
+    typeof manifest.name !== "string" ||
+    typeof manifest.version !== "string"
+  ) {
+    throw new Error(`${root}/package.json: \`name\` and \`version\` have to be strings`);
+  }
+  const { name, version } = manifest;
+  return { root, name, version, tag: `${name}@${version}` };
+};
+
+/** A folder of its own, removed when the script ends, whatever ends it. */
+const temporary = (name: string): string => {
+  const folder = mkdtempSync(join(tmpdir(), `ethect-${name}-`));
+  process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+};
 
 /**
  * Where npm is run: a folder that is no project. Inside this one it refuses every command,
  * since `devEngines` of the root names bun (`EBADDEVENGINES`).
  */
-const outside = mkdtempSync(join(tmpdir(), "ethect-npm-"));
+const outside = temporary("npm");
 
 /** Whether this version is on npm. A version that is not there makes `npm view` fail, or print nothing. */
-const published = (): boolean => {
+const published = ({ tag, version }: Release): boolean => {
   const view = spawnSync("npm", ["view", tag, "version"], { cwd: outside, encoding: "utf8" });
   return view.status === 0 && view.stdout.trim() === version;
 };
 
 /** Whether the repository has the tag of this version. The checkout has to hold the tags. */
-const tagged = (): boolean => run("git", ["tag", "--list", tag], workspace).trim() === tag;
+const tagged = ({ tag }: Release): boolean =>
+  run("git", ["tag", "--list", tag], workspace).trim() === tag;
+
+interface Plan {
+  readonly release: Release;
+  readonly publish: boolean;
+  readonly tag: boolean;
+  readonly why: string;
+}
 
 /** What there is to do: nothing at `0.0.0`, and nothing for a version that is on npm and tagged. */
-const plan = (): { readonly publish: boolean; readonly tag: boolean; readonly why: string } => {
+const planOf = (release: Release): Plan => {
+  const { name, tag, version } = release;
   if (version === UNRELEASED) {
     const why = `${name} is at ${UNRELEASED}, the version of a package that was never released: nothing is published. The first release starts with a changeset (\`vp run changeset\`).`;
-    return { publish: false, tag: false, why };
+    return { release, publish: false, tag: false, why };
   }
-  if (!published()) return { publish: true, tag: true, why: `${tag} is not on npm.` };
-  if (!tagged()) return { publish: false, tag: true, why: `${tag} is on npm and has no tag.` };
-  return { publish: false, tag: false, why: `${tag} is on npm and tagged: nothing to do.` };
+  if (!published(release)) {
+    return { release, publish: true, tag: true, why: `${tag} is not on npm.` };
+  }
+  if (!tagged(release)) {
+    return { release, publish: false, tag: true, why: `${tag} is on npm and has no tag.` };
+  }
+  return {
+    release,
+    publish: false,
+    tag: false,
+    why: `${tag} is on npm and tagged: nothing to do.`,
+  };
 };
 
-const todo = plan();
-console.log(todo.why);
+const plans = PACKAGES.map((root) => planOf(releaseOf(root)));
+for (const { why } of plans) console.log(why);
 
-if (process.argv.includes("--plan")) {
+if (mode === "plan") {
   // the workflow skips the checks and the publish step when there is nothing to do
+  const todo = plans.some(({ publish, tag }) => publish || tag);
   const output = process.env["GITHUB_OUTPUT"];
-  if (output !== undefined) appendFileSync(output, `todo=${todo.publish || todo.tag}\n`);
+  if (output !== undefined) appendFileSync(output, `todo=${todo}\n`);
   process.exit(0);
 }
 
-if (todo.publish) {
+const publish = ({ root, tag, version }: Release): void => {
   const npm = run("npm", ["--version"], outside).trim();
   const [major = 0, minor = 0, patch = 0] = npm.split(".").map(Number);
   const [needMajor, needMinor, needPatch] = NPM_WITH_OIDC;
@@ -107,10 +167,10 @@ if (todo.publish) {
   }
   // `prepublishOnly` builds for `npm publish` of the folder, which is not what runs here
   if (!existsSync(join(root, "dist/index.mjs"))) {
-    throw new Error("packages/core/dist is not built: run `vp run -r build` first.");
+    throw new Error(`${root}/dist is not built: run \`vp run -r build\` first.`);
   }
 
-  const destination = mkdtempSync(join(tmpdir(), "ethect-pack-"));
+  const destination = temporary("pack");
   run("bun", ["pm", "pack", "--destination", destination], root);
   const tarball = readdirSync(destination).find((file) => file.endsWith(".tgz"));
   if (tarball === undefined) throw new Error("bun pm pack wrote no tarball");
@@ -125,12 +185,21 @@ if (todo.publish) {
   // no `--provenance`: with trusted publishing npm attaches one by itself when the repository
   // is public, and a private repository gets none
   const upload = ["publish", join(destination, tarball), "--access", "public", "--tag", distTag];
+  if (mode === "dry-run") {
+    run("npm", [...upload, "--dry-run"], outside);
+    console.log(`${tag} would be published with the npm tag ${distTag}. Nothing was uploaded.`);
+    return;
+  }
   run("npm", upload, outside);
   console.log(`Published ${tag} with the npm tag ${distTag}.`);
-}
+};
 
-if (todo.tag) {
-  // creates the tag here and reports it through CHANGESETS_OUTPUT: the action pushes it
+// A package that is not published stops the script before anything is tagged: run again, it
+// goes on from there.
+for (const plan of plans) if (plan.publish) publish(plan.release);
+
+if (mode === "publish" && plans.some(({ tag }) => tag)) {
+  // creates the tags here and reports them through CHANGESETS_OUTPUT: the action pushes them
   const changeset = join(
     dirname(createRequire(import.meta.url).resolve("@changesets/cli/package.json")),
     "bin.js",

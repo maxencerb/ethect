@@ -27,6 +27,8 @@ export function WalletPicker() {
       </p>
     );
   }
+  // After a reload, until the wallet answers.
+  if (connection.status === "reconnecting") return <p>Connecting…</p>;
   return (
     <ul>
       {wallets.map((wallet) => (
@@ -51,7 +53,7 @@ import { mainnet } from "@ethect/core/chains";
 
 // The app, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
+  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
   Layer.provide(FetchHttpClient.layer), // how HTTP requests are made
@@ -102,7 +104,7 @@ words are enough here:
 
 `useWallets()` is a list of [`Wallets.Wallet`](/reference/wallets/#wallet): an `id` that is
 the same on every visit, a `name`, an `icon` to use as the `src` of an image, and a `provider`
-that nothing asks for until the user clicks.
+that nothing asks for until the app connects to that wallet.
 
 - **Each installed wallet announces itself** to the page
   ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), so several are listed side by side.
@@ -110,7 +112,12 @@ that nothing asks for until the user clicks.
   later is added when it does. A component that mounts late gets the whole list.
 - **Listing asks the wallets nothing.** No request, no prompt, no permission.
 - **In a wallet's own browser there is nothing to pick.**
-  [One effect connects it](/guides/inside-a-wallet/) when the page opens.
+  [It is connected](/guides/inside-a-wallet/) when the page opens.
+  The same goes for [an app opened in Safe\{Wallet}](/guides/inside-a-safe/).
+- **A user may have no wallet installed.** [Coinbase's passkey wallet](/guides/coinbase-wallet/)
+  needs none: it opens in a popup. List it after the installed ones.
+- **Wallets on a phone can be in the list too.**
+  [WalletConnect](/guides/walletconnect/#in-a-wallet-picker) adds one entry.
 
 ## Connecting
 
@@ -122,6 +129,7 @@ is asked anything. The state says how it went, so the picker stores nothing.
 | clicks a wallet | `connecting`, with the `id` of that wallet | nothing yet |
 | approves | `connected`, with the accounts and the chain | a success: that state |
 | refuses | what it was before the click | a failure: `SignerRejected` |
+| cancels, with a button that runs [`Connection.cancel`](/reference/connection/connect/#cancel) | what it was before the click | an interruption |
 | clicks another wallet meanwhile | `connecting`, with the new wallet | an interruption, for the first click |
 
 `run` never throws, and its promise never rejects: it resolves with an `Exit`, a success or a
@@ -142,7 +150,7 @@ const connect = (wallet: Wallets.Wallet) =>
 // `show` is the `setState` of a line under the picker.
 export const onPick = (wallet: Wallets.Wallet, show: (text: string) => void) =>
   run(connect(wallet)).then((exit) => {
-    if (Exit.isSuccess(exit)) show(exit.value); // not a success: another click took over
+    if (Exit.isSuccess(exit)) show(exit.value); // not a success: cancelled, or another click took over
   });
 ```
 
@@ -167,7 +175,8 @@ the state changes, and every component that calls `useConnection` renders again.
   [`Address.checksum`](/reference/primitives/address/#checksum) of it, its EIP-55 form.
 - **`chainId` is where the wallet is.** Your reads still go to your node. A button brings
   the wallet back: [`Connection.switchChain(1)`](/reference/connection/switch-chain/).
-- **A reload forgets the connection.** [A cookie keeps it](/guides/ssr/#the-setup), server or not.
+- **A reload keeps the connection.** [`Connection.remembered`](/reference/connection/remembered/)
+  stores it in a cookie, and asks the same wallet again without a prompt.
 - **Signing names no wallet.** `run(Tx.send(call))` goes to the connected one: see
   [A button with steps](/guides/transaction-button/).
 
@@ -184,7 +193,7 @@ import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser.pipe(Wallets.map(Wallets.revoking))), // 2. the wallets
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
@@ -212,18 +221,50 @@ const pickAccounts = Effect.gen(function* () {
 
 Rabby and Ambire answer this request without asking the user, and Rainbow does not have it.
 
+## A value that follows the chain
+
+A price or a balance changes with the blocks. `useStream` shows it, with
+[`Block.refresh`](/reference/block/#refresh):
+
+```tsx title="SharePrice.tsx" {9,14,17}
+import { BigDecimal, Option, Result, Stream } from "effect";
+import { Address, Block, Erc4626 } from "@ethect/core";
+import { useStream } from "./ethect";
+
+// A vault over USDC: its shares have 18 decimals, USDC has 6.
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+
+// Outside of the component: one stream, and not one per render.
+const price = Block.refresh(() => Erc4626(VAULT).convertToAssets(10n ** 18n)).pipe(
+  Stream.map(Option.some),
+);
+
+export function SharePrice() {
+  const read = useStream(price, Option.none());
+  if (Option.isNone(read)) return <p>Loading…</p>;
+  if (Result.isFailure(read.value)) return <p>Price unavailable</p>;
+  return <p>{BigDecimal.format(BigDecimal.make(read.value.success, 6))} USDC</p>;
+}
+```
+
+The next block is the next try: there is no button to press again.
+
 ## Under the hood
 
 <Trace />
 
 <Requests>
   <Request to="program">the page loads: listens to `"eip6963:announceProvider"`, dispatches `"eip6963:requestProvider"`</Request>
+  <Request to="wallet" method="eth_accounts">the page loads: then `eth_chainId`, to the remembered wallet, with no prompt</Request>
   <Request to="wallet" method="eth_requestAccounts">a click on a wallet: the prompt, to that wallet alone</Request>
   <Request to="wallet" method="eth_chainId">then</Request>
   <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect` on it</Request>
   <Request to="program">a change in a wallet: no request, the event carries the accounts or the chain</Request>
   <Request to="program">Disconnect: no request, the listeners are removed, and the wallet keeps its permission. With `Wallets.revoking`, `wallet_revokePermissions`</Request>
 </Requests>
+
+Something works in one wallet and not in another? See
+[What each wallet does](/guides/what-wallets-do/), and what your app does about it.
 
 Your node is never asked. See [`Wallets`](/reference/wallets/#under-the-hood),
 [`Connection.connect`](/reference/connection/connect/#under-the-hood) and

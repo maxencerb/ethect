@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
+import { Deferred, Effect, Exit, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
@@ -21,7 +21,7 @@ const recipient = Effect.map(Eth.accounts(), ([, bob]) => bob!);
 const noncesOf = (receipts: ReadonlyArray<{ readonly transactionHash: `0x${string}` }>) =>
   Effect.map(
     Effect.forEach(receipts, (receipt) => Eth.getTransactionByHash(receipt.transactionHash)),
-    (sent) => sent.map((transaction) => transaction!.nonce).sort((a, b) => a - b),
+    (sent) => sent.map((transaction) => transaction!.nonce!).sort((a, b) => a - b),
   );
 
 const inARow = (first: number, length: number) =>
@@ -96,7 +96,8 @@ anvil("guides/nonces", (it) => {
       // More ether than the account has: the node refuses the transaction.
       const tooMuch = { to, value: 10n ** 30n };
       const refused = yield* Effect.flip(Tx.submit(tooMuch, { fields: { gas: 21_000n } }));
-      assert.strictEqual(refused._tag, "RpcError");
+      assert(refused._tag === "SignerError", refused._tag);
+      assert.strictEqual(refused.reason, "InsufficientFunds");
       const receipt = yield* Tx.send({ to, value: 1n });
       assert.deepStrictEqual(yield* noncesOf([receipt]), [0]);
     }).pipe(Effect.provide(Alice), quickly),
@@ -105,71 +106,51 @@ anvil("guides/nonces", (it) => {
   it.effect("a stuck transaction: sent again at its nonce with more fees, or cancelled", () =>
     Effect.gen(function* () {
       const to = yield* recipient;
-      const me = alice.address;
-
-      const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-      /** Twice the fees it went out with. */
-      const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
-        maxFeePerGas: twice(maxFeePerGas),
-        maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
-        gasPrice: twice(gasPrice), // a transaction priced the old way has this one alone
-      });
-
-      /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
-      const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-        // `sent` has its gas with its nonce: see below
-        Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
-
-      /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-      const cancel = (me: Address.Address, sent: Tx.Fields) =>
-        Tx.submit(
-          { to: me },
-          {
-            fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
-          },
-        );
-
-      /** What the first transaction of a pending went out with. A wallet does not say: undefined. */
-      const sentWith = (pending: Tx.Pending) =>
-        pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
-
       yield* Chain.automine(false);
-      const transfer = { to, value: 1n };
+      const first = yield* Tx.submit({ to, value: 1n });
+      const second = yield* Tx.submit({ to, value: 1n });
+      const raised = yield* Tx.speedUp(first);
+      const cancelled = yield* Tx.cancel(second);
+      assert.deepStrictEqual([raised.nonces, cancelled.nonces], [[0], [1]]);
 
-      // The first transfer is stuck, and is sent again: with what `Tx.submit` gave, and no more.
-      const first = yield* Tx.submit(transfer);
-      const stuck = sentWith(first)!;
-      const again = yield* bump(transfer, stuck);
-      assert.deepStrictEqual(sentWith(again), {
-        nonce: stuck.nonce,
-        gas: stuck.gas,
-        maxFeePerGas: stuck.maxFeePerGas! * 2n,
-        maxPriorityFeePerGas: stuck.maxPriorityFeePerGas! * 2n,
-      });
-
-      // The second is stuck too, and is cancelled.
-      const second = yield* Tx.submit(transfer);
-      const next = sentWith(second)!;
-      assert.strictEqual(next.nonce, stuck.nonce! + 1);
-      const cancelled = yield* cancel(me, next);
-
-      const waits = yield* Effect.forkChild(
-        Effect.all([Effect.flip(Tx.wait(first)), Effect.flip(Tx.wait(second))], {
-          concurrency: "unbounded",
-        }),
-      );
       const balance = yield* Eth.getBalance(to, "latest");
-      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-      const [bumped] = yield* Tx.wait(again);
-      const [nothing] = yield* Tx.wait(cancelled);
+      yield* Chain.mine(3);
+      const [receipt] = yield* Tx.wait(raised);
+      assert.strictEqual(receipt?.transactionHash, raised.hashes[0]);
+      const gone = yield* Effect.flip(Tx.wait(cancelled));
+      assert.instanceOf(gone, Tx.Dropped);
+      assert.strictEqual(gone.reason, "cancelled");
       // one transfer went through, not two
       assert.strictEqual(yield* Eth.getBalance(to, "latest"), balance + 1n);
-      // a wait on what was replaced fails, and names what took its place
-      const [dropped, gone] = yield* Fiber.join(waits);
-      assert.strictEqual(dropped._tag, "TxDropped");
-      assert.strictEqual((dropped as Tx.Dropped).replacedBy, bumped!.transactionHash);
-      assert.strictEqual((gone as Tx.Dropped).replacedBy, nothing!.transactionHash);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a nonce is missing: it is taken by nothing sent to yourself, then the call goes", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      const me = alice.address;
+
+      /** Sends a call. A nonce that is missing below it is taken first, by nothing sent to yourself. */
+      const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
+        Tx.submit(call).pipe(
+          Effect.catchTag("SignerError", (error) =>
+            error.reason === "MissingNonce"
+              ? Effect.andThen(
+                  Tx.submit({ to: me }, { fields: { nonce: error.nonce } }),
+                  Tx.submit(call),
+                )
+              : Effect.fail(error),
+          ),
+        );
+
+      yield* Chain.automine(false);
+      // a nonce set one too high: nothing is at 0
+      const ahead = yield* Tx.submit({ to, value: 1n }, { fields: { nonce: 1 } });
+      const pending = yield* pay(me, { to, value: 1n });
+      yield* Chain.mine();
+      const receipts = [...(yield* Tx.wait(ahead)), ...(yield* Tx.wait(pending))];
+      assert.deepStrictEqual(yield* noncesOf(receipts), [1, 2]);
+      assert.strictEqual(yield* Eth.getTransactionCount(me, "latest"), 3);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -211,8 +192,8 @@ anvil("guides/nonces", (it) => {
         [[0]],
       );
       assert.deepStrictEqual(
-        refused.map((error) => error._tag),
-        ["RpcError"],
+        refused.map((error) => error._tag === "SignerError" && error.reason),
+        ["ReplacementUnderpriced"],
       );
       assert.match(refused[0]!.message, /underpriced/);
     }).pipe(Effect.provide(Alice), quickly),

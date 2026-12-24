@@ -9,6 +9,8 @@ import { user } from "./given.js";
 
 export const simulation = Tx.simulate([write, read], { from: user });
 export const alone = Tx.simulate(write);
+export const inTenMinutes = (now: bigint) =>
+  Tx.simulate(write, { from: user, blockOverride: { time: now + 600n } });
 export const measured = Tx.simulate([write, paid], { method: "simulateV1", block: "finalized" });
 // named in the call, the method gives a gas limit per call: a list, with nothing to check
 export const limits = Effect.map(measured, ({ gas }) => gas.map((limit) => ({ gas: limit })));
@@ -20,3 +22,15 @@ export const dryRun = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls
 export const dryRunOne = <A, E>(call: Call.Call<A, E>) => Tx.simulate(call);
 export const resultsOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
   Effect.map(Tx.simulate(calls), ({ results }) => results);
+
+// what the calls give and take, with and without what the tokens say of themselves
+export const preview = Tx.preview([write, paid], { from: user });
+export const described = Tx.preview(write, { from: user, metadata: true });
+export const changes = Effect.map(preview, (given) => given.changes);
+export const approvals = Effect.map(described, (given) => given.approvals);
+export const unread = Effect.map(described, (given) => given.unread);
+export const symbols = Effect.map(described, (given) =>
+  given.changes.map((change) => ("symbol" in change ? change.symbol : undefined)),
+);
+export const previewOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
+  Tx.preview(calls, { from: user });

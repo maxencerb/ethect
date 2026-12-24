@@ -116,7 +116,7 @@ describe("several values", () => {
       const failure = yield* Effect.flip(Abi.encode([Abi.address, Abi.uint256], [address, -5n]));
       assert.strictEqual(
         failure.message,
-        "Cannot encode uint256, value 1 of (address,uint256): -5 does not fit in uint256",
+        "Cannot encode uint256, the second of (address,uint256): -5 does not fit in uint256",
       );
     }),
   );

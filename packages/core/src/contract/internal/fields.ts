@@ -2,15 +2,19 @@
 import { Result } from "effect";
 import { decodeParameters, encodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import { layoutOf, type Type } from "../../abi/Type.ts";
+import { string } from "../../abi/types/elementary.ts";
 import { type Fields as Written, struct } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
-import { shown } from "./text.ts";
+import { inLine, shown } from "./text.ts";
 
 /** The names of fields and their types, in the order they are written in. */
 export interface Fields {
   readonly names: ReadonlyArray<string>;
   readonly types: ReadonlyArray<Type<any, any>>;
-  /** Why they are not the fields of a definition, when they are not: every use of it fails with this. */
+  /**
+   * Why they are not the fields of a definition, when they are not: every use of it fails with
+   * this.
+   */
   readonly refused: AbiError | undefined;
 }
 
@@ -27,6 +31,20 @@ export const fieldsOf = (fields: Written): Fields => {
     types: names.map((name) => fields[name]!),
     refused: layout?.kind === "invalid" ? new AbiError({ message: layout.reason }) : undefined,
   };
+};
+
+/**
+ * The fields of an error, by the names its instances have them under: `message` is the error in
+ * words, so a field of that name which is no text of Solidity is `message_`, with one more `_`
+ * while the error has a field of that name.
+ */
+export const errorFieldsOf = (fields: Written): Fields => {
+  const defined = fieldsOf(fields);
+  const type = fields.message;
+  if (type === undefined || type === string) return defined;
+  let free = "message_";
+  while (defined.names.includes(free)) free += "_";
+  return { ...defined, names: defined.names.map((name) => (name === "message" ? free : name)) };
 };
 
 /** Values under the names of their fields. */
@@ -81,7 +99,9 @@ export const refusedBy = (
   const at = field === undefined ? name : `${name}: ${field}`;
   if (why instanceof AbiError) return new AbiError({ message: `${at}: ${why.message}` });
   const { error } = why;
-  const reason = error instanceof Error ? error.message || error.name : shown(error);
+  // words are given as they are, and not between quotes
+  const words = error instanceof Error ? error.message || error.name : error;
+  const reason = typeof words === "string" ? inLine(words) : shown(words);
   return new AbiError({ message: `${at}: a type of your own refused a value: ${reason}` });
 };
 

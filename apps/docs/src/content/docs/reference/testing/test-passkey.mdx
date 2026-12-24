@@ -1,0 +1,67 @@
+---
+title: TestPasskey
+description: Passkeys for tests. They sign as a browser does, with no browser and no dialog, and the test decides who says no.
+---
+
+[Passkeys](/reference/erc4337/passkey/) for tests. They sign as a browser does, with no browser
+and no dialog. What they sign is real: a contract accepts it.
+
+```ts
+import { TestPasskey } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`TestPasskey.layer(options?)`](#returns) | layer | Passkeys whose person is the test. |
+| [`TestPasskey.Options`](#parameters) | type | `approve` and `origin`. |
+
+## Usage
+
+What your program does when the person closes the dialog:
+
+```ts title="refusal.test.ts" {7-9,15-16}
+import { assert, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Passkey } from "@ethect/core/erc4337";
+import { TestPasskey } from "@ethect/core/testing";
+
+// they make a passkey, then sign nothing
+const Refuses = TestPasskey.layer({
+  approve: ({ kind }) => kind === "create",
+});
+
+it.effect("says so when nothing is signed", () =>
+  Effect.gen(function* () {
+    const passkey = yield* Passkey.create({ name: "Ada" });
+    const { sign } = yield* Passkey.Passkey;
+    const error = yield* Effect.flip(sign(passkey, `0x${"11".repeat(32)}`));
+    assert.strictEqual(error._tag, "SignerRejected");
+  }).pipe(Effect.provide(Refuses)),
+);
+```
+
+With a node and an account, see [`TestBundler`](/reference/testing/test-bundler/#usage).
+
+## Returns
+
+`Layer<Passkey>`
+
+It needs nothing. The keys are kept in the layer: a passkey made with one layer does not sign with
+another.
+
+## Parameters
+
+### options.approve (optional)
+
+- **Type:** `(request: { kind: "create" | "sign"; credential?: Credential }) => boolean`
+- **Default:** yes to everything
+
+What the person answers to each dialog. `credential` is the passkey that signs, absent when one
+is made. A `false` is a `Signer.Rejected`.
+
+### options.origin (optional)
+
+- **Type:** `string`
+- **Default:** `"https://example.com"`
+
+The page the passkeys sign on. A contract that checks the origin reads this one.

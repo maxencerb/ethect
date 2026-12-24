@@ -116,10 +116,18 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
       Effect.catchTags({
         TxReverted: (error) => Effect.succeed(reverted(error)),
         TxDropped: () => minedOf(note),
+        TxLost: () => minedOf(note),
       }),
       // A node that is down says nothing of the transaction: the wait starts again.
       Effect.tapError(nodeFails),
       Effect.retry(outage),
+    );
+
+  /** Whether a block has its nonce. No answer is a no: it is asked again. */
+  const isUsed = ({ nonce }: Note) =>
+    Eth.getTransactionCount(me, "latest").pipe(
+      Effect.map((count) => count > nonce),
+      Effect.orElseSucceed(() => false),
     );
 
   /** What to do about a note that waits for too long. Gives the note as it is from then on. */
@@ -168,6 +176,10 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
     let outcome = Option.none<Outcome>();
     while (Option.isNone(outcome)) {
       outcome = yield* outcomeOf(note).pipe(Effect.timeoutOption(policy.patience));
+      if (Option.isNone(outcome) && (yield* isUsed(note))) {
+        // The wait looks at a few blocks before it says what used a nonce: it gets the time.
+        outcome = yield* outcomeOf(note).pipe(Effect.timeoutOption("1 minute"));
+      }
       if (Option.isNone(outcome)) {
         note = yield* renew(note).pipe(Effect.catch((error) => Effect.as(tell(what)(error), note)));
       }

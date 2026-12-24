@@ -6,11 +6,11 @@ description: The three methods that manage the accounts an app is connected to. 
 The three methods that manage the accounts an app is connected to: connect with capabilities,
 disconnect, and add a sub-account. They follow two ERCs that are still drafts.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`connect`](#connect) | `wallet_connect` | `{ accounts }` | Connects accounts and asks for capabilities in the same prompt (ERC-7846). |
-| [`disconnect`](#disconnect) | `wallet_disconnect` | `void` | Disconnects the app's accounts (ERC-7846). |
-| [`addSubAccount`](#addsubaccount) | `wallet_addSubAccount` | `SubAccount` | Has the wallet create or track an account that its main account owns (ERC-7895). |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`connect`](#connect) | `{ accounts }` | Connects accounts and asks for capabilities in the same prompt (ERC-7846). |
+| [`disconnect`](#disconnect) | `void` | Disconnects the app's accounts (ERC-7846). |
+| [`addSubAccount`](#addsubaccount) | `SubAccount` | Has the wallet create or track an account that its main account owns (ERC-7895). |
 
 `connect` and `addSubAccount` take one object whose `version` is the version of the method,
 `"1"`. Each method returns an
@@ -42,7 +42,8 @@ const signedIn = Effect.gen(function* () {
 
 - **JSON-RPC:** `wallet_connect`
 - **Returns:** an object with `accounts`, a list. Each entry has the `address` of a connected
-  account and, when the wallet sends them, the `capabilities` granted for it.
+  account and, when the wallet sends them, the `capabilities` granted for it. What each one holds
+  is `unknown`: check it before you read inside.
 - A capability is sent as you wrote it. The `chainId` of `signInWithEthereum` above stays the
   string `"0x1"`.
 

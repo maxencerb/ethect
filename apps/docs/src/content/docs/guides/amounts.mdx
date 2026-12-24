@@ -216,6 +216,38 @@ const paid = price(5_024_680_000n, 2n * Amount.ether); // Option.some("2512.34")
 with sixteen digits or more after the point, `BigDecimal.format` writes an exponent, such as
 `1e-18`.
 
+## Send everything
+
+A "Max" button sends the balance less the fee. [`Tx.estimate`](/reference/tx/estimate/) gives the
+most the send can cost, and the `fields` that hold it to that.
+
+```ts title="max.ts" {8-10}
+import { Effect } from "effect";
+import { type Address, Call, Signer, Tx } from "@ethect/core";
+
+export const sendAll = (to: Address.Address) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    // Measured with 1 wei: a transfer to a person costs the same whatever the amount.
+    const { maxFee, fields } = yield* Tx.estimate({ to, value: 1n }, { from: me });
+    const value = (yield* Call.balance(me)) - maxFee;
+    if (value <= 0n) return "There is not enough for the network fee";
+    const { blockNumber } = yield* Tx.send({ to, value }, { fields });
+    return `Sent in block ${blockNumber}`;
+  });
+```
+
+- **With a key, on Ethereum, it always goes through.** The key signs `fields` as they are. A
+  little stays behind: the fee is most often below its cap.
+- **`maxFee` counts all the gas the transaction asks for.** A contract that receives ether runs
+  code, and the transaction then asks for [a fifth more](/reference/tx/gas-margin/) than was
+  measured. The account has to hold it, even though what is not used is not paid.
+- **On Optimism, Base and similar rollups, leave more.** They add a fee that `maxFee` does not
+  have.
+- **A wallet picks its own fees.** They may be above `maxFee`, and the wallet then says that the
+  account is short. In a browser, leave more: take twice `maxFee`.
+- **A token needs none of this.** Its fee is paid in ether: send the whole `balanceOf`.
+
 ## An allowance without a limit
 
 `Amount.maxUint256` is `type(uint256).max`. An allowance of that size never runs out in
@@ -241,6 +273,7 @@ two lines that reach a node.
     <Request to="node" method="eth_call">one, to Multicall3: both reads, at one block</Request>
   </Phase>
   <Phase when="`Erc20(token).transfer(to, amount).pipe(Tx.send)`">
+    <Request to="node" method="eth_getCode">the first time: is there a contract at `token`?</Request>
     <Request to="node">the fees, the gas</Request>
     <Request to="node" method="eth_sendRawTransaction" />
     <Request to="node">the receipt</Request>

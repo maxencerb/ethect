@@ -1,54 +1,131 @@
 /**
  * The gas limits of the transactions a local signer sends: what is set is used
- * as it is, and the node measures the rest. A call that would revert is found
- * here, before anything is signed.
+ * as it is, and the node measures the rest, to which `Tx.GasMargin` is added.
+ * A call that would revert is found here, before anything is signed.
  */
-import { Effect, Predicate } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { lone } from "../../internal/beside.ts";
+import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
+import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
+import type * as Fees from "./fees.ts";
+import { added, GasMargin, ofUsed } from "./gasMargin.ts";
 
 type Request = TransactionRequest.TransactionRequest;
 
 /**
- * A call as a node runs it to measure it. Of the fields that were set, only
- * the access list goes with it: it changes what the call costs.
+ * A call as a node runs it to measure it. Of the fields that were set, only three go with it: the
+ * access list changes what the call costs, the authorizations what code it runs, and a contract
+ * can read the names of the blobs.
  */
 const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
-  { accessList }: Tx.Fields,
+  { accessList, authorizationList, blobVersionedHashes }: Tx.Fields,
 ): Request => ({
   from,
   data,
   value,
   ...(to === undefined ? {} : { to }),
-  ...set({ accessList }),
+  ...set({ accessList, authorizationList, blobVersionedHashes }),
 });
 
+const unapplied = () =>
+  new TxUnsupported({
+    reason: "gas",
+    message:
+      "The node gives the same gas with the authorizations of the transaction and without them: it left them out. Set the gas, or use another node",
+  });
+
 /**
- * The gas limit of one call: the one its fields set, or `eth_estimateGas`. A
- * call that would revert fails with what the node answered.
+ * What `measure` gives for these calls, when the node read their authorizations. One that does
+ * not know them says nothing and measures the call alone: too little gas, for code that did not
+ * run. An authorization has a cost of its own, so the calls are measured without them too: the
+ * same gas `used` in both is that node's.
+ */
+const authorized = <A, E, R>(
+  requests: ReadonlyArray<Request>,
+  measure: (requests: ReadonlyArray<Request>) => Effect.Effect<A, E, R>,
+  used: (measured: A, index: number) => bigint | undefined,
+): Effect.Effect<A, E | TxUnsupported, R> => {
+  const lists = requests.map(({ authorizationList }) => authorizationList !== undefined);
+  if (!lists.includes(true)) return measure(requests);
+  const without = requests.map((request): Request =>
+    Object.fromEntries(Object.entries(request).filter(([name]) => name !== "authorizationList")),
+  );
+  return Effect.flatMap(
+    // without the authorizations a call may well revert: that is no failure of this one
+    Effect.all([measure(requests), Effect.option(measure(without))], { concurrency: "unbounded" }),
+    ([measured, bare]) =>
+      Option.isSome(bare) &&
+      lists.some((listed, index) => listed && used(measured, index) === used(bare.value, index))
+        ? Effect.fail(unapplied())
+        : Effect.succeed(measured),
+  );
+};
+
+/**
+ * The gas of one call: the limit its fields set, or `eth_estimateGas`, with no
+ * margin. A call that would revert fails with what the node answered. It is measured on the state
+ * `under` changes, such as that of an account that delegates in the transaction.
  */
 export const single = (
   from: Address.Address,
   call: Call.Encoded,
   fields: Tx.Fields,
-): Effect.Effect<bigint, Error, Transport> =>
-  fields.gas === undefined
-    ? ask(estimateGas(request(from, call, fields)))
-    : Effect.succeed(fields.gas);
+  under?: StateOverride.StateOverride,
+): Effect.Effect<bigint, TxUnsupported | Error, Transport> =>
+  fields.gas !== undefined
+    ? Effect.succeed(fields.gas)
+    : authorized(
+        [request(from, call, fields)],
+        ([asked]) =>
+          ask(under === undefined ? estimateGas(asked!) : estimateGas(asked!, "latest", under)),
+        (gas) => gas,
+      );
 
+/** What the gas of a call is: what it uses, and the limit it is sent with. */
+export interface Measured {
+  readonly used: bigint;
+  readonly limit: bigint;
+}
+
+/** A limit that was set: nothing says what is used of it. */
+const fixed = (gas: bigint): Measured => ({ used: gas, limit: gas });
+
+/** The gas limit of the latest block, asked when it is needed. */
+type BlockGas = Fees.Market["blockGas"];
+
+/**
+ * The gas limit of one call: the one its fields set, or what the node
+ * estimates and the margin.
+ */
+export const alone = (
+  from: Address.Address,
+  call: Call.Encoded,
+  fields: Tx.Fields,
+  blockGas: BlockGas,
+  under?: StateOverride.StateOverride,
+): Effect.Effect<Measured, TxUnsupported | Error, Transport> =>
+  Effect.flatMap(single(from, call, fields, under), (used) =>
+    fields.gas !== undefined
+      ? Effect.succeed(fixed(used))
+      : Effect.map(added(used, blockGas), (limit) => ({ used, limit })),
+  );
+
+/** They are not measured together, and each may still be measured alone. */
 const unsupported = (why: string) =>
   new TxUnsupported({
     reason: "gas",
@@ -56,65 +133,127 @@ const unsupported = (why: string) =>
   });
 
 /**
- * What one simulated call needs. What it used, and half as much again: a
- * refund lowers what is used below what had to be there, and a call passes on
- * 63/64 of what it has at most.
+ * Refuses several calls whose gas would have to be measured together where nothing measures it: a
+ * chain that charges for the limit, Monad, gives that limit as what each simulated call used.
  */
-const measured = (
+export const measurable = (
+  chainId: number | undefined,
+  fields: ReadonlyArray<Tx.Fields>,
+): Effect.Effect<void, TxUnsupported> =>
+  chargesLimit(chainId) && fields.length > 1 && fields.some(({ gas }) => gas === undefined)
+    ? Effect.fail(unsupported("on this chain it gives the limit of a call as what the call used"))
+    : Effect.void;
+
+/** What one simulated call used, or why it failed. */
+const usedBy = (
   call: Simulate.Call,
   index: number,
 ): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {
-  if (call.status === "success") return Effect.succeed((call.gasUsed * 3n) / 2n);
-  const error = call.error === undefined ? undefined : RpcError.fromWire(call.error);
-  if (error === undefined || error.reason._tag === "ExecutionReverted") {
-    const data = error?.reason._tag === "ExecutionReverted" ? error.reason.data : undefined;
-    return Effect.fail(
-      new Reverted({
-        call: index,
-        data: data ?? (call.returnData === "0x" ? undefined : call.returnData),
-      }),
-    );
-  }
-  // it failed without reverting: out of gas, or no funds for its value
-  return Effect.fail(error);
+  if (call.status === "success") return Effect.succeed(call.gasUsed);
+  const returned = call.returnData === "0x" ? undefined : call.returnData;
+  if (call.error === undefined) return Effect.fail(new Reverted({ call: index, data: returned }));
+  const error = RpcError.fromWire(call.error);
+  return Effect.fail(
+    error.reason._tag === "ExecutionReverted"
+      ? new Reverted({ call: index, data: error.reason.data ?? returned })
+      : // it failed without reverting: out of gas, or no funds for its value
+        error,
+  );
 };
 
-/** Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. */
-const several = Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
-  const [block] = yield* ask(simulateV1({ blockStateCalls: [{ calls: requests }] })).pipe(
-    Effect.mapError((error) =>
-      unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
-    ),
+/**
+ * Several calls run by the node, each seeing the ones before it, in one made-up block on the state
+ * `under` changes.
+ */
+const simulated = (under: StateOverride.StateOverride | undefined) =>
+  Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
+    const asked = { calls: requests, ...(under !== undefined && { stateOverrides: under }) };
+    const [block] = yield* ask(simulateV1({ blockStateCalls: [asked] })).pipe(
+      Effect.mapError((error) =>
+        unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
+      ),
+    );
+    if (block?.calls.length !== requests.length) {
+      return yield* unsupported("the node did not answer for each call");
+    }
+    yield* Effect.forEach(block.calls, usedBy, { discard: true });
+    return block;
+  });
+
+/** What several calls need, from one simulation of them all. */
+const several = Effect.fnUntraced(function* (
+  requests: ReadonlyArray<Request>,
+  under: StateOverride.StateOverride | undefined,
+) {
+  const block = yield* authorized(
+    requests,
+    simulated(under),
+    ({ calls }, index) => calls[index]?.gasUsed,
   );
-  if (block?.calls.length !== requests.length) {
-    return yield* unsupported("the node did not answer for each call");
-  }
-  return yield* Effect.forEach(block.calls, measured);
+  const margin = yield* GasMargin;
+  return block.calls.map((call): Measured => ({
+    used: call.gasUsed,
+    limit: ofUsed(call, margin, block.gasLimit),
+  }));
 });
 
 /**
- * The gas limit of each call, in order: the one its fields set, or the node's.
- * Nothing is asked when every limit is set.
+ * Whether a call after the first carries authorizations, and its gas is not set. Calls refused
+ * with `"gas"` are tried one by one, which promises that each can be measured alone. That one may
+ * not be: a node that leaves authorizations out would refuse it after the calls before it went out.
  */
-export const of: (
+const late = (fields: ReadonlyArray<Tx.Fields>): boolean =>
+  fields.some(
+    ({ authorizationList, gas }, index) =>
+      index > 0 && authorizationList !== undefined && gas === undefined,
+  );
+
+/**
+ * The gas of each call, in order: the limit its fields set, or what the node
+ * measures, on the state `under` changes. Nothing is asked when every limit is
+ * set.
+ */
+export const measure: (
   from: Address.Address,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Tx.Fields>,
-) => Effect.Effect<ReadonlyArray<bigint>, Reverted | TxUnsupported | Error, Transport> =
-  Effect.fnUntraced(function* (from, calls, fields) {
+  blockGas: BlockGas,
+  under?: StateOverride.StateOverride,
+) => Effect.Effect<ReadonlyArray<Measured>, Reverted | TxUnsupported | Error, Transport> =
+  Effect.fnUntraced(function* (from, calls, fields, blockGas, under) {
     const set = fields.map(({ gas }) => gas);
-    if (set.every(Predicate.isNotUndefined)) return set;
+    if (set.every(Predicate.isNotUndefined)) return set.map(fixed);
     const [only] = calls;
     if (only !== undefined && calls.length === 1) {
-      const gas = yield* single(from, only, fields[0] ?? {}).pipe(
+      const gas = yield* alone(from, only, fields[0] ?? {}, blockGas, under).pipe(
         Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-          Effect.fail(new Reverted({ call: 0, data })),
+          Effect.fail(lone(new Reverted({ call: 0, data }), true)),
         ),
       );
       return [gas];
     }
     const asked = yield* several(
       calls.map((call, index) => request(from, call, fields[index] ?? {})),
+      under,
+    ).pipe(
+      Effect.mapError((error) =>
+        error instanceof TxUnsupported && late(fields)
+          ? new TxUnsupported({ reason: "signing", message: error.message })
+          : error,
+      ),
     );
-    return asked.map((gas, index) => set[index] ?? gas);
+    return asked.map((gas, index) => {
+      const limit = set[index];
+      return limit === undefined ? gas : fixed(limit);
+    });
   });
+
+/** The gas limit of each call, in order: see {@link measure}. */
+export const of = (
+  from: Address.Address,
+  calls: ReadonlyArray<Call.Encoded>,
+  fields: ReadonlyArray<Tx.Fields>,
+  blockGas: BlockGas,
+  under?: StateOverride.StateOverride,
+) =>
+  Effect.map(measure(from, calls, fields, blockGas, under), (gas) => gas.map(({ limit }) => limit));

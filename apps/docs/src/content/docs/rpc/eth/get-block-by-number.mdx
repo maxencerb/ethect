@@ -40,7 +40,7 @@ import { Eth } from "@ethect/core/rpc";
 const moved = Effect.gen(function* () {
   const block = yield* Eth.getBlockByNumber("latest", true);
   if (block === null) return 0n;
-  return block.transactions.reduce((sum, transaction) => sum + transaction.value, 0n);
+  return block.transactions.reduce((sum, transaction) => sum + (transaction.value ?? 0n), 0n);
 });
 ```
 

@@ -56,25 +56,28 @@ const account = Effect.gen(function* () {
 
 `storageProof` is then an empty array.
 
-### Against a block you trust
+### Check the proof
 
-A proof is checked against the state root of a block. Name that block by hash, so that the
-proof and the root belong together.
+[`Proof.verify`](/rpc/types/proof/#verify) checks a proof against the state root of a block. Name
+that block by hash, so that the proof and the root belong together.
 
-```ts {9-10}
+```ts {9-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Eth, Proof } from "@ethect/core/rpc";
 
 const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const proven = Effect.gen(function* () {
+const checked = Effect.gen(function* () {
   const block = yield* Eth.getBlockByNumber("finalized", false);
   if (block === null || block.hash === null) return null;
   const proof = yield* Eth.getProof(ADDRESS, [], { blockHash: block.hash });
-  return { stateRoot: block.stateRoot, proof };
+  return yield* Proof.verify(proof, block.stateRoot);
 });
 ```
+
+One node gives both here, and can make both up. To trust neither, take the state root from
+[another node](/rpc/types/proof/#verify).
 
 ## Returns
 
@@ -143,23 +146,26 @@ const proofs = Effect.all([
 
 - **No default block.** Left out, the param is not sent and the node chooses the block:
   see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
-- **One storage proof per slot, in the order asked.** Each has the slot as `key`, its `value`
-  as a `bigint`, and the trie nodes that prove it.
+- **One storage proof per slot, in the order asked.** Each has the slot as `key`, in 32 bytes,
+  its `value` as a `bigint`, and the trie nodes that prove it. Besu up to 26.10.0 sorts the
+  slots, and leaves out one that is asked twice: they are put back in your order.
 - **An account that does not exist has a proof too.** Its balance is `0n`, its nonce `0`, and
   each slot asked has the value `0n`. The proof shows the account is absent from the state.
-- **Not verified.** ethect returns the proof as the node sent it. Nothing in the library checks
-  it against a state root yet.
+- **The answer is about what you asked.** One about another account or other slots is refused.
+- **Not verified.** ethect returns the proof as the node sent it.
+  [`Proof.verify`](/rpc/types/proof/#verify) checks it against a state root.
 
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, the first two as anvil 1.9 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |
 | `RpcError` | `InvalidParams` | the block number is above the chain's head |
 | `RpcError` | `ResourceNotFound` | no block has the given `blockHash` |
 | `CodecError` | `on: "params"` | a slot is not hex or is longer than 32 bytes, or the block number is negative: nothing is sent |
+| `CodecError` | `on: "result"` | the node answered about another account, or about other slots. The message says which |
 
 ## JSON-RPC method
 

@@ -248,7 +248,7 @@ The [custom errors](/reference/err/make/) the function reverts with.
 ### definition.cache (optional)
 
 - **Type:** [`Fn.Cache<A, Fn.Failure<E, F>>`](/reference/fn/rules/#cache)
-- **Default:** no rule: the function is read past the cache, as before rules existed
+- **Default:** no rule: the function is read past the cache
 
 How long an answer of the function holds, and how many are kept: `timeToLive` and `capacity`.
 It takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup, which is the

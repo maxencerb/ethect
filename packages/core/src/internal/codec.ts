@@ -1,19 +1,30 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, SchemaAST } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
 import * as Hex from "../primitives/Hex.ts";
 import * as Decoder from "./decoder.ts";
+import { placeOf } from "./place.ts";
 
 /** A schema that needs no services to decode or encode. */
 export type Codec = Schema.Codec<any, any, never, never>;
 
-/** Encodes the params of `method`, failing with a {@link CodecError}. */
-export const encodeParams = <S extends Codec>(method: string, schema: S) => {
+/**
+ * Encodes the params of `method`, failing with a {@link CodecError}. `said` puts the schema's
+ * message in the words of the method.
+ */
+export const encodeParams = <S extends Codec>(
+  method: string,
+  schema: S,
+  said?: (message: string, params: S["Type"]) => string,
+) => {
   const encode = Schema.encodeEffect(schema);
   return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> =>
-    Effect.mapError(
-      encode(params),
-      (cause) => new CodecError({ method, on: "params", value: params, cause }),
-    );
+    Effect.mapError(encode(params), (cause) => {
+      if (said !== undefined) {
+        // `message` is a getter of the class: the issue stays as Schema made it
+        Object.defineProperty(cause, "message", { value: said(cause.message, params) });
+      }
+      return new CodecError({ method, on: "params", value: params, cause });
+    });
 };
 
 /**
@@ -83,10 +94,42 @@ export const trimEnd = (args: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
   return length === args.length ? args : args.slice(0, length);
 };
 
+/** `it takes 2 parameters`, or `it takes 1 or 2 parameters` when some may be left out. */
+const taken = (params: ReadonlyArray<Codec>): string => {
+  const most = params.length;
+  const least = params.filter((param) => !SchemaAST.isOptional(param.ast)).length;
+  if (most === 0) return "it takes no parameters";
+  const between = most - least === 1 ? "or" : "to";
+  const count = least === most ? `${most}` : `${least} ${between} ${most}`;
+  return `it takes ${count} parameter${most === 1 ? "" : "s"}`;
+};
+
+/**
+ * What Schema says of a tuple of params, in words: it writes the place of one as `[1]`, which
+ * counts from 0 and reads as a value.
+ */
+const inWords =
+  (params: ReadonlyArray<Codec>) =>
+  (message: string, args: ReadonlyArray<unknown>): string => {
+    if (args.length > params.length) return `${taken(params)}, not ${args.length}`;
+    return message.replace(
+      /^(.*)\n {2}at \[(\d+)\](.*)$/gm,
+      (_, reason: string, at: string, path: string) => {
+        const place = placeOf(Number(at));
+        if (reason === "Missing key" && path === "") {
+          return `${taken(params)}, ${params.length === 1 ? "which" : place} is missing`;
+        }
+        // one param: only what is inside it has a place
+        if (params.length === 1) return path === "" ? reason : `${reason}\n  at ${path}`;
+        return `${reason}\n  at ${path === "" ? "" : `${path} in `}${place} of ${params.length} parameters`;
+      },
+    );
+  };
+
 /** Positional params: their schema as a tuple, and the encoding of a call's arguments. */
 export const positional = <Params extends ReadonlyArray<Codec>>(method: string, params: Params) => {
   const schema = tuple(params);
-  const encode = encodeParams(method, schema as Codec);
+  const encode = encodeParams(method, schema as Codec, inWords(params));
   return {
     schema,
     encode: (args: ReadonlyArray<unknown>): Effect.Effect<ReadonlyArray<unknown>, CodecError> =>

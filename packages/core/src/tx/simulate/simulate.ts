@@ -11,6 +11,7 @@
  *   no code                       the executor's answer
  *   code                          eth_simulateV1, or else TxUnsupported "simulation"
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
+ *   authorizations, Tx.delegate   eth_simulateV1: the sender may be one of those that take code
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
  * a call of ERC-20 that returned nothing, where a token may (`transfer`, `approve`,
  * `transferFrom`)                 eth_getCode(to, block) then, once per address, but for a
@@ -23,17 +24,23 @@ import { type Call, encode } from "../../call/Call.ts";
 import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
+import { about } from "../../contract/internal/error.ts";
 import { noData, TypeId } from "../../contract/internal/function.ts";
+import { toCode } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
+import { lone, nobody } from "../../internal/beside.ts";
 import type { Input } from "../../internal/calls.ts";
+import { uncreatable } from "../../internal/fields.ts";
 import * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
+import { unsigned } from "../../signer/local/authorizations.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
-import { Options as Sending } from "../options.ts";
+import { Delegating, Options as Sending } from "../options.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
+import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import * as SimulateV1 from "./simulateV1.ts";
@@ -68,6 +75,15 @@ const hasCode = () =>
   new NotServed({ why: "the sender has code, which the executor would replace", lasting: false });
 
 /**
+ * What is said of a list of authorizations: a chain passes over one of an account with other code.
+ */
+const authorizes = () =>
+  new NotServed({
+    why: "an authorization of the sender would not apply under the executor",
+    lasting: false,
+  });
+
+/**
  * Several calls, with the first way that runs them as the transaction would:
  * the executor for a sender without code, and `eth_simulateV1` for a sender
  * with code (a contract, an account that delegates), for a node that refuses
@@ -97,6 +113,7 @@ const several = (simulated: Simulated) =>
     const refusal = refusals.get(transport);
     if (refusal !== undefined) return otherwise(refusal);
     if (!Executor.runs(simulated.calls)) return otherwise(Executor.declined());
+    if (simulated.authorizationList !== undefined) return otherwise(authorizes());
     const given = stateOverride?.[from]?.code;
     if (given !== undefined) {
       return given === "0x" ? executed(Executor.run(simulated)) : otherwise(hasCode());
@@ -122,7 +139,7 @@ const several = (simulated: Simulated) =>
  * other, or else with the first it serves. A lone call needs neither, and no
  * call needs no node.
  */
-const answerOf = (
+export const answerOf = (
   method: Method | undefined,
   simulated: Simulated,
 ): Effect.Effect<Answer, TxUnsupported | Transport.Error, Transport.Transport> => {
@@ -137,6 +154,53 @@ const answerOf = (
   }
   return simulated.calls.length === 1 ? Single.run(call, simulated) : several(simulated);
 };
+
+/**
+ * What is simulated, for a sender that delegates in the first transaction: `Tx.delegate`. Nobody
+ * signs for a simulation, so a state override gives the code, and an authorization that nobody
+ * signed adds the gas of one that is.
+ */
+const delegated = (address: Address.Address, simulated: Simulated): Simulated => {
+  const { from, stateOverride, authorizationList = [] } = simulated;
+  return {
+    ...simulated,
+    stateOverride: {
+      ...stateOverride,
+      [from]: { ...stateOverride?.[from], code: toCode(address) },
+    },
+    authorizationList: [...authorizationList, unsigned(address, 0)],
+  };
+};
+
+/**
+ * The calls encoded, and what they run on: the options, else what is piped around, else the zero
+ * address, the latest block and its state. `Call.from` and `Call.gas` speak of reads. And whether
+ * nobody said who sends.
+ */
+export const simulatedOf = Effect.fnUntraced(function* (
+  calls: ReadonlyArray<Call<unknown, any>>,
+  options: SimulateOptions | undefined,
+) {
+  const reading = yield* Reading;
+  const from = options?.from ?? (yield* Sending).from;
+  const asked: Simulated = {
+    from: from ?? Address.zero,
+    calls: yield* Effect.forEach(calls, encode),
+    block: options?.block ?? reading.block ?? "latest",
+    stateOverride: options?.stateOverride ?? reading.stateOverride,
+    blockOverride: options?.blockOverride ?? reading.blockOverride,
+    authorizationList: options?.authorizationList,
+  };
+  const delegate = (yield* Delegating)?.(asked.from, 0).address;
+  if (delegate !== undefined && options?.method === "override") {
+    return yield* unsupported(hasCode());
+  }
+  const simulated = delegate === undefined ? asked : delegated(delegate, asked);
+  const [first] = simulated.calls;
+  const refused = first && uncreatable(first, simulated);
+  if (refused !== undefined) return yield* refused;
+  return { simulated, senderless: from === undefined };
+});
 
 /** The function of a call that returned no bytes, when that says it worked (`Erc20.approve`). */
 const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
@@ -154,7 +218,7 @@ const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
  *
  * With the executor named, a call to the sender does not run, whatever the sender's code is.
  */
-const withoutCode = Effect.fnUntraced(function* (
+export const withoutCode = Effect.fnUntraced(function* (
   calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
   { from, block, stateOverride }: Simulated,
@@ -194,28 +258,33 @@ const withoutCode = Effect.fnUntraced(function* (
  * the others: a call often reverts with an error of a contract it calls, such
  * as the token a vault pulls from.
  */
-const settle = <E>(
+export const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
+  { calls: encoded, ...on }: Simulated,
   missing: ReadonlyMap<Address.Address, string>,
+  senderless: boolean,
 ) =>
   Effect.forEach(
     outcomes,
     // an `AbiError`, or what a type of your own fails with: the signatures say which
-    ({ success, data, cause }, index): Effect.Effect<unknown, unknown> => {
+    ({ success, data, cause }, index): Effect.Effect<unknown, unknown, Transport.Transport> => {
       const call = calls[index]!;
       if (success) {
         const fn = silent(call, data);
         if (fn === undefined) return fromCodec(resultOf(call, data));
-        const why = missing.get(call.to!);
-        return why === undefined
+        const absent = missing.get(call.to!);
+        return absent === undefined
           ? Effect.succeed(fn[TypeId].outputs.empty)
-          : Effect.fail(noData(fn, why));
+          : Effect.fail(noData(fn, absent));
       }
-      const reason = Err.decode(Err.of([call, ...calls]), data);
-      return Effect.fail(
-        new TxReverted({ call: index, reason, receipts: [], ...(cause && { cause }) }),
-      );
+      const hidden = { ...on, call: encoded[index]!, before: encoded.slice(0, index) };
+      const known = { data, ...(cause && { cause }) };
+      return Effect.flatMap(why(Err.of([call, ...calls]), known, hidden), (found) => {
+        const fields = { call: index, receipts: [], ...found };
+        const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
+        return Effect.fail(about(failure, call));
+      });
     },
   );
 
@@ -228,9 +297,11 @@ const settle = <E>(
  * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
- * the zero address; the block and the state are those of `Call.block` and `Call.stateOverride`,
- * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
- * and `Call.unbatched` speak of reads: they do not reach a simulation.
+ * the zero address, for which a call may do what it does not for your user; the block and the state
+ * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block
+ * and the state of the chain. With `Tx.delegate`, the sender runs the code of the delegate from the
+ * first call on. `Call.from`, `Call.gas` and `Call.unbatched` speak of reads: they do not reach a
+ * simulation.
  *
  * ```text
  * service   Transport
@@ -293,15 +364,8 @@ export const simulate: {
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
 ): Effect.fn.Return<any, unknown, any> {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-  // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
-  const reading = yield* Reading;
-  const simulated: Simulated = {
-    from: options?.from ?? (yield* Sending).from ?? Address.zero,
-    calls: yield* Effect.forEach(list, encode),
-    block: options?.block ?? reading.block ?? "latest",
-    stateOverride: options?.stateOverride ?? reading.stateOverride,
-  };
+  const { simulated, senderless } = yield* simulatedOf(list, options);
   const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
   const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
-  return { results: yield* settle(list, outcomes, missing), gas };
+  return { results: yield* settle(list, outcomes, simulated, missing, senderless), gas };
 });

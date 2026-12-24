@@ -130,7 +130,7 @@ const Ipc = Layer.unwrap(
 | --- | --- | --- | --- |
 | `binary` | `string` | `"anvil"` | The anvil binary, looked up on the `PATH`. |
 | `args` | `ReadonlyArray<string>` | `[]` | Extra command line arguments, such as `["--block-time", "1"]` or a fork URL. |
-| `startTimeout` | a `Duration` input | `"10 seconds"` | How long anvil may take to say it listens. |
+| `startTimeout` | a `Duration` input | `"30 seconds"` | How long anvil may take to say it listens. |
 
 ```ts {5-8}
 import { NodeServices } from "@effect/platform-node";
@@ -139,7 +139,7 @@ import { AnvilNode } from "@ethect/core/testing";
 
 const Fork = AnvilNode.layer({
   args: ["--fork-url", "https://rpc.example.com", "--fork-block-number", "19000000"],
-  startTimeout: "30 seconds",
+  startTimeout: "1 minute",
 }).pipe(Layer.provide(NodeServices.layer));
 ```
 

@@ -6,6 +6,7 @@
  */
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { Result } from "effect";
+import { quoted } from "../internal/quoted.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -16,8 +17,11 @@ import type { Signature } from "./Signature.ts";
 
 export { InvalidKeyError as InvalidKey } from "./errors.ts";
 
-/** The order of the curve: every private key, and both halves of a signature, are below it. */
-export const order: bigint = secp256k1.Point.Fn.ORDER;
+/**
+ * The order of the curve: every private key, and both halves of a signature, are below it.
+ * Written here: a program that reads a signature, and recovers nothing, ships no curve.
+ */
+export const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
 // 32 bytes of hex, with `0x` in front or not: a wallet exports a key without it
 const KEY_REGEXP = /^(?:0x)?([0-9a-fA-F]{64})$/;
@@ -37,7 +41,7 @@ const sized = (
     () =>
       new Hex.InvalidHexError({
         value: hex,
-        message: `Expected ${name}: ${size} bytes of 0x-prefixed hex, got ${hex}`,
+        message: `Expected ${name}: ${size} bytes of 0x-prefixed hex, got ${quoted(hex)}`,
       }),
   );
 

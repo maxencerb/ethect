@@ -194,10 +194,7 @@ export const effectByModule = {
   },
 };
 
-/** The modules that only gather others under a name: the five entry points, and `Eth` with its `subscribe`. */
-const gathering = ["index", "chains", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
-
-/** What such a module is made of: comments, and re-exports of modules or of types. */
+/** What a module that only gathers others is made of: comments, and re-exports of modules or of types. */
 const GATHERS = /^(export (\* (as \w+ )?|\{ \w+ \} )from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
 const TYPES = /^export type \{.*\} from ".*";$/;
 
@@ -207,7 +204,7 @@ const TYPES = /^export type \{.*\} from ".*";$/;
  * no bundler can take apart. Left as ES namespaces, an application that calls
  * one method bundles that method and what it needs, and nothing else.
  */
-const namespaces = {
+export const namespaces = (gathering: ReadonlyArray<string>) => ({
   name: "namespaces",
   generateBundle(this: {
     emitFile(file: { type: "asset"; fileName: string; source: string }): void;
@@ -224,17 +221,33 @@ const namespaces = {
       this.emitFile({ type: "asset", fileName: `${module}.d.mts`, source });
     }
   },
-};
+});
+
+/** The modules that only gather others under a name: the entry points, and `Eth` with its `subscribe`. */
+const gathering = [
+  "index",
+  "chains",
+  "coinbase",
+  "ens",
+  "mnemonic",
+  "op-stack",
+  "rpc",
+  "safe",
+  "siwe",
+  "testing",
+  "rpc/namespaces/Eth",
+];
 
 export default defineConfig({
   pack: {
     // Every module is built to a file of its own, in the folders of `src`.
-    // The entry points of the package are the four `exports` opens at the root of `dist`.
-    // Its other paths each open the file of one module: no entry of the build is for them.
+    // The entry points of the package are those `exports` opens at the root of `dist`.
+    // Its other paths each open the file of one module, or of one word list: no entry of the
+    // build is for them.
     entry: ["src/**/*.ts", ...gathering.map((module) => `!src/${module}.ts`)],
     unbundle: true,
     dts: { generator: "tsgo" },
-    plugins: [effectByModule, pureDefinitions, namespaces],
+    plugins: [effectByModule, pureDefinitions, namespaces(gathering)],
   },
   test: {
     // The integration tests reach a real node: they have a command of their own.

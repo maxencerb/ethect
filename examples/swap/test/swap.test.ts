@@ -99,7 +99,7 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
     Effect.gen(function* () {
       const wallet = yield* newWallet({
         atomic: "ready",
-        approve: ({ method }) => method !== "upgrade",
+        approve: ({ method }) => Effect.succeed(method !== "upgrade"),
       });
       yield* wallet.swap(yield* order("USDC", "ETH", "10"));
       assert.deepStrictEqual((yield* wallet.prompts).slice(-3), [SEND, SEND, SEND]);
@@ -131,7 +131,7 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
 
   it.effect("tells the user they refused, and sends nothing", () =>
     Effect.gen(function* () {
-      const wallet = yield* newWallet({ approve: ({ method }) => method !== SEND });
+      const wallet = yield* newWallet({ approve: ({ method }) => Effect.succeed(method !== SEND) });
       const failure = yield* Effect.flip(wallet.swap(yield* order("USDC", "ETH", "10")));
       assert.strictEqual(inWords(failure), "You refused in your wallet. Nothing was swapped");
     }),

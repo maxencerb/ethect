@@ -40,6 +40,8 @@ const payAll = (usdc: Address.Address, payouts: ReadonlyArray<{ to: Address.Addr
   }).pipe(Effect.provide(ViaRelay));
 ```
 
+A relay may drop a payment, and the wait for it has no end: [give it a timeout](#when-the-relay-gives-up).
+
 `Tx.Broadcast` is a reference: it has a default, so a program needs to provide nothing. Only
 signers that sign here use it: [`Signer.privateKey`](/reference/signer/private-key/),
 [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/). A
@@ -62,8 +64,8 @@ const privately = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.
 
 ### Two nodes at once
 
-The first node that takes the transaction gives its hash. A node that refuses or does not
-answer loses nothing, as long as the other one takes it.
+The first node that takes the transaction gives its hash. When none does, an answer that was
+lost counts before a refusal: that node may have the transaction.
 
 ```ts {11-16}
 import { Effect, Layer } from "effect";
@@ -84,6 +86,79 @@ export const ToBoth = Layer.effect(Tx.Broadcast)(
 );
 ```
 
+### The receipt in the same request
+
+[`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/) answers once the transaction is
+in a block. Over HTTP, on a chain with fast blocks, it saves the requests of the wait.
+
+```ts title="in-one-request.ts" {7,12-13,17,26}
+import { Effect } from "effect";
+import { type Address, type Hash, type Hex, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** Sends, and has the node answer when it is mined: within two seconds, or it says that it is not. */
+export const inOneRequest = (raw: Hex.Hex) =>
+  Eth.sendRawTransactionSync(raw, 2_000).pipe(
+    Effect.map((receipt) => receipt.transactionHash),
+    Effect.catchTag("RpcError", (error) => {
+      switch (error.reason._tag) {
+        case "TransactionNotMinedInTime":
+          // it is in the pool, and `data` is its hash: the wait goes on
+          return Effect.succeed(error.data as Hash.Hash);
+        case "MethodNotFound":
+        case "MethodNotSupported":
+          // this node does not have the method: nothing was sent
+          return Eth.sendRawTransaction(raw);
+        default:
+          return Effect.fail(error);
+      }
+    }),
+  );
+
+const pay = (to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }).pipe(
+    Effect.provideService(Tx.Broadcast, { send: inOneRequest }),
+  );
+```
+
+From the signature to the receipt, with 50 ms for each request to come back. The median and the
+requests, on Geth, and on anvil for blocks of 0.2 s:
+
+| | `Tx.send` alone | With `inOneRequest` |
+| --- | --- | --- |
+| blocks of 1 s, HTTP | 830 ms, 7 requests | 624 ms, 2 requests |
+| blocks of 0.2 s, HTTP | 265 ms, 6 requests | 205 ms, 2 requests |
+| blocks of 1 s, WebSocket | 609 ms, 5 requests | 624 ms, 2 requests |
+| three calls, blocks of 1 s, HTTP | 939 ms, 13 requests | 2,628 ms, 6 requests |
+
+- **For one call at a time.** Each transaction of a list waits for the block of the one before it.
+- **`Tx.submit` gives its pending once the transaction is mined**, or after the two seconds. Until
+  then there is no hash to show or to store.
+- **It is a `send` of yours.** What the node forgets is not sent again, and the wait has no end of
+  its own when the two seconds pass: [give it a timeout](#when-the-relay-gives-up).
+
+### When the relay gives up
+
+A relay can take a transaction and never have it mined. The wait then goes on until its nonce is
+used. Give it a timeout, and send the call again at the nonce `Tx.submit` gave.
+
+```ts {8-11}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+/** Waits five minutes for the relay, then sends again: through the node, outside of `ViaRelay`. */
+const insist = (pending: Tx.Transactions, nonce: number, call: Call.Call<unknown, unknown>) =>
+  Tx.wait(pending).pipe(
+    // at its nonce: only one of the two can be mined
+    Effect.timeoutOrElse({
+      duration: "5 minutes",
+      orElse: () => Tx.send(call, { fields: { nonce } }),
+    }),
+  );
+```
+
+"nonce too low" then says that the first one was mined after all: wait for `pending` again.
+
 ## The reference
 
 - **Type:** `Context.Reference<Tx.Broadcast>`
@@ -100,16 +175,31 @@ What `send` answers is what the signer acts on. The whole table is on
 [`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered).
 
 - **A hash means accepted.** The nonce is used.
-- **An `RpcError` means refused.** The nonce is given back, unless the message says
-  "already known", which is accepted, or "nonce too low".
-- **A `TransportError` means no answer.** `send` is called again with the same bytes: 200 ms
-  later, then twice as long each time up to 5 s, for 2 minutes. Make `send` safe to call twice
-  with the same bytes: a node answers "already known", which is fine.
+- **A refusal gives the nonce back.** It is an `RpcError` whose code or words
+  [say so](/reference/signer/nonces/#a-refusal-or-no-answer). "already known" is accepted.
+- **In words that nobody knows, it is one once it is said again.** `send` is called with the same
+  bytes for 3 seconds, and the node of the program is asked for the transaction.
+- **Anything else is no answer:** a `TransportError`, or an `RpcError` such as "request timed out".
+  `send` is called again with the same bytes: 200 ms later, then twice as long each time up to
+  5 s, for 2 minutes. Then the signer gives the hash: the transaction may be on its way.
+- **If your relay may have the bytes, fail with a `TransportError`.** Make `send` safe to call
+  twice with the same bytes: a node answers "already known", which is fine.
+- **HTTP status 401 or 403 means that nothing was sent.** The server let nobody in. The send ends
+  there, unless an answer was lost before: the signer then gives the hash.
 - **A `CodecError` is read as a `TransportError`.** An answer that is no hash is no answer:
   the same bytes are sent again. Bytes that could not be written never left, and are not.
 - **The account's count and its transactions are still read from the node of the program.** A
   relay only gets the bytes. After "nonce too low", the signer asks its own node whether it
   has the transaction.
+- **A send reads the account's count beside its fees and its gas,** as with the default. It goes on
+  after what another process sent, once the node has it. What your `send` took keeps its nonce,
+  though the node may not count it.
+- **What went through your `send` is never sent to the node.** The signer looks for
+  [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) only with the default.
+- **A wait for what your `send` took has no end of its own.** The node may never see it, so its
+  silence says nothing. [Give the wait a timeout](#when-the-relay-gives-up).
+- **What your `send` never answered for ends in a `TxLost`,** two minutes into the wait, and its
+  nonce goes to the next send.
 - **It is not used by `Signer.signTransaction`,** which sends nothing.
 
 ## Errors
@@ -120,8 +210,8 @@ transaction is refused, a `TransportError` when nobody answered, a
 [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) is a `send` as it is. What a relay
 says in another way has to be turned into one of the three.
 
-The signer that sends fails with a [`Transport.Error`](/reference/transport/#types) alone: a
-`CodecError` reaches you as a `TransportError`, with the `CodecError` as its `cause`.
+The signer that sends fails with the `RpcError` of a refusal. No answer is no failure: it gives
+the hash, and a wait says what became of the transaction.
 
 ## Under the hood
 

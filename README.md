@@ -131,6 +131,13 @@ const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.laye
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
+Two calls from a key are one transaction too, once its account runs a contract you choose
+([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). The program is the same.
+
+```ts
+const Batching = Key.pipe(Delegation.batching(Delegation.simple7702));
+```
+
 ### Connect a wallet
 
 The injected provider in one line, or every installed wallet as it announces itself
@@ -143,7 +150,7 @@ const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
 );
 
 const Browser = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Mainnet),
   Layer.provide(FetchHttpClient.layer),
@@ -183,7 +190,10 @@ layer(Fork)("deposit", (it) =>
   it.effect("is cancelled when the user refuses", () =>
     Effect.gen(function* () {
       const [alice] = yield* Eth.accounts();
-      const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice!],
+        approve: () => Effect.succeed(false),
+      });
       const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));
       assert.strictEqual(outcome, "cancelled");
     }),
@@ -196,12 +206,13 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 
 ## Packages
 
-| Package                                      | What it is                                                                                                                                      |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@ethect/core`](packages/core)              | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
-| [`apps/docs`](apps/docs)                     | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`examples`](examples)                       | Six apps to run and to copy: three pages with a wallet, a portfolio rendered on a server, an indexer, a keeper                                  |
-| [`packages/type-tests`](packages/type-tests) | Fixtures that use the built package as an application does, checked under three type checkers                                                   |
+| Package                                           | What it is                                                                                                                                      |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@ethect/core`](packages/core)                   | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
+| [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
+| [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
+| [`examples`](examples)                            | Seven apps to run and to copy: three pages with a wallet, a sign-in, a portfolio rendered on a server, an indexer, a keeper                     |
+| [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
 
 ## Development
 
@@ -241,16 +252,18 @@ apps, as `vp run examples` does. It needs Chromium: `bunx playwright install chr
 Versions and the changelog come from [changesets](https://github.com/changesets/changesets),
 and [`release.yml`](.github/workflows/release.yml) publishes.
 
-1. A pull request that changes what a user of `@ethect/core` gets adds a changeset:
+1. A pull request that changes what a user of a package gets adds a changeset:
    `vp run changeset`.
 2. On `main`, the workflow opens or updates the pull request "chore(release): version
    packages", which holds the new version and the changelog.
-3. Merging that pull request publishes: the checks of CI again, `bun pm pack`, `npm publish`
-   of the tarball, then the tag and the GitHub release.
+3. Merging that pull request publishes each package whose version is new, the core first: the
+   checks of CI again, `bun pm pack`, `npm publish` of the tarball, then the tag and the GitHub
+   release.
 
 Publishing uses npm's trusted publishing, so no token is stored anywhere. It needs the trusted
-publisher of `@ethect/core` to be set once on npmjs.com: the repository `maxencerb/ethect` and
-the workflow `release.yml`. Nothing is published while the version is `0.0.0`.
+publisher of each package to be set once on npmjs.com: the repository `maxencerb/ethect` and
+the workflow `release.yml`. npm takes one for a package it already has, so the first version of a
+package is published by hand. Nothing is published while a version is `0.0.0`.
 
 The versions are alphas for now, such as `0.1.0-alpha.0`, published under the `alpha` tag of
 npm: `.changeset/pre.json` holds that mode, and `vp exec changeset pre exit` ends it.

@@ -1,0 +1,250 @@
+import { assert, describe, it } from "@effect/vitest";
+import { p256 } from "@noble/curves/nist.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { Effect, Fiber, Schema } from "effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import { afterEach, vi } from "vite-plus/test";
+import { low, publicKeyIn, publicKeyOf, scalarsOf } from "../../src/erc4337/passkey/webauthn.ts";
+import { Passkey } from "../../src/erc4337.ts";
+import { Hex } from "../../src/index.ts";
+import { TestPasskey } from "../../src/testing.ts";
+
+const secretKey = new Uint8Array(32).fill(7);
+const point = p256.getPublicKey(secretKey, false);
+const publicKey = Hex.fromBytes(point.subarray(1));
+const SPKI = "3059301306072a8648ce3d020106082a8648ce3d03010703420004";
+const bytes = (hex: string) => Uint8Array.from(Buffer.from(hex.replace("0x", ""), "hex"));
+const challenge = `0x${"5e".repeat(32)}` as const;
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** A browser with one authenticator, that keeps what it was asked. */
+const browser = (answers: {
+  readonly create?: (options: PublicKeyCredentialCreationOptions) => unknown;
+  readonly get?: (options: PublicKeyCredentialRequestOptions) => unknown;
+}) => {
+  vi.stubGlobal("location", { hostname: "app.example.com" });
+  vi.stubGlobal("navigator", {
+    credentials: {
+      create: async ({ publicKey }: CredentialCreationOptions) => answers.create?.(publicKey!),
+      get: async ({ publicKey }: CredentialRequestOptions) => answers.get?.(publicKey!),
+    },
+  });
+};
+
+const made = (response: object) => ({ id: "AQID", response });
+/** What an authenticator signs, with the lower of the two values of `s`, or with the higher. */
+const signed = (get: PublicKeyCredentialRequestOptions, lowS: boolean) => {
+  const clientDataJSON = new TextEncoder().encode(
+    JSON.stringify({
+      type: "webauthn.get",
+      challenge: Base64Url.encode(new Uint8Array(get.challenge as ArrayBuffer)),
+      origin: "https://app.example.com",
+    }),
+  );
+  const authenticatorData = new Uint8Array(37).fill(1);
+  const message = Buffer.concat([authenticatorData, sha256(clientDataJSON)]);
+  const { r, s } = p256.Signature.fromBytes(p256.sign(message, secretKey, { lowS: true }));
+  const signature = new p256.Signature(r, lowS ? s : p256.Point.Fn.ORDER - s).toBytes("der");
+  return { authenticatorData, clientDataJSON, signature, message };
+};
+
+/** The reason of a failure and its message, or the tag of a refusal. */
+const failure = <A, E extends { readonly _tag: string; readonly message: string }, R>(
+  effect: Effect.Effect<A, E, R>,
+) => Effect.map(Effect.flip(effect), ({ _tag, message }) => [_tag, message]);
+
+describe("Passkey.browser", () => {
+  it.effect("makes a passkey of the P-256 curve, and keeps its public key", () =>
+    Effect.gen(function* () {
+      const asked: Array<PublicKeyCredentialCreationOptions> = [];
+      browser({
+        create: (options) => {
+          asked.push(options);
+          return made({ getPublicKey: () => bytes(SPKI + publicKey.slice(4 - 2)).buffer });
+        },
+      });
+      const credential = yield* Passkey.create({
+        name: "jane@example.com",
+        app: "Vault",
+        rpId: "example.com",
+      });
+      assert.deepStrictEqual(credential, { id: "AQID", publicKey, rpId: "example.com" });
+      const [options] = asked;
+      assert.deepStrictEqual(
+        [
+          options!.rp,
+          options!.user.name,
+          options!.pubKeyCredParams,
+          options!.authenticatorSelection?.userVerification,
+        ],
+        [
+          { name: "Vault", id: "example.com" },
+          "jane@example.com",
+          [{ type: "public-key", alg: -7 }],
+          "required",
+        ],
+      );
+      // another person each time: a passkey of the same id would take the place of the first
+      yield* Passkey.create({ name: "jane@example.com" });
+      assert.strictEqual(asked[1]!.rp.name, "app.example.com");
+      assert.notDeepEqual(asked[0]!.user.id, asked[1]!.user.id);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+
+  it.effect("reads the public key of a browser that has no getPublicKey", () =>
+    Effect.gen(function* () {
+      const [x, y] = [publicKey.slice(2, 66), publicKey.slice(66)];
+      const cose = `a5010203262001215820${x}225820${y}`;
+      browser({ create: () => made({ attestationObject: bytes(`a363666d74${cose}`).buffer }) });
+      assert.strictEqual((yield* Passkey.create({ name: "Jane" })).publicKey, publicKey);
+      browser({ create: () => made({ attestationObject: bytes("a363666d74").buffer }) });
+      assert.deepStrictEqual(yield* failure(Passkey.create({ name: "Jane" })), [
+        "SignerError",
+        "The browser made a passkey, and says no public key of the P-256 curve",
+      ]);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+
+  it.effect("signs a challenge with the passkey it is told, and no other", () =>
+    Effect.gen(function* () {
+      const { sign } = yield* Passkey.Passkey;
+      for (const lowS of [true, false]) {
+        const asked: Array<PublicKeyCredentialRequestOptions> = [];
+        let message: Uint8Array = Uint8Array.of();
+        browser({
+          get: (options) => {
+            asked.push(options);
+            const { message: over, ...response } = signed(options, lowS);
+            message = over;
+            return made(response);
+          },
+        });
+        const { r, s, clientDataJson } = yield* sign(
+          { id: "AQID", publicKey, rpId: "example.com" },
+          challenge,
+        );
+        assert.deepStrictEqual(
+          [
+            asked[0]!.rpId,
+            Hex.fromBytes(new Uint8Array(asked[0]!.challenge as ArrayBuffer)),
+            asked[0]!.allowCredentials,
+          ],
+          ["example.com", challenge, [{ type: "public-key", id: Uint8Array.of(1, 2, 3) }]],
+        );
+        assert.include(clientDataJson, '"challenge":"');
+        assert.strictEqual(low(s) === s, lowS);
+        const signature = new p256.Signature(r, low(s));
+        assert.isTrue(p256.verify(signature.toBytes(), message, point, { lowS: true }));
+      }
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+
+  it.effect("tells a person who said no from a browser that cannot", () =>
+    Effect.gen(function* () {
+      const no = Object.assign(new Error("The operation either timed out or was not allowed."), {
+        name: "NotAllowedError",
+      });
+      const { sign } = yield* Passkey.Passkey;
+      const one = { id: "AQID", publicKey };
+      const throwing = (error: Error) => () => {
+        throw error;
+      };
+      browser({ create: throwing(no), get: throwing(no) });
+      const said = [
+        yield* failure(Passkey.create({ name: "Jane" })),
+        yield* failure(sign(one, challenge)),
+      ];
+      browser({ get: throwing(new TypeError("The rpId is not of this domain")) });
+      said.push(yield* failure(sign(one, challenge)));
+      browser({
+        get: () => made({ ...signed({ challenge: bytes("00") }, true), signature: bytes("30") }),
+      });
+      said.push(yield* failure(sign(one, challenge)));
+      vi.stubGlobal("navigator", {});
+      said.push(yield* failure(Passkey.create({ name: "Jane" })));
+      assert.deepStrictEqual(said, [
+        ["SignerRejected", "No passkey was made: the person canceled, or took too long"],
+        ["SignerRejected", "No passkey was used: the person canceled, or took too long"],
+        ["SignerError", "No passkey was used: The rpId is not of this domain"],
+        ["SignerError", "The passkey answered with bytes that are no signature"],
+        ["SignerError", "There are no passkeys here: they need a browser, and a page over HTTPS"],
+      ]);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+});
+
+describe("The dialog of the browser", () => {
+  it.effect("is closed when the program gives up", () =>
+    Effect.gen(function* () {
+      const closed: Array<string> = [];
+      /** A dialog nobody answers. */
+      const waiting =
+        (name: string) =>
+        ({ signal }: CredentialRequestOptions | CredentialCreationOptions) =>
+          new Promise<never>((_, reject) => {
+            signal?.addEventListener("abort", () => {
+              closed.push(name);
+              reject(signal.reason);
+            });
+          });
+      vi.stubGlobal("location", { hostname: "app.example.com" });
+      vi.stubGlobal("navigator", {
+        credentials: { create: waiting("create"), get: waiting("get") },
+      });
+      const { create, sign } = yield* Passkey.Passkey;
+      for (const dialog of [create({ name: "Jane" }), sign({ id: "AQID", publicKey }, challenge)]) {
+        const fiber = yield* Effect.forkChild(dialog, { startImmediately: true });
+        yield* Fiber.interrupt(fiber);
+      }
+      assert.deepStrictEqual(closed, ["create", "get"]);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+});
+
+describe("Passkey", () => {
+  it.effect("a credential is stored as JSON, and read back", () =>
+    Effect.gen(function* () {
+      const codec = Schema.fromJsonString(Passkey.credentialSchema);
+      for (const credential of [
+        { id: "AQID", publicKey },
+        { id: "AQID", publicKey, rpId: "example.com" },
+      ]) {
+        const text = yield* Schema.encodeEffect(codec)(credential);
+        assert.deepStrictEqual(yield* Schema.decodeEffect(codec)(text), credential);
+      }
+      const short = JSON.stringify({ id: "AQID", publicKey: "0x04" });
+      yield* Effect.flip(Schema.decodeEffect(codec)(short));
+    }),
+  );
+
+  it("reads what authenticators write, and nothing else", () => {
+    assert.strictEqual(publicKeyOf(bytes(SPKI + publicKey.slice(2))), publicKey);
+    assert.strictEqual(publicKeyOf(bytes(publicKey)), undefined);
+    // a key of another curve can be as long
+    assert.strictEqual(publicKeyOf(bytes(`3058${SPKI.slice(4)}${publicKey.slice(2)}`)), undefined);
+    assert.strictEqual(publicKeyIn(bytes(publicKey)), undefined);
+    // a scalar whose first bit is set has a zero before it, and a short one is short
+    assert.deepStrictEqual(scalarsOf(bytes("0x30080203008000020105")), { r: 0x8000n, s: 5n });
+    const wrongTags = ["3006030101020105", "3006020101030105", "3106020101020105"];
+    for (const wrong of ["", "30", "3006020101", "300602010503", ...wrongTags]) {
+      assert.strictEqual(scalarsOf(bytes(wrong)), undefined);
+    }
+  });
+
+  it.effect("of a test: refused when the person of the test says so", () =>
+    Effect.gen(function* () {
+      const credential = yield* Passkey.create({ name: "Jane" });
+      const { sign } = yield* Passkey.Passkey;
+      assert.deepStrictEqual(yield* failure(sign(credential, challenge)), [
+        "SignerRejected",
+        "The person of the test said no",
+      ]);
+      const other = { ...credential, id: "AQID" };
+      assert.deepStrictEqual(yield* failure(sign(other, challenge)), [
+        "SignerRejected",
+        "This TestPasskey never made the passkey AQID",
+      ]);
+    }).pipe(Effect.provide(TestPasskey.layer({ approve: ({ kind }) => kind === "create" }))),
+  );
+});

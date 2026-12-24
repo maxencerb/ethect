@@ -1,0 +1,365 @@
+---
+title: Bridge to an L2
+description: Ether from Ethereum to Base and back. A deposit arrives in minutes. A withdrawal takes days and three transactions, and each step says what comes next. Then what a transaction costs there.
+---
+
+import { Case, Files, Phase, Request, Requests, Trace, WithdrawalDays } from '~/components/docs';
+
+A deposit moves ether from Ethereum to an L2 such as Base. It is one transaction, and arrives in
+one to three minutes.
+
+[A withdrawal](#withdraw) brings it back in about 5 days from Base and 7 from OP Mainnet or
+Unichain. It takes one transaction on the L2, then two on Ethereum, whose gas is paid in ether
+there by whoever sends them.
+
+<Files>
+```ts title="deposit.ts" {11-14,16}
+import { Effect } from "effect";
+import { Signer, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+import { App } from "./app";
+
+const program = Effect.gen(function* () {
+  const me = yield* Signer.address;
+
+  // on Ethereum: send 0.01 ETH to the bridge of Base
+  const sent = yield* Tx.send(
+    Deposit.ether(base, { to: me, value: 10n ** 16n }),
+    { confirmations: 5 },
+  ).pipe(Transport.on(mainnet));
+  // on Base: the transaction the deposit became
+  return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
+});
+
+const [arrived] = await program.pipe(Effect.provide(App), Effect.runPromise);
+```
+```ts title="app.ts"
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Eip1193, Signer, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+
+// The wallet: `window.ethereum`, or the provider a wallet SDK returns.
+declare const provider: Eip1193.Provider;
+
+// A bridge is between two chains: the app has a node of each.
+export const App = Layer.merge(
+  Signer.wallet(provider),
+  Transport.chains([
+    mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com")),
+    base.pipe(Transport.http("https://base.drpc.org")),
+  ]).pipe(Layer.provide(FetchHttpClient.layer)),
+);
+```
+</Files>
+
+:::caution[Send a deposit on Ethereum]
+`Deposit.ether(base, …)` names Base, and is sent on Ethereum. Sent on Base, it fails with
+[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing is sent. Further down a list
+it is not looked at: it succeeds there, and its ether is lost. `yield* Transport.chainId` says which chain a program is on: `1` for Ethereum.
+:::
+
+- **`Deposit.ether(base, …)` is a call for Ethereum**, like any other: `Tx.send` signs it, and
+  `Transport.on(mainnet)` says where. See [Several chains](/guides/multi-chain/).
+- **`Deposit.of(base, sent)`** computes the hash the deposit has on Base, from the receipt. No
+  node is asked.
+- **`confirmations: 5`** makes sure of that hash, which changes if Ethereum replaces the block of
+  the deposit. [It costs no time](/reference/op-stack/deposit/#confirmations).
+- **Always say `to`.** A smart account may not be yours at the same address on Base. What goes to
+  the wrong address is lost.
+- **The import is `@ethect/core/op-stack`**, an entry point of its own: an app that crosses no
+  bridge ships none of it.
+
+It is the same for each chain of the OP Stack, `optimism`, `unichain` and `worldchain` among them.
+See [the chains](/reference/chains/#the-op-stack).
+
+## Deposit a token
+
+The bridge takes the token from your account, so you approve it first. A wallet that batches signs
+both calls at once.
+
+If the two addresses are not the same token, the deposit is lost: the bridge keeps the token on
+Ethereum, and gives nothing on Base. So the program asks before it sends.
+
+```ts title="deposit-token.ts" {15,18-24}
+import { Data, Effect } from "effect";
+import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Deposit, MintableErc20 } from "@ethect/core/op-stack";
+
+// cbETH, on each chain
+const CBETH = Address.makeUnsafe("0xBe9895146f7AF43049ca1c1AE358B0541Ea49704");
+const CBETH_BASE = Address.makeUnsafe("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22");
+
+class WrongToken extends Data.TaggedError("WrongToken")<{}> {}
+
+export const deposit = (to: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    // the token on Base says which one of Ethereum it stands for
+    const token = yield* MintableErc20(CBETH_BASE).remoteToken().pipe(Transport.on(base));
+    if (token !== CBETH) return yield* new WrongToken();
+
+    const receipts = yield* Tx.send(
+      [
+        Erc20(token).approve(base.opStack.l1StandardBridge, amount),
+        Deposit.erc20(base, { token, remoteToken: CBETH_BASE, to, amount }),
+      ],
+      { confirmations: 5 },
+    ).pipe(Transport.on(mainnet));
+
+    // the deposit is in the last receipt
+    return yield* Deposit.wait(Deposit.of(base, receipts.at(-1)!)).pipe(Transport.on(base));
+  });
+```
+
+## Withdraw
+
+The way back takes days. Ethereum cannot see what happens on Base. Somebody posts a **claim**
+there, a summary of the state of Base, and anyone has a few days to dispute it.
+
+A withdrawal is three transactions:
+
+1. **Start**, on Base. The ether leaves your account.
+2. **Prove**, on Ethereum, once a claim covers your withdrawal. You show that it is in that claim.
+3. **Finalise**, on Ethereum, when the days are over. The ether arrives.
+
+Steps 2 and 3 need ether on Ethereum for their gas.
+[Another account can send them](#finish-it-for-your-users).
+
+<WithdrawalDays />
+
+The first step gives a `Withdrawal`: plain data, all that the later steps need. Keep it, and read
+it back when the user returns.
+
+<Files>
+```ts title="withdraw.ts" {10,11,13}
+import { Effect } from "effect";
+import { Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+export const start = (value: bigint) =>
+  Effect.gen(function* () {
+    // a smart account may not be yours at this address on Ethereum: ask for one then
+    const me = yield* Signer.address;
+    const receipt = yield* Tx.send(Withdrawal.ether({ to: me, value }));
+    const [withdrawal] = yield* Withdrawal.of(base, receipt);
+    // a row of a database does as well
+    localStorage.setItem("withdrawal", Withdrawal.toJson(withdrawal!));
+  }).pipe(Transport.on(base));
+```
+```ts title="stored.ts" {4}
+import { Withdrawal } from "@ethect/core/op-stack";
+
+// none: nothing was stored
+export const stored = () => Withdrawal.fromJson(localStorage.getItem("withdrawal"));
+```
+</Files>
+
+Lost it? [The hash of the first transaction](/reference/op-stack/withdrawal/#of) is enough to find
+it again.
+
+A token starts the same way, with
+[`Withdrawal.erc20`](/reference/op-stack/withdrawal/#erc20). It needs no allowance.
+
+### Follow it
+
+`Withdrawal.status` asks Ethereum where the withdrawal stands. Each answer holds what the next
+step needs, or when to come back. `show` runs at each visit. `next` runs on a click.
+
+<Files>
+```ts title="show.ts" {29}
+import { DateTime, Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+const date = (at: DateTime.Utc) =>
+  DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "short" });
+
+/** What the page says. Nothing is signed. */
+const sentence = (status: Withdrawal.Status): string => {
+  switch (status._tag) {
+    case "WaitingToProve":
+      return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
+    case "ReadyToProve":
+      return "Prove your withdrawal";
+    case "ChallengePeriod":
+      return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
+    case "ReadyToFinalize":
+      return "Finish your withdrawal";
+    case "Paused":
+      return "The bridge is paused. Come back later";
+    case "Finalized":
+      return "Finished";
+  }
+};
+
+export const show = (withdrawal: Withdrawal.Withdrawal) =>
+  Effect.gen(function* () {
+    return sentence(yield* Withdrawal.status(withdrawal));
+  }).pipe(Transport.on(mainnet));
+```
+```ts title="next.ts" {9,12,16}
+import { Effect } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+/** The button: sends the step that is due, if one is. */
+export const next = (withdrawal: Withdrawal.Withdrawal) =>
+  Effect.gen(function* () {
+    const status = yield* Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
+    if (status._tag === "ReadyToProve") {
+      // built from the node of Base, sent on Ethereum
+      const proof = yield* Withdrawal.prove(withdrawal, status.games).pipe(Transport.on(base));
+      yield* Tx.send(proof).pipe(Transport.on(mainnet));
+    }
+    if (status._tag === "ReadyToFinalize") {
+      yield* Tx.send(Withdrawal.finalize(withdrawal, status.proof)).pipe(Transport.on(mainnet));
+    }
+  });
+```
+</Files>
+
+| Status | What the page says | Button |
+| --- | --- | --- |
+| `WaitingToProve` | Ready to prove on {`until`} | none |
+| `ReadyToProve` | Prove your withdrawal | Prove, on Ethereum |
+| `ChallengePeriod` | Ready to finish on {`until`} | none |
+| `ReadyToFinalize` | Finish your withdrawal | Finish, on Ethereum |
+| `Finalized` | Finished | none |
+| `Paused` | The bridge is paused. Come back later | none |
+
+`until` can be absent, for instance during a dispute. Say that there is no date yet.
+
+`Finalized` says that the last step ran.
+[Whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived) is in the
+receipt of that step.
+
+- **`until` is the earliest moment.** It is read from the contracts, and a dispute moves it: ask
+  for the status again instead of trusting the first answer.
+- **Prove early.** On OP Mainnet the 7 days start with the proof. On Base the 5 days start with
+  the claim, and at least one has to pass after the proof.
+- **There is no deadline.** You can prove and finalise a year later.
+- **`prove` needs a node of the L2 that answers `eth_getProof`** for the last hours.
+  [Some public nodes do not](/reference/op-stack/withdrawal/prove/#the-node-it-needs).
+
+### How long it takes
+
+**In December 2026, about 5 days from Base, and 7 from OP Mainnet or Unichain.** The chains
+decide, and can change it. `until` is read from their contracts each time, so show it instead of a
+number of your own.
+
+| | Base | OP Mainnet, Unichain |
+| --- | --- | --- |
+| until it can be proved | 40 to 60 minutes | 25 to 90 minutes |
+| until it can be finalised | 5 days after the claim was made, and at least 1 after the proof | 7 days after the proof |
+
+The numbers are `proofMaturityDelaySeconds()` and `disputeGameFinalityDelaySeconds()` of
+[the portal](/reference/op-stack/optimism-portal/), and `finalizableAt` of
+[a claim](/reference/op-stack/withdrawal/status/#game).
+
+:::note
+On Base, a claim that two proof systems agree on is settled after 1 day instead of 5.
+:::
+
+### Finish it for your users
+
+Anyone can prove and finalise a withdrawal, and it still goes to its owner. A server can sign
+both, with a key that has ether on Ethereum.
+[`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes) is the status as a stream, which
+ends when the withdrawal does.
+
+```ts title="server.ts" {8-9}
+import { Effect, Stream } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+import { next } from "./next";
+
+export const finish = (withdrawal: Withdrawal.Withdrawal) =>
+  Withdrawal.changes(withdrawal, { interval: "10 minutes" }).pipe(
+    Transport.on(mainnet),
+    Stream.runForEach(() =>
+      next(withdrawal).pipe(
+        // every claim so far is false: the status changes when a newer one comes
+        Effect.catchTag("WithdrawalNoGame", (error) => Effect.logWarning(error.message)),
+      ),
+    ),
+  );
+```
+
+Someone else's proof saves you a transaction, and they can push it back by proving again: the wait
+starts over. Name your account to rely on nobody. Only its proof then counts:
+`Withdrawal.status(withdrawal, { submitter: me })`, and the same for `changes`.
+
+## What a transaction costs
+
+On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction
+on Ethereum. `Fee.estimate` gives each part before a send, and `Fee.paid` reads them in a receipt.
+
+```ts title="cost.ts" {9,12}
+import { Effect } from "effect";
+import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Fee } from "@ethect/core/op-stack";
+
+export const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const transfer = Erc20(token).transfer(to, amount);
+    const expected = yield* Fee.estimate(transfer, { from: yield* Signer.address });
+    yield* Effect.log(`${expected.execution} wei of gas, ${expected.l1} wei for Ethereum`);
+
+    return Fee.paid(yield* Tx.send(transfer)).total;
+  }).pipe(Transport.on(base));
+```
+
+To send all the ether of an account, leave `total` behind. See
+[`Fee`](/reference/op-stack/fee/).
+
+## When something goes wrong
+
+| What happens | You get | Then |
+| --- | --- | --- |
+| a deposit or a withdrawal is **sent** on the wrong chain | [`TxNoContract`](/reference/tx/failures/#txnocontract) | nothing was sent: correct `Transport.on` |
+| the same, but not as the first call of a list | a successful receipt, and an empty list from `Deposit.of` or `Withdrawal.of` | the ether is lost: only the first call is looked at |
+| `Deposit.wait`, `Withdrawal.of`, `Withdrawal.status` or `Withdrawal.prove` runs on the wrong chain | `TransportUnknownChain` | nothing was asked: correct `Transport.on` |
+| the receipt holds no deposit to the L2 | `DepositMissing`, from `Deposit.wait` | look at the chain it was sent on |
+| the deposit reverts on the L2 | `TxReverted`, from `Deposit.wait` | the ether is on the L2, at the address that sent it |
+| the bridge of the L2 gives no token | `DepositUndelivered`, from `Deposit.wait` | the token is still held on Ethereum. [What to do](/reference/op-stack/deposit/#wait) |
+| the claims are false, or about blocks your node does not have yet | `WithdrawalNoGame`, from `prove` | ask for the status again later: newer claims come |
+| the node of the L2 gives a proof that does not hold | `ProofInvalid`, from `prove` | use another node of the L2. A newer claim does not help |
+| the node keeps too little of the past | the `RpcError` it answered, from `prove` | use another node of the L2 |
+| the claim is proved false after your proof | `ReadyToProve` again | prove once more, with a new claim |
+| the call at the end of an ether withdrawal reverts | `Finalized` all the same | the call is not made twice, and its ether is lost. Send ether to an address that takes it |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the deposit">
+    <Request to="wallet" method="eth_sendTransaction">on Ethereum: `depositTransaction` of the portal, with the ether</Request>
+    <Request to="node" label="node of Ethereum" method="eth_getTransactionReceipt" repeat="then at each block, until it is in one">asked first</Request>
+    <Request to="program">the hash on Base: computed from the receipt</Request>
+    <Request to="node" label="node of Base" method="eth_getTransactionReceipt" repeat="then at each block of Base, until it is in one">asked first</Request>
+  </Phase>
+  <Phase when="the start of the withdrawal">
+    <Request to="wallet" method="eth_sendTransaction">on Base: `initiateWithdrawal` of a contract of the L2, with the ether</Request>
+  </Phase>
+  <Phase when="each visit after that">
+    <Request to="node" label="node of Ethereum" method="eth_call">where it stands: a few reads of the portal and of the claims</Request>
+    <Case when="`ReadyToProve`">
+      <Request to="node" label="node of Base" method="eth_getBlockByNumber, eth_getProof">the state the claim is about, and the proof that the withdrawal is in it</Request>
+      <Request to="wallet" method="eth_sendTransaction">on Ethereum: `proveWithdrawalTransaction`</Request>
+    </Case>
+    <Case when="`ReadyToFinalize`">
+      <Request to="wallet" method="eth_sendTransaction">on Ethereum: `finalizeWithdrawalTransactionExternalProof`</Request>
+    </Case>
+  </Phase>
+</Requests>
+
+[`Deposit`](/reference/op-stack/deposit/) and [`Withdrawal`](/reference/op-stack/withdrawal/)
+have every option and every request.

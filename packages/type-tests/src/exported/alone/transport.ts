@@ -19,6 +19,10 @@ export const mainnet = Chain.make({
 export const connected = mainnet.pipe(Transport.http("https://mainnet.example"));
 export const chains = Transport.chains([connected]);
 export const one = Transport.layer(connected);
+// the node of one chain of the list, for a layer that takes a transport
+export const ofOne = Transport.fromChains(connected);
+export const ofOneGiven = Layer.provide(Transport.fromChains(1), chains);
+export const ofAny = (chain: Chain.Any | number) => Transport.fromChains(chain);
 export const either = Transport.fallback([
   Transport.http("https://mainnet.example"),
   Transport.webSocket("wss://mainnet.example"),

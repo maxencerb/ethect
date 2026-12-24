@@ -20,12 +20,12 @@ const latest = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `Block.headerSchema` | `Block.Header` | the header fields | [`Eth.getHeaderByNumber`](/rpc/eth/block-details/#getheaderbynumber), [`Eth.subscribe.newHeads`](/rpc/eth/subscribe/new-heads/) |
-| `Block.schema` | `Block.Block` | the header, the body, and `transactions` as hashes | [`Eth.getBlockByNumber(id, false)`](/rpc/eth/get-block-by-number/) |
-| `Block.fullSchema` | `Block.Full` | the same with `transactions` as [`Transaction`](/rpc/types/transaction/) objects | [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
-| `Block.anySchema` | `Block.Any` | either of the two: `Block.Block \| Block.Full` | [`Eth.getBlockByNumber(id, full)`](/rpc/eth/get-block-by-number/#a-flag-known-at-run-time) with a `boolean` |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `Block.headerSchema`, `Block.Header` | the header fields | [`Eth.getHeaderByNumber`](/rpc/eth/block-details/#getheaderbynumber), [`Eth.subscribe.newHeads`](/rpc/eth/subscribe/new-heads/) |
+| `Block.schema`, `Block.Block` | the header, the body, and `transactions` as hashes | [`Eth.getBlockByNumber(id, false)`](/rpc/eth/get-block-by-number/) |
+| `Block.fullSchema`, `Block.Full` | the same with `transactions` as [`Transaction`](/rpc/types/transaction/) objects | [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
+| `Block.anySchema`, `Block.Any` | either of the two: `Block.Block \| Block.Full` | [`Eth.getBlockByNumber(id, full)`](/rpc/eth/get-block-by-number/#a-flag-known-at-run-time) with a `boolean` |
 
 Import a type to name it in your own signatures.
 

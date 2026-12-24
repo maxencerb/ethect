@@ -17,7 +17,10 @@ export { storage } from "./storage.ts";
 
 /** A wallet the page can talk to. */
 export interface Wallet {
-  /** Stable across visits: the wallet's reverse domain name, `"injected"` for `window.ethereum`. */
+  /**
+   * Stable across visits: the wallet's reverse domain name, or `"injected"` for `window.ethereum`,
+   * which is listed while no wallet has announced itself.
+   */
   readonly id: string;
   readonly name: string;
   readonly icon?: string;
@@ -35,7 +38,8 @@ export interface Wallet {
   /**
    * Ends what the wallet keeps open for the app: a session with a phone, the keys of a popup.
    * `Connection.disconnect` runs it and waits for it: for the connected wallet, for the one that
-   * is being asked, and for a remembered one whose `provider` never ran in this page.
+   * is being asked, and for a remembered one whose `provider` never ran in this page. A
+   * `Connection.connect` to another wallet runs it for the one before, and waits for nothing.
    *
    * A `Connection.connect` to this same wallet waits for it to end, so that it opens something
    * new and not what is being ended. Another wallet is connected at once. A wallet that may not
@@ -43,13 +47,21 @@ export interface Wallet {
    */
   readonly disconnect?: Effect.Effect<void>;
   /**
+   * Has the wallet forget the page, so that the user is asked again the next time. Only
+   * `Connection.disconnect` runs it, at the same time as `disconnect`: a wallet that another one
+   * takes the place of keeps its permission. `Wallets.revoking` sets it. As for `disconnect`, a
+   * wallet that may not answer puts its own limit on it.
+   */
+  readonly forget?: Effect.Effect<void>;
+  /**
    * Gives up what the wallet shows for a connection nobody waits for any more: a popup, a code to
    * scan. What the wallet has open already, a session, stays.
    *
    * `Connection` runs it when a connection is interrupted, or when another wallet is picked, and
-   * never when this one has answered. Nobody waits for it but a `Connection.connect` to this same
-   * wallet, which asks again once it has ended. As for `disconnect`, a wallet that may not answer
-   * puts its own limit on it.
+   * never when this one has answered. For `Siwe.connect` the answer is the signature: the wallet
+   * may be connected by then, and what it shows is a message to sign. Nobody waits for it but a
+   * `Connection.connect` to this same wallet, which asks again once it has ended. As for
+   * `disconnect`, a wallet that may not answer puts its own limit on it.
    */
   readonly cancel?: Effect.Effect<void>;
 }

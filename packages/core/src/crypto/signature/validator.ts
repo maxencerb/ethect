@@ -6,6 +6,10 @@
  * runs as a deployment that is never made, and what it returns is one byte.
  * It calls `isValidSignature` on the account (ERC-1271), after deploying it
  * for the length of the call when the signature says how (ERC-6492).
+ *
+ * The validator reads the last 32 bytes of the signature first, and reverts when there are
+ * not that many. A signature that short is asked of the account itself: a Safe has an empty one
+ * for what its owners signed on chain. It says no way to deploy an account, and no key made it.
  */
 import { Effect } from "effect";
 import { execute } from "../../call/direct.ts";
@@ -14,16 +18,15 @@ import { TransportError } from "../../errors/TransportError.ts";
 import { creation } from "../../internal/bytecode/ValidateSigOffchain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import type * as Transport from "../../transport/Transport.ts";
-
-/** A number or an address as one ABI word. */
-const word = (digits: string) => digits.padStart(64, "0");
+import * as Account from "./account.ts";
+import { tail, word } from "./account.ts";
 
 /**
  * The validator's code with the arguments of its constructor after it, as the
  * ABI encodes `(address, bytes32, bytes)`: the two words, where the bytes
- * start, how many they are, then the bytes up to a whole word.
+ * start, then the bytes.
  *
  * `digest` is 32 bytes and `signature` is whole bytes: the caller has checked.
  */
@@ -31,12 +34,11 @@ export const deployment = (
   address: Address.Address,
   digest: Hash.Hash,
   signature: Hex.Hex,
-): Hex.Hex => {
-  const bytes = signature.slice(2);
-  const padded = bytes.padEnd(Math.ceil(bytes.length / 64) * 64, "0");
-  const length = (bytes.length / 2).toString(16);
-  return `${creation}${word(address.slice(2))}${digest.slice(2)}${word("60")}${word(length)}${padded}`;
-};
+): Hex.Hex =>
+  `${creation}${word(address.slice(2))}${digest.slice(2)}${word("60")}${tail(signature)}`;
+
+/** The bytes the validator reads at the end of a signature before anything else. */
+const SUFFIX = 32;
 
 /**
  * Whether the account says the signature is its own, at the block piped with
@@ -52,6 +54,7 @@ export const ask: (
   signature: Hex.Hex,
 ) => Effect.Effect<boolean, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (address, digest, signature) {
+    if (Hex.size(signature) < SUFFIX) return yield* Account.ask(address, digest, signature);
     const block = (yield* Options).block ?? "latest";
     const data = deployment(address, digest, signature);
     // One eth_call of its own, asked of the node: a signature needs no reader.

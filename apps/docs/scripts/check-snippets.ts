@@ -3,8 +3,8 @@
  *
  * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs into .snippets/, one
  * directory per page and one module per fence (an `export {}` is appended so identifiers never
- * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`, `effect`,
- * `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
+ * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`,
+ * `@ethect/walletconnect`, `effect`, `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
  * libraries) and `react` (for the components of the browser guides) resolvable.
  *
  * Conventions enforced on doc authors:
@@ -29,6 +29,10 @@
  *   the fence meta: ```ts nocheck. It is never used to hide a type error: to show code that
  *   must not compile, mark the line with `// @ts-expect-error`, which the gate then enforces.
  *
+ * The README files, of the repository and of each package, are checked too. A README is one program
+ * told in parts: its fences are one module, in their order, and the imports it leaves out are in
+ * `README_LEFT_OUT` below. An error is at the line it has in the README.
+ *
  * Line ranges in a fence's meta (`collapse={1-8}`, the `{12}` / `{3-5}` line markers) must fall
  * inside the fence: a range past the last line is reported here instead of rendering silently
  * wrong.
@@ -37,8 +41,8 @@
  * (`bun run check:snippets reference/eth guides/errors`): a partial run writes to its own
  * scratch directory, so several can run side by side. No argument checks everything.
  *
- * Requires `@ethect/core` to be built first (`vp run -r build` at the repo root): the package
- * resolves through its dist/ types. The compiler is TypeScript 7, the one the library itself is
+ * Requires the packages to be built first (`vp run -r build` at the repo root): each resolves
+ * through its dist/ types. The compiler is TypeScript 7, the one the library itself is
  * checked with (the `typescript-7` alias: the plain `typescript` of this app is version 6, which
  * `astro check` needs). Run via `bun run check:snippets` or `vp run @ethect/docs#check:snippets`
  * (plain Node, no Vite+ needed).
@@ -54,6 +58,7 @@ import { runs } from "../src/components/landing/examples.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
 const contentDir = join(docsRoot, "src/content/docs");
+const repoRoot = join(docsRoot, "../..");
 const filters = process.argv.slice(2);
 // The full gate owns `.snippets/` itself; a filtered run gets a private subdirectory, removed
 // again when it passes.
@@ -138,7 +143,7 @@ async function fenceOf(file: string): Promise<Snippet | string> {
 
 /** The file name a fence is titled with, when it names a .ts or .tsx file. */
 function titleOf(meta: string): string | undefined {
-  return /\btitle=(["'])([\w.-]+\.tsx?)\1/.exec(meta)?.[2];
+  return /\btitle=(["'])([\w./-]+\.tsx?)\1/.exec(meta)?.[2];
 }
 
 /** Every line number named by a `{…}` group of the fence meta (`collapse={1-8}`, `{12}`, `{3-5, 9}`). */
@@ -148,6 +153,45 @@ function metaLines(meta: string): number[] {
     for (const n of (group[1] ?? "").matchAll(/\d+/g)) lines.push(Number(n[0]));
   }
   return lines;
+}
+
+/** What a README uses and does not import: said once here, so that its examples stay short. */
+const README_LEFT_OUT: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "README.md": [
+    `import { NodeServices } from "@effect/platform-node";`,
+    `import { assert, layer } from "@effect/vitest";`,
+    `import { Config, Layer, ManagedRuntime, Semaphore, Stream } from "effect";`,
+    `import { FetchHttpClient } from "effect/http";`,
+    `import { Otlp } from "effect/observability";`,
+    `import { Connection, Delegation, Transport, Wallets } from "@ethect/core";`,
+    `import { Eth } from "@ethect/core/rpc";`,
+    `declare const window: { readonly ethereum: import("@ethect/core").Eip1193.Provider };`,
+    `declare const render: (wallets: ReadonlyArray<Wallets.Wallet>) => void;`,
+  ],
+};
+
+/** The READMEs, each as one module whose lines are those of the README. */
+async function readmes(): Promise<Array<{ readme: string; file: string; code: string }>> {
+  const packages = await readdir(join(repoRoot, "packages"));
+  const out: Array<{ readme: string; file: string; code: string }> = [];
+  for (const readme of ["README.md", ...packages.map((name) => `packages/${name}/README.md`)]) {
+    const source = await readFile(join(repoRoot, readme), "utf8").catch(() => undefined);
+    if (source === undefined) continue;
+    const lines: string[] = [];
+    const fences = extractSnippets(readme, source).filter((fence) => fence.checked);
+    for (const { line, code } of fences) {
+      while (lines.length < line) lines.push("");
+      lines.push(...code.split("\n"));
+    }
+    if (fences.length === 0) continue;
+    lines[0] = (README_LEFT_OUT[readme] ?? []).join(" ");
+    out.push({
+      readme,
+      file: `${readme.replace(/\.md$/, "").replaceAll("/", "__")}.ts`,
+      code: lines.join("\n"),
+    });
+  }
+  return out;
 }
 
 const pages = (await collectPages(contentDir)).filter(
@@ -235,6 +279,30 @@ for (const { file, page, line, code } of written) {
   await writeFile(join(scratchDir, file), `${header}${code}\n\nexport {};\n`);
 }
 
+// An example imports the artifact its reader's compiler writes, `../out/Vault.sol/Vault.json`. It is
+// not here: this is what the examples read of one.
+await writeFile(
+  join(scratchDir, "artifacts.d.ts"),
+  `declare module "*.json" {
+  const artifact: {
+    readonly abi: ReadonlyArray<{ readonly type: string }>;
+    readonly bytecode: { readonly object: string };
+  };
+  export default artifact;
+}\n`,
+);
+
+// What Vite gives a page: the flag of a build for development.
+await writeFile(
+  join(scratchDir, "vite.d.ts"),
+  `interface ImportMeta { readonly env: { readonly DEV: boolean } }\n`,
+);
+
+const programs = filters.length === 0 ? await readmes() : [];
+for (const { file, code } of programs) {
+  await writeFile(join(scratchDir, file), `${code}\n\nexport {};\n`);
+}
+
 await writeFile(
   join(scratchDir, "tsconfig.json"),
   `${JSON.stringify(
@@ -264,7 +332,9 @@ await writeFile(
 );
 
 const tsx = all.filter((snippet) => snippet.extension === "tsx").length;
-console.log(`checking ${all.length} snippet(s), ${tsx} of them tsx, from ${pages.length} page(s)…`);
+console.log(
+  `checking ${all.length} snippet(s), ${tsx} of them tsx, from ${pages.length} page(s), and ${programs.length} README(s)…`,
+);
 
 // The workspace's TypeScript 7, run on the current Node (no package-manager executor needed).
 // Its `exports` map only opens `package.json`, so the binary is found next to it.

@@ -1,0 +1,52 @@
+/**
+ * When a sign is enough. One head at which something looks wrong says little: a node is a block
+ * behind another one, or has a block and not its receipts yet. Heads alone say little too: on a
+ * chain of four blocks a second, three of them are less than a second. So a sign counts once it
+ * was seen so many times in a row, and for so long.
+ */
+
+/**
+ * Something seen at every look since the first one: how many times, and since when, in
+ * milliseconds.
+ */
+export interface Sign {
+  readonly times: number;
+  readonly since: number;
+}
+
+/** How many times in a row, and for how many milliseconds, before a sign is acted on. */
+interface Enough {
+  readonly times: number;
+  readonly lasting: number;
+}
+
+/**
+ * The node knows nothing of a hash. A wallet sends through a node of its own, and this one may
+ * hear of it later.
+ */
+export const FORGOTTEN: Enough = { times: 3, lasting: 120_000 };
+
+/** The nonce of a transaction is taken, and it has no receipt. */
+export const TAKEN: Enough = { times: 2, lasting: 10_000 };
+
+/**
+ * What would settle a transaction could not be read: the receipt of one that is in a block, the
+ * block that took its nonce, the block of its receipt.
+ */
+export const UNREAD: Enough = { times: 3, lasting: 60_000 };
+
+/**
+ * A signer could not say where a handle stands. A service that is restarted is away for that long.
+ */
+export const UNSAID: Enough = { times: 3, lasting: 60_000 };
+
+/** A signer says that a handle is in a block, and names no transaction that is in one. */
+export const UNNAMED: Enough = { times: 3, lasting: 10_000 };
+
+/** A sign that is seen once more, or for the first time. */
+export const seen = (sign: Sign | undefined, now: number): Sign =>
+  sign === undefined ? { times: 1, since: now } : { ...sign, times: sign.times + 1 };
+
+/** Whether a sign was seen often enough, for long enough. */
+export const isSure = (sign: Sign, now: number, { times, lasting }: Enough): boolean =>
+  sign.times >= times && now - sign.since >= lasting;

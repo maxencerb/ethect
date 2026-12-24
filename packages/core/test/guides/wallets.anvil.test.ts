@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { recoverMessageAddress } from "viem";
-import { type Address, Connection, Eip1193, Hex, Wallets } from "../../src/index.ts";
+import { type Address, Connection, Eip1193, Hex, Transport, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -59,16 +59,11 @@ const followWallet = (
 
 // --- the provider of a wallet connected through `Connection` -------------------------------------
 
-/** `addUsdc`. The page writes USDC as a constant: here it is given. */
-const addUsdc = (USDC: Address.Address) =>
-  Effect.gen(function* () {
-    const { provider } = yield* Connection.session;
-    const usdc = {
-      type: "ERC20",
-      options: { address: USDC, symbol: "USDC", decimals: 6 },
-    } as const;
-    return yield* Wallet.watchAsset(usdc).pipe(Effect.provide(Eip1193.layer(provider)));
-  });
+/** What the user lets the app do in the connected wallet, as the guide asks it. */
+const permissions = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  return yield* Wallet.getPermissions().pipe(Effect.provide(Eip1193.layer(provider)));
+});
 
 /** The events a provider is listened to for, and how many listeners each has. */
 const listening = (wallet: TestWallet.TestWallet) =>
@@ -84,7 +79,11 @@ anvil("guide: talk to a wallet directly", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const asking = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asking.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: asking.approve,
+      });
       const signedIn = yield* signIn(wallet.provider);
       assert.strictEqual(signedIn?.account, alice);
       const signer = yield* Effect.promise(() =>
@@ -143,6 +142,7 @@ anvil("guide: talk to a wallet directly", (it) => {
       ]) {
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: false,
           approve: user(refused).approve,
         });
         assert.isUndefined(yield* signIn(wallet.provider), refused);
@@ -209,28 +209,20 @@ anvil("guide: talk to a wallet directly", (it) => {
 
   it.effect("the provider of a wallet connected through Connection, asked directly", () =>
     Effect.gen(function* () {
-      const { alice, bob } = yield* users;
+      const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       yield* Effect.gen(function* () {
         // With no wallet connected there is no provider to ask.
-        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "Disconnected");
+        assert.strictEqual(yield* reasonOf(permissions), "Disconnected");
         yield* Connection.connect(wallet.wallet);
         // `Connection.get` asks the wallet nothing.
         const before = yield* asked(wallet);
         assert.strictEqual((yield* Connection.get).status, "connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
-        // The wallet gets the request. This one passes it to its node, which does not know it.
-        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "MethodNotFound");
+        // The wallet gets the request, whatever it answers.
+        yield* Effect.ignore(permissions);
         const last = (yield* wallet.requests).at(-1);
-        assert.strictEqual(last?.method, "wallet_watchAsset");
-        // Its params go by name, with the address as the wire has it: checksummed.
-        assert.strictEqual(
-          JSON.stringify(last?.params).toLowerCase(),
-          JSON.stringify({
-            type: "ERC20",
-            options: { address: bob, symbol: "USDC", decimals: 6 },
-          }).toLowerCase(),
-        );
+        assert.strictEqual(last?.method, "wallet_getPermissions");
       }).pipe(
         Effect.provide(Connection.layer().pipe(Layer.provideMerge(Wallets.of([wallet.wallet])))),
       );
@@ -242,7 +234,7 @@ anvil("guide: talk to a wallet directly", (it) => {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
-        approve: ({ method }) => method !== "personal_sign",
+        approve: ({ method }) => Effect.succeed(method !== "personal_sign"),
       });
       const over = Effect.provide(Eip1193.layer(wallet.provider));
       const message = Hex.fromUtf8("Sign in to Example");
@@ -252,7 +244,7 @@ anvil("guide: talk to a wallet directly", (it) => {
           reasonOf(Wallet.personalSign(message, bob)).pipe(over), // 4100
           reasonOf(Eth.subscribe.newHeads().pipe(Stream.runDrain)).pipe(over), // 4200
           reasonOf(Wallet.switchEthereumChain({ chainId: 10 })).pipe(over), // 4902
-          reasonOf(Wallet.disconnect()).pipe(over), // -32601, from the node behind the wallet
+          reasonOf(Transport.Transport.use((node) => node.request("eth_unknown", []))).pipe(over), // -32601, from the node behind the wallet
         ]),
         [
           "UserRejectedRequest",

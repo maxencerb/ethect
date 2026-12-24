@@ -6,7 +6,8 @@ import * as Word from "../../../internal/word.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
 // Every change carries the index of what made it: 0 for the system calls that
-// open the block, then each transaction from 1, in the order of the block.
+// open the block, then each transaction from 1, in the order of the block, and
+// one more for what closes it, such as withdrawals.
 const change = <Value extends Schema.Top>(value: Value) =>
   Schema.Array(Schema.Struct({ index: Quantity.numberSchema, value }));
 

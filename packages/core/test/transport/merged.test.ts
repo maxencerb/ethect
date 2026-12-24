@@ -203,6 +203,171 @@ describe("Transport.fallback", () => {
   );
 });
 
+describe("signed bytes over several members", () => {
+  const raw = "0x01";
+  const gateway = rpcError(-32002, "request timed out");
+  const poor = rpcError(-32000, "insufficient funds for transfer");
+  const poorInternal = rpcError(-32603, "insufficient funds for transfer");
+  const broken = transportError({ _tag: "HttpStatus", status: 502, body: "" });
+  const busy = transportError({ _tag: "HttpStatus", status: 429, body: "" });
+  const noRight = transportError({ _tag: "HttpStatus", status: 401, body: "" });
+  const always = { when: () => true };
+  /** What nobody knows, and the words of a lost connection, with the code of a refusal. */
+  const unknown = rpcError(-32000, "a sentence nobody knows");
+  const other = rpcError(-32010, "another one");
+  const proxied = rpcError(-32000, "502 Bad Gateway");
+  /** What `eth_sendRawTransactionSync` says of a transaction that waits in the pool. */
+  const late = rpcError(4, "The transaction was added to the mempool but wasn't processed in 2s");
+
+  /** A weighted list of members that weigh the same. */
+  const evenly: typeof Transport.fallback = (members, options) =>
+    Transport.weighted(
+      [[members[0]!, 1], ...members.slice(1).map((member) => [member, 1] as const)],
+      options,
+    );
+
+  /** What the bytes end with, when each member fails with one of these. */
+  const sent = (
+    errors: ReadonlyArray<Transport.Error | undefined>,
+    merge: typeof Transport.fallback = Transport.fallback,
+    options?: Transport.Retrying,
+    method = "eth_sendRawTransaction",
+  ) =>
+    Effect.gen(function* () {
+      const nodes = errors.map((_, index) => node(index + 1));
+      return yield* Effect.gen(function* () {
+        for (const [index, error] of errors.entries()) nodes[index]!.fails = error;
+        const { request } = yield* Transport.Transport;
+        return yield* Effect.result(request(method, [raw]));
+      }).pipe(
+        over(
+          merge(
+            [nodes[0]!.connector, ...nodes.slice(1).map(({ connector }) => connector)],
+            options,
+          ),
+        ),
+      );
+    });
+
+  for (const [name, errors, expected] of [
+    ["too many requests, after a lost answer", [broken, busy], broken],
+    ["a refusal, after a lost answer", [broken, poor], broken],
+    ["a refusal, after a node that ran out of time", [gateway, poor], gateway],
+    ["two refusals, after a lost answer", [broken, busy, poor], broken],
+    ["a refusal with the code of an internal error", [gateway, poorInternal], gateway],
+    ["a lost answer, after a refusal of that kind", [poorInternal, gateway], gateway],
+    ["two lost answers", [broken, gateway], gateway],
+    ["a refusal, after too many requests", [busy, poor], poor],
+    ["a refusal, after a member without the method", [rpcError(-32601), poor], poor],
+    ["a session that ended, after a lost answer", [broken, noRight], broken],
+    ["a refusal, after a session that ended", [noRight, poor], poor],
+    ["a refusal, after the words of a lost connection", [proxied, poor], proxied],
+    ["a refusal, after words that nobody knows", [unknown, poor], unknown],
+    ["words that nobody knows, after a refusal", [busy, unknown], unknown],
+    ["words that nobody knows, after a lost answer", [broken, unknown], broken],
+    ["a lost answer, after words that nobody knows", [unknown, broken], broken],
+    ["words that nobody knows, twice", [unknown, other], unknown],
+  ] as const) {
+    it.effect(`${name}: ${expected.message}`, () =>
+      Effect.gen(function* () {
+        const outcome = yield* sent(errors);
+        assert(outcome._tag === "Failure");
+        assert.strictEqual(outcome.failure, expected);
+      }),
+    );
+  }
+
+  it.effect("a member that takes them is the answer, after any failure", () =>
+    Effect.gen(function* () {
+      for (const merge of [Transport.fallback, evenly]) {
+        for (const errors of [
+          [broken, busy, undefined],
+          [unknown, proxied, undefined],
+        ]) {
+          const outcome = yield* sent(errors, merge);
+          assert.deepStrictEqual(outcome._tag === "Success" && outcome.success, "0x3");
+        }
+      }
+    }),
+  );
+
+  it.effect("words that nobody knows put no member after the others: it answers", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        a.fails = unknown;
+        assert.strictEqual(yield* request("eth_sendRawTransaction", [raw]), "0x2");
+        a.fails = undefined;
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+
+  it.effect("a `when` of your own says whether the next one is asked", () =>
+    Effect.gen(function* () {
+      const outcome = yield* sent([unknown, undefined], Transport.fallback, { when: () => false });
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, unknown);
+    }),
+  );
+
+  it.effect("the code of a bundler says nothing of a transaction", () =>
+    Effect.gen(function* () {
+      const paymaster = rpcError(-32504, "no");
+      const outcome = yield* sent([paymaster, poor]);
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, paymaster);
+    }),
+  );
+
+  it.effect("an operation over two bundlers: the lost answer, and not the fee of the second", () =>
+    Effect.gen(function* () {
+      for (const fee of [rpcError(-32602, "maxFeePerGas is too low"), rpcError(-32500, "fee")]) {
+        for (const errors of [
+          [broken, fee],
+          [fee, broken],
+        ]) {
+          const outcome = yield* sent(errors, Transport.fallback, always, "eth_sendUserOperation");
+          assert.strictEqual(outcome._tag === "Failure" && outcome.failure, broken);
+        }
+      }
+    }),
+  );
+
+  for (const [name, errors, expected] of [
+    ["a refusal, after a lost answer", [broken, poor], broken],
+    ["not mined in time, after a lost answer", [broken, late, poor], late],
+    ["not mined in time: the next one is not asked", [late, undefined], late],
+  ] as const) {
+    it.effect(`the receipt in the same request: ${name}`, () =>
+      Effect.gen(function* () {
+        for (const options of [undefined, always]) {
+          const method = "eth_sendRawTransactionSync";
+          const outcome = yield* sent(errors, Transport.fallback, options, method);
+          assert.strictEqual(outcome._tag === "Failure" && outcome.failure, expected);
+        }
+      }),
+    );
+  }
+
+  it.effect("a `when` of your own changes nothing to it", () =>
+    Effect.gen(function* () {
+      const outcome = yield* sent([broken, poor, busy], Transport.fallback, always);
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, broken);
+    }),
+  );
+
+  it.effect("what reads gives the last failure, as before", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        a.fails = broken;
+        b.fails = busy;
+        assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), busy);
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+});
+
 describe("the cooldown of a member that failed", () => {
   it.effect("lasts 30 seconds: until then the member is asked after the others", () =>
     Effect.gen(function* () {

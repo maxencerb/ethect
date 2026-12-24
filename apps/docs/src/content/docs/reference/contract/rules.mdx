@@ -164,7 +164,7 @@ export const Prices = Contract.rules(Oracle, {
 Contract.rules(Oracle, { price: { cache: { timeToLive: "1 minute" } } });
 ```
 
-`Prices(oracle).price()` follows the rule, and `Prices(oracle).price(asset)` is read as before.
+`Prices(oracle).price()` follows the rule, and `Prices(oracle).price(asset)` has none.
 
 ### Another staleness, another contract
 

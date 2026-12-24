@@ -1,13 +1,52 @@
 import { Data } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
+import type { SafeQueueError } from "../internal/safeError.ts";
 
 /**
- * A signer that cannot do what was asked of it, for a reason that is not the user's refusal.
+ * Error: a signer that cannot do what was asked of it, for a reason that is not the user's refusal.
+ * `reason` is what to act on, and `message` says it for a log.
+ *
+ * ```ts
+ * Effect.catchTag("SignerError", (error) => {
+ *   switch (error.reason) {
+ *     case "InsufficientFunds":
+ *       return Effect.succeed("Not enough ETH for this and its network fee")
+ *     case "RequestPending":
+ *       return Effect.succeed("Your wallet is already asking you something: open it")
+ *     default:
+ *       return Effect.fail(error)
+ *   }
+ * })
+ * ```
+ *
  * Exported as `Signer.Error`. It is no Schema, so that a program that only signs ships none:
  * `Err.schema(Signer.Error)` is its Schema, which writes a `cause` as its own class.
  */
 export class SignerError extends Data.TaggedError("SignerError")<{
+  /**
+   * Why. The reasons of a refused transaction are the same for a wallet and for a key, and are
+   * here: a send never fails with the `RpcError` of the same name.
+   *
+   * - `"Unauthorized"`: the signer does not hold the account, or the wallet does not let the app
+   *   use it
+   * - `"ChainMismatch"`: the calls are for another chain than the one the signer is on
+   * - `"UnknownChain"`: the wallet does not know the chain
+   * - `"Disconnected"`: no wallet is connected, or the wallet is not connected to its chain
+   * - `"InvalidKey"`: the key is not one, or it signed for another account
+   * - `"UnknownBatch"`: the wallet does not know the batch it is asked about
+   * - `"Unknown"`: anything else. `message` holds the words of the wallet
+   * - `"MissingNonce"`: with a key, nothing is at a nonce below the next one, and all that is sent
+   *   above it waits. `nonce` is that one
+   * - `"InsufficientFunds"`: the account cannot pay the value and the gas
+   * - `"FeeTooLow"`: the fee is below what the network takes
+   * - `"GasTooLow"`: the gas limit is below what the transaction costs before it runs
+   * - `"AlreadyKnown"`: the network has this very transaction. With a key this is a success
+   * - `"ReplacementUnderpriced"`: a transaction waits at that nonce, and this one does not pay
+   *   enough more to take its place
+   * - `"RequestPending"`: the wallet is already asking its user something
+   * - `"Unsupported"`: the wallet does not have the method, or not for this
+   */
   readonly reason:
     | "Unauthorized"
     | "ChainMismatch"
@@ -15,17 +54,28 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | "Disconnected"
     | "InvalidKey"
     | "UnknownBatch"
-    | "Unknown";
+    | "Unknown"
+    | "MissingNonce"
+    | "InsufficientFunds"
+    | "FeeTooLow"
+    | "GasTooLow"
+    | "AlreadyKnown"
+    | "ReplacementUnderpriced"
+    | "RequestPending"
+    | "Unsupported";
   readonly message: string;
+  /** With `"MissingNonce"`: the nonce nothing was sent at, which every later one waits for. */
+  readonly nonce?: number;
   /**
-   * What the wallet answered, when it answered: its refusal, or an answer that
-   * cannot be read, which the `CodecError` holds as its `value`.
+   * What the wallet or the node answered, when it answered: its refusal, or an answer that
+   * cannot be read, which the `CodecError` holds as its `value`. For a Safe,
+   * why the queue of its transactions failed.
    */
-  readonly cause?: RpcError | CodecError;
+  readonly cause?: RpcError | CodecError | SafeQueueError;
 }> {}
 
 /**
- * The user refused what the wallet asked: to connect, to sign, to switch chain. Exported as
+ * Error: the user refused what the wallet asked: to connect, to sign, to switch chain. Exported as
  * `Signer.Rejected`. `Err.schema(Signer.Rejected)` is its Schema.
  */
 export class SignerRejected extends Data.TaggedError("SignerRejected")<{

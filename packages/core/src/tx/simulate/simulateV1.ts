@@ -9,6 +9,8 @@ import { ask } from "../../internal/ask.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
+import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
+import { GasMargin, ofUsed } from "../../signer/local/gasMargin.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
 
@@ -18,8 +20,8 @@ import { type Answer, NotServed, type Outcome, type Simulated, transaction } fro
  * An error that is no revert is what the node said of a call that failed
  * another way, such as out of gas: it is kept as the `cause`.
  */
-const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
-  if (status === "success") return { success: true, data: returnData };
+export const outcome = ({ status, returnData, error, logs }: Simulate.Call): Outcome => {
+  if (status === "success") return { success: true, data: returnData, ...(logs && { logs }) };
   const said = error && RpcError.fromWire(error);
   if (said?.reason._tag === "ExecutionReverted") {
     return { success: false, data: said.reason.data ?? returnData };
@@ -28,34 +30,50 @@ const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
 };
 
 /**
- * What a call needs as a transaction of its own. What it used, and half as
- * much again: a refund lowers what is used below what had to be there, and a
- * call passes on 63/64 of what it has at most.
+ * Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. `around`,
+ * which changes nothing, is run before them and again after them: the outcomes then hold its two
+ * too, the first and the last. The gas is that of the calls alone.
  */
-const limit = ({ gasUsed }: Simulate.Call): bigint => (gasUsed * 3n) / 2n;
-
-/** Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. */
-export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride }) {
-    const requests = calls.map((encoded) => transaction(from, encoded));
-    const blockStateCalls = [
-      { ...(stateOverride && { stateOverrides: stateOverride }), calls: requests },
-    ];
-    const [simulated] = yield* ask(simulateV1({ blockStateCalls }, block)).pipe(
-      Effect.catchIf(unserved, (error) =>
-        Effect.fail(
-          new NotServed({
-            why: `the node does not serve eth_simulateV1 (${error.message})`,
-            lasting: true,
-          }),
-        ),
+export const run: (
+  simulated: Simulated,
+  around?: TransactionRequest.TransactionRequest,
+) => Effect.Effect<Answer, NotServed | Error, Transport> = Effect.fnUntraced(function* (
+  { from, calls, block, stateOverride, blockOverride, authorizationList },
+  around,
+) {
+  const requests = calls.map((encoded, index) =>
+    transaction(from, encoded, index === 0 ? authorizationList : undefined),
+  );
+  const beside = around ? [around] : [];
+  const asked = {
+    ...(blockOverride && { blockOverrides: blockOverride }),
+    ...(stateOverride && { stateOverrides: stateOverride }),
+    calls: [...beside, ...requests, ...beside],
+  };
+  const blocks = yield* ask(simulateV1({ blockStateCalls: [asked] }, block)).pipe(
+    Effect.catchIf(unserved, (error) =>
+      Effect.fail(
+        new NotServed({
+          why: `the node does not serve eth_simulateV1 (${error.message})`,
+          lasting: true,
+        }),
       ),
-    );
-    if (simulated?.calls.length !== calls.length) {
-      return yield* new NotServed({
-        why: "eth_simulateV1 did not answer for each call",
-        lasting: true,
-      });
-    }
-    return { outcomes: simulated.calls.map(outcome), gas: simulated.calls.map(limit) };
-  });
+    ),
+  );
+  // the last: a node fills the blocks up to a `number` that is pretended with empty ones
+  const simulated = blocks.at(-1);
+  if (simulated?.calls.length !== asked.calls.length) {
+    return yield* new NotServed({
+      why: "eth_simulateV1 did not answer for each call",
+      lasting: true,
+    });
+  }
+  const first = beside.length;
+  const own = simulated.calls.slice(first, first + calls.length);
+  const margin = yield* GasMargin;
+  return {
+    outcomes: simulated.calls.map(outcome),
+    // as a signer with a key sends several: each from what it used, which is less than it needs
+    gas: own.map((call) => ofUsed(call, margin, simulated.gasLimit)),
+  };
+});

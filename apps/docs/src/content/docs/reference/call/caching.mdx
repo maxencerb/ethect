@@ -62,7 +62,7 @@ import { Layer } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// off: every read asks the node, as before rules existed
+// off: every read asks the node
 export const Tests = Layer.merge(Transport.layer(mainnet), Call.caching(false));
 ```
 
@@ -70,6 +70,10 @@ export const Tests = Layer.merge(Transport.layer(mainnet), Call.caching(false));
 [`Call.uncached`](/reference/call/options/#uncached) does for one read. Nothing is kept, no read
 joins the same read on its way, and a read at a block hash is asked too. For one function,
 [`Call.rule(fn, false)`](#rule).
+
+Reads that join the same read keep their own [`Timeout`](/reference/transport/retries/#timeout) and
+[`Retries`](/reference/transport/retries/). When the read on its way fails for its node under the time limit of another reader, the
+others ask again under their own.
 
 To keep nothing for a function and still let a read join the same read on its way, give it a
 capacity of 0: [`Call.rule(fn, { capacity: 0 })`](#rule). `Call.caching({ capacity: 0 })` does
@@ -251,6 +255,17 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
 });
 ```
 
+### A store and the browser
+
+A store saves the server's requests, and not the browser's: it is behind the server's memory, and the
+page has none of it. To save those, [send the cache to the browser](/guides/hydrate/).
+
+- **A warm server writes nothing.** A server whose memory holds the answer asks no node, so its
+  store sees nothing of that render. `Call.recorded` sends what the render found in memory too.
+- **A hydrated answer is not written to a store**, and the store is not asked for it.
+- **Across visits, a store in the browser.** A `Call.Store` over `localStorage` keeps answers
+  between two visits.
+
 ### What a store must do
 
 | A store | |
@@ -399,7 +414,7 @@ interface Store {
   answer holds: a read can get an answer a minute old, checked as the read that asked the node
   checked it.
 - **A failure of the node is never kept**: see [A failure of the node](#a-failure-of-the-node).
-- **A function with no rule is read past the cache**, as before rules existed: not kept, and not
+- **A function with no rule is read past the cache**: not kept, and not
   shared with the same read on its way. The reader that batches still sends the same call of one
   wave once.
 - **Past the cache always, with nothing shared:** [`Call.raw`](/reference/call/raw/), the

@@ -1,0 +1,141 @@
+---
+title: Siwe.nonce
+description: A nonce for one sign-in, kept by your server until it is used or too old. In memory for one server, or in a store that several share.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A nonce for one sign-in: 32 random characters, kept by your server until it is used or too old.
+[`Siwe.verify`](/reference/siwe/verify/) takes it back, once.
+
+## Usage
+
+```ts {5,8}
+import { Effect, ManagedRuntime } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+
+// Built once, for the life of the server: the nonces are kept in it.
+const runtime = ManagedRuntime.make(Siwe.noncesInMemory());
+
+const nonceRoute = async () => {
+  const nonce = await runtime.runPromise(Siwe.nonce);
+  return Response.json({ nonce });
+};
+```
+
+`Siwe.nonce` is an effect: it gives a new nonce each time it runs. A program that provides no
+[`Siwe.Nonces`](#nonces) does not compile.
+
+### noncesInMemory
+
+Nonces in the memory of the process, for one server. A restart forgets them, and a user who was
+signing in asks for another. Expired nonces are removed when a new one is made. Several servers need
+[a store they share](#nonces).
+
+**Build it once.** Each time the layer is built, it starts with no nonce. Provided anew in each
+request, it refuses every sign-in.
+
+```ts {3}
+import { Siwe } from "@ethect/core/siwe";
+
+const Nonces = Siwe.noncesInMemory({ lifetime: "5 minutes" });
+```
+
+## Returns
+
+`Effect<string, Siwe.NoncesError, Siwe.Nonces>`
+
+32 hexadecimal digits: 16 random bytes from Effect's `WebCrypto`, which is `globalThis.crypto`
+unless the program provides another one.
+
+## Parameters
+
+Those of `noncesInMemory`.
+
+### options.lifetime (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** `"10 minutes"`
+
+How long a nonce can be used after it was given: the time a user has to read the prompt and
+answer it.
+
+## Nonces
+
+`Siwe.Nonces` is the service that keeps them. A store of your own, for several servers or to keep
+them over a restart, is a layer of two functions.
+
+| Member | Type | Does |
+| --- | --- | --- |
+| `keep(nonce)` | `Effect<void, Siwe.NoncesError>` | keeps a nonce that was just made, for as long as you decide |
+| `take(nonce)` | `Effect<boolean, Siwe.NoncesError>` | takes it out, and says whether it was there and in time |
+
+This one is for your SQL database. Copy it: it is the same for Postgres and for SQLite.
+
+```ts title="NoncesInSql.ts" {27-29}
+import { Clock, Duration, Effect, Layer } from "effect";
+import { SqlClient } from "effect/sql";
+import { Siwe } from "@ethect/core/siwe";
+
+/** The nonces, in a table that several servers can share. */
+export const NoncesInSql = Layer.effect(Siwe.Nonces)(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE IF NOT EXISTS nonces (
+      nonce TEXT PRIMARY KEY, until BIGINT NOT NULL
+    )`;
+    const lifetime = Duration.toMillis("10 minutes");
+    const failed = Effect.mapError(
+      (cause: Error) => new Siwe.NoncesError({ message: "The database did not answer", cause }),
+    );
+    return {
+      keep: (nonce) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          yield* sql`DELETE FROM nonces WHERE until <= ${now}`; // those nobody used
+          yield* sql`INSERT INTO nonces ${sql.insert({ nonce, until: now + lifetime })}`;
+        }).pipe(failed),
+      take: (nonce) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          // One step: of two requests with the same nonce, one gets the row.
+          const [taken] = yield* sql<{ until: number | string }>`
+            DELETE FROM nonces WHERE nonce = ${nonce} RETURNING until`;
+          return taken !== undefined && now < Number(taken.until);
+        }).pipe(failed),
+    };
+  }),
+);
+```
+
+:::caution[`take` reads and deletes in one step]
+Two requests can bring the same nonce at once, to two servers. Only one may get `true`. A store that
+reads and then deletes, such as Effect's `KeyValueStore`, can say `true` to both, and one signed
+message then opens two sessions.
+:::
+
+The guide has [the same over Redis](/guides/sign-in/#several-servers).
+
+## NoncesError
+
+`Siwe.NoncesError` is a tagged error: its `_tag` is `"SiweNoncesError"`, and its `cause` is what
+the store failed with. The nonce may or may not have been used. Ask the
+user to sign in again.
+
+## Under the hood
+
+<Trace />
+
+No node and no wallet is asked.
+
+<Requests>
+  <Phase when="`Siwe.nonce`">
+    <Request to="program">16 random bytes, as 32 characters</Request>
+    <Request to="other" label="Siwe.Nonces" method="keep(nonce)" gives="the nonce">with the time it is over</Request>
+  </Phase>
+  <Phase when="`Siwe.verify`, last">
+    <Request to="other" label="Siwe.Nonces" method="take(nonce)">removes it</Request>
+    <Case when="it was there, and in time" gives="the message" />
+    <Case when="otherwise" fails="`SiweRefused`" />
+  </Phase>
+</Requests>

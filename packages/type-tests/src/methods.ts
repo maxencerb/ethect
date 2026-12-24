@@ -16,7 +16,7 @@ import {
   Eth,
   type Log,
   Method,
-  type Proof,
+  Proof,
   type Receipt,
   Subscription,
   type Transaction,
@@ -73,6 +73,16 @@ if (transaction.type === "eip4844") {
   expectType<Same<typeof transaction.blobVersionedHashes, ReadonlyArray<Hex.Hex>>>();
   expectType<Same<typeof transaction.to, Address.Address>>();
 }
+// a type with no name may leave out what the others always have; a known one never does
+declare const strange: Transaction.Unknown;
+expectType<Same<typeof strange.nonce, number | undefined>>();
+expectType<Same<typeof strange.to, Address.Address | null | undefined>>();
+expectType<Same<typeof strange.gas, bigint | undefined>>();
+expectType<Same<typeof strange.value, bigint | undefined>>();
+expectType<Same<typeof strange.input, Hex.Hex | undefined>>();
+expectType<Same<Transaction.Legacy["nonce"], number>>();
+expectType<Same<Transaction.Eip1559["to"], Address.Address | null>>();
+expectType<Same<Transaction.Transaction["nonce"], number | undefined>>();
 expectType<
   Same<
     Extract<Transaction.Transaction["type"], Transaction.Type>,
@@ -86,6 +96,11 @@ expectType<Same<Receipt.Receipt["status"], "success" | "reverted" | undefined>>(
 const blobBaseFee = Eth.blobBaseFee();
 expectType<Same<typeof blobBaseFee, Call<bigint | null>>>();
 expectType<Same<Proof.Proof["codeHash"], Hex.Hex | undefined>>();
+// a proof is checked without a node, and what does not hold is a value
+declare const answered: Proof.Proof;
+const verified = Proof.verify(answered, answered.storageHash);
+expectType<Same<typeof verified, Effect.Effect<Proof.Proof, Proof.Invalid>>>();
+expectType<Same<Proof.Invalid["part"], "account" | "storage">>();
 expectType<Same<ChainConfig.ChainConfig["current"], ChainConfig.Fork | null>>();
 expectType<Same<ChainConfig.Fork["activationTime"], number | undefined>>();
 if (transaction.type === "eip2930") {

@@ -1,0 +1,11 @@
+{
+  "extends": "../core/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "paths": {
+      "@ethect/core": ["../core/src/index.ts"],
+      "@ethect/core/*": ["../core/src/*.ts"]
+    }
+  },
+  "include": ["src", "test", "scripts", "*.config.ts"]
+}

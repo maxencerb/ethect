@@ -44,17 +44,28 @@ import { Signing } from "@ethect/core";
 Signing.privateKey(process.env["PRIVATE_KEY"] ?? "");
 ```
 
+### A key in an encrypted file
+
+[`Keystore.decrypt`](/reference/keystore/) gives the key of a file of Foundry, geth or ethers, as
+this function takes it.
+
 ### A key that sends as well
 
 A program that signs and sends builds its signer with
-[`Signer.privateKey`](/reference/signer/private-key/): one layer provides both services. Two
+[`Signer.privateKey`](/reference/signer/private-key/): one layer provides every service. Two
 layers over the same key are not needed.
+
+### A key of a seed phrase
+
+[`Mnemonic.privateKey`](/reference/mnemonic/private-key/) gives the key at a path of a phrase,
+as this function takes it. A new key is
+[`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey).
 
 ## Returns
 
-`Layer<Signer.Signer, Signer.Error>`
+`Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>`
 
-A layer that provides the [`Signer.Signer`](/reference/signer/#the-services) service alone,
+A layer that provides every [service](/reference/signer/#the-services) but the one that sends,
 with one account: the address of the key. Building it fails with `SignerError`
 `"InvalidKey"` when the value is no key.
 

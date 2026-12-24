@@ -6,17 +6,17 @@ description: The methods that read one part of a block. Its header, how many tra
 The methods that read one part of a block: its header, how many transactions and uncles it
 has, one of its uncles, and its access list.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getHeaderByNumber`](#getheaderbynumber) | `eth_getHeaderByNumber` | `Block.Header \| null` | A block header by number or tag. |
-| [`getHeaderByHash`](#getheaderbyhash) | `eth_getHeaderByHash` | `Block.Header \| null` | A block header by hash. |
-| [`getBlockTransactionCountByNumber`](#getblocktransactioncountbynumber) | `eth_getBlockTransactionCountByNumber` | `number \| null` | How many transactions a block has, by number or tag. |
-| [`getBlockTransactionCountByHash`](#getblocktransactioncountbyhash) | `eth_getBlockTransactionCountByHash` | `number \| null` | How many transactions a block has, by hash. |
-| [`getUncleCountByBlockNumber`](#getunclecountbyblocknumber) | `eth_getUncleCountByBlockNumber` | `number \| null` | How many uncles a block has, by number or tag. |
-| [`getUncleCountByBlockHash`](#getunclecountbyblockhash) | `eth_getUncleCountByBlockHash` | `number \| null` | How many uncles a block has, by hash. |
-| [`getUncleByBlockNumberAndIndex`](#getunclebyblocknumberandindex) | `eth_getUncleByBlockNumberAndIndex` | `Block.Block \| null` | An uncle of a block, by block number or tag and position. |
-| [`getUncleByBlockHashAndIndex`](#getunclebyblockhashandindex) | `eth_getUncleByBlockHashAndIndex` | `Block.Block \| null` | An uncle of a block, by block hash and position. |
-| [`getBlockAccessList`](#getblockaccesslist) | `eth_getBlockAccessList` | `BlockAccessList \| null` | What a block read and wrote, per account. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getHeaderByNumber`](#getheaderbynumber) | `Block.Header \| null` | A block header by number or tag. |
+| [`getHeaderByHash`](#getheaderbyhash) | `Block.Header \| null` | A block header by hash. |
+| [`getBlockTransactionCountByNumber`](#getblocktransactioncountbynumber) | `number \| null` | How many transactions a block has, by number or tag. |
+| [`getBlockTransactionCountByHash`](#getblocktransactioncountbyhash) | `number \| null` | How many transactions a block has, by hash. |
+| [`getUncleCountByBlockNumber`](#getunclecountbyblocknumber) | `number \| null` | How many uncles a block has, by number or tag. |
+| [`getUncleCountByBlockHash`](#getunclecountbyblockhash) | `number \| null` | How many uncles a block has, by hash. |
+| [`getUncleByBlockNumberAndIndex`](#getunclebyblocknumberandindex) | `Block.Block \| null` | An uncle of a block, by block number or tag and position. |
+| [`getUncleByBlockHashAndIndex`](#getunclebyblockhashandindex) | `Block.Block \| null` | An uncle of a block, by block hash and position. |
+| [`getBlockAccessList`](#getblockaccesslist) | `BlockAccessList \| null` | What a block read and wrote, per account. |
 
 Each method names its block with `block`, a number or a tag, or with `blockHash`. Each returns
 an [`Effect`](/rpc/method/#calling-a-method) of the type in the table, which fails with a
@@ -194,7 +194,11 @@ const touched = Effect.gen(function* () {
 - **Parameters:** `block` ([`BlockId.BlockId`](/rpc/types/block-id/)): a number, a tag,
   or an object that names the block by number or by hash.
 - **Returns:** [`BlockAccessList.BlockAccessList`](/rpc/types/block-access-list/), or
-  `null` for a block from before the Amsterdam fork, which has no access list.
+  `null` when the node has no such block.
+- For a block from before the Amsterdam fork, which has no access list, the specification asks for
+  an error, `-32001`: an `RpcError` with the reason `ResourceNotFound`. anvil gives `null`.
+- A node may keep the lists of recent blocks only. For an older one it fails with
+  `PrunedHistoryUnavailable`, `4444`.
 - For a block above its head, anvil 1.9 fails with an `RpcError` whose reason is
   `InvalidParams`.
 - anvil 1.9 started with `--hardfork amsterdam` sends storage slots and values in a short form
@@ -202,8 +206,9 @@ const touched = Effect.gen(function* () {
 
 ## Behavior
 
-- **`null` means the node has nothing to give.** The block does not exist, or it has no such
-  uncle or access list. The two uncle counts on anvil are the exception noted above.
+- **`null` means the node has no such block, or no such uncle.** A block with no access list is an
+  error on most nodes: see [`Eth.getBlockAccessList`](#getblockaccesslist). The two uncle counts on
+  anvil are the exception noted above.
 - **Counts and positions are `number`.** A transaction count, an uncle count and an `index` are
   small: they are not `bigint`. See [values on the wire](/rpc/guides/values/).
 - **Hashes are checked before sending.** A `blockHash` that is not 32 bytes of hex fails with a

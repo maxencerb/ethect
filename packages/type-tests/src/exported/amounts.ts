@@ -1,4 +1,6 @@
-/** Amounts, computed addresses, packed hashes and calldata read back, exported by an application. */
+/**
+ * Amounts, computed addresses, packed hashes and calldata read back, exported by an application.
+ */
 import { Abi, Address, Amount, Erc20, Fn, Hash, Hex, Signature } from "@ethect/core";
 import { Effect } from "effect";
 import { user } from "./given.js";

@@ -47,15 +47,13 @@ const fields = {
  * writes the oracle as a constant, `ORACLE`: here it is the one the test deployed.
  */
 const bot = (oracle: Address.Address) =>
-  Block.watch.pipe(
-    // One request per block: eth_sendRawTransaction.
-    Stream.mapEffect((head) =>
-      Effect.map(Tx.submit(set(head.number).at(oracle), { fields }), (pending) => ({
-        head,
-        pending,
-      })),
-    ),
-  );
+  // One request per block: eth_sendRawTransaction.
+  Block.refresh((head) =>
+    Effect.map(Tx.submit(set(head.number).at(oracle), { fields }), (pending) => ({
+      head,
+      pending,
+    })),
+  ).pipe(Stream.mapEffect(Effect.fromResult));
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint };
@@ -185,12 +183,14 @@ anvil("guides/fast-sending", (it) => {
         estimated: [
           "eth_estimateGas",
           "eth_getBlockByNumber",
+          "eth_getTransactionCount", // whether an earlier nonce is missing
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
         ],
         set: ["eth_sendRawTransaction"],
         several: [
           "eth_getBlockByNumber",
+          "eth_getTransactionCount", // whether an earlier nonce is missing
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
           "eth_sendRawTransaction",
@@ -208,7 +208,7 @@ anvil("guides/fast-sending", (it) => {
       const program = Effect.gen(function* () {
         const gas = yield* measure(calls, alice);
         const from = requests.requests.length;
-        // nothing is asked before the sends
+        // only whether the first contract is there, the first time
         const pending = yield* fire(calls, gas, fields);
         const submitting = asked(requests.requests, from);
         // The receipts afterwards, for both.
@@ -221,6 +221,7 @@ anvil("guides/fast-sending", (it) => {
       assert.deepStrictEqual(nonces, [nonces![0]!, nonces![0]! + 1]);
       assert.deepStrictEqual(submitting, [
         "eth_chainId",
+        "eth_getCode",
         "eth_getTransactionCount",
         "eth_sendRawTransaction",
         "eth_sendRawTransaction",

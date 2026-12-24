@@ -22,7 +22,9 @@ import { type Failed, plainOf } from "./parameters.ts";
 const hasTuple = (layout: Layout): boolean =>
   layout.kind === "tuple" || (layout.kind === "array" && hasTuple(layout.item));
 
-/** Whether Solidity packs the values of a type: no struct, and no array of items of no fixed size. */
+/**
+ * Whether Solidity packs the values of a type: no struct, and no array of items of no fixed size.
+ */
 const isPacked = (layout: Layout): boolean =>
   !hasTuple(layout) && !(layout.kind === "array" && layout.item.dynamic);
 

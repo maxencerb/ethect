@@ -135,8 +135,8 @@ the function returns, typed. A failure is one of `Fn.Failure<E, F>`, a revert de
 errors of the function the rule is written on: here the function given to `Fn.rules`. What it
 sees, and so what is kept, does not depend on which read asked first.
 
-A function with no rule is read past the cache: its reads make no memory, as before rules
-existed. A `balanceOf` costs what it cost. A read at a block hash has
+A function with no rule is read past the cache: its reads make no memory, and
+each asks the node. A read at a block hash has
 [its own rule](/reference/call/caching/#at-a-block-hash).
 
 ## Returns

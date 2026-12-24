@@ -168,11 +168,11 @@ member.
 `Transport.metrics`: the metrics of a transport, as values, for a program that reads them
 itself. `Transport.measured` updates three of them.
 
-| Field | Type | Name | Updated |
-| --- | --- | --- | --- |
-| `requests` | `Metric.Counter<number>` | `ethect_transport_requests` | by 1, when a request ends, with its `outcome` |
-| `duration` | `Metric.Histogram<Duration>` | `ethect_transport_duration` | with the time the request took, when it ends, with its `outcome` |
-| `failures` | `Metric.Counter<number>` | `ethect_transport_failures` | by 1, when a request fails, with `error` and `error.code` |
+| Field | Metric | Updated |
+| --- | --- | --- |
+| `requests` | `ethect_transport_requests`, a `Metric.Counter<number>` | by 1, when a request ends, with its `outcome` |
+| `duration` | `ethect_transport_duration`, a `Metric.Histogram<Duration>` | with the time the request took, when it ends, with its `outcome` |
+| `failures` | `ethect_transport_failures`, a `Metric.Counter<number>` | by 1, when a request fails, with `error` and `error.code` |
 
 The two others, `subscriptions` and `pushed`, are updated by
 [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/#metrics).
@@ -184,9 +184,9 @@ and its buckets double from 0.5 ms.
 
 - **It is asked for.** No transport records a metric by itself, and a program that does not
   name `Transport.measured` ships neither the metrics nor the wrap. Around `Transport.http` it
-  adds 6.3 kB to a minified bundle, 2.2 kB gzipped: 1.1 kB are
+  adds 6.3 kB to a minified bundle, 2.3 kB gzipped: 0.9 kB are
   [the wrap](/reference/transport/wrap/#behavior), and the rest is Effect's `Metric`. Around a
-  `Transport.fallback` it adds 5.7 kB, 2.1 kB gzipped.
+  `Transport.fallback` it adds 6.1 kB, 2.3 kB gzipped.
 - **It measures requests, and ships nothing of streams.** A program over HTTP that names it
   ships no code for subscriptions: those have
   [a wrap of their own](/reference/transport/measured-subscriptions/).

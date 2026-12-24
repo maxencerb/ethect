@@ -153,7 +153,7 @@ describe("a local signer signs", () => {
       const unreachable = yield* Effect.flip(onChain(Effect.fail(away)));
       assert.deepStrictEqual(
         [unreachable._tag, unreachable.reason, unreachable.message],
-        ["SignerError", "Disconnected", "The node could not be reached"],
+        ["SignerError", "Unknown", "The node could not be reached"],
       );
       const refusal = RpcError.fromWire({ code: -32000, message: "no chain today" });
       const refused = yield* Effect.flip(onChain(Effect.fail(refusal)));
@@ -305,7 +305,7 @@ anvil("a local signer signs a transaction", (it) => {
       const viem = { ...call, ...fields, chainId: ANVIL } as TransactionSerializable;
       assert.strictEqual(signed.raw, yield* Effect.promise(() => bob.viem.signTransaction(viem)));
       assert.deepStrictEqual(seen, [
-        ok(Transaction.digest({ ...call, ...fields, chainId: ANVIL })),
+        ok(Transaction.digestResult({ ...call, ...fields, chainId: ANVIL })),
       ]);
 
       // the address of one account, the key of another, through either way of signing elsewhere
@@ -313,7 +313,7 @@ anvil("a local signer signs a transaction", (it) => {
       const Device = Signer.make({
         address: bob.address,
         signTransaction: (transaction) =>
-          Effect.succeed(kms(carol)(ok(Transaction.digest(transaction)))),
+          Effect.succeed(kms(carol)(ok(Transaction.digestResult(transaction)))),
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),
       });
@@ -382,8 +382,15 @@ anvil("a local signer signs a transaction", (it) => {
         _tag: "ExecutionReverted",
         data: "0xdeadbeef",
       });
+      // a refusal says why, as one of a send does
+      const poor = yield* Effect.flip(sign({ ...pay(bob.address), value: 10n ** 30n }));
+      assert.strictEqual(poor._tag === "SignerError" && poor.reason, "InsufficientFunds");
+      // a type that needs what the fields do not hold: no node would take its bytes
       const unsigned = yield* Effect.flip(sign(pay(bob.address), { type: "eip7702" }));
-      assert.strictEqual(unsigned._tag === "TxUnsupported" && unsigned.reason, "signing");
+      assert.strictEqual(unsigned._tag === "SignerError" && unsigned.reason, "Unknown");
+      assert.match(unsigned.message, /authorizationList/);
+      const blobs = yield* Effect.flip(sign(pay(bob.address), { type: "eip4844" }));
+      assert.strictEqual(blobs._tag === "TxUnsupported" && blobs.reason, "signing");
       const other = yield* Effect.flip(sign(pay(bob.address), {}, bob.address));
       assert.strictEqual(other._tag === "SignerError" && other.reason, "Unauthorized");
     }).pipe(Effect.provide(Alice)),
@@ -427,7 +434,9 @@ anvil("signers that sign elsewhere send", (it) => {
         address: bob.address,
         signTransaction: (transaction) =>
           Effect.succeed(
-            Signature.toHex(ok(Secp256k1.sign(ok(Transaction.digest(transaction)), carol.key))),
+            Signature.toHex(
+              ok(Secp256k1.sign(ok(Transaction.digestResult(transaction)), carol.key)),
+            ),
           ),
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),
@@ -448,7 +457,7 @@ anvil("signers that sign elsewhere send", (it) => {
         address: bob.address,
         signTransaction: (transaction) => {
           asked.push(transaction);
-          return Effect.succeed(kms(bob)(ok(Transaction.digest(transaction))));
+          return Effect.succeed(kms(bob)(ok(Transaction.digestResult(transaction))));
         },
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),

@@ -6,15 +6,15 @@ description: The seven methods that change what the chain is and what its next b
 The seven methods that change what the chain is and what its next block holds: the chain id,
 the coinbase, the gas limit, the fees and two header fields.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setChainId`](#setchainid) | `anvil_setChainId` | `null` | Sets the chain id. |
-| [`setCoinbase`](#setcoinbase) | `anvil_setCoinbase` | `null` | Sets the address that receives block rewards. |
-| [`setBlockGasLimit`](#setblockgaslimit) | `anvil_setBlockGasLimit` | `boolean` | Sets the gas limit of the blocks to come. |
-| [`setMinGasPrice`](#setmingasprice) | `anvil_setMinGasPrice` | `null` | Sets the lowest gas price the node accepts. Refused once EIP-1559 is active. |
-| [`setNextBlockBaseFeePerGas`](#setnextblockbasefeepergas) | `anvil_setNextBlockBaseFeePerGas` | `null` | Sets the base fee of the next block. |
-| [`setNextBlockPrevRandao`](#setnextblockprevrandao) | `anvil_setNextBlockPrevRandao` | `null` | Sets the `prevRandao` of the next block. |
-| [`setNextBlockParentBeaconBlockRoot`](#setnextblockparentbeaconblockroot) | `anvil_setNextBlockParentBeaconBlockRoot` | `null` | Sets the parent beacon block root of the next block. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setChainId`](#setchainid) | `null` | Sets the chain id. |
+| [`setCoinbase`](#setcoinbase) | `null` | Sets the address that receives block rewards. |
+| [`setBlockGasLimit`](#setblockgaslimit) | `boolean` | Sets the gas limit of the blocks to come. |
+| [`setMinGasPrice`](#setmingasprice) | `null` | Sets the lowest gas price the node accepts. Refused once EIP-1559 is active. |
+| [`setNextBlockBaseFeePerGas`](#setnextblockbasefeepergas) | `null` | Sets the base fee of the next block. |
+| [`setNextBlockPrevRandao`](#setnextblockprevrandao) | `null` | Sets the `prevRandao` of the next block. |
+| [`setNextBlockParentBeaconBlockRoot`](#setnextblockparentbeaconblockroot) | `null` | Sets the parent beacon block root of the next block. |
 
 Each takes one parameter and returns an
 [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). None of them mines

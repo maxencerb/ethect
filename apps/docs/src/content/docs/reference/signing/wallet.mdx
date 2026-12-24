@@ -107,7 +107,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
-| `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
+| `SignerError` | `"UnknownChain"` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause` |
 
 ## Under the hood

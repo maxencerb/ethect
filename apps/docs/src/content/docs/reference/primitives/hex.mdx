@@ -348,7 +348,7 @@ const fast = Eth.getBlockReceipts("latest").pipe(Hex.withCheck("shape"));
   trusted to send hex where hex goes.
 - **What shape still refuses.** A value of another type, one with no `0x`, a hash or an address
   of another length, a missing field, a quantity that is no number: each fails with a
-  `CodecError`, as before.
+  `CodecError`.
 - **What shape lets in.** A hash, an address or bytes with a character that is no hex digit.
   The type does not say more: a `Hex.Hex` is `` `0x${string}` ``. Use `"strict"` for a node you
   do not trust, and before you put such a value into HTML or a URL without escaping it.

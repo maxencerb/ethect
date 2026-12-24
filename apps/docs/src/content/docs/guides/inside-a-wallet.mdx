@@ -1,32 +1,35 @@
 ---
 title: Inside a wallet's browser
-description: A page opened in the app of a wallet has no wallet to pick. One effect connects it when it opens, and the same effect restores the last connection in any other browser.
+description: A page opened in the app of a wallet has no wallet to pick. It is connected when it opens, and the same layer restores the last connection in any other browser.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 People open your page in the browser of their wallet's app: Coinbase Wallet, MetaMask, Rainbow.
 There is no wallet to pick there, and they expect to be connected.
-Run [`Connection.reconnect`](/reference/connection/connect/#reconnect) once, when the page opens:
-it connects them.
+[`Connection.remembered`](/reference/connection/remembered/) connects them when the page opens.
 
-```ts {6} uses="guides/ssr/ethect.tsx"
-import { Connection } from "@ethect/core";
-import { runtime } from "./ethect";
+```ts {6}
+import { Layer } from "effect";
+import { Connection, Wallets } from "@ethect/core";
 
-// When the page opens. In a wallet's browser, it connects that wallet.
+// In a wallet's browser, it connects that wallet.
 // Elsewhere, it restores the last connection.
-runtime.runFork(Connection.reconnect);
+export const App = Connection.remembered().pipe(
+  Layer.provideMerge(Wallets.browser),
+);
 ```
 
-Take the `ethect.tsx` of [Render on the server](/guides/ssr/#the-setup), with or without a server:
-it already ends with this line. It also keeps the connection in a cookie, so a user who said no is
-not asked again at the next visit.
+It runs [`Connection.reconnect`](/reference/connection/connect/#reconnect) once, which is what connects
+them. It also keeps the connection in a cookie, so a user who said no is not asked again at the next
+visit.
+
+The `ethect.tsx` of [Let the user pick a wallet](/guides/wallet-selection/#the-setup) has this line.
 
 `Account` then shows the connection. Its `WalletPicker.tsx` is the one of
 [Let the user pick a wallet](/guides/wallet-selection/).
 
-```tsx title="Account.tsx" {8,17,21-24} uses="guides/ssr/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
+```tsx title="Account.tsx" {8,17,21-28} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
 import { Address, Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
 import { WalletPicker } from "./WalletPicker";
@@ -49,7 +52,11 @@ export function Account() {
   }
   // The user said no, or left. One button, and no list.
   if (host) {
-    return <button onClick={() => void run(Connection.connect(host))}>Connect {host.name}</button>;
+    return (
+      <button onClick={() => void run(Connection.connect(host))}>
+        Connect {host.name}
+      </button>
+    );
   }
   return <WalletPicker />;
 }
@@ -84,8 +91,8 @@ A user can refuse the prompt, or click Disconnect later. The state then names th
 
 `reconnect` does not ask that wallet again. A click on your button does, and clears `left`.
 
-`left` is part of the state. Without [the cookie](/guides/ssr/#the-setup), a reload forgets it, and
-the wallet prompts again.
+`left` is part of the state, and [`Connection.remembered`](/reference/connection/remembered/) keeps it
+in the cookie. Without the cookie, a reload forgets it, and `reconnect` prompts again.
 
 ## Which wallets are recognized
 
@@ -100,6 +107,9 @@ wallet's provider say, and asks the wallet nothing.
 
 A wallet that is not recognized is listed as usual, and costs its user one click. The rule is
 strict on purpose: a browser extension taken for a host would prompt as the page loads.
+
+Safe\{Wallet} opens your page in a frame, and takes two layers of its own:
+[An app inside Safe\{Wallet}](/guides/inside-a-safe/).
 
 ### Add one
 
@@ -198,5 +208,5 @@ user connected or disconnected a wallet meanwhile. A host that did not answer, a
 provider later, waits for a click.
 
 `host` says which wallet to ask. It proves nothing about the user or the app, since any page or
-extension can set these marks. What an account may do is proved by a
-[signature](/reference/signature/verify-message/).
+extension can set these marks. A user proves that an account is theirs when they
+[sign in](/guides/sign-in/).

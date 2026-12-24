@@ -8,9 +8,8 @@ decoded logs of the event.
 
 ## Usage
 
-```ts {5-9,13,14}
-import { Abi, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {4-8,12,13}
+import { Abi, Ev, type Tx } from "@ethect/core";
 
 // event Transfer(address indexed from, address indexed to, uint256 value)
 class Transfer extends Ev.make("Transfer", {
@@ -19,7 +18,7 @@ class Transfer extends Ev.make("Transfer", {
   value: Abi.uint256,
 }) {}
 
-const moved = (receipt: Receipt.Receipt) => {
+const moved = (receipt: Tx.Receipt) => {
   let total = 0n;
   for (const transfer of Ev.decode(Transfer, receipt.logs)) {
     total += transfer.value; // transfer.from, transfer.to, transfer.log

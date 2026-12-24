@@ -100,7 +100,7 @@ const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
       TransportError: () => Effect.succeed("The node did not answer"),
     }),
   );
-// Effect<string, TxDropped | TxUnsupported | …, Sender | Transport>
+// Effect<string, TxDropped | TxLost | TxUnsupported | …, Sender | Transport>
 ```
 
 - **`.pipe(a, b, c)`** applies `a`, then `b`, then `c` to the value on its left.
@@ -143,6 +143,40 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
   secrets from the environment with `Config.Redacted`, so neither is ever a plain string.
 - **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
 
+### The compiler names what is missing
+
+A program that lacks something does not compile where it runs, at `Effect.runPromise`. The last
+line of the error names a service:
+
+```txt
+Type 'HttpClient' is not assignable to type 'never'
+```
+
+Run without a type check, the program stops with `Service not found: effect/HttpClient`. On a
+`ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
+
+| It names | Provide |
+| --- | --- |
+| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node |
+| `HttpClient` | `FetchHttpClient.layer`, after the transport |
+| `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
+| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
+| `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
+| `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
+| `Connection` | [`Connection.remembered()`](/reference/connection/remembered/), or [`Connection.layer()`](/reference/connection/layer/) in a test |
+| `Wallets` | [`Wallets.browser`](/reference/wallets/), after the connection |
+| `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
+| `Scope` | nothing: pipe the program to `Effect.scoped` |
+| `unknown` | nothing: fix the error above it first, most often a write without `Tx.send` |
+
+- **A write without `Tx.send`** is a call that is not sent. Under `yield*` it has an error of its own:
+  `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator`.
+- **Order matters.** A layer gets what it needs from the layers provided after it:
+  `program.pipe(Effect.provide(Transport.layer(chain)), Effect.provide(FetchHttpClient.layer))`. In
+  the other order, the transport still lacks its `HttpClient`.
+- **One at a time.** That line names one service of several, and the line above it lists them:
+  `Type 'Sender | Transport'`. Add a layer, and read the next one.
+
 ## Run it at the edge
 
 `Effect.runPromise` turns a program that needs nothing more into a `Promise`. Call it once,
@@ -152,7 +186,7 @@ where your code meets the outside.
 | --- | --- |
 | a script | with `Effect.runPromise`, once, at the end of the file |
 | an app that runs effects from event handlers | on a `ManagedRuntime` built once: see [the setup of the wallet picker](/guides/wallet-selection/#the-setup) |
-| a server | with `Effect.runPromise` in each handler: see [Render on the server](/guides/ssr/#reading-on-the-server) |
+| a server | on a `ManagedRuntime` built once, with what belongs to a visitor provided for each request: see [Render on the server](/guides/ssr/#reading-on-the-server) |
 | a test | with `it.effect` of `@effect/vitest`: see [Testing](/guides/testing/) |
 
 A layer is built where it is provided. Provide the transport once, around the whole program:
@@ -171,7 +205,8 @@ a node.
   <Request to="program">`Effect.runPromise`: the program starts</Request>
   <Request to="program">`Signer.address`: nothing, the address is computed from the key</Request>
   <Request to="node" method="eth_call">the read: `balanceOf(me)` at `USDC`</Request>
-  <Request to="node">`Tx.send`: the fees of `transfer(TO, amount)`</Request>
+  <Request to="node" method="eth_getCode">`Tx.send`: is there a contract at `USDC`? Once per contract</Request>
+  <Request to="node">the fees of `transfer(TO, amount)`</Request>
   <Request to="node" method="eth_estimateGas" />
   <Request to="node" method="eth_sendRawTransaction" />
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each block until it is mined">asked first</Request>

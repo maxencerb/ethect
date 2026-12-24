@@ -4,13 +4,19 @@ import { hereOf } from "../transport/here.ts";
 import { type Error, Transport } from "../transport/service.ts";
 import { ask } from "./ask.ts";
 import { chainOf, moving } from "./chain.ts";
+import { perTransport } from "./perTransport.ts";
 import { shared } from "./shared.ts";
 
 /** What asks each transport that was given for no chain. */
-const questions = new WeakMap<Transport["Service"], Effect.Effect<Effect.Effect<number, Error>>>();
+const questionOf = perTransport((transport) =>
+  shared(
+    Effect.provideService(ask(ethChainId()), Transport, transport),
+    (exit) => Exit.isSuccess(exit) && !moving(transport),
+  ),
+);
 
 /**
- * The chain id of the transport in context. A transport given for a chain, by
+ * Reads the chain id of the transport in context. A transport given for a chain, by
  * `Transport.layer` or `Transport.chains`, is on that chain once its node was
  * checked: whoever asks waits for the check, and nothing is sent after it. A
  * node on another chain fails with `WrongChain`.
@@ -24,13 +30,5 @@ const questions = new WeakMap<Transport["Service"], Effect.Effect<Effect.Effect<
 export const chainId: Effect.Effect<number, Error, Transport> = Transport.use((transport) => {
   const chain = chainOf(transport);
   if (chain !== undefined) return Effect.as(hereOf(transport) ?? Effect.void, chain.id);
-  let question = questions.get(transport);
-  if (question === undefined) {
-    question = shared(
-      Effect.provideService(ask(ethChainId()), Transport, transport),
-      (exit) => Exit.isSuccess(exit) && !moving(transport),
-    );
-    questions.set(transport, question);
-  }
-  return Effect.flatten(question);
+  return Effect.flatten(questionOf(transport));
 });

@@ -7,8 +7,10 @@
 import { Context, Effect } from "effect";
 import { Write } from "../contract/internal/bound.ts";
 import type * as Call from "../call/Call.ts";
+import { type Delegating as Request, delegating } from "../delegation/request.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
+import { Authorizer } from "../signer/service.ts";
 import type { Fields, SendOptions } from "./Tx.ts";
 import { merge } from "../internal/merge.ts";
 
@@ -26,32 +28,79 @@ const said =
     Effect.updateService(effect, Options, (options) => merge(options, more));
 
 /**
- * How deep the transactions sent inside must be before a send gives their receipts: a number,
- * `"safe"` or `"finalized"`. The key `confirmations` of `Tx.send` and `Tx.wait`.
+ * Option: how deep the transactions sent inside must be before a send gives their receipts: a
+ * number, `"safe"` or `"finalized"`. The key `confirmations` of `Tx.send` and `Tx.wait`.
  */
 export const confirmations = (depth: number | "safe" | "finalized") =>
   said({ confirmations: depth });
 
-/** How the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and `Tx.plan`. */
+/**
+ * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and
+ * `Tx.plan`.
+ */
 export const batch = (mode: "auto" | "atomic" | "never") => said({ batch: mode });
 
-/** The account that sends inside: the key `from` of `Tx.send`, `Tx.plan` and `Tx.submit`. */
+/**
+ * Option: the account that sends inside: the key `from` of `Tx.send`, `Tx.plan` and `Tx.submit`.
+ */
 export const from = (account: Address.Address) => said({ from: account });
 
-/** The EIP-5792 capabilities asked of the wallet inside: the key `capabilities` of `Tx.send` and `Tx.submit`. */
+/**
+ * Option: the EIP-5792 capabilities asked of the wallet inside: the key `capabilities` of `Tx.send`
+ * and `Tx.submit`.
+ */
 export const capabilities = (asked: WalletCapabilities.Request) => said({ capabilities: asked });
 
 /**
- * Transaction fields for what is sent inside, nonce, gas and fees: what is set is not
+ * Option: the transaction fields for what is sent inside, nonce, gas and fees: what is set is not
  * estimated. The key `fields` of `Tx.send` and `Tx.submit`.
  */
 export const fields = (set: Fields | ReadonlyArray<Fields>) => said({ fields: set });
 
 /**
- * The call, with ether: only the call of a payable function takes some. It changes the call,
- * so it is piped before the verb: `Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send)`.
+ * Option: the ether sent with a call. Only the call of a payable function takes some, or the
+ * deployment of a payable constructor. It changes the call, so it is piped before the verb:
+ * `Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send)`.
  */
 export const value =
   (wei: bigint) =>
-  <A, E, F>(call: Call.Write<A, E, "payable", F>): Call.Write<A, E, "payable", F> =>
+  <C extends Call.Write<any, any, "payable", any> | Call.Creation<any, "payable", any>>(
+    call: C,
+  ): C =>
     new Write(call.to, call.data, wei) as never;
+
+/**
+ * What `Tx.delegate` said, for the account and the chain of a submit. It is no key of the
+ * options: an option cannot change what a verb requires, and this one needs an `Authorizer`.
+ */
+export const Delegating: Context.Reference<
+  ((account: Address.Address, chainId: number) => Request) | undefined
+> = Context.Reference<((account: Address.Address, chainId: number) => Request) | undefined>(
+  "@ethect/core/Tx/Delegating",
+  { defaultValue: () => undefined },
+);
+
+/**
+ * Has the account that sends take the code of the contract at `address` in the same transaction,
+ * before its calls run (EIP-7702). It is piped after one send or one submit: of several
+ * transactions, the first carries it. The delegation stays when the calls revert. Piped after
+ * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
+ * calls run on an account that has the code.
+ *
+ * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
+ * does nothing else.
+ *
+ * It needs a signer with a key: a wallet is no `Authorizer`, and signs no authorization a page
+ * suggests.
+ *
+ * ```text
+ * service   Authorizer, with what the send needs
+ * RPC       what the send asks, its gas asked twice: with the authorization and without it
+ * ```
+ */
+export const delegate =
+  (address: Address.Address) =>
+  <A, E, R>(send: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Authorizer> =>
+    Authorizer.use((authorizer) =>
+      Effect.provideService(send, Delegating, delegating(authorizer, address)),
+    );

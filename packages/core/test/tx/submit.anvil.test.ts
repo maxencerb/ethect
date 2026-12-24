@@ -141,7 +141,7 @@ anvil("Tx.submit: a call that would revert", (it) => {
       );
       assert.strictEqual(
         error.message,
-        `The call at index 0 reverted: ERC4626ExceededMaxDeposit(receiver: ${alice}, assets: 101, max: 100)`,
+        `deposit(101, ${alice}) at ${vault} reverted: ERC4626ExceededMaxDeposit(receiver: ${alice}, assets: 101, max: 100)`,
       );
       assert.strictEqual(sent(requests), 0);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);

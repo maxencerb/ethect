@@ -1,0 +1,105 @@
+---
+title: Delegation.set, revoke
+description: The account that sends delegates to a contract, or to nothing, in a transaction that does nothing else.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+The account that sends delegates to a contract, or to nothing, in a transaction that does
+nothing else.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Delegation.set(delegate)`](#set) | function | The account delegates to a contract. |
+| [`Delegation.revoke`](#revoke) | effect | The account delegates to nothing: its code goes away. |
+
+## Usage
+
+### set
+
+```ts {5}
+import { Effect } from "effect";
+import { Delegation } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const receipt = yield* Delegation.set(Delegation.simple7702.address);
+  return receipt.transactionHash;
+});
+```
+
+You rarely need `set`. [`Delegation.batching`](/reference/delegation/batching/) delegates in the
+first batch, and [`Tx.delegate`](/reference/tx/options/#delegate) in the transaction of a call.
+Use `set` to replace a contract, or to delegate ahead of time.
+
+### revoke
+
+```ts {5}
+import { Effect } from "effect";
+import { Delegation } from "@ethect/core";
+
+const stop = Effect.gen(function* () {
+  const receipt = yield* Delegation.revoke;
+  return receipt.transactionHash;
+});
+```
+
+`Delegation.revoke` delegates to nothing: the account has no code any more. It is an effect, and
+takes no argument. It is for one chain: run it on each chain where the account delegates.
+
+**What the contract wrote in the storage of the account stays**, and the next contract reads it
+as its own. An owner the last one added may be an owner for the next. Before you replace a
+contract, read what it stores. `simple7702` stores nothing.
+
+### From another account
+
+The options of a send are piped after it.
+
+```ts {5}
+import { type Address, Delegation, Tx } from "@ethect/core";
+
+const upgrade = (account: Address.Address) =>
+  Delegation.set(Delegation.simple7702.address).pipe(
+    Tx.from(account),
+    Tx.confirmations(2),
+  );
+```
+
+## Returns
+
+`Effect<Receipt, Tx.Failure<never>, Signer.Sender | Signer.Authorizer | Transport.Transport>`
+
+The receipt of the transaction.
+
+## Parameters
+
+### delegate
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+The contract. Its code can [move everything the account holds](/guides/batch-from-a-key/#choose-the-contract).
+
+## Behavior
+
+- **Nothing is called.** The transaction goes to the zero address, with no ether and no data.
+- **It replaces what the account delegates to**, whatever it is.
+- **It does not look at the contract.** An address with no code is accepted by the chain, and
+  the account then runs nothing.
+- **It takes two nonces**: one for the transaction, one for the authorization.
+
+## Errors
+
+It fails as [`Tx.send`](/reference/tx/send/) does. A node that ignores authorizations in its
+estimate gives `Tx.Unsupported` `"gas"`: set the gas with `Tx.fields({ gas: 200_000n })`.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
+  <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+  <Request to="program">the authorization is signed for the nonce `n + 1`. `revoke` signs for the zero address</Request>
+  <Request to="node" method="eth_sendRawTransaction(raw)">the transaction, of type `eip7702`</Request>
+  <Request to="node" method="eth_getTransactionReceipt(hash)">the receipt</Request>
+</Requests>
