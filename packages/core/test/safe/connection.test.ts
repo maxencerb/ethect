@@ -67,6 +67,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
         wallet: "safe",
         accounts: [safe],
         chainId: 1,
+        host: true,
       });
       assert.strictEqual(waited, 0);
     }).pipe(Effect.provide(app(around(undefined, { getSafeInfo: () => info }), remembered))),
