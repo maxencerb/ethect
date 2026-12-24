@@ -177,6 +177,8 @@ const make = Effect.fnUntraced(function* (
   const { arrival, inTurn, over } = First.make({
     read: arrivalOf(account, bundler.chainId),
     stays: deployment !== undefined,
+    refused: (error) => Predicate.isTagged(error, "UserOperationRefused"),
+    away: lanes.forget,
     ended: (hash) =>
       Effect.andThen(givenFirst(hash), settled(handleOf(hash), { errors: [] }, {})).pipe(
         Effect.catchTags({ TxReverted: () => Effect.void, TxDropped: () => Effect.void }),

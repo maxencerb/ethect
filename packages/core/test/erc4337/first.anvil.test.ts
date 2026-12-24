@@ -266,6 +266,29 @@ anvil("The first operation of an account", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
+  it.effect("goes again when a reorganization takes the account away: the same send does it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* Tx.send(giving(token, me, 0n));
+        yield* Tx.send(Token(token).mint(me, 1n));
+        yield* node.request("anvil_rollback", [2]);
+        assert.strictEqual(yield* node.request("eth_getCode", [me, "latest"]), "0x");
+        yield* Effect.all([Tx.send(giving(token, me, 4n)), Tx.send(Token(token).mint(me, 1n))], {
+          concurrency: "unbounded",
+        });
+      }).pipe(Effect.provide(Mine()), provide);
+      // those the bundler refused, then one that deploys the account, and the other after it
+      assert.deepStrictEqual(deploying(operations).slice(0, 2), [true, false]);
+      assert.deepStrictEqual(deploying(operations).slice(-2), [true, false]);
+      assert.strictEqual(deploying(operations).filter(Boolean).length, 2);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
   it.effect("when it is lost for good, runs no more once a signer built again sent another", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;

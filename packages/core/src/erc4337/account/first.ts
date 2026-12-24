@@ -12,6 +12,8 @@
  *                           is asked to sign them, until that operation is over
  *   it ran, or reverted     the account is there: they go
  *   it was dropped          the next one is the first
+ * the account was there,    its code is read again. A reorganization may have taken away the block
+ * and refuses a send        that deployed it: the send then starts again, and deploys it
  * ```
  */
 import { Data, Effect, Semaphore } from "effect";
@@ -19,8 +21,8 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type { Arrival } from "../operation/prepare.ts";
 
 /**
- * An account that was there is no more: somebody took back the code a key delegated to. The send
- * that finds it starts again, in turn.
+ * An account that was there is no more: somebody took back the code a key delegated to, or the
+ * block that deployed it is gone. The send that finds it starts again, in turn.
  */
 export class Away extends Data.TaggedError("Away") {}
 
@@ -39,6 +41,8 @@ export const make = <E, R>({
   read,
   stays,
   ended,
+  refused,
+  away,
 }: {
   /** Asks the chain what puts the account there. */
   readonly read: Effect.Effect<Arrival, E, R>;
@@ -49,6 +53,10 @@ export const make = <E, R>({
   readonly stays: boolean;
   /** Waits for the end of an operation. */
   readonly ended: (hash: Hash.Hash) => Effect.Effect<unknown, E, R>;
+  /** Whether a send failed because its operation was refused: nothing of it was sent. */
+  readonly refused: (error: unknown) => boolean;
+  /** An account that was there is no more: what was known of it is to be forgotten. */
+  readonly away: () => void;
 }): First<E, R> => {
   const turn = Semaphore.makeUnsafe(1);
   let there = false;
@@ -64,6 +72,16 @@ export const make = <E, R>({
           }),
         ),
   );
+
+  /** Whether an account that was there is no more, as the chain says it now. */
+  const isAway = Effect.suspend(() => {
+    there = false;
+    return Effect.match(arrival, {
+      // the next send asks again
+      onFailure: () => false,
+      onSuccess: ({ factory }) => factory !== undefined,
+    });
+  });
 
   const over = (hash: Hash.Hash, ran: boolean) => {
     if (first !== hash) return;
@@ -96,9 +114,15 @@ export const make = <E, R>({
           found.factory === undefined ? Effect.succeed(found) : Effect.fail(new Away()),
         ),
       ).pipe(
-        Effect.catchIf(
-          (error) => error instanceof Away,
-          () => Effect.succeed(undefined),
+        Effect.catch((error) =>
+          Effect.flatMap(
+            error instanceof Away
+              ? Effect.succeed(true)
+              : refused(error)
+                ? isAway
+                : Effect.succeed(false),
+            (gone) => (gone ? Effect.sync(away) : Effect.fail(error)),
+          ),
         ),
       ) as Effect.Effect<Hash.Hash | undefined, E2, R | R2>;
       return Effect.gen(function* () {
