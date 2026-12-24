@@ -45,6 +45,7 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `"TxLost"` | `submit`, `wait`, `send` | nobody knows how it ended |
 | [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | the signer, or the node, cannot do this |
+| [`Tx.NoContract`](#txnocontract) | `"TxNoContract"` | `plan`, `submit`, `send` | there is no contract at the address of the call |
 | [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | an argument is no value of its type |
@@ -339,6 +340,29 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 
+## Tx.NoContract
+
+There is no contract at the address of a call. That call was not signed.
+
+A chain accepts such a call: it succeeds, does nothing, and the address keeps the ether. The
+usual causes are a transport on another chain, a wrong address, or a contract deployed a moment
+ago that the node does not have yet.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `to` | [`Address.Address`](/reference/primitives/address/) | the address with no code |
+| `chainId` | `number` | the chain the call was for |
+| `message` | `string` | both, with the name of the chain when the transport was given for one, and what to check |
+
+```text
+There is no contract at 0x… on chain 1 (Ethereum), so the call was not sent. Check the address and the chain of the transport. If it was just deployed, the node may not have it yet.
+```
+
+In a `Tx.send` of several signatures, the ones before it may be in a block. The send then fails
+with a [`Tx.Partial`](#txpartial): its `cause` is this failure, and its `receipts` are theirs.
+
+Which calls are checked, and when, is in [`Tx.submit`](/reference/tx/submit/#is-there-a-contract).
+
 ## Tx.Partial
 
 A list was stopped half way: the calls before `failedAt` went out, and that one did not. The
@@ -349,7 +373,7 @@ user said no to the second signature, or the node refused the third transaction 
 | `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | all that went out: it can be waited for |
 | `receipts` | `ReadonlyArray<Receipt>` | the receipts of those in a block already. Empty from a key, which sends several before any is mined |
 | `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
-| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
+| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.NoContract`](#txnocontract), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
 | `message` | `string` | `1 call went out, and the call at index 1 did not: ` and the message of the `cause` |
 
 A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its

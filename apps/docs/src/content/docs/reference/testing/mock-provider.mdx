@@ -159,6 +159,12 @@ const reverting = MockProvider.handler(Eth.call, () =>
 The program sees an [`RpcError`](/reference/errors/rpc-error/) with the reason that code has,
 here `ExecutionReverted` with its `data`.
 
+### A mock of a node that takes a send
+
+A send asks `eth_getCode` first. Answer it with any code, such as `0x01`, or leave the handler
+out. An answer of `0x` stops the send with
+[`TxNoContract`](/reference/tx/submit/#is-there-a-contract).
+
 ### Anything else
 
 A `Handler` is a plain object, so a method without a definition, or an answer you want to

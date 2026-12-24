@@ -641,7 +641,8 @@ export const guides = {
     paths: [
       {
         label: "First block",
-        summary: "Open the block stream and fetch the starting nonce before the bot’s first send.",
+        summary:
+          "Open the block stream, check the contract and fetch the starting nonce before the bot’s first send.",
         exchange: {
           moves: [
             [0, "send", "Chain ID? →", "WebSocket"],
@@ -650,20 +651,22 @@ export const guides = {
             [4.45, "receive", "← Listening", "ID 0x7"],
             [6, "send", "Head? →", "latest"],
             [7.45, "receive", "← Head", "#104"],
-            [9, "send", "Nonce? →", "pending"],
-            [10.45, "receive", "← Nonce", "7"],
-            [12, "local", "Bot", "set(104n)"],
-            [13.45, "sign", "Sign locally", "Nonce 7"],
-            [15, "send", "Submit →", "Signed bytes"],
-            [16.45, "receive", "← Tx hash", "0xa1…7e"],
+            [9, "send", "Contract? →", "ORACLE"],
+            [10.45, "receive", "← Code", "0x60…"],
+            [12, "send", "Nonce? →", "pending"],
+            [13.45, "receive", "← Nonce", "7"],
+            [15, "local", "Bot", "set(104n)"],
+            [16.45, "sign", "Sign locally", "Nonce 7"],
+            [18, "send", "Submit →", "Signed bytes"],
+            [19.45, "receive", "← Tx hash", "0xa1…7e"],
           ],
           slots: [
             ["Head", [8.85, "#104"]],
-            ["Nonce", [11.8, "7"]],
-            ["Requests", [0, "1"], [3, "2"], [6, "3"], [9, "4"], [15, "5"]],
+            ["Nonce", [14.8, "7"]],
+            ["Requests", [0, "1"], [3, "2"], [6, "3"], [9, "4"], [12, "5"], [18, "6"]],
           ],
         },
-        names: ["Chain", "Watch", "Read", "Nonce", "Sign", "Hash"],
+        names: ["Chain", "Watch", "Read", "Code", "Nonce", "Sign", "Hash"],
         steps: [
           ["Transport", "Check mainnet’s chain ID when the WebSocket layer starts.", "eth_chainId"],
           [
@@ -675,6 +678,11 @@ export const guides = {
             "Program",
             "Once the subscription is open, read the current block. Here the bot starts at block 104.",
             "Read latest head",
+          ],
+          [
+            "Node",
+            "Say once, before the first send, that there is a contract at `ORACLE`.",
+            "eth_getCode",
           ],
           ["Node", "Give the signer its starting nonce from the pending count.", "Pending nonce"],
           [

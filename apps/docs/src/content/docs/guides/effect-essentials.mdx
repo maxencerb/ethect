@@ -171,7 +171,8 @@ a node.
   <Request to="program">`Effect.runPromise`: the program starts</Request>
   <Request to="program">`Signer.address`: nothing, the address is computed from the key</Request>
   <Request to="node" method="eth_call">the read: `balanceOf(me)` at `USDC`</Request>
-  <Request to="node">`Tx.send`: the fees of `transfer(TO, amount)`</Request>
+  <Request to="node" method="eth_getCode">`Tx.send`: is there a contract at `USDC`? Once per contract</Request>
+  <Request to="node">the fees of `transfer(TO, amount)`</Request>
   <Request to="node" method="eth_estimateGas" />
   <Request to="node" method="eth_sendRawTransaction" />
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each block until it is mined">asked first</Request>

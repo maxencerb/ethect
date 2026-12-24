@@ -37,6 +37,7 @@ export const DepositFailure = Schema.Union([
   Err.schema(Tx.Dropped),
   Err.schema(Tx.Lost),
   Err.schema(Tx.Unsupported),
+  Err.schema(Tx.NoContract),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
   Err.schema(Signer.Error),
@@ -166,6 +167,7 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
     TxDropped: ({ reason }) => (reason === "cancelled" ? "You cancelled it" : "It will not be mined"),
     TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
+    TxNoContract: ({ to, chainId }) => `No contract at ${to} on chain ${chainId}`,
     TxPartial: ({ failedAt }) => `Only the first ${failedAt} went out`,
     SignerRejected: () => "You declined in your wallet",
     SignerError: ({ reason, cause }) =>
