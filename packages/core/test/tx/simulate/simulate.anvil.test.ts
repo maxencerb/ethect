@@ -550,7 +550,7 @@ anvil("Tx.simulate", (it) => {
           { calls: encoded.map(({ to, data }) => ({ from: alice, to: to!, data })) },
         ],
       });
-      assert.deepStrictEqual(
+      assert.deepStrictEqual<ReadonlyArray<bigint>>(
         gas,
         block!.calls.map(({ gasUsed }) => (gasUsed * 3n) / 2n),
       );

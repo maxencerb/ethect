@@ -281,7 +281,7 @@ describe("a read run as an effect: what it gives", () => {
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
-        `balanceOf: it returned no data: there may be no contract at ${TOKEN}`,
+        `balanceOf: it returned no data: there may be no contract at ${TOKEN}, or the one there does not return what the ABI says`,
       );
       // a function that returns nothing reads nothing: no data is its answer
       assert.isUndefined(yield* reader.provide(Probe(TOKEN).fail()));

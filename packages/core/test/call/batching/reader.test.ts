@@ -1088,7 +1088,7 @@ describe("a state call read with an override", () => {
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
-        `getChainId: it returned no data: there may be no contract at ${MULTICALL3}`,
+        `getChainId: it returned no data: there may be no contract at ${MULTICALL3}, or the one there does not return what the ABI says`,
       );
     }),
   );

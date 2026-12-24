@@ -288,6 +288,24 @@ describe("the types of the state of the chain", () => {
       Effect.Effect<bigint, ReadError, Needs>
     >();
   });
+
+  it("gives each shape of a value that is a call or a list, or a call or raw bytes", () => {
+    const some = (known: boolean) => {
+      const read = { to: TOKEN, data: balanceOf(user) };
+      return Call.all({
+        list: known ? read : [],
+        bytes: known ? read : Call.raw({ to: TOKEN, data: "0x70a08231" }),
+      });
+    };
+    type Read = Effect.Success<ReturnType<typeof some>>;
+    expectTypeOf<Read["list"]>().toEqualTypeOf<bigint | ReadonlyArray<unknown>>();
+    expectTypeOf<Read["bytes"]>().toEqualTypeOf<bigint | Hex.Hex>();
+    const calls = (known: boolean) =>
+      Call.all({ list: known ? Call.balance(user) : [user].map((of) => Call.balance(of)) });
+    expectTypeOf<Effect.Success<ReturnType<typeof calls>>["list"]>().toEqualTypeOf<
+      bigint | ReadonlyArray<bigint>
+    >();
+  });
 });
 
 describe("the types of Call.batching", () => {

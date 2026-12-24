@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Latch } from "effect";
 import { encodeErrorResult } from "viem";
 import {
   Address,
   Call,
+  Erc20,
   type Hex,
   Revert,
   RpcError,
@@ -562,4 +563,92 @@ describe("Tx.simulate: what a node answers", () => {
     // and what was given is not changed
     assert.strictEqual(stateOverride[alice]?.code, "0x00");
   });
+});
+
+describe("Tx.simulate: the code of tokens that returned nothing", () => {
+  const [first, second] = [made(2), made(3)];
+  const approvals = [Erc20(first).approve(bob, 1n), Erc20(second).approve(bob, 1n)] as const;
+  const silent = () => block(simulated({}), simulated({}));
+
+  it.effect("fails with what the node said when it does not give the code", () =>
+    Effect.gen(function* () {
+      // "no code" and "there is code" would both be a guess, and the second a false success
+      for (const said of [
+        refusal(-32000, "missing trie node"),
+        new TransportError.TransportError({
+          reason: { _tag: "Unreachable" },
+          message: "no answer",
+        }),
+      ]) {
+        const { provide } = node({ eth_simulateV1: silent, eth_getCode: () => said });
+        const failure = yield* Effect.flip(
+          Tx.simulate(approvals, { from: alice, method: "simulateV1" }).pipe(provide),
+        );
+        assert.strictEqual(failure, said);
+      }
+    }),
+  );
+
+  it.effect("asks for no code after a call that failed, whose revert is the failure", () =>
+    Effect.gen(function* () {
+      const reverted = simulated({ error: { code: 3, message: "reverted", data: "0xdeadbeef" } });
+      const { provide, requests } = node({
+        eth_simulateV1: () => block(reverted, simulated({})),
+        // a node without the state of the block: its refusal would hide the revert
+        eth_getCode: () => refusal(-32000, "missing trie node"),
+      });
+      const failure = yield* Effect.flip(
+        Tx.simulate(approvals, { from: alice, method: "simulateV1" }).pipe(provide),
+      );
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.strictEqual(failure.call, 0);
+      assert.deepStrictEqual(requests, ["eth_simulateV1"]);
+    }),
+  );
+
+  it.effect("asks for the code of the sender once, when the sender is what was called", () =>
+    Effect.gen(function* () {
+      const calls = [Erc20(alice).approve(bob, 1n), Erc20(alice).approve(bob, 2n)] as const;
+      const empty = `0x${`01${"00".repeat(12)}`.repeat(2)}` as Hex.Hex;
+      const bare = node({ eth_call: () => empty });
+      const failure = yield* Effect.flip(Tx.simulate(calls, { from: alice }).pipe(bare.provide));
+      assert.strictEqual(
+        failure.message,
+        `approve: it returned no data: there was no contract at ${alice} before these calls`,
+      );
+      assert.deepStrictEqual(bare.requests, ["eth_getCode", "eth_call"]);
+      // a token that is the sender: what it is asked with is its code too
+      const token = node({
+        eth_getCode: () => "0x00",
+        eth_call: () => empty,
+        eth_simulateV1: silent,
+      });
+      const { results } = yield* Tx.simulate(calls, { from: alice }).pipe(token.provide);
+      assert.deepStrictEqual(results, [true, true]);
+      assert.deepStrictEqual(token.requests, ["eth_getCode", "eth_call", "eth_simulateV1"]);
+    }),
+  );
+
+  it.effect("asks for the code of each address at once", () =>
+    Effect.gen(function* () {
+      const both = yield* Latch.make();
+      let asked = 0;
+      const transport = Transport.Transport.of({
+        request: (method) =>
+          method === "eth_simulateV1"
+            ? Effect.succeed(silent())
+            : Effect.suspend(() => {
+                asked += 1;
+                // the first is answered once the second is asked
+                return Effect.as(asked === 2 ? both.open : both.await, "0x00");
+              }),
+      });
+      const { results } = yield* Tx.simulate(approvals, {
+        from: alice,
+        method: "simulateV1",
+      }).pipe(Effect.provideService(Transport.Transport, transport));
+      assert.deepStrictEqual(results, [true, true]);
+      assert.strictEqual(asked, 2);
+    }),
+  );
 });

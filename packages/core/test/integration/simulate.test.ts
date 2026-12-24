@@ -1,6 +1,6 @@
 import { afterAll, assert, describe, layer } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { type Address, Hex, Tx } from "../../src/index.ts";
+import { type Address, Erc20, Hex, Tx } from "../../src/index.ts";
 import { runtime } from "../../src/internal/bytecode/Executor.ts";
 import { Probe } from "../contract/definitions.ts";
 import { fieldsOf } from "../contract/logs.ts";
@@ -166,6 +166,28 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         assert.deepStrictEqual(deployed.results, [0n, 7n]);
         assert.strictEqual(deployed.gas?.length, 2);
         report.notes.add("a contract sender: simulateV1");
+      }),
+    );
+
+    it.effect("reads an approval of USDT, which returns nothing, as `true`", () =>
+      Effect.gen(function* () {
+        // its code has no licence, so no copy of it is among the fixtures
+        const usdt = "0xdac17f958d2ee523a2206206994597c13d831ec7" as Address.Address;
+        if ((yield* Eth.getCode(usdt, "latest")) === "0x") {
+          return void report.notes.add("USDT: not on this chain");
+        }
+        const approvals = [Erc20(usdt).approve(probe, 0n), Erc20(usdt).approve(probe, 1n)] as const;
+        for (const method of ["override", "simulateV1"] as const) {
+          const simulation = yield* ifServed(
+            `USDT, ${method}`,
+            Tx.simulate(approvals, { from: sender, method }),
+          );
+          if (simulation === undefined) continue;
+          assert.deepStrictEqual(simulation.results, [true, true]);
+          report.notes.add(`USDT, ${method}: approved`);
+        }
+        const alone = yield* Tx.simulate(approvals[1], { from: sender });
+        assert.deepStrictEqual(alone.results, [true]);
       }),
     );
   });

@@ -63,6 +63,24 @@ expectType<
 >();
 expectType<Same<Effect.Error<typeof record>, ReadError>>();
 
+// a value of a record may be a list, of a known length or not
+const lists = Call.all({
+  symbol: { to: TOKEN, data: symbol() },
+  balances: holders.map((holder) => ({ to: TOKEN, data: balanceOf(holder) })),
+  pair: [{ to: TOKEN, data: ownerOf(1n) }, Call.blockNumber],
+});
+expectType<
+  Same<
+    Effect.Success<typeof lists>,
+    {
+      readonly symbol: string;
+      readonly balances: ReadonlyArray<bigint>;
+      readonly pair: readonly [Address.Address, bigint];
+    }
+  >
+>();
+expectType<Same<Effect.Error<typeof lists>, NonexistentToken | ReadError>>();
+
 // an array gives an array
 const array = Call.all(holders.map((holder) => ({ to: TOKEN, data: balanceOf(holder) })));
 expectType<Same<Effect.Success<typeof array>, ReadonlyArray<bigint>>>();

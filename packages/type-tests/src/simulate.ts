@@ -57,7 +57,7 @@ expectType<Same<Effect.Success<typeof simulation>["results"], readonly [boolean,
 expectType<Same<Effect.Error<typeof simulation>, Tx.Reverted<Declared> | Failure>>();
 expectType<Same<Effect.Services<typeof simulation>, Transport.Transport>>();
 // the gas limits may not be there: only one method measures them
-expectType<Same<Effect.Success<typeof simulation>["gas"], ReadonlyArray<bigint> | undefined>>();
+expectType<Same<Effect.Success<typeof simulation>["gas"], readonly [bigint, bigint] | undefined>>();
 
 export const shares = Effect.gen(function* () {
   const {
@@ -79,7 +79,10 @@ export const shares = Effect.gen(function* () {
 // the gas of each call, for signing one before the call it depends on is mined
 export const limits = Effect.gen(function* () {
   const { gas } = yield* Tx.simulate(calls, { from: user, method: "simulateV1" });
-  return calls.map((_, index) => gas?.[index]);
+  // as many limits as calls: each is a bigint, with nothing to check
+  const [approval, minted] = gas;
+  expectType<Same<typeof approval | typeof minted, bigint>>();
+  return approval + minted;
 });
 
 // --- one call, a raw call, a function that returns nothing ------------------------

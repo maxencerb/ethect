@@ -105,7 +105,7 @@ anvil("batched reads on a node", (it) => {
       assert.strictEqual(missing._tag, "AbiError");
       assert.strictEqual(
         missing.message,
-        `totalSupply: it returned no data: there may be no contract at ${holders[9]}`,
+        `totalSupply: it returned no data: there may be no contract at ${holders[9]}, or the one there does not return what the ABI says`,
       );
       assert.lengthOf(counting.requests, 1);
     }),

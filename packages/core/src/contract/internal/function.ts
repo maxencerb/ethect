@@ -29,6 +29,13 @@ export interface Outputs<out F = unknown> {
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
   /**
+   * What a call that returned no bytes says to `Tx.simulate`, for a function that some contracts
+   * write with nothing to return: `true` for `transfer`, `approve` and `transferFrom` of ERC-20.
+   * An address with no code answers the same, and `Tx.simulate` alone asks for the code: the
+   * decoders read no bytes as no answer.
+   */
+  readonly empty?: unknown;
+  /**
    * How the bytes a read keeps are decoded, when not by `types`: `Fn.optional` reads `0x` as
    * `None`, `Fn.firstOf` decodes with the function that answered.
    */
@@ -156,6 +163,10 @@ const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, F
       : failure,
   );
 
+/** What is said of a function that returned no bytes where it returns something. */
+export const noData = (fn: Fn.Any, cause: string): AbiError =>
+  failedIn(fn, new AbiError({ message: `${fn.name}: it returned no data: ${cause}` }));
+
 /** The calldata of a call: the selector, then the arguments. */
 export const encodeInput = (
   fn: Fn.Any,
@@ -191,8 +202,8 @@ export const decodeOutput = (
   if (types.length === 0) return Result.succeed(undefined);
   if (data === "0x") {
     const where = to ?? "the address called";
-    const message = `it returned no data: there may be no contract at ${where}`;
-    return of(fn, Result.fail(new AbiError({ message })));
+    const cause = `there may be no contract at ${where}, or the one there does not return what the ABI says`;
+    return Result.fail(noData(fn, cause));
   }
   return of(
     fn,

@@ -378,7 +378,7 @@ describe("what cannot be asked, and what misbehaves", () => {
       assert.strictEqual((error as Ens.Error).reason, "Resolver");
       assert.strictEqual(
         error.message,
-        `resolveWithGateways: it returned no data: there may be no contract at ${Names.UNIVERSAL}`,
+        `resolveWithGateways: it returned no data: there may be no contract at ${Names.UNIVERSAL}, or the one there does not return what the ABI says`,
       );
     }),
   );

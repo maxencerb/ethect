@@ -12,6 +12,9 @@
  *   code                          eth_simulateV1, or else TxUnsupported "simulation"
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
+ * a call of ERC-20 that returned nothing, where a token may (`transfer`, `approve`,
+ * `transferFrom`)                 eth_getCode(to, block) then, once per address, but for a
+ *                                 code that is known and for the calls after one that failed
  * ```
  */
 import { Effect, Result } from "effect";
@@ -21,10 +24,12 @@ import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import { about } from "../../contract/internal/error.ts";
+import { noData, TypeId } from "../../contract/internal/function.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Input } from "../../internal/calls.ts";
 import * as Address from "../../primitives/Address.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
@@ -101,11 +106,14 @@ const several = (simulated: Simulated) =>
       concurrency: "unbounded",
     }).pipe(
       Effect.flatMap(([code, answer]) => {
-        if (code === "0x") return executed(Effect.fromResult(answer));
-        // What the executor answered is not taken: the sender's code was not there. A refusal
-        // of the override is still remembered, once eth_simulateV1 has run the calls.
+        // What the executor answered is not taken when the sender has code, which was not there. A
+        // refusal of the override is still remembered, once eth_simulateV1 has run the calls.
         const failure = Result.isFailure(answer) ? answer.failure : undefined;
-        return otherwise(hasCode(), failure?._tag === "NotServed" ? failure : undefined);
+        const taken =
+          code === "0x"
+            ? executed(Effect.fromResult(answer))
+            : otherwise(hasCode(), failure?._tag === "NotServed" ? failure : undefined);
+        return Effect.map(taken, (answer): Answer => ({ ...answer, senderCode: code }));
       }),
     );
   });
@@ -131,6 +139,56 @@ const answerOf = (
   return simulated.calls.length === 1 ? Single.run(call, simulated) : several(simulated);
 };
 
+/** The function of a call that returned no bytes, when that says it worked (`Erc20.approve`). */
+const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
+  returned === "0x" && typeof data === "object" && data.fn[TypeId].outputs.empty !== undefined
+    ? data.fn
+    : undefined;
+
+/**
+ * The addresses with no code, among those whose call returned nothing where a token may, each
+ * with what to say of it. An address with no code answers any call the same way, and a transfer
+ * there moved nothing. The code is the one the state override gives, or else the one at the
+ * block. Asked for these calls alone, up to the first that failed, which is the failure of the
+ * whole: a token that returns a `bool` costs no request. A token that an earlier call of the list
+ * creates has no code yet at the block, and fails.
+ *
+ * With the executor named, a call to the sender does not run, whatever the sender's code is.
+ */
+const withoutCode = Effect.fnUntraced(function* (
+  calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
+  outcomes: ReadonlyArray<Outcome>,
+  { from, block, stateOverride }: Simulated,
+  method: Method | undefined,
+  senderCode: Hex.Hex | undefined,
+) {
+  const failed = outcomes.findIndex(({ success }) => !success);
+  const ran = failed === -1 ? outcomes : outcomes.slice(0, failed);
+  const asked = new Set(
+    ran.flatMap(({ data }, index) => (silent(calls[index]!, data) ? [calls[index]!.to!] : [])),
+  );
+  const missing = new Map<Address.Address, string>();
+  if (method === "override" && asked.delete(from)) {
+    missing.set(
+      from,
+      `a call to the sender, ${from}, does not run with \`method: "override"\`, where an executor takes its place. Simulate with \`method: "simulateV1"\``,
+    );
+  }
+  yield* Effect.forEach(
+    asked,
+    (to) => {
+      const known = stateOverride?.[to]?.code ?? (to === from ? senderCode : undefined);
+      return Effect.map(
+        known === undefined ? ask(getCode(to, block)) : Effect.succeed(known),
+        (code) =>
+          code === "0x" && missing.set(to, `there was no contract at ${to} before these calls`),
+      );
+    },
+    { concurrency: "unbounded", discard: true },
+  );
+  return missing;
+});
+
 /**
  * What each call returned, or the failure of the first that did not succeed.
  * Its revert is read with the errors of that call first, then with those of
@@ -140,13 +198,21 @@ const answerOf = (
 const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
+  missing: ReadonlyMap<Address.Address, string>,
 ) =>
   Effect.forEach(
     outcomes,
     // an `AbiError`, or what a type of your own fails with: the signatures say which
     ({ success, data, cause }, index): Effect.Effect<unknown, unknown> => {
       const call = calls[index]!;
-      if (success) return fromCodec(resultOf(call, data));
+      if (success) {
+        const fn = silent(call, data);
+        if (fn === undefined) return fromCodec(resultOf(call, data));
+        const why = missing.get(call.to!);
+        return why === undefined
+          ? Effect.succeed(fn[TypeId].outputs.empty)
+          : Effect.fail(noData(fn, why));
+      }
       const reason = Err.decode(Err.of([call, ...calls]), data);
       const fields = { call: index, reason, receipts: [], ...(cause && { cause }) };
       return Effect.fail(about(new TxReverted(fields), call));
@@ -169,7 +235,8 @@ const settle = <E>(
  * ```text
  * service   Transport
  * RPC       one call: eth_call from the sender. Several: eth_getCode of the sender beside
- *           the executor's eth_call, or eth_simulateV1
+ *           the executor's eth_call, or eth_simulateV1. Then eth_getCode of an ERC-20 whose
+ *           transfer, approve or transferFrom returned nothing, as USDT's do
  * ```
  */
 export const simulate: {
@@ -178,9 +245,7 @@ export const simulate: {
     calls: I,
     options: SimulateOptions & { readonly method: "simulateV1" },
   ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I]> & {
-      readonly gas: ReadonlyArray<bigint>;
-    },
+    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I], never>,
     | TxReverted<
         (I extends ReadonlyArray<infer C> ? C : I) extends infer U
           ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
@@ -230,11 +295,13 @@ export const simulate: {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
   // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
   const reading = yield* Reading;
-  const answer = yield* answerOf(options?.method, {
+  const simulated: Simulated = {
     from: options?.from ?? (yield* Sending).from ?? Address.zero,
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
-  });
-  return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
+  };
+  const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
+  const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
+  return { results: yield* settle(list, outcomes, missing), gas };
 });

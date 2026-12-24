@@ -30,6 +30,8 @@ export interface Answer {
   readonly outcomes: ReadonlyArray<Outcome>;
   /** A gas limit for each call as its own transaction, from the one way that measures it. */
   readonly gas: ReadonlyArray<bigint> | undefined;
+  /** The code of the sender at the block, when it was asked on the way. */
+  readonly senderCode?: Hex.Hex;
 }
 
 /**
