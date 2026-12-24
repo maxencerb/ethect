@@ -99,15 +99,15 @@ its own that starts with `"use client"`.
 ## The setup
 
 `ethect.tsx` is the file of [Let the user pick a wallet](/guides/wallet-selection/#the-setup),
-with three additions: it starts from the cookie, it keeps the cookie in step, and it asks the
-remembered wallet once.
+with the three parts of [`Connection.remembered`](/reference/connection/remembered/) written out:
+it starts from the cookie, it keeps the cookie in step, and it asks the remembered wallet once.
+The server uses the first of them too.
 
 Loading this file on a server touches no browser API, and builds nothing: the runtime is made
 when something first runs on it, and on a server nothing does.
 
-None of the three needs a server. In a page that only the browser renders, the cookie and
-`Connection.reconnect` keep the connection across a reload: start `useConnection` from
-`{ status: "disconnected" }`, as the picker does, and the state follows.
+In a page that only the browser renders, keep `Connection.remembered()`, and start `useConnection`
+from `{ status: "disconnected" }`, as the picker does: the state follows.
 
 ## What the cookie holds
 

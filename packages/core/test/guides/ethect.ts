@@ -15,9 +15,9 @@ import { anvil as local } from "../../src/chains.ts";
 import { Block, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { AnvilNode, type TestWallet } from "../../src/testing.ts";
 
-/** What the page builds its connection from: nothing, or what storage held. */
+/** What the page builds its connection from: its cookie by itself, or what it read from it. */
 interface Options {
-  /** The `initial` of `Connection.layer`: the page of `guides/ssr` starts from its cookie. */
+  /** The page of `guides/ssr` has `Connection.layer` with this, the others `Connection.remembered`. */
   readonly initial?: Connection.State;
   /** How long a remembered wallet is waited for. A test of a wallet that is gone waits less. */
   readonly reconnectTimeout?: Duration.Input;
@@ -26,9 +26,12 @@ interface Options {
 export const ethect = (wallets: Layer.Layer<Wallets.Wallets>, options: Options = {}) =>
   Effect.gen(function* () {
     const node = yield* AnvilNode.AnvilNode;
+    const { initial, ...rest } = options;
     // The app, read from the bottom up.
     const App = Signer.connected().pipe(
-      Layer.provideMerge(Connection.layer(options)),
+      Layer.provideMerge(
+        initial === undefined ? Connection.remembered(rest) : Connection.layer(options),
+      ),
       Layer.provideMerge(wallets),
       Layer.provideMerge(Transport.layer(local.pipe(Transport.http(node.httpUrl)))),
       Layer.provide(FetchHttpClient.layer),
