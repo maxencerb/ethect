@@ -31,16 +31,16 @@ export const fieldsOf = (fields: Written): Fields => {
 
 /**
  * The fields of an error, by the names its instances have them under: `message` is the error in
- * words, so a field of that name which is no text of Solidity is `message_`.
+ * words, so a field of that name which is no text of Solidity is `message_`, with one more `_`
+ * while the error has a field of that name.
  */
 export const errorFieldsOf = (fields: Written): Fields => {
   const defined = fieldsOf(fields);
   const type = fields.message;
   if (type === undefined || type === string) return defined;
-  return {
-    ...defined,
-    names: defined.names.map((name) => (name === "message" ? "message_" : name)),
-  };
+  let free = "message_";
+  while (defined.names.includes(free)) free += "_";
+  return { ...defined, names: defined.names.map((name) => (name === "message" ? free : name)) };
 };
 
 /** Values under the names of their fields. */

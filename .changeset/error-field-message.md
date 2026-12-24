@@ -11,4 +11,6 @@ error.message; // after: "ExecutionFailed(commandIndex: 2, message_: 0x39d35496)
 error.message_; // after: "0x39d35496"
 ```
 
+An error that has a `message_` of its own keeps it, and the other is `message__`.
+
 `new` and `Err.schema` take the field under that name too. A `string` field named `message` is still the message. The selector and the signature are the same.

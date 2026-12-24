@@ -2,15 +2,13 @@
  * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
  * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
  */
-import { Cache, Context, Effect, type Fiber, Result } from "effect";
+import { Cache, Context, Effect, type Fiber, Predicate, Result } from "effect";
 import { type Failed, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { about, decode as revertOf } from "../contract/internal/error.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
-import { AbiError } from "../errors/AbiError.ts";
-import type * as Hex from "../primitives/Hex.ts";
-import { asked, TypeId } from "../contract/internal/function.ts";
+import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
@@ -104,19 +102,29 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
     };
   });
 
+/** A call as a failure of it is told: of the function that failed, one of `Fn.firstOf`'s among them. */
+const failing = (call: Internal.Any, failure: object): Internal.Any => {
+  const fn = functionOf(failure);
+  return fn === undefined || typeof call.data !== "object"
+    ? call
+    : { to: call.to, data: { ...call.data, fn } };
+};
+
 /**
  * What a call that reverted fails with: an error its function declares, or a plain revert. It
  * is made here, when a read fails, and says of which call it is.
  */
-export const failureOf = (call: Internal.Any, data: Hex.Hex): unknown =>
-  about(revertOf(Internal.errorsOf(call), data), call);
+export const failureOf = (call: Internal.Any, revert: Revert.Unknown): unknown =>
+  about(revertOf(Internal.errorsOf(call), revert.data), failing(call, revert));
 
 /**
- * An `AbiError` says of which call it is. The error of a type of your own is the program's: it
- * is as it was given.
+ * An `AbiError` of the function says of which call it is. The error of a type of your own is the
+ * program's, an `AbiError` too: it is as it was given.
  */
 const ofCall = (error: unknown, call: Internal.Any): unknown =>
-  error instanceof AbiError ? about(error, call) : error;
+  Predicate.isObject(error) && functionOf(error) !== undefined
+    ? about(error, failing(call, error))
+    : error;
 
 /** What the codec gave for a call, as an effect. */
 const fromCall = <A>(result: Result.Result<A, Failed>, call: Internal.Any) =>
@@ -148,7 +156,7 @@ const past = (call: Internal.Any, request: Request, sink: Sink) =>
     Effect.catchTag(
       asked((call.data as Fn.Data<unknown> | undefined)?.fn, request, sink, undefined),
       "RevertUnknown",
-      (revert) => Effect.fail(failureOf(call, revert.data)),
+      (revert) => Effect.fail(failureOf(call, revert)),
     ),
     (data) => fromCall(Internal.resultOf(call, data), call),
   );
@@ -237,7 +245,7 @@ export const run = (
         : Cache.get(pending.memory.cache, pending.key),
       (error) =>
         (error as Revert.Unknown)?._tag === "RevertUnknown"
-          ? failureOf(call, (error as Revert.Unknown).data)
+          ? failureOf(call, error as Revert.Unknown)
           : ofCall(error, call),
     ),
     Pending,

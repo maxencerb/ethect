@@ -23,7 +23,8 @@ export type Any = new (value: any) => { readonly _tag: string };
 /**
  * An instance of a custom error: its fields, its tag, and what an error has. A field named
  * `_tag` is not kept: the tag is the error's name. A field named `message` that is no
- * `Abi.string` is under `message_`: the message is the error in words.
+ * `Abi.string` is under `message_`, or `message__` when the error has a `message_` too: the
+ * message is the error in words.
  */
 export type Instance<Name extends string, F extends Abi.Fields> = Cause.YieldableError &
   ErrorFieldsOf<{ readonly [K in keyof F as K extends "_tag" ? never : K]: F[K] }> & {
@@ -72,7 +73,7 @@ const untagged = (value: object): { readonly [field: string]: unknown } =>
  *
  * A field named `_tag` is dropped: the tag is the error's name. A field named `message` is the
  * message when it is an `Abi.string`. Of another type, as the bytes of an error a router
- * passes on, it is under `message_`.
+ * passes on, it is under `message_`, or `message__` when the error has a `message_` too.
  */
 export const make = <const Name extends string, const F extends Abi.Fields>(
   name: Name,

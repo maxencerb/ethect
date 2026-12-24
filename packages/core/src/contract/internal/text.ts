@@ -25,6 +25,8 @@ export const written = (
   room = Number.POSITIVE_INFINITY,
 ): string => {
   if (typeof value === "bigint") return `"${value}"`;
+  // what is past the room of a long text is not written
+  if (typeof value === "string") return JSON.stringify(value.slice(0, room + 1));
   // a function or a symbol is no value of a call: it is written as nothing is
   if (typeof value !== "object" || value === null) return JSON.stringify(value) ?? "null";
   // a value that holds itself has no end
@@ -41,9 +43,32 @@ export const written = (
   return listed("{}", fields, field, room);
 };
 
+const hex = /^0x[\da-f]*$/i;
+
+/** What ends a line, commands a terminal, or turns the text around it. */
+const commands = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
+
 /**
- * A value inside a message: a struct or a list as its text, anything else as it is. `room` is
- * how much of it the message shows.
+ * A text that stays on its line, such characters written as escapes: what a contract or a user
+ * wrote is part of a message, and adds no line to a log.
  */
-export const shown = (value: unknown, room?: number): string =>
-  typeof value === "object" && value !== null ? written(value, [], room) : String(value);
+export const inLine = (text: string): string =>
+  text.replace(commands, (character) => {
+    const escaped = JSON.stringify(character).slice(1, -1);
+    return escaped === character
+      ? `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+      : escaped;
+  });
+
+/**
+ * A value inside a message: a struct or a list as its text, hex as it is, any other text between
+ * quotes. `room` is how much of it the message shows.
+ */
+export const shown = (value: unknown, room = Number.POSITIVE_INFINITY): string => {
+  if (typeof value === "string" && hex.test(value.slice(0, room + 1))) {
+    return value.slice(0, room + 1);
+  }
+  return typeof value === "string" || (typeof value === "object" && value !== null)
+    ? inLine(written(value, [], room))
+    : String(value);
+};

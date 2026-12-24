@@ -478,6 +478,10 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
       );
+      assert.include(
+        error.message,
+        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
+      );
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.notInstanceOf(error.reason, Elsewhere);
     }).pipe(Effect.provide(Alice), quickly),
@@ -595,6 +599,10 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
+      );
+      assert.include(
+        error.message,
+        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
       );
     }).pipe(quickly),
   );

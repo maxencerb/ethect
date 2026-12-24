@@ -4,7 +4,7 @@ import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
-import { asFrame, callOf, Key } from "./asked.ts";
+import { hold } from "./asked.ts";
 import type { Any } from "./call.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
@@ -28,20 +28,14 @@ export const definitionOf = (error: unknown): Definition | undefined =>
 
 /**
  * A failure of the library, said to be of a call: its message names the call, and so does its
- * stack, in place of the frames of the library, which are the same whichever call failed. The
- * first call said is kept. Neither is a field of the failure: it is written and compared
- * without them.
+ * stack. The first call said is kept. The call is no field of the failure: it is neither listed
+ * nor written. Two failures whose messages name different calls are not equal, as `Equal.equals`
+ * compares the message of an error; a `Revert.Reason` and an `AbiError` have the message they
+ * were made with, and are equal whatever the call.
  */
 export const about = <E>(error: E, call: Any | undefined): E => {
-  if (call === undefined || !Predicate.isObject(error) || callOf(error) !== undefined) return error;
-  const hidden = (key: string, value: unknown) =>
-    // a class of the program's own may freeze its instances: nothing is thrown then
-    Reflect.defineProperty(error, key, { value, configurable: true, writable: true });
-  hidden(Key, call);
-  // a field of a custom error may be named `stack`
-  if (!definitionOf(error.constructor)?.fields.names.includes("stack")) {
-    const { _tag, message } = error as { readonly _tag?: string; readonly message?: string };
-    hidden("stack", `${_tag}: ${message}\n${asFrame(call)}`);
+  if (call !== undefined && Predicate.isObject(error)) {
+    hold(error, call, definitionOf(error.constructor)?.fields.names.includes("stack") ?? false);
   }
   return error;
 };

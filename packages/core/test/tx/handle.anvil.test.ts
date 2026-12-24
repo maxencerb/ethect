@@ -515,7 +515,7 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
               error.message,
               `The call at index ${call}, poke() at ${to}, reverted: Paused()`,
             );
-            const asked = Option.getOrUndefined(Call.askedOf(error));
+            const asked = Option.getOrUndefined(Call.callOf(error));
             assert.deepStrictEqual([asked?.to, asked?.function], [to, "poke"]);
             return error.reason;
           }),
@@ -570,7 +570,7 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
         // read as when nothing is said: with the errors of the calls, in their order
         assert.instanceOf(error.reason, PausedHere);
         assert.include(error.message, "A call reverted");
-        assert.isTrue(Option.isNone(Call.askedOf(error)));
+        assert.isTrue(Option.isNone(Call.callOf(error)));
       }
     }),
   );

@@ -6,7 +6,7 @@
  */
 import { Cause, Effect, Exit, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import { decodeParameters } from "../../abi/codec/parameters.ts";
+import { decodeParameters, unwrap } from "../../abi/codec/parameters.ts";
 import type { Request } from "../../call/Call.ts";
 import type { Sink } from "../../call/cache/configuration.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -17,6 +17,7 @@ import {
   asked,
   decodeOutput,
   encodeInput,
+  failedIn,
   type Remembering,
   TypeId,
 } from "./function.ts";
@@ -89,7 +90,7 @@ export const firstOf = (
               undefined,
             ),
           )
-        : Effect.succeed(Exit.fail(data.failure));
+        : Effect.succeed(Exit.fail(unwrap(data.failure)));
     };
     /** What one gave: a failure of the node, an answer, or neither. */
     const judged = (index: number, outcome: Outcome): Exit.Exit<Found, unknown> =>
@@ -124,12 +125,15 @@ export const firstOf = (
   /**
    * What a read is given of a search: the bytes of the one it ended on, marked with its place, so
    * that what the last one gave is decoded with its type alone, and fails as it does; or its
-   * failure. No bytes stay `0x`, which `Fn.optional` reads as `None`.
+   * failure, which is then said to be of that function. No bytes stay `0x`, which `Fn.optional`
+   * reads as `None`.
    */
   const settled = ([index, outcome]: Found): Effect.Effect<Hex.Hex, unknown> =>
     Exit.isSuccess(outcome)
       ? Effect.succeed<Hex.Hex>(outcome.value === "0x" ? "0x" : `${outcome.value}:${index}`)
-      : (outcome as Exit.Exit<never, unknown>);
+      : Effect.mapError(outcome as Exit.Exit<never, object>, (revert) =>
+          failedIn(functions[index]!, revert),
+        );
 
   const ask: Ask = (request, sink, memory) => {
     const where = request.to?.toLowerCase() ?? "";

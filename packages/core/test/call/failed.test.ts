@@ -1,8 +1,9 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
+import { Cause, Effect, Equal, Exit, HashSet, Option, Result, Schema } from "effect";
 import { encodeErrorResult } from "viem";
 import {
   Abi,
+  AbiError,
   type Address,
   Call,
   Contract,
@@ -13,6 +14,7 @@ import {
   Revert,
   RpcError,
   type Transport,
+  Tx,
 } from "../../src/index.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
@@ -125,7 +127,7 @@ describe("a read that fails says which read it was", () => {
         : [];
       assert.strictEqual(title, `RevertUnknown: symbol() at ${TOKEN} reverted without data`);
       assert.strictEqual(read?.trim(), `at symbol() (${TOKEN})`);
-      assert.match(called ?? "", /^\s+at symbolOf \(.*asked\.test\.ts:\d+:\d+\)$/);
+      assert.match(called ?? "", /^\s+at symbolOf \(.*failed\.test\.ts:\d+:\d+\)$/);
     }),
   );
 
@@ -145,7 +147,7 @@ describe("a read that fails says which read it was", () => {
         error.message,
         `read(${proof.slice(0, 65)}…, ${id}) at ${TOKEN} reverted without data`,
       );
-      assert.deepStrictEqual(Option.getOrUndefined(Call.askedOf(error))?.args, [proof, id]);
+      assert.deepStrictEqual(Option.getOrUndefined(Call.callOf(error))?.args, [proof, id]);
     }),
   );
 
@@ -164,25 +166,30 @@ describe("a read that fails says which read it was", () => {
         `a call without data to ${TOKEN} reverted without data`,
         "a deployment reverted without data",
       ]);
+      const deployed = yield* failed(Call.raw({ data: "0x6080" }));
+      assert.strictEqual(
+        deployed.stack,
+        "RevertUnknown: a deployment reverted without data\n    at a deployment",
+      );
     }),
   );
 });
 
-describe("Call.askedOf", () => {
+describe("Call.callOf", () => {
   it.effect("gives the read of a revert, and of an answer or an argument that does not fit", () =>
     Effect.gen(function* () {
       const asked = { to: TOKEN, function: "balanceOf", args: [alice] };
       const reverted = yield* failed(Erc20(TOKEN).balanceOf(alice));
-      assert.deepStrictEqual(Call.askedOf(reverted), Option.some(asked));
+      assert.deepStrictEqual(Call.callOf(reverted), Option.some(asked));
       const silent = yield* Effect.flip(
         FakeReader.make(() => "0x").provide(Erc20(TOKEN).balanceOf(alice)),
       );
       assert.strictEqual(silent._tag, "AbiError");
-      assert.deepStrictEqual(Call.askedOf(silent), Option.some(asked));
+      assert.deepStrictEqual(Call.callOf(silent), Option.some(asked));
       const wrong = "0x12" as Address.Address;
       const refused = yield* failed(Erc20(TOKEN).balanceOf(wrong));
       assert.strictEqual(refused._tag, "AbiError");
-      assert.deepStrictEqual(Call.askedOf(refused), Option.some({ ...asked, args: [wrong] }));
+      assert.deepStrictEqual(Call.callOf(refused), Option.some({ ...asked, args: [wrong] }));
     }),
   );
 
@@ -194,9 +201,9 @@ describe("Call.askedOf", () => {
       const error = yield* Effect.flip(reader.provide(Erc20(TOKEN).symbol()));
       assert.strictEqual(error, limited);
       assert.strictEqual(error.stack, stack);
-      assert.deepStrictEqual(Call.askedOf(error), Option.none());
+      assert.deepStrictEqual(Call.callOf(error), Option.none());
       for (const other of [undefined, null, "text", new Error("mine"), Err.decode([], "0x")]) {
-        assert.deepStrictEqual(Call.askedOf(other), Option.none());
+        assert.deepStrictEqual(Call.callOf(other), Option.none());
       }
     }),
   );
@@ -217,7 +224,39 @@ describe("Call.askedOf", () => {
       const reader = FakeReader.make(() => `0x${"0".repeat(64)}`);
       const error = yield* Effect.flip(reader.provide(Registry(TOKEN).first()));
       assert.strictEqual<unknown>(error, mine);
-      assert.deepStrictEqual(Call.askedOf(error), Option.none());
+      assert.deepStrictEqual(Call.callOf(error), Option.none());
+    }),
+  );
+
+  it.effect("also when it is an AbiError: it takes the name of no read", () =>
+    Effect.gen(function* () {
+      const mine = new AbiError.AbiError({ message: "not listed" });
+      const { stack } = mine;
+      const Listed = Abi.address.pipe(
+        Abi.mapOrFail({
+          decode: (_address: Address.Address): Result.Result<string, AbiError.AbiError> =>
+            Result.fail(mine),
+          encode: (_name: string): Result.Result<Address.Address, AbiError.AbiError> =>
+            Result.fail(mine),
+        }),
+      );
+      const definition = { inputs: [], output: Listed } as const;
+      const Registry = Contract.make({
+        first: Fn.view()("first", definition),
+        // through a memory too, where the answer is decoded once for every reader
+        kept: Fn.rules(Fn.view()("kept", definition), { cache: { timeToLive: "1 minute" } }),
+        named: Fn.view<[name: string]>()("named", { inputs: [Listed], output: Abi.uint256 }),
+      });
+      const reader = FakeReader.make(() => `0x${"0".repeat(64)}`);
+      const reads: ReadonlyArray<
+        Effect.Effect<unknown, { readonly stack?: string }, Call.Reader | Transport.Transport>
+      > = [Registry(TOKEN).first(), Registry(OTHER).kept(), Registry(TOKEN).named("one")];
+      for (const read of reads) {
+        const error = yield* Effect.flip(reader.provide(read));
+        assert.strictEqual<unknown>(error, mine);
+        assert.strictEqual(error.stack, stack);
+        assert.deepStrictEqual(Call.callOf(error), Option.none());
+      }
     }),
   );
 });
@@ -232,7 +271,7 @@ describe("what the read adds to a failure", () => {
       const json = Schema.encodeUnknownSync(codec)(error);
       assert.notInclude(JSON.stringify(json), TOKEN);
       const back = Schema.decodeUnknownSync(codec)(json);
-      assert.deepStrictEqual(Call.askedOf(back), Option.none());
+      assert.deepStrictEqual(Call.callOf(back), Option.none());
       assert.strictEqual(
         back.message,
         `ERC20InsufficientBalance(sender: ${alice}, balance: 0, needed: 1)`,
@@ -263,17 +302,119 @@ describe("what the read adds to a failure", () => {
       const Ice = Contract.extend(Erc20, { Frozen });
       const frozen = yield* failed(Ice(TOKEN).symbol(), Frozen.selector);
       assert.instanceOf(frozen, Frozen);
-      assert.strictEqual(frozen.message, "Frozen()");
+      assert.strictEqual(frozen.message, `symbol() at ${TOKEN} reverted: Frozen()`);
+      assert.strictEqual(Option.getOrUndefined(Call.callOf(frozen))?.to, TOKEN);
+    }),
+  );
+
+  it.effect("leaves equal what has the message it was made with", () =>
+    Effect.gen(function* () {
+      const paused = encodeErrorResult({
+        abi: [{ type: "error", name: "Error", inputs: [{ type: "string" }] }],
+        args: ["paused"],
+      });
+      const reasons = [
+        yield* failed(Erc20(TOKEN).symbol(), paused),
+        yield* failed(Erc20(OTHER).decimals(), paused),
+        new Revert.Reason({ message: "paused" }),
+      ];
+      assert.strictEqual(HashSet.size(HashSet.fromIterable(reasons)), 1);
+      assert.deepStrictEqual(reasons[0], reasons[2]);
+      const silent = FakeReader.make(() => "0x");
+      const answers = yield* Effect.forEach([1, 2], () =>
+        Effect.flip(silent.provide(Erc20(TOKEN).symbol())),
+      );
+      assert.isTrue(Equal.equals(answers[0], answers[1]));
+      assert.isTrue(
+        Equal.equals(answers[0], new AbiError.AbiError({ message: answers[0]!.message })),
+      );
+    }),
+  );
+
+  it.effect("tells apart two reads that failed alike, where the message says the read", () =>
+    Effect.gen(function* () {
+      const one = yield* failed(Token(TOKEN).balanceOf(alice), insufficient);
+      const same = yield* failed(Token(TOKEN).balanceOf(alice), insufficient);
+      const other = yield* failed(Token(OTHER).balanceOf(alice), insufficient);
+      assert.isTrue(Equal.equals(one, same));
+      assert.isFalse(Equal.equals(one, other));
+      // a test compares the tag and the fields
+      assert.deepStrictEqual(Object.entries(one), Object.entries(other));
+    }),
+  );
+
+  it.effect("is written when it is read: a failure that is caught writes nothing", () =>
+    Effect.gen(function* () {
+      let written = 0;
+      class Counted extends Err.make("Counted", {}) {
+        override get message(): string {
+          written++;
+          return "counted";
+        }
+      }
+      const Vault = Contract.extend(Erc20, { Counted });
+      const error = yield* failed(Vault(TOKEN).symbol(), Counted.selector);
+      assert.strictEqual(written, 0);
+      assert.strictEqual(error.stack, `Counted: counted\n    at symbol() (${TOKEN})`);
+      assert.strictEqual(written, 1);
+      // as the stack of any error, it can be replaced, and it crosses to a worker
+      assert.strictEqual(structuredClone(error).stack, error.stack);
+      error.stack = "mine";
+      assert.strictEqual(error.stack, "mine");
+    }),
+  );
+
+  it.effect("puts no line of a contract or of a user in a log", () =>
+    Effect.gen(function* () {
+      const frame = "x\n    at transfer(0xdead) (/app/x.ts:1:1)";
+      const Names = Contract.make({
+        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], output: Abi.uint256 }),
+      });
+      const error = yield* failed(Names(TOKEN).take(frame));
+      assert.strictEqual(
+        error.message,
+        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data`,
+      );
+      assert.lengthOf(Cause.pretty(Cause.fail(error)).split("\n"), 2);
+      // the words of the contract stay as they are, and take one line inside a sentence
+      const said = encodeErrorResult({
+        abi: [{ type: "error", name: "Error", inputs: [{ type: "string" }] }],
+        args: [frame],
+      });
+      const reason = yield* failed(Erc20(TOKEN).symbol(), said);
+      assert.strictEqual(reason.message, frame);
+      assert.lengthOf(reason.stack!.split("\n"), 2);
+      const reverted = new Tx.Reverted({ reason, receipts: [] });
+      assert.strictEqual(
+        reverted.message,
+        "A call reverted: x\\n    at transfer(0xdead) (/app/x.ts:1:1)",
+      );
+    }),
+  );
+
+  it.effect("cuts a long text between two characters", () =>
+    Effect.gen(function* () {
+      const Names = Contract.make({
+        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], output: Abi.uint256 }),
+      });
+      for (const before of [62, 63, 64]) {
+        const { message } = yield* failed(
+          Names(TOKEN).take(`${"a".repeat(before)}${"🦊".repeat(9)}`),
+        );
+        // half a character does not survive UTF-8
+        assert.strictEqual(new TextDecoder().decode(new TextEncoder().encode(message)), message);
+        assert.include(message, "…) at");
+      }
     }),
   );
 });
 
-describe("Call.refusals", () => {
+describe("Call.contractTags", () => {
   it.effect("are the tags of what a contract refuses: what is left is the node's", () =>
     Effect.gen(function* () {
       const label = Erc20(TOKEN)
         .symbol()
-        .pipe(Effect.catchTag(Call.refusals, () => Effect.succeed("?")));
+        .pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed("?")));
       expectTypeOf<Effect.Error<typeof label>>().toEqualTypeOf<Transport.Error>();
       for (const answer of ["0x", "0xdeadbeef", `0x4e487b71${"11".padStart(64, "0")}`] as const) {
         assert.strictEqual(yield* FakeReader.make(() => revert(answer)).provide(label), "?");
@@ -287,7 +428,9 @@ describe("Call.refusals", () => {
       const balance = Token(TOKEN)
         .balanceOf(alice)
         .pipe(
-          Effect.catchTag([...Call.refusals, "ERC20InsufficientBalance"], () => Effect.succeed(0n)),
+          Effect.catchTag([...Call.contractTags, "ERC20InsufficientBalance"], () =>
+            Effect.succeed(0n),
+          ),
         );
       assert.strictEqual(
         yield* FakeReader.make(() => revert(insufficient)).provide(Effect.orDie(balance)),

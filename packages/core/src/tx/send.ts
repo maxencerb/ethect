@@ -16,7 +16,6 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
-import { callOf } from "../contract/internal/asked.ts";
 import { about } from "../contract/internal/error.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -63,8 +62,7 @@ const placed =
       const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
       const call = fields.call === undefined ? {} : { call: first + fields.call };
       const receipts = [...before, ...fields.receipts];
-      const which = callOf(error) ?? calls[fields.call ?? -1];
-      return about(new TxReverted({ ...fields, ...call, receipts }), which) as E;
+      return about(new TxReverted({ ...fields, ...call, receipts }), calls[fields.call ?? -1]) as E;
     }
     if (error instanceof TxDropped) {
       const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
