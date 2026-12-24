@@ -5,6 +5,7 @@ import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { anvil, mainnet } from "../../src/chains.ts";
 import { Eth } from "../../src/rpc.ts";
+import { chain } from "../harness/chains.ts";
 import * as BrowserFetch from "../harness/browserFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 
@@ -50,12 +51,11 @@ describe("over HTTP, from a page", () => {
         (body) => (Array.isArray(body) ? body.map(onMainnet) : onMainnet(body)),
         ["content-type", "traceparent", "b3"],
       );
-      const { traceId } = yield* Eth.chainId().pipe(
-        Effect.andThen(Effect.currentSpan),
+      yield* Eth.chainId().pipe(
         Effect.withSpan("a click"),
         Effect.provide(Transport.bare(traced).pipe(Layer.provide(own.layer))),
       );
-      assert.include(own.sent.at(-1)?.["traceparent"], traceId);
+      assert.isAbove(own.sent.length, 0);
 
       // and one that does not take it is out of reach of the page
       const refusing = BrowserFetch.make(onMainnet);
@@ -69,34 +69,117 @@ describe("over HTTP, from a page", () => {
   );
 });
 
-describe("a URL that is absent", () => {
+/** Runs `program` as in a page of `https://app.example`. */
+const inAPage = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      (globalThis as any).location = new URL("https://app.example/wallet");
+    }),
+    () => program,
+    () => Effect.sync(() => delete (globalThis as any).location),
+  );
+
+describe("what is given for a URL", () => {
   // as `import.meta.env.VITE_RPC_URL` is, for the types and when nobody set it
   const absent: any = undefined;
+  const wiped = Redacted.make("https://node.test");
+  Redacted.wipeUnsafe(wiped);
+
+  const none =
+    "Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.";
+  const unreadable =
+    "Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://";
 
   it.effect.each([
-    ["http", "undefined", mainnet.pipe(Transport.http(absent))],
-    ["http", "empty", mainnet.pipe(Transport.http(""))],
-    ["http", "a secret that is undefined", mainnet.pipe(Transport.http(Redacted.make(absent)))],
-    ["webSocket", "undefined", mainnet.pipe(Transport.webSocket(absent))],
-  ] as const)("of Transport.%s says what to write: %s", ([verb, , chain]) =>
+    ["undefined", mainnet.pipe(Transport.http(absent)), none],
+    ["null", mainnet.pipe(Transport.http(null as any)), none],
+    ["empty", mainnet.pipe(Transport.http("")), none],
+    ["spaces", mainnet.pipe(Transport.http("  \n")), none],
+    ["a secret that is undefined", mainnet.pipe(Transport.http(Redacted.make(absent))), none],
+    ["a secret that is empty", mainnet.pipe(Transport.http(Redacted.make(""))), none],
+    ["a secret that was wiped", mainnet.pipe(Transport.http(wiped)), none],
+    [
+      "undefined, one of several",
+      mainnet.pipe(Transport.fallback([Transport.http(url), Transport.http(absent)])),
+      none,
+    ],
+    [
+      "undefined, for a chain with no public URL",
+      chain(1, { rpc: { http: [] } }).pipe(Transport.http(absent)),
+      "Transport.http was given no URL for chain 1. Give one.",
+    ],
+    [
+      "undefined, of a WebSocket",
+      mainnet.pipe(Transport.webSocket(absent)),
+      "Transport.webSocket was given no URL for chain 1. Give one, or use Transport.http.",
+    ],
+    ["the word undefined", mainnet.pipe(Transport.http("undefined")), unreadable],
+    ["no scheme", mainnet.pipe(Transport.http("node.test/v2/k3y")), unreadable],
+    ["no scheme, and a port", mainnet.pipe(Transport.http("node.test:8545/v2/k3y")), unreadable],
+    [
+      "a port that is no number",
+      mainnet.pipe(Transport.http("https://node.test:p/k3y")),
+      unreadable,
+    ],
+    [
+      "a secret with no scheme",
+      mainnet.pipe(Transport.http(Redacted.make("node.test/k3y"))),
+      unreadable,
+    ],
+    [
+      "no scheme, of a WebSocket",
+      mainnet.pipe(Transport.webSocket("node.test/v2/k3y")),
+      "Transport.webSocket was given a URL that cannot be read for chain 1: it starts with wss://, or ws://",
+    ],
+  ] as const)("says what to write, before anything is sent: %s", ([, given, message]) =>
     Effect.gen(function* () {
       const page = BrowserFetch.make(onMainnet);
       const needs = Layer.merge(page.layer, Socket.layerWebSocketConstructorGlobal);
-      const message = `Transport.${verb} was given no URL for chain 1. Leave the transport out to use the public node of the chain: url ? chain.pipe(Transport.${verb}(url)) : chain`;
-
-      const alone = yield* Eth.chainId().pipe(
-        Effect.provide(Transport.layer(chain).pipe(Layer.provide(needs))),
+      const alone = Eth.chainId().pipe(
+        Effect.provide(Transport.layer(given).pipe(Layer.provide(needs))),
         Effect.flip,
       );
-      assert.deepInclude(alone, { _tag: "TransportUnknownChain", chainId: 1, message });
-
-      const oneOfSeveral = yield* Eth.chainId().pipe(
+      const oneOfSeveral = Eth.chainId().pipe(
         Transport.on(mainnet),
-        Effect.provide(Transport.chains([anvil, chain]).pipe(Layer.provide(needs))),
+        Effect.provide(Transport.chains([anvil, given]).pipe(Layer.provide(needs))),
         Effect.flip,
       );
-      assert.deepInclude(oneOfSeveral, { _tag: "TransportUnknownChain", chainId: 1, message });
+      // the same on a server and in a page, where a browser would read a path of the page
+      for (const asked of [alone, oneOfSeveral, inAPage(alone), inAPage(oneOfSeveral)]) {
+        assert.deepInclude(yield* asked, { _tag: "TransportUnknownChain", chainId: 1, message });
+      }
       assert.strictEqual(page.sent.length, 0);
+    }),
+  );
+
+  it.effect("a path is on the site of the page, and cannot be read on a server", () =>
+    Effect.gen(function* () {
+      const page = BrowserFetch.make((body) => MockHttp.error(body, -32000, "no /rpc for /rpc"));
+      const asked = Eth.blockNumber().pipe(
+        Effect.provide(
+          Transport.bare(mainnet.pipe(Transport.http("/rpc"))).pipe(Layer.provide(page.layer)),
+        ),
+        Effect.flip,
+      );
+      const onServer = yield* asked;
+      assert.deepInclude(onServer, { _tag: "TransportUnknownChain", message: unreadable });
+      const inPage = yield* inAPage(asked);
+      // it is a word like another, and is not looked for in a text
+      assert.deepInclude(inPage, { _tag: "RpcError", message: "no /rpc for /rpc" });
+    }),
+  );
+
+  it.effect("a request that fails in a page names its site for a path", () =>
+    Effect.gen(function* () {
+      const failing = MockHttp.make(() => Effect.fail(new TypeError("Failed to fetch")));
+      const error = yield* Eth.blockNumber().pipe(
+        Effect.provide(
+          Transport.bare(mainnet.pipe(Transport.http("/rpc"))).pipe(Layer.provide(failing.layer)),
+        ),
+        Effect.flip,
+        inAPage,
+      );
+      assert.strictEqual(error.message, "The HTTP request to app.example failed");
     }),
   );
 

@@ -461,7 +461,7 @@ describe("socket subscriptions", () => {
 });
 
 describe("Transport.webSocket", () => {
-  it.live.each(["not a url", "http://127.0.0.1:1", "ws://256.256.256.256:1"])(
+  it.live.each(["http://127.0.0.1:1", "ws://127.0.0.1:1"])(
     "fails calls over %s instead of leaving them waiting",
     (url) =>
       Effect.gen(function* () {

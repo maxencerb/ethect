@@ -14,10 +14,29 @@ export const reveal = <U extends string | URL>(url: U | Redacted.Redacted<string
 const parsed = (url: string): ReadonlyArray<URL> => {
   try {
     // in a page, `/rpc` is on the host of the page
-    return [new URL(url, globalThis.location?.href)];
+    return [new URL(url, url.trimStart().startsWith("/") ? globalThis.location?.href : undefined)];
   } catch {
     return [];
   }
+};
+
+/**
+ * What is wrong with what was given for a URL: there is none, or nobody could connect to it.
+ * One with no scheme is no URL: a page would read `rpc.example.com/v2` as a path of its own
+ * site. It is `undefined` for a URL.
+ */
+export const wrongWith = (url: Url | URL): "absent" | "unreadable" | undefined => {
+  let text: string;
+  try {
+    text = String(reveal(url) ?? "").trim();
+  } catch {
+    // a secret that was wiped
+    return "absent";
+  }
+  if (text === "") return "absent";
+  return /^(?:[a-z][a-z0-9+.-]*:\/)?\//i.test(text) && parsed(text).length > 0
+    ? undefined
+    : "unreadable";
 };
 
 /**
@@ -33,14 +52,34 @@ export const named = (url: Url | URL): string => {
   return parsed(String(url))[0]?.host || "an invalid URL";
 };
 
+/** Where a request goes, as the attributes of its span say it. Of a secret URL, its name. */
+export const attributesOf = (url: Url | URL): Record<string, string | number> => {
+  const parts = Redacted.isRedacted(url) ? undefined : parsed(String(url))[0];
+  if (parts === undefined) return { "server.address": named(url) };
+  return {
+    "url.scheme": parts.protocol.slice(0, -1),
+    "server.address": parts.hostname,
+    ...(parts.port === "" ? {} : { "server.port": Number(parts.port) }),
+  };
+};
+
+/** A text of a URL without its percent signs, where they are well written. */
+const decoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
 // A key is long. A shorter piece of a path or of a query (`v2`, `rpc`) is a word of any text.
 const longEnoughForAKey = 8;
 
 /**
- * Every way a URL may be written in a text: as it was given, as a URL parser writes it, and
- * each part of it that can hold a key. A key is in the path with most providers, and in the
+ * Every way a secret URL may be written in a text: as it was given, as a URL parser writes it,
+ * and each part of it that can hold a key. A key is in the path with most providers, and in the
  * host or the query with others. A server may repeat the key alone: a long piece of the path
- * or of the query is one more spelling.
+ * or of the query is one more spelling, as it is in the URL and decoded.
  */
 const spellings = (url: string): ReadonlyArray<string> =>
   [
@@ -54,9 +93,10 @@ const spellings = (url: string): ReadonlyArray<string> =>
       parts.pathname + parts.search,
       parts.pathname,
       parts.search,
-      ...[...parts.pathname.split("/"), ...parts.searchParams.values()].filter(
-        (piece) => piece.length >= longEnoughForAKey,
-      ),
+      ...[
+        ...parts.pathname.split("/").flatMap((piece) => [piece, decoded(piece)]),
+        ...parts.searchParams.values(),
+      ].filter((piece) => piece.length >= longEnoughForAKey),
     ]),
   ]
     // "/" and "" are parts of every URL, and say nothing of this one
@@ -65,37 +105,61 @@ const spellings = (url: string): ReadonlyArray<string> =>
 
 const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * The ways to write a URL that is no secret, whose name is its host: whole, and by its path
- * and its query. A piece of them (`ethereum`) is a word of any text.
- */
-const wholeSpellings = (url: string): ReadonlyArray<string> =>
-  [
-    url,
-    ...parsed(url).flatMap((parts) => [
-      parts.href,
-      ...[parts.pathname + parts.search, parts.pathname, parts.search].filter(
-        (piece) => piece.length >= longEnoughForAKey,
-      ),
-    ]),
-  ]
-    .filter((spelling) => spelling !== "")
-    .toSorted((a, b) => b.length - a.length);
+/** A slash. A text in JSON may write it `\/`. */
+const slash = String.raw`\\?/`;
+
+const withSlashes = (path: string) => path.split("/").map(literally).join(slash);
 
 /**
- * Writes a text without a URL: wherever it is spelled, there is its name. A secret URL is
+ * How a URL that is no secret is found in a text: by its path, whole or alone, and with
+ * whatever query follows it.
+ *
+ * ```text
+ * https://rpc.example.com/v2/my-key?a=1   its path after a host, whichever it is: a server may
+ * eu.example.com/v2/my-key                have sent the request to another one
+ * Cannot POST /v2/my-key                  its path, where a path starts
+ * sepolia/v2/my-key, /v2/my-key-2         another path: left as it is
+ * ```
+ *
+ * A piece of the path is a word of any text: it is left, and so is a key said alone.
+ */
+const found = (url: string): RegExp | undefined => {
+  // a path of the site of a page is a word like another: `/rpc`
+  const [parts] = url.trimStart().startsWith("/") ? [] : parsed(url);
+  if (parts === undefined) return undefined;
+  const path = parts.pathname.replace(/\/+$/, "");
+  const scheme = `(?:https?|wss?):${slash}${slash}`;
+  const itsHost = String.raw`${literally(parts.hostname)}(?::\d+)?`;
+  const query = String.raw`[?#][^\s"'<>)]*`;
+  // the start of a path alone, and what is before it: kept
+  const start = String.raw`(^|[^\w/])`;
+  const end = String.raw`(?:(?:${slash})?${query}|${slash}(?![\w%.~-]))?`;
+  return new RegExp(
+    path === ""
+      ? // with no path, its host tells it
+        String.raw`${scheme}(?:[^\s/?#@"'<>\\]*@)?${itsHost}${end}|(?:${itsHost}|${start})${slash}${query}`
+      : String.raw`(?:${scheme}[^\s/?#"'<>\\]*|${itsHost}|${start})(?:${[path, decoded(path)].map(withSlashes).join("|")})(?![\w%-])${end}`,
+    "gi",
+  );
+};
+
+/**
+ * Writes a text without a URL: wherever it is found, there is its name. A secret URL is
  * unwrapped for the time of the writing, and not kept.
  */
-const withoutUrl =
-  (url: Url | URL) =>
-  (text: string): string => {
-    const spelled = (
-      Redacted.isRedacted(url) ? spellings(Redacted.value(url)) : wholeSpellings(String(url))
-    ).map(literally);
-    return spelled.length === 0
-      ? text
-      : text.replace(new RegExp(spelled.join("|"), "g"), named(url));
-  };
+const withoutUrl = (url: Url | URL): ((text: string) => string) => {
+  const name = named(url);
+  if (Redacted.isRedacted(url)) {
+    return (text) => {
+      const spelled = spellings(Redacted.value(url)).map(literally).join("|");
+      return text.replace(new RegExp(spelled, "gi"), () => name);
+    };
+  }
+  const its = found(String(url));
+  return its === undefined
+    ? (text) => text
+    : (text) => text.replace(its, (_, before: string | undefined = "") => before + name);
+};
 
 /** The same for what a server answered, read as JSON or not: every text in it. */
 const throughout =
@@ -110,21 +174,24 @@ const throughout =
   };
 
 /**
- * What a failure keeps of an error met on the way to a URL: its tag, and what it says without
- * the URL. The error itself is left behind, since it holds the request it was for.
+ * What a failure keeps of an error met on the way to a URL: its tag, its code, and what it says
+ * without the URL. The error itself is left behind, since it holds the request it was for.
  */
 class Kept extends globalThis.Error {
   readonly _tag: string;
-  constructor(tag: string, message: string, cause: unknown) {
+  /** What the system calls it, such as `ECONNREFUSED`. */
+  declare readonly code?: string | number;
+  constructor(tag: string, message: string, code: string | number | undefined, cause: unknown) {
     super(message, cause === undefined ? undefined : { cause });
     this._tag = tag;
+    if (code !== undefined) this.code = code;
     // as the name of an error is: read, and not listed among its fields
     Object.defineProperty(this, "name", { value: tag });
     // where this copy was made says nothing of the failure
     this.stack = `${tag}: ${message}`;
   }
   toJSON(): unknown {
-    return { _tag: this._tag, message: this.message, cause: this.cause };
+    return { _tag: this._tag, message: this.message, code: this.code, cause: this.cause };
   }
 }
 
@@ -137,34 +204,44 @@ const tagOf = (error: unknown): string => {
   return typeof error;
 };
 
+/** What an error says. One of several attempts says nothing itself: each of them does. */
 const messageOf = (error: unknown): string => {
-  if (has(error, "message") && typeof error.message === "string") return error.message;
-  return typeof error === "string" ? error : "";
+  const said = has(error, "message") && typeof error.message === "string" ? error.message : "";
+  return said === "" && has(error, "errors") && Array.isArray(error.errors)
+    ? error.errors.map(messageOf).join(", ")
+    : said;
 };
+
+const codeOf = (error: unknown): string | number | undefined =>
+  has(error, "code") && (typeof error.code === "string" || typeof error.code === "number")
+    ? error.code
+    : undefined;
 
 // As deep as an error of the platform goes: the client's, the runtime's, the system's.
 const depth = 4;
 
 const kept =
   (write: (text: string) => string) =>
-  (error: unknown, level = 0): unknown =>
-    error === undefined || level === depth
-      ? undefined
-      : new Kept(
-          tagOf(error),
-          write(messageOf(error)),
-          kept(write)(has(error, "cause") ? error.cause : undefined, level + 1),
-        );
+  (error: unknown, level = 0): unknown => {
+    if (typeof error === "string") return write(error);
+    if (error === undefined || level === depth) return undefined;
+    return new Kept(
+      tagOf(error),
+      write(messageOf(error)),
+      codeOf(error),
+      kept(write)(has(error, "cause") ? error.cause : undefined, level + 1),
+    );
+  };
 
 /**
  * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
- * none is left in a failure: its message is written with the name of the URL, and so is a body
- * the server answered with. Its `cause` is a plain error with the tag and the message of the one that was met.
+ * its message is written with the name of the URL, and so is a body the server answered with.
+ * Its `cause` is a plain error with the tag, the code and the message of the one that was met.
  * The `data` of a node's error is the one thing passed on untouched: it is the bytes of a
  * revert, which no text may be taken out of.
  *
- * Of a secret URL nothing is left, down to a long piece of its path said alone. Of a plain one
- * the host is, which is its name.
+ * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
+ * its host where it is repeated, whole or by its path. A key of it said alone is left.
  */
 export const sealing = (url: Url | URL): ((error: Error) => Error) => {
   const write = withoutUrl(url);

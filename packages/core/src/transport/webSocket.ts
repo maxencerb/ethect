@@ -77,4 +77,11 @@ export const webSocket = (
   url: Url,
   options?: SocketTransport.Options,
 ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  located("Transport.webSocket", url, layer(url, options));
+  connector(url, layer(url, options));
+
+const connector = located({
+  verb: "Transport.webSocket",
+  schemes: "wss://, or ws://",
+  // no chain has a public URL of a WebSocket that is used for it
+  instead: () => "use Transport.http",
+});
