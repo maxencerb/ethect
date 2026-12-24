@@ -8,18 +8,29 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
 
-```ts title="app.ts" {10-11,17-20,28-29,34-36}
+```ts title="app.ts" {17-22,28-31,39-40,45-47}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, type Eip1193, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import {
+  Address,
+  type Eip1193,
+  Erc20,
+  Signer,
+  Transport,
+  Tx,
+} from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 // The wallet: `window.ethereum`, or the provider a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 // A token has one address per chain.
-const USDC_MAINNET = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const USDC_BASE = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+const USDC_MAINNET = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
+const USDC_BASE = Address.makeUnsafe(
+  "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+);
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 // The chains the app is on, each with its node. The wallet signs.
@@ -87,7 +98,12 @@ const Chains = Transport.chains([
   ),
   // a chain alone: HTTP, at its public URL
   optimism,
-]).pipe(Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]));
+]).pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
+);
 ```
 
 - **A chain alone is asked at its public URL.** It is rate limited, and it is for trying
@@ -143,16 +159,24 @@ node of that chain, and sends for that chain.
 the node is checked against that chain, and nothing checks the contract against it. A
 program that must be on one chain checks it itself, with an error of its own:
 
-```ts title="only-on.ts" {7-10}
+```ts title="only-on.ts" {13-18}
 import { Data, Effect } from "effect";
 import { Call } from "@ethect/core";
 
-class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actual: number }> {}
+class WrongChain extends Data.TaggedError("WrongChain")<{
+  expected: number;
+  actual: number;
+}> {}
 
-/** Fails unless the node this runs on is on `expected`. Put it first in the program. */
+/**
+ * Fails unless the node this runs on is on `expected`.
+ * Put it first in the program.
+ */
 export const onlyOn = (expected: number) =>
   Effect.flatMap(Call.chainId, (actual) =>
-    actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
+    actual === expected
+      ? Effect.void
+      : Effect.fail(new WrongChain({ expected, actual })),
   );
 ```
 
@@ -172,7 +196,7 @@ the two differ.
 | on the chain of the send | signs | signs |
 | on another chain | is asked to switch, then signs | fails with `SignerError` `"ChainMismatch"`. It is not asked to switch |
 
-```ts {6,11-14}
+```ts {6,11-15}
 import { Effect } from "effect";
 import { type Call, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -184,7 +208,8 @@ const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
 export const send = (call: Call.Call<unknown, unknown>) =>
   Tx.send(call).pipe(
     Effect.catchIf(
-      (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+      (error) =>
+        error._tag === "SignerError" && error.reason === "ChainMismatch",
       () => Effect.succeed("Switch your wallet to Base" as const),
     ),
     Transport.on(base),
@@ -205,18 +230,23 @@ A wallet can be on a chain your app does not support. `Transport.on` with a chai
 not in the list of `Transport.chains` fails with `TransportUnknownChain`, before anything is
 sent.
 
-```ts {7-12}
+```ts {10-17}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** The height of the chain a wallet is on, or a message where the app has no node. */
+/**
+ * The height of the chain a wallet is on,
+ * or a message where the app has no node.
+ */
 export const heightOf = (chainId: number) =>
   Eth.blockNumber().pipe(
     Transport.on(chainId),
     Effect.map((height) => `block ${height}`),
     // No transport was given for chain 10: Transport.chains has 1, 8453
-    Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)),
+    Effect.catchTag("TransportUnknownChain", (error) =>
+      Effect.succeed(error.message),
+    ),
   );
 ```
 

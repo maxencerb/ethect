@@ -47,13 +47,15 @@ The name, as it was typed. Spaces around it are not removed: a space is refused.
 the 32 bytes the registry and the resolvers of ENSv1 know it by. It is what a function of theirs
 takes.
 
-```ts {11}
+```ts {13}
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 
 const Registry = Abi.parse(["function owner(bytes32) view returns (address)"]);
-const REGISTRY = Address.makeUnsafe("0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e");
+const REGISTRY = Address.makeUnsafe(
+  "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e",
+);
 
 // The manager of a name, as the registry of ENSv1 has it.
 const manager = (name: string) =>

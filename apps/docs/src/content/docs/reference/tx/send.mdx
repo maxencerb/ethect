@@ -11,7 +11,7 @@ says `Tx.send`.
 
 ## Usage
 
-```ts title="deposit.ts" {24-27}
+```ts title="deposit.ts" {27-30}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -23,7 +23,10 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -48,14 +51,19 @@ const blocks = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```ts title="vault.ts"
 import { Abi, Contract, Erc4626, Fn } from "@ethect/core";
 
-// ERC-4626 is built in, and declares no error. This adds the one the vault reverts with.
+// ERC-4626 is built in, and declares no error.
+// This adds the one the vault reverts with.
 export const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
 // Not a standard: WETH takes ether with `deposit()`.
-export const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
+export const Weth = Contract.make({
+  deposit: Fn.payable()("deposit", { inputs: [] }),
+});
 ```
 
 `Tx.send` needs a [`Signer`](/reference/signer/) to sign and a
@@ -81,11 +89,16 @@ const same = (usdc: Address.Address, to: Address.Address) =>
 Several calls give their receipts in order. How many signatures they take depends on the
 signer, and the code does not change.
 
-```ts {6-9}
+```ts {11-14}
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   // one signature or two: the same code
   Tx.send([
     Erc20(usdc).approve(vault, amount),
@@ -128,14 +141,13 @@ const three = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) => [
 changes the call, so it is piped before the verb. Ether alone has no function: its call is
 written out, `{ to, value }`. On a function that is not payable, `Tx.value` does not compile.
 
-```ts {5,7}
+```ts {5-6}
 import { type Address, Amount, Tx } from "@ethect/core";
 import { Weth } from "./vault";
 
 const wrap = (weth: Address.Address) =>
   Weth(weth).deposit().pipe(Tx.value(Amount.ether), Tx.send);
-const tip = (to: Address.Address) =>
-  Tx.send({ to, value: Amount.ether / 10n });
+const tip = (to: Address.Address) => Tx.send({ to, value: Amount.ether / 10n });
 ```
 
 ### Another account, deeper
@@ -143,14 +155,25 @@ const tip = (to: Address.Address) =>
 Each option is a key of the second argument, and a function piped after the verb by the same
 word: see [send options](/reference/tx/options/). Said in both places, the key wins.
 
-```ts {4,10}
+```ts {8-11,21}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
-const fromTreasury = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
-  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), { from: treasury, confirmations: "finalized" });
+const fromTreasury = (
+  usdc: Address.Address,
+  treasury: Address.Address,
+  to: Address.Address,
+) =>
+  Tx.send(Erc20(usdc).transfer(to, 1_000_000n), {
+    from: treasury,
+    confirmations: "finalized",
+  });
 
 // the same, piped
-const same = (usdc: Address.Address, treasury: Address.Address, to: Address.Address) =>
+const same = (
+  usdc: Address.Address,
+  treasury: Address.Address,
+  to: Address.Address,
+) =>
   Erc20(usdc)
     .transfer(to, 1_000_000n)
     .pipe(Tx.send, Tx.from(treasury), Tx.confirmations("finalized"));
@@ -158,12 +181,17 @@ const same = (usdc: Address.Address, treasury: Address.Address, to: Address.Addr
 
 Piped on a whole program, an option holds for every send inside it.
 
-```ts {9}
+```ts {14}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
-const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
+const cautious = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     yield* Erc20(usdc).approve(vault, amount).pipe(Tx.send);
     return yield* Vault(vault).deposit(amount, me).pipe(Tx.send);
@@ -175,14 +203,21 @@ const cautious = (usdc: Address.Address, vault: Address.Address, amount: bigint,
 Each send is a signature of its own. A local signer hands out the nonces: see
 [`Signer.Nonces`](/reference/signer/nonces/).
 
-```ts {5-7}
+```ts {8-14}
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
-const payAll = (usdc: Address.Address, recipients: ReadonlyArray<Address.Address>) =>
-  Effect.forEach(recipients, (to) => Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.send), {
-    concurrency: 20,
-  });
+const payAll = (
+  usdc: Address.Address,
+  recipients: ReadonlyArray<Address.Address>,
+) =>
+  Effect.forEach(
+    recipients,
+    (to) => Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.send),
+    {
+      concurrency: 20,
+    },
+  );
 ```
 
 ### A capability
@@ -205,20 +240,24 @@ Every failure is a value with a `message`. A revert carries the error of the con
 by what the calls declare. `Effect.catchReason` handles one reason of a `TxReverted`, and
 leaves the other reverts in the type.
 
-```ts {7-8,10-12}
+```ts {9-12,14-16}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
-  Vault(vault).deposit(amount, me).pipe(
-    Tx.send,
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused the transaction" as const)),
-    // the vault's own error: its fields are typed
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
-      Effect.succeed(`The vault takes ${reason.max} more` as const),
-    ),
-  );
+  Vault(vault)
+    .deposit(amount, me)
+    .pipe(
+      Tx.send,
+      Effect.catchTag("SignerRejected", () =>
+        Effect.succeed("You refused the transaction" as const),
+      ),
+      // the vault's own error: its fields are typed
+      Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+        Effect.succeed(`The vault takes ${reason.max} more` as const),
+      ),
+    );
 ```
 
 ## Returns
@@ -310,14 +349,18 @@ Piped: [`Tx.fields`](/reference/tx/options/#fields).
 import { Effect } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 
-export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?: Tx.SendOptions) =>
+export const send = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  options?: Tx.SendOptions,
+) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls, options); // one step per signature
     const receipts: Array<Tx.Receipt> = [];
     for (const step of steps) {
       const pending = yield* Tx.submit(step, options); // one signature
       const errors = Err.of(step.calls); // what a revert may be
-      receipts.push(...(yield* Tx.wait(pending, { ...options, errors }))); // in a block
+      // in a block
+      receipts.push(...(yield* Tx.wait(pending, { ...options, errors })));
     }
     return receipts;
   });

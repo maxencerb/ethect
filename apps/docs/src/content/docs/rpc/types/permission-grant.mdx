@@ -6,7 +6,7 @@ description: Permissions for a session key or account to act for a user, as wall
 Permissions for a session key or account to act for a user, as `wallet_grantPermissions`
 exchanges them (ERC-7715, a draft): what the app asks for, and what the wallet granted.
 
-```ts {4-18}
+```ts {4-20}
 import { Effect } from "effect";
 import { type PermissionGrant, Wallet } from "@ethect/core/rpc";
 
@@ -17,7 +17,9 @@ const payload: PermissionGrant.Payload = {
     {
       type: "native-token-transfer",
       data: { ticker: "ETH" },
-      policies: [{ type: "token-allowance", data: { allowance: "0xde0b6b3a7640000" } }],
+      policies: [
+        { type: "token-allowance", data: { allowance: "0xde0b6b3a7640000" } },
+      ],
     },
   ],
   signer: {

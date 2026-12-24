@@ -9,13 +9,16 @@ Checks a seed phrase: the number of words, each word against the list, and the c
 
 ## Usage
 
-```ts {6}
+```ts {6-9}
 import { Config, Effect } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
 const program = Effect.gen(function* () {
-  const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+  const phrase = yield* Mnemonic.make(
+    yield* Config.Redacted("MNEMONIC"),
+    english,
+  );
   return Mnemonic.signer(phrase);
 });
 ```

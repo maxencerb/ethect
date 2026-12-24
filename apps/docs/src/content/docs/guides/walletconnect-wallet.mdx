@@ -41,7 +41,7 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {18,27,32,57}
+```ts title="wallet.ts" {20-23,32,38,65-67}
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -51,7 +51,9 @@ import { Wallet } from "@ethect/walletconnect/wallet";
 
 declare const key: Redacted.Redacted<string>;
 // Your screens. `confirm` shows two buttons, and closes when it is interrupted.
-declare const confirm: (question: Wallet.Proposal | Wallet.Request) => Effect.Effect<boolean>;
+declare const confirm: (
+  question: Wallet.Proposal | Wallet.Request,
+) => Effect.Effect<boolean>;
 declare const tell: (text: string) => Effect.Effect<void>;
 
 // An app wants to connect.
@@ -59,7 +61,10 @@ const onProposal = (proposal: Wallet.Proposal) =>
   Effect.gen(function* () {
     const yes = yield* confirm(proposal);
     if (yes !== true) return yield* proposal.reject;
-    yield* proposal.approve({ chains: [mainnet, base], accounts: yield* Signer.accounts });
+    yield* proposal.approve({
+      chains: [mainnet, base],
+      accounts: yield* Signer.accounts,
+    });
   }).pipe(Effect.catch((error) => tell(error.message)));
 
 // A connected app wants a signature, or a transaction.
@@ -69,7 +74,8 @@ const onRequest = (request: Wallet.Request) =>
     if (yes !== true) return yield* request.reject;
     // Signs or sends with the signer below, then tells the app.
     const isAnswered = yield* Wallet.answer(request);
-    if (!isAnswered) yield* tell("This question was over: nothing was signed here");
+    if (!isAnswered)
+      yield* tell("This question was over: nothing was signed here");
   });
 
 const App = Layer.effectDiscard(
@@ -88,17 +94,21 @@ const App = Layer.effectDiscard(
   ),
   Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
   Layer.provide(Wallets.storage), // where sessions are kept
-  Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
+  // how a socket is opened
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
   Layer.provide(FetchHttpClient.layer),
 );
 
 export const runtime = ManagedRuntime.make(App);
-// Opens the wallet now: apps may have asked while it was closed. A key that is no key is said here.
+// Opens the wallet now: apps may have asked while
+// it was closed. A key that is no key is said here.
 runtime.runPromise(Effect.void).catch(console.error);
 
 // The text of the code the user scanned, or of the link they tapped.
 export const scanned = (text: string) =>
-  runtime.runPromise(Wallet.pair(text).pipe(Effect.catch((error) => tell(error.message))));
+  runtime.runPromise(
+    Wallet.pair(text).pipe(Effect.catch((error) => tell(error.message))),
+  );
 ```
 
 :::caution
@@ -157,21 +167,32 @@ name like any other. So say first what is given or allowed, and put the app afte
 [`Tx.preview`](/reference/tx/preview/) runs the calls on your node without sending them, and gives what the account
 would have less of, and what others could take from it afterwards.
 
-```ts title="moves.ts" {9-10,15,28-29}
+```ts title="moves.ts" {11-17,26,43-46}
 import { Effect } from "effect";
 import { Address, Amount, type Call, Tx } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// What an app or a token says of itself: on one line, with nothing hidden, and short.
-export const quoted = (text = "") => `“${Wallet.visible(text).replace(/\s+/g, " ").slice(0, 40)}”`;
+// What an app or a token says of itself:
+// on one line, with nothing hidden, and short.
+export const quoted = (text = "") =>
+  `“${Wallet.visible(text).replace(/\s+/g, " ").slice(0, 40)}”`;
 
 // Any token can say that it is USDC: its address is always there.
-const named = ({ symbol, token }: { symbol: string | undefined; token: Address.Address }) =>
-  `${quoted(symbol)} (${Address.checksum(token)})`;
+const named = ({
+  symbol,
+  token,
+}: {
+  symbol: string | undefined;
+  token: Address.Address;
+}) => `${quoted(symbol)} (${Address.checksum(token)})`;
 
 /** What the calls give and allow, a line for each. */
-export const moves = (calls: ReadonlyArray<Call.Encoded>, from: Address.Address) => {
-  // The ether is that of the calls: a contract can give it back only when it is tried out.
+export const moves = (
+  calls: ReadonlyArray<Call.Encoded>,
+  from: Address.Address,
+) => {
+  // The ether is that of the calls: a contract
+  // can give it back only when it is tried out.
   const ether = calls.reduce((sum, { value }) => sum + value, 0n);
   const sent = ether > 0n ? [`Give ${Amount.format(ether, 18)} ETH`] : [];
   return Tx.preview(calls, { from, metadata: true }).pipe(
@@ -180,25 +201,42 @@ export const moves = (calls: ReadonlyArray<Call.Encoded>, from: Address.Address)
       ...sent,
       ...changes.flatMap((change) => {
         if (change._tag === "Ether" || change.diff >= 0n) return [];
-        const units = change._tag === "Token" ? Amount.format(-change.diff, change.decimals ?? 0) : "one";
+        const units =
+          change._tag === "Token"
+            ? Amount.format(-change.diff, change.decimals ?? 0)
+            : "one";
         return [`Give ${units} ${named(change)}`];
       }),
       ...approvals.map((approval) => {
-        const isLimited = approval._tag === "Token" && approval.amount < 2n ** 95n;
-        const units = isLimited ? Amount.format(approval.amount, approval.decimals ?? 0) : "all your";
+        const isLimited =
+          approval._tag === "Token" && approval.amount < 2n ** 95n;
+        const units = isLimited
+          ? Amount.format(approval.amount, approval.decimals ?? 0)
+          : "all your";
         return `Let ${Address.checksum(approval.spender)} take ${units} ${named(approval)}`;
       }),
-      ...(unread.length > 0 ? ["It may take more: some of it could not be read"] : []),
+      ...(unread.length > 0
+        ? ["It may take more: some of it could not be read"]
+        : []),
     ]),
     Effect.catch(({ _tag }) =>
-      Effect.succeed([_tag === "TxReverted" ? "This would fail" : "Nobody can say what this does", ...sent]),
+      Effect.succeed([
+        _tag === "TxReverted"
+          ? "This would fail"
+          : "Nobody can say what this does",
+        ...sent,
+      ]),
     ),
-    Effect.map((lines) => (lines.length > 0 ? lines : ["Nothing that we can see leaves your account"])),
+    Effect.map((lines) =>
+      lines.length > 0
+        ? lines
+        : ["Nothing that we can see leaves your account"],
+    ),
   );
 };
 ```
 
-```ts title="title.ts" {14,25,43}
+```ts title="title.ts" {14,27,48}
 import { Effect } from "effect";
 import { Address, Amount, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -221,11 +259,16 @@ const what = Effect.fnUntraced(function* (ask: Wallet.Ask) {
       const { gas, maxFeePerGas } = ask._tag === "Calls" ? {} : ask.fields;
       const isKnown = gas !== undefined && maxFeePerGas !== undefined;
       // A rollup adds its data fee to this.
-      const fee = isKnown ? `at most ${Amount.format(gas * maxFeePerGas, 18)} ETH` : "not known";
+      const fee = isKnown
+        ? `at most ${Amount.format(gas * maxFeePerGas, 18)} ETH`
+        : "not known";
       return {
         found: [...(yield* moves(calls, ask.from)), `Fee: ${fee}`],
         written: calls
-          .map(({ data, to }) => `To ${to ? Address.checksum(to) : "a new contract"}: ${data}`)
+          .map(
+            ({ data, to }) =>
+              `To ${to ? Address.checksum(to) : "a new contract"}: ${data}`,
+          )
           .join("\n"),
       };
     }
@@ -272,7 +315,7 @@ Permit2.
 The fee of a transaction is found when it is sent, which is too late to show it. Find it before the question
 instead, and set it in `ask.fields`:
 
-```ts {15,17,19}
+```ts {15-17,19,21-24}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -287,15 +330,21 @@ const priced = (request: Wallet.Request) =>
     if (ask._tag !== "Transaction" || !ask.sends) return request;
     const { call, fields, from } = ask;
     // The app may have set `gas`, to any number.
-    const gas = fields.gas ?? (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
+    const gas =
+      fields.gas ??
+      (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
     // Twice the price of now: it still holds if the price goes up meanwhile.
     const maxFeePerGas = 2n * (yield* Eth.gasPrice());
     // Your signer uses what is set here, and finds the rest.
-    return { ...request, ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } } };
+    return {
+      ...request,
+      ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } },
+    };
   }).pipe(
     Transport.on(request.chainId),
     Effect.timeout("5 seconds"),
-    Effect.orElseSucceed(() => request), // `title` says that the fee is not known
+    Effect.orElseSucceed(() => request),
+    // `title` says that the fee is not known
   );
 
 export const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
@@ -328,7 +377,8 @@ const answer = Effect.fnUntraced(function* (request: Wallet.Request) {
       Effect.tapError(({ message }) => tell(message)),
     ),
   );
-  if (!isAnswered) yield* tell("This question was over: nothing was signed here");
+  if (!isAnswered)
+    yield* tell("This question was over: nothing was signed here");
 });
 ```
 
@@ -353,14 +403,18 @@ The app sends the user to your wallet, so the wallet needs something to show. Un
 done, ethect keeps that it began, and not the hash. Write it yourself: a line before the work, and each hash before it
 leaves.
 
-```ts title="recorded.ts" {14,20}
+```ts title="recorded.ts" {18,24}
 import { Effect } from "effect";
 import { Hash, type Hex, Tx } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// Your list, in a store that outlives the wallet. Each is done once it is written.
+// Your list, in a store that outlives the wallet.
+// Each is done once it is written.
 declare const began: (request: Wallet.Request) => Effect.Effect<void>;
-declare const leaves: (request: Wallet.Request, hash: Hash.Hash) => Effect.Effect<void>;
+declare const leaves: (
+  request: Wallet.Request,
+  hash: Hash.Hash,
+) => Effect.Effect<void>;
 
 /** In place of `Wallet.answer(request)`. */
 export const answer = (request: Wallet.Request) =>
@@ -376,7 +430,9 @@ export const answer = (request: Wallet.Request) =>
           Effect.tap((hash) => leaves(request, hash)),
           Effect.andThen(broadcast.send(raw)),
         );
-      return yield* Wallet.handle(request).pipe(Effect.provideService(Tx.Broadcast, { send }));
+      return yield* Wallet.handle(request).pipe(
+        Effect.provideService(Tx.Broadcast, { send }),
+      );
     }),
   );
 ```
@@ -391,21 +447,27 @@ through `Tx.Broadcast`: there, the line that says it began is all there is.
 Each session has the name of its app, `session.app.name`, and `session.disconnect` for a button. Two things are
 yours to do: keep the sessions alive, and tell the apps when the user picks another account.
 
-```ts {8,14}
+```ts {9-10,18-20}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// Seven more days for every app. Run it when the wallet opens: fork it in `App`, beside `Wallet.run`.
+// Seven more days for every app. Run it when the
+// wallet opens: fork it in `App`, beside `Wallet.run`.
 export const stayConnected = Effect.gen(function* () {
-  for (const session of yield* Wallet.sessions) yield* Effect.ignore(session.extend);
+  for (const session of yield* Wallet.sessions)
+    yield* Effect.ignore(session.extend);
 }).pipe(Effect.ignore);
 
 // The user picked another account: every app is told.
-export const switchAccount = Effect.fnUntraced(function* (account: Address.Address) {
+export const switchAccount = Effect.fnUntraced(function* (
+  account: Address.Address,
+) {
   for (const session of yield* Wallet.sessions) {
-    yield* Effect.ignore(session.update({ chains: [mainnet, base], accounts: [account] }));
+    yield* Effect.ignore(
+      session.update({ chains: [mainnet, base], accounts: [account] }),
+    );
   }
 });
 ```
@@ -433,7 +495,7 @@ Name it in the offer, next to those of [`Wallet.methods`](/walletconnect/wallet/
 [`request.answerWith`](/walletconnect/wallet/request/#answerwith), which gives your work the same
 guarantees.
 
-```ts {8,15-17}
+```ts {8,17-19}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -445,7 +507,9 @@ const approve = Effect.fnUntraced(function* ({ approve }: Wallet.Proposal) {
   return yield* approve({ chains: [mainnet], accounts, methods });
 });
 
-declare const addToken: (params: unknown) => Effect.Effect<boolean, Wallet.Refusal>;
+declare const addToken: (
+  params: unknown,
+) => Effect.Effect<boolean, Wallet.Refusal>;
 
 const answer = (request: Wallet.Request) =>
   request.method === "wallet_watchAsset"
@@ -461,7 +525,7 @@ Both sides run in one program over [`Relay.memory`](/walletconnect/relay/#memory
 [`Wallet.unattended`](/walletconnect/wallet/#unattended) says yes to everything, which also gives an app a
 wallet for its tests.
 
-```ts {11-14,17}
+```ts {16-19,22}
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Signer } from "@ethect/core";
@@ -470,7 +534,12 @@ import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-const metadata = { name: "Test", description: "", url: "https://example.com", icons: [] };
+const metadata = {
+  name: "Test",
+  description: "",
+  url: "https://example.com",
+  icons: [],
+};
 
 const BothSides = Layer.mergeAll(
   WalletConnect.onRelay({ metadata, chains: [anvil] }),
@@ -482,7 +551,9 @@ const test = Effect.gen(function* () {
   const { uri, approval } = yield* WalletConnect.connect();
   yield* Wallet.pair(uri);
   const session = yield* approval;
-  return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
+  return yield* Signer.signMessage("Hello").pipe(
+    Effect.provide(session.signer),
+  );
 }).pipe(Effect.scoped, Effect.provide(BothSides));
 ```
 

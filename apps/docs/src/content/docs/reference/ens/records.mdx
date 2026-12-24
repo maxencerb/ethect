@@ -13,7 +13,7 @@ A content hash, or an address on another chain, is written
 
 ## Usage
 
-```ts {20-22}
+```ts {20}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
@@ -33,9 +33,7 @@ const App = Layer.unwrap(
 const receipt = await Effect.gen(function* () {
   // Nothing is sent by this: a call is data.
   const records = yield* Ens.records("alice.eth");
-  return yield* Tx.send(
-    records.setText("url", "https://alice.example"),
-  );
+  return yield* Tx.send(records.setText("url", "https://alice.example"));
 }).pipe(Effect.provide(App), Effect.runPromise);
 ```
 

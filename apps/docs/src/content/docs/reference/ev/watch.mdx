@@ -44,14 +44,18 @@ examples below leave the transport out.
 With `fromBlock`, the events since that block come first, then the stream goes on with what
 happens. No event comes twice.
 
-```ts {7}
+```ts {7-11}
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
 
 // every deposit of a user since a block, then each new one
 const deposits = (vault: Address.Address, user: Address.Address) =>
-  Ev.watch(Deposit, { address: vault, args: { owner: user }, fromBlock: 19_000_000n });
+  Ev.watch(Deposit, {
+    address: vault,
+    args: { owner: user },
+    fromBlock: 19_000_000n,
+  });
 ```
 
 ### Only once deep enough
@@ -87,7 +91,7 @@ const final = (vault: Address.Address) =>
 Without `confirmations`, an event is given at once, and the chain may still replace its block.
 The event then comes again, with `log.removed` set.
 
-```ts {9-12}
+```ts {9-14}
 import { Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
@@ -98,7 +102,8 @@ const total = (vault: Address.Address) =>
   Ev.watch(Deposit, { address: vault }).pipe(
     Stream.scan(
       () => 0n,
-      (sum, deposit) => (deposit.log.removed ? sum - deposit.assets : sum + deposit.assets),
+      (sum, deposit) =>
+        deposit.log.removed ? sum - deposit.assets : sum + deposit.assets,
     ),
   );
 ```
@@ -107,7 +112,7 @@ const total = (vault: Address.Address) =>
 
 Give an array. `_tag` tells the events apart.
 
-```ts {8-9}
+```ts {8-13}
 import { Effect, Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
@@ -116,7 +121,11 @@ const { Deposit, Transfer } = Erc4626;
 const activity = (vault: Address.Address) =>
   Ev.watch([Transfer, Deposit], { address: vault }).pipe(
     Stream.runForEach((event) =>
-      Effect.log(event._tag === "Transfer" ? `moved ${event.value}` : `deposited ${event.assets}`),
+      Effect.log(
+        event._tag === "Transfer"
+          ? `moved ${event.value}`
+          : `deposited ${event.assets}`,
+      ),
     ),
   );
 ```

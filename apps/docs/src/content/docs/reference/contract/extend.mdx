@@ -9,7 +9,7 @@ are failures of every function.
 
 ## Usage
 
-```ts {5-9,11,14,20-21}
+```ts {5-9,11,14,22-23}
 import { Effect } from "effect";
 import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 
@@ -27,12 +27,14 @@ const feeOf = (vault: Address.Address) => Vault(vault).fee();
 
 // a function of the standard, which also fails with the error of `Additions`
 const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
-  Vault(vault).deposit(assets, me).pipe(
-    Tx.send,
-    Effect.catchReason("TxReverted", "NotListed", () =>
-      Effect.succeed("This vault takes deposits from listed accounts alone"),
-    ),
-  );
+  Vault(vault)
+    .deposit(assets, me)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "NotListed", () =>
+        Effect.succeed("This vault takes deposits from listed accounts alone"),
+      ),
+    );
 ```
 
 `Contract.extend` takes two contracts, and nothing else. Signatures go through
@@ -76,12 +78,15 @@ what `base` had under it, whatever each is.
 | an error of the same name | the one of `more`. A revert no longer decodes as the other, and it is no longer a failure of any function |
 | a function in one, an event or an error in the other | the one of `more`, whatever its kind. A key `event Moved(uint256)` is of the name `Moved` |
 
-```ts {6-9,12-18,23}
+```ts {9-12,15-21,26}
 import { Abi, Contract, type Address } from "@ethect/core";
 
-const Token = Abi.parse(["function transfer(address to, uint256 value) returns (bool)"]);
+const Token = Abi.parse([
+  "function transfer(address to, uint256 value) returns (bool)",
+]);
 
-// the same name, another function: `transfer` takes three arguments, and only three
+// the same name, another function:
+// `transfer` takes three arguments, and only three
 const WithData = Contract.extend(
   Token,
   Abi.parse(["function transfer(address to, uint256 value, bytes data)"]),
@@ -133,10 +138,13 @@ no name `more` declares, and the keys of `more`.
 `Contract.Extended<typeof Erc4626, typeof Additions>` names the contract of the usage above, and
 a program can write it in its declarations.
 
-```ts {6,7}
+```ts {9-10}
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
-const Mint = Abi.parse(["function mint(address to, uint256 amount)", "error Unauthorized()"]);
+const Mint = Abi.parse([
+  "function mint(address to, uint256 amount)",
+  "error Unauthorized()",
+]);
 
 // the type of a contract this module exports
 export type Token = Contract.Extended<typeof Erc20, typeof Mint>;

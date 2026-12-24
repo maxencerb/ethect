@@ -13,12 +13,13 @@ The Safe around the page, as a wallet of the list. It is the `host` of the page,
 Put it first in [`Wallets.all`](/reference/wallets/#all). It needs
 [`SafeApp.layer`](/reference/safe/app/layer/).
 
-```ts {6}
+```ts {7}
 import { Layer } from "effect";
 import { Wallets } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
 
-// In Safe{Wallet}: the Safe, then what the browser has. Anywhere else: what the browser has.
+// In Safe{Wallet}: the Safe, then what the browser has.
+// Anywhere else: what the browser has.
 const Sources = Wallets.all(SafeApp.wallets, Wallets.browser).pipe(
   Layer.provideMerge(SafeApp.layer()),
 );

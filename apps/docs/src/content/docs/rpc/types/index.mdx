@@ -7,13 +7,14 @@ The wire types: what a node or wallet sends and receives. Each is a module that 
 Effect `Schema` and the TypeScript type it decodes to. They belong to the
 [JSON-RPC layer](/rpc/) and are imported from `@ethect/core/rpc`.
 
-```ts {6}
+```ts {6-7}
 import { Effect } from "effect";
 import type { Receipt } from "@ethect/core/rpc";
 import { Eth } from "@ethect/core/rpc";
 
 // Name a type in your own signatures.
-const failed = (receipt: Receipt.Receipt): boolean => receipt.status === "reverted";
+const failed = (receipt: Receipt.Receipt): boolean =>
+  receipt.status === "reverted";
 
 const check = (hash: `0x${string}`) =>
   Effect.map(Eth.getTransactionReceipt(hash), (receipt) =>

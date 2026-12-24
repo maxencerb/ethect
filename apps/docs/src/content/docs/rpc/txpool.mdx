@@ -100,7 +100,7 @@ const queuedHash = Effect.gen(function* () {
 
 Returns the transactions of one sender in the pool, by nonce.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 
@@ -108,7 +108,8 @@ const nonces = Effect.gen(function* () {
   const [from, to] = yield* Eth.accounts();
   yield* Anvil.setAutomine(false);
   yield* Eth.sendTransaction({ from, to, value: 1n });
-  const mine = yield* Txpool.contentFrom(from!); // anvil always has a first account
+  // anvil always has a first account
+  const mine = yield* Txpool.contentFrom(from!);
   return Object.keys(mine.pending); // ["0"]
 });
 ```
@@ -133,7 +134,8 @@ const line = Effect.gen(function* () {
   yield* Eth.sendTransaction({ from, to, value: 1n });
   const pool = yield* Txpool.inspect();
   return pool.pending[from!]?.["0"];
-  // "0x70997970c51812dc3a010c7d01b50e0d17dc79c8: 1 wei + 21000 gas × 2000000000 wei"
+  // "0x70997970c51812dc3a010c7d01b50e0d17dc79c8:
+  // 1 wei + 21000 gas × 2000000000 wei"
 });
 ```
 

@@ -60,12 +60,15 @@ const receiptOf = (hash: `0x${string}`) =>
 An address in code is always lowercase, and it is a branded type: a plain string is not
 accepted where an address is expected.
 
-```ts {3-4}
+```ts {3-6}
 import { Address } from "@ethect/core";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 // "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
-const display = Address.checksum(ADDRESS); // "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+const display = Address.checksum(ADDRESS);
+// "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
 ```
 
 | Rule | Why |

@@ -47,20 +47,24 @@ The program does not change: it reads a `Transport`, and does not know there are
 `when` says whether a failure is the node's, so that another node may answer. The default is
 [`Transport.isNodeFailure`](#isnodefailure). Widen it for what your nodes do:
 
-```ts {7-11}
+```ts {9-14}
 import { Transport } from "@ethect/core";
 
 declare const main: string;
 declare const backup: string;
 
-const either = Transport.fallback([Transport.http(main), Transport.http(backup)], {
-  when: (error) =>
-    Transport.isNodeFailure(error) ||
-    // Geth answers "header not found" with -32000 when it is behind: another node has the block
-    (error._tag === "RpcError" &&
-      error.reason._tag === "InvalidInput" &&
-      error.message.includes("header not found")),
-});
+const either = Transport.fallback(
+  [Transport.http(main), Transport.http(backup)],
+  {
+    when: (error) =>
+      Transport.isNodeFailure(error) ||
+      // Geth answers "header not found" with -32000
+      // when it is behind: another node has the block
+      (error._tag === "RpcError" &&
+        error.reason._tag === "InvalidInput" &&
+        error.message.includes("header not found")),
+  },
+);
 ```
 
 ### Change the cooldown
@@ -68,15 +72,18 @@ const either = Transport.fallback([Transport.http(main), Transport.http(backup)]
 A member that failed is asked after the others for 30 seconds. `cooldown` changes how long,
 and `0` turns it off: every request starts with the first member.
 
-```ts {6}
+```ts {6-8}
 import { Transport } from "@ethect/core";
 
 declare const main: string;
 declare const backup: string;
 
-const either = Transport.fallback([Transport.http(main), Transport.http(backup)], {
-  cooldown: "2 minutes",
-});
+const either = Transport.fallback(
+  [Transport.http(main), Transport.http(backup)],
+  {
+    cooldown: "2 minutes",
+  },
+);
 ```
 
 ### What is given to a second node
@@ -163,16 +170,19 @@ is one transport of the list:
 Nothing is done for `route`: no member is asked a second time, and none cools down. It is
 what `fallback` and `weighted` are written with, so anything they do can be written here.
 
-```ts {8-9}
+```ts {9-12}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
 declare const one: string;
 declare const other: string;
 
-// Both nodes at once: the first answer wins, and the other request is interrupted.
-const fastest = Transport.custom([Transport.http(one), Transport.http(other)], (request, members) =>
-  Effect.raceAll(members.map((member) => member.request(request))),
+// Both nodes at once: the first answer wins,
+// and the other request is interrupted.
+const fastest = Transport.custom(
+  [Transport.http(one), Transport.http(other)],
+  (request, members) =>
+    Effect.raceAll(members.map((member) => member.request(request))),
 );
 ```
 
@@ -224,7 +234,12 @@ const Mainnet = Transport.layer(
       Transport.webSocket("wss://rpc.example.com/ws"),
     ]),
   ),
-).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
+).pipe(
+  Layer.provide([
+    FetchHttpClient.layer,
+    Socket.layerWebSocketConstructorGlobal,
+  ]),
+);
 // Layer<Transport | Subscriptions, Transport.UnknownChain>
 ```
 

@@ -9,21 +9,29 @@ Encodes an error to its revert data. Use it in a test whose node reverts.
 
 ## Usage
 
-```ts {13}
+```ts {15-17}
 import { Effect } from "effect";
 import { Abi, Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
 // error ERC721NonexistentToken(uint256 tokenId)
-class NonexistentToken extends Err.make("ERC721NonexistentToken", { tokenId: Abi.uint256 }) {}
+class NonexistentToken extends Err.make("ERC721NonexistentToken", {
+  tokenId: Abi.uint256,
+}) {}
 
 // a node whose every call reverts with it
 const provider = MockProvider.make([
   MockProvider.handler(Eth.call, () =>
     Effect.gen(function* () {
-      const data = yield* Effect.orDie(Err.encode(new NonexistentToken({ tokenId: 7n })));
-      return yield* Effect.fail({ code: 3, message: "execution reverted", data });
+      const data = yield* Effect.orDie(
+        Err.encode(new NonexistentToken({ tokenId: 7n })),
+      );
+      return yield* Effect.fail({
+        code: 3,
+        message: "execution reverted",
+        data,
+      });
     }),
   ),
 ]);
@@ -37,14 +45,18 @@ A gateway of offchain lookups reverts with it too.
 A `require` with a message, a panic, and data nothing reads are the three errors of
 [`Revert`](/reference/revert/).
 
-```ts {5,7}
+```ts {5,9}
 import { Effect } from "effect";
 import { Err, Revert } from "@ethect/core";
 
 const reverts = Effect.gen(function* () {
-  const paused = yield* Err.encode(new Revert.Reason({ message: "paused" })); // "0x08c379a0…"
+  const paused = yield* Err.encode(new Revert.Reason({ message: "paused" }));
+  // "0x08c379a0…"
+
   // an overflow
-  const overflow = yield* Err.encode(new Revert.Panic({ code: 0x11 })); // "0x4e487b71…"
+  const overflow = yield* Err.encode(new Revert.Panic({ code: 0x11 }));
+  // "0x4e487b71…"
+
   return { paused, overflow };
 });
 ```

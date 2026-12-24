@@ -9,11 +9,15 @@ On chain, an amount is a `bigint` of the token's smallest units: 1.5 USDC is `15
 USDC has 6 decimals. `Amount.parse` reads what a person typed, and `Amount.format` writes what
 a person reads.
 
-```ts title="pay.ts" {13,15,18}
+```ts title="pay.ts" {17,19,24}
 import { Effect } from "effect";
 import { Amount, Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 
-export const pay = (token: Address.Address, to: Address.Address, typed: string) =>
+export const pay = (
+  token: Address.Address,
+  to: Address.Address,
+  typed: string,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     // One request: how many decimals the token has, and what you hold.
@@ -26,7 +30,9 @@ export const pay = (token: Address.Address, to: Address.Address, typed: string) 
     if (amount > balance) {
       return `You only hold ${Amount.format(balance, decimals, { digits: 4 })}`;
     }
-    const { blockNumber } = yield* Erc20(token).transfer(to, amount).pipe(Tx.send);
+    const { blockNumber } = yield* Erc20(token)
+      .transfer(to, amount)
+      .pipe(Tx.send);
     return `Sent ${Amount.format(amount, decimals)} in block ${blockNumber}`;
   });
 ```
@@ -42,17 +48,21 @@ has 6, most tokens have 18.
 `Amount.ether` is one ether in wei, as Solidity's `1 ether`. `Amount.gwei` is one gwei, for a
 fee. Both are a `bigint`: multiply and divide them.
 
-```ts {7,10}
+```ts {9,12-14}
 import { Contract, Fn, Tx, Amount, type Address } from "@ethect/core";
 
-const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
+const Weth = Contract.make({
+  deposit: Fn.payable()("deposit", { inputs: [] }),
+});
 
 const tip = (to: Address.Address) =>
   // 0.01 ether
   Tx.send({ to, value: Amount.ether / 100n });
 
 const wrap = (weth: Address.Address) =>
-  Weth(weth).deposit().pipe(Tx.value(5n * Amount.ether), Tx.send);
+  Weth(weth)
+    .deposit()
+    .pipe(Tx.value(5n * Amount.ether), Tx.send);
 ```
 
 An amount of ether that a person types has 18 decimals: `Amount.parse(typed, 18)`.
@@ -97,23 +107,32 @@ A point means two things as well, and it is read: `1.234` is always 1.234, thoug
 `Amount.parseResult` is the same function outside an `Effect`. A form calls it while a person
 types, and shows either what is wrong or the amount it read, in the language of the person.
 
-```tsx title="AmountField.tsx" {8,10,17}
+```tsx title="AmountField.tsx" {12,14-15,26}
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 
 const local = new Intl.NumberFormat(undefined, { maximumFractionDigits: 18 });
 
-type Props = { typed: string; decimals: number; onType: (text: string) => void };
+type Props = {
+  typed: string;
+  decimals: number;
+  onType: (text: string) => void;
+};
 export function AmountField({ typed, decimals, onType }: Props) {
   const amount = Amount.parseResult(typed, decimals);
   const hint = Result.match(amount, {
-    onSuccess: (units) => `You send ${local.format(Amount.format(units, decimals))}`,
+    onSuccess: (units) =>
+      `You send ${local.format(Amount.format(units, decimals))}`,
     onFailure: ({ reason, message }) => (reason === "Empty" ? "" : message),
   });
   return (
     <label>
       Amount
-      <input inputMode="decimal" value={typed} onChange={(event) => onType(event.target.value)} />
+      <input
+        inputMode="decimal"
+        value={typed}
+        onChange={(event) => onType(event.target.value)}
+      />
       {hint}
     </label>
   );
@@ -122,10 +141,11 @@ export function AmountField({ typed, decimals, onType }: Props) {
 
 The button takes the amount of the same `Result`. In a form, `0` is no amount to send:
 
-```ts {3}
+```ts {3-4}
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
-const toSend = (typed: string) => Result.getOrElse(Amount.parseResult(typed, 6), () => 0n);
+const toSend = (typed: string) =>
+  Result.getOrElse(Amount.parseResult(typed, 6), () => 0n);
 
 const canSend = (typed: string, balance: bigint) => {
   const amount = toSend(typed);
@@ -164,7 +184,8 @@ import { Amount } from "@ethect/core";
 const english = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
 
 const balance = 1_234_567_891_000n; // USDC
-const shown = english.format(Amount.format(balance, 6, { digits: 4 })); // "1,234,567.891"
+const shown = english.format(Amount.format(balance, 6, { digits: 4 }));
+// "1,234,567.891"
 ```
 
 Keep `maximumFractionDigits: 20`: by default it keeps 3 digits, and rounds up as well as down. It
@@ -203,7 +224,8 @@ import { Amount } from "@ethect/core";
 const inDollars = (wei: bigint, price: bigint) =>
   Amount.format(wei * price, 18 + 8, { digits: 2 });
 
-const dollars = inDollars(1_500_000_000_000_000_000n, 251_234_000_000n); // "3768.51"
+const dollars = inDollars(1_500_000_000_000_000_000n, 251_234_000_000n);
+// "3768.51"
 ```
 
 For a division, a percentage or a sum of tokens with different decimals, use the `BigDecimal`
@@ -232,15 +254,19 @@ with sixteen digits or more after the point, `BigDecimal.format` writes an expon
 A "Max" button sends the balance less the fee. [`Tx.estimate`](/reference/tx/estimate/) gives the
 most the send can cost, and the `fields` that hold it to that.
 
-```ts title="max.ts" {8-10}
+```ts title="max.ts" {9-14}
 import { Effect } from "effect";
 import { type Address, Call, Signer, Tx } from "@ethect/core";
 
 export const sendAll = (to: Address.Address) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    // Measured with 1 wei: a transfer to a person costs the same whatever the amount.
-    const { maxFee, fields } = yield* Tx.estimate({ to, value: 1n }, { from: me });
+    // Measured with 1 wei: a transfer to a
+    // person costs the same whatever the amount.
+    const { maxFee, fields } = yield* Tx.estimate(
+      { to, value: 1n },
+      { from: me },
+    );
     const value = (yield* Call.balance(me)) - maxFee;
     if (value <= 0n) return "There is not enough for the network fee";
     const { blockNumber } = yield* Tx.send({ to, value }, { fields });

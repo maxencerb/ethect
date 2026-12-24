@@ -9,7 +9,7 @@ A text record of a name, or none when the record is empty.
 
 ## Usage
 
-```ts {13,14}
+```ts {13,16}
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -22,7 +22,9 @@ const Names = Ens.layer().pipe(
 );
 
 const program = Effect.gen(function* () {
-  const url = yield* Ens.text("vitalik.eth", "url"); // Option.some("https://vitalik.ca")
+  const url = yield* Ens.text("vitalik.eth", "url");
+  // Option.some("https://vitalik.ca")
+
   const github = yield* Ens.text("vitalik.eth", "com.github");
   return { url: Option.getOrNull(url), github: Option.getOrNull(github) };
 });

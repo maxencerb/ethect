@@ -10,14 +10,16 @@ A local key that signs messages and typed data, and sends nothing. The key is al
 
 ## Usage
 
-```ts title="sign.ts" {7,10-11}
+```ts title="sign.ts" {7-9,12-13}
 import { Config, Effect, Layer } from "effect";
 import { Signer, Signing } from "@ethect/core";
 
 declare const order: Signer.TypedData;
 
 // The key is read from the environment as a secret, and given as it is.
-const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey));
+const Key = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+);
 
 const program = Effect.gen(function* () {
   const message = yield* Signer.signMessage("hello"); // under EIP-191

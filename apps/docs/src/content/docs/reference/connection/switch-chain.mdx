@@ -10,17 +10,20 @@ does not know the chain is offered to add it.
 
 ## Usage
 
-```ts {6}
+```ts {7}
 import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
-// The wallet is on a chain this app has no node for: a button brings it to Base.
+// The wallet is on a chain this app has
+// no node for: a button brings it to Base.
 const toBase = Effect.gen(function* () {
   yield* Connection.switchChain(8453);
   return yield* Connection.get;
-  // { status: "connected", wallet: "io.metamask", accounts: ["0x…"], chainId: 8453 }
+  // { status: "connected", wallet: "io.metamask",
+  //   accounts: ["0x…"], chainId: 8453 }
 }).pipe(
-  Effect.catchTag("SignerRejected", () => Connection.get), // the user refused: the state is as it was
+  // the user refused: the state is as it was
+  Effect.catchTag("SignerRejected", () => Connection.get),
 );
 ```
 
@@ -31,11 +34,12 @@ When it succeeds, the wallet is on that chain and the state says so.
 A wallet only switches to a chain it knows. Give the chain itself, and a wallet that does not
 know it is offered it first.
 
-```ts {5}
+```ts {6}
 import { Connection } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-// A wallet that knows Base switches. One that does not is asked to add it, then to switch.
+// A wallet that knows Base switches.
+// One that does not is asked to add it, then to switch.
 const toBase = Connection.switchChain(base);
 ```
 

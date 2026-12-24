@@ -9,7 +9,7 @@ ethect is built on [Effect](https://effect.website). You need five ideas from it
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
 
-```ts title="pay.ts" {9-10,12-14,17-18,21-22,30-31}
+```ts title="pay.ts" {9-10,12-14,17-20,23-24,35-39}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -27,7 +27,9 @@ const pay = (amount: bigint) =>
     return `Sent in block ${receipt.blockNumber}. You had ${balance}`;
   }).pipe(
     // 3. A failure is a value, caught by its tag.
-    Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
+    Effect.catchTag("TxReverted", () =>
+      Effect.succeed("The token refused the transfer"),
+    ),
   );
 
 // 4. What the program needs: a node, and someone who signs.
@@ -35,12 +37,18 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 // 5. It runs here, once, and gives a `Promise`.
-const message = await pay(1_000_000n).pipe(Effect.provide(Script), Effect.runPromise);
+const message = await pay(1_000_000n).pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
 ```
 
 | Step | With promises | With Effect |
@@ -58,11 +66,15 @@ the read: the function, its argument and the address. Nothing is asked, and the 
 run once, twice, or never. `Effect.gen` is the `async` function of Effect, and `yield*` is its
 `await`: it runs a step and gives its result.
 
-```ts {7-8}
+```ts {11-12}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
-const richer = (token: Address.Address, a: Address.Address, b: Address.Address) =>
+const richer = (
+  token: Address.Address,
+  a: Address.Address,
+  b: Address.Address,
+) =>
   Effect.gen(function* () {
     // Each is a bigint: `yield*` ran the read. The two reads run in order.
     const balanceA = yield* Erc20(token).balanceOf(a);
@@ -84,22 +96,26 @@ An `Effect` has three type parameters: what it succeeds with, what it can fail w
 it needs. A failure is a value with a `_tag`. Handling one removes it from the type, so the
 compiler tells you what is left.
 
-```ts {9,11-14}
+```ts {11-13,15-18}
 import { Effect } from "effect";
 import { Erc20, Tx, type Address } from "@ethect/core";
 
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Erc20(token).transfer(to, amount).pipe(
-    Tx.send,
-    Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
-    // one failure, by its tag
-    Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
-    // several at once
-    Effect.catchTags({
-      SignerRejected: () => Effect.succeed("You refused in the wallet"),
-      TransportError: () => Effect.succeed("The node did not answer"),
-    }),
-  );
+  Erc20(token)
+    .transfer(to, amount)
+    .pipe(
+      Tx.send,
+      Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
+      // one failure, by its tag
+      Effect.catchTag("TxReverted", () =>
+        Effect.succeed("The token refused the transfer"),
+      ),
+      // several at once
+      Effect.catchTags({
+        SignerRejected: () => Effect.succeed("You refused in the wallet"),
+        TransportError: () => Effect.succeed("The node did not answer"),
+      }),
+    );
 // Effect<string, TxDropped | TxLost | TxUnsupported | …, Sender | Transport>
 ```
 
@@ -115,7 +131,7 @@ The third type parameter is what a program needs: a `Transport` and the `Call.Re
 runs reads over it to read, and the `Sender` of a signer as well to send. Neither is an argument. `Effect.provide` gives them once, where the
 program runs.
 
-```ts {9-10,13-15,17,19}
+```ts {9-12,17-19,21,24}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -124,16 +140,21 @@ import { mainnet } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const read = Erc20(USDC).balanceOf(TO); // Effect<bigint, …, Call.Reader | Transport>
-const send = Erc20(USDC).transfer(TO, 1_000_000n).pipe(Tx.send); // Effect<Receipt, …, Sender | Transport>
+const read = Erc20(USDC).balanceOf(TO);
+// Effect<bigint, …, Call.Reader | Transport>
 
-// A layer builds services. This one builds the `Transport` and its reader, given `fetch`.
+const send = Erc20(USDC).transfer(TO, 1_000_000n).pipe(Tx.send);
+// Effect<Receipt, …, Sender | Transport>
+
+// A layer builds services. This one builds the
+// `Transport` and its reader, given `fetch`.
 const Node = Transport.layer(mainnet).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
 const balance = await read.pipe(Effect.provide(Node), Effect.runPromise);
-// @ts-expect-error a send needs a Signer too: with a node alone it does not compile
+// @ts-expect-error a send needs a Signer too:
+// with a node alone it does not compile
 send.pipe(Effect.provide(Node), Effect.runPromise);
 ```
 

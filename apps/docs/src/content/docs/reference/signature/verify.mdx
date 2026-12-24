@@ -11,13 +11,15 @@ a message or typed data, [`verifyMessage`](/reference/signature/verify-message/)
 
 ## Usage
 
-```ts {8-13}
+```ts {10-15}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const program = Signature.verify({
   address: ADDRESS,
@@ -41,10 +43,20 @@ It needs the transport alone: [`Transport.bare`](/reference/transport/layer/) is
 A contract account can change who signs for it. Ask what it said at a block with
 [`Call.block`](/reference/call/options/#block).
 
-```ts {5}
-import { Call, Signature, type Address, type Hash, type Hex } from "@ethect/core";
+```ts {15}
+import {
+  Call,
+  Signature,
+  type Address,
+  type Hash,
+  type Hex,
+} from "@ethect/core";
 
-const signedThen = (address: Address.Address, digest: Hash.Hash, signature: Hex.Hex) =>
+const signedThen = (
+  address: Address.Address,
+  digest: Hash.Hash,
+  signature: Hex.Hex,
+) =>
   Signature.verify({ address, digest, signature }).pipe(
     Call.block(19_000_000n),
   );

@@ -10,7 +10,7 @@ capability and listens for none.
 
 ## Usage
 
-```ts title="login.ts" {7,10-11}
+```ts title="login.ts" {7,10-12}
 import { Effect } from "effect";
 import { type Eip1193, Signer, Signing } from "@ethect/core";
 
@@ -21,7 +21,8 @@ const Login = Signing.wallet(provider);
 
 const login = Effect.gen(function* () {
   const me = yield* Signer.address; // eth_accounts
-  const signature = yield* Signer.signMessage(`Sign in to Example as ${me}`); // personal_sign
+  // personal_sign
+  const signature = yield* Signer.signMessage(`Sign in to Example as ${me}`);
   return { me, signature };
 }).pipe(Effect.provide(Login));
 ```

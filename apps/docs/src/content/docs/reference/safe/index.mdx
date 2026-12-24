@@ -6,13 +6,19 @@ description: Multisig accounts of Safe (Gnosis Safe), from the @ethect/core/safe
 A Safe is a multisig: an account that is a contract, with several owners. A transaction runs once
 enough of them have signed it, two of three for example.
 
-```ts {6}
+```ts {10-12}
 import { Effect, Layer, type Redacted } from "effect";
 import { type Address, Erc20, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
-const pay = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
-  Tx.submit(Erc20(usdc).transfer(to, 2_000_000_000n)).pipe(Effect.provide(Safe.signer(safe)));
+const pay = (
+  safe: Address.Address,
+  usdc: Address.Address,
+  to: Address.Address,
+) =>
+  Tx.submit(Erc20(usdc).transfer(to, 2_000_000_000n)).pipe(
+    Effect.provide(Safe.signer(safe)),
+  );
 
 // The signer of one owner, and where the others find what it signed.
 const owner = (key: Redacted.Redacted<string>) =>

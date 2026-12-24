@@ -23,7 +23,7 @@ import { TestCoinbase } from "@ethect/core/testing";
 
 A payment the user approves, then one whose popup the browser blocks.
 
-```ts title="coinbase.test.ts" {26-33,41}
+```ts title="coinbase.test.ts" {27-40,48}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -43,43 +43,49 @@ const Http = Layer.unwrap(
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-layer(Layer.provideMerge(Http, Node), { buildPerTest: true, excludeTestServices: true })(
-  "a payment with Coinbase Wallet",
-  (it) => {
-    it.effect("is sent, unless the browser blocks the popup", () =>
-      Effect.gen(function* () {
-        const [alice, bob] = yield* Eth.accounts();
-        const coinbase = yield* TestCoinbase.make({ accounts: [alice!], chains: [anvil] });
-        const App = Signer.connected().pipe(
-          Layer.provideMerge(Connection.layer()),
-          Layer.provideMerge(CoinbaseWallet.wallets),
-          Layer.provideMerge(
-            CoinbaseWallet.onPopup({ metadata: { name: "Test dapp" }, chains: [anvil] }),
-          ),
-          Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
-        );
-        yield* Effect.gen(function* () {
-          const [wallet] = yield* Wallets.get;
-          yield* Connection.connect(wallet!);
-          const receipt = yield* Tx.send({ to: bob!, value: 1n });
-          assert.strictEqual(receipt.from, alice);
+layer(Layer.provideMerge(Http, Node), {
+  buildPerTest: true,
+  excludeTestServices: true,
+})("a payment with Coinbase Wallet", (it) => {
+  it.effect("is sent, unless the browser blocks the popup", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = yield* Eth.accounts();
+      const coinbase = yield* TestCoinbase.make({
+        accounts: [alice!],
+        chains: [anvil],
+      });
+      const App = Signer.connected().pipe(
+        Layer.provideMerge(Connection.layer()),
+        Layer.provideMerge(CoinbaseWallet.wallets),
+        Layer.provideMerge(
+          CoinbaseWallet.onPopup({
+            metadata: { name: "Test dapp" },
+            chains: [anvil],
+          }),
+        ),
+        Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
+      );
+      yield* Effect.gen(function* () {
+        const [wallet] = yield* Wallets.get;
+        yield* Connection.connect(wallet!);
+        const receipt = yield* Tx.send({ to: bob!, value: 1n });
+        assert.strictEqual(receipt.from, alice);
 
-          yield* coinbase.block(true);
-          const error = yield* Effect.flip(Tx.send({ to: bob!, value: 1n }));
-          assert.include(error.message, "blocked the popup");
-          assert.strictEqual(yield* Eth.getTransactionCount(alice!, "latest"), 1);
-        }).pipe(Effect.provide(App));
-      }),
-    );
-  },
-);
+        yield* coinbase.block(true);
+        const error = yield* Effect.flip(Tx.send({ to: bob!, value: 1n }));
+        assert.include(error.message, "blocked the popup");
+        assert.strictEqual(yield* Eth.getTransactionCount(alice!, "latest"), 1);
+      }).pipe(Effect.provide(App));
+    }),
+  );
+});
 ```
 
 ### The user closes the popup
 
 `silent` names requests the user looks at and does not answer. The test can then close the popup.
 
-```ts {10,20}
+```ts {10,24}
 import { Effect, Fiber } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -94,10 +100,14 @@ const undecided = (alice: Address.Address) =>
 
 const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
   Effect.gen(function* () {
-    const signing = yield* Effect.forkChild(Effect.flip(Signer.signMessage("hello")));
+    const signing = yield* Effect.forkChild(
+      Effect.flip(Signer.signMessage("hello")),
+    );
     // the popup is open once the wallet was asked
     yield* coinbase.wallet.requests.pipe(
-      Effect.repeat({ until: (all) => all.some(({ method }) => method === "personal_sign") }),
+      Effect.repeat({
+        until: (all) => all.some(({ method }) => method === "personal_sign"),
+      }),
     );
     yield* coinbase.close;
     return yield* Fiber.join(signing); // SignerRejected
@@ -107,20 +117,29 @@ const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
 A payment may be approved just before the popup closes. `unlock` after `close` is that user: the
 wallet sends, and the program reads `TxLost`.
 
-```ts {12,14}
+```ts {20,23}
 import { Effect, Fiber } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { TestCoinbase } from "@ethect/core/testing";
 
 // `coinbase` is made with `silent: ["eth_sendTransaction"]`
-const approvesAndLeaves = (coinbase: TestCoinbase.TestCoinbase, shop: Address.Address) =>
+const approvesAndLeaves = (
+  coinbase: TestCoinbase.TestCoinbase,
+  shop: Address.Address,
+) =>
   Effect.gen(function* () {
-    const paying = yield* Effect.forkChild(Effect.flip(Tx.send({ to: shop, value: 7n })));
+    const paying = yield* Effect.forkChild(
+      Effect.flip(Tx.send({ to: shop, value: 7n })),
+    );
     yield* coinbase.wallet.requests.pipe(
-      Effect.repeat({ until: (all) => all.some(({ method }) => method === "eth_sendTransaction") }),
+      Effect.repeat({
+        until: (all) =>
+          all.some(({ method }) => method === "eth_sendTransaction"),
+      }),
     );
     yield* coinbase.close;
-    const error = yield* Fiber.join(paying); // TxLost: your page offers no second payment
+    // TxLost: your page offers no second payment
+    const error = yield* Fiber.join(paying);
     yield* coinbase.wallet.unlock; // the shop has its 7 wei
     return error;
   });

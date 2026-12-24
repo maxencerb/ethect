@@ -89,7 +89,9 @@ import * as Effect from "effect/Effect";
 import * as Address from "@ethect/core/Address";
 import * as Eth from "@ethect/core/rpc/Eth";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const balance = Eth.getBalance(ADDRESS, "latest").pipe(
   Effect.map((wei) => wei > 0n),
@@ -154,7 +156,10 @@ TypeScript names a type through the path of its module.
 ```ts
 // balances.d.ts, emitted for `export const data = Erc20.balanceOf(user)`
 export declare const data: import("@ethect/core/Fn").Data<
-  bigint, never, "view", never
+  bigint,
+  never,
+  "view",
+  never
 >;
 ```
 

@@ -10,21 +10,27 @@ on the transport, and one function replaces it.
 
 ## Usage
 
-```ts title="relay.ts" {8,15-19,27}
+```ts title="relay.ts" {11,21-25,36}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, type Hex, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-/** `eth_sendRawTransaction` on the transport in context: the method of the JSON-RPC layer. */
+/**
+ * `eth_sendRawTransaction` on the transport in
+ * context: the method of the JSON-RPC layer.
+ */
 export const send = (raw: Hex.Hex) => Eth.sendRawTransaction(raw);
 
-const Relay = Transport.layer(mainnet.pipe(Transport.http("https://relay.example"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Relay = Transport.layer(
+  mainnet.pipe(Transport.http("https://relay.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** Signed bytes go to the relay, built with this layer: provide it once, around the program. */
+/**
+ * Signed bytes go to the relay, built with this layer:
+ * provide it once, around the program.
+ */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Relay), (relay) => ({
     send: (raw: Hex.Hex) => Effect.provide(send(raw), relay),
@@ -32,7 +38,10 @@ export const ViaRelay = Layer.effect(Tx.Broadcast)(
 );
 
 // Every payment goes out through the relay, built once for all of them.
-const payAll = (usdc: Address.Address, payouts: ReadonlyArray<{ to: Address.Address; amount: bigint }>) =>
+const payAll = (
+  usdc: Address.Address,
+  payouts: ReadonlyArray<{ to: Address.Address; amount: bigint }>,
+) =>
   Effect.gen(function* () {
     for (const { to, amount } of payouts) {
       yield* Erc20(usdc).transfer(to, amount).pipe(Tx.send);
@@ -51,15 +60,18 @@ wallet sends what it signs itself.
 
 A reference is replaced for what is inside, like any service.
 
-```ts {8}
+```ts {11}
 import { Effect } from "effect";
 import { type Signer, type Transport, Tx } from "@ethect/core";
 
 declare const relay: Tx.Broadcast["send"];
 
-/** `program` sends through the relay, and the rest of the application as before. */
-const privately = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>) =>
-  program.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
+/**
+ * `program` sends through the relay, and the rest of the application as before.
+ */
+const privately = <A, E>(
+  program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>,
+) => program.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
 ```
 
 ### Two nodes at once
@@ -67,21 +79,22 @@ const privately = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.
 The first node that takes the transaction gives its hash. When none does, an answer that was
 lost counts before a refusal: that node may have the transaction.
 
-```ts {11-16}
+```ts {11-17}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { send } from "./relay";
 
-const Other = Transport.layer(mainnet.pipe(Transport.http("https://other.example"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Other = Transport.layer(
+  mainnet.pipe(Transport.http("https://other.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const ToBoth = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Other), (other) => ({
     // the node of the program, and the other one
-    send: (raw: `0x${string}`) => Effect.raceAll([send(raw), Effect.provide(send(raw), other)]),
+    send: (raw: `0x${string}`) =>
+      Effect.raceAll([send(raw), Effect.provide(send(raw), other)]),
   })),
 );
 ```
@@ -99,9 +112,9 @@ import { type Hex, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Sequencer = Transport.layer(base.pipe(Transport.http("https://sequencer.example"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Sequencer = Transport.layer(
+  base.pipe(Transport.http("https://sequencer.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const ViaSequencer = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Sequencer), (sequencer) => ({
@@ -122,12 +135,19 @@ export const ViaSequencer = Layer.effect(Tx.Broadcast)(
 A relay can take a transaction and never have it mined. The wait then goes on until its nonce is
 used. Give it a timeout, and send the call again at the nonce `Tx.submit` gave.
 
-```ts {8-11}
+```ts {15-18}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-/** Waits five minutes for the relay, then sends again: through the node, outside of `ViaRelay`. */
-const insist = (pending: Tx.Transactions, nonce: number, call: Call.Call<unknown, unknown>) =>
+/**
+ * Waits five minutes for the relay, then sends again:
+ * through the node, outside of `ViaRelay`.
+ */
+const insist = (
+  pending: Tx.Transactions,
+  nonce: number,
+  call: Call.Call<unknown, unknown>,
+) =>
   Tx.wait(pending).pipe(
     // at its nonce: only one of the two can be mined
     Effect.timeoutOrElse({

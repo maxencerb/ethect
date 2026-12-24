@@ -10,7 +10,7 @@ written anywhere.
 
 ## Usage
 
-```ts title="script.ts" {10-11,18}
+```ts title="script.ts" {10-14,21}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -21,7 +21,10 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -43,11 +46,13 @@ transport out.
 A key that is a `string` can be logged, serialised, or end up in an error. A
 [`Redacted`](https://effect.website/docs/data-types/redacted/) cannot.
 
-```ts {6-7}
+```ts {8-9}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
-const FromEnvironment = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const FromEnvironment = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
+);
 
 // @ts-expect-error a private key is never a plain string
 Signer.privateKey(process.env["PRIVATE_KEY"] ?? "");
@@ -86,13 +91,15 @@ const onBase = Signer.capabilities().pipe(Transport.on(base));
 By default one transaction of an account is signed and sent at a time. Pass
 [`Signer.Nonces.pipelined`](/reference/signer/nonces/#pipelined) for more.
 
-```ts {6}
+```ts {6-8}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
 const Fast = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) }),
+    Signer.privateKey(key, {
+      nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+    }),
   ),
 );
 ```
@@ -137,7 +144,9 @@ import { Signer } from "@ethect/core";
 const program = Effect.gen(function* () {
   // Taken once: each run of `generatePrivateKey` is another account.
   const key = yield* Signer.generatePrivateKey;
-  return yield* Signer.signMessage("hello").pipe(Effect.provide(Signer.privateKey(key)));
+  return yield* Signer.signMessage("hello").pipe(
+    Effect.provide(Signer.privateKey(key)),
+  );
 });
 ```
 

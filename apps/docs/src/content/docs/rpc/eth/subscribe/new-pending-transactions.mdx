@@ -8,20 +8,21 @@ transactions in full when you ask for them.
 
 ## Usage
 
-```ts {7-10}
+```ts {7-9}
 import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const program = Eth.subscribe.newPendingTransactions().pipe(
-  Stream.take(2),
-  Stream.runCollect,
-);
+const program = Eth.subscribe
+  .newPendingTransactions()
+  .pipe(Stream.take(2), Stream.runCollect);
 
 const hashes = await program.pipe(
-  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
+  ),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
@@ -41,15 +42,17 @@ examples below leave the transport out.
 
 Pass `true` to get each transaction as an object.
 
-```ts {4}
+```ts {4-6}
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const watch = Eth.subscribe.newPendingTransactions(true).pipe(
-  Stream.runForEach((transaction) =>
-    Effect.log(`${transaction.from} sends ${transaction.value ?? 0n} wei`),
-  ),
-);
+const watch = Eth.subscribe
+  .newPendingTransactions(true)
+  .pipe(
+    Stream.runForEach((transaction) =>
+      Effect.log(`${transaction.from} sends ${transaction.value ?? 0n} wei`),
+    ),
+  );
 ```
 
 Not every node serves the full form. anvil does.
@@ -58,12 +61,14 @@ Not every node serves the full form. anvil does.
 
 A stream filters like an array. Here, the pending transactions sent to one address.
 
-```ts {8-9}
+```ts {10-11}
 import { Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const ADDRESS = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const incoming = Eth.subscribe.newPendingTransactions(true).pipe(
   Stream.filter((transaction) => transaction.to === ADDRESS),
@@ -90,7 +95,7 @@ is a `Stream<Transaction.Transaction, Method.Error, Subscriptions>` and each ite
 `true` for the transactions in full, `false` or nothing for their hashes. The type of the items
 follows the value.
 
-```ts {5,8}
+```ts {5,8-10}
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -98,9 +103,9 @@ import { Eth } from "@ethect/core/rpc";
 const hashes = Eth.subscribe.newPendingTransactions(false);
 
 // Stream<Transaction.Transaction>
-const transactions = Eth.subscribe.newPendingTransactions(true).pipe(
-  Stream.map((transaction) => transaction.nonce),
-);
+const transactions = Eth.subscribe
+  .newPendingTransactions(true)
+  .pipe(Stream.map((transaction) => transaction.nonce));
 ```
 
 ## Behavior

@@ -39,16 +39,23 @@ export const Vault = Contract.make({
 });
 ```
 
-```ts {7,9,11}
+```ts {11,13-16,18}
 import { Effect } from "effect";
 import { Call, Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
-const deposit = (vault: Address.Address, user: Address.Address, assets: bigint) =>
+const deposit = (
+  vault: Address.Address,
+  user: Address.Address,
+  assets: bigint,
+) =>
   Effect.gen(function* () {
     const at = Vault(vault); // the vault at its address. Nothing is asked
     // two reads, in one `eth_call`
-    const [total, room] = yield* Call.all([at.totalAssets(), at.maxDeposit(user)]);
+    const [total, room] = yield* Call.all([
+      at.totalAssets(),
+      at.maxDeposit(user),
+    ]);
     // a write: sent with Tx
     const receipt = yield* at.deposit(assets, user).pipe(Tx.send);
     return { total, room, receipt };
@@ -116,15 +123,21 @@ as it is. A function keeps the arguments its definition declares, so `Effect.for
 functions share is not trimmed: it picks a function by what it is given, so it gets the index
 too. Hand it over with an arrow.
 
-```ts {5-6,8}
+```ts {8-9,12-14}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
-const balances = (token: Address.Address, holders: ReadonlyArray<Address.Address>) => {
+const balances = (
+  token: Address.Address,
+  holders: ReadonlyArray<Address.Address>,
+) => {
   const usdc = Erc20(token);
   const { decimals } = usdc;
-  // one read per holder: usdc.balanceOf(holder), not usdc.balanceOf(holder, index)
-  const each = Effect.forEach(holders, usdc.balanceOf, { concurrency: "unbounded" });
+  // one read per holder: usdc.balanceOf(holder),
+  // not usdc.balanceOf(holder, index)
+  const each = Effect.forEach(holders, usdc.balanceOf, {
+    concurrency: "unbounded",
+  });
   return Effect.all([decimals(), each]);
 };
 ```
@@ -200,19 +213,22 @@ the name the contract gives them.
 An error given to a contract is a failure of every function reached through it, beside the
 errors each function declares itself.
 
-```ts {7,9-10}
+```ts {8-10,12-13}
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
-// `deposit` declares no error. Through the contract, it fails with the contract's.
+// `deposit` declares no error.
+// Through the contract, it fails with the contract's.
 const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
-  Vault(vault).deposit(assets, me).pipe(
-    Tx.send,
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
-      Effect.succeed(`The vault takes ${reason.max} more`),
-    ),
-  );
+  Vault(vault)
+    .deposit(assets, me)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+        Effect.succeed(`The vault takes ${reason.max} more`),
+      ),
+    );
 ```
 
 - A contract usually declares its errors once, and any of its functions may revert with one,
@@ -239,7 +255,7 @@ an ABI follow the names the ABI gives.
 The name is a `Contract.Overloaded`: one function that takes the arguments of each, and picks
 the one called by them. Each function is also under its signature.
 
-```ts {7,8,10}
+```ts {7-8,10-15}
 import { Address, Erc721 } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
@@ -249,7 +265,12 @@ const calls = (from: Address.Address, to: Address.Address) => [
   Erc721(NFT).safeTransferFrom(from, to, 1n),
   Erc721(NFT).safeTransferFrom(from, to, 1n, "0x"),
   // one of the two, by its signature
-  Erc721(NFT)["safeTransferFrom(address,address,uint256,bytes)"](from, to, 1n, "0x"),
+  Erc721(NFT)["safeTransferFrom(address,address,uint256,bytes)"](
+    from,
+    to,
+    1n,
+    "0x",
+  ),
 ];
 ```
 
@@ -263,7 +284,7 @@ Solidity refuses a function, an event and an error of one name in one contract. 
 can still hold them: an event a library emits, an error it reverts with, or two ABIs merged by
 hand. Such a name belongs to none of them. Each is under its kind and its signature.
 
-```ts {9,10,12}
+```ts {9,11,13}
 import { Abi } from "@ethect/core";
 
 const Merged = Abi.parse([
@@ -273,7 +294,8 @@ const Merged = Abi.parse([
 ]);
 
 Merged["event Moved(uint256)"]; // the event
-Merged["error Moved()"]; // the error: a failure of every function, as any error is
+// the error: a failure of every function, as any error is
+Merged["error Moved()"];
 // @ts-expect-error the name is none of theirs
 Merged.Moved;
 ```
@@ -289,10 +311,13 @@ signature instead, `function then(uint256)`. So does a definition you give `Cont
 under the key `then`, whatever its name: `{ then: Erc20.transfer }` puts it under
 `function transfer(address,uint256)`.
 
-```ts {4,6,8}
+```ts {7,9,11}
 import { Abi, Contract, Fn, type _ } from "@ethect/core";
 
-const then = Fn.view<[id: _]>()("then", { inputs: [Abi.uint256], output: Abi.uint256 });
+const then = Fn.view<[id: _]>()("then", {
+  inputs: [Abi.uint256],
+  output: Abi.uint256,
+});
 const Odd = Contract.make({ then });
 
 const placed = Odd["function then(uint256)"]; // the function, or `undefined`
@@ -311,12 +336,15 @@ it holds may be `undefined`. A contract read from an ABI knows the signature, an
 one contract. What `more` declares under a name takes the place of what `base` had under it.
 Either may be a standard.
 
-```ts {3-6}
+```ts {3-9}
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
 const Token = Contract.extend(
   Erc20,
-  Abi.parse(["function mint(address to, uint256 amount)", "error Unauthorized()"]),
+  Abi.parse([
+    "function mint(address to, uint256 amount)",
+    "error Unauthorized()",
+  ]),
 );
 
 Token.mint; // of the second
@@ -342,7 +370,9 @@ Token.transfer; // of ERC-20, and it fails with `Unauthorized` too
 import { Erc20, type Contract } from "@ethect/core";
 import { Vault } from "./vault";
 
-type Functions = Contract.Functions<typeof Vault>; // { totalAssets, maxDeposit, deposit }
+type Functions = Contract.Functions<typeof Vault>;
+// { totalAssets, maxDeposit, deposit }
+
 type Events = Contract.Events<typeof Vault>; // { Deposit }
 type Errors = Contract.Errors<typeof Vault>; // { ExceededMaxDeposit }
 
@@ -368,24 +398,28 @@ address, and nothing else. A call is read or sent on the node the program is giv
 - **Nothing says that this chain is the one of the contract.** A program that must be on one
   chain checks it first, and fails with an error of its own:
 
-```ts {8-11,15-17}
+```ts {11-16,21}
 import { Data, Effect } from "effect";
 import { Address, Call } from "@ethect/core";
 import { Vault } from "./vault";
 
-class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actual: number }> {}
+class WrongChain extends Data.TaggedError("WrongChain")<{
+  expected: number;
+  actual: number;
+}> {}
 
 /** Fails unless the node this runs on is on `expected`. */
 const onlyOn = (expected: number) =>
   Effect.flatMap(Call.chainId, (actual) =>
-    actual === expected ? Effect.void : Effect.fail(new WrongChain({ expected, actual })),
+    actual === expected
+      ? Effect.void
+      : Effect.fail(new WrongChain({ expected, actual })),
   );
 
-// A vault of mainnet: on another chain the address is another contract, or none.
+// A vault of mainnet: on another chain the
+// address is another contract, or none.
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-const assets = onlyOn(1).pipe(
-  Effect.andThen(Vault(VAULT).totalAssets()),
-);
+const assets = onlyOn(1).pipe(Effect.andThen(Vault(VAULT).totalAssets()));
 ```
 
 Reading [`Call.chainId`](/reference/call/state/) waits for the check of a transport given for a

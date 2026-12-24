@@ -7,7 +7,7 @@ Decodes what a function returned, from the bytes a node answered a call with.
 
 ## Usage
 
-```ts {17}
+```ts {17-20}
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -24,7 +24,10 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 // a read written out by hand
 const balance = Effect.gen(function* () {
   const data = yield* Fn.encode(balanceOf(USER));
-  return yield* Fn.decode(balanceOf, yield* Eth.call({ to: USDC, data }, "latest"));
+  return yield* Fn.decode(
+    balanceOf,
+    yield* Eth.call({ to: USDC, data }, "latest"),
+  );
 });
 ```
 
@@ -37,16 +40,21 @@ the bytes as they came.
 
 A function defined with `outputs` decodes to an object of them.
 
-```ts {8}
+```ts {12}
 import { Abi, Fn, type Hex } from "@ethect/core";
 
 const getReserves = Fn.view()("getReserves", {
   inputs: [],
-  outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
+  outputs: {
+    reserve0: Abi.uint112,
+    reserve1: Abi.uint112,
+    blockTimestampLast: Abi.uint32,
+  },
 });
 
 const reserves = (data: Hex.Hex) => Fn.decode(getReserves, data);
-// Effect<{ reserve0: bigint, reserve1: bigint, blockTimestampLast: number }, AbiError>
+// Effect<{ reserve0: bigint, reserve1: bigint,
+//   blockTimestampLast: number }, AbiError>
 ```
 
 ## Returns

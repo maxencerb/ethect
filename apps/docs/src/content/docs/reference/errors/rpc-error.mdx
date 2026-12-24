@@ -153,7 +153,7 @@ const head = Eth.blockNumber().pipe(
 `BaseFeeTooLow` and `IntrinsicGasTooLow` come from `eth_simulateV1` and from requests you make
 yourself. A send never fails with them.
 
-```ts {8,14}
+```ts {8-10,16-17}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -161,13 +161,16 @@ declare const call: Call.Call<unknown, unknown>;
 
 // Compiles, and never runs.
 const never = Tx.send(call).pipe(
-  Effect.catchReason("RpcError", "InsufficientFunds", () => Effect.succeed("Not enough ETH")),
+  Effect.catchReason("RpcError", "InsufficientFunds", () =>
+    Effect.succeed("Not enough ETH"),
+  ),
 );
 
 // Runs.
 const runs = Tx.send(call).pipe(
   Effect.catchIf(
-    (error) => error._tag === "SignerError" && error.reason === "InsufficientFunds",
+    (error) =>
+      error._tag === "SignerError" && error.reason === "InsufficientFunds",
     () => Effect.succeed("Not enough ETH"),
   ),
 );
@@ -214,7 +217,7 @@ reads all of these as `ExecutionReverted`:
 found as `data` itself, with or without the `Reverted ` prefix, or one level down as
 `data.data`.
 
-```ts {8-10}
+```ts {8-13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -222,8 +225,11 @@ import { Eth } from "@ethect/core/rpc";
 const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 const outcome = Eth.call({ to: TO }, "latest").pipe(
-  Effect.catchReason("RpcError", "ExecutionReverted", (reason) =>
-    Effect.succeed(`reverted with ${reason.data}`), // "reverted with 0xdeadbeef"
+  Effect.catchReason(
+    "RpcError",
+    "ExecutionReverted",
+    (reason) => Effect.succeed(`reverted with ${reason.data}`),
+    // "reverted with 0xdeadbeef"
   ),
 );
 ```
@@ -251,7 +257,10 @@ Classifies a JSON-RPC error object into an `RpcError`.
 ```ts
 import { RpcError } from "@ethect/core";
 
-const error = RpcError.fromWire({ code: 4001, message: "User rejected the request." });
+const error = RpcError.fromWire({
+  code: 4001,
+  message: "User rejected the request.",
+});
 
 error.reason; // { _tag: "UserRejectedRequest" }
 error.code; // 4001

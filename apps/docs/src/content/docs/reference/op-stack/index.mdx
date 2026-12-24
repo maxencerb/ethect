@@ -63,7 +63,7 @@ its bridge. Ten chains of [`@ethect/core/chains`](/reference/chains/#the-op-stac
 `base`, `optimism`, `unichain` and their test networks, `worldchain`, `ink`, `soneium` and
 `zora`. Any other chain is refused when the program is compiled.
 
-```ts {10,15-18}
+```ts {10,15-20}
 import { Address, Chain } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Deposit } from "@ethect/core/op-stack";
@@ -80,7 +80,9 @@ const lisk = Chain.make({
   // both contracts are on Ethereum
   opStack: {
     portal: Address.makeUnsafe("0x26dB93F8b8b4f7016240af62F7730979d353f9A7"),
-    l1StandardBridge: Address.makeUnsafe("0x2658723Bf70c7667De6B25F99fcce13A16D25d08"),
+    l1StandardBridge: Address.makeUnsafe(
+      "0x2658723Bf70c7667De6B25F99fcce13A16D25d08",
+    ),
   },
 });
 const deposit = Deposit.ether(lisk, { to: TO, value: 1n });

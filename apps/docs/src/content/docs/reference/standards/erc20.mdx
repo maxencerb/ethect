@@ -12,7 +12,7 @@ functions bound to the address of a token: `Erc20(USDC).balanceOf(owner)` is a r
 `Erc20(USDC).transfer(to, value)` a call to send. `Erc20.transfer` is the function itself, and
 `Erc20.Transfer` an event.
 
-```ts {13-17,19,20}
+```ts {13-17,19-20}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
@@ -41,7 +41,10 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -145,15 +148,18 @@ A token that has no `symbol()` reverts with no data, and `Erc20(token).symbol()`
 `Revert.Unknown`. [`Fn.optional`](/reference/fn/optional/) reads that absence, and an address
 with no code, as `None`.
 
-```ts {5,8}
+```ts {6,9-11}
 import { Effect, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
-// the rules of `symbol`: a `Some` kept for good, a `None` asked again at each read
+// the rules of `symbol`: a `Some` kept for good,
+// a `None` asked again at each read
 const symbolOf = Fn.optional(Erc20.symbol);
 
 export const label = (token: Address.Address) =>
-  symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
+  symbolOf()
+    .at(token)
+    .pipe(Effect.map(Option.getOrElse(() => token)));
 ```
 
 ## A token that returns nothing
@@ -162,11 +168,13 @@ USDT and a few others return nothing from `transfer`, `approve` and `transferFro
 EIP says `bool`. They revert when they refuse, so `Tx.simulate` gives `true` for an empty
 answer, as OpenZeppelin's `SafeERC20` does.
 
-```ts {8-11,14}
+```ts {10-13,16}
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDT = Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7");
-const SPENDER = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const SPENDER = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const approval = (me: Address.Address, amount: bigint) =>
   Tx.simulate(
@@ -201,12 +209,14 @@ const approval = (me: Address.Address, amount: bigint) =>
 a call of a `view` is a [read](/reference/call/read/), an effect that `yield*` runs, and a call
 of a `nonpayable` function is a call to give to [`Tx.send`](/reference/tx/send/).
 
-```ts {9,11,14}
+```ts {11,13,16}
 import { Effect } from "effect";
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const SPENDER = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const SPENDER = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const approveOnce = (owner: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -252,7 +262,7 @@ on any reader. Through a wallet given for no chain, each read asks: see
 [What a wallet keeps](/reference/eip1193/#what-it-keeps). Every other function has no rule: it is read past
 the cache, and each read of a `balanceOf` asks the node.
 
-```ts {9}
+```ts {9-13}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -261,7 +271,11 @@ const rows = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
     users,
     (user) =>
       // 20 rows: one request of 22 calls, then of 20
-      Call.all([Erc20(token).balanceOf(user), Erc20(token).decimals(), Erc20(token).symbol()]),
+      Call.all([
+        Erc20(token).balanceOf(user),
+        Erc20(token).decimals(),
+        Erc20(token).symbol(),
+      ]),
     { concurrency: "unbounded" },
   );
 ```
@@ -328,7 +342,7 @@ Erc20.Approval.topic;
 [`Contract.extend(Erc20, more)`](/reference/contract/extend/) gives ERC-20 and what a token
 adds to it, in one contract: the standard is a contract as any other.
 
-```ts {5-12,17,23-24}
+```ts {5-12,17-18,26-27}
 import { Effect } from "effect";
 import { Abi, Address, Contract, Erc20, Tx } from "@ethect/core";
 
@@ -345,27 +359,36 @@ const Token = Contract.extend(
 const TOKEN = Address.makeUnsafe("0x58D97B57BB95320F9a05dC918Aef65434969c2B2");
 
 // a function the token adds: a read like any other
-const votesOf = (account: Address.Address) => Token(TOKEN).delegatedVotingPower(account);
+const votesOf = (account: Address.Address) =>
+  Token(TOKEN).delegatedVotingPower(account);
 
 // the error is a failure of every function, those of the standard too
 const pay = (to: Address.Address, amount: bigint) =>
-  Token(TOKEN).transfer(to, amount).pipe(
-    Tx.send,
-    Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
-      Effect.succeed(`Short by ${reason.needed - reason.balance}`),
-    ),
-  );
+  Token(TOKEN)
+    .transfer(to, amount)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
+        Effect.succeed(`Short by ${reason.needed - reason.balance}`),
+      ),
+    );
 ```
 
 ### With a JSON ABI, or definitions made by hand
 
 Any contract extends it: the one of a JSON ABI, or one made by hand.
 
-```ts {11,13}
+```ts {17,19}
 import { Abi, Contract, Erc20, Err } from "@ethect/core";
 
 const abi = [
-  { type: "function", name: "pause", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  {
+    type: "function",
+    name: "pause",
+    stateMutability: "nonpayable",
+    inputs: [],
+    outputs: [],
+  },
   { type: "error", name: "EnforcedPause", inputs: [] },
 ] as const;
 
@@ -385,14 +408,12 @@ A function of the same name takes the place of the standard's. That is how a tok
 does not follow the EIP is described, such as one whose `decimals` is a `uint256`. One whose
 `transfer` returns nothing needs none of it: [`Erc20` reads it](#a-token-that-returns-nothing).
 
-```ts {6}
+```ts {5}
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
 const Token = Contract.extend(
   Erc20,
-  Abi.parse([
-    "function decimals() view returns (uint256)",
-  ]),
+  Abi.parse(["function decimals() view returns (uint256)"]),
 );
 ```
 

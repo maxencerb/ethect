@@ -30,14 +30,17 @@ const open = Eth.subscribe.newHeads;
 A call takes the params of the kind and returns a `Stream`. Nothing is sent until the stream
 is run.
 
-```ts {6-7}
+```ts {6-10}
 import { Stream } from "effect";
 import type { Transport } from "@ethect/core";
 import type { Block, Method } from "@ethect/core/rpc";
 import { Eth } from "@ethect/core/rpc";
 
-const heads: Stream.Stream<Block.Header, Method.Error, Transport.Subscriptions> =
-  Eth.subscribe.newHeads();
+const heads: Stream.Stream<
+  Block.Header,
+  Method.Error,
+  Transport.Subscriptions
+> = Eth.subscribe.newHeads();
 ```
 
 | Part | Type | Meaning |

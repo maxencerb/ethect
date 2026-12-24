@@ -25,7 +25,7 @@ export const Kzg = Blob.kzg(
   }),
 );
 ```
-```ts title="micro-eth-signer.ts" {9-17}
+```ts title="micro-eth-signer.ts" {9-20}
 import { trustedSetup } from "@paulmillr/trusted-setups/fast-peerdas.js";
 import { Effect, Result } from "effect";
 import { KZG } from "micro-eth-signer/kzg.js";
@@ -39,7 +39,10 @@ export const Kzg = Blob.kzg(
     const kzg = new KZG(trustedSetup);
     return {
       commitment: (blob) => bytes(kzg.blobToKzgCommitment(Hex.fromBytes(blob))),
-      proofs: (blob) => kzg.computeCellsAndProofs(Hex.fromBytes(blob))[1].map((hex) => bytes(hex)),
+      proofs: (blob) =>
+        kzg
+          .computeCellsAndProofs(Hex.fromBytes(blob))[1]
+          .map((hex) => bytes(hex)),
     };
   }),
 );
@@ -58,16 +61,17 @@ Both are under the MIT licence. **Bun and pnpm do not build `c-kzg` until you al
 
 ### Provide it
 
-```ts {8}
+```ts {10}
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 import { Kzg } from "./c-kzg";
 
 const sidecarOf = (data: Uint8Array) => Blob.sidecar(Blob.fromBytes(data));
 
-const both = Effect.all([sidecarOf(new Uint8Array(10)), sidecarOf(new Uint8Array(20))]).pipe(
-  Effect.provide(Kzg),
-);
+const both = Effect.all([
+  sidecarOf(new Uint8Array(10)),
+  sidecarOf(new Uint8Array(20)),
+]).pipe(Effect.provide(Kzg));
 ```
 
 Provide it once, around the whole program. `c-kzg` takes about a second to load, and loads once for
@@ -106,7 +110,7 @@ The service, with the same two functions as effects. [`Blob.sidecar`](/reference
 uses it. Provide it yourself when the library answers with a promise, or runs elsewhere, such as in
 a worker or on another machine.
 
-```ts {15-18}
+```ts {16-19}
 import { Effect, Layer } from "effect";
 import { Blob } from "@ethect/core";
 
@@ -118,7 +122,8 @@ declare const worker: {
 const answered = <A>(ask: () => Promise<A>) =>
   Effect.tryPromise({
     try: ask,
-    catch: () => new Blob.Error({ reason: "Kzg", message: "The worker did not answer" }),
+    catch: () =>
+      new Blob.Error({ reason: "Kzg", message: "The worker did not answer" }),
   });
 
 const Kzg = Layer.succeed(Blob.Kzg)({

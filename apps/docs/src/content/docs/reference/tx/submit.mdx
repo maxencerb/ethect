@@ -35,13 +35,21 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
 is. Calls are planned first, and have to be one step.
 
-```ts {6}
+```ts {11-14}
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 // Planned first, and they must be one step. On a wallet that does not batch:
 // `TxUnsupported` "atomic", and nothing is signed.
-const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, me: Address.Address) =>
-  Tx.submit([Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)]);
+const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
+  Tx.submit([
+    Erc20(usdc).approve(vault, amount),
+    Erc4626(vault).deposit(amount, me),
+  ]);
 ```
 
 | Given | The signer | It signs |
@@ -54,11 +62,12 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
 
 To have them as one transaction or not at all, say it with [`batch`](#optionsbatch-optional):
 
-```ts {4}
+```ts {5}
 import { type Call, Tx } from "@ethect/core";
 
 const allOrNothing = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
-  Tx.submit(calls, { batch: "atomic" }); // a key alone: `TxUnsupported` "atomic"
+  // a key alone: `TxUnsupported` "atomic"
+  Tx.submit(calls, { batch: "atomic" });
 ```
 
 ### Sign now, wait later
@@ -67,13 +76,15 @@ Store a pending [with `Tx.toJson`](/reference/tx/storing/), and it survives a re
 its chain, and is
 [waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
-```ts {6,11}
+```ts {6-8,13}
 import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const start = (usdc: Address.Address, to: Address.Address) =>
   Tx.submit(Erc20(usdc).transfer(to, 1_000_000n)).pipe(
-    Effect.map((pending) => localStorage.setItem("transfer", Tx.toJson(pending))),
+    Effect.map((pending) =>
+      localStorage.setItem("transfer", Tx.toJson(pending)),
+    ),
   );
 
 // After a reload, with the same wallet connected. None: nothing was stored.
@@ -89,10 +100,13 @@ A wallet batch is known by an id. Chosen by you and stored before the prompt, th
 asked about after a reload, also when the page closed before the wallet answered. Left out,
 the signer makes one.
 
-```ts {5}
+```ts {8}
 import { type Call, Tx } from "@ethect/core";
 
-const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id: string) =>
+const together = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  id: string,
+) =>
   // 32 bytes in hex is what every wallet takes
   Tx.submit(calls, { id });
 ```
@@ -103,10 +117,15 @@ What `fields` sets is not estimated. With the gas and the fees set, a local sign
 the node nothing before it sends. Only the first call to a contract
 [is checked](#is-there-a-contract), once.
 
-```ts {5}
+```ts {10}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
-const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigint) =>
+const fast = (
+  usdc: Address.Address,
+  to: Address.Address,
+  fee: bigint,
+  tip: bigint,
+) =>
   Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
     fields: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
@@ -119,7 +138,7 @@ a [method of your own](/rpc/method/make/), and give the answer in `fields`. On L
 depends on how large the transaction is, and `linea_estimateGas` knows it: a transfer pays a tip
 several times lower.
 
-```ts title="linea.ts" {7,17,19}
+```ts title="linea.ts" {7,21,23}
 import { Effect, Schema } from "effect";
 import { Call, Quantity, Signer, Tx } from "@ethect/core";
 import { Method, TransactionRequest } from "@ethect/core/rpc";
@@ -128,7 +147,11 @@ const { schema } = Quantity;
 const estimate = Method.make<[call: TransactionRequest.TransactionRequest]>()(
   "linea_estimateGas",
   [TransactionRequest.schema],
-  Schema.Struct({ gasLimit: schema, baseFeePerGas: schema, priorityFeePerGas: schema }),
+  Schema.Struct({
+    gasLimit: schema,
+    baseFeePerGas: schema,
+    priorityFeePerGas: schema,
+  }),
 );
 
 /** Sends a call at the price Linea asks for it. */
@@ -206,13 +229,14 @@ uses it. The same id twice is the same batch: nothing is sent again.
 EIP-5792 capabilities to ask of the wallet, by name. Each is an object the wallet reads, with
 one field read here: `optional`.
 
-```ts {5-8}
+```ts {5-9}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
   Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
     capabilities: {
-      // left out for a signer that cannot sponsor: the call is then a plain transaction
+      // left out for a signer that cannot sponsor:
+      // the call is then a plain transaction
       paymasterService: { url, optional: true },
     },
   });

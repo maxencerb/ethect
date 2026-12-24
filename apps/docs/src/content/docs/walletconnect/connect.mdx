@@ -24,7 +24,8 @@ const program = Effect.gen(function* () {
   // The user scans the code, and approves on the phone.
   const session = yield* approval;
   const { accounts } = yield* session.get;
-  return accounts; // [{ chainId: 1, address: "0x…" }, { chainId: 8453, address: "0x…" }]
+  return accounts;
+  // [{ chainId: 1, address: "0x…" }, { chainId: 8453, address: "0x…" }]
 });
 ```
 
@@ -74,12 +75,14 @@ approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#s
 [CAIP-25](https://chainagnostic.org/CAIPs/caip-25) defines them. A wallet ignores what it does not
 know.
 
-```ts {4-5}
+```ts {4-7}
 import { WalletConnect } from "@ethect/walletconnect";
 
 const connected = WalletConnect.connect({
   sessionProperties: { theme: "dark" },
-  scopedProperties: { "eip155:8453": { paymasterService: { url: "https://example.com" } } },
+  scopedProperties: {
+    "eip155:8453": { paymasterService: { url: "https://example.com" } },
+  },
 });
 ```
 

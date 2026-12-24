@@ -15,12 +15,13 @@ The [connection](/reference/connection/) of a page that finds its wallet again a
 
 ## Usage
 
-```ts {7}
+```ts {8}
 import { Layer, ManagedRuntime } from "effect";
 import { Connection, Signing, Wallets } from "@ethect/core";
 
 // The layers of an app, read from the bottom up.
-const App = Signing.connected().pipe( // 3. signs with the connected wallet
+const App = Signing.connected().pipe(
+  // 3. signs with the connected wallet
   // 2. which wallet is connected, also after a reload
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed

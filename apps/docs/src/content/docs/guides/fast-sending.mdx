@@ -8,17 +8,29 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {23-27,29-48}
+```ts title="bot.ts" {36-40,42-61}
 import { Config, Effect, Layer, Result, Stream } from "effect";
 import { Socket } from "effect/socket";
-import { Abi, Address, Block, Fn, type Hash, Signer, Transport, Tx, type _ } from "@ethect/core";
+import {
+  Abi,
+  Address,
+  Block,
+  Fn,
+  type Hash,
+  Signer,
+  Transport,
+  Tx,
+  type _,
+} from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// function set(uint256 next): what the bot writes at every block, and the contract it is on
+// function set(uint256 next): what the bot writes
+// at every block, and the contract it is on
 const set = Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256] });
 const ORACLE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
-// A WebSocket pushes each new block. The key signs here, and counts its own nonces.
+// A WebSocket pushes each new block.
+// The key signs here, and counts its own nonces.
 const Bot = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("WS_URL");
@@ -30,7 +42,8 @@ const Bot = Layer.unwrap(
   }),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
-// Every field set: nothing is estimated. After the first send, nothing is asked.
+// Every field set: nothing is estimated.
+// After the first send, nothing is asked.
 const fields = {
   gas: 60_000n,
   maxFeePerGas: 50n * 10n ** 9n, // the most you pay per gas, base fee included
@@ -135,18 +148,30 @@ Two calls that depend on each other, such as an approval and a deposit, cannot b
 one by one: the second fails until the first is mined. Measure both ahead of time, then sign
 and send them in a row.
 
-```ts title="both.ts" {9,13}
+```ts title="both.ts" {15-18,25}
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
-type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint };
+type Fees = {
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
+};
 
-/** Ahead of time: a gas limit for each call, the second measured after the first. */
+/**
+ * Ahead of time: a gas limit for each call,
+ * the second measured after the first.
+ */
 export const measure = (calls: Calls, me: Address.Address) =>
-  Effect.map(Tx.simulate(calls, { from: me, method: "simulateV1" }), ({ gas }) => gas);
+  Effect.map(
+    Tx.simulate(calls, { from: me, method: "simulateV1" }),
+    ({ gas }) => gas,
+  );
 
-/** When it matters: all are signed and sent, with nonces in a row. One request per call. */
+/**
+ * When it matters: all are signed and sent,
+ * with nonces in a row. One request per call.
+ */
 export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
   Tx.submit(calls, { fields: gas.map((limit) => ({ ...fees, gas: limit })) });
 ```
@@ -170,21 +195,25 @@ On Optimism, Base and similar rollups, a fee for writing to Ethereum comes on to
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is
 `eth_sendRawTransaction` on your node. Replace it to send through a private relay.
 
-```ts title="relay.ts" {12-16}
+```ts title="relay.ts" {15-20}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Relay = Transport.layer(mainnet.pipe(Transport.http("https://relay.example"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Relay = Transport.layer(
+  mainnet.pipe(Transport.http("https://relay.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** Signed bytes go to the relay, which is built once. Provide it beside your signer. */
+/**
+ * Signed bytes go to the relay, which is built once.
+ * Provide it beside your signer.
+ */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Relay), (relay) => ({
-    send: (raw: Hex.Hex) => Eth.sendRawTransaction(raw).pipe(Effect.provide(relay)),
+    send: (raw: Hex.Hex) =>
+      Eth.sendRawTransaction(raw).pipe(Effect.provide(relay)),
   })),
 );
 ```
@@ -200,12 +229,16 @@ bytes that `Call.encode(call)` gives.
 A relay that takes a bundle wants the signed transactions, not a send.
 `Signer.signTransaction` signs and sends nothing.
 
-```ts title="bundle.ts" {7,9-11}
+```ts title="bundle.ts" {11,13-15}
 import { Effect } from "effect";
 import { type Call, Signer, type Tx } from "@ethect/core";
 
 /** Two transactions, signed and not sent: what `eth_sendBundle` takes. */
-export const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>, fields: Tx.Fields) =>
+export const bundle = (
+  first: Call.Call<unknown>,
+  second: Call.Call<unknown>,
+  fields: Tx.Fields,
+) =>
   Effect.gen(function* () {
     const one = yield* Signer.signTransaction(first, { fields });
     // Signing takes no nonce: without this, both would carry the same one.

@@ -10,16 +10,19 @@ executed it, whoever sent it. [`Safe.changes`](#changes) follows it.
 
 ## Usage
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import type { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// `pending` is what `Tx.submit` gave with `Safe.signer`, or what `Tx.fromJson` read back.
+// `pending` is what `Tx.submit` gave with
+// `Safe.signer`, or what `Tx.fromJson` read back.
 const missing = (pending: Tx.Pending) =>
   Effect.gen(function* () {
     const status = yield* Safe.status(pending);
-    return status._tag === "Confirming" ? status.required - status.confirmedBy.length : 0;
+    return status._tag === "Confirming"
+      ? status.required - status.confirmedBy.length
+      : 0;
   });
 ```
 
@@ -39,12 +42,15 @@ and the `_tag` `"Missing"`.
 **Propose the same transaction again.** With the same calls and the same nonce it has the same hash, so
 it runs once, whether the first one arrived or not.
 
-```ts {7,9}
+```ts {10,12}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-const ensured = (pending: Tx.Pending, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+const ensured = (
+  pending: Tx.Pending,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
   Effect.gen(function* () {
     const { _tag, nonce } = yield* Safe.status(pending);
     if (_tag !== "Missing") return pending;

@@ -8,14 +8,16 @@ transaction must carry.
 
 ## Usage
 
-```ts {9}
+```ts {11}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const program = Eth.getTransactionCount(ADDRESS, "latest");
 
@@ -35,12 +37,14 @@ transport out.
 With `"pending"` the count includes the transactions of the account that wait in the node's
 pool. Use it to pick a nonce while earlier transactions are not mined.
 
-```ts {9,11}
+```ts {11,13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const nonces = Effect.all({
   // 3
@@ -54,11 +58,13 @@ const nonces = Effect.all({
 
 Pass a block number to read the count the account had at that block.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const atGenesis = Eth.getTransactionCount(ADDRESS, 0n); // 0
 ```
@@ -79,11 +85,13 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const nonce = Eth.getTransactionCount(ADDRESS, "latest");
 ```
@@ -95,12 +103,14 @@ const nonce = Eth.getTransactionCount(ADDRESS, "latest");
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {8-10}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const counts = Effect.all([
   Eth.getTransactionCount(ADDRESS, "pending"),

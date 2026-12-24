@@ -9,34 +9,43 @@ Read the events of a contract: the past ones, those of one transaction, and the 
 they happen. The example follows the deposits of a vault.
 
 <Files>
-```ts title="deposits.ts" {5,11,18,26-28}
+```ts title="deposits.ts" {6,12-15,23,33-37}
 import { Effect, Stream } from "effect";
 import { Call, Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
-// The events of a vault are built in: its own, and those of the token of its shares.
+// The events of a vault are built in: its own,
+// and those of the token of its shares.
 const { Deposit, Transfer } = Erc4626;
 
 export const program = (vault: Address.Address) =>
   Effect.gen(function* () {
     // From the past: the deposits of the last thousand blocks, in one array.
     const head = yield* Call.blockNumber;
-    const past = yield* Ev.logs(Deposit, { address: vault, fromBlock: head - 1000n });
+    const past = yield* Ev.logs(Deposit, {
+      address: vault,
+      fromBlock: head - 1000n,
+    });
     yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
 
-    // From a receipt: what the vault did in the transaction of the last one, in one pass.
+    // From a receipt: what the vault did in the
+    // transaction of the last one, in one pass.
     const last = past.at(-1);
     if (last !== undefined) {
       const receipt = yield* Tx.wait(last.log.transactionHash);
       for (const event of Ev.decode([Deposit, Transfer], receipt.logs)) {
-        if (event.log.address !== vault) continue; // the asset has a `Transfer` too
-        if (event._tag === "Deposit") yield* Effect.log(`deposit of ${event.assets}`);
+        // the asset has a `Transfer` too
+        if (event.log.address !== vault) continue;
+        if (event._tag === "Deposit")
+          yield* Effect.log(`deposit of ${event.assets}`);
         else yield* Effect.log(`${event.value} shares to ${event.to}`);
       }
     }
 
     // Live: each new deposit, until the program is stopped.
     yield* Ev.watch(Deposit, { address: vault }).pipe(
-      Stream.runForEach((deposit) => Effect.log(`${deposit.owner} deposited ${deposit.assets}`)),
+      Stream.runForEach((deposit) =>
+        Effect.log(`${deposit.owner} deposited ${deposit.assets}`),
+      ),
     );
   });
 ```
@@ -102,17 +111,26 @@ stream. The transport determines whether the program polls or the node pushes ne
 one array, in the order of the chain. `args` narrows the request to values of the `indexed`
 fields, which are the only ones a node can match.
 
-```ts {6,7,11}
+```ts {6-15,20}
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
 
 // The deposits of one owner, or of several: a list is "one of these".
-const theirs = (vault: Address.Address, owners: ReadonlyArray<Address.Address>, since: bigint) =>
-  Ev.logs(Deposit, { address: vault, args: { owner: owners }, fromBlock: since });
+const theirs = (
+  vault: Address.Address,
+  owners: ReadonlyArray<Address.Address>,
+  since: bigint,
+) =>
+  Ev.logs(Deposit, {
+    address: vault,
+    args: { owner: owners },
+    fromBlock: since,
+  });
 
 const large = (vault: Address.Address) =>
-  // @ts-expect-error `assets` is not indexed: a node cannot be asked to match it
+  // @ts-expect-error `assets` is not indexed:
+  // a node cannot be asked to match it
   Ev.logs(Deposit, { address: vault, args: { assets: 100n } });
 ```
 
@@ -136,11 +154,15 @@ that moves, the shares that are minted, the deposit itself. One pass reads them 
 
 The receipt most often comes from a transaction you just sent:
 
-```ts {6,7}
+```ts {10-11}
 import { Effect } from "effect";
 import { Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
-const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) =>
+const sharesFor = (
+  vault: Address.Address,
+  assets: bigint,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     const receipt = yield* Erc4626(vault).deposit(assets, me).pipe(Tx.send);
     const [deposit] = Ev.decode(Erc4626.Deposit, receipt.logs);

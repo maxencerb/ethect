@@ -100,12 +100,17 @@ account has.
 One call has one set of fields, and its `gas` is always there. For a call that something else
 sends:
 
-```ts {5}
+```ts {8-10}
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
-const gasFor = Effect.fnUntraced(function* (call: Call.Call<unknown, unknown>, from: Address.Address) {
-  const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
+const gasFor = Effect.fnUntraced(function* (
+  call: Call.Call<unknown, unknown>,
+  from: Address.Address,
+) {
+  const {
+    fields: [{ gas }],
+  } = yield* Tx.estimate(call, { from });
   return gas;
 });
 ```
@@ -117,13 +122,18 @@ const gasFor = Effect.fnUntraced(function* (call: Call.Call<unknown, unknown>, f
 its price is another one. Price the one call it makes: the account calls itself, with the calls in
 the data.
 
-```ts {6-9}
+```ts {9-14}
 import { Effect } from "effect";
 import { type Address, Call, Delegation, Tx } from "@ethect/core";
 
-const priceOfBatch = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, me: Address.Address) =>
+const priceOfBatch = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
-    const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    const data = Delegation.simple7702.encode(
+      yield* Effect.forEach(calls, Call.encode),
+    );
     return yield* Tx.estimate({ to: me, data }, { from: me }).pipe(
       Tx.delegate(Delegation.simple7702.address),
     );
@@ -140,11 +150,14 @@ delegates.
 Give the [sidecar](/reference/blob/sidecar/) in `fields`, as a send takes it. `fee` and `maxFee` hold
 the gas of the blobs beside the gas of the call.
 
-```ts {4}
+```ts {7}
 import { type Address, type Blob, Tx } from "@ethect/core";
 
-const priceOfPost = (inbox: Address.Address, sidecar: Blob.Sidecar, me: Address.Address) =>
-  Tx.estimate({ to: inbox }, { from: me, fields: { sidecar } });
+const priceOfPost = (
+  inbox: Address.Address,
+  sidecar: Blob.Sidecar,
+  me: Address.Address,
+) => Tx.estimate({ to: inbox }, { from: me, fields: { sidecar } });
 ```
 
 The `fields` that come back have the sidecar, the names of its blobs and `maxFeePerBlobGas`: a send

@@ -9,19 +9,34 @@ Send one transaction or several, and wait for them. The example is a script that
 token, then deposits it in a vault.
 
 <Files>
-```ts title="deposit.ts" {7-10,16-19}
+```ts title="deposit.ts" {16-21,31-34}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Abi, Contract, Erc20, Erc4626, Signer, Transport, Tx, type Address } from "@ethect/core";
+import {
+  Abi,
+  Contract,
+  Erc20,
+  Erc4626,
+  Signer,
+  Transport,
+  Tx,
+  type Address,
+} from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // The standard, and the error this vault reverts with.
 const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
-export const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
+export const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     // Two calls. Each is signed, sent, and waited for until it is in a block.
@@ -37,7 +52,10 @@ export const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
@@ -69,7 +87,7 @@ the `async` and `await` of [Effect](/guides/effect-essentials/).
 can take it from there, and no key is in the environment. [`Keystore.decrypt`](/reference/keystore/#decrypt)
 opens the file, and Effect reads it and asks for the password.
 
-```ts title="deployer.ts" {13-14}
+```ts title="deployer.ts" {17-18}
 import { NodeServices } from "@effect/platform-node";
 import { Config, Effect, FileSystem, Layer } from "effect";
 import { Prompt } from "effect/cli";
@@ -80,8 +98,12 @@ export const Deployer = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const home = yield* Config.String("HOME");
-    const file = yield* fs.readFileString(`${home}/.foundry/keystores/deployer`);
-    const password = yield* Prompt.run(Prompt.Password({ message: "Password of deployer" }));
+    const file = yield* fs.readFileString(
+      `${home}/.foundry/keystores/deployer`,
+    );
+    const password = yield* Prompt.run(
+      Prompt.Password({ message: "Password of deployer" }),
+    );
     const key = yield* Keystore.decrypt(file, password);
     return Signer.privateKey(key);
   }),
@@ -90,7 +112,7 @@ export const Deployer = Layer.unwrap(
 
 Give it to the script in place of the key of the environment:
 
-```ts {10}
+```ts {10-13}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -100,7 +122,10 @@ import { Deployer } from "./deployer";
 export const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
-    return Layer.merge(Deployer, Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Deployer,
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
@@ -175,16 +200,22 @@ be mined and the deposit fail. To make them one transaction, see
 
 Nothing throws. Every failure is a value with a `_tag` to match on and a `message` to show.
 
-```ts {9,11-13,15}
+```ts {13-15,17-19,21}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { deposit } from "./deposit";
 
-const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
+const outcome = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+) =>
   deposit(usdc, vault, amount).pipe(
     Effect.map((hashes) => `Deposited in ${hashes.length} transactions`),
     // The user said no in the wallet. Nothing was sent.
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () =>
+      Effect.succeed("You refused to sign"),
+    ),
     // The vault reverted with its own error: typed, with its fields.
     Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
       Effect.succeed(`The vault takes ${reason.max} more`),
@@ -217,7 +248,7 @@ is a `RevertUnknown` that holds raw data. [Failures](/reference/tx/failures/) ha
 
 <SendPlan />
 
-```ts {7,10,13}
+```ts {7,10,14}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -228,7 +259,8 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     for (const step of plan) {
       // One signature. It returns as soon as the transactions are sent.
       const pending = yield* Tx.submit(step);
-      yield* Effect.log(`Sent: ${Tx.toJson(pending)}`); // plain data: it can be stored
+      // plain data: it can be stored
+      yield* Effect.log(`Sent: ${Tx.toJson(pending)}`);
       // In a block, three deep.
       yield* Tx.wait(pending, { confirmations: 3 });
     }
@@ -253,19 +285,25 @@ Builder Code. Only a wallet knows where a smart account keeps it, so one that ha
 [`Call.suffix`](/reference/call/suffix/) adds it to each call. In a smart account whose wallet
 lacks `dataSuffix`, the code does not count.
 
-```ts {16,17}
+```ts {22-23}
 import { Effect, Schema } from "effect";
 import { Call, type Hex, Signer, Tx } from "@ethect/core";
 
-// `Call.attribution(["bc_b7k3p9da"])`, or the encoded string that Base shows you.
-const CODE: Hex.Hex = "0x62635f62376b33703964610b0080218021802180218021802180218021";
+// `Call.attribution(["bc_b7k3p9da"])`,
+// or the encoded string that Base shows you.
+const CODE: Hex.Hex =
+  "0x62635f62376b33703964610b0080218021802180218021802180218021";
 
 const takesSuffix = Schema.is(
-  Schema.Struct({ dataSuffix: Schema.Struct({ supported: Schema.Literal(true) }) }),
+  Schema.Struct({
+    dataSuffix: Schema.Struct({ supported: Schema.Literal(true) }),
+  }),
 );
 
 /** `Tx.send`, for this app: its transactions say where they came from. */
-export const send = <C extends Call.Call<any, any, any>>(calls: ReadonlyArray<C>) =>
+export const send = <C extends Call.Call<any, any, any>>(
+  calls: ReadonlyArray<C>,
+) =>
   Effect.gen(function* () {
     const { all } = yield* Signer.capabilities();
     return yield* takesSuffix(all)

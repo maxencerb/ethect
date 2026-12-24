@@ -9,19 +9,24 @@ A wallet that the apps of WalletConnect can reach. It reads the code an app show
 app proposes and asks, for the user to say yes or no. It is imported from `@ethect/walletconnect/wallet`.
 The guide is [Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/).
 
-```ts {12,17,20}
+```ts {14-17,22,25}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 // Your screen: shows two buttons, and closes when it is interrupted.
-declare const confirm: (question: Wallet.Proposal | Wallet.Request) => Effect.Effect<boolean>;
+declare const confirm: (
+  question: Wallet.Proposal | Wallet.Request,
+) => Effect.Effect<boolean>;
 
 const onProposal = Effect.fnUntraced(function* (proposal: Wallet.Proposal) {
   const yes = yield* confirm(proposal);
   if (yes !== true) return yield* proposal.reject;
-  yield* proposal.approve({ chains: [mainnet, base], accounts: yield* Signer.accounts });
+  yield* proposal.approve({
+    chains: [mainnet, base],
+    accounts: yield* Signer.accounts,
+  });
 });
 
 const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
@@ -30,7 +35,8 @@ const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
 });
 
 const wallet = Wallet.run({ onProposal, onRequest });
-// `Wallet.pair(uri)`, with the text of the code that was scanned, does the rest.
+// `Wallet.pair(uri)`, with the text of the
+// code that was scanned, does the rest.
 ```
 
 | Export | Kind | Description |
@@ -141,14 +147,15 @@ each run gets every request. A request that is over before you reach it is skipp
 
 [`Wallet.run`](#run) is made of it. This one shows up to three questions at once:
 
-```ts {8,15,17-18}
+```ts {9,16-19,21-22}
 import { Effect, Stream } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 declare const confirm: (question: Wallet.Request) => Effect.Effect<boolean>;
 
 const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
-  // `over`: the app stopped waiting. The question closes, and nothing is signed.
+  // `over`: the app stopped waiting.
+  // The question closes, and nothing is signed.
   const yes = yield* Effect.raceFirst(confirm(request), request.over);
   if (yes === false) yield* request.reject;
   if (yes === true) yield* Wallet.answer(request);
@@ -156,7 +163,10 @@ const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
 
 const isRead = ({ ask }: Wallet.Request) => ask._tag === "Read";
 
-const reads = Wallet.requests.pipe(Stream.filter(isRead), Stream.runForEach(Wallet.answer));
+const reads = Wallet.requests.pipe(
+  Stream.filter(isRead),
+  Stream.runForEach(Wallet.answer),
+);
 const questions = Wallet.requests.pipe(
   Stream.filter((request) => !isRead(request)),
   Stream.mapEffect(onRequest, { concurrency: 3 }),

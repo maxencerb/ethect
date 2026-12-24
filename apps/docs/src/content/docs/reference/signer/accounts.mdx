@@ -16,14 +16,17 @@ an account on a chain.
 
 ## Usage
 
-```ts {6}
+```ts {8}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
-const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Script = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
+);
 
 const held = Signer.accounts.pipe(Effect.provide(Script));
-// Effect<ReadonlyArray<Address.Address>, Signer.Error | ConfigError>: the address of the key
+// Effect<ReadonlyArray<Address.Address>,
+//   Signer.Error | ConfigError>: the address of the key
 ```
 
 The three work with every signer: a key, a wallet, several as one.
@@ -66,9 +69,12 @@ import { Signer } from "@ethect/core";
 
 const describe = Effect.gen(function* () {
   const { atomic, unattended } = yield* Signer.capabilities({ chainId: 8453 });
-  // a local key: "unsupported" and true. A wallet that batches: "supported" and false.
+  // a local key: "unsupported" and true.
+  // A wallet that batches: "supported" and false.
   if (!unattended) return "asks a person";
-  return atomic === "unsupported" ? "one transaction per call" : "one transaction";
+  return atomic === "unsupported"
+    ? "one transaction per call"
+    : "one transaction";
 });
 ```
 
@@ -78,7 +84,7 @@ A signer answers for a chain. Say it, and nothing but a signer is needed. Leave 
 the chain is the one of the [`Transport`](/reference/transport/chains/#chainid) in context,
 which the effect then needs: with no chain and no transport, the program does not compile.
 
-```ts {6,8,12-13}
+```ts {6,8,12-14}
 import { Effect } from "effect";
 import { Signer, Transport } from "@ethect/core";
 
@@ -90,7 +96,8 @@ const both = Effect.gen(function* () {
   return { onBase, here };
 });
 
-// Effect<Signer.Capabilities, Signer.Error, Signer.Sender | Transport.Transport>
+// Effect<Signer.Capabilities, Signer.Error,
+//   Signer.Sender | Transport.Transport>
 const needsItsChain = Signer.capabilities();
 ```
 

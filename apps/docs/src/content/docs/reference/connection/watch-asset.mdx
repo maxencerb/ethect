@@ -33,14 +33,20 @@ const showUsdc = Connection.watchAsset({
 Read the symbol and the decimals from the contract. MetaMask refuses a token whose request does
 not say the same as its contract.
 
-```ts {6,7}
+```ts {6-13}
 import { Effect } from "effect";
 import { type Address, Connection, Erc20 } from "@ethect/core";
 
 const showShares = (vault: Address.Address) =>
   Effect.gen(function* () {
-    const [symbol, decimals] = yield* Effect.all([Erc20(vault).symbol(), Erc20(vault).decimals()]);
-    yield* Connection.watchAsset({ type: "ERC20", options: { address: vault, symbol, decimals } });
+    const [symbol, decimals] = yield* Effect.all([
+      Erc20(vault).symbol(),
+      Erc20(vault).decimals(),
+    ]);
+    yield* Connection.watchAsset({
+      type: "ERC20",
+      options: { address: vault, symbol, decimals },
+    });
   });
 ```
 

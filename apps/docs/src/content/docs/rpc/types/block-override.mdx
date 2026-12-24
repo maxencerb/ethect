@@ -6,12 +6,14 @@ description: Header fields a call pretends its block has. It can replace the num
 Header fields a call pretends its block has: its number, its timestamp, its gas limit, its fee
 recipient and its fees, for the time of one call.
 
-```ts {10,15}
+```ts {12,17}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type BlockOverride, Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const ADDRESS = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const at = Effect.gen(function* () {
   // TIMESTAMP PUSH0 MSTORE PUSH1 32 PUSH0 RETURN: returns the block's timestamp

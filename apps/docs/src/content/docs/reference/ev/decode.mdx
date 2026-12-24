@@ -92,10 +92,11 @@ ERC-20 and ERC-721 both declare `Transfer(address,address,uint256)`, so their lo
 same first topic. They differ by how many fields are indexed, which is how many topics a log
 has after the first.
 
-```ts {5}
+```ts {6}
 import { Erc20, Erc721, Ev, type Tx } from "@ethect/core";
 
-// a log with two topics after the first is the transfer of a token, one with three of an NFT
+// a log with two topics after the first is the
+// transfer of a token, one with three of an NFT
 const both = (receipt: Tx.Receipt) =>
   Ev.decode({ tokens: Erc20.Transfer, nfts: Erc721.Transfer }, receipt.logs);
 ```

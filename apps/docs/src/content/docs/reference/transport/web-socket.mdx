@@ -15,9 +15,9 @@ import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const WebSocket = Transport.layer(
+  anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const program = Effect.gen(function* () {
   const chainId = yield* Eth.chainId();
@@ -41,15 +41,15 @@ and later, Bun and Deno have. The call and the subscription travel on the same c
 `@effect/platform-node` has a constructor backed by the `ws` package, for a runtime without
 the global or when you need what `ws` adds.
 
-```ts {7}
+```ts {8}
 import { NodeWS } from "@effect/platform-node";
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
-  Layer.provide(NodeWS.layerWebSocketConstructor),
-);
+const WebSocket = Transport.layer(
+  anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
+).pipe(Layer.provide(NodeWS.layerWebSocketConstructor));
 ```
 
 ### Give up instead of reconnecting forever
@@ -120,7 +120,7 @@ its host. A node that repeats the key alone still shows the key of a plain one.
 | the reason a node gave when it closed the connection | with the host, where the node repeats the URL or its path | with `<redacted>`, where the node repeats the URL or a part of it |
 | the message of the node's own error | the same | the same |
 
-```ts {7-10}
+```ts {7-12}
 import { Config, Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -129,7 +129,9 @@ import { mainnet } from "@ethect/core/chains";
 const WebSocket = Layer.unwrap(
   // a Redacted<string>, read from the environment
   Effect.map(Config.Redacted("RPC_WS_URL"), (url) =>
-    Transport.layer(mainnet.pipe(Transport.webSocket(url, { keepAlive: "20 seconds" }))),
+    Transport.layer(
+      mainnet.pipe(Transport.webSocket(url, { keepAlive: "20 seconds" })),
+    ),
   ),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 // Layer<Transport | Subscriptions, ConfigError | Transport.UnknownChain>

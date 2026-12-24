@@ -20,9 +20,16 @@ declare const url: string;
 
 const account = privateKeyToAccount(key);
 const reader = createPublicClient({ chain: mainnet, transport: http(url) });
-const wallet = createWalletClient({ account, chain: mainnet, transport: http(url) });
+const wallet = createWalletClient({
+  account,
+  chain: mainnet,
+  transport: http(url),
+});
 
-const usdc = { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", abi: erc20Abi } as const;
+const usdc = {
+  address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  abi: erc20Abi,
+} as const;
 const to = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 const balance = await reader.readContract({
@@ -41,7 +48,7 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {12,13}
+```ts {13-16}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -50,18 +57,24 @@ import { mainnet } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-// `Erc20` is built in, as `erc20Abi` is. An ABI of your own goes through `Abi.fromJson`.
+// `Erc20` is built in, as `erc20Abi` is.
+// An ABI of your own goes through `Abi.fromJson`.
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
   const balance = yield* Erc20(USDC).balanceOf(me);
-  return yield* Erc20(USDC).transfer(TO, balance / 2n).pipe(Tx.send); // the receipt
+  return yield* Erc20(USDC)
+    .transfer(TO, balance / 2n)
+    .pipe(Tx.send); // the receipt
 });
 
 const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -291,32 +304,40 @@ import { BaseError, ContractFunctionRevertedError } from "viem";
 
 const describe = (error: unknown) => {
   if (!(error instanceof BaseError)) return "unknown";
-  const revert = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
-  if (revert instanceof ContractFunctionRevertedError) return revert.data?.errorName;
+  const revert = error.walk(
+    (cause) => cause instanceof ContractFunctionRevertedError,
+  );
+  if (revert instanceof ContractFunctionRevertedError)
+    return revert.data?.errorName;
   return error.shortMessage;
 };
 ```
 
 ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
 
-```ts {12-16}
+```ts {15-21}
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 
-// The standard declares no error. This adds the one the collection reverts with.
+// The standard declares no error.
+// This adds the one the collection reverts with.
 const Nft = Contract.extend(
   Erc721,
   Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]),
 );
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Nft(nft).ownerOf(tokenId).pipe(
-    Effect.catchTag("ERC721NonexistentToken", (error) =>
-      Effect.succeed(`no token ${error.tokenId}`),
-    ),
-    Effect.catchTag("TransportError", () => Effect.succeed("no answer from the node")),
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
+  Nft(nft)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.catchTag("ERC721NonexistentToken", (error) =>
+        Effect.succeed(`no token ${error.tokenId}`),
+      ),
+      Effect.catchTag("TransportError", () =>
+        Effect.succeed("no answer from the node"),
+      ),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    );
 ```
 
 | viem | ethect |

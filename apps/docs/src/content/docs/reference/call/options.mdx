@@ -11,7 +11,7 @@ one read, or a whole program.
 
 ## Usage
 
-```ts {10,14-15,19,25}
+```ts {10,15,18,27}
 import { Effect } from "effect";
 import { Call, Erc20, Erc4626, Tx, type Address } from "@ethect/core";
 
@@ -24,20 +24,22 @@ declare const SPENDER: Address.Address;
 const before = Erc20(USDC).balanceOf(USER).pipe(Call.block(19_000_000n));
 
 // several options on one read
-const shares = Erc4626(VAULT).previewDeposit(1_000_000n).pipe(
-  Call.from(USER),
-  Call.gas(500_000n),
-);
+const shares = Erc4626(VAULT)
+  .previewDeposit(1_000_000n)
+  .pipe(Call.from(USER), Call.gas(500_000n));
 
 // out of the multicall: an eth_call of its own
 const supply = Erc20(USDC).totalSupply().pipe(Call.unbatched);
 
-// after an approve, under Call.rule(Erc20.allowance, { timeToLive: "1 minute" }):
+// after an approve, under Call.rule(Erc20.allowance,
+// { timeToLive: "1 minute" }):
 // asked even when an answer is kept, and kept in its place
-const allowed = Erc20(USDC).approve(SPENDER, 1_000_000n).pipe(
-  Tx.send,
-  Effect.andThen(Erc20(USDC).allowance(USER, SPENDER).pipe(Call.fresh)),
-);
+const allowed = Erc20(USDC)
+  .approve(SPENDER, 1_000_000n)
+  .pipe(
+    Tx.send,
+    Effect.andThen(Erc20(USDC).allowance(USER, SPENDER).pipe(Call.fresh)),
+  );
 ```
 
 ### A whole program
@@ -69,7 +71,7 @@ give a number or a hash.
 A key of `Call.all` says the same as the piped function, and wins: it is closer to the call.
 Inside an effect with an option, a part piped with another holds its own.
 
-```ts {7-9}
+```ts {7-10}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -77,7 +79,8 @@ const atThreeBlocks = (token: Address.Address, user: Address.Address) =>
   Effect.all([
     Erc20(token).balanceOf(user), // at 19_000_000
     Erc20(token).balanceOf(user).pipe(Call.block(18_000_000n)), // at 18_000_000
-    Call.all([Erc20(token).totalSupply()], { block: 17_000_000n }), // at 17_000_000
+    // at 17_000_000
+    Call.all([Erc20(token).totalSupply()], { block: 17_000_000n }),
   ]).pipe(Call.block(19_000_000n));
 ```
 
@@ -87,7 +90,7 @@ const atThreeBlocks = (token: Address.Address, user: Address.Address) =>
 (`"latest"`, `"safe"`, `"finalized"`, `"pending"`, `"earliest"`), or an object that names the
 block by its hash. Default `"latest"`.
 
-```ts {5,9}
+```ts {5,12}
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // what the user holds for good: at the last finalized block
@@ -95,8 +98,11 @@ const settledBalance = (token: Address.Address, user: Address.Address) =>
   Erc20(token).balanceOf(user).pipe(Call.block("finalized"));
 
 // what the user held in the block of a log, named by its hash
-const balanceAt = (token: Address.Address, user: Address.Address, blockHash: Hex.Hex) =>
-  Erc20(token).balanceOf(user).pipe(Call.block({ blockHash }));
+const balanceAt = (
+  token: Address.Address,
+  user: Address.Address,
+  blockHash: Hex.Hex,
+) => Erc20(token).balanceOf(user).pipe(Call.block({ blockHash }));
 ```
 
 ## from
@@ -123,16 +129,18 @@ reader that batches counts, never sent. See [`gas` on a definition](/reference/f
 `balance`, `nonce`, `code`, and `state` or `stateDiff`. Nothing is written to the chain. Not
 every node takes one. Each read is then sent alone.
 
-```ts {6-8}
+```ts {8-10}
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // What would the balance be if this slot of the token held one million?
 const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
-  Erc20(token).balanceOf(user).pipe(
-    Call.stateOverride({
-      [token]: { stateDiff: { [slot]: "0xf4240" } },
-    }),
-  );
+  Erc20(token)
+    .balanceOf(user)
+    .pipe(
+      Call.stateOverride({
+        [token]: { stateDiff: { [slot]: "0xf4240" } },
+      }),
+    );
 ```
 
 The type is [`StateOverride.StateOverride`](/rpc/types/state-override/).
@@ -144,13 +152,13 @@ The type is [`StateOverride.StateOverride`](/rpc/types/state-override/).
 is then sent alone. A `baseFeePerGas` is taken and has no effect on most nodes: a read pays
 nothing, and they run it with a base fee of 0. The type is [`BlockOverride.BlockOverride`](/rpc/types/block-override/).
 
-```ts {5}
+```ts {6}
 import { Call, Erc4626, type Address } from "@ethect/core";
 
 const later = (vault: Address.Address) =>
-  Erc4626(vault).totalAssets().pipe(
-    Call.blockOverride({ time: 1_800_000_000n }),
-  );
+  Erc4626(vault)
+    .totalAssets()
+    .pipe(Call.blockOverride({ time: 1_800_000_000n }));
 ```
 
 ## unbatched
@@ -166,14 +174,20 @@ even when an answer is kept, and keeps the new one in its place, for every reade
 program: it is Effect's `Cache.refresh`. After a write of the program's own, it reads what the
 write changed.
 
-```ts {12}
+```ts {18}
 import { Effect } from "effect";
 import { Call, Contract, Erc20, Signer, Tx, type Address } from "@ethect/core";
 
 // `allowance` kept a minute
-const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
 
-const approve = (token: Address.Address, spender: Address.Address, amount: bigint) =>
+const approve = (
+  token: Address.Address,
+  spender: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     yield* Token(token).approve(spender, amount).pipe(Tx.send);
@@ -197,13 +211,16 @@ const approve = (token: Address.Address, spender: Address.Address, amount: bigin
 node and keeps nothing: it goes past the memory of its function. It does not wait for the same
 read on its way, and no read waits for it. A store is neither asked nor written.
 
-```ts {4,8}
+```ts {5-6,11}
 import { Call, Erc20, type Address } from "@ethect/core";
 
-// a token behind a proxy whose upgrade may change its symbol: asked at each read
-const symbolNow = (token: Address.Address) => Erc20(token).symbol().pipe(Call.uncached);
+// a token behind a proxy whose upgrade may
+// change its symbol: asked at each read
+const symbolNow = (token: Address.Address) =>
+  Erc20(token).symbol().pipe(Call.uncached);
 
-// the key of Call.all says the same for its calls: the name and the symbol, both asked
+// the key of Call.all says the same for its calls:
+// the name and the symbol, both asked
 const labelNow = (token: Address.Address) =>
   Call.all([Erc20(token).name(), Erc20(token).symbol()], { cache: false });
 ```

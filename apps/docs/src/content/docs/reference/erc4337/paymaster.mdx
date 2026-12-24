@@ -99,7 +99,7 @@ your user reads. The paymaster needs a deposit in the entry point: `depositTo` o
 If you build the wallet, an app may send you `wallet_sendCalls` with a `paymasterService`
 capability: it offers to pay. Ask the service it names, with the context it gives.
 
-```ts title="app-pays.ts" {14}
+```ts title="app-pays.ts" {13}
 import { Layer, type Schema } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -112,9 +112,7 @@ type PaymasterService = {
 
 const paidBy = ({ url, context = {} }: PaymasterService) =>
   SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
-    Layer.provide(
-      Paymaster.layer(base.pipe(Transport.http(url)), { context }),
-    ),
+    Layer.provide(Paymaster.layer(base.pipe(Transport.http(url)), { context })),
   );
 ```
 
