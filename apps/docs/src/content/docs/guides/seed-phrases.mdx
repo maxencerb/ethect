@@ -55,11 +55,11 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 Wallets do not all use the same paths, and most do not show them. When the address is not the
 one you expect, the path is the first thing to look at.
 
-| Accounts of | Path of the account `n`, from 0 | What to pass |
+| Accounts of | Path of the account `n`, from 0 | To pass for account 3 |
 | --- | --- | --- |
-| MetaMask, Foundry, Trezor, and viem's `addressIndex` | `m/44'/60'/0'/0/n` | `Mnemonic.path(n)` |
-| Ledger Live, and viem's `accountIndex` | `m/44'/60'/n'/0/0` | `` `m/44'/60'/${n}'/0/0` `` |
-| Ledger, the older way | `m/44'/60'/0'/n` | `` `m/44'/60'/0'/${n}` `` |
+| MetaMask, Foundry, Trezor, and viem's `addressIndex` | `m/44'/60'/0'/0/n` | `Mnemonic.path(3)` |
+| Ledger Live, and viem's `accountIndex` | `m/44'/60'/n'/0/0` | `"m/44'/60'/3'/0/0"` |
+| Ledger, the older way | `m/44'/60'/0'/n` | `"m/44'/60'/0'/3"` |
 
 The first two rows give the same first account.
 

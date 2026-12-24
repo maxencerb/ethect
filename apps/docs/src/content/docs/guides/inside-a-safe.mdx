@@ -112,7 +112,7 @@ const Progress = ({ sentences }: { sentences: Stream.Stream<string, never, Servi
   <p>{useStream(sentences, "…")}</p>
 );
 ```
-```ts title="payments.ts" {11,20,24}
+```ts title="payments.ts" {11,20,23}
 import { Effect, Result, Schedule, Stream } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
@@ -255,7 +255,7 @@ Safe\{Wallet} needs two things from your server.
 **Let the page be framed.** Send no `X-Frame-Options`. This header is optional, and keeps every
 other site from framing you:
 
-```txt
+```txt wrap
 Content-Security-Policy: frame-ancestors 'self' https://app.safe.global
 ```
 
@@ -340,19 +340,22 @@ export const pasted = (text: string) => {
 that gives `SignerRejected`, yet the Safe keeps what was signed. Look for that signature first. When
 there is none, the answer takes 5 seconds: show that something is happening.
 
-```ts title="sign-in.ts" {8,12}
+```ts title="sign-in.ts" {9,13-15}
 import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
 
 export const signIn = (message: string) =>
   Effect.gen(function* () {
-    // Complete since the last visit? Nothing opens. None in a page that is in no Safe.
+    // Complete since the last visit? Nothing opens. None in a page that is in
+    // no Safe.
     const earlier = yield* SafeApp.signedMessage(message).pipe(
       Effect.orElseSucceed(() => Option.none()),
     );
     if (Option.isSome(earlier)) return earlier.value;
-    return yield* Signer.signMessage(message).pipe(Effect.timeout("10 minutes"));
+    return yield* Signer.signMessage(message).pipe(
+      Effect.timeout("10 minutes"),
+    );
   });
 ```
 
@@ -381,7 +384,7 @@ To send from a Safe in your own page or a server, see [Send from a Safe](/guides
 and the test plays the owners. Your app keeps its layers, with `page.layer` in place of
 `SafeApp.layer()`, and `page.queue` in place of `SafeQueue.layer()`.
 
-```ts {9-11}
+```ts {10-12}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import type { TestSafe } from "@ethect/core/testing";
@@ -389,7 +392,8 @@ import type { TestSafe } from "@ethect/core/testing";
 // `page` is `yield* TestSafe.make({ owners: [alice, bob], threshold: 2 })`.
 const paidByBoth = (page: TestSafe.TestSafe, bob: Address.Address) =>
   Effect.gen(function* () {
-    const pending = yield* Tx.submit({ to: bob }); // alice looks at the page, and signs
+    // alice looks at the page, and signs
+    const pending = yield* Tx.submit({ to: bob });
     const [waiting] = yield* page.waiting;
     yield* page.confirm(waiting!.safeTxHash, bob);
     yield* page.execute(waiting!.safeTxHash);

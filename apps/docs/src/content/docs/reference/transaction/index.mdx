@@ -18,7 +18,12 @@ const inspect = (raw: Hex.Hex) =>
   Effect.gen(function* () {
     const { transaction } = yield* Transaction.parse(raw);
     const from = yield* Transaction.sender(raw);
-    return { from, to: transaction.to, value: transaction.value, chainId: transaction.chainId };
+    return {
+      from,
+      to: transaction.to,
+      value: transaction.value,
+      chainId: transaction.chainId,
+    };
   });
 ```
 
@@ -65,16 +70,19 @@ const relay = (raw: Hex.Hex) =>
 
 A transaction has one of five types. Its type decides which fields it has.
 
-| `type` | First byte | Chosen when | Own fields |
-| --- | --- | --- | --- |
-| `"legacy"` | none: it starts with its list | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and no `accessList` | `gasPrice` |
-| `"eip2930"` | `0x01` | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and an `accessList` | `gasPrice`, `accessList` |
-| `"eip1559"` | `0x02` | no other row fits: the default | `maxFeePerGas`, `maxPriorityFeePerGas`, `accessList` |
-| `"eip4844"` | `0x03` | `blobVersionedHashes` is set | those of `"eip1559"`, `maxFeePerBlobGas`, `blobVersionedHashes` |
-| `"eip7702"` | `0x04` | `authorizationList` is set | those of `"eip1559"`, `authorizationList` |
+| `type` | Own fields | Chosen when |
+| --- | --- | --- |
+| `"legacy"` | `gasPrice` | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and no `accessList` |
+| `"eip2930"` | `gasPrice`, `accessList` | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and an `accessList` |
+| `"eip1559"` | `maxFeePerGas`, `maxPriorityFeePerGas`, `accessList` | no other row fits: the default |
+| `"eip4844"` | those of `"eip1559"`, `maxFeePerBlobGas`, `blobVersionedHashes` | `blobVersionedHashes` is set |
+| `"eip7702"` | those of `"eip1559"`, `authorizationList` | `authorizationList` is set |
 
 `parse` always names the `type`. When you write a transaction you can leave it out: it is
 chosen from the fields, as the table says. A `type` you set is the one used.
+
+The first byte says the type: `0x01` for `"eip2930"` to `0x04` for `"eip7702"`, in the order of the
+table. A `"legacy"` transaction has none, and starts with its list.
 
 Types that only one chain has, such as OP Stack deposits, are not read: they fail with
 `"UnsupportedType"`.
@@ -91,15 +99,19 @@ when no key gives the signature.
 | `"UnsupportedType"` | the type is none of the five |
 | `"InvalidField"` | a field to write is missing, does not fit, or is not one of its type |
 
-```ts {7-9}
+```ts {9-11}
 import { Effect } from "effect";
 import { type Hex, Transaction } from "@ethect/core";
 
 const describe = (raw: Hex.Hex) =>
   Transaction.parse(raw).pipe(
-    Effect.map(({ transaction }) => `to ${transaction.to}, nonce ${transaction.nonce}`),
+    Effect.map(
+      ({ transaction }) => `to ${transaction.to}, nonce ${transaction.nonce}`,
+    ),
     Effect.catchTag("TransactionError", ({ message, reason }) =>
-      Effect.succeed(reason === "UnsupportedType" ? "a type of its chain" : message),
+      Effect.succeed(
+        reason === "UnsupportedType" ? "a type of its chain" : message,
+      ),
     ),
   );
 ```

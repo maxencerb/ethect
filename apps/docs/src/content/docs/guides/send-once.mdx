@@ -1,0 +1,273 @@
+---
+title: Send once, never twice
+description: A double click, a reload, a second tab or a wallet that never answers can make a person pay twice. What to keep, and when it is safe to ask for a signature again.
+---
+
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A person who signs the same payment twice pays twice. To the chain, a double spend is two valid
+transactions, and nobody can take one back. So a page has one rule: **ask for a signature only when you know how
+the last one ended.**
+
+<Files>
+```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx" {25-29,38-40}
+import { useEffect, useState } from "react";
+import { Effect } from "effect";
+import type { Call } from "@ethect/core";
+import { run } from "./ethect";
+import { forget, markPaid, payOnce, started } from "./once";
+
+// `order` names the payment, and not the click: the number of an invoice.
+type Props = { order: string; call: Call.Call<unknown, unknown> };
+
+export function PayButton({ order, call }: Props) {
+  const [text, setText] = useState("");
+  const [unsure, setUnsure] = useState(false);
+
+  const show = (text: string, unsure = false) => {
+    setText(text);
+    setUnsure(unsure);
+  };
+  const pay = () => {
+    show("Paying…");
+    return run(
+      payOnce(order, call).pipe(
+        Effect.match({
+          onSuccess: () => show("Paid"),
+          onFailure: (error) => {
+            if (error._tag === "Busy")
+              return show("Already being paid, here or in another tab");
+            // what is still kept may have been sent
+            if (started(order))
+              return show("This may be paid. Look in your wallet", true);
+            show(`Not paid: ${error.message}`);
+          },
+        }),
+      ),
+    );
+  };
+
+  // A reload: goes on with what the last visit left, if it left something.
+  useEffect(() => {
+    if (started(order)) void pay();
+  }, [order]);
+
+  return (
+    <>
+      <button onClick={pay}>Pay</button>
+      <p>{text}</p>
+      {unsure && (
+        <>
+          <button onClick={() => run(forget(order)).then(() => show(""))}>
+            It is not in my wallet: let me pay again
+          </button>
+          <button onClick={() => run(markPaid(order)).then(() => show("Paid"))}>
+            It went through
+          </button>
+        </>
+      )}
+    </>
+  );
+}
+```
+```ts title="once.ts" {12-25,37-38,69-80}
+import { Data, Effect, Option, Schedule } from "effect";
+import { type Call, Err, Tx } from "@ethect/core";
+
+/** Another click, or another tab, is paying this. */
+export class Busy extends Data.TaggedError("Busy")<{}> {}
+/** The wallet was asked, and nobody knows what it did. */
+export class Unsure extends Data.TaggedError("Unsure")<{}> {}
+
+type Payment<E> = Call.Call<unknown, E>;
+
+/** Held by one click at a time, in all the tabs. A tab that closes frees it. */
+const lock = (id: string) =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<(() => void) | undefined>((got) => {
+          void navigator.locks.request(id, { ifAvailable: true }, (lock) =>
+            lock ? new Promise<void>((free) => got(free)) : got(undefined),
+          );
+        }),
+    ),
+    (free) => Effect.sync(() => free?.()),
+  ).pipe(
+    Effect.flatMap((free) => (free ? Effect.void : Effect.fail(new Busy()))),
+  );
+
+// What is kept: "asked", then the pending, then "paid". Nothing: safe to ask.
+const keep = (id: string, text: string) =>
+  Effect.sync(() => localStorage.setItem(id, text));
+export const forget = (id: string) =>
+  Effect.sync(() => localStorage.removeItem(id));
+export const markPaid = (id: string) => keep(id, "paid");
+export const started = (id: string) => localStorage.getItem(id) !== null;
+
+const ask = <E>(id: string, call: Payment<E>) =>
+  // before the wallet opens: the page may close while it asks
+  keep(id, "asked").pipe(
+    Effect.andThen(Tx.submit(call)),
+    Effect.tap((pending) => keep(id, Tx.toJson(pending))),
+    // any failure but `TxLost` says that nothing was sent
+    Effect.tapError((error) =>
+      error._tag === "TxLost" ? Effect.void : forget(id),
+    ),
+    // no answer: its window may still be open, and signed later
+    Effect.timeoutOrElse({
+      duration: "2 minutes",
+      orElse: () => Effect.fail(new Unsure()),
+    }),
+  );
+
+const settle = <E>(id: string, pending: Tx.Pending, call: Payment<E>) =>
+  Tx.wait(pending, { errors: Err.of([call]) }).pipe(
+    Effect.retry({
+      // nobody answered, which says nothing of the payment: ask again
+      while: ({ _tag }) =>
+        _tag === "RpcError" ||
+        _tag === "TransportError" ||
+        _tag === "SignerError",
+      schedule: Schedule.spaced("5 seconds"),
+    }),
+    Effect.tap(markPaid(id)),
+    // it reverted, or was cancelled: it is over, and nothing was paid
+    Effect.tapError((error) =>
+      Tx.isOutcome(error) ? forget(id) : Effect.void,
+    ),
+  );
+
+/** Pays `id`, or goes on with what was started. The wallet is asked once. */
+export const payOnce = <E>(id: string, call: Payment<E>) =>
+  Effect.gen(function* () {
+    yield* lock(id);
+    const kept = localStorage.getItem(id);
+    if (kept === "paid") return;
+    const pending =
+      kept === null
+        ? yield* ask(id, call)
+        : Option.getOrUndefined(Tx.fromJson(kept));
+    if (!pending) return yield* new Unsure(); // "asked", and no answer came
+    yield* settle(id, pending, call);
+  }).pipe(Effect.scoped);
+```
+</Files>
+
+`<PayButton order="invoice-1042" call={Erc20(USDC).transfer(shop, amount)} />` is one payment,
+however often it is clicked. The `ethect.tsx` it imports is the one of
+[Let the user pick a wallet](/guides/wallet-selection/#the-setup).
+
+## What makes a person pay twice
+
+| What happens | What the page does |
+| --- | --- |
+| a double click opens two windows in the wallet | `lock` lets one click in |
+| a second tab knows nothing of the first | the tabs of a site share `lock` and `localStorage` |
+| a reload during the wait: the page forgot the hash, and shows "Pay" again | it keeps the [`Tx.Pending`](/reference/tx/storing/), and waits for it |
+| a reload while the wallet asks: the person signs, and no page is there for the hash | it keeps `"asked"` first. The person says what they see in their wallet |
+| the wallet never answers, and its window is signed later | the same, after two minutes |
+| the node is down, and the page says "failed" of a payment on its way | it asks again, for as long as it takes |
+
+**A disabled button is not a lock.** React disables it at the next render, and a second click can
+come before. `navigator.locks` answers at once. It needs a page on `https` or on `localhost`.
+
+**One browser knows nothing of another.** For a payment that a person may open on two devices, have
+your server say whether the order is paid before you show the button.
+
+## Was it sent?
+
+Each failure of a send says it. Ask for a signature again only where the last column says yes.
+
+| The send failed with | What was sent | Sign again? |
+| --- | --- | --- |
+| `TxReverted`, `TxDropped` | it is over, and nothing was paid | yes |
+| `TxPartial`, for a list of calls | the calls before `failedAt` | only the calls from `failedAt` on |
+| `TxLost` | nobody knows | **no.** With a `pending`, wait for it again. Without one, the person looks in their wallet |
+| anything else, from `Tx.submit` | nothing | yes |
+| anything else, from `Tx.wait` | the payment is on its way | **no.** Wait again |
+
+The last two rows are the same errors. A `TransportError` before the signature costs nothing, and the
+same one after it hides a payment. That is why `once.ts` calls `Tx.submit` and `Tx.wait`, each with
+its own rule. [`Tx.send`](/reference/tx/send/) does it for you: once something was sent, it fails
+with a `TxLost` that holds the `pending`.
+
+[Failures](/reference/tx/failures/) has every field, and
+[When a send fails](/guides/send-errors/) has a sentence to show for each reason.
+
+## On a server
+
+A key signs without asking anybody, so nobody notices the second payment. Two workers can take the
+same job, and a worker can stop between the send and the line that records it.
+
+**Keep the signed bytes before you send them.** The same bytes sent twice are one transaction: it has
+one nonce, and a nonce is used once.
+
+```ts title="payout.ts" {19-20}
+import { Effect } from "effect";
+import { type Call, Signer, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** Yours: a table of what each payout was signed as, and a lock on the key. */
+interface Payouts {
+  readonly signed: (id: string) => Effect.Effect<Signer.Signed | undefined>;
+  readonly save: (id: string, signed: Signer.Signed) => Effect.Effect<void>;
+  readonly locked: <A, E, R>(
+    use: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>;
+}
+
+/** Run it again after a crash, or in another process: it pays once. */
+export const payout = (db: Payouts, id: string, call: Call.Call<unknown>) =>
+  Effect.gen(function* () {
+    const send = Effect.gen(function* () {
+      const kept = yield* db.signed(id);
+      const signed = kept ?? (yield* Signer.signTransaction(call));
+      if (!kept) yield* db.save(id, signed); // before it leaves
+      yield* Eth.sendRawTransaction(signed.raw).pipe(
+        // "already known", or "nonce too low" once mined: the wait says which
+        Effect.catchTag("RpcError", (error) => Effect.logDebug(error.message)),
+      );
+      return Tx.fromSigned(signed);
+    });
+    return yield* Tx.wait(yield* db.locked(send));
+  });
+```
+
+- **The lock is on the key, not on the payout.** Signing reads the next nonce from the node. Two
+  payouts signed at the same moment would carry the same one, and only one would be mined.
+- **`save` ends before the send starts.** A crash between the two leaves bytes that were never sent,
+  and the next run sends them.
+- **A `TxDropped` or a `TxLost` is for a person.** Something else took the nonce, or the node refuses
+  the bytes. Look at the account before you delete the row.
+
+With one process and no crash to survive, [`Tx.send`](/reference/tx/send/) is enough: the signer
+[never uses a nonce again on a guess](/reference/signer/nonces/#what-the-node-answered). For several
+processes that share a key, see [Two processes on one key](/guides/nonces/#when-it-goes-wrong).
+
+## A contract that refuses the second one
+
+All of the above is on your side. A contract can refuse a double payment itself: it marks the order
+as paid, and the second transaction reverts. It costs only its gas. When you write the contract, do
+this first.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the first click">
+    <Request to="wallet" method="eth_chainId">another chain: the wallet is asked to switch</Request>
+    <Request to="wallet" method="eth_sendTransaction">once. `"asked"` was kept before it</Request>
+    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block">`Tx.wait`, on the hash that is kept</Request>
+  </Phase>
+  <Phase when="a second click, or a second tab, meanwhile">
+    <Request to="program" method="navigator.locks" fails="`Busy`">nobody is asked anything</Request>
+  </Phase>
+  <Phase when="a reload">
+    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block">for the hash that was kept. The wallet is asked nothing</Request>
+  </Phase>
+</Requests>
+
+See [`Tx.submit`](/reference/tx/submit/#under-the-hood) and
+[`Tx.wait`](/reference/tx/wait/#under-the-hood) for every request.

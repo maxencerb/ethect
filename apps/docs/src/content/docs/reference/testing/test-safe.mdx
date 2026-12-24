@@ -258,7 +258,7 @@ signature is `"0x"`, once that transaction is executed.
   [`Signature.verifyMessage`](/reference/signature/verify-message/) does too.
 - **It has one window, as the real page.** A prompt that comes while it is open closes the first
   and hears "Transaction was rejected" itself. With `SafeApp.wallets`
-  that second prompt is [refused](/reference/safe/app/wallets/#behavior) before it is sent.
+  that second prompt is [refused](/reference/safe/app/wallets/#the-window-of-safewallet) before it is sent.
 - **What is executed is in a block.** `execute` and `fail` are done then, and so is a submit that one
   signature is enough for: read the status on the next line. A node that does not mine by itself, as
   after `Anvil.setAutomine(false)`, gives the hash at once.

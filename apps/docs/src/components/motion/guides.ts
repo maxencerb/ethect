@@ -13,7 +13,7 @@ export const guides = {
             ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
             ["Node", "run constructor", "Data", "accepted"],
             ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
-            ["decode", "contractAddress", "Savings", "0x5fbd…0aa3"],
+            ["decode", "receipt", "Savings", "0x5fbd…0aa3"],
           ],
         },
         names: ["Encode", "Try", "Send", "Address"],
@@ -1774,6 +1774,161 @@ export const guides = {
             "Program",
             "The balance is too low: the page says so, and the wallet is never opened.",
             "0.001 < 0.002",
+          ],
+        ],
+      },
+    ],
+  },
+  "guides/no-eth": {
+    question: "How does a person with no ETH pay?",
+    paths: [
+      {
+        label: "Through their wallet",
+        summary: "Their wallet asks a route of yours who pays, and the answer is you.",
+        demo: {
+          api: "Tx.send(call, { capabilities })",
+          moves: [
+            ["Wallet", "100 USDC + sponsor", "Payment", "Asked"],
+            ["Your server", "Who pays the gas?", "Sponsor", "You"],
+            ["Your server", "Sign that you pay", "Sponsor", "Signed"],
+            ["Wallet", "Confirm", "Payment", "Paid"],
+          ],
+        },
+        names: ["Submit", "Ask", "Sponsor", "Confirm"],
+        steps: [
+          ["Wallet", "It is given the transfer, and the URL of your route.", "wallet_sendCalls"],
+          [
+            "Service",
+            "Your route checks the ticket, and passes the question on to your paymaster.",
+            "pm_getPaymasterStubData",
+          ],
+          [
+            "Service",
+            "Once the gas is known, the paymaster signs that it pays.",
+            "pm_getPaymasterData",
+          ],
+          [
+            "Wallet",
+            "The person confirms. They pay 100 USDC, and no fee.",
+            "wallet_getCallsStatus",
+          ],
+        ],
+      },
+      {
+        label: "With a passkey",
+        summary: "An account of your app asks the same service, with no wallet between.",
+        demo: {
+          api: "SmartAccount.sponsored → Tx.send",
+          moves: [
+            ["pack", "transfer 100", "Operation", "1 call"],
+            ["Paymaster", "Sign that you pay", "Sponsor", "Signed"],
+            ["sign", "finger or face", "Operation", "Signed"],
+            ["Bundler", "Send the operation", "Payment", "100 USDC"],
+          ],
+        },
+        names: ["Call", "Sponsor", "Owner", "Send"],
+        steps: [
+          ["Program", "Encode the transfer. The account holds no ETH.", "Encode the call"],
+          ["Service", "The paymaster signs that it pays for this one.", "pm_getPaymasterData"],
+          ["Signer", "The person confirms with a finger or a face.", "Passkey"],
+          ["Service", "The bundler puts it in a block.", "eth_sendUserOperation"],
+        ],
+      },
+      {
+        label: "Nobody can",
+        summary:
+          "The wallet takes no paymaster and the account has no ETH: the page says it first.",
+        demo: {
+          api: "way(payment, me)",
+          moves: [
+            ["Wallet", "Capabilities?", "Paymaster", "None", true],
+            ["Node", "Estimate the gas", "Needed", "0.00002 ETH"],
+            ["Node", "Balance?", "Balance", "0"],
+            ["test", ["0", "0.00002"], "Balance", "Too low", true],
+          ],
+        },
+        names: ["Ask", "Estimate", "Balance", "Say it"],
+        steps: [
+          [
+            "Wallet",
+            "It does not say that it takes a `paymasterService`.",
+            "wallet_getCapabilities",
+          ],
+          ["Node", "`Tx.estimate` gives the most the payment can cost.", "Tx.estimate"],
+          ["Node", "`Call.balance` reads the ETH of the account.", "Call.balance"],
+          ["Program", "The page says how much ETH is missing, and on which chain.", "missing"],
+        ],
+      },
+    ],
+  },
+  "guides/send-once": {
+    question: "Why does a second click not pay twice?",
+    paths: [
+      {
+        label: "Two clicks",
+        summary: "One click holds the lock, so the other never reaches the wallet.",
+        demo: {
+          api: "payOnce(order, call)",
+          moves: [
+            ["store", "asked", "Kept", "asked"],
+            ["Wallet", "pay 100", "Payment", "0xa1…7e"],
+            ["test", ["click 2", "lock free"], "Click 2", "Busy", true],
+            ["Node", "0xa1…7e", "Payment", "Paid"],
+          ],
+        },
+        names: ["Keep", "Ask", "Click 2", "Receipt"],
+        steps: [
+          [
+            "Program",
+            "The first click takes the lock, and keeps that the wallet is about to be asked.",
+            '"asked"',
+          ],
+          ["Wallet", "The person signs. The hash is kept as soon as it comes.", "Tx.submit"],
+          ["Program", "The second click finds the lock taken. It asks nobody.", "Busy"],
+          ["Node", "The payment is in a block: the order is kept as paid.", "Tx.wait"],
+        ],
+      },
+      {
+        label: "A reload",
+        summary: "The next visit waits for the hash the last one kept.",
+        demo: {
+          api: "payOnce(order, call)",
+          moves: [
+            ["decode", "storage", "Pending", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Payment", "Paid"],
+            ["store", "paid", "Kept", "paid"],
+          ],
+        },
+        names: ["Restore", "Receipt", "Keep"],
+        steps: [
+          ["Program", "The page finds a pending payment for this order.", "Tx.fromJson"],
+          ["Node", "It waits for its receipt. The wallet is not opened.", "Tx.wait"],
+          ["Program", "Later visits show that the order is paid.", '"paid"'],
+        ],
+      },
+      {
+        label: "No answer",
+        summary: "The wallet was asked, and said nothing. Only the person can tell.",
+        demo: {
+          api: "payOnce(order, call)",
+          moves: [
+            ["Wallet", "pay 100", "Answer", "none", true],
+            ["store", "asked", "Kept", "asked"],
+            ["store", "asked", "Next", "Ask the user"],
+          ],
+        },
+        names: ["Ask", "Give up", "Look"],
+        steps: [
+          ["Wallet", "Its window stays open for two minutes.", "eth_sendTransaction"],
+          [
+            "Program",
+            "The page stops waiting. The window may still be signed, so the mark stays.",
+            "Unsure",
+          ],
+          [
+            "Program",
+            "The person looks in their wallet, and says whether the payment is there.",
+            "Ask the user",
           ],
         ],
       },

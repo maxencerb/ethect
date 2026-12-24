@@ -42,10 +42,26 @@ otherwise, to ask again. [A button with steps](/guides/transaction-button/#a-rel
 
 A pending as text: `JSON.stringify` of the data [`Tx.pendingSchema`](#txpendingschema) encodes it
 to. Each `bigint` is written as the hex quantity a node writes, and each address in its EIP-55
-form, as every address ethect writes:
+form, as every address ethect writes. The text is on one line. With line breaks added:
 
 ```json
-{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"contents":["0x9c…"],"calls":[{"to":"0xA0b8…","data":"0xa905…","value":"0x0"}],"from":"0xf39F…","chainId":1}
+{
+  "_tag": "Transactions",
+  "hashes": ["0x5e…"],
+  "nonces": [7],
+  "fields": [
+    {
+      "nonce": 7,
+      "gas": "0x5208",
+      "maxFeePerGas": "0x4a817c800",
+      "maxPriorityFeePerGas": "0x3b9aca00"
+    }
+  ],
+  "contents": ["0x9c…"],
+  "calls": [{ "to": "0xA0b8…", "data": "0xa905…", "value": "0x0" }],
+  "from": "0xf39F…",
+  "chainId": 1
+}
 ```
 
 ## Tx.fromJson
@@ -107,7 +123,10 @@ import { Tx } from "@ethect/core";
 // The message that says a deposit went out.
 const Submitted = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.pendingSchema });
 
-// { amount: "100", pending: { _tag: "Transactions", hashes: ["0x5e…"], from: "0xf39F…", chainId: 1 } }
+// {
+//   amount: "100",
+//   pending: { _tag: "Transactions", hashes: ["0x5e…"], from: "0xf39F…", chainId: 1 },
+// }
 const message = (amount: bigint, pending: Tx.Pending) =>
   Schema.encodeEffect(Submitted)({ amount, pending });
 

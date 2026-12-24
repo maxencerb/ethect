@@ -11,7 +11,7 @@ session. The message holds a nonce: a random text your server gives, which works
 In the browser, a button. The other files are what it needs from your app.
 
 <Files>
-```tsx title="SignIn.tsx" {10,36-37}
+```tsx title="SignIn.tsx" {11,37-39}
 import { useEffect, useState } from "react";
 import { Effect, Exit } from "effect";
 import { Address } from "@ethect/core";
@@ -20,7 +20,8 @@ import { ask, fields } from "./ask";
 import { run, useConnection } from "./ethect";
 
 const signIn = Effect.gen(function* () {
-  const signed = yield* Siwe.signIn(yield* fields); // the connected wallet shows the message
+  // the connected wallet shows the message
+  const signed = yield* Siwe.signIn(yield* fields);
   return yield* ask("POST", "/api/session", signed);
 }).pipe(
   // Such as a user who says no: every failure has a message.
@@ -48,7 +49,8 @@ export function SignIn() {
 
   // The wallet is on another account than the one signed in.
   const moved =
-    wallet.status === "connected" && Address.checksum(wallet.accounts[0]) !== user.address;
+    wallet.status === "connected" &&
+    Address.checksum(wallet.accounts[0]) !== user.address;
   const [label, click] =
     user.address && !moved
       ? [`Sign out ${user.address}`, ask("POST", "/api/sign-out")]
@@ -61,32 +63,41 @@ export function SignIn() {
   );
 }
 ```
-```ts title="ask.ts" {11-17}
+```ts title="ask.ts" {16-25}
 import { Effect } from "effect";
 
 // A request to your server, and the JSON it answers. It stops with the effect.
 export const ask = (method: "GET" | "POST", path: string, body?: unknown) =>
   Effect.promise(async (signal) => {
-    const answer = await fetch(path, { method, body: JSON.stringify(body), signal });
+    const answer = await fetch(path, {
+      method,
+      body: JSON.stringify(body),
+      signal,
+    });
     return answer.json();
-  }).pipe(Effect.timeout("10 seconds"), Effect.orDie); // no answer is no `refused`
+    // no answer is no `refused`
+  }).pipe(Effect.timeout("10 seconds"), Effect.orDie);
 
-// What the user signs. Your server gives the nonce, and says which chain it reads.
-export const fields = Effect.map(ask("POST", "/api/nonce"), ({ nonce, chainId }) => ({
-  domain: location.host,
-  uri: location.origin,
-  statement: "Sign in to Example.",
-  nonce,
-  chainId,
-}));
+// What the user signs. Your server gives the nonce, and the chain it reads.
+export const fields = Effect.map(
+  ask("POST", "/api/nonce"),
+  ({ nonce, chainId }) => ({
+    domain: location.host,
+    uri: location.origin,
+    statement: "Sign in to Example.",
+    nonce,
+    chainId,
+  }),
+);
 ```
-```tsx title="ethect.tsx" {6-9}
+```tsx title="ethect.tsx" {6-10}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signing, Wallets } from "@ethect/core";
 
 // The app, read from the bottom up.
-const App = Signing.connected().pipe( // 3. signs with the connected wallet
+const App = Signing.connected().pipe(
+  // 3. signs with the connected wallet
   Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
 );
@@ -94,9 +105,13 @@ type Services = Layer.Success<typeof App>;
 
 export const runtime = ManagedRuntime.make(App);
 
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -108,7 +123,8 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 ```
 </Files>
 
@@ -118,21 +134,23 @@ explains it and has the picker. Here the page only signs: with
 30 kB less gzipped. If your app sends transactions too, keep that guide's `Signer.connected`: it
 signs messages as well.
 
-On the server, four routes: functions from a request to a `Response`, for any framework.
+## On the server
+
+Four routes: functions from a request to a `Response`, for any framework.
 `server.ts` has what they share: the nonces, the node that is asked about smart wallets, and the
 sessions.
 
 <Files>
-```ts title="nonce.ts" {7}
+```ts title="nonce.ts" {7-9}
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 import { chain, runtime } from "./server";
 
 // POST /api/nonce
 export const nonce = (): Promise<Response> =>
-  Effect.map(Siwe.nonce, (nonce) => Response.json({ nonce, chainId: chain.id })).pipe(
-    runtime.runPromise,
-  );
+  Effect.map(Siwe.nonce, (nonce) =>
+    Response.json({ nonce, chainId: chain.id }),
+  ).pipe(runtime.runPromise);
 ```
 ```ts title="session.ts" {18}
 import { Effect, Schema } from "effect";
@@ -155,11 +173,16 @@ export const session = (request: Request): Promise<Response> =>
     const { address } = yield* Siwe.verify(signed, { domain: site.host });
     return Response.json(
       { address: Address.checksum(address) },
-      { headers: { "set-cookie": open(address, request.headers.get("cookie")) } },
+      {
+        headers: { "set-cookie": open(address, request.headers.get("cookie")) },
+      },
     );
   }).pipe(
     Effect.catchTag("SiweRefused", ({ reason, message }) =>
-      refuse(401, reason === "Nonce" ? "That took too long. Sign in again" : message),
+      refuse(
+        401,
+        reason === "Nonce" ? "That took too long. Sign in again" : message,
+      ),
     ),
     Effect.catchTags({
       SiweMalformed: ({ message }) => refuse(400, message),
@@ -199,10 +222,10 @@ import { Siwe } from "@ethect/core/siwe";
 // The address the user sees, from your settings: https://app.example.com.
 export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
 
-// Where the smart wallets are asked. A key signs in without a request to this node.
+// Where the smart wallets are asked. A key signs in without a request to it.
 export const chain = mainnet;
 
-// For ONE server process. For two instances, or serverless, see "Several servers".
+// For ONE server process. For two, or serverless, see "Several servers".
 const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(chain)).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
@@ -214,18 +237,26 @@ const sessions = new Map<string, { address: Address.Address; until: number }>();
 const https = site.protocol === "https:"; // not on http://localhost
 const name = https ? "__Host-session" : "session";
 const idOf = (cookies: string | null) =>
-  cookies?.split("; ").find((pair) => pair.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
+  cookies
+    ?.split("; ")
+    .find((pair) => pair.startsWith(`${name}=`))
+    ?.slice(name.length + 1) ?? "";
 const cookie = (id: string, seconds: number) =>
   `${name}=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/${https ? "; Secure" : ""}`;
 
 // Opens a session in place of the one before, and gives its cookie.
-export const open = (address: Address.Address, cookies: string | null): string => {
+export const open = (
+  address: Address.Address,
+  cookies: string | null,
+): string => {
   sessions.delete(idOf(cookies));
   const id = crypto.randomUUID();
   sessions.set(id, { address, until: Date.now() + DAY * 1000 });
   return cookie(id, DAY);
 };
-export const accountOf = (cookies: string | null): Address.Address | undefined => {
+export const accountOf = (
+  cookies: string | null,
+): Address.Address | undefined => {
   const session = sessions.get(idOf(cookies));
   return session && Date.now() < session.until ? session.address : undefined;
 };
@@ -244,7 +275,7 @@ Every other route reads the account from the cookie: `accountOf(request.headers.
 windows share that cookie, and one of them may still show the account before. So a request that
 changes something names the account the user sees, and the server compares:
 
-```ts title="rename.ts" {7-8}
+```ts title="rename.ts" {7-11}
 import { Address } from "@ethect/core";
 import { accountOf } from "./server";
 
@@ -252,7 +283,10 @@ import { accountOf } from "./server";
 export const rename = (request: Request, account: string): Response => {
   const signedIn = accountOf(request.headers.get("cookie"));
   if (!signedIn || Address.checksum(signedIn) !== account)
-    return Response.json({ refused: "You are signed in with another account" }, { status: 409 });
+    return Response.json(
+      { refused: "You are signed in with another account" },
+      { status: 409 },
+    );
   return Response.json({ address: account }); // … once it has kept the name
 };
 ```
@@ -307,14 +341,17 @@ The user can try again.
 [Coinbase Wallet with a passkey](/guides/coinbase-wallet/) does in its popup. Any other wallet shows
 two, and the code is the same.
 
-```ts title="onPick.ts" {9}
+```ts title="onPick.ts" {12}
 import { Effect } from "effect";
 import type { Wallets } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 import { ask, fields } from "./ask";
 
 // `signingIn` is what `run(fields)` gave as the picker opened.
-export const onPick = (wallet: Wallets.Wallet, signingIn: Effect.Success<typeof fields>) =>
+export const onPick = (
+  wallet: Wallets.Wallet,
+  signingIn: Effect.Success<typeof fields>,
+) =>
   Effect.gen(function* () {
     const signed = yield* Siwe.connect(wallet, signingIn);
     return yield* ask("POST", "/api/session", signed);
@@ -405,7 +442,8 @@ const failed = Effect.mapError(
 );
 export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
   Effect.map(Redis, (redis) => ({
-    keep: (nonce) => failed(redis.send("SET", `nonce:${nonce}`, "1", "EX", "600")),
+    keep: (nonce) =>
+      failed(redis.send("SET", `nonce:${nonce}`, "1", "EX", "600")),
     take: (nonce) =>
       failed(redis.send("GETDEL", `nonce:${nonce}`)).pipe(
         Effect.map((kept) => kept === "1"),

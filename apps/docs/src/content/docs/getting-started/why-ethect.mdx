@@ -3,6 +3,8 @@ title: Why ethect
 description: ethect is a viem alternative built on Effect, with a near zero-dependency state of mind. What you get from it, what it holds today, and what it does not have.
 ---
 
+import Limits from '~/components/landing/Limits.astro';
+
 ethect is a TypeScript library for Ethereum built on [Effect](https://effect.website): an
 alternative to [viem](https://viem.sh), with a near zero-dependency state of mind. It reads and
 writes contracts, sends transactions, follows events and connects wallets. This page says what
@@ -33,28 +35,40 @@ and which signer is decided where the program runs: see the
 
 ## What you get
 
-- **Tokens and vaults, with no ABI to write.** [`Erc20`](/reference/standards/erc20/),
+### Contracts, with little to write
+
+- **Tokens and vaults are built in.** [`Erc20`](/reference/standards/erc20/),
   [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
-  [`Erc4626`](/reference/standards/erc4626/) are built in, and
+  [`Erc4626`](/reference/standards/erc4626/) need no ABI, and
   [`Contract.extend`](/reference/contract/extend/) adds what a contract has more.
-- **Any other contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
-  as text, [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call
-  is a value: it is built, passed around, and read or sent later.
+- **Any other contract, from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
+  as text, and [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have.
+- **Events, decoded and followed.** [`Ev.watch`](/reference/ev/watch/) is a stream. It is
+  pushed over a WebSocket and polled over HTTP, with the same line.
+
+### Reads and sends that say what happened
+
 - **Reads merge by themselves.** Reads issued together leave as
   [one multicall](/guides/reading/), at one block. Nothing has to be gathered by hand.
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
-  sends and waits. Several calls are one prompt on a wallet that batches, and the same code
-  elsewhere.
+  sends and waits. Several calls are one prompt on a wallet that batches.
 - **Errors are values.** No effect throws. The custom error of a contract is a
   [typed failure caught by its tag](/guides/errors/), and the compiler knows which failures
   you have not handled.
-- **Events are decoded, and watched as a stream.** [`Ev.watch`](/reference/ev/watch/) is
-  pushed over a WebSocket and polled over HTTP: the line is the same.
-- **Wallets are found and followed.** The [installed wallets](/reference/wallets/) announce
-  themselves, and a [connection](/reference/connection/) follows the account and the chain
-  the user picks.
+
+### The wallets your users have
+
+- **Found, connected and followed.** The [installed wallets](/reference/wallets/) announce
+  themselves, and a [connection](/reference/connection/) follows the account and the chain.
+  [WalletConnect](/guides/walletconnect/) and
+  [Coinbase's passkey wallet](/guides/coinbase-wallet/) join the same list.
 - **Users sign in.** [`Siwe`](/guides/sign-in/) has the wallet sign a message, and your server
   checks it: the site, the times, the signature, and a nonce that works once.
+- **An account can be a contract.** [`Safe`](/guides/send-from-a-safe/) sends from a multisig, and a
+  [smart account](/guides/smart-accounts/) opens with a passkey, with its gas paid by you.
+
+### Nothing hidden underneath
+
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Tests run against a real node.** [`AnvilNode`](/guides/testing/) gives each test its own
@@ -89,23 +103,26 @@ else is installed with it.
 | Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) for an app, [`Wallet`](/walletconnect/wallet/) for a wallet, and the [`Relay`](/walletconnect/relay/) between them: a package of its own, with no part of the WalletConnect SDK |
 | Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
 
-Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
-against Geth, reth, Erigon, Nethermind and the clients of several other chains: see
-[the list](/rpc/#clients-it-has-been-run-against). No real wallet and no browser are part of a
-test: wallets are tested with `TestWallet` and with providers that answer as the EIPs say.
+Four things run in the tests:
+
+- **A local node.** Every feature is tested against anvil.
+- **Other nodes.** The reads of the JSON-RPC layer have also been run against Geth, reth, Erigon,
+  Nethermind and the clients of several other chains: see
+  [the list](/rpc/#clients-it-has-been-run-against).
+- **Real wallets.** MetaMask, Rabby, Rainbow and Ambire run every night as extensions of a
+  browser: they connect, change chain, sign, send and batch. What they do differently is on
+  [a page of its own](/guides/what-wallets-do/). Hardware wallets, and extensions in Firefox, are
+  not part of it.
+- **Whole apps.** The [example apps](/getting-started/examples/) run on local chains, those with a
+  page in Chromium.
 
 ## What it does not have
 
-| Not there | So |
-| --- | --- |
-| a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
-| connectors for the SDK of a wallet | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
-| every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
-| ZKsync extensions, and messages between two chains of the OP Stack | none |
+<Limits />
 
 ## Compared to viem
 
-| | viem | ethect |
+| What | viem | ethect |
 | --- | --- | --- |
 | A read | `await client.readContract({ address, abi, functionName, args })` | `yield* Erc20(token).balanceOf(owner)` |
 | A send | `writeContract`, then `waitForTransactionReceipt` | `yield* Erc20(token).transfer(recipient, amount).pipe(Tx.send)` |

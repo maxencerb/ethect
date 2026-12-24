@@ -77,14 +77,16 @@ See [Polling over HTTP](#polling-over-http) for what to do with an HTTP endpoint
 
 ## The five kinds
 
+Each is a function of `Eth.subscribe`.
+
 | Kind | Item | Emits |
 | --- | --- | --- |
-| [`Eth.subscribe.newHeads()`](/rpc/eth/subscribe/new-heads/) | `Block.Header` | the header of each block added to the chain |
-| [`Eth.subscribe.logs(filter?)`](/rpc/eth/subscribe/logs/) | `Log` | the logs matching a filter, as blocks are added |
-| [`Eth.subscribe.newPendingTransactions()`](/rpc/eth/subscribe/new-pending-transactions/) | `Hash` | the hash of each transaction entering the pending pool |
-| [`Eth.subscribe.newPendingTransactions(true)`](/rpc/eth/subscribe/new-pending-transactions/) | `Transaction` | the same transactions in full, where the node supports it |
-| [`Eth.subscribe.transactionReceipts(filter?)`](/rpc/eth/subscribe/transaction-receipts/) | `ReadonlyArray<Receipt>` | the receipts of each new block, all of them or those of the transactions you name |
-| [`Eth.subscribe.syncing()`](/rpc/eth/subscribe/syncing/) | sync status | the status each time the node starts or stops syncing |
+| [`newHeads()`](/rpc/eth/subscribe/new-heads/) | `Block.Header` | the header of each block added to the chain |
+| [`logs(filter?)`](/rpc/eth/subscribe/logs/) | `Log` | the logs matching a filter, as blocks are added |
+| [`newPendingTransactions()`](/rpc/eth/subscribe/new-pending-transactions/) | `Hash` | the hash of each transaction entering the pending pool |
+| [`newPendingTransactions(true)`](/rpc/eth/subscribe/new-pending-transactions/) | `Transaction` | the same transactions in full, where the node supports it |
+| [`transactionReceipts(filter?)`](/rpc/eth/subscribe/transaction-receipts/) | `ReadonlyArray<Receipt>` | the receipts of each new block, all of them or those of the transactions you name |
+| [`syncing()`](/rpc/eth/subscribe/syncing/) | sync status | the status each time the node starts or stops syncing |
 
 ```ts {9-12}
 import { Effect, Stream } from "effect";
@@ -110,7 +112,7 @@ decoding done, and it polls where the transport cannot push.
 There is no unsubscribe function. A subscription ends when its stream does, and
 `eth_unsubscribe` is sent for you.
 
-```ts {8-11,14}
+```ts {6-9,14}
 import { Effect, Fiber, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -236,4 +238,4 @@ For logs, the [filter methods](/rpc/eth/filters/) keep the cursor on the node.
   give up.
 - [`Block.watch`](/reference/block/): new blocks over any transport, pushed or polled.
 - [`Subscription.make`](/rpc/subscription/make/): a kind of your own.
-- [Transports](/guides/transports/): which transports can push.
+- [Choose a transport](/guides/transports/): which transports can push.

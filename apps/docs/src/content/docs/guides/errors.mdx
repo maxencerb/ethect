@@ -1,5 +1,5 @@
 ---
-title: Errors
+title: Handle errors
 description: No effect throws. A failure is a tagged value with a message. How to catch the custom error of a contract in a read and in a send, and every failure the library has.
 ---
 
@@ -138,7 +138,7 @@ const report = (token: Address.Address) =>
 
 The log has:
 
-```text
+```text wrap
 RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted without data
     at symbol() (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
     at symbolOf (/app/portfolio.ts:10:3)
@@ -157,8 +157,8 @@ log shows who called what.
 - **A send says its call too:** `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
   A wallet that runs several calls as one does not say which reverted: the message names none.
 - **A failure of the node names no read.** Every read of the request failed with it.
-- **The arguments of a failed call are in its message.** A signature given to `permit` is one of
-  them: whoever reads the log can use it until its deadline.
+- **The arguments of a failed call are in its message.** A signature a call carries is
+  one of them: whoever reads the log can use it until it expires.
 
 ## An error inside an error
 

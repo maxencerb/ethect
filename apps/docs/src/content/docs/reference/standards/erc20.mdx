@@ -252,7 +252,7 @@ on any reader. Through a wallet given for no chain, each read asks: see
 [What a wallet keeps](/reference/eip1193/#what-it-keeps). Every other function has no rule: it is read past
 the cache, and each read of a `balanceOf` asks the node.
 
-```ts {8,9}
+```ts {9}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -332,12 +332,12 @@ adds to it, in one contract: the standard is a contract as any other.
 import { Effect } from "effect";
 import { Abi, Address, Contract, Erc20, Tx } from "@ethect/core";
 
-// A token built on OpenZeppelin 5: what it adds to the standard, and an error it reverts with.
+// The MORPHO token: what it adds to the standard, and an error it reverts with.
 const Token = Contract.extend(
   Erc20,
   Abi.parse([
-    "function nonces(address owner) view returns (uint256)",
-    "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+    "function delegatee(address account) view returns (address)",
+    "function delegatedVotingPower(address account) view returns (uint256)",
     "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
   ]),
 );
@@ -345,7 +345,7 @@ const Token = Contract.extend(
 const TOKEN = Address.makeUnsafe("0x58D97B57BB95320F9a05dC918Aef65434969c2B2");
 
 // a function the token adds: a read like any other
-const nonceOf = (owner: Address.Address) => Token(TOKEN).nonces(owner);
+const votesOf = (account: Address.Address) => Token(TOKEN).delegatedVotingPower(account);
 
 // the error is a failure of every function, those of the standard too
 const pay = (to: Address.Address, amount: bigint) =>

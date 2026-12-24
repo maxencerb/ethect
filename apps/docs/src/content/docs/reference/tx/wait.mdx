@@ -33,10 +33,12 @@ const receipt = Tx.wait(hash);
 ```ts title="token.ts"
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
-// ERC-20 is built in, and declares no error. This adds the one the token reverts with.
+// ERC-20 is built in, and declares no error. This adds the one of the token.
 export const Token = Contract.extend(
   Erc20,
-  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+  Abi.parse([
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
 );
 ```
 
@@ -79,16 +81,21 @@ another one, the wait fails with `TransportUnknownChain` and asks nothing: a nod
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
-```ts {5,9}
+```ts {5-6,10-14}
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 
 // With several chains: the pending says which one it is on.
-const resume = (pending: Tx.Pending) => Tx.wait(pending).pipe(Transport.on(pending.chainId));
+const resume = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(Transport.on(pending.chainId));
 
-// With one transport: a pending of another chain is a failure to show, not a wait.
+// With one transport, a pending of another chain is a failure to show.
 const onThisChain = (pending: Tx.Pending) =>
-  Tx.wait(pending).pipe(Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)));
+  Tx.wait(pending).pipe(
+    Effect.catchTag("TransportUnknownChain", (error) =>
+      Effect.succeed(error.message),
+    ),
+  );
 ```
 
 ### How deep
@@ -160,17 +167,21 @@ This is for transactions. For a batch, only its signer can say that it was dropp
 | another call | fails with `TxDropped` `"replaced"`, with `replacedBy` |
 | it was not found, or nothing says what one of the two carries | fails with `TxLost` `"nonceTaken"` |
 
-```ts {7,9-10,12}
+```ts {7,9-13,16}
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 
 const outcome = (pending: Tx.Pending) =>
   Tx.wait(pending).pipe(
-    // the hash of the receipt is the new one when the wallet sped the transaction up
+    // sped up in the wallet: the hash of the receipt is the new one
     Effect.map(([receipt]) => `Mined: ${receipt?.transactionHash}`),
     Effect.catchTags({
       TxDropped: ({ reason }) =>
-        Effect.succeed(reason === "cancelled" ? "You cancelled it" : "Another one took its place"),
+        Effect.succeed(
+          reason === "cancelled"
+            ? "You cancelled it"
+            : "Another one took its place",
+        ),
       // it may be in a block under a hash nobody told us
       TxLost: () => Effect.succeed("Look in your wallet before you sign again"),
     }),

@@ -49,7 +49,7 @@ fail with, `never` when there is none.
 
 The types of the fields, by name. The order of the keys is the order of the struct.
 
-```ts {4,6}
+```ts {4,7}
 import { Abi } from "@ethect/core";
 
 const Order = Abi.struct({ maker: Abi.address, amount: Abi.uint256 });
@@ -86,7 +86,7 @@ const same = Effect.all([
 
 ## What is checked, and what is not
 
-| | |
+| When | What happens |
 | --- | --- |
 | A field is missing from a value | **Checked**: the encoding fails, and the types refuse it |
 | A field has a value its type refuses | **Checked**: the message names the field, `at ["lltv"]` |

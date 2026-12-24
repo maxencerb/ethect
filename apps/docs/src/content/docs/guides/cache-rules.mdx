@@ -332,7 +332,7 @@ export const refresh = (
 ) => Call.all(spenders.map((spender) => Token(token).allowance(me, spender)), { fresh: true });
 ```
 
-| | [`Call.fresh`](/reference/call/options/#fresh), `fresh: true` | [`Call.uncached`](/reference/call/options/#uncached), `cache: false` |
+| The read | [`Call.fresh`](/reference/call/options/#fresh), `fresh: true` | [`Call.uncached`](/reference/call/options/#uncached), `cache: false` |
 | --- | --- | --- |
 | asks the node | always | always |
 | keeps the answer | yes, in place of what was kept, for every reader | no |

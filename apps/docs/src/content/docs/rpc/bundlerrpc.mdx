@@ -27,16 +27,16 @@ request to it. Without it, the request goes to your node, which often does not h
 
 ## Methods
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`sendUserOperation`](#senduseroperation) | `eth_sendUserOperation` | `Hash` | Gives an operation to the bundler. |
-| [`estimateUserOperationGas`](#estimateuseroperationgas) | `eth_estimateUserOperationGas` | `UserOperation.Gas` | The gas an operation needs. |
-| [`getUserOperationReceipt`](#getuseroperationreceipt) | `eth_getUserOperationReceipt` | `UserOperation.OperationReceipt \| null` | What became of an operation. |
-| [`getUserOperationByHash`](#getuseroperationbyhash) | `eth_getUserOperationByHash` | `UserOperation.Found \| null` | An operation, and where it is. |
-| [`supportedEntryPoints`](#supportedentrypoints) | `eth_supportedEntryPoints` | `Address[]` | The entry points the bundler sends to. |
-| [`pimlicoGasPrice`](#pimlicogasprice) | `pimlico_getUserOperationGasPrice` | three `UserOperation.Fees` | The fees Alto takes. |
-| [`rundlerGasPrice`](#rundlergasprice) | `rundler_getUserOperationGasPrice` | `{ suggested }` | The fees Rundler suggests. |
-| [`chainId`](/rpc/eth/chain-id/) | `eth_chainId` | `number` | The same as `Eth.chainId`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`sendUserOperation`](#senduseroperation) | `Hash` | Gives an operation to the bundler. |
+| [`estimateUserOperationGas`](#estimateuseroperationgas) | `UserOperation.Gas` | The gas an operation needs. |
+| [`getUserOperationReceipt`](#getuseroperationreceipt) | `UserOperation.OperationReceipt \| null` | What became of an operation. |
+| [`getUserOperationByHash`](#getuseroperationbyhash) | `UserOperation.Found \| null` | An operation, and where it is. |
+| [`supportedEntryPoints`](#supportedentrypoints) | `Address[]` | The entry points the bundler sends to. |
+| [`pimlicoGasPrice`](#pimlicogasprice) | three `UserOperation.Fees` | The fees Alto takes. |
+| [`rundlerGasPrice`](#rundlergasprice) | `{ suggested }` | The fees Rundler suggests. |
+| [`chainId`](/rpc/eth/chain-id/) | `number` | The same as `Eth.chainId`. |
 
 The types are those of [`UserOperation`](/rpc/types/user-operation/).
 

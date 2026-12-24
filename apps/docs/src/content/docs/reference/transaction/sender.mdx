@@ -9,13 +9,17 @@ Gives the account that signed the bytes of a transaction: the one it is from.
 
 ## Usage
 
-```ts {9}
+```ts {13}
 import { Effect } from "effect";
 import { Transaction } from "@ethect/core";
 
 // a deposit in WETH, as a node gives its bytes
-const raw =
-  "0x02f87801823d218423c346008429acf20082bc9c94c02aaa39b223fe8d0a0e5c4f27ead9083c756cc288283edea298a2000084d0e30db0c001a0a6ea6acfad915e36bc4539d9af90ebe2ad585c685589979ca4b84868c36e20aaa00556f47e8225a4a3877cc2938fb39375a369b31cc6725cb2933b06acd7523425";
+const raw = `0x${[
+  "02f87801823d218423c346008429acf20082bc9c94c02aaa39b223fe8d0a0e5c4f",
+  "27ead9083c756cc288283edea298a2000084d0e30db0c001a0a6ea6acfad915e36",
+  "bc4539d9af90ebe2ad585c685589979ca4b84868c36e20aaa00556f47e8225a4a3",
+  "877cc2938fb39375a369b31cc6725cb2933b06acd7523425",
+].join("")}` as const;
 
 const program = Effect.gen(function* () {
   return yield* Transaction.sender(raw);
@@ -29,14 +33,18 @@ A transaction does not name its sender. It is found in the signature, as a node 
 
 ### Accept the transactions of one account
 
-```ts {7}
+```ts {9-11}
 import { Effect } from "effect";
 import { Address, type Hex, Transaction } from "@ethect/core";
 
-const OPERATOR = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const OPERATOR = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const isFromOperator = (raw: Hex.Hex) =>
-  Transaction.sender(raw).pipe(Effect.map((from) => Address.equals(from, OPERATOR)));
+  Transaction.sender(raw).pipe(
+    Effect.map((from) => Address.equals(from, OPERATOR)),
+  );
 ```
 
 ## Returns

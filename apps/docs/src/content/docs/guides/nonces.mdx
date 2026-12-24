@@ -134,7 +134,7 @@ const Bot = Layer.unwrap(
 The lock now covers only taking the number. Sixteen transactions are signed and sent
 together, and the program above does not change.
 
-| | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight })` |
+| Transactions | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight })` |
 | --- | --- | --- |
 | On their way to the node at once | one | up to `inFlight` |
 | A refused transaction | leaves nothing behind | leaves a hole: the transactions above it wait |

@@ -255,9 +255,9 @@ export const signing = {
         demo: {
           api: "Signing.make → signTypedData",
           moves: [
-            ["hash", ["EIP-712", "permit"], "Digest", "0xdb72…a1b9"],
-            ["pack", ["owner", "1000000n", "nonce 0"], "Input", "Permit"],
-            ["Device", "Permit", "Signature", "0x6b13…1b"],
+            ["hash", ["EIP-712", "order"], "Digest", "0x988a…041e"],
+            ["pack", ["maker", "1000000n", "expiry"], "Input", "Order"],
+            ["Device", "Order", "Signature", "0x2f72…1b"],
             ["test", ["0xf39f…2266", "0xf39f…2266"], "Signature", "Verified"],
           ],
         },
@@ -365,18 +365,18 @@ export const signing = {
     paths: [
       {
         label: "Valid key",
-        summary: "Derive the address and sign a message and a permit with one key.",
+        summary: "Derive the address and sign a message and an order with one key.",
         demo: {
-          api: "Signing.privateKey → hello + permit",
+          api: "Signing.privateKey → hello + order",
           moves: [
             ["hash", "public key", "Owner", "0xf39f…2266"],
             ["sign", "hello", "Message", "65 bytes"],
-            ["hash", ["USD Coin", "permit"], "Typed", "0xdb72…a1b9"],
-            ["sign", "0xdb72…a1b9", "Typed", "0x6b13…1b"],
+            ["hash", ["Exchange", "order"], "Typed", "0x988a…041e"],
+            ["sign", "0x988a…041e", "Typed", "0x2f72…1b"],
             ["pack", ["message", "typed"], "Typed", "65 bytes"],
           ],
         },
-        names: ["Address", "Message", "Digest", "Permit", "Return"],
+        names: ["Address", "Message", "Digest", "Order", "Return"],
         steps: [
           [
             "Program",
@@ -388,8 +388,8 @@ export const signing = {
             "Sign the EIP-191 digest of `hello` and wipe the temporary key bytes.",
             "Sign hello",
           ],
-          ["Signer", "Hash `permit` under EIP-712 without looking up its chain.", "Hash permit"],
-          ["Signer", "Sign that digest with the same key and wipe the bytes again.", "Sign permit"],
+          ["Signer", "Hash `order` under EIP-712 without looking up its chain.", "Hash order"],
+          ["Signer", "Sign that digest with the same key and wipe the bytes again.", "Sign order"],
           ["Program", "Return the two signatures as `{ message, typed }`.", "Two signatures"],
         ],
       },
@@ -456,11 +456,11 @@ export const signing = {
         demo: {
           api: "Signing.wallet → signTypedData",
           moves: [
-            ["pack", ["Permit", "chain 1"], "Target", "1"],
+            ["pack", ["Order", "chain 1"], "Target", "1"],
             ["Wallet", "eth_chainId", "Chain", "8453"],
             ["Wallet", "switch 0x1", "Chain", "Switching"],
             ["Wallet", "eth_chainId", "Chain", "1"],
-            ["Wallet", "Permit JSON", "Signature", "0x6b13…1b"],
+            ["Wallet", "Order JSON", "Signature", "0x2f72…1b"],
           ],
         },
         names: ["Encode", "Mismatch", "Switch", "Verify", "Sign"],
@@ -1454,7 +1454,7 @@ export const signing = {
           api: "fill(order, signature)",
           moves: [
             ["pack", ["Order", "bytes"], "Inputs", "fill"],
-            ["pack", ["order", "0x2f72…1b"], "Data", "fill(Order, bytes)"],
+            ["pack", ["order", "0x2f72…1b"], "Data", "calldata"],
             ["Node", "raw fill", "Order", "Filled"],
           ],
         },
@@ -1890,32 +1890,28 @@ export const signing = {
     ],
   },
   "reference/signature/recover-typed-data": {
-    question: "How does the signed permit lead back to its owner?",
+    question: "How does the signed order lead back to its maker?",
     paths: [
       {
-        label: "Original permit",
-        summary: "Rebuild the signed permit’s domain and recover its owner.",
+        label: "Original order",
+        summary: "Rebuild the domain of the signed order and recover its maker.",
         demo: {
-          api: "Signature.recoverTypedData(permit, sig)",
+          api: "Signature.recoverTypedData(order, sig)",
           moves: [
-            ["hash", ["USD Coin v2", "chain 1", "USDC"], "Hash", "0x06c3…e335"],
-            ["hash", ["1000000n", "nonce 0", "deadline"], "Hash", "0xdf1c…10a8"],
-            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
-            ["pack", ["0xdb72…a1b9", "0x6b13…1b"], "Signer", "0xf39f…2266"],
+            ["hash", ["Exchange v1", "chain 1", "0x5fbd…0aa3"], "Hash", "0x0732…2e29"],
+            ["hash", ["maker", "1000000n", "expiry"], "Hash", "0xe049…5404"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xe049…5404"], "Digest", "0x988a…041e"],
+            ["pack", ["0x988a…041e", "0x2f72…1b"], "Signer", "0xf39f…2266"],
           ],
         },
-        names: ["Domain", "Permit", "Digest", "Owner"],
+        names: ["Domain", "Order", "Digest", "Maker"],
         steps: [
           [
             "Program",
-            "Hash the USD Coin domain for chain `1` and its verifying contract.",
+            "Hash the Exchange domain for chain `1` and its verifying contract.",
             "Domain separator",
           ],
-          [
-            "Program",
-            "Hash the `Permit` fields in declared order, including nonce `0n`.",
-            "Hash Permit",
-          ],
+          ["Program", "Hash the `Order` fields, in the order they are declared.", "Hash Order"],
           [
             "Program",
             "Build the EIP-712 digest from `0x1901` and the two hashes.",
@@ -1923,29 +1919,33 @@ export const signing = {
           ],
           [
             "Program",
-            "Recover `0xf39f…2266` from the signature, matching `permit.message.owner`.",
-            "Owner: 0xf39f…2266",
+            "Recover `0xf39f…2266` from the signature, matching `order.message.maker`.",
+            "Maker: 0xf39f…2266",
           ],
         ],
       },
       {
-        label: "Changed nonce",
-        summary: "Change the permit nonce and compare the recovered address.",
+        label: "Changed amount",
+        summary: "Change the amount of the order and compare the recovered address.",
         demo: {
-          api: "Signature.recoverTypedData → nonce 1",
+          api: "Signature.recoverTypedData → 2000000n",
           moves: [
-            ["store", "nonce 1", "Nonce", "1n"],
-            ["hash", ["0x1901", "0x06c3…e335", "0x0079…cd32"], "Digest", "0xe9bd…dc2e"],
-            ["pack", ["0xe9bd…dc2e", "0x6b13…1b"], "Signer", "0x9074…7410"],
+            ["store", "2000000n", "Amount", "2000000n"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xeb4c…d7c3"], "Digest", "0xd188…ca16"],
+            ["pack", ["0xd188…ca16", "0x2f72…1b"], "Signer", "0x2ef5…8f28"],
           ],
         },
-        names: ["Nonce", "Digest", "Address"],
+        names: ["Amount", "Digest", "Address"],
         steps: [
-          ["Program", "Change `nonce` to `1n` but keep the original signature.", "nonce: 1n"],
-          ["Program", "Compute a different permit hash and EIP-712 digest.", "Changed digest"],
           [
             "Program",
-            "Recover another address without checking it against `owner`.",
+            "Change `amount` to `2_000_000n` but keep the original signature.",
+            "amount: 2_000_000n",
+          ],
+          ["Program", "Compute a different order hash and EIP-712 digest.", "Changed digest"],
+          [
+            "Program",
+            "Recover another address without checking it against `maker`.",
             "Different address",
           ],
         ],
@@ -2180,53 +2180,45 @@ export const signing = {
     ],
   },
   "reference/signature/verify-typed-data": {
-    question: "Does the signature still cover this version of the permit?",
+    question: "Does the signature still cover this version of the order?",
     paths: [
       {
-        label: "Original permit",
-        summary: "Verify the permit locally against its owner.",
+        label: "Original order",
+        summary: "Verify the order locally against its maker.",
         demo: {
-          api: "Signature.verifyTypedData → nonce 0",
+          api: "Signature.verifyTypedData → 1000000n",
           moves: [
-            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
-            ["test", ["0xf39f…2266", "0xf39f…2266"], "Owner", "Match"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xe049…5404"], "Digest", "0x988a…041e"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Maker", "Match"],
             ["store", "Match", "Verified", "true"],
           ],
         },
         names: ["Digest", "Compare", "Result"],
         steps: [
-          [
-            "Program",
-            "Hash the USD Coin domain and `Permit` with nonce `0n` under EIP-712.",
-            "Hash permit",
-          ],
-          ["Program", "Recover the signing address and compare it with `OWNER`.", "Compare OWNER"],
-          [
-            "Program",
-            "Return `true` locally, without reading the token contract.",
-            "Verified: true",
-          ],
+          ["Program", "Hash the Exchange domain and the `Order` under EIP-712.", "Hash order"],
+          ["Program", "Recover the signing address and compare it with `MAKER`.", "Compare MAKER"],
+          ["Program", "Return `true` locally, without reading a contract.", "Verified: true"],
         ],
       },
       {
-        label: "Changed nonce",
-        summary: "Change the nonce and follow the failed check through the validator.",
+        label: "Changed amount",
+        summary: "Change the amount and follow the failed check through the validator.",
         demo: {
-          api: "Signature.verifyTypedData → nonce 1",
+          api: "Signature.verifyTypedData → 2000000n",
           moves: [
-            ["hash", ["0x1901", "0x06c3…e335", "0x0079…cd32"], "Digest", "0xe9bd…dc2e"],
-            ["test", ["0x9074…7410", "0xf39f…2266"], "Owner", "Mismatch", true],
+            ["hash", ["0x1901", "0x0732…2e29", "0xeb4c…d7c3"], "Digest", "0xd188…ca16"],
+            ["test", ["0x2ef5…8f28", "0xf39f…2266"], "Maker", "Mismatch", true],
             ["Node", "validator", "Verified", "0x00"],
             ["decode", "0x00", "Verified", "false", true],
           ],
         },
-        names: ["Nonce", "Mismatch", "Call", "Result"],
+        names: ["Amount", "Mismatch", "Call", "Result"],
         steps: [
-          ["Program", "Recompute the permit digest with nonce `1n` instead of `0n`.", "nonce: 1n"],
+          ["Program", "Recompute the digest of the order with `2_000_000n`.", "amount: 2_000_000n"],
           [
             "Program",
-            "Check the original signature: it no longer recovers `OWNER`.",
-            "Owner mismatch",
+            "Check the original signature: it no longer recovers `MAKER`.",
+            "Maker mismatch",
           ],
           [
             "Node",
@@ -2235,18 +2227,18 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `false` for this key’s signature over the old permit.",
+            "Return `false` for this key’s signature over the first order.",
             "Verified: false",
           ],
         ],
       },
       {
         label: "Missing field",
-        summary: "Reject an incomplete permit before hashing it.",
+        summary: "Reject an incomplete order before hashing it.",
         demo: {
-          api: "Signature.verifyTypedData → no deadline",
+          api: "Signature.verifyTypedData → no expiry",
           moves: [
-            ["test", ["deadline", "missing"], "Permit", "Invalid", true],
+            ["test", ["expiry", "missing"], "Order", "Invalid", true],
             ["store", "Invalid", "Digest", "None", true],
             ["decode", "No digest", "Verified", "false", true],
           ],
@@ -2255,8 +2247,8 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Read `deadline` in the `Permit` type but not in the message.",
-            "Missing deadline",
+            "Read `expiry` in the `Order` type but not in the message.",
+            "Missing expiry",
           ],
           ["Program", "Stop before recovery because the data has no EIP-712 digest.", "No digest"],
           ["Program", "Return `false` without a validator call.", "Verified: false"],

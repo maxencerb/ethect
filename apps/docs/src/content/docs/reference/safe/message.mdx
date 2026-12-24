@@ -14,7 +14,7 @@ With a threshold of one, `Signer.signMessage` does it all under
 
 ## Usage
 
-```ts {11-12,19}
+```ts {15-16,28}
 import { Effect } from "effect";
 import { type Address, Signature, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -22,18 +22,27 @@ import { Safe } from "@ethect/core/safe";
 // Each owner runs this one, with its own signer.
 export const signAs = (
   owner: Address.Address,
-  { safe, chainId, message }: { safe: Address.Address; chainId: number; message: string },
+  {
+    safe,
+    chainId,
+    message,
+  }: { safe: Address.Address; chainId: number; message: string },
 ) =>
   Effect.gen(function* () {
     const digest = yield* Signature.hashMessage(message);
     const data = Safe.messageTypedData({ safe, chainId, digest });
-    const confirmation: Safe.Confirmation = { owner, signature: yield* Signer.signTypedData(data) };
+    const confirmation: Safe.Confirmation = {
+      owner,
+      signature: yield* Signer.signTypedData(data),
+    };
     return confirmation;
   });
 
 // The signatures of enough owners are the one of the Safe.
-export const ofTheSafe = (first: Safe.Confirmation, second: Safe.Confirmation) =>
-  Safe.pack([first, second]);
+export const ofTheSafe = (
+  first: Safe.Confirmation,
+  second: Safe.Confirmation,
+) => Safe.pack([first, second]);
 ```
 
 [`Signature.verifyMessage({ address: safe, message, signature })`](/reference/signature/verify-message/)

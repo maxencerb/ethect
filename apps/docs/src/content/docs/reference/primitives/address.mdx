@@ -343,7 +343,7 @@ const hasCode = Method.make<[address: unknown, block: unknown]>()(
   [`"strict"`](/reference/primitives/hex/#check). Decoded with Schema, as in the table below,
   an address is always read in full.
 
-| | `schema` | `wireSchema` |
+| Case | `schema` | `wireSchema` |
 | --- | --- | --- |
 | decoding all lowercase, all uppercase, or a valid checksum | lowercase `Address` | lowercase `Address` |
 | decoding mixed case with a wrong checksum | refused | lowercase `Address` |

@@ -16,7 +16,7 @@ throws. In a page, [`Connection.remembered`](/reference/connection/remembered/) 
 import { Effect, Layer, Stream } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// The cookies of the page. A server has no `document`: it reads the header of its request.
+// The cookies of the page. A server reads the header of its request instead.
 const cookies = typeof document === "undefined" ? undefined : document.cookie;
 
 // The app starts from the connection of the last visit.
@@ -29,7 +29,7 @@ const persist = Connection.changes.pipe(
   Stream.runForEach((state) =>
     Effect.sync(() => {
       document.cookie = Connection.toCookie(state);
-      // "connection=%7B%22v%22%3A1%2C…%7D; Path=/; Max-Age=31536000; SameSite=Lax"
+      // "connection=%7B%22v%22…%7D; Path=/; Max-Age=31536000; SameSite=Lax"
     }),
   ),
 );
@@ -60,7 +60,7 @@ A server that writes the cookie itself sends the same text as a `Set-Cookie` hea
 
 ### Another name, another lifetime
 
-```ts {7-16,18}
+```ts {7-15,20}
 import { Connection } from "@ethect/core";
 
 declare const state: Connection.State;
@@ -76,9 +76,11 @@ const cookie = Connection.toCookie(state, {
   sameSite: "strict",
   partitioned: false,
 });
-// "wallet=%7B…%7D; Path=/app; Domain=example.com; Max-Age=2592000; SameSite=Strict; Secure"
+// "wallet=%7B…%7D; Path=/app; Domain=example.com; Max-Age=2592000;
+// SameSite=Strict; Secure"
 
-const initial = Connection.fromCookie(header, { name: "wallet" }); // read under the same name
+// read under the same name
+const initial = Connection.fromCookie(header, { name: "wallet" });
 ```
 
 ### fromCookie
@@ -259,7 +261,8 @@ Nothing is sent, and no wallet is asked: these are two pure functions.
 ```text
 toCookie(state, options)
   name = percent-encoded toJson(state)
-  ; Path ; Domain, if given ; Max-Age, in seconds ; SameSite ; Secure, if asked or SameSite=None ; Partitioned, if asked
+  ; Path ; Domain, if given ; Max-Age, in seconds ; SameSite
+  ; Secure, if asked or SameSite=None ; Partitioned, if asked
 
 fromCookie(cookies, options)
   the text is split at each ";"

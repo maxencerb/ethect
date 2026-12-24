@@ -49,11 +49,13 @@ The contract, in lowercase. `None` for an account without code, and for a contra
 
 `Delegation.fromCode(code)` reads the same from code you have already. No node is asked.
 
-```ts {4}
+```ts {4-6}
 import { Option } from "effect";
 import { Delegation } from "@ethect/core";
 
-const delegate = Delegation.fromCode("0xef0100e6cae83bde06e4c305530e199d7217f42808555b");
+const delegate = Delegation.fromCode(
+  "0xef0100e6cae83bde06e4c305530e199d7217f42808555b",
+);
 // Option.some("0xe6cae83bde06e4c305530e199d7217f42808555b")
 const none = Option.isNone(Delegation.fromCode("0x"));
 ```
@@ -67,12 +69,14 @@ const none = Option.isNone(Delegation.fromCode("0x"));
 the address. Use it to try a contract without delegating, in a
 [state override](/reference/call/options/#stateoverride).
 
-```ts {5}
+```ts {5-7}
 import { type Address, Call, Delegation, type Hex } from "@ethect/core";
 
 const tried = (account: Address.Address, data: Hex.Hex) =>
   Call.raw({ to: account, data }).pipe(
-    Call.stateOverride({ [account]: { code: Delegation.toCode(Delegation.simple7702.address) } }),
+    Call.stateOverride({
+      [account]: { code: Delegation.toCode(Delegation.simple7702.address) },
+    }),
   );
 ```
 

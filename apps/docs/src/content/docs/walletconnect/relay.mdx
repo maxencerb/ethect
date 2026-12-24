@@ -10,13 +10,18 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {9-12,15}
+```ts {14-17,20}
 import { Layer } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 
-const metadata = { name: "Example", description: "", url: "https://example.com", icons: [] };
+const metadata = {
+  name: "Example",
+  description: "",
+  url: "https://example.com",
+  icons: [],
+};
 
 // A relay of your own, in place of the one of `WalletConnect.layer`.
 const MyRelay = Relay.webSocket({
@@ -52,11 +57,11 @@ name it only to change what is around it.
 
 - **Type:** `(options: Relay.Options) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
 
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `url` | `string \| Redacted<string>` | | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
-| `projectId` | `string`, optional | none | Sent when the socket opens, for a relay that asks for one. |
-| `requestTimeout` | a `Duration` input | `"30 seconds"` | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. |
+| Option | Type | Description |
+| --- | --- | --- |
+| `url` | `string \| Redacted<string>` | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
+| `projectId` | `string`, optional | Sent when the socket opens, for a relay that asks for one. |
+| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. |
 
 Such a relay is one file away: [`RelayServer`](/walletconnect/server/), for tests, or for an app and a wallet that are
 both yours.
@@ -113,14 +118,14 @@ A message may come twice, and so may one this program published. `receive` tells
 
 ### Outgoing and Incoming
 
-| Field | On | Type | Holds |
-| --- | --- | --- | --- |
-| `topic` | both | `string` | The mailbox. |
-| `message` | both | `string` | What is sealed. |
-| `tag` | both | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
-| `ttl` | `Relay.Outgoing` | `number` | How long the relay keeps it, in seconds. |
-| `prompt` | `Relay.Outgoing` | `boolean`, optional | Whether to ask for a notification on the phone. |
-| `publishedAt` | `Relay.Incoming` | `number` | When it was published, in seconds since 1970. |
+| Field | Type | Holds |
+| --- | --- | --- |
+| `topic` | `string` | The mailbox. |
+| `message` | `string` | What is sealed. |
+| `tag` | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
+| `ttl` | `number` | On `Relay.Outgoing` alone. How long the relay keeps it, in seconds. |
+| `prompt` | `boolean`, optional | On `Relay.Outgoing` alone. Whether to ask for a notification on the phone. |
+| `publishedAt` | `number` | On `Relay.Incoming` alone. When it was published, in seconds since 1970. |
 
 ## Errors
 

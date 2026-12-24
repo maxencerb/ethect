@@ -1,5 +1,5 @@
 ---
-title: Testing
+title: Test your app
 description: Test a send against a real local node, with a wallet whose user is the test. A fresh anvil per test, a contract of your own on it, and a reorg when you want one.
 ---
 
@@ -105,7 +105,7 @@ released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
 | start from mainnet | `AnvilNode.layer({ args: ["--fork-url", url] })` |
 
 An impersonated account sends, and signs no message: anvil has no key for it. A test of a login
-or of a permit uses one of anvil's ten accounts, or a [`Signer.privateKey`](/reference/signer/private-key/).
+or of a signed order uses one of anvil's ten accounts, or a [`Signer.privateKey`](/reference/signer/private-key/).
 
 ## The user is the test
 

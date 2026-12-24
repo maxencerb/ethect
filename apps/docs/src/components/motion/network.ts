@@ -1374,7 +1374,7 @@ export const network = {
         demo: {
           api: "Contract.extend(Erc20, …)",
           moves: [
-            ["pack", ["nonces", "permit", "error"], "ABI", "3 entries"],
+            ["pack", ["delegatee", "votes", "error"], "ABI", "3 entries"],
             ["pack", ["Erc20", "3 entries"], "New type", "Usdc"],
             ["store", "Usdc", "RPC", "0"],
           ],
@@ -1383,7 +1383,7 @@ export const network = {
         steps: [
           [
             "Program",
-            "Parse the signatures of `nonces`, `permit` and the token’s error.",
+            "Parse the signatures of two functions and of the token’s error.",
             "Abi.parse",
           ],
           [

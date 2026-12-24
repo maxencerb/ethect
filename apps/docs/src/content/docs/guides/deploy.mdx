@@ -73,7 +73,7 @@ first, with `forge build --libraries`.
 With an ABI declared `as const`, write no signature: `Deploy.fromJson` reads the constructor in
 it, and every error.
 
-```ts {15-16}
+```ts {17}
 import { Abi, Deploy } from "@ethect/core";
 
 const abi = [
@@ -102,7 +102,7 @@ It reverts with the errors of the contract, as any call does. With a key of your
 before anything is signed. A wallet may sign it all the same, and it then reverts in a block: run
 [`Tx.simulate`](/reference/tx/simulate/) first.
 
-```ts {8-10}
+```ts {8-11}
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -111,7 +111,9 @@ const open = (name: string, cap: bigint) =>
   deploySavings(name, cap).pipe(
     Tx.send,
     Effect.flatMap(Deploy.deployed),
-    Effect.catchReason("TxReverted", "CapIsZero", () => Effect.fail("Give a cap above zero")),
+    Effect.catchReason("TxReverted", "CapIsZero", () =>
+      Effect.fail("Give a cap above zero"),
+    ),
   );
 ```
 
@@ -140,23 +142,27 @@ The address of a plain deployment depends on who sends it, and when.
 most chains. The address of the contract then follows from the salt, the bytecode and the
 arguments, and from nothing else: it is known before anything is sent.
 
-```ts title="everywhere.ts" {7,12-15}
+```ts title="everywhere.ts" {7-9,15,18-20}
 import { Effect } from "effect";
 import { Deploy, Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
 
 // 32 bytes of your choice: another salt is another address
 const salt = Hash.keccak256Utf8("savings v1");
-const deployment = deploySavings("Main", 1_000n).pipe(Deploy.deterministic(salt));
+const deployment = deploySavings("Main", 1_000n).pipe(
+  Deploy.deterministic(salt),
+);
 
-/** The contract, deployed if it is not there yet: run it on each chain, as often as you like. */
+/** The contract, deployed if it is not there: run it as often as you like. */
 export const ensure = Deploy.find(deployment).pipe(
   Effect.catchTag("NotDeployed", () =>
     // on a chain without the factory: TxNoContract, and nothing is sent
     Tx.send(deployment).pipe(Effect.andThen(Deploy.address(deployment))),
   ),
   // someone else was faster
-  Effect.catchReason("TxReverted", "AlreadyDeployed", ({ at }) => Effect.succeed(at)),
+  Effect.catchReason("TxReverted", "AlreadyDeployed", ({ at }) =>
+    Effect.succeed(at),
+  ),
 );
 ```
 
@@ -182,17 +188,21 @@ export const ensure = Deploy.find(deployment).pipe(
   and does not wait for a slow node. When ether goes with the deployment, run `Tx.simulate` first:
   it fails there too.
 
-```ts {10}
+```ts {14}
 import { Effect } from "effect";
 import { type Address, Amount, Deploy, type Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
 
-const fund = Effect.fnUntraced(function* (salt: Hash.Hash, from: Address.Address) {
+const fund = Effect.fnUntraced(function* (
+  salt: Hash.Hash,
+  from: Address.Address,
+) {
   const deployment = deploySavings("Main", 2n * Amount.ether).pipe(
     Tx.value(Amount.ether),
     Deploy.deterministic(salt),
   );
-  yield* Tx.simulate(deployment, { from }); // no factory: it fails, and nothing is sent
+  // no factory: it fails, and nothing is sent
+  yield* Tx.simulate(deployment, { from });
   yield* Tx.send(deployment);
   return yield* Deploy.find(deployment);
 });
@@ -203,13 +213,15 @@ const fund = Effect.fnUntraced(function* (salt: Hash.Hash, from: Address.Address
 A wallet that batches takes calls to contracts, and no deployment. A deterministic deployment is
 a call to the factory: it goes in the batch, before the calls that use the contract.
 
-```ts {8}
+```ts {10}
 import { Effect } from "effect";
 import { Deploy, type Hash, Tx } from "@ethect/core";
 import { deploySavings, Savings } from "./savings";
 
 const open = Effect.fnUntraced(function* (salt: Hash.Hash) {
-  const deployment = deploySavings("Main", 1_000n).pipe(Deploy.deterministic(salt));
+  const deployment = deploySavings("Main", 1_000n).pipe(
+    Deploy.deterministic(salt),
+  );
   const at = yield* Deploy.address(deployment);
   yield* Tx.send([deployment, Savings(at).raise(2_000n)], { batch: "atomic" });
   return at;
@@ -227,15 +239,23 @@ const open = Effect.fnUntraced(function* (salt: Hash.Hash) {
 [`Tx.simulate`](/reference/tx/simulate/) runs a deployment and sends nothing. A deterministic one
 gives its address, and the calls after it see the contract.
 
-```ts {8-9}
+```ts {13-17}
 import { Effect } from "effect";
 import { type Address, Deploy, type Hash, Tx } from "@ethect/core";
 import { deploySavings, Savings } from "./savings";
 
-const rehearse = Effect.fnUntraced(function* (salt: Hash.Hash, from: Address.Address) {
-  const deployment = deploySavings("Main", 1_000n).pipe(Deploy.deterministic(salt));
+const rehearse = Effect.fnUntraced(function* (
+  salt: Hash.Hash,
+  from: Address.Address,
+) {
+  const deployment = deploySavings("Main", 1_000n).pipe(
+    Deploy.deterministic(salt),
+  );
   const at = yield* Deploy.address(deployment);
-  const { results } = yield* Tx.simulate([deployment, Savings(at).raise(2_000n)], { from });
+  const { results } = yield* Tx.simulate(
+    [deployment, Savings(at).raise(2_000n)],
+    { from },
+  );
   return results; // [at, undefined]
 });
 ```

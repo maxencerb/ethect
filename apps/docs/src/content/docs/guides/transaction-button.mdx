@@ -416,9 +416,10 @@ has the fee.
 ## A reload
 
 What the wallet answers is a [`Tx.Pending`](/reference/tx/wait/#txpending): plain data. `sign`
-stores it under its account, and that account's next visit waits for it before it plans. Hashes
-are followed on your node, and the id of a batch by the wallet that took it. Any other wallet
-does not know the batch, and the wait ends with `TxLost`, unless the first wallet
+stores it under its account, and that account's next visit waits for it before it plans.
+
+Hashes are followed on your node, and the id of a batch by the wallet that took it. Any other
+wallet does not know the batch, and the wait ends with `TxLost`, unless the first wallet
 [named its transactions](/reference/signer/wallet/#the-transactions-of-a-batch): your node then
 finds them.
 

@@ -8,7 +8,7 @@ to the provider's `request` function, and subscription items come from its `mess
 
 It has two forms, over the same provider:
 
-| | Is | Use it |
+| Export | Is | Use it |
 | --- | --- | --- |
 | [`Eip1193.layer(provider)`](/reference/eip1193/#layer) | a `Layer`: the wallet, whatever chain it is on, and the reader that batches | to talk to the wallet, connect, sign, add a token, and read contracts through it |
 | [`Eip1193.bare(provider)`](/reference/eip1193/#bare) | the same `Layer`, without the reader | to talk to the wallet, in a program that reads no contract |

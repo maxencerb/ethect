@@ -43,7 +43,7 @@ batch: the transport [checks the chain of its node](/reference/transport/layer/)
 By default a batch collects the calls that start in the same tick. Calls that run one after
 the other never meet.
 
-```ts {7-9,13-14}
+```ts {7,12-13}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -121,7 +121,7 @@ Hosted endpoints limit the size of a batch. Set `maxSize` to their limit.
 
 A batch is not all or nothing. Each call succeeds or fails with its own answer.
 
-```ts {7-10}
+```ts {7-9}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

@@ -8,7 +8,7 @@ import { IndexerPages, Phase, Request, Requests, Trace } from '~/components/docs
 Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
 want: it starts again where it stopped.
 
-```ts title="indexer.ts" {10-11,17-22,26-33}
+```ts title="indexer.ts" {10-11,17-21,25-32}
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc4626, Ev, Transport } from "@ethect/core";

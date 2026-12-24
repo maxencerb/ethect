@@ -276,6 +276,12 @@ main pre {
   white-space: pre;
 }
 
+/* A fence with `wrap`: what a program prints, on one line however long. */
+.expressive-code pre.wrap .ec-line .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .expressive-code .frame.has-title:not(.is-terminal) .title {
   padding: 0.5625rem 1rem;
   font-size: 0.875rem;
@@ -517,9 +523,13 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
   border-bottom: 0;
 }
 
+/* The last column usually holds the prose. In a table of three columns or more it keeps a floor,
+   or it is squeezed to one word per line. Two columns fit as they are. */
+.sl-markdown-content :is(th, td):last-child:nth-child(n + 3):not(:where(.not-content *)) {
+  min-width: 10rem;
+}
+
 @media (max-width: 49.99rem) {
-  /* The last column usually holds the prose. In a table of three columns or more it keeps a
-     floor on a phone, or it is squeezed to one word per line. Two columns fit as they are. */
   .sl-markdown-content :is(th, td):last-child:nth-child(n + 3):not(:where(.not-content *)) {
     min-width: min(16rem, 70vw);
   }
@@ -575,14 +585,20 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
   --ethect-aside: var(--ethect-danger);
 }
 
+/* A block, not a row: in a row, each piece of code in the title is a column of its own. */
 .starlight-aside__title {
-  gap: 0.5rem;
+  position: relative;
+  display: block;
+  padding-inline-start: 1.5rem;
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.25rem;
 }
 
 .starlight-aside__icon {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-start: 0;
   font-size: 1rem;
 }
 

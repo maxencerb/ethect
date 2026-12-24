@@ -39,7 +39,7 @@ To connect a wallet, [`Connection`](/reference/connection/) asks for these three
 A wallet for development, which signs with a key and shows no prompt. Every method of
 [`@ethect/core/rpc`](/rpc/wallet/) has the Schema of its `params`: what the app sent is read with it.
 
-```ts {13-17,24}
+```ts {9,13,15-18}
 import { Effect, Layer, type Redacted, Schema } from "effect";
 import { Eip1193, Signer, Signing, Wallets } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";

@@ -114,7 +114,7 @@ A `Redacted` URL, such as one with an API key in it, is a secret: it is unwrappe
 the socket is opened, and nothing of it is written anywhere else. A plain string is written by
 its host. A node that repeats the key alone still shows the key of a plain one.
 
-| | A `string` | A `Redacted<string>` |
+| What shows the URL | A `string` | A `Redacted<string>` |
 | --- | --- | --- |
 | the `cause` of a failure | a plain error: the tag and the message of the socket's error, with the host for the URL | the same, with `<redacted>` for the URL |
 | the reason a node gave when it closed the connection | with the host, where the node repeats the URL or its path | with `<redacted>`, where the node repeats the URL or a part of it |

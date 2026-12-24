@@ -43,7 +43,7 @@ const Script = Layer.unwrap(
 const message = await pay(1_000_000n).pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-| | With promises | With Effect |
+| Step | With promises | With Effect |
 | --- | --- | --- |
 | 1 | the request leaves when you call the function | the request leaves when you run the program |
 | 2 | `async function`, `await` | `Effect.gen(function* () { … })`, `yield*` |
@@ -138,7 +138,7 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 ```
 
 - **The program names no URL and no key.** The same program runs over HTTP, a WebSocket or a
-  wallet: see [Transports](/guides/transports/).
+  wallet: see [Choose a transport](/guides/transports/).
 - **`Layer.unwrap`**, in `pay.ts`, is a layer built by an effect. There the effect reads two
   secrets from the environment with `Config.Redacted`, so neither is ever a plain string.
 - **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
@@ -148,17 +148,17 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 A program that lacks something does not compile where it runs, at `Effect.runPromise`. The last
 line of the error names a service:
 
-```txt
+```txt wrap
 Type 'HttpClient' is not assignable to type 'never'
 ```
 
 Run without a type check, the program stops with `Service not found: effect/HttpClient`. On a
 `ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
 
-| It names | Provide |
+| The error says | You provide |
 | --- | --- |
-| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node |
 | `HttpClient` | `FetchHttpClient.layer`, after the transport |
+| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node. In a program that holds several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
 | `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
 | `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
@@ -218,4 +218,4 @@ program gives its message.
 
 - [Write to a contract](/guides/write-contract/) walks through a complete USDC transfer.
 - [Errors](/guides/errors/): every failure, and how to catch one by its tag or by its reason.
-- [Transports](/guides/transports/): which layer to provide, and where.
+- [Choose a transport](/guides/transports/): which layer to provide, and where.

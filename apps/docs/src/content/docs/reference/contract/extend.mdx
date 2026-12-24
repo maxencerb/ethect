@@ -169,6 +169,6 @@ The contract to add, of the same kinds as `base`. What it declares under a name 
   selector. The one of `base` knows only the errors it had.
 - **It never throws.** What is no record adds nothing, and the types refuse it.
 - **The result is a contract**, extended again the same way:
-  `Contract.extend(Contract.extend(Erc20, Permit), Pausable)`.
+  `Contract.extend(Contract.extend(Erc20, Mintable), Pausable)`.
 - **A definition named `then` stays where it is**: under its kind and its signature, as in
   [any record](/reference/contract/#a-definition-named-then).

@@ -328,10 +328,10 @@ const connected = Effect.gen(function* () {
 | --- | --- | --- |
 | `SignerRejected` | | the user refused on the phone |
 | `WalletConnectError` | `NoAnswer` | five minutes went by |
-| | `Unsupported` | the wallet approved no chain that was asked |
-| | `Storage` | the store cannot be read or written |
+| `WalletConnectError` | `Unsupported` | the wallet approved no chain that was asked |
+| `WalletConnectError` | `Storage` | the store cannot be read or written |
 | `RelayError` | `Unreachable` | the user is offline, or the relay is away. Nothing was sent |
-| | `ProjectId` | the project id is wrong, or does not allow this site |
+| `RelayError` | `ProjectId` | the project id is wrong, or does not allow this site |
 
 A code that is closed is no failure: what waits for it is interrupted.
 
@@ -344,7 +344,7 @@ The full lists are in [`WalletConnect.Error`](/walletconnect/#errors) and
 [`WalletConnect.reasonOf`](/walletconnect/#reasonof) reads the reason out of it: no answer, offline, or a
 wrong project id.
 
-```ts {8-15}
+```ts {8-17}
 import { Effect } from "effect";
 import { Connection, type Wallets } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -400,9 +400,11 @@ signatures and transactions work all the same.
 | Who | Sees |
 | --- | --- |
 | the relay | The IP address of each side, your site and project id, and an id that stays the same for this browser. For each message: when it passes, its size and its kind, such as a request or an answer. |
-| the relay | It does not see the account, the method, the chain or the transaction hash. Reown's SDK sends the last three in clear; ethect does not. |
 | whoever photographs the code | The key in the code. They can answer in the place of the wallet, for five minutes. |
 | whoever reads the store | For each session: its key, the accounts, the chains and the name of the wallet. Also the key your app identifies itself to the relay with, and the key of a code for its five minutes. All as plain text. |
+
+**The relay does not see** the account, the method, the chain or the transaction hash. Reown's SDK
+sends the last three in clear, and ethect does not.
 
 :::caution[The store holds keys]
 A `KeyValueStore` keeps what it is given, and `localStorage` is open to every script of your page. A

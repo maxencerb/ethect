@@ -1,55 +1,53 @@
 ---
 title: Signature.verifyTypedData
-description: Says whether an account signed EIP-712 typed data, such as a permit or an order. The account can be a key or a contract, deployed or not yet.
+description: Says whether an account signed EIP-712 typed data, such as an order. The account can be a key or a contract, deployed or not yet.
 ---
 
 import { Case, Request, Requests, Trace } from '~/components/docs';
 
 Says whether an account signed EIP-712 typed data, as
 [`Signer.signTypedData`](/reference/signer/sign-typed-data/) and `eth_signTypedData_v4` sign
-it: a permit, an order. The account can be a key or a contract, deployed or not yet.
+it, such as an order. The account can be a key or a contract, deployed or not yet.
 
 ## Usage
 
-```ts {34-38}
+```ts {33-37}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport, type Signer } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const OWNER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const MAKER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const permit: Signer.TypedData = {
+const order: Signer.TypedData = {
   domain: {
-    name: "USD Coin",
-    version: "2",
+    name: "Exchange",
+    version: "1",
     chainId: 1,
-    verifyingContract: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    verifyingContract: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
   },
   types: {
-    Permit: [
-      { name: "owner", type: "address" },
-      { name: "spender", type: "address" },
-      { name: "value", type: "uint256" },
-      { name: "nonce", type: "uint256" },
-      { name: "deadline", type: "uint256" },
+    Order: [
+      { name: "maker", type: "address" },
+      { name: "sell", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "expiry", type: "uint48" },
     ],
   },
-  primaryType: "Permit",
+  primaryType: "Order",
   message: {
-    owner: OWNER,
-    spender: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-    value: 1_000_000n,
-    nonce: 0n,
-    deadline: 1_900_000_000n,
+    maker: MAKER,
+    sell: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    amount: 1_000_000n,
+    expiry: 1_900_000_000n,
   },
 };
 
 const signed = await Signature.verifyTypedData({
-  address: OWNER,
-  data: permit,
+  address: MAKER,
+  data: order,
   signature:
-    "0x6b13efcf3f9fdce3e36de59e0208e5b91d85f17bfd9d7e6be21a74324d9be56b1794577252bbc1ea3bdc4fe5d3f9b8a00931fd7a07e02e4892c6acab1284e6011b",
+    "0x2f7241dead6695787d1c0ee93a783dc55c55e97bb5bb0b289f5085d6f2f43925249737082374f49a788acfae03101b23bdb6c91c950935d410494f9a18258de31b",
 }).pipe(
   Effect.provide(Transport.bare(mainnet)),
   Effect.provide(FetchHttpClient.layer),
@@ -59,7 +57,6 @@ const signed = await Signature.verifyTypedData({
 
 It needs a node, which it asks only when the signature is not the one of a key: the transport
 alone, so [`Transport.bare`](/reference/transport/layer/) is enough.
-
 
 ### An address from a request
 

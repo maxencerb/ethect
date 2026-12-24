@@ -164,6 +164,20 @@ const onPick = (wallet: Wallets.Wallet) => runtime.runPromise(Connection.connect
 const onDeposit = () => runtime.runPromise(deposit);
 ```
 
+A phone, a passkey and the Safe around the page are in the same list. Put this in the place of
+`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#every-kind-of-wallet-in-one-list)
+below it:
+
+```ts
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { SafeApp } from "@ethect/core/safe";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const Phone = WalletConnect.wallets;
+const Passkey = CoinbaseWallet.wallets;
+const Every = Wallets.all(SafeApp.wallets, Wallets.browser, Passkey, Phone);
+```
+
 ### Test against anvil
 
 A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1: it keeps

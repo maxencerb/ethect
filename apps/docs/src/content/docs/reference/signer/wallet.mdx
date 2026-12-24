@@ -84,7 +84,7 @@ A transaction field you set is refused there, as on any batch: the wallet decide
 Several calls go to the wallet as one batch, all or nothing. The answer is a handle: only the
 wallet knows where its batch stands.
 
-```ts {7,9}
+```ts {7,10}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -186,7 +186,7 @@ const proof = (typedData: Signer.TypedData) =>
   });
 ```
 
-Typed data whose domain names a chain is for that chain: a permit for Base, asked while the
+Typed data whose domain names a chain is for that chain: an order for Base, asked while the
 wallet is on mainnet, [brings the wallet to Base first](#a-wallet-on-another-chain), or fails
 with `"ChainMismatch"` under `"fail"`.
 
@@ -286,7 +286,7 @@ WalletConnect asks wallets to
 [name the transactions of a batch](https://docs.walletconnect.com/wallets/web/eip5792) as they take
 it, in a field called `caip345`. Uniswap Wallet does, except for a batch somebody else pays for.
 
-```json
+```json wrap
 { "id": "0x…", "capabilities": { "caip345": { "caip2": "eip155:8453", "transactionHashes": ["0x…"] } } }
 ```
 

@@ -11,15 +11,21 @@ what the owners still have to sign or execute.
 
 ## Usage
 
-```ts {7,9}
+```ts {10,15}
 import { Effect } from "effect";
 import type { Address, Call } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-const ask = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+const ask = (
+  safe: Address.Address,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
   Effect.gen(function* () {
     const nonce = yield* Safe.nextNonce(safe); // after everything that waits
-    const transaction = yield* Safe.prepare(safe, calls, { nonce, note: "Salaries of May" });
+    const transaction = yield* Safe.prepare(safe, calls, {
+      nonce,
+      note: "Salaries of May",
+    });
     return yield* Safe.propose(yield* Safe.sign(transaction));
   });
 ```
@@ -72,7 +78,7 @@ export const finish = (text: string) =>
 
 It cannot fail. The amounts are hex quantities, and the addresses are in their EIP-55 form.
 
-```json
+```json wrap
 {"safe":"0x5FbD…","chainId":1,"safeTxHash":"0x9f…e1","fields":{"to":"0xA0b8…","value":"0x0","data":"0xa9059cbb…","operation":"call","safeTxGas":"0x0","baseGas":"0x0","gasPrice":"0x0","gasToken":"0x0000…","refundReceiver":"0x0000…","nonce":42},"confirmations":[{"owner":"0xf39F…","signature":"0x…"}],"since":{"block":"0x1480f20","nonce":40},"note":"Invoice 1207"}
 ```
 
