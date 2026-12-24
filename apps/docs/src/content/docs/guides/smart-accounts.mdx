@@ -319,6 +319,7 @@ export const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | the person closed the dialog of their passkey | nothing | `SignerRejected` |
 | nobody can pay, the service refused, the owner is wrong | nothing | `SignerError`: its message says what is wrong |
 | a call reverted in the block | the calls, undone. Their gas is paid | `TxReverted`, with its receipt |
+| the calls ran, and the paymaster [could not take its due](/reference/tx/failures/#undone-by-a-paymaster) | the same | `TxReverted`: its message names the paymaster |
 | it can never run any more | nothing any more | `TxDropped` |
 | nobody could say what became of it | **maybe** | any other failure of the wait |
 

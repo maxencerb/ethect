@@ -4,7 +4,8 @@
  * ```text
  * bundler   eth_getUserOperationReceipt(hash)       which transaction it is in: a hint
  * node      eth_getTransactionReceipt(transaction)
- *             the logs of the entry point           → included, or reverted and with what
+ *             the logs of the entry point           → included, or reverted and with what: a call,
+ *                                                     or a paymaster that could not take its due
  *   the bundler has no receipt, does not answer, or names a transaction that has nothing of it,
  *   and this program sent the operation:
  * node      operation/fate.ts                       its nonce is used by it: as above
@@ -23,6 +24,7 @@ import { Clock, Effect, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import {
   getUserOperationByHash,
   getUserOperationReceipt,
@@ -41,14 +43,41 @@ import type { Lanes } from "./lanes.ts";
 const pending: Tx.Handle.Status = { _tag: "pending" };
 const dropped: Tx.Handle.Status = { _tag: "dropped" };
 
+/**
+ * What undid the calls of an operation, when that may be its paymaster: it takes its due after
+ * them, and the entry point undoes them when it cannot. From 0.7 the entry point logs it. 0.6 logs
+ * nothing, as for a call that reverted without data.
+ */
+const undoneBy = (
+  { entryPoint }: SmartAccount,
+  { data, paymaster, unpaid }: Outcome,
+): { readonly undone: string; readonly data: Hex.Hex } | undefined => {
+  if (paymaster === undefined) return undefined;
+  if (unpaid !== undefined) {
+    return {
+      undone: `The calls ran, and were undone: the paymaster ${paymaster} could not take its due after them`,
+      data: unpaid,
+    };
+  }
+  if (entryPoint.version !== "0.6" || data !== "0x") return undefined;
+  return {
+    undone: `The calls were undone. Either one of them reverted without data, or they all ran and the paymaster ${paymaster} could not take its due: look at what the account approved to it`,
+    data,
+  };
+};
+
 /** An outcome as `Tx.wait` reads it. */
 const settled = (
-  { revert }: SmartAccount,
+  account: SmartAccount,
   transaction: Hash.Hash,
-  { success, data, logs }: Outcome,
+  outcome: Outcome,
 ): Tx.Handle.Status => {
+  const { success, data, logs } = outcome;
+  const { revert } = account;
   const hashes = [transaction];
   if (success) return { _tag: "included", hashes, logs };
+  const undone = undoneBy(account, outcome);
+  if (undone !== undefined) return { _tag: "reverted", hashes, logs, ...undone };
   // The transaction of the bundle is a success: the data is what says that these calls are not.
   const opened = data === "0x" ? undefined : revert?.(data);
   return { _tag: "reverted", hashes, logs, data, ...opened };

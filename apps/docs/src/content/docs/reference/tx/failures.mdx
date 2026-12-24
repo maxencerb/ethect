@@ -113,6 +113,7 @@ A call reverted: in its block, or before anything was sent.
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
 | `outOfGas` | `true`, optional | it was mined and [ran out of gas](#out-of-gas) |
+| `undone` | `string`, optional | the calls were undone, and [none of them is known to have reverted](#undone-by-a-paymaster): what undid them, in a sentence |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, of a revert that a wallet gives in words alone, or why a transaction could not be run again |
 | `message` | `string` | which call, by its place when there are several, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
@@ -212,6 +213,29 @@ const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =
   receipt there gives the limit as the gas used, whatever the transaction did.
 - **A node that no longer has the state of its block cannot tell**, and nothing is said of gas.
 
+### Undone by a paymaster
+
+The paymaster of a [smart account](/guides/smart-accounts/) that takes its due in a token takes it
+after the calls. When it cannot, every call is undone. `undone` says so, there is no `call`, and
+`reason` is what the paymaster reverted with. The `message` on entry point 0.7 and later:
+
+```text
+The calls ran, and were undone: the paymaster 0x9f1f…6bcd could not take
+its due after them. It reverted: transfer amount exceeds allowance
+```
+
+Entry point 0.6 logs nothing of it. A call that reverted without data looks the same there, and the
+message says both:
+
+```text
+The calls were undone. Either one of them reverted without data, or they
+all ran and the paymaster 0x9f1f…6bcd could not take its due: look at
+what the account approved to it
+```
+
+Look at the approval first: [Pay the gas in a token](/reference/erc4337/#pay-the-gas-in-a-token)
+says how much it has to be.
+
 ### Tx.Reverted.schema
 
 `Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, a plain
@@ -260,6 +284,7 @@ that lists no error.
 | `call` | a number, when there is one |
 | `receipts` | as a node writes them: quantities in hex, addresses in EIP-55 |
 | `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) or a [`TransportError`](/reference/errors/transport-error/) |
+| `undone` | its text, when there is one |
 | `message` | not written. Read back, it has the index and the reason, and no function |
 
 | Type | Is |

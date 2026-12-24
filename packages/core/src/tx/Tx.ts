@@ -269,6 +269,10 @@ export declare namespace Handle {
    * with no data. What is not known is absent. One of the two is needed when the transactions
    * succeeded and the calls did not, as a user operation does: the chain is believed otherwise.
    *
+   * `undone` is for calls that were undone when none is known to have reverted: what undid them,
+   * in a sentence with no period, as when the paymaster of a smart account could not take its due.
+   * `data` is then what that reverted with, and `call` is not read.
+   *
    * `"dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
    * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
@@ -290,6 +294,7 @@ export declare namespace Handle {
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
+        readonly undone?: string;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | { readonly _tag: "dropped" };
