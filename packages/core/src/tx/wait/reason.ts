@@ -10,17 +10,20 @@
  * ```
  *
  * One that carried authorizations (EIP-7702) is run with them, and with the nonce its sender had:
- * without the code they give, the call does something else.
+ * without the code they give, the call does something else. One that carried blobs (EIP-4844) is
+ * run with their names, which a contract can read.
  */
 import { Effect } from "effect";
 import { type Opened, opened } from "../../delegation/batch.ts";
 import { ask } from "../../internal/ask.ts";
+import { set } from "../../internal/fields.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
+import type * as Tx from "../Tx.ts";
 
 /** A revert nothing is known of. */
 const unknown: Opened = { data: "0x" };
@@ -35,18 +38,20 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, atomic: 
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
   if (sent === null) return unknown;
   const { from, to, input, value, gas, nonce } = sent;
-  const list = "authorizationList" in sent ? sent.authorizationList : undefined;
+  const { authorizationList, blobVersionedHashes }: Tx.Fields = sent;
   const request = {
     from,
     data: input,
     value,
     gas,
     ...(to !== null && { to }),
-    ...(list && { authorizationList: list }),
+    ...set({ authorizationList, blobVersionedHashes }),
   };
   const block = receipt.blockNumber - 1n;
   const again =
-    list === undefined ? call(request, block) : call(request, block, { [from]: { nonce } });
+    authorizationList === undefined
+      ? call(request, block)
+      : call(request, block, { [from]: { nonce } });
   return yield* ask(again).pipe(
     Effect.as(unknown),
     Effect.catchReason("RpcError", "ExecutionReverted", ({ data = "0x" }) =>

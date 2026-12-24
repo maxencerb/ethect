@@ -6,6 +6,7 @@
  * {@link isOutcome} whether a failed wait said how it ended.
  */
 import type { Context, Effect, Schema } from "effect";
+import type { Sidecar } from "../blob/sidecar.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -62,6 +63,16 @@ export interface Fields {
    * instead: it signs for another nonce.
    */
   readonly authorizationList?: Authorizations.List | undefined;
+  /**
+   * The blobs of the transaction, with what proves them (EIP-4844, `Blob.sidecar`). A signer with
+   * a key sends them. A pending does not hold them: they are given again to send another
+   * transaction in its place.
+   */
+  readonly sidecar?: Sidecar | undefined;
+  /** The names of the blobs. They come from the sidecar: what is given has to be the same. */
+  readonly blobVersionedHashes?: ReadonlyArray<Hash.Hash> | undefined;
+  /** What each unit of blob gas may cost. Default twice what the node says it costs now. */
+  readonly maxFeePerBlobGas?: bigint | undefined;
   /** The transaction type. Open: a chain may have its own. */
   readonly type?:
     | "legacy"
@@ -234,6 +245,8 @@ export declare namespace pendingSchema {
       | ReadonlyArray<{ readonly address: string; readonly storageKeys: ReadonlyArray<string> }>
       | undefined;
     readonly authorizationList?: ReadonlyArray<Authorization> | undefined;
+    readonly blobVersionedHashes?: ReadonlyArray<string> | undefined;
+    readonly maxFeePerBlobGas?: string | undefined;
     readonly type?: string | undefined;
   }
 }

@@ -12,13 +12,12 @@
  * nonce n → the authorization signed for n + 1 → the gas, with it → the transaction signed → sent
  * ```
  */
-import { Effect, type Result } from "effect";
+import { Effect } from "effect";
 import type * as Call from "../../call/Call.ts";
-import type { TransactionError } from "../../crypto/errors.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { beyond, set, uncreatable } from "../../internal/fields.ts";
+import { blobbed, set, uncreatable } from "../../internal/fields.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -35,13 +34,14 @@ import {
   type Authorizations as Authorizes,
   authorizer,
   failed,
+  hashed,
   holds,
   type Signatures,
   signer,
 } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
-type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
+type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce" | "sidecar">;
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
@@ -49,23 +49,21 @@ const capabilities: Capabilities = { atomic: "unsupported", unattended: true, al
 /** The gas of a transfer to an account without code: what an empty transaction costs. */
 const TRANSFER_GAS = 21_000n;
 
-const unsendable = (type: string | undefined) =>
-  new TxUnsupported({
-    reason: "signing",
-    message: `A local signer sends no transaction of type ${type}`,
-  });
-
-/** A transaction as bytes. */
-const serialised = <A>(result: Result.Result<A, TransactionError>) =>
-  Effect.mapError(Effect.fromResult(result), ({ message }) => failed("Unknown", message));
+const unsendable = (message: string) => new TxUnsupported({ reason: "signing", message });
 
 /**
  * The fields a transaction is sent with, unless they are of one that is not sent from here. Only
  * what `Tx.Fields` names is taken: the call is the one that was given.
  */
-const sendable = (fields: Tx.Fields): Effect.Effect<Tx.Fields, TxUnsupported> => {
-  const type = beyond(fields);
-  return type === undefined ? Effect.succeed(set(fields)) : Effect.fail(unsendable(type));
+const sendable = (
+  fields: Tx.Fields,
+  request: Pick<Parameters<Sender["Service"]["submit"]>[0], "calls" | "delegate" | "fields">,
+): Effect.Effect<Tx.Fields, TxUnsupported> => {
+  const { sidecar } = fields;
+  if (sidecar !== undefined) return Effect.fromResult(sidecar.prepare(set(fields), request));
+  return blobbed(fields)
+    ? Effect.fail(unsendable("The blobs are not there: set `sidecar`, which Blob.sidecar makes"))
+    : Effect.succeed(set(fields));
 };
 
 /** A transaction as it would be signed, for whether it can be: its bytes are not kept. */
@@ -73,7 +71,7 @@ const signable = (transaction: Unsigned) => {
   const refused = uncreatable(transaction, transaction);
   if (refused !== undefined) return Effect.fail(refused);
   return Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
-    reason === "UnsupportedType" ? unsendable(transaction.type) : failed("Unknown", message),
+    reason === "UnsupportedType" ? unsendable(message) : failed("Unknown", message),
   );
 };
 
@@ -92,8 +90,9 @@ const onChain = (chainId: number) =>
 
 /**
  * What a transaction went out with, as the fields that would send it again:
- * the nonce it took, its gas, its fees, its authorizations, and the access list
- * or the type that were set. A field it does not have is left out.
+ * the nonce it took, its gas, its fees, its authorizations, the names of its blobs, and the
+ * access list or the type that were set. A field it does not have is left out, and so are the
+ * blobs themselves: a pending is stored, and each of them is 128 kB.
  */
 const sentWith = (transaction: Prepared, nonce: number): Tx.Fields =>
   set({ ...transaction, nonce });
@@ -107,12 +106,17 @@ export const sender = (
   const held = holds(address);
 
   /** A signed transaction: its bytes, and the hash they are known by. */
-  const sign = Effect.fnUntraced(function* (transaction: Unsigned) {
-    const digest = yield* serialised(Encode.digest(transaction));
+  const sign = Effect.fnUntraced(function* ({
+    sidecar,
+    ...transaction
+  }: Unsigned & Pick<Tx.Fields, "sidecar">) {
+    const digest = yield* hashed(Encode.digest(transaction));
     const signature = yield* signatures.transaction(transaction, digest);
-    const bytes = yield* serialised(Encode.encode(transaction, signature));
+    const bytes = yield* hashed(Encode.encode(transaction, signature));
+    // blobs go out beside the transaction, and are not in its hash
+    const raw = sidecar === undefined ? Hex.fromBytes(bytes) : yield* hashed(sidecar.attach(bytes));
     // hashed as the bytes they are, rather than read back from their hex
-    return { raw: Hex.fromBytes(bytes), hash: Hash.keccak256(bytes) };
+    return { raw, hash: Hash.keccak256(bytes) };
   });
 
   /** Every transaction with all but its nonce, from the fees and the gas of each. */
@@ -120,7 +124,7 @@ export const sender = (
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
-    fees: ReadonlyArray<Fees.Fees>,
+    fees: ReadonlyArray<Tx.Fields>,
     gas: ReadonlyArray<bigint | undefined>,
   ): ReadonlyArray<Prepared> =>
     calls.map((call, index) => ({
@@ -133,7 +137,10 @@ export const sender = (
 
   /** The fees of each transaction. */
   const feesOn = (fields: ReadonlyArray<Tx.Fields>, market: Fees.Market) =>
-    Effect.forEach(fields, (fields) => Fees.of(fields, market));
+    Effect.forEach(fields, (fields) => {
+      const fees = Fees.of(fields, market);
+      return fields.sidecar?.priced(fees, fields, market !== Fees.nothing) ?? fees;
+    });
 
   /**
    * What the fields make impossible to sign is found before the node is asked
@@ -209,15 +216,9 @@ export const sender = (
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
-    submit: Effect.fnUntraced(function* ({
-      calls,
-      atomic,
-      from,
-      chainId,
-      capabilities: asked,
-      delegate: wanted,
-      fields: given,
-    }) {
+    submit: Effect.fnUntraced(function* (request) {
+      const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
+      const { fields: given } = request;
       yield* held(from);
       if (atomic && calls.length > 1) {
         return yield* new TxUnsupported({
@@ -235,7 +236,7 @@ export const sender = (
       }
       yield* onChain(chainId);
       const fields = yield* Effect.forEach(calls, (_, index) =>
-        sendable((Array.isArray(given) ? given[index] : given) ?? {}),
+        sendable((Array.isArray(given) ? given[index] : given) ?? {}, request),
       );
       const own = yield* Effect.forEach(fields, (fields) =>
         Effect.fromResult(ownOf(address, chainId, fields)),
@@ -313,7 +314,7 @@ export const sender = (
       ),
     signTransaction: Effect.fnUntraced(function* (asked, call, given) {
       yield* held(asked);
-      const fields = yield* sendable(given);
+      const fields = yield* sendable(given, { calls: [call], fields: given });
       const chainId = yield* transportChainId;
       const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
       yield* possible(chainId, [call], [fields]);

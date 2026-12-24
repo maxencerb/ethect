@@ -51,6 +51,8 @@ const Fields = Schema.Struct({
   gasPrice: absent(Quantity.schema),
   accessList: absent(AccessList.schema),
   authorizationList: absent(Authorization.listSchema),
+  blobVersionedHashes: absent(Schema.Array(Hash.schema)),
+  maxFeePerBlobGas: absent(Quantity.schema),
   type: absent(Schema.String),
 });
 

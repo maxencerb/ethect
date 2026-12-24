@@ -11,22 +11,35 @@ import { Predicate } from "effect";
  * - `"nonceTooLow"`: the account already used the nonce.
  * - `"alreadyKnown"`: the node has this very transaction. It is no refusal: the
  *   transaction is where it was sent.
- * - `"busy"`: a node keeps one transaction on its way for an account that delegates
- *   (EIP-7702), or is about to, and has one already. It takes this one once the other is mined.
+ * - `"busy"`: something of the account is on its way that this one cannot wait beside. A node keeps
+ *   one transaction for an account that delegates (EIP-7702), or is about to, and never one with
+ *   blobs (EIP-4844) beside one without. It takes this one once the other is mined.
  *
  * Any other refusal means the transaction went nowhere, and its nonce is free.
  */
 export type Refusal = "nonceTooLow" | "alreadyKnown" | "busy";
 
+/** What a client writes for each of them. */
+type Words = Readonly<Record<Refusal, ReadonlyArray<string>>>;
+
 /** The clients whose words are known. */
 export type Client = "geth" | "reth" | "erigon" | "nethermind" | "besu" | "anvil";
 
-/** Geth's words for it, and reth's. */
-const delegated = [
-  "in-flight transaction limit reached for delegated accounts",
-  "gapped-nonce tx from delegated accounts",
-  "authority already reserved",
-];
+/**
+ * Geth's words, which others write too. Those of `busy` are the parts they have in common:
+ *
+ * ```text
+ * in-flight transaction limit reached for delegated accounts   the account delegates
+ * gapped-nonce tx from delegated accounts                      the same, and a nonce is missing
+ * authority already reserved                                   an account the transaction names
+ * address already reserved                                     blobs, beside none, or the reverse
+ * ```
+ */
+const geth: Words = {
+  nonceTooLow: ["nonce too low"],
+  alreadyKnown: ["already known"],
+  busy: ["in-flight transaction limit", "gapped-nonce", "already reserved"],
+};
 
 /**
  * What each client writes in the message of its error, in lowercase. A client
@@ -34,40 +47,30 @@ const delegated = [
  * result in front, Nethermind a detail after a comma. A client with no word for one of them does
  * not refuse so.
  */
-export const clients: Readonly<Record<Client, Readonly<Record<Refusal, ReadonlyArray<string>>>>> = {
-  geth: { nonceTooLow: ["nonce too low"], alreadyKnown: ["already known"], busy: delegated },
-  reth: { nonceTooLow: ["nonce too low"], alreadyKnown: ["already known"], busy: delegated },
-  erigon: {
-    nonceTooLow: ["nonce too low"],
-    alreadyKnown: ["already known", "existing txn with same hash"],
-    busy: [
-      "in-flight transaction limit reached for delegated account",
-      "gapped-nonce transaction from delegated account",
-      "authority already reserved",
-    ],
-  },
+export const clients: Readonly<Record<Client, Words>> = {
+  geth,
+  reth: { ...geth, busy: [...geth.busy, "conflicts with existing transaction"] },
+  erigon: { ...geth, alreadyKnown: [...geth.alreadyKnown, "existing txn with same hash"] },
   // before it took Geth's words, Nethermind answered with the names of its own results
   nethermind: {
-    nonceTooLow: ["nonce too low", "oldnonce"],
-    alreadyKnown: ["already known", "alreadyknown"],
+    nonceTooLow: [...geth.nonceTooLow, "oldnonce"],
+    alreadyKnown: [...geth.alreadyKnown, "alreadyknown"],
     busy: [
       "delegation nonce gap",
       "delegation authority has pending transaction",
       "notcurrentnoncefordelegation",
       "delegatorhaspendingtx",
+      "pending transaction type conflict",
+      "pendingtxsofconflictingtype",
     ],
   },
   besu: {
-    nonceTooLow: ["nonce too low"],
+    ...geth,
     alreadyKnown: ["known transaction"],
     busy: ["delegation authority has pending transactions"],
   },
   // it queues what the others refuse
-  anvil: {
-    nonceTooLow: ["nonce too low"],
-    alreadyKnown: ["transaction already imported"],
-    busy: [],
-  },
+  anvil: { ...geth, alreadyKnown: ["transaction already imported"], busy: [] },
 };
 
 /**

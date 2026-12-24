@@ -1,0 +1,60 @@
+/**
+ * Bytes as blobs, and back. A blob is 4096 numbers of 32 bytes, each below the order of the
+ * BLS12-381 curve, so a byte is left at zero in front of each and 31 hold data:
+ *
+ * ```text
+ * 00 <31 bytes>  00 <31 bytes>  …  00 <the last bytes> 80 00 00 00 …
+ * ```
+ *
+ * The `80` says where the data ends. It is how viem writes them.
+ */
+import { Result } from "effect";
+import * as Bytes from "../crypto/bytes.ts";
+import * as Hex from "../primitives/Hex.ts";
+import { BlobError } from "./errors.ts";
+
+/** The bytes of a blob: 4096 numbers of 32. */
+export const SIZE = 131_072;
+const FIELD = 32;
+/** The bytes of data a number holds. */
+const HELD = FIELD - 1;
+/** The bytes of data a blob holds. */
+const ROOM = (SIZE / FIELD) * HELD;
+/** What follows the last byte of data. */
+const END = 0x80;
+
+export const fromBytes = (bytes: Uint8Array): ReadonlyArray<Hex.Hex> => {
+  const data = Bytes.concat([bytes, Uint8Array.of(END)]);
+  const blobs: Array<Hex.Hex> = [];
+  for (let start = 0; start < data.length; start += ROOM) {
+    const blob = new Uint8Array(SIZE);
+    const held = data.subarray(start, start + ROOM);
+    for (let at = 0, field = 0; at < held.length; at += HELD, field += FIELD) {
+      blob.set(held.subarray(at, at + HELD), field + 1);
+    }
+    blobs.push(Hex.fromBytes(blob));
+  }
+  return blobs;
+};
+
+const invalid = (message: string) => Result.fail(new BlobError({ reason: "InvalidBlob", message }));
+
+export const toBytes = (blobs: ReadonlyArray<Hex.Hex>): Result.Result<Uint8Array, BlobError> => {
+  const data = new Uint8Array(blobs.length * ROOM);
+  let to = 0;
+  for (const [index, hex] of blobs.entries()) {
+    const blob = Bytes.sized(hex, SIZE);
+    if (blob === undefined) return invalid(`blobs[${index}] is not ${SIZE} bytes of hex`);
+    for (let field = 0; field < SIZE; field += FIELD, to += HELD) {
+      if (blob[field] !== 0) {
+        return invalid(`blobs[${index}] holds data where Blob.fromBytes leaves a zero`);
+      }
+      data.set(blob.subarray(field + 1, field + FIELD), to);
+    }
+  }
+  const end = data.findLastIndex((byte) => byte !== 0);
+  // in the last blob, which is full of zeros after it
+  return data[end] === END && end >= data.length - ROOM
+    ? Result.succeed(data.subarray(0, end))
+    : invalid("The last blob does not say where the data ends, as Blob.fromBytes does");
+};

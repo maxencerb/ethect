@@ -43,6 +43,7 @@
     "./Signer": "./dist/signer/Signer.mjs",
     "./Signing": "./dist/signer/Signing.mjs",
     "./Delegation": "./dist/delegation/Delegation.mjs",
+    "./Blob": "./dist/blob/Blob.mjs",
     "./Signature": "./dist/crypto/Signature.mjs",
     "./Transaction": "./dist/crypto/Transaction.mjs",
     "./Wallets": "./dist/wallets/Wallets.mjs",

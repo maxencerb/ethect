@@ -31,14 +31,16 @@ export { TransactionError as Error } from "./errors.ts";
  * is checked when the transaction is serialised: one that is missing, or that
  * its type has no place for, is a failure that names it.
  */
-export interface Unsigned extends Call.Encoded, Tx.Fields {
+export interface Unsigned extends Call.Encoded, Omit<Tx.Fields, "sidecar"> {
   /** `undefined` only in a legacy transaction older than EIP-155: signed for every chain. */
   readonly chainId: number | undefined;
   /** What makes it a transaction of type `eip7702`: the accounts that take code, each signed. */
   readonly authorizationList?: Authorization.List | undefined;
-  /** What makes it a transaction of type `eip4844`: the names of its blobs. */
+  /**
+   * What makes it a transaction of type `eip4844`: the names of its blobs. The blobs are beside
+   * it and are not signed: `Blob.attach` puts them there.
+   */
   readonly blobVersionedHashes?: ReadonlyArray<Hash.Hash> | undefined;
-  readonly maxFeePerBlobGas?: bigint | undefined;
 }
 
 /** What bytes hold: a transaction, with its `type` named, and its signature. */

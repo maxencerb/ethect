@@ -19,7 +19,8 @@ import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { bob as Bob, keyOf } from "../signer/local/kit.ts";
-import { beyond, parsed } from "../signer/parsed.ts";
+import { first, sidecarOf } from "../fixtures/blobs.ts";
+import { blobless, parsed } from "../signer/parsed.ts";
 
 const ANVIL = 31337;
 
@@ -186,13 +187,18 @@ anvil("TestSigner: one transaction per call", (it) => {
       const { alice, bob } = yield* users;
       const counter = Counting.make();
       const calls = [call(bob, "0x"), call(bob, "0x")];
-      const refused = yield* Effect.forEach(beyond, ([, fields]) =>
-        Effect.flip(submit(alice, calls, { atomic: false, fields: [{}, fields] })),
+      const refused = yield* Effect.forEach(
+        [...blobless, ["with them", { sidecar: yield* sidecarOf(first) }] as const],
+        ([, fields]) => Effect.flip(submit(alice, calls, { atomic: false, fields: [{}, fields] })),
       ).pipe(counter.provide);
-      assert.deepStrictEqual(
-        refused.map(({ message }) => message),
-        beyond.map(([type]) => `TestSigner sends no transaction of type ${type}`),
-      );
+      assert.strictEqual(refused.length, 6);
+      for (const error of refused) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+        assert.strictEqual(
+          error.message,
+          "TestSigner sends no blobs: send them with Signer.privateKey",
+        );
+      }
       assert.deepStrictEqual(counter.requests, []);
     }).pipe(Effect.provide(Plain)),
   );

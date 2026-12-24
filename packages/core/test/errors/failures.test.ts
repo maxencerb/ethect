@@ -1,6 +1,15 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { AbiError, Address, Delegation, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import {
+  AbiError,
+  Address,
+  Blob,
+  Delegation,
+  Revert,
+  Signer,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
@@ -45,6 +54,11 @@ const failures = [
     new Signer.Rejected({ message: "The user refused to sign" }),
     "SignerRejected",
     "The user refused to sign",
+  ],
+  [
+    new Blob.Error({ reason: "InvalidBlob", message: "blobs[0] is not a blob" }),
+    "BlobError",
+    "blobs[0] is not a blob",
   ],
   [
     new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),

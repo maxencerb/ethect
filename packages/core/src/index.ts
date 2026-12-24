@@ -25,6 +25,7 @@ export * as Tx from "./tx/Tx.ts";
 export * as Signer from "./signer/Signer.ts";
 export * as Signing from "./signer/Signing.ts";
 export * as Delegation from "./delegation/Delegation.ts";
+export * as Blob from "./blob/Blob.ts";
 export * as Signature from "./crypto/Signature.ts";
 export * as Transaction from "./crypto/Transaction.ts";
 export * as Wallets from "./wallets/Wallets.ts";

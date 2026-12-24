@@ -2,7 +2,7 @@
 import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
-import { beyond, set, uncreatable } from "../internal/fields.ts";
+import { blobbed, set, uncreatable } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -178,11 +178,11 @@ const service = (
             return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
           }
           const fields = (index: number) => (isList(set) ? set[index] : set);
-          const type = calls
-            .map((_, index) => beyond(fields(index)))
-            .find(Predicate.isNotUndefined);
-          if (type !== undefined) {
-            return yield* unsupported("signing", `TestSigner sends no transaction of type ${type}`);
+          if (calls.some((_, index) => blobbed(fields(index)))) {
+            return yield* unsupported(
+              "signing",
+              "TestSigner sends no blobs: send them with Signer.privateKey",
+            );
           }
           const refused = calls
             .map((call, index) => uncreatable(call, fields(index)))
