@@ -368,7 +368,8 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       yield* app.cancel;
       assert.isFalse(coinbase.windows[3]!.closed);
       // a sign-in that waits beside it is given up, and changes nothing once it is answered
-      const signIn = { nonce: "32891756", chainId: "0x1" };
+      const site = { domain: "localhost", uri: "https://localhost" };
+      const signIn = { ...site, nonce: "32891756", chainId: "0x1" };
       const params = [{ version: "1", capabilities: { signInWithEthereum: signIn } }];
       const connecting = yield* Effect.forkChild(codeOf(app.ask("wallet_connect", params)));
       yield* coinbase.wallet.requests.pipe(

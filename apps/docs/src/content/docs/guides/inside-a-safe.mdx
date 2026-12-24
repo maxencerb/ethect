@@ -300,6 +300,10 @@ export const signIn = (message: string) =>
   its nonce, until you have it.
 - **Give it a time limit.** Some Safes sign with a transaction, and Safe\{Wallet} does not say when
   its user closes that window.
+- **A session cookie needs three words more.** Your app is in a frame of another site there, and a
+  browser drops a `SameSite=Lax` cookie without a word. Set it with
+  `SameSite=None; Secure; Partitioned`: see
+  [Inside a frame](/guides/sign-in/#inside-a-frame-as-in-safewallet).
 - **To sign in with Ethereum**, write the text with [`Siwe.make`](/reference/siwe/make/), and check
   it with [`Siwe.verify`](/reference/siwe/verify/) on your server, which takes the signature of a
   Safe. A nonce lasts 10 minutes there by default: give several owners

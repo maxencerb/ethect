@@ -11,12 +11,10 @@ import { type Failure, sent, unauthorized } from "../coinbase/failures.ts";
 import { Popup, PopupRefused } from "../coinbase/Popup.ts";
 import * as Protocol from "../coinbase/protocol.ts";
 import * as Sealing from "../coinbase/sealing.ts";
-import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
-import * as Quantity from "../primitives/Quantity.ts";
-import * as Siwe from "../siwe/message.ts";
 import type * as Transport from "../transport/service.ts";
+import { textOf } from "./signIn.ts";
 import * as TestWallet from "./TestWallet.ts";
 
 /** What the wallet holds, and what its user answers. */
@@ -82,23 +80,7 @@ const call = Schema.decodeUnknownEffect(
 /** What a connection asks for beside it: to sign in, with ERC-7846. */
 const signIn = Schema.decodeUnknownOption(
   Schema.Tuple([
-    Schema.Struct({
-      capabilities: Schema.Struct({
-        signInWithEthereum: Schema.Struct({
-          nonce: Schema.String,
-          chainId: Quantity.numberSchema,
-          domain: Schema.optionalKey(Schema.String),
-          uri: Schema.optionalKey(Schema.String),
-          scheme: Schema.optionalKey(Schema.String),
-          statement: Schema.optionalKey(Schema.String),
-          requestId: Schema.optionalKey(Schema.String),
-          resources: Schema.optionalKey(Schema.Array(Schema.String)),
-          issuedAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
-          expirationTime: Schema.optionalKey(Schema.DateTimeUtcFromString),
-          notBefore: Schema.optionalKey(Schema.DateTimeUtcFromString),
-        }),
-      }),
-    }),
+    Schema.Struct({ capabilities: Schema.Struct({ signInWithEthereum: Schema.Unknown }) }),
   ]),
 );
 
@@ -139,13 +121,7 @@ export const make = (
         onNone: () => Effect.succeed({}),
         onSome: ([{ capabilities }]) =>
           Effect.gen(function* () {
-            // what the page leaves out is what the browser says of it
-            const { host, origin } = globalThis.location ?? new URL("https://localhost");
-            const fields = { domain: host, uri: origin, ...capabilities.signInWithEthereum };
-            const { text } = yield* Effect.mapError(
-              Siwe.make({ ...fields, address }),
-              ({ message }): Failure => ({ code: codes.InvalidParams, message }),
-            );
+            const text = yield* textOf(capabilities.signInWithEthereum, address);
             const signature = yield* ask({
               method: "personal_sign",
               params: [Hex.fromUtf8(text), address],
