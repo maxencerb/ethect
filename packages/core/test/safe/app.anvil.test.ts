@@ -1,7 +1,16 @@
 /** An app opened in Safe{Wallet}, from its connection to its receipts, over a node. */
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
-import { Address, Connection, Erc20, Signature, Signer, Tx, Wallets } from "../../src/index.ts";
+import {
+  Address,
+  Connection,
+  Erc20,
+  Signature,
+  Signer,
+  Transport,
+  Tx,
+  Wallets,
+} from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { SafeApp } from "../../src/safe.ts";
 import { TestSafe, TestWallet } from "../../src/testing.ts";
@@ -323,6 +332,57 @@ anvil("An app in a Safe", (it) => {
           yield* Anvil.setBalance(page.address, ETHER);
           yield* page.execute(next);
           assert.strictEqual((yield* Tx.wait(poor)).length, 1);
+        }),
+      );
+    }),
+  );
+
+  it.effect("has a transaction in its block once it is executed, on a node slow to say so", () =>
+    Effect.gen(function* () {
+      const asked = new Map<string, number>();
+      // a runner with few cores gives the hash well before the block
+      const page = yield* TestSafe.make().pipe(
+        Effect.updateService(Transport.Transport, (node) => ({
+          ...node,
+          request: (method, params) => {
+            if (method !== "eth_getTransactionReceipt") return node.request(method, params);
+            const of = JSON.stringify(params);
+            const times = (asked.get(of) ?? 0) + 1;
+            asked.set(of, times);
+            return times <= 3 ? Effect.succeed(null) : node.request(method, params);
+          },
+        })),
+      );
+      yield* opened(page)(
+        Effect.gen(function* () {
+          const pending = yield* Tx.submit({ to: bob });
+          assert.strictEqual((yield* SafeApp.status(pending))._tag, "Executed");
+        }),
+      );
+      assert.strictEqual(asked.size, 1);
+    }),
+  );
+
+  it.effect("gives the hash at once on a node that does not mine by itself", () =>
+    Effect.gen(function* () {
+      const { page } = yield* twoOfThree;
+      yield* opened(page)(
+        Effect.gen(function* () {
+          for (const [stop, start] of [
+            [Anvil.setAutomine(false), Anvil.mine()],
+            [Anvil.setMiningPaused(true), Anvil.mine()],
+          ]) {
+            const pending = yield* Tx.submit({ to: bob });
+            const id = yield* waiting(page);
+            yield* page.confirm(id, bob);
+            yield* stop!;
+            const hash = yield* page.execute(id);
+            assert.strictEqual((yield* SafeApp.status(pending))._tag, "Confirmed");
+            yield* start!;
+            const status = yield* SafeApp.status(pending);
+            assert.strictEqual(status._tag === "Executed" && status.hash, hash);
+            yield* Anvil.setAutomine(true);
+          }
         }),
       );
     }),

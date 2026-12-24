@@ -22,7 +22,7 @@ SafeApp.changes(pending); // Confirming 1 of 2 → Confirmed → Executed, with 
 - `SafeApp.info` and `SafeApp.balances` are the Safe around the page and what it holds. `SafeApp.status` and `SafeApp.changes` say where a transaction stands. `SafeApp.signedMessage` and `SafeApp.signedTypedData` find a signature the owners finished later.
 - `SafeApp.changes` goes on through an outage of Safe's service. `SafeApp.wallets` has one prompt at a time, as Safe{Wallet} has one window: the next one is refused before it is sent.
 - `Safe.Status`, `Safe.Progress` and `Safe.Info` are the types of a Safe, wherever it is read from.
-- `TestSafe`, in `@ethect/core/testing`, plays Safe{Wallet} around an app on a local node. The test plays the owners: `confirm`, `execute`, `reject`, `fail`, `refuseNext`, and `leaveNext` with `sign` and `close` for what a page shows while the window is open.
+- `TestSafe`, in `@ethect/core/testing`, plays Safe{Wallet} around an app on a local node. The test plays the owners: `confirm`, `execute`, `reject`, `fail`, `refuseNext`, and `leaveNext` with `sign` and `close` for what a page shows while the window is open. What it executes is in a block when the call is done, on a node that mines by itself.
 - `TestWallet.profiles.safe` answers as Safe{Wallet} does over WalletConnect.
 - `Signature.verifyMessage`, `verifyTypedData` and `verify` ask the contract about the empty signature `"0x"`: it is the signature of a message a Safe signed with a transaction.
 
