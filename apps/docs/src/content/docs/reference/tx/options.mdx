@@ -135,16 +135,16 @@ changes the call, a call in and a call out, so it is piped before the verb. On a
 not payable it does not compile.
 
 ```ts {7,10}
-import { Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
+import { Amount, Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
 
 const Weth = Contract.make({ deposit: Fn.payable()("deposit", { inputs: [] }) });
 
 const wrap = (weth: Address.Address) =>
   // ether goes with the call, before it is sent
-  Weth(weth).deposit().pipe(Tx.value(10n ** 18n), Tx.send);
+  Weth(weth).deposit().pipe(Tx.value(Amount.ether), Tx.send);
 const pay = (usdc: Address.Address, to: Address.Address) =>
   // @ts-expect-error: transfer is not payable, it takes no ether
-  Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.value(10n ** 18n), Tx.send);
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(Tx.value(Amount.ether), Tx.send);
 ```
 
 Ether alone has no function: its call is written out, `Tx.send({ to, value })`.

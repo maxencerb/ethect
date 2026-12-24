@@ -1,0 +1,89 @@
+---
+title: Abi.encodePacked
+description: Packs values as abi.encodePacked does, with no padding. For the leaf of a Merkle tree, a salt, or any hash a contract makes of packed values.
+---
+
+Packs values as `abi.encodePacked` does: each in the bytes its type takes, with no padding. Use
+it to compute a hash that a contract computes from packed values.
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import { Abi, Hash, type Address } from "@ethect/core";
+
+// keccak256(abi.encodePacked(account, amount)): the leaf of an airdrop
+const leaf = (account: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const packed = yield* Abi.encodePacked([Abi.address, Abi.uint256], [account, amount]);
+    return yield* Hash.keccak256Hex(packed);
+  });
+```
+
+Check how the contract makes its leaves. Many hash `abi.encode` twice instead, which is
+[`Abi.encode`](/reference/abi/encode/): OpenZeppelin's `StandardMerkleTree` does.
+
+### What each type takes
+
+```ts {4-7}
+import { Abi } from "@ethect/core";
+
+const packed = Abi.encodePacked(
+  [Abi.int16, Abi.bytes1, Abi.uint16, Abi.string],
+  [-1, "0x42", 3, "Hello, world!"],
+);
+// 0x ffff 42 0003 48656c6c6f2c20776f726c6421
+```
+
+| The type | Its bytes |
+| --- | --- |
+| `uint8` to `uint256`, `int8` to `int256` | as many as its size: 1 for `uint8`, 32 for `uint256` |
+| `bool` | 1 |
+| `address` | 20 |
+| `bytes1` to `bytes32` | 1 to 32 |
+| `string`, `bytes` | those it holds, with no length |
+| an array | 32 for each item, with no length |
+
+Pick the type the contract has. `1` packed as a `uint8` and as a `uint256` give two hashes.
+
+## Returns
+
+`Effect<Hex.Hex, AbiError | E>`
+
+The bytes, as lowercase [hex](/reference/primitives/hex/). It needs no service: no node is
+asked. `E` is what a [type of your own](/reference/abi/#abimaporfail) fails with, `never` for
+every other type.
+
+## Parameters
+
+### types
+
+- **Type:** a list of `Abi.Type<T, E>`
+
+The Solidity type of each value: one of [`Abi`'s](/reference/abi/types/), or a
+[type of your own](/reference/abi/#types-of-your-own).
+
+### values
+
+- **Type:** one value for each type of the list
+
+What `T` is for each type is in [this table](/reference/abi/types/#what-each-type-is).
+
+## Behavior
+
+- **Two lists of values can give the same bytes.** Nothing says where a value ends: `("a", "bc")`
+  and `("ab", "c")` are packed alike, and hash alike. Do not hash two values of no fixed size
+  side by side.
+- **There is no way back.** For the same reason, packed bytes cannot be decoded.
+- **What Solidity does not pack is refused:** a struct or a tuple, and an array of strings, of
+  bytes, or of arrays of any length. `uint8[2][]` is packed, `uint8[][]` is not.
+- **Every value is checked against its type first**, as [`Abi.encode`](/reference/abi/encode/)
+  does.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AbiError`](/reference/errors/abi-error/) | Solidity packs no such type |
+| `AbiError` | a value is not one its type takes, or there is another number of values than types |
+| `E` | a [type of your own](/reference/abi/#abimaporfail) refuses the value, with its error |

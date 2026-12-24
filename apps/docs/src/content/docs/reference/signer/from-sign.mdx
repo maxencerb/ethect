@@ -113,7 +113,8 @@ per transaction, before the one to the node.
   digest, fails with `"InvalidKey"` before a node sees a transaction.
 - **A signature is made canonical.** An `s` in the upper half of the curve's order, which a
   node refuses, is put in the lower half, with its parity.
-- **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098.
+- **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098: read one
+  with [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) first.
 
 ## Errors
 

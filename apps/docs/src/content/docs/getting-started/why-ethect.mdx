@@ -92,7 +92,6 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | SIWE | [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
-| unit helpers such as `parseEther` | by decision: Effect's `BigDecimal` does it. See [Amounts and decimals](/guides/amounts/) |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has ten. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | mnemonics and HD accounts | [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | `TxUnsupported`, with the reason `"signing"` |

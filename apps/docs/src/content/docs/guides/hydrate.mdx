@@ -24,8 +24,8 @@ export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EE
 export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
 ```
 ```ts title="card.ts" {9-12}
-import { BigDecimal, Effect } from "effect";
-import { Call, type Address } from "@ethect/core";
+import { Effect } from "effect";
+import { Amount, Call, type Address } from "@ethect/core";
 import { Token } from "./contracts";
 
 // One program for the page: the server runs it, then the browser.
@@ -37,7 +37,7 @@ export const card = (token: Address.Address, spender: Address.Address, me: Addre
       Token(token).allowance(me, spender), // kept a minute
       Token(token).balanceOf(me), // not kept
     ]);
-    const show = (units: bigint) => BigDecimal.format(BigDecimal.make(units, decimals));
+    const show = (units: bigint) => Amount.format(units, decimals);
     return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
   });
 ```

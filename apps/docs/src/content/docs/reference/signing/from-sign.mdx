@@ -88,7 +88,8 @@ Signs 32 bytes, and gives the signature as hex:
   digest, fails with `"InvalidKey"`.
 - **A signature is made canonical.** An `s` in the upper half of the curve's order is put in
   the lower half, with its parity.
-- **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098.
+- **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098: read one
+  with [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) first.
 - **Nothing is asked of a node.** The program needs no `Transport`.
 
 ## Errors

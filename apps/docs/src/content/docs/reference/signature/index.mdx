@@ -75,8 +75,12 @@ that signature is its own.
 | [`Signature.fromHex(signature)`](/reference/signature/from-hex/) | function | Reads the 65 bytes of a signature as `r`, `s` and `yParity`. |
 | [`Signature.fromHexResult(signature)`](/reference/signature/from-hex/#fromhexresult) | function | The same, as a `Result`. |
 | [`Signature.toHex(signature)`](/reference/signature/from-hex/#tohex) | function | Writes `r`, `s` and `yParity` as 65 bytes. |
+| [`Signature.toCompact(signature)`](/reference/signature/to-compact/) | function | Writes them as 64 bytes (EIP-2098). |
+| [`Signature.fromCompact(compact)`](/reference/signature/to-compact/#fromcompact), [`Signature.fromCompactResult`](/reference/signature/to-compact/#fromcompactresult) | function | Reads those 64 bytes, as an `Effect` or as a `Result`. |
+| [`Signature.hashMessage(message)`](/reference/signature/hash-message/) | function | The digest a signer signs for a message (EIP-191). |
+| [`Signature.hashTypedData(data)`](/reference/signature/hash-message/#hashtypeddata) | function | The digest a signer signs for typed data (EIP-712). |
 | [`Signature.Signature`](/reference/signature/from-hex/#signature) | type | `r`, `s` and `yParity`. |
-| [`Signature.Error`](#failures) | error | What `recover*` and `fromHex` fail with. Its `_tag` is `"SignatureError"`. |
+| [`Signature.Error`](#failures) | error | What `recover*`, `hash*`, `fromHex` and `fromCompact` fail with. Its `_tag` is `"SignatureError"`. |
 
 ## A signature
 
@@ -107,11 +111,12 @@ signed.
 
 It is not read as an EIP-2098 compact signature, which packs the parity in the first bit of
 `s`. Read that way, the 64 bytes of a KMS would recover the wrong address half the time, with
-no failure. Unpack a compact signature to 65 bytes before you pass it.
+no failure. Read a compact signature with [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact),
+and pass what it gives.
 
 ## Failures
 
-`recover*` and `fromHex` fail with `Signature.Error`. It has a `message`, which says what was
+`recover*`, `hash*`, `fromHex` and `fromCompact` fail with `Signature.Error`. It has a `message`, which says what was
 wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
 
 ```ts {6-8}

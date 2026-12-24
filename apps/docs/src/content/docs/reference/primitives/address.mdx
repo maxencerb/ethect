@@ -31,13 +31,15 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`isAddress`](#isaddress) | function | Whether a value is a valid address string. |
 | [`checksum`](#checksum) | function | The EIP-55 form of an address, for display. |
 | [`equals`](#equals) | function | Whether two addresses are the same account. |
+| [`fromCreate`](#fromcreate) | function | The address of the contract an account creates, from its nonce. |
+| [`fromCreate2`](#fromcreate2) | function | The address of a contract created with `CREATE2`, from its salt and its code. |
 | [`zero`](#zero) | constant | The zero address. |
 | [`schema`](#schema) | schema | Decodes an address a person wrote to an `Address`. |
 | [`wireSchema`](#wireschema) | schema | Decodes an address a node or a wallet sent to an `Address`. |
 | [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
 | [`Address`](#address) | type | A validated, lowercase address. |
 | [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
-| [`InvalidAddressError`](#invalidaddresserror) | error | What `make` fails with. |
+| [`InvalidAddressError`](#invalidaddresserror) | error | What `make`, `fromCreate` and `fromCreate2` fail with. |
 
 ## Lowercase in memory, EIP-55 when written
 
@@ -230,6 +232,54 @@ const same = Address.equals(A, B); // true
 
 - **Parameters:** `self` (`Address.Address`), then `that` (`Address.Address`).
 - **Returns:** `boolean`. It is `self === that`, as a function.
+
+## fromCreate
+
+The address of the contract an account creates, before it exists: it depends on the account and
+on the nonce of the transaction, and on nothing else.
+
+```ts {8}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const nextContract = (from: Address.Address) =>
+  Effect.gen(function* () {
+    const nonce = yield* Eth.getTransactionCount(from, "pending");
+    return yield* Address.fromCreate({ from, nonce });
+  });
+```
+
+- **Parameters:** `from` (`Address.Address`), the account, and `nonce` (`number`), that of the
+  transaction. A contract that creates contracts has a nonce too, which starts at 1.
+- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`. It fails when the nonce is
+  not a whole number from 0.
+- **After the fact**, the receipt of a creation has it: `receipt.contractAddress`.
+
+## fromCreate2
+
+The address of a contract created with `CREATE2` (EIP-1014). It depends on who creates it, a
+salt and its code, so it is the same on every chain where those are.
+
+```ts {8}
+import { Effect } from "effect";
+import { Address, Hash, Hex } from "@ethect/core";
+
+const poolOf = (factory: Address.Address, id: Hex.Hex, initCode: Hex.Hex) =>
+  Effect.gen(function* () {
+    const salt = Hex.padStart(id, 32);
+    const initCodeHash = yield* Hash.keccak256Hex(initCode);
+    return yield* Address.fromCreate2({ from: factory, salt, initCodeHash });
+  });
+```
+
+- **`from`** (`Address.Address`): the contract that runs `CREATE2`, most often a factory. It is
+  not the account that sends the transaction.
+- **`salt`** (`Hex.Hex`): 32 bytes. A shorter one fails: say where the zeros go, with
+  [`Hex.padStart`](/reference/primitives/hex/#padstart).
+- **`initCodeHash`** (`Hash.Hash`): the Keccak-256 of the bytecode followed by the encoded
+  arguments of the constructor.
+- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`.
 
 ## zero
 

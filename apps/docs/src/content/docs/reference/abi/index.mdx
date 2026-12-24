@@ -49,6 +49,7 @@ const program = Effect.gen(function* () {
 | [`Abi.schema(type)`](#abischema-and-abifromschema) | function | The Effect `Schema` of a type, from the value you use to the plain ABI value. |
 | [`Abi.fromSchema(schema)`](#abischema-and-abifromschema) | function | A type of a `Schema` built on the Schema of a type: a brand, a check, a transformation. |
 | [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
+| [`Abi.encodePacked(types, values)`](/reference/abi/encode-packed/) | function | Values packed with no padding: `abi.encodePacked`. |
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | [`Abi.parse(signatures)`](/reference/abi/parse/) | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
@@ -269,6 +270,6 @@ const WeiAmount = Abi.uint256.pipe(
 
 | Not here | Use instead |
 | --- | --- |
-| `abi.encodePacked` | Nothing yet. Packed encoding has no decoder, and it is not what a call carries. |
+| `abi.encodePacked` | [`Abi.encodePacked`](/reference/abi/encode-packed/). It has no decoder: packed bytes do not say where a value ends. |
 | The `function` type | `Abi.bytes24`: an address followed by a selector. |
 | Fixed-point numbers, `fixed` and `ufixed` | Nothing: Solidity cannot assign to them, and no ABI in use has one. |
