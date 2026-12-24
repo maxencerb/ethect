@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber } from "effect";
+import { Clock, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { FrameSigner, FrameTx } from "../../src/experimental.ts";
 import { Block, type Hex, Tx } from "../../src/index.ts";
@@ -7,12 +7,14 @@ import { ok } from "../crypto/keys.ts";
 import * as Node from "./node.ts";
 
 // Whatever a program, its node and the chain do, in any order: a payment is paid once at most, and
-// no payment takes the place of one that waits, unless the program asked for its nonce. Each seed
+// no payment takes the place of one that waits, unless the program asked for its nonce. "Dropped" is
+// only said of one that never will be paid. On half of the seeds two nodes answer, one of them late
+// and without the pool, and some payments have a time limit. Each seed
 // is a sequence of steps. One that fails says its seed and its steps:
 // `SEED=17 vp test run test/experimental/sequences.test.ts` runs it alone.
 
 /** The first seed of each test, of ten. */
-const GROUPS = [1, 11, 21, 31];
+const GROUPS = [1, 11, 21, 251];
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -59,19 +61,37 @@ interface Payment {
   pending: Tx.Pending | undefined;
   /** The program asked for something else at its nonce. */
   isGivenUp: boolean;
+  /** Whether it has a time limit. */
+  readonly isShort: boolean;
 }
 
+const known = new Map<Hex.Hex, { readonly nonce: number; readonly value: bigint }>();
 const read = (raw: Hex.Hex) => {
+  const had = known.get(raw);
+  if (had !== undefined) return had;
   const { nonce, frames } = ok(FrameTx.parseResult(raw));
-  return { nonce: Number(nonce), value: frames.find(({ mode }) => mode === "sender")!.value };
+  const { value } = frames.find(({ mode }) => mode === "sender")!;
+  const found = { nonce: Number(nonce), value };
+  known.set(raw, found);
+  return found;
 };
 
 const Alice = FrameSigner.privateKey(Node.key);
+const Short = FrameSigner.privateKey(Node.key, { expiresIn: "40 seconds" });
+
+/** How late the second node is, in milliseconds. */
+const LATE = [500, 1500, 3000, 13_000];
 
 const run = (seed: number, countsPool: boolean) =>
   Effect.gen(function* () {
     const draw = random(seed);
-    const node = Node.make({ countsPool });
+    // drawn beside the steps: a seed has the same ones with one node
+    const views = random(seed + 1_000_000);
+    const late = seed % 2 === 0 ? LATE[views(LATE.length)]! : 0;
+    let isWell = false;
+    const node = Node.make({ countsPool, behind: () => (isWell || views(2) === 0 ? 0 : late) });
+    // the clock and the chain say the same time at first
+    yield* TestClock.setTime(node.time() * 1000);
     const said: Array<string> = [];
     const payments: Array<Payment> = [];
     /** Values sent at a nonce the program chose. */
@@ -80,16 +100,19 @@ const run = (seed: number, countsPool: boolean) =>
     const waits: Array<Fiber.Fiber<unknown, unknown>> = [];
     let price = 2n * 10n ** 9n;
 
-    const start = <A, E>(effect: Effect.Effect<A, E, any>) =>
+    const start = <A, E>(effect: Effect.Effect<A, E, any>, signer = Alice) =>
       // each one is a signer of its own, on the one transport
-      Effect.forkChild(effect.pipe(Effect.provide(Alice), node.provide) as Effect.Effect<A, E>, {
+      Effect.forkChild(effect.pipe(Effect.provide(signer), node.provide) as Effect.Effect<A, E>, {
         startImmediately: true,
       });
-    const nonceOf = (payment: Payment) =>
-      node
-        .asked("eth_sendRawTransaction")
-        .map(([raw]) => read(raw))
-        .findLast(({ value }) => value === payment.value)?.nonce;
+    /** What was last sent of a payment. */
+    const lastOf = (payment: Payment) => {
+      const raws = node.asked("eth_sendRawTransaction").map(([raw]) => raw as Hex.Hex);
+      const raw = raws.findLast((raw) => read(raw).value === payment.value);
+      return raw === undefined ? undefined : Node.readOf(raw);
+    };
+    const nonceOf = (payment: Payment) => lastOf(payment)?.nonce;
+    let wrong: string | undefined;
 
     const submit = Effect.fnUntraced(function* (payment: Payment, nonce?: number) {
       if (nonce !== undefined) chosen.add(`${payment.value} ${nonce}`);
@@ -108,7 +131,7 @@ const run = (seed: number, countsPool: boolean) =>
           }),
         ),
       );
-      const fiber = yield* start(effect);
+      const fiber = yield* start(effect, payment.isShort ? Short : Alice);
       if (payment.told === "nothing" && payment.pending === undefined) sending.set(payment, fiber);
     });
     const fresh = (): Payment => {
@@ -117,6 +140,7 @@ const run = (seed: number, countsPool: boolean) =>
         told: "nothing",
         pending: undefined,
         isGivenUp: false,
+        isShort: late > 0 && views(3) === 0,
       };
       payments.push(payment);
       return payment;
@@ -131,8 +155,13 @@ const run = (seed: number, countsPool: boolean) =>
               ? undefined
               : exit.cause.reasons.find((each) => each._tag === "Fail")?.error;
             if (Exit.isSuccess(exit)) payment.told = "included";
-            else if (error?._tag === "TxDropped") payment.told = "over";
-            else if (error?._tag === "TxLost") payment.told = "lost";
+            else if (error?._tag === "TxDropped") {
+              payment.told = "over";
+              const { nonce, until } = lastOf(payment)!;
+              const isOver = until !== undefined && node.time() > until;
+              const where = `seed ${seed}, countsPool ${countsPool}: ${said.join(" ")}`;
+              if (!isOver && node.mines() <= nonce) wrong ??= `dropped too early: ${where}`;
+            } else if (error?._tag === "TxLost") payment.told = "lost";
           }),
         ),
       );
@@ -144,6 +173,7 @@ const run = (seed: number, countsPool: boolean) =>
     let looked = 0;
     const check = () => {
       const where = `seed ${seed}, countsPool ${countsPool}: ${said.join(" ")}`;
+      assert.isUndefined(wrong);
       const paid = [...node.mined().values()].map((raw) => read(raw).value);
       assert.strictEqual(new Set(paid).size, paid.length, `paid twice: ${where}`);
       for (; looked < node.accepted.length; looked += 1) {
@@ -151,15 +181,29 @@ const run = (seed: number, countsPool: boolean) =>
         const { nonce, value } = read(raw);
         if (chosen.has(`${value} ${nonce}`)) continue;
         if (instead !== undefined) {
-          assert.strictEqual(read(instead).value, value, `one that waits was replaced: ${where}`);
+          const { until } = Node.readOf(instead);
+          const isOver = until !== undefined && node.time() > until;
+          const isIts = read(instead).value === value;
+          // A late node says that it does not have what was cut, nor what that was to replace: the
+          // nonce goes to the next one. One of them is paid.
+          const { told, isGivenUp } = payments[Number(read(instead).value) - 1]!;
+          const isCut = late > 0 && (told === "cut" || isGivenUp);
+          assert.isTrue(isIts || isOver || isCut, `one that waits was replaced: ${where}`);
         }
         // what the node took before at this nonce, and lost: the program was told
         for (const before of node.accepted.slice(0, looked)) {
           const old = read(before.raw);
           if (old.nonce !== nonce || old.value === value) continue;
           const payment = payments[Number(old.value) - 1]!;
+          const { until } = Node.readOf(before.raw);
+          if (until !== undefined && node.time() > until) continue;
+          // these bytes left before those did, and arrived late: nobody can take them back
+          const asked = node.asked("eth_sendRawTransaction").map(([each]) => each);
+          if (asked.lastIndexOf(raw) < asked.indexOf(before.raw)) continue;
+          // a wait said that what this one replaced is lost, and with it whatever has its nonce
+          const isLost = payments.some((each) => each.told === "lost" && nonceOf(each) === nonce);
           assert.isTrue(
-            payment.isGivenUp || payment.told !== "nothing",
+            payment.isGivenUp || payment.told !== "nothing" || isLost,
             `the nonce ${nonce} of ${old.value} went to ${value} without a word: ${where}`,
           );
         }
@@ -172,7 +216,8 @@ const run = (seed: number, countsPool: boolean) =>
         const old = one(payments.filter(({ pending, told }) => pending && told === "nothing"));
         const nonce = old && nonceOf(old);
         if (old === undefined || nonce === undefined) return Effect.void;
-        old.isGivenUp = true;
+        // and with it whatever took that nonce since: a transaction may be replaced twice
+        for (const each of payments) if (nonceOf(each) === nonce) each.isGivenUp = true;
         return submit(fresh(), nonce);
       },
       payAgain: () => {
@@ -193,8 +238,8 @@ const run = (seed: number, countsPool: boolean) =>
           ? Effect.void
           : Effect.map(start(wait(payment)), (fiber) => waits.push(fiber));
       },
-      mine: () => Effect.sync(node.mine),
-      another: () => Effect.sync(node.mineAnother),
+      mine: () => Effect.map(Clock.currentTimeMillis, node.mine),
+      another: () => Effect.map(Clock.currentTimeMillis, (now) => node.mineAnother(now)),
       reorg: () => Effect.sync(() => node.reorganize(1 + draw(2))),
       forget: () => Effect.sync(node.forget),
       refuse: () =>
@@ -238,6 +283,7 @@ const run = (seed: number, countsPool: boolean) =>
     // the node is well from now on: every send ends, and so does every wait
     said.push("END");
     node.settle();
+    isWell = true;
     for (let round = 0; round < 60 && (round < 4 || sending.size > 0); round += 1) {
       yield* TestClock.adjust("6 seconds");
       node.mine();
@@ -293,5 +339,31 @@ describe("a signer of frame transactions: whatever happens, in any order", () =>
         }),
       );
     }
+  }
+
+  // the reaction of a program to "dropped" is to send the payment again
+  for (const late of [500, 1500, 3000]) {
+    it.effect(`two nodes at one address, one ${late} ms late: 60 payments, each paid once`, () =>
+      Effect.gen(function* () {
+        for (let seed = 1; seed <= 60; seed += 1) {
+          const draw = random(seed);
+          const node = Node.make({ behind: () => (draw(2) === 0 ? 0 : late) });
+          const sending = yield* Tx.send({ to: Node.at("a1"), value: 1n }).pipe(
+            Effect.retry({ while: ({ _tag }) => _tag === "TxDropped", times: 3 }),
+            Effect.provide(Alice),
+            node.provide,
+            Effect.provideService(Block.Interval, "1 second"),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* TestClock.adjust(5000 + draw(1000));
+          for (let mined = 0; mined < 4; mined += 1) {
+            node.mine(yield* Clock.currentTimeMillis);
+            for (let step = 0; step < 16; step += 1) yield* TestClock.adjust("750 millis");
+          }
+          assert.strictEqual(node.mined().size, 1, `seed ${seed}`);
+          yield* Fiber.join(sending);
+        }
+      }),
+    );
   }
 });

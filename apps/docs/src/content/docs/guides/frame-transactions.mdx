@@ -124,9 +124,9 @@ const Me = Layer.unwrap(
 );
 ```
 
-Once the time is over, `Tx.send` fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped).
-That transaction will never be in a block. Send it again. In a longer list, `receipts` holds the
-calls that already went through.
+When a block is 24 seconds past that time, `Tx.send` fails with
+[`Tx.Dropped`](/reference/tx/failures/#txdropped). That transaction will never be in a block. Send it
+again. In a longer list, `receipts` holds the calls that already went through.
 
 ## Say which calls go together
 

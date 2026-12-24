@@ -19,17 +19,26 @@ export type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
   count: number,
 ) => Effect.Effect<A | N, E, R>;
 
+/** A transaction that is ready to leave. */
+interface Signed {
+  readonly hash: Hash.Hash;
+  readonly raw: Hex.Hex;
+  /** The last second it may be in a block, when it says one. */
+  readonly until?: bigint | undefined;
+}
+
 /**
  * Hands over what `sign` gives. It is kept, to be sent again if the node forgets it, or never got
- * it: beside a later send, or by a wait on this transport. It takes `count` nonces. `content` is
- * what it does, when another may be sent in its place.
+ * it: beside a later send, or by a wait on this transport. Not once a block is past `until`, the
+ * last second it may be in one. It takes `count` nonces. `content` is what it does, when another may
+ * be sent in its place.
  */
 export const handed =
   <N extends undefined>(place: Place<N>) =>
   <E, R>(
     counter: Counter.Counter,
     nonce: number,
-    sign: Effect.Effect<{ readonly hash: Hash.Hash; readonly raw: Hex.Hex }, E, R>,
+    sign: Effect.Effect<Signed, E, R>,
     content?: Hash.Hash,
     count = 1,
   ) =>
@@ -38,8 +47,9 @@ export const handed =
       /**
        * What is kept of it. In doubt, the next look sends it again if the node has not got it.
        */
-      const kept = (hash: Hash.Hash, raw: Hex.Hex, isTaken: boolean, now: number) => ({
+      const kept = ({ hash, raw, until }: Signed, isTaken: boolean, now: number) => ({
         ...(content !== undefined && { content }),
+        ...(until !== undefined && { until }),
         hash,
         ...(shown
           ? { raw, at: isTaken ? now : Number.NEGATIVE_INFINITY }
@@ -58,11 +68,11 @@ export const handed =
         counter,
         nonce,
         Effect.fnUntraced(function* (leaves) {
-          const { hash: signed, raw } = yield* sign;
-          leaves(kept(signed, raw, false, 0));
-          const { hash, doubt } = yield* deliver({ hash: signed, raw });
+          const signed = yield* sign;
+          leaves(kept(signed, false, 0));
+          const { hash, doubt } = yield* deliver(signed);
           const now = yield* Clock.currentTimeMillis;
-          return { ...kept(hash, raw, doubt === undefined, now), doubt };
+          return { ...kept({ ...signed, hash }, doubt === undefined, now), doubt };
         }),
         count,
       );

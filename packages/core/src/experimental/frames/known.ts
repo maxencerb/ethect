@@ -110,6 +110,12 @@ export const has = (
 ): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
   Effect.map(ask(getTransaction(hash)), (found) => found !== null);
 
+/** Whether a transaction is in a block, whatever its shape. */
+export const isMined = (
+  hash: Hash.Hash,
+): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
+  Effect.map(ask(getReceipt(hash)), (found) => found !== null);
+
 /** The transaction of a hash: none when the node does not know it. */
 export const transaction = (
   hash: Hash.Hash,

@@ -1,11 +1,14 @@
 /**
  * A node that runs frame transactions, as far as a program sees: it counts nonces, takes the
  * bytes, simulates calls and gives receipts, in the shapes geth has. What each call does is
- * said by the test, by the address it goes to. Blocks are mined when the test says so.
+ * said by the test, by the address it goes to. Blocks are mined when the test says so, twelve
+ * seconds apart, whatever the clock says.
  */
-import { Effect, Redacted } from "effect";
+import { Clock, Effect, Redacted } from "effect";
+import { keccak256, parseTransaction } from "viem";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import { FrameTx } from "../../src/experimental.ts";
+import { EXPIRY_VERIFIER } from "../../src/experimental/frames/protocol.ts";
 import {
   Address,
   Block,
@@ -151,7 +154,59 @@ export interface Options {
   readonly simulates?: "nothing" | "less";
   /** Whether its count of what is pending has what waits in its pool. Some say what is mined. */
   readonly countsPool?: boolean;
+  /** Whether a transaction whose time is over leaves its pool. */
+  readonly evicts?: boolean;
+  /**
+   * How many milliseconds the node that answers a request is behind, for an address with two of
+   * them. One that is behind has no pool. What is sent reaches the first one.
+   */
+  readonly behind?: (method: string, params: ReadonlyArray<unknown>) => number;
+  /** Whether it no longer has the state of the blocks before the last one. */
+  readonly prunes?: boolean;
 }
+
+/** More transactions than any test prepares: a send that never ends would hang the test. */
+const MOST = 1000;
+
+/** What is known of the bytes of a transaction: they are read once. */
+const known = new Map<Hex.Hex, Read>();
+interface Read {
+  readonly nonce: number;
+  readonly hash: Hash.Hash;
+  /** The most it pays. */
+  readonly pays: bigint;
+  readonly until?: bigint | undefined;
+}
+const frameOf = (raw: Hex.Hex): Read => {
+  const transaction = ok(FrameTx.parseResult(raw));
+  const { nonce, maxFee, frames } = transaction;
+  const end = frames.find(({ target }) => target === EXPIRY_VERIFIER);
+  const hash = ok(FrameTx.hashResult(transaction));
+  return { nonce: Number(nonce), hash, pays: maxFee, until: end && BigInt(end.data) };
+};
+/** One that a key signed. */
+const ordinaryOf = (raw: Hex.Hex): Read => {
+  const { nonce = 0, gas = 0n, maxFeePerGas = 0n } = parseTransaction(raw);
+  return { nonce, hash: keccak256(raw), pays: gas * maxFeePerGas };
+};
+/** What is read of the bytes of a transaction. */
+export const readOf = (raw: Hex.Hex): Read => {
+  const read = known.get(raw) ?? (raw.startsWith("0x06") ? frameOf(raw) : ordinaryOf(raw));
+  known.set(raw, read);
+  return read;
+};
+/** A transaction another program sent: a node gives it in the shape of reth. */
+const wireOther = (nonce: number) => ({
+  type: "0x6",
+  hash: `0x${nonce.toString(16).padStart(64, "f")}`,
+  chainId: hex(CHAIN),
+  nonce: hex(nonce),
+  from: alice.address,
+  frames: [],
+  maxFee: "0x1",
+  maxPriorityFeePerGas: "0x1",
+  blobVersionedHashes: [],
+});
 
 export const make = ({
   does = () => PLAIN,
@@ -159,6 +214,9 @@ export const make = ({
   chainId = CHAIN,
   simulates,
   countsPool = true,
+  evicts = true,
+  behind = () => 0,
+  prunes = false,
 }: Options = {}) => {
   const chain = MockChain.make({ length: 10, chainId });
   const pool = new Map<string, Hex.Hex>();
@@ -169,31 +227,73 @@ export const make = ({
   let silent = false;
   let refuses: { readonly code: number; readonly message: string } | undefined;
   const requests: Array<readonly [method: string, params: ReadonlyArray<any>]> = [];
+  let simulations = 0;
   let count = nonce;
   /** What the node took in its pool, and what each one took the place of, in order. */
   const accepted: Array<{ readonly raw: Hex.Hex; readonly instead: Hex.Hex | undefined }> = [];
 
-  const nonces = new Map<Hex.Hex, number>();
-  const nonceOf = (raw: Hex.Hex) => {
-    const nonce = nonces.get(raw) ?? Number(ok(FrameTx.parseResult(raw)).nonce);
-    nonces.set(raw, nonce);
-    return nonce;
+  const nonceOf = (raw: Hex.Hex) => readOf(raw).nonce;
+  /**
+   * The nonces another program used. After a reorg, what it sent there is mined again. The code of
+   * the account may use one too, and then no transaction has it.
+   */
+  const others = new Map<number, "sent" | "code">();
+  /** The block in which each nonce was used, and when each block was mined. */
+  const usedIn = new Map<number, bigint>();
+  const minedAt = new Map<bigint, number>();
+  /** Whether the time of a transaction is over at a block. */
+  const isPast = (raw: Hex.Hex, { timestamp } = chain.at()) => {
+    const { until } = readOf(raw);
+    return until !== undefined && timestamp > until;
   };
-  /** The nonces another program used. After a reorg, what it sent there is mined again. */
-  const others = new Set<number>();
   /** Those of the pool a block can take, nothing missing below them, and the count after it. */
-  const ready = () => {
+  const ready = (isMined = false) => {
     const found: Array<readonly [hash: string, raw: Hex.Hex]> = [];
     for (let nonce = count; ; nonce += 1) {
       if (others.has(nonce)) continue;
-      const next = [...pool].find(([, raw]) => nonceOf(raw) === nonce);
+      const next = [...pool].find(([, raw]) => nonceOf(raw) === nonce && !(isMined && isPast(raw)));
       if (next === undefined) return { found, next: nonce };
       found.push(next);
     }
   };
   /** What a block left behind is in the pool no more. */
   const clean = () => {
-    for (const [hash, raw] of pool) if (nonceOf(raw) < count) pool.delete(hash);
+    for (const [hash, raw] of pool) {
+      if (nonceOf(raw) < count || (evicts && isPast(raw))) pool.delete(hash);
+    }
+  };
+  /** One more block, after which the count is `next`. */
+  const counted = (next: number, now = Number.NEGATIVE_INFINITY) => {
+    const { number } = chain.at();
+    for (let nonce = count; nonce < next; nonce += 1) usedIn.set(nonce, number);
+    minedAt.set(number, now);
+    count = next;
+    clean();
+  };
+  /** The count of the account after a block. */
+  const countAt = (block: bigint) => {
+    let at = nonce;
+    while (at < count && usedIn.get(at)! <= block) at += 1;
+    return at;
+  };
+  /** Where a transaction is. */
+  const placeOf = (block?: Block.Head, index = 0) => ({
+    blockHash: block?.hash ?? null,
+    blockNumber: block === undefined ? null : hex(block.number),
+    transactionIndex: block === undefined ? null : hex(index),
+  });
+  /** The transactions of a block, as the node writes them. */
+  const transactionsOf = (block: bigint) => {
+    const place = chain.at(Number(block));
+    return [...usedIn]
+      .filter(([nonce, at]) => at === block && nonce < count)
+      .flatMap(([nonce]): ReadonlyArray<object> => {
+        const other = others.get(nonce);
+        if (other !== undefined) return other === "sent" ? [wireOther(nonce)] : [];
+        const own = [...mined].find(([, { raw }]) => nonceOf(raw) === nonce);
+        return own === undefined ? [] : [wireTransaction(own[0], own[1].raw)];
+      })
+      .map((transaction, index) => ({ ...transaction, ...placeOf(place, index) }));
   };
 
   const receiptOf = (hash: string, { raw, block }: { raw: Hex.Hex; block: Block.Head }) => {
@@ -235,19 +335,42 @@ export const make = ({
     };
   };
 
-  const answer = (method: string, params: ReadonlyArray<any>): unknown => {
+  /** The last block the node that answers has, and whether it is the first one. */
+  const seenBy = (late: number, now: number) => {
+    let { number } = chain.at();
+    while (late > 0 && (minedAt.get(number) ?? Number.NEGATIVE_INFINITY) + late > now) number -= 1n;
+    return number;
+  };
+  const answer = (method: string, params: ReadonlyArray<any>, now: number): unknown => {
+    const late = method === "eth_sendRawTransaction" ? 0 : behind(method, params);
+    const head = seenBy(late, now);
+    const hasPool = late === 0;
     switch (method) {
-      case "eth_getTransactionCount":
-        return hex(params[1] === "pending" && countsPool ? ready().next : count);
+      case "eth_getTransactionCount": {
+        const [, block = "latest"] = params;
+        if (block === "pending" && hasPool && countsPool) return hex(ready().next);
+        if (block === "pending" || block === "latest") return hex(countAt(head));
+        if (BigInt(block) > head) return refusal("header not found");
+        if (prunes && BigInt(block) < head) return refusal("missing trie node: state is pruned");
+        return hex(countAt(BigInt(block)));
+      }
+      case "eth_blockNumber":
+        return hex(head);
       case "eth_getCode":
         return "0x60";
+      case "eth_estimateGas":
+        return "0x5208";
       case "eth_maxPriorityFeePerGas":
         return "0x5f5e100";
       case "eth_getBlockByNumber": {
-        const block = chain.answer(method, params);
-        return block === null ? null : { ...block, baseFeePerGas: "0x3b9aca00" };
+        const number = params[0] === "latest" ? head : BigInt(params[0]);
+        const block = number > head ? null : chain.answer(method, [hex(number)]);
+        if (block === null) return null;
+        const transactions = params[1] === true ? transactionsOf(number) : [];
+        return { ...block, baseFeePerGas: "0x3b9aca00", transactions };
       }
       case "eth_simulateV1":
+        if ((simulations += 1) > MOST) throw new Error("a send prepares its transaction for ever");
         return params[0].blockStateCalls.map(({ calls }: any) =>
           simulated(
             chain.wireAt(),
@@ -259,27 +382,32 @@ export const make = ({
           ),
         );
       case "eth_getTransactionByHash": {
-        const raw = pool.get(params[0]) ?? mined.get(params[0])?.raw;
+        const found = mined.get(params[0]);
+        const isSeen = found !== undefined && found.block.number <= head;
+        const raw = isSeen ? found.raw : hasPool ? pool.get(params[0]) : undefined;
         if (raw === undefined) return null;
         const { maxFee, ...rest } = wireTransaction(params[0], raw);
-        return { ...rest, [later ? "maxCost" : "maxFee"]: maxFee };
+        const place = placeOf(isSeen ? found.block : undefined);
+        return { ...rest, ...place, [later ? "maxCost" : "maxFee"]: maxFee };
       }
       case "eth_getTransactionReceipt": {
         const found = mined.get(params[0]);
-        return found === undefined ? null : receiptOf(params[0], found);
+        return found === undefined || found.block.number > head
+          ? null
+          : receiptOf(params[0], found);
       }
       case "eth_sendRawTransaction": {
         const raw = params[0] as Hex.Hex;
-        const nonce = nonceOf(raw);
-        const hash = ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw))));
+        const { nonce, hash } = readOf(raw);
         if (pool.has(hash)) return refusal("already known");
+        if (isPast(raw)) return refusal("invalid frame execution: expiry deadline passed");
         if (nonce < count || others.has(nonce))
           return refusal(`nonce too low: next nonce ${count}, tx nonce ${nonce}`);
         // one at a nonce: the last one takes the place of the one before it
         const other = [...pool].find(([, each]) => nonceOf(each) === nonce);
         if (other !== undefined) {
-          const [price, old] = [raw, other[1]].map((each) => ok(FrameTx.parseResult(each)).maxFee);
-          if (price! < old!) return refusal("replacement transaction underpriced");
+          if (readOf(raw).pays < readOf(other[1]).pays)
+            return refusal("replacement transaction underpriced");
           pool.delete(other[0]);
         }
         accepted.push({ raw, instead: other?.[1] });
@@ -296,6 +424,12 @@ export const make = ({
     accepted,
     /** The nonce it has nothing at: what is above it waits. */
     expects: () => ready().next,
+    /** How many transactions of the account are mined. */
+    mines: () => count,
+    /** The time of the last block, in seconds. */
+    time: () => Number(chain.at().timestamp),
+    /** The nonce and the hash of each transaction the node was sent, in order. */
+    sent: () => node.asked("eth_sendRawTransaction").map(([raw]) => readOf(raw)),
     /** The bytes that are in a block, by their hash. */
     mined: (): ReadonlyMap<string, Hex.Hex> =>
       new Map([...mined].map(([hash, { raw }]) => [hash, raw])),
@@ -323,37 +457,34 @@ export const make = ({
     answers: (does: boolean) => void (silent = !does),
     /** From now on, a field of a transaction has the name of a later text. */
     rename: () => void (later = true),
-    /** One more block, with every transaction that waits. */
-    mine: () => {
+    /** One more block, with every transaction that waits, at a time of the clock. */
+    mine: (now?: number) => {
       chain.mine();
-      const { found, next } = ready();
+      const { found, next } = ready(true);
       for (const [hash, raw] of found) mined.set(hash, { raw, block: chain.at() });
-      count = next;
-      clean();
+      counted(next, now);
     },
-    /** One more block, with a transaction of the account that another program sent. */
-    mineAnother: () => {
+    /** One more block, with none of what waits: it is full of others. */
+    mineFull: (now?: number) => {
       chain.mine();
-      others.add(count);
-      count += 1;
-      clean();
+      counted(count, now);
     },
-    /** One more block, where another transaction took the nonce of what waits. */
-    replace: () => {
+    /**
+     * One more block, in which another program used the next nonce of the account: with a
+     * transaction, or through the code of the account.
+     */
+    mineAnother: (now?: number, by: "sent" | "code" = "sent") => {
       chain.mine();
-      count += pool.size;
-      pool.clear();
+      others.set(count, by);
+      counted(count + 1, now);
     },
     /** The last ones that were mined are in no block again, and the node forgot them. */
     reorganize: (depth = 1) => {
       count = Math.max(nonce, count - depth);
-      for (const [hash, { raw }] of mined) {
-        if (ok(FrameTx.parseResult(raw)).nonce >= count) mined.delete(hash);
-      }
+      for (const [hash, { raw }] of mined) if (nonceOf(raw) >= count) mined.delete(hash);
     },
     /** The node has these bytes again. */
-    restore: (raw: Hex.Hex) =>
-      void pool.set(ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw)))), raw),
+    restore: (raw: Hex.Hex) => void pool.set(readOf(raw).hash, raw),
     /** The node forgets what waits. */
     forget: () => pool.clear(),
     chain,
@@ -370,8 +501,8 @@ export const make = ({
                     message: "the method eth_simulateV1 does not exist",
                   }),
                 )
-              : Effect.suspend(() => {
-                  const given = answer(method, params as ReadonlyArray<unknown>);
+              : Effect.flatMap(Clock.currentTimeMillis, (now) => {
+                  const given = answer(method, params as ReadonlyArray<unknown>, now);
                   return given instanceof RpcError.RpcError
                     ? Effect.fail(given)
                     : Effect.succeed(given);

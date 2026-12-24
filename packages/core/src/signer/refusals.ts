@@ -163,6 +163,7 @@ export const unnamed: ReadonlyArray<string> = [
   "invalid signature", // Besu
   "gas required exceeds allowance", // Geth: the account cannot pay the gas a call takes
   "unknown account", // Geth, which has no key of the account
+  "expiry deadline passed", // Geth, of a frame transaction (EIP-8141) whose time is over
   "cannot estimate gas", // ethers, in a wallet made with it
 ];
 
