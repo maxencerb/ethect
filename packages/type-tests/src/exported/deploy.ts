@@ -56,6 +56,25 @@ export const address = <E, M extends "payable" | "nonpayable", F>(
 ) => Deploy.address(deployment.pipe(Deploy.deterministic(salt)));
 export const deploying = <E>(deployment: Call.Creation<E>) =>
   deployment.pipe(Tx.send, Effect.flatMap(Deploy.deployed));
+// of an ABI imported as JSON, whose types are lost: through each verb
+declare const imported: Array<{ readonly type: string; readonly name?: string }>;
+export const deployImported = Deploy.fromJson(imported, "0x6001");
+export const importedOne = deployImported("Main", 1n);
+export const importedSent = importedOne.pipe(Tx.send, Effect.flatMap(Deploy.deployed));
+export const importedList = Tx.send([paid, importedOne]);
+export const importedPlan = Tx.plan([paid, importedOne]);
+export const importedPending = Tx.submit(importedOne);
+export const importedRun = Tx.simulate([paid, importedOne]);
+export const importedPaid = importedOne.pipe(Tx.value(1n));
+export const importedThere = importedPaid.pipe(Deploy.deterministic(salt));
+export const importedFound = Deploy.find(importedThere);
+
+// over a deployment that takes ether or not
+export const sending = <E, M extends "payable" | "nonpayable">(deployment: Call.Creation<E, M>) =>
+  deployment.pipe(Tx.send);
+export const all = (deployments: ReadonlyArray<Call.Creation<unknown, "payable" | "nonpayable">>) =>
+  Effect.flatMap(Tx.send(deployments), Effect.forEach(Deploy.deployed));
+
 export const named: Deploy.FromJson<typeof vault> = deployVault;
 export const texts: Deploy.Parsed<["constructor(uint256 cap)"]> = Deploy.parse(
   ["constructor(uint256 cap)"],
