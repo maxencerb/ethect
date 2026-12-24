@@ -10,6 +10,7 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import { Wallets } from "./service.ts";
 
 export { browser } from "./browser.ts";
+export { revoking } from "./revoking.ts";
 export { Wallets } from "./service.ts";
 export { all, map, of } from "./sources.ts";
 

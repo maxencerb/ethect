@@ -11,6 +11,8 @@ type Needy = Layer.Layer<Wallets.Wallets, Signer.Error, HttpClient.HttpClient>;
 
 export const Every = Wallets.all(Wallets.browser, Phone);
 export const Hosted = Phone.pipe(Wallets.map((wallet) => ({ ...wallet, host: true })));
+export const Forgetting = Phone.pipe(Wallets.map(Wallets.revoking));
+export const forgetful = (wallet: Wallets.Wallet) => Wallets.revoking(wallet);
 export const Together = Wallets.all(Hosted, Wallets.of([])).pipe(
   Wallets.map((wallet) => ({ ...wallet, disconnect: Effect.void })),
 );
