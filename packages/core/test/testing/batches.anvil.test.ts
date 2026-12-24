@@ -4,7 +4,7 @@
  */
 import { assert } from "@effect/vitest";
 import { Effect, type Scope } from "effect";
-import { type Address, Err, Revert, Signer, type Transport, Tx } from "../../src/index.ts";
+import { type Address, Err, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { Failed, Probe } from "../contract/definitions.ts";
@@ -150,6 +150,30 @@ for (const [name, provided] of Object.entries(signers)) {
         assert.strictEqual(yield* Probe(probe).value(), 4n);
         assert.strictEqual(yield* codeOf, chosen);
       }).pipe(provided, quickly),
+    );
+
+    it.effect("mined while its status is read, the code is back once the wait ends", () =>
+      Effect.gen(function* () {
+        const node = yield* Transport.Transport;
+        const probe = yield* deploy(CompiledProbe);
+        yield* Chain.automine(false);
+        // a status asks for the receipt twice: the block comes between the two
+        let asked = 0;
+        const between = Transport.Transport.of({
+          ...node,
+          request: (method, params) =>
+            method === "eth_getTransactionReceipt" && ++asked === 2
+              ? Effect.andThen(node.request("anvil_mine", []), node.request(method, params))
+              : node.request(method, params),
+        });
+        yield* Effect.gen(function* () {
+          const pending = yield* sets(probe, 7n, 8n);
+          asked = 0;
+          yield* Tx.wait(pending);
+          assert.isAtLeast(asked, 2);
+          assert.strictEqual(yield* codeOf, "0x");
+        }).pipe(provided, Effect.provideService(Transport.Transport, between));
+      }).pipe(quickly),
     );
 
     it.effect("two that revert one after the other each say why, and a third one runs", () =>
