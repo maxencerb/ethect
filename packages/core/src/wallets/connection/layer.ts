@@ -49,7 +49,7 @@ import { type Asking, type Kept, leaving, type Open, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
 import { Connection, noWallet } from "./service.ts";
 import { type Connected, disconnected, remembered, type State } from "./state.ts";
-import { type Answer, answer, chainId as whichChain, over, switchTo } from "./wallet.ts";
+import { type Answer, answer, over, soonChainId, switchTo } from "./wallet.ts";
 
 // An event carries what the request of the same name answers.
 const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
@@ -67,6 +67,8 @@ export const layer = (
     Effect.gen(function* () {
       const wallets = yield* Wallets;
       const scope = yield* Effect.scope;
+      // For what an event of the wallet starts: with the clock and the loggers of the app.
+      const run = Effect.runForkWith(yield* Effect.context<never>());
       const kept = yield* SubscriptionRef.make<Kept>({
         settled: remembered(options.initial ?? disconnected),
       });
@@ -99,7 +101,8 @@ export const layer = (
       /**
        * The wallet of a session says its chain changed. MetaMask says it up to a second after it
        * answered, and says nothing of a chain it left at once. So while an answer waits for its
-       * event, one that says another chain is either late or the user's doing: the wallet is asked.
+       * event, one that says another chain is either late or the user's doing: the wallet is asked,
+       * for as long as it is the connected one. With no answer in 3 seconds, the event is believed.
        */
       const moved = Effect.fnUntraced(function* (session: Open, chainId: number) {
         const before = yield* SubscriptionRef.modify(kept, (now): [number | undefined, Kept] => {
@@ -113,19 +116,26 @@ export const layer = (
             : [undefined, { ...now, settled: { ...settled, chainId }, unsaid: left }];
         });
         if (before === undefined) return;
-        const is = yield* Effect.orElseSucceed(over(session.provider)(whichChain), () => chainId);
-        yield* change((now) =>
-          // Unless the wallet said something else meanwhile.
-          now.session === session &&
-          now.settled.status === "connected" &&
-          now.settled.chainId === before
-            ? {
-                ...now,
-                settled: { ...now.settled, chainId: is },
-                // The event was the last one: those that did not come never will.
-                unsaid: is === chainId ? 0 : (now.unsaid ?? 0),
-              }
-            : now,
+        const asked = Effect.orElseSucceed(
+          over(session.provider)(soonChainId("3 seconds")),
+          () => chainId,
+        );
+        const settle = (is: number) =>
+          change((now) =>
+            // Unless the wallet said something else meanwhile.
+            now.session === session &&
+            now.settled.status === "connected" &&
+            now.settled.chainId === before
+              ? {
+                  ...now,
+                  settled: { ...now.settled, chainId: is },
+                  // The event was the last one: those that did not come never will.
+                  unsaid: is === chainId ? 0 : (now.unsaid ?? 0),
+                }
+              : now,
+          );
+        yield* Effect.flatMap(asked, settle).pipe(
+          Effect.forkIn(session.scope, { startImmediately: true }),
         );
       });
 
@@ -159,21 +169,21 @@ export const layer = (
       const hear = (session: Open) =>
         listen(session.provider, {
           accountsChanged: (payload) =>
-            void Effect.runFork(
+            void run(
               Option.match(accountsOf(payload), {
                 onNone: () => Effect.void,
                 onSome: holds(session),
               }),
             ),
           chainChanged: (payload) =>
-            void Effect.runFork(
+            void run(
               Option.match(chainOf(payload), {
                 onNone: () => Effect.void,
                 onSome: (chainId) => moved(session, chainId),
               }),
             ),
           // It lasts as long as the layer, not as the wallet: closing the session is its to do.
-          disconnect: () => void Effect.runFork(Effect.forkIn(lost(session), scope)),
+          disconnect: () => void run(Effect.forkIn(lost(session), scope)),
         });
 
       /**

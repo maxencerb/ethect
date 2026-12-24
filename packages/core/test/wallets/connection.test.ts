@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { type Address, Chain, Connection, Signer, Signing, Wallets } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -1179,6 +1179,60 @@ describe("Connection: a chain changed for a signature", () => {
       assert.strictEqual(yield* chainOf, 8453);
     }).pipe(signing),
   );
+
+  /** A wallet that switched to Optimism and said nothing of it, and answers no request since. */
+  const stuck = Effect.gen(function* () {
+    const answers = ["0x1", "0xa"].map((chainId) => Effect.succeed(chainId));
+    const { provider } = on(1, {
+      eth_requestAccounts: gives([alice]),
+      eth_chainId: () => answers.shift() ?? Effect.never,
+    });
+    yield* Connection.connect(listed("stuck.wallet", provider));
+    yield* Connection.switchChain(10);
+    return provider;
+  });
+
+  it.effect("believes the event of a wallet that never answers, after 3 seconds", () =>
+    Effect.gen(function* () {
+      const provider = yield* stuck;
+      provider.emit("chainChanged", "0x2105");
+      yield* TestClock.adjust("2900 millis");
+      assert.strictEqual(yield* chainOf, 10);
+      yield* TestClock.adjust("100 millis");
+      assert.strictEqual(yield* chainOf, 8453);
+      // and from then on, what the wallet says is believed at once
+      provider.emit("chainChanged", "0x1");
+      assert.strictEqual(yield* chainOf, 1);
+    }).pipe(signing),
+  );
+
+  it.effect("gives up asking a wallet that never answers when the app disconnects", () => {
+    const logs: Array<string> = [];
+    return Effect.gen(function* () {
+      const provider = yield* stuck;
+      provider.emit("chainChanged", "0x2105");
+      yield* turn;
+      const before = logs.length;
+      yield* Connection.disconnect;
+      yield* turn;
+      // no time has passed: the request was given up, and did not run out of it
+      const given = logs.slice(before);
+      assert.strictEqual(given.length, 1);
+      assert.include(given[0], "eth_chainId");
+      assert.include(given[0], "interrupted=true");
+      yield* TestClock.adjust("10 seconds");
+      assert.deepStrictEqual(yield* Connection.get, {
+        status: "disconnected",
+        left: "stuck.wallet",
+      });
+    }).pipe(
+      signing,
+      Effect.provide(
+        Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
+      ),
+      Effect.provideService(References.MinimumLogLevel, "Debug"),
+    );
+  });
 
   it.effect("ends on the chain the wallet is on after two switches at once, in both orders", () =>
     Effect.gen(function* () {
