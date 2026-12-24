@@ -146,7 +146,10 @@ function Progress({ pending, onForget }: { pending: Tx.Pending; onForget: () => 
 import { Effect, Result, Stream } from "effect";
 import { Address, Tx } from "@ethect/core";
 import { type Safe, SafeApp } from "@ethect/core/safe";
-import { type Calls, key, settled } from "./settled"; // from "A button with steps"
+import { type Calls, settled } from "./settled"; // from "A button with steps"
+
+// The key `settled` forgets.
+const key = (safe: Address.Address) => `pending:${safe}`;
 
 // One per Safe: an owner opens the app from several. A browser that blocks the storage of a page
 // in a frame throws here. The page then forgets at a reload, and the Safe still has it.
@@ -192,7 +195,7 @@ export const progress = (pending: Tx.Pending) =>
   );
 
 const paid = (pending: Tx.Pending) =>
-  Effect.match(settled(pending), {
+  Effect.match(settled(pending, []), {
     onSuccess: () => "Paid",
     onFailure: ({ message }) => message,
   });
