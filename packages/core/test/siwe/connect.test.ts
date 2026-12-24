@@ -317,7 +317,13 @@ describe("Siwe.connect", () => {
 });
 
 describe("Siwe.connect, with the wallet the page is opened in", () => {
-  const connected = { status: "connected", wallet: "host.wallet", accounts: [alice], chainId: 1 };
+  const connected = {
+    status: "connected",
+    wallet: "host.wallet",
+    accounts: [alice],
+    chainId: 1,
+    host: true,
+  };
   const left = { status: "disconnected", left: "host.wallet" };
 
   /** A host the page is new to: it gives no account until its user said yes to a prompt. */
