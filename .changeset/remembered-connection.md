@@ -31,8 +31,11 @@ It takes `reconnectTimeout`, and the options of `Connection.toCookie`. It also k
 - **A `connecting` state has `replaces`**, the connection the wallet takes the place of: the account to go on showing.
 - **`toCookie` takes `partitioned: true`**, for a page in a frame of another site, where a browser drops any other cookie. `Connection.remembered` writes such a cookie by itself when the page needs it. The options have a type, `Connection.CookieOptions`.
 
+`Tx.wait` on a batch no longer fails while the user is asked to connect another wallet: the one that took the batch is still asked.
+
 Breaking changes:
 
 - **Connecting a wallet ends the connection of the one before**, with its own `disconnect`. An extension has none, and keeps its permission. A session with a phone is over: going back to it takes a new code.
 - **`Connection.toJson` and `toCookie` write what is under a prompt.** A `connecting` state was stored as `disconnected`. It is now the connection it `replaces`, if there is one, with the wallet as `asked`.
-- **The service `Connection.Connection` has one more member**, `cancel`, for whoever provides it by hand.
+- **The service `Connection.Connection` has two more members**, `cancel` and `openSession`, for whoever provides it by hand. `openSession` is the wallet that is still connected while the user connects another one.
+- **A signature waits for a `reconnect` that runs, whatever the state is.** It did while the state was `reconnecting`, and failed while the wallet around the page was asked.

@@ -349,5 +349,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     stop: Effect.sync(() => {
       acted = true;
     }),
+    /** The user did since the page opened: a wallet that is asked is one they picked. */
+    stopped: () => acted,
   };
 });

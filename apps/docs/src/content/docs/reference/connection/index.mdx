@@ -119,9 +119,9 @@ const watch = (address: Address.Address) =>
 | `provider` | [`Eip1193.Provider`](/reference/eip1193/#provider) | the provider of the connected wallet |
 | `scope` | `Scope` | closed when that wallet is no longer the connected one: what listens to it listens in there |
 
-- **While the state is `reconnecting`, it waits** for a running `reconnect` to end.
-- **While another wallet is being asked, it fails** with `SignerError` `"Disconnected"`, and so does a
-  signature: the user is changing wallet.
+- **While `reconnect` runs, it waits** for it to end.
+- **While the user connects another wallet, it fails** with `SignerError` `"Disconnected"`, and so does a
+  signature: they are changing wallet.
 - **With no wallet connected, it fails** with `SignerError` `"Disconnected"`.
 
 ## Under the hood

@@ -69,6 +69,7 @@ describe("Connection", () => {
       disconnect: Effect.sync(() => void calls.push("disconnect")),
       switchChain: (chain) => (chain === 10 ? Effect.fail(refused) : Effect.void),
       session: Effect.succeed(signing),
+      openSession: Effect.succeed(signing),
     }),
   );
 

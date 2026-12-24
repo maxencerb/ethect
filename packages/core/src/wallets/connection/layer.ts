@@ -367,15 +367,15 @@ export const layer = (
       const current: Effect.Effect<Open, SignerError> = Effect.suspend(() => {
         const now = SubscriptionRef.getUnsafe(kept);
         const state = shown(now);
-        if (state.status === "connecting") return Effect.fail(beingAsked());
         if (state.status === "connected" && now.session !== undefined) {
           return Effect.succeed(now.session);
         }
-        // Then as the reconnection ended.
+        // Then as the reconnection ended. A wallet the user picked meanwhile is not its to wait for.
         const running = reconnection.running();
-        if (state.status === "reconnecting" && running !== undefined) {
+        if (running !== undefined && (state.status === "reconnecting" || !reconnection.stopped())) {
           return Effect.andThen(Fiber.await(running), current);
         }
+        if (state.status === "connecting") return Effect.fail(beingAsked());
         return Effect.fail(
           state.status === "reconnecting"
             ? noWallet(
@@ -408,6 +408,10 @@ export const layer = (
         disconnect,
         switchChain,
         session: current,
+        openSession: Effect.suspend(() => {
+          const { session } = SubscriptionRef.getUnsafe(kept);
+          return session === undefined ? current : Effect.succeed(session);
+        }),
       };
     }),
   );

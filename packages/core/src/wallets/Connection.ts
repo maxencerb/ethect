@@ -32,7 +32,7 @@ export interface Disconnected {
   readonly asked?: string;
 }
 
-/** The wallet is being asked for its accounts, most often with a prompt. */
+/** The wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. */
 export interface Connecting {
   readonly status: "connecting";
   readonly wallet: string;
@@ -151,9 +151,9 @@ export const switchChain = (
 
 /**
  * The wallet to sign with: its provider, and a scope that closes when it is no
- * longer the connected one. While the state is `reconnecting`, it waits for a
- * running `reconnect` to end. With no wallet connected, it fails with
- * `SignerError` `"Disconnected"`.
+ * longer the connected one. A `reconnect` that runs is waited for: a wallet around the page may
+ * ask its user meanwhile. With no wallet connected, and while the user connects another one, it
+ * fails with `SignerError` `"Disconnected"`.
  */
 export const session: Effect.Effect<Session, Signer.Error, Connection> = Connection.use(
   (connection) => connection.session,

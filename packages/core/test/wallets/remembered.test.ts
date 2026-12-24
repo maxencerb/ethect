@@ -223,6 +223,73 @@ describe("Connection.remembered, as the page opens", () => {
     }),
   );
 
+  it.effect("signs with the wallet that was asked, once its approval is there", () =>
+    Effect.gen(function* () {
+      const asking = { status: "connecting", wallet: "one" } as const;
+      for (const state of [asking, { ...asking, replaces: { ...connected, wallet: "before" } }]) {
+        yield* page(browser({ connection: cookieOf(state) }).document);
+        let accounts: ReadonlyArray<string> = [];
+        const provider = scripted({
+          eth_accounts: () => Effect.sync(() => accounts),
+          eth_chainId: gives("0x1"),
+          personal_sign,
+        });
+        const late = yield* announcing;
+        yield* Effect.gen(function* () {
+          const signed = yield* Effect.forkChild(Signer.signMessage("hello"));
+          // it is waited for, then asked
+          yield* TestClock.adjust("300 millis");
+          yield* late.announce(listed("one", provider));
+          yield* TestClock.adjust("300 millis");
+          assert.strictEqual((yield* Connection.get).status, "connecting");
+          assert.isUndefined(signed.pollUnsafe());
+          accounts = [wire.alice];
+          yield* TestClock.adjust("200 millis");
+          assert.strictEqual(yield* Fiber.join(signed), `0x${"11".repeat(65)}`);
+        }).pipe(Effect.provide(Signer.connected()), visit(late.layer));
+      }
+    }),
+  );
+
+  it.effect("signs once the wallet around the page has asked its user", () =>
+    Effect.gen(function* () {
+      yield* page(browser().document);
+      const answer = yield* Deferred.make<unknown>();
+      const provider = scripted({
+        eth_accounts: gives([]),
+        eth_requestAccounts: () => Deferred.await(answer),
+        eth_chainId: gives("0x1"),
+        personal_sign,
+      });
+      yield* Effect.gen(function* () {
+        const signed = yield* Effect.forkChild(Signer.signMessage("hello"));
+        yield* TestClock.adjust("1 minute");
+        assert.isUndefined(signed.pollUnsafe());
+        yield* Deferred.succeed(answer, [wire.alice]);
+        assert.strictEqual(yield* Fiber.join(signed), `0x${"11".repeat(65)}`);
+      }).pipe(
+        Effect.provide(Signer.connected()),
+        visit(Wallets.of([{ ...listed("one", provider), host: true }])),
+      );
+    }),
+  );
+
+  it.effect("signs with no wallet that the user is asked to connect", () =>
+    Effect.gen(function* () {
+      const asking = { status: "connecting", wallet: "one" } as const;
+      yield* page(browser({ connection: cookieOf(asking) }).document);
+      const late = yield* announcing;
+      yield* Effect.gen(function* () {
+        const never = scripted({ eth_requestAccounts: () => Effect.never });
+        yield* Effect.forkChild(Connection.connect(listed("two", never)));
+        yield* turn;
+        // said at once: the wallet of the last visit is still waited for
+        const error = yield* Effect.flip(Signer.signMessage("hello"));
+        assert.strictEqual(error.message, "A wallet is being asked to connect");
+      }).pipe(Effect.provide(Signer.connected()), visit(late.layer));
+    }),
+  );
+
   it.effect("finds it again when another wallet is asked at once, and refused", () =>
     Effect.gen(function* () {
       const two = scripted({

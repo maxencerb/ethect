@@ -21,11 +21,15 @@ export class Connection extends Context.Service<
       chain: number | Chain.Any,
     ) => Effect.Effect<void, SignerRejected | SignerError>;
     /**
-     * The wallet to sign with. While the state is `reconnecting`, it waits for
-     * a running `reconnect` to end. With no wallet connected, it fails with
-     * `SignerError` `"Disconnected"`.
+     * The wallet to sign with. A `reconnect` that runs is waited for. With no wallet connected, and
+     * while the user connects another one, it fails with `SignerError` `"Disconnected"`.
      */
     readonly session: Effect.Effect<Session, SignerError>;
+    /**
+     * The wallet that is connected, also while the user connects another one: for a question
+     * that signs nothing, as what became of a batch. Otherwise as `session`.
+     */
+    readonly openSession: Effect.Effect<Session, SignerError>;
   }
 >()("@ethect/core/Connection") {}
 
