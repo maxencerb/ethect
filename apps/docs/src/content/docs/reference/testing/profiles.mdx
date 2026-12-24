@@ -47,7 +47,7 @@ To play that user:
 - **A call that reverts is sent by every profile.** The real Rainbow and Ambire do not let their
   user confirm one, and your app gets `SignerRejected`. For that test, refuse it in `approve`.
 - **A batch that reverts gives its error.** The real MetaMask gives no receipt, and `Tx.wait` fails
-  with a `Revert.Unknown`. Your page needs a text for it.
+  with [`TxLost`](/reference/tx/failures/#txlost). Your page needs a text for it.
 - **A profile does not lock itself.** Only the extensions show what a locked wallet does: play it
   with `setAccounts([])` for Rabby and Ambire, and for MetaMask and Rainbow with
   [`silent`](/reference/testing/test-wallet/#optionssilent-optional).
@@ -130,7 +130,7 @@ Rabby v0.94.21. It has no EIP-5792. Brave and Frame have none either, and answer
 | Request | It answers |
 | --- | --- |
 | `wallet_getCapabilities`, `wallet_sendCalls`, `wallet_getCallsStatus` | `-32601`, whatever `atomic` says. |
-| `wallet_switchEthereumChain`, to a chain it does not know | `-32603`, with the `4902` in `data.originalError`. |
+| `wallet_switchEthereumChain`, to a chain it does not know | `-32603`, with the `4902` in the `originalError` of its `data`. |
 | signing and sending, for another account than the first | `-32602`, "from should be same as current address". |
 | `wallet_watchAsset` | Nothing for a token the user took, where EIP-747 says `true`. |
 | `wallet_getPermissions` | `{ parentCapability: "eth_accounts" }`, and no more. |

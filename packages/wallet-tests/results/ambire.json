@@ -81,7 +81,7 @@
       "deposited": 40
     },
     "unknownBatch": {
-      "ended": "SignerError Unknown"
+      "ended": "TxLost unknownBatch"
     },
     "elsewhere": {
       "signatures": 2,
@@ -115,7 +115,6 @@
     "transaction": "It runs a transaction first, and does not let the user sign one that would revert.",
     "capabilities": "It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.",
     "batchReverts": "It runs a batch first, and does not let the user sign one that would revert.",
-    "unknownBatch": "It answers -32602 for an id it does not know, where EIP-5792 has 5730.",
     "elsewhere": "On a chain it was just given it has no batch: each call is a transaction.",
     "answers": "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch."
   }

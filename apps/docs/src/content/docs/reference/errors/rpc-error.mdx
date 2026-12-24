@@ -125,9 +125,9 @@ side.
 Only `ExecutionReverted` carries a field. Every other reason is its tag alone: what a node
 attached is in `error.data`, typed `unknown`.
 
-An `InternalError` often holds the error it was made of, as its `data` or as
-`data.originalError`. `reason` is then the one of that inner error, while `code` and `message`
-stay the outer ones. Rabby says this way that it does not know a chain: code `-32603`, and
+An `InternalError` often holds the error it was made of, as its `data` or in the
+`originalError` of its `data`. `reason` is then the one of that inner error, while `code` and
+`message` stay the outer ones. Rabby says this way that it does not know a chain: code `-32603`, and
 `reason` is `UnrecognizedChain`.
 
 The `eth_simulateV1` codes are those of the execution API specification, which defines them

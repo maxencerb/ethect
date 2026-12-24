@@ -76,7 +76,7 @@
       "deposited": 40
     },
     "unknownBatch": {
-      "ended": "SignerError Unknown"
+      "ended": "TxLost unknownBatch"
     },
     "elsewhere": {
       "signatures": 2,
@@ -111,8 +111,7 @@
     "atomic": "It has no EIP-5792: the user signs each call.",
     "batchReverts": "It has no EIP-5792: the user signs each call.",
     "batchReload": "It has no EIP-5792: the user signs each call.",
-    "unknownBatch": "It has no EIP-5792: the user signs each call.",
     "elsewhere": "It has no EIP-5792: the user signs each call.",
-    "answers": "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in `data.originalError`."
+    "answers": "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in the `originalError` of its `data`."
   }
 }
