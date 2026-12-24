@@ -92,8 +92,9 @@ interface Live {
 
 /** How many requests of a session may wait: a person looks at one at a time. */
 const MOST = 20;
-/** How long a request with no time of its own is good for, and is known again when it comes twice. */
+/** How long a request that names no time is good for, in seconds. No request is for longer than a week. */
 const UNTIMED = 24 * 60 * 60;
+const LONGEST = 7 * UNTIMED;
 /** How long after its time an answer is still sent, in seconds: it may say what was paid. */
 const LATE = 60;
 
@@ -110,6 +111,18 @@ const interrupted = internal(
 /** The name of a request in the store. An id is a number, or any text the app likes. */
 const nameOf = (topic: string, id: Messages.Id): string =>
   `${topic}/${typeof id === "number" ? id : bytesToHex(sha256(utf8ToBytes(id))).slice(0, 32)}`;
+
+/**
+ * When a request is over, in seconds. One that names no time counts from its id, which holds the
+ * milliseconds it was made at: counted from now, a relay that gives an old one again would have the
+ * person asked twice.
+ */
+const expiryOf = (request: { readonly [key: string]: unknown }, id: Messages.Id, now: number) => {
+  const named = Read.count(request["expiryTimestamp"]) ?? Read.count(request["expiry"]);
+  const made = typeof id === "number" ? Math.floor(id / 1_000_000) : 0;
+  const isTime = made > now - 52 * LONGEST && made <= now;
+  return Math.min(named ?? (isTime ? made : now) + UNTIMED, now + LONGEST);
+};
 
 /** Why a session does not allow a request, if it does not. */
 const outside = (
@@ -414,11 +427,12 @@ export const make = ({
       if (state._tag === "None") return;
 
       const { chainId: chain, request } = Read.fields(message.params);
-      const { expiryTimestamp, method: named, params = null } = Read.fields(request);
-      const method = Read.text(named);
+      const fields = Read.fields(request);
+      const { params = null } = fields;
+      const method = Read.text(fields["method"]);
       const since = yield* Clock.currentTimeMillis;
       const now = Math.floor(since / 1000);
-      const expiry = Math.min(Read.count(expiryTimestamp) ?? now + UNTIMED, now + 7 * UNTIMED);
+      const expiry = expiryOf(fields, id, now);
       const read =
         expiry <= now
           ? Result.fail(refusal(codes.expired, "Session request expired"))

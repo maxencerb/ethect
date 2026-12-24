@@ -257,6 +257,36 @@ describe("a request that is out of bounds", () => {
     }),
   );
 
+  it.effect("is over at the time it names, and counts from its id when it names none", () =>
+    Effect.gen(function* () {
+      const today = 1_798_069_190;
+      yield* TestClock.setTime(today * 1000);
+      const { app, wallet } = yield* Phone.reached();
+      const day = 24 * 60 * 60;
+      const send = (id: number, more: object) =>
+        app.say(
+          "wc_sessionRequest",
+          { chainId: "eip155:1", request: { method: "personal_sign", params: sign, ...more } },
+          id,
+        );
+      const idAt = (seconds: number) => seconds * 1_000_000;
+      const until = Effect.map(Phone.next(wallet.requests), (request) =>
+        Effect.as(request.reject, request.expiresAt.epochMilliseconds / 1000 - today),
+      ).pipe(Effect.flatten);
+      yield* send(1, { expiry: today + 300 });
+      assert.strictEqual(yield* until, 300);
+      yield* send(2, { expiryTimestamp: today + 30 * day });
+      assert.strictEqual(yield* until, 7 * day);
+      yield* send(3, {});
+      assert.strictEqual(yield* until, day);
+      yield* send(idAt(today - 60), {});
+      assert.strictEqual(yield* until, day - 60);
+      // one that a relay kept, and gives again
+      const old = yield* send(idAt(today - 2 * day), {});
+      assert.strictEqual((yield* Effect.flip(old)).code, 8000);
+    }),
+  );
+
   it.effect("is refused when 20 of the app wait already", () =>
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
