@@ -88,6 +88,12 @@ const settled = (
   return { _tag: "reverted", hashes, logs, data, ...opened };
 };
 
+/** Where an operation stands, and the block that used its nonce. */
+interface Found {
+  readonly status: Tx.Handle.Status;
+  readonly usedAt?: bigint | undefined;
+}
+
 /**
  * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block.
  */
@@ -98,7 +104,12 @@ const inside = Effect.fnUntraced(function* (
 ) {
   const receipt = yield* answered(getTransactionReceipt(transaction));
   const outcome = receipt && outcomeOf(receipt.logs, account.entryPoint.address, hash);
-  return outcome ? settled(account, transaction, outcome) : undefined;
+  if (!outcome) return undefined;
+  const found: Found = {
+    status: settled(account, transaction, outcome),
+    usedAt: receipt.blockNumber,
+  };
+  return found;
 });
 
 /**
@@ -138,31 +149,33 @@ export const statusOf: (
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
     const named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
     const flight = lanes.flight(hash);
-    let status = named && (yield* inside(account, named, hash));
-    let spent = true;
-    if (status === undefined && flight !== undefined) {
+    let found = named && (yield* inside(account, named, hash));
+    if (found === undefined && flight !== undefined) {
       const fate = yield* fateOf({ entryPoint, sender, hash, ...flight });
       switch (fate._tag) {
         case "ran":
-          status = yield* inside(account, fate.transaction, hash);
+          found = yield* inside(account, fate.transaction, hash);
           break;
         case "over": {
-          const { by } = fate;
-          status = { _tag: "dropped", ...(by !== undefined && { replacedBy: by }) };
-          ({ spent } = fate);
+          const { by, usedAt } = fate;
+          found = {
+            status: { _tag: "dropped", ...(by !== undefined && { replacedBy: by }) },
+            usedAt,
+          };
           break;
         }
         case "barred":
           // the chain says why it does not run: a bundler that has forgotten it says no more
-          status = pending;
+          found = { status: pending };
           break;
         case "open":
           if (fate.seen !== undefined) flight.since = fate.seen;
       }
     }
-    if (status !== undefined) {
+    if (found !== undefined) {
+      const { status, usedAt } = found;
       unknown.delete(hash);
-      if (status._tag !== "pending") lanes.settled(hash, spent);
+      if (status._tag !== "pending") lanes.settled(hash, usedAt);
       over(hash, status._tag === "included" || status._tag === "reverted");
       return status;
     }

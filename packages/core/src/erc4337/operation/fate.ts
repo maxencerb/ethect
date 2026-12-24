@@ -60,9 +60,10 @@ export type Fate =
   | { readonly _tag: "barred" }
   /**
    * `by`: the transaction of the operation that used its nonce, or that deployed its account. None
-   * when nobody says it. `spent`: whether its nonce is used. The bundler may still hold it if not.
+   * when nobody says it. `usedAt`: the block that used its nonce. The bundler may still hold it if
+   * none did.
    */
-  | { readonly _tag: "over"; readonly by?: Hash.Hash; readonly spent: boolean }
+  | { readonly _tag: "over"; readonly by?: Hash.Hash; readonly usedAt?: bigint }
   | { readonly _tag: "ran"; readonly transaction: Hash.Hash };
 
 const open: Fate = { _tag: "open" };
@@ -102,17 +103,17 @@ const toldBy = (
       }),
     ),
     (logs) => {
-      const spent = event === RAN;
-      // a node may still have the logs of a block that a reorganization took away
-      const told = logs.flatMap(({ data, removed, topics, transactionHash: transaction }) =>
-        removed !== true && transaction !== null && (!spent || nonceIn(data) === nonce)
-          ? [{ transaction, isOwn: topics[1] === hash }]
+      const usesNonce = event === RAN;
+      const told = logs.flatMap(({ blockNumber: at, data, removed, topics, transactionHash: by }) =>
+        // a node may still have the logs of a block that a reorganization took away
+        removed !== true && at !== null && by !== null && (!usesNonce || nonceIn(data) === nonce)
+          ? [{ by, at, isOwn: topics[1] === hash }]
           : [],
       );
       const own = told.find(({ isOwn }) => isOwn);
-      if (own !== undefined) return { _tag: "ran", transaction: own.transaction };
+      if (own !== undefined) return { _tag: "ran", transaction: own.by };
       const [other] = told;
-      return other && { _tag: "over", by: other.transaction, spent };
+      return other && { _tag: "over", by: other.by, ...(usesNonce && { usedAt: other.at }) };
     },
   );
 
@@ -125,7 +126,7 @@ const deployedBy: (given: Given, at: bigint) => Effect.Effect<Fate, Error, Trans
     if (told !== undefined) return told;
     // anybody can call its factory, and the entry point logs nothing of that
     const isSettled = at >= SETTLED && (yield* isDeployed(given.sender, at - SETTLED));
-    return isSettled ? { _tag: "over", spent: false } : { _tag: "barred" };
+    return isSettled ? { _tag: "over" } : { _tag: "barred" };
   });
 
 export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> =

@@ -2410,12 +2410,42 @@ describe("Tx.wait: a signer that says that something took the place of its calls
     }),
   );
 
-  it.effect("or a minute later, on a chain that makes no other", () =>
+  it.effect("or that one was the last for a minute, on a chain that makes no other", () =>
     Effect.gen(function* () {
       const { after, isOver, ended } = yield* waitingFor();
+      // the 15 seconds, then the minute
+      yield* after(74);
+      assert.isFalse(isOver());
+      yield* after(5);
+      assert.deepStrictEqual(yield* ended, dropped(B));
+    }),
+  );
+
+  it.effect("a reorg puts it in another last block: the minute starts over", () =>
+    Effect.gen(function* () {
+      const { node, after, isOver, ended } = yield* waitingFor();
+      yield* after(70);
+      node.chain.reorg(1);
+      node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
       yield* after(59);
       assert.isFalse(isOver());
-      yield* after(4);
+      yield* after(6);
+      assert.deepStrictEqual(yield* ended, dropped(B));
+    }),
+  );
+
+  it.effect("a reorg takes its block away, and gives it back: the minute starts over", () =>
+    Effect.gen(function* () {
+      const { node, after, isOver, ended } = yield* waitingFor();
+      yield* after(60);
+      const inTheChain = receipt(B, node.chain.wireAt());
+      // the node has it in a block that the chain does not have, for one look
+      node.state.receipts.set(B, receipt(B, { ...node.chain.wireAt(), hash: hashOf(0xee) }));
+      yield* after(5);
+      node.state.receipts.set(B, inTheChain);
+      yield* after(59);
+      assert.isFalse(isOver());
+      yield* after(6);
       assert.deepStrictEqual(yield* ended, dropped(B));
     }),
   );
@@ -2499,6 +2529,24 @@ describe("Tx.wait: a signer that says that something took the place of its calls
       }),
     );
   }
+
+  it.effect("it says so in between: the minute that it could not say starts over", () =>
+    Effect.gen(function* () {
+      const { says, mine, after, isOver, ended } = yield* waitingFor({ confirmations: 3 });
+      says.status = undefined;
+      yield* after(50);
+      says.status = by(B);
+      yield* after(20);
+      says.status = undefined;
+      yield* after(50);
+      assert.isFalse(isOver());
+      says.status = by(B);
+      yield* after(20);
+      yield* mine;
+      yield* mine;
+      assert.deepStrictEqual(yield* ended, dropped(B));
+    }),
+  );
 
   it.effect("a reorg puts it in another transaction: the 15 seconds start over", () =>
     Effect.gen(function* () {

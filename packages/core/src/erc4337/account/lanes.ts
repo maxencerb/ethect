@@ -9,6 +9,8 @@
  * nothing on its way           lane 0
  * lane 0 is taken              lane 1, and so on
  * an operation is settled      its lane is free
+ *   nobody used its nonce      the lane goes on with another key: the bundler may still hold it
+ *   a reorganization undid it  the same, once a send sees that the chain does not have it
  * ```
  *
  * The first nonce of a key writes a slot of the entry point that was empty, which costs 17,100
@@ -16,8 +18,10 @@
  */
 import { Effect } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import { ask } from "../../internal/ask.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type { Given } from "../operation/fate.ts";
 import { nonceOf } from "../operation/reads.ts";
@@ -28,6 +32,8 @@ export interface Lane {
   taken: boolean;
   /** The nonce after the last one that was used here: a node may be a block behind. */
   next: bigint;
+  /** The block that used that last one, once somebody saw it. */
+  usedAt?: bigint | undefined;
 }
 
 /** An operation this program sent: what the chain is asked about it. */
@@ -54,11 +60,11 @@ export interface Lanes {
   readonly sent: (hash: Hash.Hash, flight: Flight) => void;
   readonly flight: (hash: Hash.Hash) => Flight | undefined;
   /**
-   * It is over: its lane is free. When nobody used its nonce, the bundler may still hold it, and
-   * takes no other with that nonce: the lane goes on with another key. It may have been said to be
-   * in a block before: a reorganization undid that.
+   * It is over: its lane is free. `usedAt` is the block that used its nonce. When none did, the
+   * bundler may still hold it, and takes no other with that nonce: the lane goes on with another
+   * key. It may have been said to be in a block before: a reorganization undid that.
    */
-  readonly settled: (hash: Hash.Hash, spent?: boolean) => void;
+  readonly settled: (hash: Hash.Hash, usedAt?: bigint) => void;
 }
 
 /** How many of the operations that are over are kept, for who asks about one of them again. */
@@ -69,6 +75,8 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
   const lanes: Array<Lane> = [];
   let keys = first;
   const newKey = () => nonceKey(keys++);
+  const renew = (lane: Lane) =>
+    Object.assign(lane, { key: newKey(), next: 0n, usedAt: undefined } satisfies Partial<Lane>);
   // The operations whose end nobody has seen, and among them those that still have their lane.
   const flights = new Map<Hash.Hash, Flight>();
   const holding = new Map<Hash.Hash, Flight>();
@@ -77,6 +85,19 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
 
   /** The nonce the chain expects next on a lane: an operation that has a lower one is over. */
   const expected = ({ key }: Lane): Asked<bigint> => nonceOf(entryPoint, address, key);
+
+  /**
+   * Whether a reorganization undid the last operation of a lane: a block as high as the one that
+   * used its nonce does not have it used. A node that is behind that one, or refuses, says nothing.
+   */
+  const isUndone = Effect.fnUntraced(
+    function* ({ key, next, usedAt }: Lane) {
+      if (usedAt === undefined) return false;
+      const at = yield* ask(blockNumber());
+      return at >= usedAt && (yield* nonceOf(entryPoint, address, key, at)) < next;
+    },
+    Effect.catch(() => Effect.succeed(false)),
+  );
 
   /**
    * A lane nothing is on. When there is none, the oldest operation may be over without anybody
@@ -114,7 +135,14 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
   });
 
   return {
-    nonce: (lane) => Effect.map(expected(lane), (read) => (read > lane.next ? read : lane.next)),
+    nonce: Effect.fnUntraced(function* (lane) {
+      const read = yield* expected(lane);
+      if (read >= lane.next) return read;
+      // the next one of that key may never run: it waits for one that nobody may send again
+      if (!(yield* isUndone(lane))) return lane.next;
+      renew(lane);
+      return yield* expected(lane);
+    }),
     on: (use, passing) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.flatMap(take(passing, restore), (lane) =>
@@ -132,17 +160,20 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
       for (const lane of lanes) lane.next = 0n;
     },
     sent: (hash, flight) => {
-      flight.lane.next = flight.nonce + 1n;
+      Object.assign(flight.lane, { next: flight.nonce + 1n, usedAt: undefined });
       flights.set(hash, flight);
       holding.set(hash, flight);
     },
     flight: find,
-    settled: (hash, spent = true) => {
+    settled: (hash, usedAt) => {
       const flight = find(hash);
       if (flight === undefined) return;
       const { lane, nonce } = flight;
-      // each look says it again: the lane has another key after the first
-      if (!spent && lane.key === nonce >> 64n) Object.assign(lane, { key: newKey(), next: 0n });
+      // each look says it again: the lane may have another key by now, or a later operation
+      if (lane.key === nonce >> 64n) {
+        if (usedAt === undefined) renew(lane);
+        else if (lane.next === nonce + 1n) lane.usedAt = usedAt;
+      }
       flights.delete(hash);
       Bounded.set(over, hash, flight);
       // another operation may have its lane by now

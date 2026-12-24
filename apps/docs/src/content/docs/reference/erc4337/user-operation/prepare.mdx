@@ -188,7 +188,7 @@ The limits you give are used as they are. With every limit given, the bundler is
       <Request to="node" method="eth_call">was its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
       <Request to="node" method="eth_getLogs">by which operation: in the last 64 blocks, then 1,000, then 10,000. By this one: the hash all the same</Request>
-      <Request to="node" method="eth_getCode">if it was not, for one that deploys its account: is that there already? `eth_getLogs` then says by which operation</Request>
+      <Request to="node" method="eth_getCode">if it was not, for one that deploys its account: is that there already? `eth_getLogs` then says by which operation, or `eth_getCode` whether it was there 10 blocks ago</Request>
     </Case>
   </Phase>
 </Requests>

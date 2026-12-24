@@ -17,7 +17,8 @@
  * wallet_getCallsStatus   100   a transaction is not in a block yet, or what took its place is in
  *                               one that a reorg may undo
  *                         200   all of it succeeded
- *                         400   something else took its place, 10 blocks deep and for 15 seconds
+ *                         400   something else took its place, 10 blocks deep. A transaction that
+ *                               the signer names is 15 seconds old too
  *                         500   all of it failed
  *                         600   some of it succeeded
  * ```

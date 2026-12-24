@@ -813,6 +813,19 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
   );
 
+  /** The first operation of an account that another program then deploys, and what that one is in. */
+  const overtakenBy = Effect.fnUntraced(function* (
+    token: Address.Address,
+    Other: typeof Elsewhere,
+    before: Effect.Effect<unknown, Transport.Error, Transport.Transport> = Effect.void,
+  ) {
+    const me = yield* funded;
+    const pending = yield* Tx.submit(giving(token, me));
+    yield* before;
+    const [other] = yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Other));
+    return { pending, replacedBy: other!.transactionHash };
+  });
+
   for (const [did, isThere, Other] of [
     ["used its nonce", true, Owned()],
     ["deployed its account", false, Elsewhere],
@@ -919,22 +932,154 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("and the next one runs, when a reorg undid the first and somebody else deployed", () =>
+  it.effect("whose node refuses the logs: nobody says who deployed it, so 10 blocks later", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const limited = betweenNode(
+        (request) => (method, params) =>
+          method === "eth_getLogs"
+            ? answered(-32600, "eth_getLogs is limited to a range of 10 blocks")
+            : request(method, params),
+      );
+      yield* Effect.gen(function* () {
+        const { pending } = yield* overtakenBy(token, Elsewhere);
+        yield* Chain.mine(9);
+        assert.strictEqual(yield* statusOf(pending), "pending");
+        yield* Chain.mine();
+        assert.deepStrictEqual(yield* lookAt(pending), { _tag: "dropped" });
+      }).pipe(Effect.provide(Mine()), limited);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("whose account was deployed in a block below, after a reorg: with what did it", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
       const node = yield* Transport.Transport;
       yield* Effect.gen(function* () {
+        yield* funded;
+        yield* Chain.mine(5);
+        const { pending, replacedBy } = yield* overtakenBy(
+          token,
+          Elsewhere,
+          node.request("anvil_rollback", [3]),
+        );
+        yield* Chain.mine(5);
+        assert.deepStrictEqual(yield* lookAt(pending), { _tag: "dropped", replacedBy });
+      }).pipe(Effect.provide(Mine()));
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and not by one of a block that is gone, and says so", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const stale = betweenNode((request) => (method, params) => {
+        if (method !== "eth_getLogs") return request(method, params);
+        return Effect.map(request(method, params), (logs) =>
+          (logs as ReadonlyArray<object>).map((log) => ({ ...log, removed: true })),
+        );
+      });
+      yield* Effect.gen(function* () {
+        const { pending } = yield* overtakenBy(token, Elsewhere);
+        assert.strictEqual(yield* statusOf(pending), "pending");
+      }).pipe(Effect.provide(Mine()), stale);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("a bundler that forgot it has two minutes again once that account is gone", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      const clock = aheadOfTime();
+      const forgetting = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationByHash" ? Effect.succeed(null) : request(method, params),
+      );
+      yield* Effect.gen(function* () {
         const pending = yield* Tx.submit(giving(token, yield* funded));
-        yield* bundled;
-        assert.strictEqual(yield* statusOf(pending), "included");
-        yield* node.request("anvil_rollback", [1]);
+        const look = Effect.map(clock.provide(lookAt(pending)), ({ _tag }) => _tag);
+        const looks = [yield* look, yield* look];
         yield* deployed();
-        yield* Chain.mine(10);
+        looks.push(yield* look);
+        yield* clock.skip(2 * TWO_MINUTES);
+        yield* node.request("anvil_rollback", [1]);
+        looks.push(yield* look);
+        assert.deepStrictEqual(looks, Array(4).fill("pending"));
+      }).pipe(Effect.provide(Mine()), forgetting);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("the next one looks for the account again, and at another series of nonces", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const asked: Array<string> = [];
+      const heard = betweenNode((request) => (method, params) => {
+        if (method === "eth_getCode" || method === "eth_call") asked.push(method);
+        return request(method, params);
+      });
+      yield* Effect.gen(function* () {
+        const { pending } = yield* overtakenBy(token, Elsewhere);
         assert.strictEqual(yield* statusOf(pending), "dropped");
-        // its nonce was used, and is not any more
-        const next = yield* Tx.submit(Token(token).mint(bob, 1n));
+        asked.length = 0;
+        yield* Tx.submit(Token(token).mint(bob, 1n));
+        // once each: a reorg may take that account away, and nobody used the nonce of the first one
+        assert.deepStrictEqual(asked, ["eth_getCode", "eth_call"]);
+      }).pipe(Effect.provide(Mine()), heard);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  for (const [when, looksAgain] of [
+    ["its wait is over", false],
+    ["somebody looks at it again", true],
+  ] as const) {
+    it.effect(`the next one runs when a reorg undid the first, and ${when}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const node = yield* Transport.Transport;
+        const { operations, provide } = recorded();
+        const mint = Tx.submit(Token(token).mint(bob, 1n));
+        yield* Effect.gen(function* () {
+          const first = yield* Tx.submit(giving(token, yield* funded));
+          yield* bundled;
+          yield* Tx.wait(first);
+          yield* node.request("anvil_rollback", [1]);
+          // somebody else deploys the account: the first one can never run
+          yield* deployed();
+          if (looksAgain) {
+            yield* Chain.mine(10);
+            assert.strictEqual(yield* statusOf(first), "dropped");
+          }
+          for (const _ of [1, 2]) {
+            const next = yield* mint;
+            yield* bundled;
+            yield* Tx.wait(next);
+          }
+          // the first nonce of another key, and the one after it
+          assert.deepStrictEqual(
+            operations.map(({ nonce }) => BigInt(nonce)),
+            [0n, 1n << 64n, (1n << 64n) + 1n],
+          );
+        }).pipe(Effect.provide(Mine()), provide);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 2n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("the next one runs when a reorg undid a later one, and nobody sends that again", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        for (const calls of [giving(token, me, 0n), Token(token).transfer(bob, 4n)]) {
+          const pending = yield* Tx.submit(calls);
+          yield* bundled;
+          yield* Tx.wait(pending);
+        }
+        yield* node.request("anvil_rollback", [1]);
+        yield* Chain.mine();
+        const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
         yield* bundled;
-        assert.strictEqual(yield* statusOf(next), "included");
+        assert.lengthOf(yield* Tx.wait(next), 1);
       }).pipe(Effect.provide(Mine()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),
@@ -957,39 +1102,48 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("and not when it is the one that deployed it, on a node whose machines differ", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const node = yield* Transport.Transport;
-      const before = yield* node.request("eth_blockNumber", []);
-      let behind = false;
-      // the machine that says the code is up to date, the one that answers calls is behind
-      const skewed = betweenNode((request) => (method, params) => {
-        if (!behind) return request(method, params);
-        if (method === "eth_getLogs") return Effect.succeed([]);
-        if (method !== "eth_call") return request(method, params);
-        const [call, block] = params as readonly [unknown, string];
-        return block === "latest"
-          ? request(method, [call, before])
-          : answered(-32000, "header not found");
-      });
-      const forgetting = between(
-        (request) => (method, params) =>
-          method === "eth_getUserOperationReceipt" && behind
-            ? Effect.succeed(null)
-            : request(method, params),
-      );
-      yield* Effect.gen(function* () {
-        const pending = yield* Tx.submit(giving(token, yield* funded));
-        yield* arrived(token);
-        behind = true;
-        const said = yield* Effect.result(statusOf(pending));
-        assert.notStrictEqual(said._tag === "Success" && said.success, "dropped");
-        behind = false;
-        assert.strictEqual(yield* statusOf(pending), "included");
-      }).pipe(Effect.provide(Mine()), skewed, forgetting);
-    }).pipe(Effect.provide(TestBundler.layer())),
-  );
+  for (const [does, isHonest] of [
+    ["one refuses a block it does not have", true],
+    ["one answers of another block", false],
+  ] as const) {
+    const title = `and not when it is the one that deployed it, on a node whose machines differ: ${does}`;
+    it.effect(title, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const node = yield* Transport.Transport;
+        const before = yield* node.request("eth_blockNumber", []);
+        let behind = false;
+        // the machine that says the code is up to date, the one that answers calls is behind
+        const skewed = betweenNode((request) => (method, params) => {
+          if (!behind) return request(method, params);
+          if (method === "eth_getLogs" && isHonest) return Effect.succeed([]);
+          if (method !== "eth_call") return request(method, params);
+          const [call, block] = params as readonly [unknown, string];
+          return isHonest && block !== "latest"
+            ? answered(-32000, "header not found")
+            : request(method, [call, before]);
+        });
+        const forgetting = between(
+          (request) => (method, params) =>
+            method === "eth_getUserOperationReceipt" && behind
+              ? Effect.succeed(null)
+              : request(method, params),
+        );
+        yield* Effect.gen(function* () {
+          const pending = yield* Tx.submit(giving(token, yield* funded));
+          yield* arrived(token);
+          behind = true;
+          const said = yield* Effect.result(statusOf(pending));
+          const status = said._tag === "Success" && said.success;
+          if (isHonest) assert.notStrictEqual(status, "dropped");
+          // the logs say that it is this one
+          else assert.strictEqual(status, "included");
+          behind = false;
+          assert.strictEqual(yield* statusOf(pending), "included");
+        }).pipe(Effect.provide(Mine()), skewed, forgetting);
+      }).pipe(Effect.provide(TestBundler.layer())),
+    );
+  }
 });
 
 anvil("The node says what became of an operation", (it) => {

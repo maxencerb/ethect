@@ -50,8 +50,8 @@ export const UNNAMED: Enough = { times: 3, lasting: 10_000 };
 export const REPLACED: Enough = { times: 2, lasting: 15_000 };
 
 /**
- * The same, and what took their place is in the last block: the one that a reorganization takes out
- * most often. A chain that goes on has another one on top of it long before that.
+ * What took their place is in the last block: the one that a reorganization takes out most often. A
+ * chain that goes on has another one on top of it long before that.
  */
 export const TOPMOST: Enough = { times: 2, lasting: 60_000 };
 

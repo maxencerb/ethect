@@ -380,9 +380,9 @@ transport, only the node can say.
 - **A smart account or a Safe can prove that something took the place of your calls.** It is asked
   again for 15 seconds, and until the transaction it names is as deep as `confirmations`, with a
   block on top of its own: a reorg before that can still put your calls in a block. On a chain that
-  makes no other block, a minute is enough. The wait then fails with `TxDropped`, with that
+  makes no other block, it waits a minute more. The wait then fails with `TxDropped`, with that
   transaction in `replacedBy`. When there is none to name, they say so once their proof is 10 blocks
-  deep.
+  deep, whatever `confirmations` is.
 - **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
   a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
@@ -541,8 +541,8 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Case when="pending">the wait goes on</Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
         <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>
-        <Request to="node" method="eth_blockNumber">is it as deep as asked, with a block on top? If not, the wait goes on. A minute after the first time it was named, the last block is enough. For `"safe"` or `"finalized"`, `eth_getBlockByNumber(tag)`</Request>
-        <Request to="node" method="eth_getBlockByNumber(blockNumber)">once it is that deep: does the chain have its block?</Request>
+        <Request to="node" method="eth_blockNumber">is it as deep as asked, with a block on top? If not, the wait goes on. For one confirmation, the last block is enough once it has been the last one for a minute. For `"safe"` or `"finalized"`, `eth_getBlockByNumber(tag)`</Request>
+        <Request to="node" method="eth_getBlockByNumber(blockNumber)">once it is as deep as asked: does the chain have its block?</Request>
       </Case>
       <Case when="none named" fails="`SignerError`">asked again. Three times in a row, and for 10 s</Case>
       <Case when="it could not say" fails="`SignerError`">asked again. Three times in a row, the first answer included, and for a minute</Case>
