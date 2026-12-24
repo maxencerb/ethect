@@ -1,15 +1,17 @@
 /** The operation that puts an account on the chain goes alone, and the others wait for it. */
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { Bundler, EntryPoint, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import { Delegation, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
+import { eventually } from "../tx/kit.ts";
 import { chain } from "./delegated.ts";
 import {
   between,
+  betweenNode,
   bob,
   funded,
   giving,
@@ -28,8 +30,32 @@ const together = { concurrency: "unbounded" } as const;
 const deploying = (operations: ReadonlyArray<Record<string, string>>) =>
   operations.map(({ initCode }) => initCode !== "0x");
 
-/** Long enough for a send that does not wait to be with the bundler. */
-const moment = Effect.sleep(400);
+/**
+ * Keeps the first estimate from its answer, and with it the first send at its place, until the test
+ * lets it go. Which of two sends has the place is for the node to say: each asks it something
+ * before, and the answers come in any order.
+ */
+const holding = () => {
+  const answer = Deferred.makeUnsafe<void>();
+  let isHeld = false;
+  let open = 0;
+  const change: Parameters<typeof between>[0] = (request) => (method, params) =>
+    Effect.suspend(() => {
+      open += 1;
+      const isFirst = !isHeld && method === "eth_estimateUserOperationGas";
+      if (isFirst) isHeld = true;
+      return isFirst
+        ? Effect.andThen(Deferred.await(answer), request(method, params))
+        : request(method, params);
+    }).pipe(Effect.ensuring(Effect.sync(() => void (open -= 1))));
+  return {
+    /** Until it is held, and nothing else is on its way: any other send is behind it. */
+    alone: eventually(() => isHeld && open === 1),
+    release: Deferred.succeed(answer, undefined),
+    provide: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      betweenNode(change)(between(change)(effect)),
+  };
+};
 
 anvil("The first operation of an account", (it) => {
   it.effect("goes alone when several are sent at once, and all of them run", () =>
@@ -49,7 +75,7 @@ anvil("The first operation of an account", (it) => {
   it.effect("is waited for before a person is asked for the next one", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const { operations, provide } = recorded();
+      const { operations, lookedFor, provide } = recorded();
       yield* Effect.gen(function* () {
         const passkey = yield* Passkey.Passkey;
         let dialogs = 0;
@@ -68,8 +94,9 @@ anvil("The first operation of an account", (it) => {
         yield* Effect.gen(function* () {
           const mint = Token(token).mint(yield* funded, 10n);
           const first = yield* Tx.submit(mint);
+          assert(first._tag === "Handle");
           const second = yield* Effect.forkChild(Tx.submit(mint));
-          yield* moment;
+          yield* lookedFor(first);
           assert.deepStrictEqual([dialogs, operations.length], [1, 1]);
           yield* TestBundler.bundle;
           const next = yield* Fiber.join(second);
@@ -85,7 +112,7 @@ anvil("The first operation of an account", (it) => {
   it.effect("puts the account there when its calls revert too: the next one goes", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const { operations, provide } = recorded();
+      const { operations, lookedFor, provide } = recorded();
       const Ada = Signer.privateKey(key(6));
       const ada = accounts[6]!.address;
       yield* Effect.gen(function* () {
@@ -93,8 +120,9 @@ anvil("The first operation of an account", (it) => {
         yield* Tx.send(Token(token).mint(ada, 10n)).pipe(Effect.provide(Ada));
         yield* Tx.send(Token(token).approve(me, 10n)).pipe(Effect.provide(Ada));
         const first = yield* Tx.submit(Token(token).transferFrom(ada, bob, 10n));
+        assert(first._tag === "Handle");
         const second = yield* Effect.forkChild(Tx.submit(Token(token).mint(bob, 1n)));
-        yield* moment;
+        yield* lookedFor(first);
         // Ada has spent the tokens when the first operation runs
         yield* Tx.send(Token(token).transfer(accounts[7]!.address, 10n)).pipe(Effect.provide(Ada));
         yield* TestBundler.bundle;
@@ -112,17 +140,24 @@ anvil("The first operation of an account", (it) => {
   it.effect("leaves its place when it is dropped, or refused", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const { operations, provide } = recorded();
+      const { operations, lookedFor, provide } = recorded();
+      const held = holding();
       yield* Effect.gen(function* () {
         const me = yield* funded;
+        const bad = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
+        yield* held.alone;
+        const behind = yield* Effect.forkChild(Tx.submit(giving(token, me)), {
+          startImmediately: true,
+        });
+        yield* held.alone;
+        assert.strictEqual(operations.length, 0);
         // refused as it is prepared: the one that waits behind it is the first
-        const [bad, good] = yield* Effect.all(
-          [Effect.result(Tx.submit(Token(token).transfer(bob, 1n))), Tx.submit(giving(token, me))],
-          together,
-        );
-        assert.strictEqual(bad._tag === "Failure" && bad.failure._tag, "TxReverted");
+        yield* held.release;
+        assert.strictEqual((yield* Effect.flip(Fiber.join(bad)))._tag, "TxReverted");
+        const good = yield* Fiber.join(behind);
+        assert(good._tag === "Handle");
         const third = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
-        yield* moment;
+        yield* lookedFor(good);
         // another program deploys the account, on a lane of its own
         const There = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 9n }).pipe(
           Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
@@ -132,7 +167,7 @@ anvil("The first operation of an account", (it) => {
         assert.strictEqual((yield* Effect.flip(Tx.wait(good)))._tag, "TxDropped");
         yield* TestBundler.bundle;
         yield* Tx.wait(next);
-      }).pipe(Effect.provide(Mine()), provide);
+      }).pipe(Effect.provide(Mine()), provide, held.provide);
       assert.deepStrictEqual(deploying(operations), [true, false]);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),
@@ -233,7 +268,7 @@ anvil("The first operation of an account", (it) => {
   it.effect("that nobody has: the next one says that nobody can say, each time", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const { operations, provide } = recorded();
+      const { given, operations, provide } = recorded();
       let broken = true;
       yield* Effect.gen(function* () {
         const me = yield* funded;
@@ -251,7 +286,7 @@ anvil("The first operation of an account", (it) => {
         // the bundler is itself again
         broken = false;
         const sent = yield* Effect.forkChild(next);
-        yield* moment;
+        yield* given(first);
         yield* TestBundler.bundle;
         const last = yield* Fiber.join(sent);
         yield* TestBundler.bundle;

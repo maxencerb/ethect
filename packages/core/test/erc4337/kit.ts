@@ -1,7 +1,7 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
 import { Clock, Duration, Effect, Layer, Redacted } from "effect";
 import { Bundler, SmartAccount } from "../../src/erc4337.ts";
-import { type Address, Signer, Transport, TransportError } from "../../src/index.ts";
+import { type Address, Signer, Transport, TransportError, type Tx } from "../../src/index.ts";
 import { chainOf, register } from "../../src/internal/chain.ts";
 import { Anvil } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
@@ -12,6 +12,7 @@ import * as Coinbase from "../fixtures/erc4337/coinbase.ts";
 import { mined } from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
+import { eventually } from "../tx/kit.ts";
 
 /** The key of anvil's account number `index`, which owns the smart accounts of these tests. */
 export const key = (index: number) => Redacted.make(accounts[index]!.hex);
@@ -68,14 +69,23 @@ export const between = (change: (request: Request) => Request) =>
     return { ...bundler, transport };
   });
 
-/** The operations a program gives its bundler, as they are on the wire. */
+/** The operations a program gives its bundler, as they are on the wire, and what it asks of them. */
 export const recorded = () => {
   const operations: Array<{ readonly nonce: string } & Record<string, string>> = [];
+  const taken = new Set<unknown>();
+  const looked = new Set<unknown>();
   return {
     operations,
+    /** Until the bundler took the operation of a handle: it has it, and may bundle it. */
+    given: ({ id }: Tx.Handle) => eventually(() => taken.has(id)),
+    /** Until somebody asks what became of an operation: before any wait, a send behind it. */
+    lookedFor: ({ id }: Tx.Handle) => eventually(() => looked.has(id)),
     provide: between((request) => (method, params) => {
-      if (method === "eth_sendUserOperation") operations.push((params as never)[0]);
-      return request(method, params);
+      const [first] = params as ReadonlyArray<never>;
+      if (method === "eth_getUserOperationReceipt") looked.add(first);
+      if (method !== "eth_sendUserOperation") return request(method, params);
+      operations.push(first!);
+      return Effect.tap(request(method, params), (hash) => Effect.sync(() => taken.add(hash)));
     }),
   };
 };
