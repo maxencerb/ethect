@@ -24,7 +24,7 @@
  * | ---------------------------------------------------- | ----------------------------------- |
  * | a call without `to`, alone                           | `TxUnsupported` `"creation"`        |
  * | the same in a batch, and the wallet takes batches    | `TxUnsupported` `"creation"`        |
- * | `eth_sendTransaction` with transaction fields set    | `TxUnsupported` `"atomic"`          |
+ * | `eth_sendTransaction` with transaction fields set    | `TxUnsupported` `"signing"`         |
  *
  * Whether it takes batches is what `wallet_getCapabilities` says. A wallet that does not say so
  * may have no `wallet_sendCalls` at all, and create contracts: that stays `"atomic"`.
@@ -112,7 +112,7 @@ const refusedAlone =
     const fields = Object.keys(set(fieldsOf(request)[0])).join(", ");
     return fields !== "" && error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod"
       ? unsupported(
-          "atomic",
+          "signing",
           perhaps(
             error,
             `The wallet may decide the fields of a transaction itself, and ${fields} is set`,

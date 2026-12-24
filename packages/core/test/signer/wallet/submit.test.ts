@@ -350,12 +350,12 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
-  it.effect("4200 to a transaction with fields set is TxUnsupported atomic", () =>
+  it.effect("4200 to a transaction with fields set is TxUnsupported signing", () =>
     Effect.gen(function* () {
       const script = { eth_sendTransaction: refuses(4200, "the wallet's own words") };
       const fields = { nonce: 4, gas: undefined };
       const failed = yield* outcome(script, { ...submission, fields });
-      assert.strictEqual(failed.as, "TxUnsupported atomic");
+      assert.strictEqual(failed.as, "TxUnsupported signing");
       assert.isTrue(failed.error.message.startsWith("the wallet's own words"));
       assert.include(failed.error.message, "may decide the fields of a transaction itself");
       assert.include(failed.error.message, "nonce is set");
