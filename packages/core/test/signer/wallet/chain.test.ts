@@ -461,7 +461,7 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       assert.strictEqual(tagged(refused), "SignerError RequestPending");
       assert.strictEqual(
         refused.message,
-        "The wallet still asks its user to sign for chain 1, and this is for chain 10: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, close it, or load the page again",
+        "The wallet still asks its user to sign for chain 1, and this is for chain 10: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, or close it",
       );
       // nothing of the second reached the wallet: no payment, and no switch
       assert.deepStrictEqual(asked(provider), [

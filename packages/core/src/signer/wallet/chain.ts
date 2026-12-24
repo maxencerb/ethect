@@ -22,7 +22,8 @@
  *   its user approves, whatever chain the request names
  * ```
  *
- * A prompt is there until the wallet answers it. One that the program gave up is too.
+ * A prompt is there until the wallet answers it. One that the program gave up is too. One from before
+ * the page was loaded again is there and not known here: the wallets keep it, and it can be moved.
  *
  * A signer that follows a connection gives it each of these answers.
  */
@@ -124,7 +125,7 @@ export const make = (
       if ([...shown].some((prompt) => prompt.chainId === before)) {
         return yield* new SignerError({
           reason: "RequestPending",
-          message: `The wallet still asks its user to sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, close it, or load the page again`,
+          message: `The wallet still asks its user to sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, or close it`,
         });
       }
       yield* switchTo(chainId);
