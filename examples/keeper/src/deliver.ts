@@ -216,15 +216,10 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
           return yield* new NotSent({ topic: "gas", message: "gas is over the limit" });
         }
         const { to, data } = yield* Call.encode(call);
-        const { gas } = yield* Tx.simulate([call], { from: me, method: "simulateV1" });
         // A fifth more than it takes now: the state can be another one when it is mined.
-        const note = yield* take(what, {
-          to: to!,
-          data,
-          repays,
-          gas: (gas[0]! * 6n) / 5n,
-          ...fees,
-        });
+        const { fields } = yield* Tx.estimate(call, { from: me, fields: fees });
+        const gas = fields[0]!.gas!;
+        const note = yield* take(what, { to: to!, data, repays, gas, ...fees });
         yield* deliver(note);
         yield* Effect.log(`${what}: sent`);
         return true;
