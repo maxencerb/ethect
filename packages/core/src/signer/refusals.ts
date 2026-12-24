@@ -188,8 +188,8 @@ export const pending: ReadonlyArray<string> = [
 export const accountless: ReadonlyArray<string> = ["must has at least one account"];
 
 /**
- * What a wallet writes, in lowercase, when what it is asked to sign names another chain than the one
- * it is on. No code says it: these come with -32600, -32602 and -32603.
+ * What a wallet writes, in lowercase, when what it is asked to sign names another chain than the
+ * one it is on. No code says it: these come with -32600, -32602 and -32603.
  */
 export const elsewhere: ReadonlyArray<string> = [
   "chainid should be same as current chainid", // Rabby: a transaction, and typed data
@@ -398,7 +398,9 @@ export const isPending = (error: RpcError): boolean =>
   (!reverted(error) && says(error, prompting)) ||
   (error.reason._tag === "ResourceUnavailable" && saysNotSent(error));
 
-/** Whether a wallet says, in its words, that it is on another chain than what it is asked to sign. */
+/**
+ * Whether a wallet says, in its words, that it is on another chain than what it is asked to sign.
+ */
 export const isElsewhere = (error: RpcError): boolean =>
   !reverted(error) && says(error, mismatching);
 

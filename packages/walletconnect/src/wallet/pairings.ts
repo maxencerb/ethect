@@ -83,7 +83,9 @@ interface Open {
   readonly over: Deferred.Deferred<void>;
 }
 
-/** How long an app has to be heard, once the relay listens: it proposed before it showed its code. */
+/**
+ * How long an app has to be heard, once the relay listens: it proposed before it showed its code.
+ */
 const PROPOSING = "10 seconds";
 
 const silent = new WalletConnectError({

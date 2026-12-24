@@ -252,8 +252,8 @@ export const make = (
       Effect.gen(function* () {
         const response = (body: string | null, status = 200) =>
           HttpClientResponse.fromWeb(asked, new Response(body, { status }));
-        // Chains may share a node, and its URL does not say which one the page is on: the one it was
-        // on when it last asked, if it is among them.
+        // Chains may share a node, and its URL does not say which one the page is on: the one it
+        // was on when it last asked, if it is among them.
         const named = nodes.filter(({ url }) => url === asked.url).map(({ id }) => id);
         const chain = named.includes(on) ? on : named[0];
         if (chain === undefined || asked.body._tag !== "Uint8Array") return response(null, 404);

@@ -43,7 +43,10 @@ import { SafeAppError } from "../../internal/safeAppError.ts";
 import type { Frame } from "./frame.ts";
 import type { Around, SafeApp } from "./service.ts";
 
-/** Who may be the page around, and how long one that the browser does not name has to say that it is a Safe. */
+/**
+ * Who may be the page around, and how long one that the browser does not name has to say that it is
+ * a Safe.
+ */
 export interface Options {
   readonly origins?: ReadonlyArray<string>;
   readonly timeout?: Duration.Input;

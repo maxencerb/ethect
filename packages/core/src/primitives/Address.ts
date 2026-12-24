@@ -95,7 +95,10 @@ const read = (value: unknown): string | undefined => {
 /** What shows nothing of its own: a control, a space of any width, a mark that goes on a letter. */
 const UNSEEN = /[\p{C}\p{Z}\p{M}]/u;
 
-/** A character a message names. One that is not of ASCII may look like one that is: it has its number. */
+/**
+ * A character a message names. One that is not of ASCII may look like one that is: it has its
+ * number.
+ */
 const named = (character: string): string => {
   if (character === " ") return "a space";
   const code = character.codePointAt(0)!;
@@ -104,7 +107,9 @@ const named = (character: string): string => {
   return code < 128 ? `“${character}”` : `“${character}” (${number})`;
 };
 
-/** An address but for what is before its digits, where another character may look like `0` or `x`. */
+/**
+ * An address but for what is before its digits, where another character may look like `0` or `x`.
+ */
 const DISGUISED = /^.{0,3}?([^ -~]).{0,2}[0-9a-fA-F]{8}/u;
 
 /** Why a value {@link read} refused is no address. */

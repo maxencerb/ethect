@@ -43,7 +43,9 @@ const ZERO: Hex.Hex = `0x${"00".repeat(32)}`;
 const hashOf = (...words: ReadonlyArray<Hex.Hex>): Hash.Hash =>
   Hash.keccak256(Bytes.concat(words.map((word) => Bytes.fromDigits(word, 2))));
 
-/** The place the message passer keeps a withdrawal at: `mapping(bytes32 => bool)`, its first slot. */
+/**
+ * The place the message passer keeps a withdrawal at: `mapping(bytes32 => bool)`, its first slot.
+ */
 const slotOf = ({ hash }: Withdrawal) => hashOf(hash, ZERO);
 
 /**

@@ -28,8 +28,8 @@
  * a method it does not have                     no answer
  * ```
  *
- * A transaction is one of a real Safe: its fields, and the hash its owners sign. The Safe on the node
- * says its owners and its nonce, so `Safe.waiting` and `Safe.changes` read it, with `queue`.
+ * A transaction is one of a real Safe: its fields, and the hash its owners sign. The Safe on the
+ * node says its owners and its nonce, so `Safe.waiting` and `Safe.changes` read it, with `queue`.
  */
 import { Data, DateTime, Deferred, Effect, FiberSet, Latch, Layer, Result } from "effect";
 import * as Call from "../../call/Call.ts";
@@ -87,7 +87,10 @@ const together = (calls: ReadonlyArray<Safe.Action>): Safe.Action =>
         operation: "delegatecall",
       };
 
-/** What Safe{Wallet} sets for each transaction: a call that fails takes no nonce, and nobody is paid. */
+/**
+ * What Safe{Wallet} sets for each transaction: a call that fails takes no nonce, and nobody is
+ * paid.
+ */
 const plain = {
   safeTxGas: 0n,
   baseGas: 0n,
@@ -127,8 +130,8 @@ export interface Options {
   /** The tokens `SafeApp.balances` gives beside ether, once the Safe has some. Default: none. */
   readonly tokens?: ReadonlyArray<Address.Address>;
   /**
-   * The app, as `queue` names it beside what it proposed. Default: `App`, at the address of the page
-   * the test runs in, when it runs in one.
+   * The app, as `queue` names it beside what it proposed. Default: `App`, at the address of the
+   * page the test runs in, when it runs in one.
    */
   readonly app?: Origin;
 }
@@ -316,7 +319,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     proposals.set(id, yield* signedBy(yield* proposalOf(id), owner));
   });
 
-  /** The owners execute an empty transaction at the nonce of this one, as Safe{Wallet} has them do. */
+  /**
+   * The owners execute an empty transaction at the nonce of this one, as Safe{Wallet} has them do.
+   */
   const reject = Effect.fnUntraced(function* (id: Hash.Hash) {
     const proposal = yield* inTurn(id);
     const { calls, safeTxHash } = yield* onNode(rejection(proposal.transaction));
@@ -582,7 +587,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     };
     /** The request the page answers for: the last one, until its window is closed. */
     let current: string | undefined;
-    /** What the user does with the next prompt, and with the next question whether to discard one. */
+    /**
+     * What the user does with the next prompt, and with the next question whether to discard one.
+     */
     let then: "sign" | "refuse" | "leave" | "batch" = "sign";
     let keeps = false;
 

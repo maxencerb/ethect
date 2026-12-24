@@ -18,7 +18,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url))).exten
   async ({ app, server }, { onCleanup }): Promise<StandIns> => {
     const { httpUrl } = await app.run(AnvilNode.AnvilNode);
     const runtime = ManagedRuntime.make(
-      Server.layer(httpUrl, server.replace(/^http(.*)\/$/, "ws$1/__stand-ins/relay")),
+      Server.layer(httpUrl, `ws://${new URL(server).host}/__stand-ins/relay`),
     );
     onCleanup(() => runtime.dispose());
     const people = await runtime.runPromise(Server.StandIns);

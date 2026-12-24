@@ -4,8 +4,8 @@
  * test, and its calls run there.
  *
  * The first owner looks at the page, and says yes: with a threshold of 1 a transaction is executed
- * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`. `as` is
- * the page in the browser of another owner.
+ * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`. `as`
+ * is the page in the browser of another owner.
  *
  * With `queue` for `SafeQueue`, `Safe.waiting` and `Safe.changes` read what the owners were asked.
  *
@@ -34,11 +34,13 @@ export interface TestSafe {
   /** Where the Safe is. It has nothing: `Anvil.setBalance` gives it ether. */
   readonly address: Address.Address;
   /**
-   * Safe{Wallet} in the browser of somebody else, with a window of its own: an owner, or whoever can
-   * only look. The Safe and what waits in it are the same.
+   * Safe{Wallet} in the browser of somebody else, with a window of its own: an owner, or whoever
+   * can only look. The Safe and what waits in it are the same.
    */
   readonly as: (user: Address.Address) => TestSafe;
-  /** What Safe's service has of the Safe: the transactions the app submitted, and who signed them. */
+  /**
+   * What Safe's service has of the Safe: the transactions the app submitted, and who signed them.
+   */
   readonly queue: Layer.Layer<SafeQueue>;
   /** The transactions that wait for an owner, the oldest first. */
   readonly waiting: Effect.Effect<ReadonlyArray<Safe.Status>, TestSafeError>;
@@ -57,7 +59,9 @@ export interface TestSafe {
    * of one that has a gas limit of its own. It is in a block by then, as with `execute`.
    */
   readonly fail: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
-  /** The owners execute an empty transaction in the place of this one, and it is in a block by then. */
+  /**
+   * The owners execute an empty transaction in the place of this one, and it is in a block by then.
+   */
   readonly reject: (id: Hash.Hash) => Effect.Effect<void, TestSafeError>;
   /** The user closes the next prompt. */
   readonly refuseNext: Effect.Effect<void>;

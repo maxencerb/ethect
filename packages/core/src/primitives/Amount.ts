@@ -133,8 +133,8 @@ export interface schema extends Schema.decodeTo<Schema.BigInt, Schema.String> {}
  * Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // Config<bigint>
  * ```
  *
- * It reads what {@link parse} reads, and its failure says the `message` of that one. What has no text
- * that is read back is not written: a negative amount, or any with decimals that no token has.
+ * It reads what {@link parse} reads, and its failure says the `message` of that one. What has no
+ * text that is read back is not written: a negative amount, or any with decimals that no token has.
  */
 export const schema = (decimals: number): schema =>
   Schema.String.pipe(

@@ -172,7 +172,9 @@ export interface SubmitOptions {
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
 
-/** What calls are submitted with: they are planned first. A step of {@link plan} is grouped already. */
+/**
+ * What calls are submitted with: they are planned first. A step of {@link plan} is grouped already.
+ */
 export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
 
 /** How long to wait, and what a revert may be. */

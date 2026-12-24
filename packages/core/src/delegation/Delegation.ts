@@ -129,8 +129,8 @@ export interface Delegate {
 }
 
 /**
- * What {@link simple7702} is. Its address is in its type, for `AnvilNode.placeDelegate`: the code of
- * that contract is there, and of no other.
+ * What {@link simple7702} is. Its address is in its type, for `AnvilNode.placeDelegate`: the code
+ * of that contract is there, and of no other.
  */
 export interface Simple7702 extends Delegate {
   readonly address: Address.Address & "0xe6cae83bde06e4c305530e199d7217f42808555b";

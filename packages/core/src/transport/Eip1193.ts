@@ -35,8 +35,8 @@ export interface Provider {
  *
  * - The effect succeeds with the answer as JSON-RPC writes it: a chain id is `"0x1"`. Nothing is
  *   `null`. `params` is what the app sent, not checked, and `[]` when it sent none.
- * - It fails with the error of a wallet, `{ code, message, data? }`, and the app gets an `Error` that
- *   has them. An `RpcError` is one.
+ * - It fails with the error of a wallet, `{ code, message, data? }`, and the app gets an `Error`
+ *   that has them. An `RpcError` is one.
  * - A `TransportError` is code -32603 with its message. A defect is code -32603 too, and says its
  *   kind alone, since its message may hold a secret.
  * - What it needs comes from where `make` runs.

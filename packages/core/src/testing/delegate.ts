@@ -1,6 +1,6 @@
 /**
- * A contract that accounts delegate to, on anvil. A fresh anvil has no contract at all, and an account that
- * delegates to an address without code runs nothing.
+ * A contract that accounts delegate to, on anvil. A fresh anvil has no contract at all, and an
+ * account that delegates to an address without code runs nothing.
  *
  * ```text
  * anvil_setCode(the address of the delegate, its code)
@@ -16,9 +16,11 @@ import type { Error, Transport } from "../transport/service.ts";
 /**
  * `Simple7702Account` 0.8 as it is deployed: the code at its address on Ethereum, read with
  * `eth_getCode` on 2026-12-24. Every source it is compiled from, as verified on Sourcify
- * (https://repo.sourcify.dev/1/0xe6Cae83BdE06E4c305530e199D7217f42808555B), is under the MIT licence:
+ * (https://repo.sourcify.dev/1/0xe6Cae83BdE06E4c305530e199D7217f42808555B), is under the MIT
+ * licence:
  *
- * - `Simple7702Account` and what it takes from https://github.com/eth-infinitism/account-abstraction
+ * - `Simple7702Account` and what it takes from
+ *   https://github.com/eth-infinitism/account-abstraction
  * - OpenZeppelin Contracts, Copyright (c) 2016-2025 Zeppelin Group Ltd
  *
  * The other delegates of `Delegation` have sources under other licences, and are not here.

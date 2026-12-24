@@ -8,7 +8,8 @@ import type { Duration, Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-// What a test does to a node that runs: each is a few requests to anvil, over the transport in context.
+// What a test does to a node that runs: each is a few requests to anvil, over the transport in
+// context.
 export { placeDelegate } from "./delegate.ts";
 export { placeMulticall3 } from "./multicall3.ts";
 export { reorg } from "./reorg.ts";

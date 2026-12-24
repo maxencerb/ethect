@@ -8,8 +8,9 @@
  *   "fail"    SignerError "ChainMismatch"
  * ```
  *
- * One signature at a time: the next one waits until the one before is answered, or has had its minute.
- * The minute has both questions about the chain in it, and the switch: a wallet may answer none of them.
+ * One signature at a time: the next one waits until the one before is answered, or has had its
+ * minute. The minute has both questions about the chain in it, and the switch: a wallet may answer
+ * none of them.
  *
  * ```text
  * its minute is over
@@ -51,9 +52,9 @@ export interface Chain {
 }
 
 /**
- * How long a signature with no answer keeps the next one waiting. A wallet that shows one prompt at a
- * time, as a Safe does in `safe/app/provider.ts`, may count a minute itself: the next one gets there
- * once that one is over, and not at the same moment.
+ * How long a signature with no answer keeps the next one waiting. A wallet that shows one prompt at
+ * a time, as a Safe does in `safe/app/provider.ts`, may count a minute itself: the next one gets
+ * there once that one is over, and not at the same moment.
  */
 const HELD = "61 seconds";
 
@@ -108,7 +109,10 @@ export const make = (
         );
       });
 
-    /** Has the wallet on a chain. Once `isLate`, it is another one's turn, and the wallet stays where it is. */
+    /**
+     * Has the wallet on a chain. Once `isLate`, it is another one's turn, and the wallet stays
+     * where it is.
+     */
     const reach = Effect.fnUntraced(function* (chainId: number, isLate: () => boolean) {
       const before = yield* current;
       if (before === chainId || isLate()) return;

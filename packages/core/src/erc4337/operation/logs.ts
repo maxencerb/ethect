@@ -99,7 +99,10 @@ const unwrapped = (data: Hex.Hex): Hex.Hex => {
   return Result.isSuccess(read) ? (read.success[0] as Hex.Hex) : data;
 };
 
-/** What became of an operation, from the logs of its transaction. `undefined` when it is not in them. */
+/**
+ * What became of an operation, from the logs of its transaction. `undefined` when it is not in
+ * them.
+ */
 export const outcomeOf = (
   logs: ReadonlyArray<Log.Log>,
   entryPoint: Address.Address,

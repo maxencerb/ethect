@@ -208,7 +208,9 @@ interface Nodes {
   readonly chain: Effect.Effect<number, Failure>;
   /** The node of a chain. A wallet with none there is refused: 4901, and why. */
   readonly of: (chainId: number) => Effect.Effect<Node, Failure>;
-  /** The chain of a node that `of` gave. None: the wallet has one node, and needs no name for it. */
+  /**
+   * The chain of a node that `of` gave. None: the wallet has one node, and needs no name for it.
+   */
   readonly chainOf: (node: Node) => number | undefined;
   /** The node that holds the keys of its accounts: a message is signed on any chain. */
   readonly keys: Effect.Effect<Node, Failure>;
