@@ -19,8 +19,8 @@ export class DepositMissing extends Data.TaggedError("DepositMissing")<{
 /**
  * A deposit is in a block of the L2, but the message it carries failed there: a token was not
  * given. What it carries is not lost. The bridge of the L1 holds the tokens and, when the message
- * only lacked gas, anyone can run it again: `relayMessage` of the messenger of the L2. With two
- * tokens that are no pair it fails each time.
+ * only lacked gas, anyone can run it again: `Deposit.retry`. With two tokens that are no pair it
+ * fails each time.
  */
 export class DepositUndelivered extends Data.TaggedError("DepositUndelivered")<{
   /** What the messenger of the L2 knows the message by. It is the hash of no transaction. */
@@ -29,6 +29,6 @@ export class DepositUndelivered extends Data.TaggedError("DepositUndelivered")<{
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
 }> {
   override get message(): string {
-    return `The message ${this.messageHash} of a deposit failed on the L2: nothing was given there. The tokens it carries are held by the bridge of the L1. If it only lacked gas, anyone can run it again on the messenger of the L2, ${L2_MESSENGER}`;
+    return `The message ${this.messageHash} of a deposit failed on the L2: nothing was given there. The tokens it carries are held by the bridge of the L1. If it only lacked gas, anyone can run it again on the messenger of the L2, ${L2_MESSENGER}: Deposit.retry gives the call`;
   }
 }

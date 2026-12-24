@@ -14,14 +14,17 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
-import { bytes32 } from "../abi/types/fixedBytes.ts";
-import { indexed } from "../abi/types/indexed.ts";
 import * as Ev from "../contract/Ev.ts";
+import * as Fn from "../contract/Fn.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
+import { TransportError } from "../errors/TransportError.ts";
+import { ask } from "../internal/ask.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
+import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { value as sending } from "../tx/options.ts";
@@ -29,10 +32,12 @@ import type * as Tx from "../tx/Tx.ts";
 import { wait as waitFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
+import { again, FailedRelayedMessage, type Retry, successfulMessages } from "./messenger.ts";
 import * as Portal from "./OptimismPortal.ts";
 import { L2_MESSENGER } from "./predeploys.ts";
 
 export { DepositMissing as Missing, DepositUndelivered as Undelivered };
+export type { Retry };
 
 /** Ether to deposit. */
 export interface Ether {
@@ -184,22 +189,30 @@ export const of = (chain: Chain.OpStack, receipt: Receipt.Receipt): Tx.Transacti
   };
 };
 
-/** The messenger of the L2 keeps a message that fails, and its transaction succeeds. */
-const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
-
-/** Fails when a message that came with a deposit failed on the L2. */
-const delivered = (
-  receipts: ReadonlyArray<Receipt.Receipt>,
-): Effect.Effect<void, DepositUndelivered> => {
-  const logs = receipts.flatMap((receipt) => receipt.logs);
-  const [failed] = Ev.decode(
+/** The messages that failed in a transaction of the L2. */
+const failedIn = ({ logs }: Receipt.Receipt) =>
+  Ev.decode(
     FailedRelayedMessage,
     logs.filter(({ address }) => address === L2_MESSENGER),
   );
-  return failed === undefined
-    ? Effect.void
-    : Effect.fail(new DepositUndelivered({ messageHash: failed.msgHash, receipts }));
-};
+
+/** Whether a message was run again since it failed, and succeeded. */
+const wentThrough = (messageHash: Hash.Hash) =>
+  Fn.encode(successfulMessages(messageHash)).pipe(
+    // a hash that came from a log is one that can be written
+    Effect.orDie,
+    Effect.flatMap((input) => ask(ethCall({ to: L2_MESSENGER, input }, "latest"))),
+    // a word that holds a boolean
+    Effect.map((answer) => answer.endsWith("1")),
+  );
+
+/** Fails when a message that came with a deposit failed on the L2, and did not go through since. */
+const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.Receipt>) {
+  for (const { msgHash: messageHash } of receipts.flatMap(failedIn)) {
+    if (yield* wentThrough(messageHash)) continue;
+    return yield* new DepositUndelivered({ messageHash, receipts });
+  }
+});
 
 /**
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
@@ -213,12 +226,14 @@ const delivered = (
  * It fails when the deposit did not do what it was for:
  *
  * - `Tx.Reverted`: the call reverted on the L2. Its ether is there, at the address that sent it.
- * - `Deposit.Undelivered`: a token was not given on the L2. The bridge of the L1 holds it.
+ * - `Deposit.Undelivered`: a token was not given on the L2. The bridge of the L1 holds it, and
+ *   {@link retry} asks for it again. Once that worked, the same wait succeeds.
  * - `Deposit.Missing`: there is nothing to wait for, as after a deposit sent on the wrong chain.
  *
  * ```text
  * service   Transport, of the L2
- * RPC       eth_getTransactionReceipt first, then at each head of Block.watch
+ * RPC       eth_getTransactionReceipt first, then at each head of Block.watch. eth_call when a
+ *           message failed there: whether it went through since
  * ```
  */
 export const wait = <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
@@ -239,3 +254,37 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
         Effect.tap(delivered),
         Effect.catchTag("TxDropped", () => Effect.suspend(() => wait(deposits, options))),
       );
+
+/**
+ * The call that runs again the message of a deposit that failed on the L2, for the L2: the
+ * transaction that failed is read there, and its message is given to the messenger as it was.
+ * Anyone can send it, and what it gives goes to who the deposit was for.
+ *
+ * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
+ * what the deposit bought. With too little, the messenger succeeds and the message fails again,
+ * so that no estimate finds it. {@link wait} says whether it worked.
+ *
+ * ```text
+ * service   Transport, of the L2
+ * RPC       eth_getTransactionByHash
+ * ```
+ */
+export const retry: (
+  undelivered: DepositUndelivered,
+) => Effect.Effect<Retry, Transport.Error, Transport.Transport> = Effect.fnUntraced(function* ({
+  messageHash,
+  receipts,
+}) {
+  const failed = receipts.find((receipt) =>
+    failedIn(receipt).some(({ msgHash }) => msgHash === messageHash),
+  );
+  const hash = failed?.transactionHash;
+  const found = hash === undefined ? null : yield* ask(getTransactionByHash(hash));
+  if (!found?.to || !found.input || !found.gas) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node has no transaction ${hash}, in which the message ${messageHash} failed: ask a node of the L2 the deposit went to`,
+    });
+  }
+  return again(found.to, found.input, found.gas);
+});

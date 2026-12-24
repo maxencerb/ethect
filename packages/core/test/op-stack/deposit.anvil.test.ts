@@ -14,7 +14,7 @@ import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
 import * as Token from "../fixtures/contracts/Token.ts";
 import { Token as Minting } from "../contract/definitions.ts";
 import { deploy } from "../harness/deploy.ts";
-import { alice, answering, local } from "./kit.ts";
+import { alice, answering, as, bob, local } from "./kit.ts";
 
 // Deposits through the real portal and the real bridge of Base, on an anvil that stands for
 // Ethereum. The anvil that stands for Base runs as a chain of the OP Stack: it takes the
@@ -118,16 +118,79 @@ local(
   }),
 );
 
+/** cbETH of the recorded Base. The token it stands for is put at its address of Ethereum, for Alice. */
+const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
+const paired = Effect.gen(function* () {
+  const token = yield* MintableErc20(CBETH).remoteToken().pipe(Transport.on(base));
+  yield* Effect.gen(function* () {
+    yield* Anvil.setCode(token, yield* Eth.getCode(yield* deploy(Token), "latest"));
+    yield* Tx.send(Minting(token).mint(alice.address, 1_000n));
+  }).pipe(Transport.on(mainnet));
+  return token;
+});
+
+local(
+  "a token that was not given is asked for again by anyone, and the wait for the deposit succeeds then",
+  Effect.gen(function* () {
+    const token = yield* paired;
+    const receipts = yield* Tx.send([
+      Erc20(token).approve(base.opStack.l1StandardBridge, 300n),
+      Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 100n }),
+      Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 200n }),
+    ]).pipe(Transport.on(mainnet));
+    const [first, second] = receipts.slice(1).map((receipt) => Deposit.of(base, receipt));
+    const deposits = { ...first!, hashes: [...first!.hashes, ...second!.hashes] };
+    yield* Effect.gen(function* () {
+      const balance = Erc20(CBETH).balanceOf(TO);
+      // the token takes all the gas it is given, for a while: INVALID
+      const code = yield* Eth.getCode(CBETH, "latest");
+      yield* Anvil.setCode(CBETH, "0xfe");
+      yield* Effect.forEach(receipts, derived);
+      yield* Anvil.setCode(CBETH, code);
+      const failed = yield* Effect.flip(Deposit.wait(deposits));
+      assert(failed._tag === "DepositUndelivered");
+
+      const { call, fields } = yield* Deposit.retry(failed);
+      const transaction = yield* Eth.getTransactionByHash(deposits.hashes[0]!);
+      assert.deepStrictEqual(fields, { gas: 2n * transaction!.gas! });
+      assert.strictEqual(call.to, "0x4200000000000000000000000000000000000007");
+      // a node that is not of Base does not know the transaction
+      const lost = yield* Effect.flip(Deposit.retry(failed).pipe(Transport.on(mainnet)));
+      assert.strictEqual(lost._tag, "TransportError");
+      assert.include(lost.message, deposits.hashes[0]!);
+
+      // with little gas the messenger succeeds, and nothing is given: why the gas is said
+      const poor = yield* Tx.send(call, { fields: { gas: 200_000n } });
+      assert.strictEqual(poor.status, "success");
+      assert.strictEqual(yield* balance, 0n);
+      assert.strictEqual((yield* Effect.flip(Deposit.wait(deposits)))._tag, "DepositUndelivered");
+
+      yield* Tx.send(call, { fields }).pipe(Effect.provide(as(bob)));
+      assert.strictEqual(yield* balance, 100n);
+      // it is given once
+      const twice = yield* Effect.flip(Tx.send(call, { fields }));
+      assert.strictEqual(twice._tag, "TxReverted");
+
+      // the second one is still to be asked for, and the wait says that one
+      const other = yield* Effect.flip(Deposit.wait(deposits));
+      assert(other._tag === "DepositUndelivered");
+      assert.notStrictEqual(other.messageHash, failed.messageHash);
+      const last = yield* Deposit.retry(other);
+      yield* Tx.send(last.call, { fields: last.fields });
+      assert.strictEqual(yield* balance, 300n);
+      const arrived = yield* Deposit.wait(deposits);
+      assert.deepStrictEqual(
+        arrived.map(({ transactionHash }) => transactionHash),
+        deposits.hashes,
+      );
+    }).pipe(Transport.on(base));
+  }),
+);
+
 local(
   "a token deposited for its pair is minted on Base by the bridge",
   Effect.gen(function* () {
-    // the recorded Base has cbETH, and the token it stands for is put at its address of Ethereum
-    const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
-    const token = yield* MintableErc20(CBETH).remoteToken().pipe(Transport.on(base));
-    yield* Effect.gen(function* () {
-      yield* Anvil.setCode(token, yield* Eth.getCode(yield* deploy(Token), "latest"));
-      yield* Tx.send(Minting(token).mint(alice.address, 1_000n));
-    }).pipe(Transport.on(mainnet));
+    const token = yield* paired;
     const receipts = yield* Tx.send([
       Erc20(token).approve(base.opStack.l1StandardBridge, 300n),
       Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 300n }),
@@ -215,7 +278,6 @@ local(
 local(
   "an ERC-20 token of Base says which token of Ethereum it stands for",
   Effect.gen(function* () {
-    const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
     const { remoteToken, bridge } = yield* Effect.all({
       remoteToken: MintableErc20(CBETH).remoteToken(),
       bridge: MintableErc20(CBETH).bridge(),

@@ -327,7 +327,7 @@ To send all the ether of an account, leave `total` behind. See
 | `Deposit.wait`, `Withdrawal.of`, `Withdrawal.status` or `Withdrawal.prove` runs on the wrong chain | `TransportUnknownChain` | nothing was asked: correct `Transport.on` |
 | the receipt holds no deposit to the L2 | `DepositMissing`, from `Deposit.wait` | look at the chain it was sent on |
 | the deposit reverts on the L2 | `TxReverted`, from `Deposit.wait` | the ether is on the L2, at the address that sent it |
-| the bridge of the L2 gives no token | `DepositUndelivered`, from `Deposit.wait` | the token is still held on Ethereum. [What to do](/reference/op-stack/deposit/#wait) |
+| the bridge of the L2 gives no token | `DepositUndelivered`, from `Deposit.wait` | the token is still held on Ethereum. [Ask for it again](/reference/op-stack/deposit/#retry) |
 | the claims are false, or about blocks your node does not have yet | `WithdrawalNoGame`, from `prove` | ask for the status again later: newer claims come |
 | the L2 takes back the block the withdrawal was in | `WithdrawalUndone`, from `prove` | [start it again](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back). What it moved is still on the L2 |
 | the node of the L2 gives a proof that does not hold | `ProofInvalid`, from `prove` | use another node of the L2. A newer claim does not help |
