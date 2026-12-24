@@ -13,7 +13,8 @@
  * A `type` that is set is the one used.
  */
 import { Result } from "effect";
-import { quoted, TransactionError } from "../errors.ts";
+import { quoted } from "../../internal/quoted.ts";
+import { TransactionError } from "../errors.ts";
 import type { Unsigned } from "../Transaction.ts";
 
 /** A field a transaction of some type lists. */

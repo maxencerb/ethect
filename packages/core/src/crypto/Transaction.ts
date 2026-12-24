@@ -10,13 +10,14 @@
  */
 import { Effect, Result } from "effect";
 import type * as Call from "../call/Call.ts";
+import { quoted } from "../internal/quoted.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Bytes from "./bytes.ts";
-import { quoted, SignatureError, TransactionError } from "./errors.ts";
+import { SignatureError, TransactionError } from "./errors.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
 import * as Signature from "./Signature.ts";
 import * as Encode from "./transaction/encode.ts";

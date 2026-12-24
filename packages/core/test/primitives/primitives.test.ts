@@ -302,7 +302,24 @@ describe("Hex", () => {
         `${long.slice(0, 100)}z${long.slice(101)}`,
       ]) {
         const error = yield* Effect.flip(Hex.toBytes(hex));
-        assert.strictEqual(error.message, `Expected a 0x-prefixed hex string, got ${hex}`);
+        const shown = hex.length > 100 ? `${hex.slice(0, 100)}…` : hex;
+        assert.strictEqual(error.message, `Expected a 0x-prefixed hex string, got ${shown}`);
+      }
+    }),
+  );
+
+  it.effect("says what it was given in a few words, whatever its size", () =>
+    Effect.gen(function* () {
+      const megabytes = `0x${"00".repeat(1_000_000)}zz`;
+      const failures = [
+        yield* Effect.flip(Hex.toBytes(megabytes)),
+        yield* Effect.flip(Address.make(megabytes)),
+      ];
+      for (const { message, value } of failures) {
+        assert.isBelow(message.length, 200);
+        assert.include(message, "0x0000");
+        // the whole of it is on the failure, for a program that wants it
+        assert.strictEqual(value, megabytes);
       }
     }),
   );
