@@ -69,9 +69,9 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "message with nonce already exists", // Lotus
   ],
   nonceTooLow: [
-    "nonce too low", // all of them
-    "oldnonce", // Nethermind, before
+    "nonce too low", // all but ethrex
     "nonce for account too low", // ethrex
+    "oldnonce", // Nethermind, before
   ],
   replacementUnderpriced: [
     "replacement transaction underpriced", // all but Erigon, which says it of a blob transaction
@@ -79,15 +79,19 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "replacementnotallowed", // Nethermind, before
     "existing transaction had higher priority", // Monad
     "newer transaction had higher priority", // Monad
+    "replace a pooled transaction with an underpriced transaction", // ethrex
     "replace by fee has too low gaspremium", // Lotus
   ],
   insufficientFunds: [
-    "insufficient funds", // all of them
+    "insufficient funds", // all but ethrex
     "insufficientfunds", // Nethermind, before
     "outoffunds", // reth, from its EVM
     "upfront gas cost exceeds account balance", // Besu
     "signer had insufficient balance", // Monad
     "not enough funds", // Lotus
+    "does not have enough balance to cover the tx cost", // ethrex
+    "cumulative pending-tx cost", // ethrex: with what the account has waiting
+    "insufficient account funds", // ethrex, from its EVM
   ],
   gasTooLow: [
     "intrinsic gas too low", // Geth, reth, Nethermind, anvil, Frontier
@@ -96,6 +100,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "intrinsic gas exceeds gas limit", // Besu
     "gas limit too low", // Monad
     "insufficient of intrinsic gas required", // Hedera
+    "intrinsic gas cost above gas limit", // ethrex
   ],
   feeTooLow: [
     "transaction underpriced", // reth, Nethermind
@@ -111,6 +116,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "below configured minimum gas price", // Hedera
     "gas fee cap too low", // Lotus
     "gasfeecap doesn't meet base fee lower bound", // Lotus
+    "wei below the configured minimum", // ethrex: the tip
   ],
   // anvil has none: it queues what the others refuse
   busy: [
@@ -128,6 +134,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "delegatorhaspendingtx", // Nethermind, before
     "pending transaction type conflict", // Nethermind: blobs beside a transaction without
     "pendingtxsofconflictingtype", // Nethermind, before
+    "replace a pooled transaction with one of a different category", // ethrex: the same
   ],
   // anvil has none: it holds blobs past a gap
   nonceTooHigh: [
@@ -135,6 +142,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     // too far ahead
     "nonce too high",
     "nonce-gapped blob transaction", // Erigon
+    "rejecting gapped-nonce tx", // ethrex: of any, while its pool is nearly full
     "is not the sender's nonce", // ethrex: of a frame transaction (EIP-8141)
   ],
 };
@@ -218,7 +226,7 @@ export const rejected: ReadonlyArray<string> = [
 const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
   new RegExp(`\\b(?:${texts.join("|")})${end}`, "i");
 
-// In this order: Erigon's "underpriced" is also in what is said of a replacement.
+// In this order: Erigon's "underpriced" is also in what others say of a replacement.
 const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   // Where the message ends: "known transaction type" and "already known on-chain" say another
   // thing.
