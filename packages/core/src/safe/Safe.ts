@@ -32,6 +32,7 @@ import type * as Transport from "../transport/Transport.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Account from "./account.ts";
 import type { Contract as SafeContract } from "./contract.ts";
+import * as Create from "./create.ts";
 import * as Describe from "./describe.ts";
 import * as Execute from "./execute.ts";
 import * as Handle from "./handle.ts";
@@ -421,3 +422,27 @@ export const toJson: (transaction: Transaction) => string = Json.toJson;
  * checked: a text that says another transaction than the one it holds is refused.
  */
 export const fromJson: (text: string) => Effect.Effect<Transaction, SafeError> = Json.fromJson;
+
+// --- a new Safe -----------------------------------------------------------------------
+
+/** What a new Safe is made of. Its address is made of all of it: change anything, and it is another. */
+export interface Setup {
+  readonly owners: ReadonlyArray<Address.Address>;
+  /** How many of them have to sign. */
+  readonly threshold: number;
+  /** Another Safe of the same setup. Default: `0n`. */
+  readonly salt?: bigint;
+  /** Default: `"1.4.1"`, the one Safe{Wallet} makes. */
+  readonly version?: "1.4.1" | "1.5.0";
+  /** Default: Safe's own, which says what the Safe signed and takes NFTs. */
+  readonly fallbackHandler?: Address.Address;
+  /** Code to run once as the Safe, by delegatecall, such as one that enables a module. */
+  readonly init?: { readonly to: Address.Address; readonly data: Hex.Hex };
+}
+
+/** The address a new Safe has: the same on every chain, before it is there. It asks nothing. */
+export const predict: (setup: Setup) => Effect.Effect<Address.Address, SafeError> = Create.predict;
+
+/** The call that puts a new Safe on the chain, at {@link predict}. Any account may send it. */
+export const deploy: (setup: Setup) => Effect.Effect<Call.Write<Address.Address>, SafeError> =
+  Create.deploy;
