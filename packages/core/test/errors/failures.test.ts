@@ -16,6 +16,9 @@ const sent: Tx.Transactions = {
 const look =
   ". It may still be mined, or have been sped up: look in the wallet before you sign again";
 
+/** What the message of one about a batch ends with: its transactions may be in a block already. */
+const lookFor = ". It may have gone through, or still do: look in the wallet before you sign again";
+
 /** Every failure of the library: its tag, and the message it has. */
 const failures = [
   [
@@ -113,7 +116,7 @@ const failures = [
       cause: new Signer.Error({ reason: "UnknownBatch", message: "The wallet has no such batch" }),
     }),
     "TxLost",
-    `The signer cannot say where the batch stands: The wallet has no such batch${look}`,
+    `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
   ],
   [
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
