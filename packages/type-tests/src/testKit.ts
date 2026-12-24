@@ -31,7 +31,9 @@ export const ambire = TestWallet.make({
 expectType<Same<typeof ambire, typeof wallet>>();
 expectType<Same<TestWallet.TestWallet["unlock"], Effect.Effect<void>>>();
 expectType<Same<NonNullable<TestWallet.Options["like"]>, TestWallet.Profile>>();
-expectType<Same<TestWallet.Profile["_tag"], "Ambire" | "MetaMask" | "Rainbow" | "Rabby">>();
+expectType<
+  Same<TestWallet.Profile["_tag"], "Ambire" | "MetaMask" | "Rainbow" | "Rabby" | "Safe">
+>();
 // a profile is data: MetaMask on a chain of its EIP-7702 list
 export const listed: TestWallet.Profile = { ...TestWallet.profiles.metamask, eip7702: [8453] };
 

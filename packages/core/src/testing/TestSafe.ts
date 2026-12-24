@@ -1,0 +1,61 @@
+/**
+ * A Safe{Wallet} page a test controls, around the app it tests: the app speaks the protocol it
+ * speaks in production, and the test plays the owners. The Safe is a contract on the node of the
+ * test, and its calls run there.
+ *
+ * The first owner looks at the page, and says yes: with a threshold of 1 a transaction is executed
+ * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`.
+ */
+import { Effect, Layer, type Scope } from "effect";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
+import { make as speaking } from "../safe/app/messages.ts";
+import type * as Safe from "../safe/Safe.ts";
+import * as SafeApp from "../safe/SafeApp.ts";
+import type { Transport } from "../transport/service.ts";
+import { open, type Options, type Signing, type TestSafeError } from "./safe/page.ts";
+
+export { type Options, type Signing, TestSafeError as Error, TestSafeError } from "./safe/page.ts";
+
+/** The page around the app, and the hands of the owners. */
+export interface TestSafe {
+  /**
+   * `SafeApp`, with this page around. Built again, it is the app opened again: the Safe and what
+   * waits in it are still there.
+   */
+  readonly layer: Layer.Layer<SafeApp.SafeApp>;
+  /** Where the Safe is. It has nothing: `Anvil.setBalance` gives it ether. */
+  readonly address: Address.Address;
+  /** The transactions that wait for an owner, the oldest first. */
+  readonly waiting: Effect.Effect<ReadonlyArray<Safe.Status>, TestSafeError>;
+  /** The messages that wait for an owner. */
+  readonly messages: Effect.Effect<ReadonlyArray<Signing>>;
+  /** An owner signs a transaction, by its `safeTxHash`, or a message, by its `id`. */
+  readonly confirm: (id: Hash.Hash, owner: Address.Address) => Effect.Effect<void, TestSafeError>;
+  /**
+   * The last owner who signed executes a transaction, and it gives the hash of the one that ran it.
+   * Calls that revert take the whole of it with them: the transaction waits still, as in a Safe.
+   */
+  readonly execute: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
+  /**
+   * Executes a transaction whose calls fail, and whose nonce is used all the same: what becomes
+   * of one that has a gas limit of its own.
+   */
+  readonly fail: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
+  /** The owners execute another transaction in the place of this one. */
+  readonly reject: (id: Hash.Hash) => Effect.Effect<void, TestSafeError>;
+  /** The user closes the next prompt. */
+  readonly refuseNext: Effect.Effect<void>;
+}
+
+/**
+ * Opens a Safe{Wallet} page over the node of the transport in context, which has to be anvil. The
+ * code of the Safe is taken off its address when the scope closes.
+ */
+export const make = (
+  options?: Options,
+): Effect.Effect<TestSafe, TestSafeError, Transport | Scope.Scope> =>
+  Effect.map(open(options), ({ frame, ...page }) => ({
+    ...page,
+    layer: Layer.effect(SafeApp.SafeApp)(speaking(frame)),
+  }));

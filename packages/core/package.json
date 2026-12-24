@@ -107,6 +107,7 @@
     "./rpc/WatchAsset": "./dist/rpc/shapes/wallet/WatchAsset.mjs",
     "./testing/AnvilNode": "./dist/testing/AnvilNode.mjs",
     "./testing/MockProvider": "./dist/testing/MockProvider.mjs",
+    "./testing/TestSafe": "./dist/testing/TestSafe.mjs",
     "./testing/TestSigner": "./dist/testing/TestSigner.mjs",
     "./testing/TestWallet": "./dist/testing/TestWallet.mjs",
     "./package.json": "./package.json"
@@ -130,6 +131,7 @@
     "@adraffy/ens-normalize": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@safe-global/safe-apps-sdk": "catalog:",
     "@safe-global/safe-smart-account": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
