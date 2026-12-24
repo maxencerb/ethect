@@ -1,0 +1,116 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Schema } from "effect";
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeErrorResult,
+  encodeFunctionData,
+  parseAbi,
+} from "viem";
+import * as Batch from "../../src/delegation/batch.ts";
+import { type Address, Delegation, Hex } from "../../src/index.ts";
+
+const abi = parseAbi([
+  "struct Call { address to; uint256 value; bytes data; }",
+  "function executeBatch(Call[] calls)",
+  "function execute(bytes32 mode, bytes data) payable",
+  "error ExecuteError(uint256 index, bytes data)",
+  "error CallFailed(bytes reason)",
+  "error Other(uint256 index)",
+]);
+const tuple = abi[0].inputs;
+
+const Call = Schema.Struct({
+  to: Hex.sized(20),
+  value: Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum: 2n ** 256n - 1n })),
+  // bytes of any length, words whole and not
+  data: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+});
+const encoded = (calls: ReadonlyArray<typeof Call.Type>) =>
+  calls.map(({ to, value, data }) => ({
+    to: to as Address.Address,
+    value,
+    data: Hex.fromBytes(Uint8Array.from(data)),
+  }));
+
+/** What an ERC-7821 account is called with, written by viem. */
+const execute = (calls: ReturnType<typeof encoded>) =>
+  encodeFunctionData({
+    abi,
+    functionName: "execute",
+    args: [`0x01${"00".repeat(31)}`, encodeAbiParameters(tuple, [calls])],
+  });
+
+describe("several calls as one", () => {
+  it.prop("are written as viem writes them", [Schema.Array(Call)], ([given]) => {
+    const calls = encoded(given);
+    const batch = encodeFunctionData({ abi, functionName: "executeBatch", args: [calls] });
+    assert.strictEqual(Delegation.simple7702.encode(calls), batch);
+    for (const { encode } of [
+      Delegation.metaMask,
+      Delegation.calibur,
+      Delegation.erc7821(calls[0]?.to ?? Delegation.metaMask.address),
+    ]) {
+      assert.strictEqual(encode(calls), execute(calls));
+    }
+    // and read back: the addresses of viem are in their EIP-55 form
+    const [read] = decodeFunctionData({ abi, data: batch }).args as [typeof calls];
+    assert.deepStrictEqual(
+      read.map((call) => ({ ...call, to: call.to.toLowerCase() })),
+      calls,
+    );
+  });
+});
+
+describe("what the account gives when a call reverts", () => {
+  const to = Delegation.metaMask.address;
+  const calls = [{ to, value: 0n, data: "0x" as Hex.Hex }];
+  const batch = Delegation.simple7702.encode(calls);
+  const erc7821 = Delegation.erc7821(to).encode(calls);
+  const inner = "0xdeadbeef00" as Hex.Hex;
+  const error = (index: bigint, error: Hex.Hex) =>
+    encodeErrorResult({ abi, errorName: "ExecuteError", args: [index, error] });
+  const failed = (reason: Hex.Hex) =>
+    encodeErrorResult({ abi, errorName: "CallFailed", args: [reason] });
+
+  it("Simple7702Account says which call it was, and holds its data", () => {
+    assert.deepStrictEqual(Batch.opened(batch, error(3n, inner)), { call: 3, data: inner });
+    assert.deepStrictEqual(Batch.opened(batch, error(0n, "0x")), { call: 0, data: "0x" });
+    // opened once: a contract that is called may revert with an error of the same name
+    const forged = error(7n, inner);
+    assert.deepStrictEqual(Batch.opened(batch, error(1n, forged)), { call: 1, data: forged });
+  });
+
+  it("Calibur holds the data of the call, and does not say which it was", () => {
+    assert.deepStrictEqual(Batch.opened(erc7821, failed(inner)), { data: inner });
+  });
+
+  it("an account of ERC-7821 gives the data of the call as it is", () => {
+    assert.deepStrictEqual(Batch.opened(erc7821, inner), { data: inner });
+    // the same names from a contract that is called are its own errors, and stay so
+    assert.deepStrictEqual(Batch.opened(erc7821, error(1n, inner)), { data: error(1n, inner) });
+    assert.deepStrictEqual(Batch.opened(batch, failed(inner)), { data: failed(inner) });
+  });
+
+  it("a call that is no batch is not opened, whatever it reverts with", () => {
+    for (const data of [error(1n, inner), failed(inner), inner, "0x" as Hex.Hex]) {
+      assert.deepStrictEqual(Batch.opened("0x12345678", data), { data });
+      assert.deepStrictEqual(Batch.opened("0x", data), { data });
+    }
+  });
+
+  it("nor are bytes that are cut, or written as the compiler does not", () => {
+    const whole = error(1n, inner);
+    for (const data of [
+      whole.slice(0, 10) as Hex.Hex,
+      whole.slice(0, 74) as Hex.Hex,
+      whole.slice(0, 10 + 64 * 3 + 4) as Hex.Hex,
+      // an index no list has, an offset elsewhere, a length past the end
+      error(2n ** 200n, inner),
+      whole.replace("0040", "0060") as Hex.Hex,
+      `0x5a154675${"0".repeat(64)}${"40".padStart(64, "0")}${"f".repeat(64)}` as Hex.Hex,
+    ]) {
+      assert.deepStrictEqual(Batch.opened(batch, data), { data });
+    }
+  });
+});
