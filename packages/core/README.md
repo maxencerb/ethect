@@ -98,8 +98,9 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 |                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                             |
 | `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
 | `@ethect/core/ens`     | `Ens`: names                                                                                        |
-| `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
+| `@ethect/core/erc4337` | Smart accounts: `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`                                   |
+| `@ethect/core/rpc`     | 170 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`, `TestBundler`, `TestPasskey`               |
 
 ## Documentation
 

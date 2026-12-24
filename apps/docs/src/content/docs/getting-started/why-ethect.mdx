@@ -77,8 +77,9 @@ else is installed with it.
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
 | Chains | `@ethect/core/chains` | [ten chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
-| JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
-| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) |
+| Smart accounts | `@ethect/core/erc4337` | [`SmartAccount`](/reference/erc4337/smart-account/), [`Bundler`](/reference/erc4337/bundler/), [`Paymaster`](/reference/erc4337/paymaster/), [`Passkey`](/reference/erc4337/passkey/) |
+| JSON-RPC | `@ethect/core/rpc` | 170 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
+| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
 
 Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
 against Geth, reth, Erigon, Nethermind and the clients of several other chains: see
@@ -97,7 +98,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | mnemonics and HD accounts | [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | automatic retries and timeouts | `Effect.retry` and `Effect.timeout` on the call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
-| account abstraction, OP Stack and ZKsync extensions | none |
+| OP Stack and ZKsync extensions | none |
 
 ## Compared to viem
 

@@ -62,7 +62,8 @@ const withWallet = (provider: Eip1193.Provider) =>
 
 `Layer<Signer.Signer | Signer.Sender, E, R>`
 
-A layer that provides both [services](/reference/signer/#the-services) over all of them. `E` is what building any of the signers can fail with, and `R` what any of them needs.
+A layer that provides both [services](/reference/signer/#the-services) over all of them. When one of them
+gives [`Signer.Digests`](/reference/signer/#signerdigests), so does the whole, for the accounts that have it. `E` is what building any of the signers can fail with, and `R` what any of them needs.
 
 ## Parameters
 

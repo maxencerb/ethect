@@ -326,12 +326,13 @@ What a signer does not know is absent, and never guessed.
 
 ### Tx.Handle
 
-An id only its signer can resolve: a wallet batch today, a user operation tomorrow.
+An id only its signer can resolve: a wallet batch, or the user operation of a
+[smart account](/guides/smart-accounts/).
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Handle"` | |
-| `kind` | `"eip5792"`, or a signer's own | what the id is: a signer refuses a kind it did not give |
+| `kind` | `"eip5792"`, `"erc4337"`, or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
 | `from` | `Address.Address` | the account that sent the calls |
 | `chainId` | `number` | the chain they are on |
@@ -341,8 +342,8 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | Status | The wait |
 | --- | --- |
 | `{ _tag: "pending" }` | goes on, and asks again at each head |
-| `{ _tag: "included", hashes }` | asks the node for the receipts of the hashes, and waits for the depth. With no hash, it asks the signer again at the next head |
-| `{ _tag: "reverted", hashes, call?, data? }` | reads the receipts, and fails with `TxReverted` |
+| `{ _tag: "included", hashes, logs? }` | asks the node for the receipts of the hashes, and waits for the depth. With no hash, it asks the signer again at the next head |
+| `{ _tag: "reverted", hashes, call?, data?, logs? }` | reads the receipts, and fails with `TxReverted` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` |
 
 A receipt says that a transaction reverted. It does not say which call did, nor why. A signer
@@ -357,6 +358,10 @@ The transaction itself may have succeeded: a user operation can revert inside on
 receipt then says `"success"`. Without `data`, the reason is a `Revert.Unknown`.
 
 A wallet gives neither field: EIP-5792 has no place for them.
+
+`logs` is for calls that share a transaction with those of others, as user operations do. It is
+`{ from, to }`: where the logs of these calls start among those of the transaction, and where
+they end, `to` left out of them. The receipt then holds these logs alone.
 
 A signer that could not say gives no status. That may pass, so it is asked again at the next
 head: an answer that did not read, a wallet that did not answer, or no wallet connected yet.

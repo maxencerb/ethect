@@ -34,6 +34,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
 | [`Signer.Signer`](#the-services) | service | What signs messages and typed data. |
 | [`Signer.Sender`](#the-services) | service | What sends: [`Tx`](/reference/tx/) asks for it. |
+| [`Signer.Digests`](#signerdigests) | service | What signs any 32 bytes: a key, a KMS. No wallet does. |
 | [`Signer.Error`](#failures) | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
 | [`Signer.Rejected`](#failures) | error | The user refused what the wallet asked: to connect, to sign, to switch chain. Its `_tag` is `"SignerRejected"`. |
 | `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
@@ -62,7 +63,40 @@ never sees an ABI. It uses the `Transport` of whoever calls it, and keeps none o
 | | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](/reference/tx/wait/#txhandle), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 
-Which functions need which:
+### Signer.Digests
+
+What signs any 32 bytes, as they are. A contract that checks the signature of a hash needs it,
+such as a [smart account](/reference/erc4337/smart-account/).
+
+| Member | Does |
+| --- | --- |
+| `accounts` | The accounts it holds. |
+| `signDigest(account, digest)` | Signs 32 bytes, and gives `r ‖ s ‖ v` in 65 bytes. |
+
+[`privateKey`](/reference/signer/private-key/) and [`fromSign`](/reference/signer/from-sign/)
+give it, here and in [`Signing`](/reference/signing/). [`Signer.all`](/reference/signer/all/)
+gives it for the accounts that have it. **A wallet does not:** it shows its user what they
+sign, and a bare hash says nothing. A program that needs `Signer.Digests` does not compile with
+a wallet.
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Hash, Signer } from "@ethect/core";
+
+const signed = (digest: Hash.Hash) =>
+  Effect.gen(function* () {
+    const { accounts, signDigest } = yield* Signer.Digests;
+    const [owner] = yield* accounts;
+    return owner && (yield* signDigest(owner, digest));
+  });
+```
+
+:::caution[Sign only what you hashed yourself]
+The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses what is signed.
+:::
+
+### Which functions need which
+
 
 | Needs | Functions |
 | --- | --- |
@@ -73,15 +107,18 @@ Which functions need which:
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.
 
-```ts {8,11}
+```ts {8-11,14}
 import { Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
 declare const signs: Signer.Signer["Service"]; // signs messages as the owner
 declare const sends: Signer.Sender["Service"]; // sends from the smart account
 
-// Before: one `Layer.succeed(Signer.Signer)` with every member. Now: one layer per service.
-const Smart = Layer.merge(Layer.succeed(Signer.Signer)(signs), Layer.succeed(Signer.Sender)(sends));
+// Before: one layer, with every member. Now: one layer per service.
+const Smart = Layer.merge(
+  Layer.succeed(Signer.Signer)(signs),
+  Layer.succeed(Signer.Sender)(sends),
+);
 
 // `Signer.address` is the owner. A send is from the smart account.
 const owner = Signer.address.pipe(Effect.provide(Smart));

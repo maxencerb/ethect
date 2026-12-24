@@ -47,14 +47,14 @@ Signing.privateKey(process.env["PRIVATE_KEY"] ?? "");
 ### A key that sends as well
 
 A program that signs and sends builds its signer with
-[`Signer.privateKey`](/reference/signer/private-key/): one layer provides both services. Two
+[`Signer.privateKey`](/reference/signer/private-key/): one layer provides every service. Two
 layers over the same key are not needed.
 
 ## Returns
 
-`Layer<Signer.Signer, Signer.Error>`
+`Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>`
 
-A layer that provides the [`Signer.Signer`](/reference/signer/#the-services) service alone,
+A layer that provides every [service](/reference/signer/#the-services) but the one that sends,
 with one account: the address of the key. Building it fails with `SignerError`
 `"InvalidKey"` when the value is no key.
 
