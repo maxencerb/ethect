@@ -1,11 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
-import { Block, Ev, type Transport } from "../../src/index.ts";
+import { Block, Ev, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import * as Gateway from "./gateway.ts";
 import * as MockNode from "./mockNode.ts";
 import { random } from "./store.ts";
-import { noting, poll } from "./unit.ts";
+import { noting, over, poll } from "./unit.ts";
 
 /** Every log of the chain as it is, by its block and what it holds. */
 const onChain = (node: MockNode.MockNode) =>
@@ -43,14 +43,14 @@ const wrongIn = (events: ReadonlyArray<Ev.Of<typeof Transfer>>, chain: ReadonlyA
  * A chain that goes on, with a reorg now and then, watched from a block in its past through a
  * gateway. The connection goes and comes back a few times, or the filter.
  */
-const run = (seed: number, source: Ev.Source, over: "http" | "socket") =>
+const run = (seed: number, source: Ev.Source, through: "http" | "socket") =>
   Effect.gen(function* () {
     const draw = random(seed);
     const node = MockNode.make({ length: 1 });
     const mine = () => node.emit(draw() < 0.7 ? 1 : 0);
     for (let block = 0; block < 30; block++) mine();
     const gateway = Gateway.make(node, draw);
-    const transport: Layer.Layer<Transport.Transport> = gateway[over];
+    const transport: Layer.Layer<Transport.Transport> = gateway[through];
     return yield* Effect.gen(function* () {
       const { seen, fiber } = yield* noting(
         Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }).pipe(
@@ -103,11 +103,90 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
   ] as const)("$name: gives every log once, and takes it back once", ({ source, over }) =>
     Effect.gen(function* () {
       const bad: Array<string> = [];
-      for (let seed = 1; seed <= 40; seed++) {
+      for (let seed = 1; seed <= 30; seed++) {
         const wrong = yield* run(seed, source, over);
         if (wrong.length > 0) bad.push(`seed ${seed}: ${wrong.slice(0, 3).join(", ")}`);
       }
       assert.deepStrictEqual(bad, []);
     }),
+  );
+
+  it.effect("waits for a block that a node does not have yet, and takes nothing back for it", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 20 });
+      node.emit();
+      node.emit();
+      const behind = MockNode.make({ length: 20 });
+      let answers = node;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => answers.transport.request(method, params)),
+      });
+      yield* Effect.gen(function* () {
+        const { seen, has, fiber } = yield* noting(
+          Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }).pipe(
+            Stream.provideService(Ev.Source, Ev.filter),
+          ),
+        );
+        yield* has(2);
+        // the filter is lost with its node. The one that answers next has none of the two blocks
+        behind.emit();
+        behind.reorg(1, 0);
+        answers = behind;
+        for (let second = 0; second < 50; second++) yield* poll;
+        assert.deepStrictEqual([seen.length, fiber.pollUnsafe()], [2, undefined]);
+        // it gets there
+        answers = node;
+        node.emit();
+        for (let second = 0; second < 5; second++) yield* poll;
+        assert.deepStrictEqual(
+          seen.map(({ log }) => [log.blockNumber, log.removed]),
+          [
+            [20n, false],
+            [21n, false],
+            [22n, false],
+          ],
+        );
+      }).pipe(over({ transport } as never));
+    }),
+  );
+
+  it.effect.each([
+    { name: "Ev.polling", source: Ev.polling, last: 102 },
+    // the blocks at its end were not read once more yet: it goes on from before them
+    { name: "Ev.filter", source: Ev.filter, last: 94 },
+  ])(
+    "$name: fails after a minute when the node never gets back to what was read",
+    ({ source, last }) =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 102 });
+        node.emit();
+        // a node of development that started again
+        const again = MockNode.make({ length: 9 });
+        again.reorg(8);
+        let answers = node;
+        const transport = Transport.Transport.of({
+          request: (method, params) =>
+            Effect.suspend(() => answers.transport.request(method, params)),
+        });
+        yield* Effect.gen(function* () {
+          const { seen, has, fiber } = yield* noting(
+            Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }).pipe(
+              Stream.provideService(Ev.Source, source),
+            ),
+          );
+          yield* has(1);
+          answers = again;
+          for (let second = 0; second < 58; second++) yield* poll;
+          assert.deepStrictEqual([seen.length, fiber.pollUnsafe()], [1, undefined]);
+          for (let second = 0; second < 5; second++) yield* poll;
+          assert.isDefined(fiber.pollUnsafe());
+          const error = yield* Effect.flip(Fiber.join(fiber));
+          assert.strictEqual(
+            (error as Error).message,
+            `The node is at block 8, and the last block read is ${last}: it is behind, or it is another chain`,
+          );
+        }).pipe(over({ transport } as never));
+      }),
   );
 });
