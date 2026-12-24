@@ -1,15 +1,16 @@
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
-import { Effect, Exit, Layer, ManagedRuntime, Option, Redacted, Stream } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
-import { base, mainnet } from "../../src/chains.ts";
-import { Ens } from "../../src/ens.ts";
-import { Address, Call, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
+import { Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
+import { HttpClient } from "effect/http";
+import { Address, Call, Connection, Signer, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestSigner, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import { announcing } from "../wallets/app.ts";
 import { asked, type Ethect, ethect, eventually, last, reasonOf } from "./ethect.ts";
+import { Client, server } from "./visitors.ts";
 
 // The guide `guides/ssr`, run without React and without a browser: what its `ethect.tsx` adds
 // to the file of the picker, its `page.tsx` and its `server.ts`, as the page has them. The
@@ -118,13 +119,9 @@ const account = (app: Ethect, initial: Connection.State) => {
 /** Every request of a server, by the node it goes to. */
 type Sent = Array<{ readonly url: string; readonly method: string }>;
 
-/** The nodes of a server, with what is sent to them. The page has URLs, one of them a secret. */
-const nodes = (urls: { readonly mainnet: string; readonly base: string }, sent: Sent) => {
-  // The names of a visitor can lead to a server they chose: no redirect is followed.
-  const Client = FetchHttpClient.layer.pipe(
-    Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-  );
-  const Http = Layer.effect(HttpClient.HttpClient)(
+/** The HTTP client of the page, which notes what is sent. */
+const noting = (sent: Sent) =>
+  Layer.effect(HttpClient.HttpClient)(
     Effect.map(HttpClient.HttpClient, (client) =>
       HttpClient.mapRequest(client, (request) => {
         const { body } = request;
@@ -138,53 +135,15 @@ const nodes = (urls: { readonly mainnet: string; readonly base: string }, sent: 
     ),
   ).pipe(Layer.provide(Client));
 
-  // What lives as long as the server: its nodes, the names, and what their reads keep.
-  return Ens.layer().pipe(
-    Layer.provide(Transport.fromChains(mainnet)),
-    Layer.provideMerge(
-      Transport.chains([
-        mainnet.pipe(Transport.http(Redacted.make(urls.mainnet))),
-        base.pipe(Transport.http(urls.base)),
-      ]),
-    ),
-    Layer.provide(Http),
-  );
-};
-
-// What lives as long as a request: its visitor. The cookie is the state, and there is no wallet.
-const Visitor = (cookies: string | null) =>
-  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
-    Layer.provideMerge(Wallets.of([])),
-  );
-
-// The account of the cookie, its name and what it holds, or nothing.
-const header = Effect.gen(function* () {
-  const state = yield* Connection.get;
-  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-  if (account === undefined) return undefined;
-  const [name, onMainnet, onBase] = yield* Effect.all(
-    [
-      Ens.name(account).pipe(Effect.orElseSucceed(() => Option.none<string>())),
-      Call.balance(account).pipe(Transport.on(mainnet)),
-      Call.balance(account).pipe(Transport.on(base)),
-    ],
-    { concurrency: "unbounded" },
-  );
-  return { account, name: Option.getOrUndefined(name), onMainnet, onBase };
-});
-
-/** `load`, on a server that started: its runtime is made once, and stops with the test. */
-const server = Effect.fnUntraced(function* (urls: Parameters<typeof nodes>[0], sent: Sent = []) {
-  const runtime = ManagedRuntime.make(nodes(urls, sent));
-  yield* Effect.addFinalizer(() => runtime.disposeEffect);
-  return (request: Request) =>
-    runtime.runPromise(
-      header.pipe(
-        Effect.provide(Visitor(request.headers.get("cookie"))),
-        Effect.orElseSucceed(() => undefined), // a node did not answer: render without it
-      ),
-    );
-});
+/** A server of the machine, until the test ends. Gives its URL. */
+const listening = (respond: RequestListener) =>
+  Effect.acquireRelease(
+    Effect.callback<Server>((resume) => {
+      const http = createServer(respond);
+      http.listen(0, "127.0.0.1", () => resume(Effect.succeed(http)));
+    }),
+    (http) => Effect.sync(() => http.close()),
+  ).pipe(Effect.map((http) => `http://127.0.0.1:${(http.address() as AddressInfo).port}`));
 
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
 
@@ -460,7 +419,7 @@ anvil("guide: render on the server", (it) => {
       );
       const urls = { mainnet: one!.httpUrl, base: two!.httpUrl };
       const sent: Sent = [];
-      const load = yield* server(urls, sent);
+      const { load } = yield* server(urls, noting(sent));
       const cookieFor = (account: Address.Address) =>
         Connection.toCookie({
           status: "reconnecting",
@@ -499,9 +458,28 @@ anvil("guide: render on the server", (it) => {
       // The nodes are those of before: no request asked them again where they are.
       assert.lengthOf(asking("eth_chainId"), 2);
 
-      // A node that does not answer: the page renders without what it shows.
+      // A node that does not answer: the page has the rest, and shows nothing of that one.
       const down = yield* server({ ...urls, base: "http://127.0.0.1:1" });
-      assert.isUndefined(yield* Effect.promise(() => down(requestOf(cookieFor(alice)))));
+      assert.deepStrictEqual(yield* Effect.promise(() => down.load(requestOf(cookieFor(alice)))), {
+        ...shownTo(alice),
+        onBase: undefined,
+      });
+
+      // A node that sends the server elsewhere: nobody goes there.
+      let followed = 0;
+      const elsewhere = yield* listening((_, response) => {
+        followed++;
+        response.end();
+      });
+      const moved = yield* listening((_, response) =>
+        response.writeHead(307, { location: elsewhere }).end(),
+      );
+      const turned = yield* server({ ...urls, base: moved });
+      assert.deepStrictEqual(
+        yield* Effect.promise(() => turned.load(requestOf(cookieFor(alice)))),
+        { ...shownTo(alice), onBase: undefined },
+      );
+      assert.strictEqual(followed, 0);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
