@@ -26,7 +26,7 @@ const program = Effect.gen(function* () {
 | [`ether`](#ether) | constant | One ether in wei. |
 | [`gwei`](#gwei) | constant | One gwei in wei. |
 | [`maxUint256`](#maxuint256) | constant | The largest `uint256`. |
-| [`AmountError`, `Error`](#amounterror) | error | What `parse` fails with. |
+| [`Error`](#error) | error | What `parse` fails with. Its `_tag` is `"AmountError"`. |
 
 ## parse
 
@@ -43,7 +43,7 @@ const units = Amount.parse("0.25", 18).pipe(
 
 - **Parameters:** `text` (`string`), then `decimals` (`number`): those of the token, 18 for
   ether. A whole number from 0 to 255, as the `uint8` a token answers.
-- **Returns:** `Effect<bigint, Amount.AmountError>`.
+- **Returns:** `Effect<bigint, Amount.Error>`.
 
 | The person typed | `Amount.parse(typed, 6)` |
 | --- | --- |
@@ -78,7 +78,7 @@ const canSend = (typed: string, balance: bigint) => {
 ```
 
 - **Parameters:** `text` and `decimals`, as above.
-- **Returns:** `Result<bigint, Amount.AmountError>`.
+- **Returns:** `Result<bigint, Amount.Error>`.
 
 ## format
 
@@ -136,9 +136,9 @@ const fees = Tx.fields({
 The largest `uint256`, as Solidity's `type(uint256).max`. As an allowance it never runs out in
 practice: see [An allowance without a limit](/guides/amounts/#an-allowance-without-a-limit).
 
-## AmountError
+## Error
 
-The error `parse` and `parseResult` fail with. `Amount.Error` is the same class.
+`Amount.Error` is the error `parse` and `parseResult` fail with.
 
 | Field | Type | Notes |
 | --- | --- | --- |
