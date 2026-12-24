@@ -52,7 +52,7 @@ export const standard: Expected = {
   atomic: { ended: "included in one" },
   batchReverts: { ended: "TxReverted ERC4626ExceededMaxDeposit", approvalKept: false },
   batchReload: { kept: "Handle", ended: "included", deposited: 40 },
-  unknownBatch: { ended: "TxLost unknownBatch" },
+  unknownBatch: { ended: "TxLost UnknownBatch" },
   elsewhere: { signatures: 1, ended: "included" },
   locked: {
     state: "disconnected",

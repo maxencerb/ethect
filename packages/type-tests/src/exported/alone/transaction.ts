@@ -23,5 +23,5 @@ export const toSignResult = (transaction: Transaction.Unsigned) =>
   Transaction.digestResult(transaction);
 
 export class Refused {
-  readonly error = new Transaction.Error({ reason: "InvalidBytes", message: "no bytes" });
+  readonly error = new Transaction.Error({ reason: { _tag: "InvalidBytes" }, message: "no bytes" });
 }

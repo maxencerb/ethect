@@ -74,10 +74,7 @@ expectType<
 // --- the failures ---
 export const outside = SafeApp.info.pipe(
   Effect.map(({ address }): Address.Address | undefined => address),
-  Effect.catchIf(
-    (error) => error.reason === "Outside",
-    () => Effect.succeed(undefined),
-  ),
+  Effect.catchReason("SafeAppError", "Outside", () => Effect.succeed(undefined)),
 );
 expectType<
   Same<Extract<Parameters<typeof Err.schema>[0], typeof SafeApp.Error>, typeof SafeApp.Error>

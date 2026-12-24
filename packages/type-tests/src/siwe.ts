@@ -94,7 +94,7 @@ export const Shared = Layer.succeed(Siwe.Nonces)({
 export const status = verified.pipe(
   Effect.as(200),
   Effect.catchTags({
-    SiweRefused: ({ reason }) => Effect.succeed(reason === "Nonce" ? 409 : 401),
+    SiweRefused: ({ reason }) => Effect.succeed(reason._tag === "Nonce" ? 409 : 401),
     SiweMalformed: ({ field }) => Effect.succeed(field === "message" ? 400 : 422),
     SiweNoncesError: () => Effect.succeed(503),
   }),

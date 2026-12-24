@@ -22,5 +22,5 @@ export const together = <const Beside extends Blob.Sidecar>(
 ) => [Blob.attach(raw, sidecar), Blob.attachResult(raw, sidecar)];
 
 export class Lost {
-  readonly error = new Blob.Error({ reason: "NotFound", message: "no blob" });
+  readonly error = new Blob.Error({ reason: { _tag: "NotFound" }, message: "no blob" });
 }

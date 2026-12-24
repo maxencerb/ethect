@@ -78,7 +78,7 @@
       "deposited": 40
     },
     "unknownBatch": {
-      "ended": "TxLost unknownBatch"
+      "ended": "TxLost UnknownBatch"
     },
     "elsewhere": {
       "signatures": 2,

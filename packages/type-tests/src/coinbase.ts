@@ -109,4 +109,4 @@ expectType<
 >();
 
 // what the wallet cannot do has a reason of its own
-expectType<Same<Extract<Tx.Unsupported["reason"], "creation">, "creation">>();
+expectType<Same<Extract<Tx.Unsupported["reason"]["_tag"], "Creation">, "Creation">>();
