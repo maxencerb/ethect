@@ -132,8 +132,9 @@ export const layer = (
 
 /**
  * A list of one wallet, `{ id: "com.coinbase.keys", name: "Coinbase Wallet" }`, for
- * `Wallets.all`. It is empty on a server, and in the browser of Coinbase's own app, where
- * `Wallets.browser` has the wallet as the host of the page.
+ * `Wallets.all`. It is empty in the browser of Coinbase's own app, where `Wallets.browser` has the
+ * wallet as the host of the page, and where there is no `window`. A server has no `localStorage`
+ * either: give it another store, or layers without this wallet.
  */
 export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Layer.unwrap(
   CoinbaseWallet.useSync(({ cancel, disconnect, listed, provider }) =>

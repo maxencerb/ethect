@@ -77,13 +77,13 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
       const { alice, bob } = yield* users;
       const coinbase = yield* TestCoinbase.make({ accounts: [alice], chains: [local] });
       const renamed = CoinbaseWallet.wallets.pipe(
-        Wallets.map((wallet) => ({ ...wallet, name: "Passkey wallet" })),
+        Wallets.map((wallet) => ({ ...wallet, name: "Coinbase Wallet (passkey)" })),
       );
       const { click } = yield* ethect(Sources(coinbase, renamed));
       const exit = yield* click(
         Effect.gen(function* () {
           const [wallet] = yield* Wallets.get;
-          assert.strictEqual(wallet!.name, "Passkey wallet");
+          assert.strictEqual(wallet!.name, "Coinbase Wallet (passkey)");
           yield* Connection.connect(wallet!);
           return yield* Tx.send(
             { to: bob, value: 1n },
