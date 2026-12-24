@@ -200,7 +200,7 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`@ethect/core`](packages/core)              | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
 | [`apps/docs`](apps/docs)                     | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`examples`](examples)                       | Six apps to run and to copy: three pages with a wallet, a portfolio rendered on a server, an indexer, a keeper                                  |
+| [`examples`](examples)                       | Seven apps to run and to copy: three pages with a wallet, a sign-in, a portfolio rendered on a server, an indexer, a keeper                     |
 | [`packages/type-tests`](packages/type-tests) | Fixtures that use the built package as an application does, checked under three type checkers                                                   |
 
 ## Development
