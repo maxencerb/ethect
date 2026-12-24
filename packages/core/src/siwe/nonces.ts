@@ -7,8 +7,8 @@
  * ```
  */
 import { Clock, Context, Duration, Effect, Layer } from "effect";
-import { randomBytesUnsafe } from "effect/crypto/SecureRandom";
 import * as Encoding from "effect/encoding/Hex";
+import { randomBytes } from "../crypto/random.ts";
 import type { SiweNoncesError } from "./errors.ts";
 
 /**
@@ -31,8 +31,8 @@ export class Nonces extends Context.Service<
 
 /** A nonce for one sign-in: 32 random characters, kept until it is used or its time is over. */
 export const nonce: Effect.Effect<string, SiweNoncesError, Nonces> = Nonces.use((nonces) =>
-  Effect.suspend(() => {
-    const made = Encoding.encode(randomBytesUnsafe(16));
+  Effect.flatMap(randomBytes(16), (bytes) => {
+    const made = Encoding.encode(bytes);
     return Effect.as(nonces.keep(made), made);
   }),
 );

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
+import * as WebCrypto from "effect/crypto/WebCrypto";
 import { TestClock } from "effect/testing";
 import { Siwe } from "../../src/siwe.ts";
 import { keptIn } from "../../src/siwe/nonces.ts";
@@ -13,6 +14,28 @@ describe("Siwe.noncesInMemory", () => {
       assert.strictEqual(new Set(nonces).size, 100);
       for (const nonce of nonces) assert.match(nonce, /^[0-9a-f]{32}$/);
     }).pipe(Effect.provide(Siwe.noncesInMemory())),
+  );
+
+  it.effect(
+    "a nonce is the bytes of the WebCrypto reference: a test that gives them knows it",
+    () =>
+      Effect.gen(function* () {
+        const asked: Array<number> = [];
+        const known = new Proxy(globalThis.crypto, {
+          get: (crypto, name) =>
+            name === "getRandomValues"
+              ? (into: Uint8Array) => {
+                  asked.push(into.length);
+                  return into.fill(0xab);
+                }
+              : Reflect.get(crypto, name, crypto),
+        });
+        const nonce = yield* Siwe.nonce.pipe(Effect.provideService(WebCrypto.WebCrypto, known));
+        assert.strictEqual(nonce, "ab".repeat(16));
+        assert.deepStrictEqual(asked, [16]);
+        // and it is the one that was kept
+        assert.isTrue(yield* take(nonce));
+      }).pipe(Effect.provide(Siwe.noncesInMemory())),
   );
 
   it.effect("takes a nonce once", () =>

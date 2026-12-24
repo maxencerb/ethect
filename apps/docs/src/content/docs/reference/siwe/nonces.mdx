@@ -45,7 +45,8 @@ const Nonces = Siwe.noncesInMemory({ lifetime: "5 minutes" });
 
 `Effect<string, Siwe.NoncesError, Siwe.Nonces>`
 
-32 hexadecimal digits: 16 bytes of the runtime's secure random generator.
+32 hexadecimal digits: 16 random bytes from Effect's `WebCrypto`, which is `globalThis.crypto`
+unless the program provides another one.
 
 ## Parameters
 
