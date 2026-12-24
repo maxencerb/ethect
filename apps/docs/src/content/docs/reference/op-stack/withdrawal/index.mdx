@@ -134,13 +134,12 @@ A [`Finalized`](/reference/op-stack/withdrawal/status/#status) status says that 
 over. The receipt of `finalize` says whether the call to its target succeeded, in an event of
 [the portal](/reference/op-stack/optimism-portal/).
 
-```ts {7}
-import { Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {6}
+import { Ev, type Tx } from "@ethect/core";
 import { OptimismPortal } from "@ethect/core/op-stack";
 
 /** Of the receipt of `Withdrawal.finalize`. */
-export const arrived = (receipt: Receipt.Receipt) =>
+export const arrived = (receipt: Tx.Receipt) =>
   Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).every(({ success }) => success);
 ```
 
