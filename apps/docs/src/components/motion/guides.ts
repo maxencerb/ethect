@@ -1809,4 +1809,93 @@ export const guides = {
       },
     ],
   },
+  "guides/batch-from-a-key": {
+    question: "How does one key send two calls in one transaction?",
+    paths: [
+      {
+        label: "First batch",
+        summary: "Delegate and deposit in one transaction, with one signature for each.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "code of account", "Account", "0x"],
+            ["pack", ["approve", "deposit"], "Batch", "executeBatch"],
+            ["Node", "gas × 2", "Batch", "Both pass"],
+            ["sign", ["simple7702", "nonce 8"], "Batch", "Authorized"],
+            ["Node", "0x04…, nonce 7", "Account", "0xef0100e6ca…"],
+            ["Node", "receipt", "Receipts", "1"],
+          ],
+        },
+        names: ["Code", "Encode", "Estimate", "Sign", "Send", "Receipt"],
+        steps: [
+          ["Node", "Say that the account runs no code: it has to delegate.", "eth_getCode"],
+          [
+            "Program",
+            "Write both calls as the data of one call of the account to itself.",
+            "executeBatch",
+          ],
+          [
+            "Node",
+            "Run the calls as the account will, with an authorization and without: a node that ignores it gives the same gas twice.",
+            "Two estimates",
+          ],
+          [
+            "Signer",
+            "Sign the authorization for the nonce after the transaction’s, then the transaction.",
+            "2 signatures",
+          ],
+          [
+            "Node",
+            "Take one transaction, which delegates and then runs both calls.",
+            "Type eip7702",
+          ],
+          ["Program", "Receive one receipt for the two calls.", "1 receipt"],
+        ],
+      },
+      {
+        label: "Next batches",
+        summary: "The account runs the contract already: a transaction to itself is enough.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "code of account", "Code", "0xef0100e6ca…"],
+            ["pack", ["approve", "deposit"], "Batch", "executeBatch"],
+            ["Node", "0x02…, nonce 9", "Batch", "0x4f…85"],
+            ["Node", "receipt", "Receipts", "1"],
+          ],
+        },
+        names: ["Code", "Encode", "Send", "Receipt"],
+        steps: [
+          ["Node", "Say that the account runs the contract of the batch.", "eth_getCode"],
+          ["Program", "Write both calls as one call of the account to itself.", "executeBatch"],
+          ["Node", "Take a transaction like any other, with no authorization.", "Type eip1559"],
+          ["Program", "Receive one receipt.", "1 receipt"],
+        ],
+      },
+      {
+        label: "Another contract",
+        summary: "The account runs something else: it is not replaced.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "code of account", "Code", "0xef010063c0…"],
+            ["test", ["0x63c0…", "0xe6ca…"], "Batch", "Refused", true],
+            ["Node", "approve", "Receipts", "1"],
+            ["Node", "deposit", "Receipts", "2"],
+          ],
+        },
+        names: ["Code", "Compare", "First", "Second"],
+        steps: [
+          ["Node", "Say that the account runs another contract.", "eth_getCode"],
+          [
+            "Program",
+            'Leave it in place. With `batch: "atomic"`, fail here with `Tx.Unsupported`.',
+            "Not replaced",
+          ],
+          ["Node", "Take the approval as a transaction of its own.", "1 of 2"],
+          ["Node", "Take the deposit, after the approval is in a block.", "2 of 2"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

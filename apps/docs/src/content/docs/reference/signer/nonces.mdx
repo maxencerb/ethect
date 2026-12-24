@@ -135,6 +135,19 @@ const Fast = Layer.unwrap(
 
 `Signer.Nonces`
 
+## An account that delegates
+
+A transaction in which its own sender [delegates](/reference/delegation/) takes two nonces: `n`
+for the transaction, and `n + 1` for the authorization. Both built-in strategies hand out
+`n + 2` next. When the transaction is refused, both are given back.
+
+From then on, most nodes hold one pending transaction of the account. The signer sends the same
+bytes again, for two minutes, until the node takes them. Leave such an account on `serial`, and
+use another key to send many at once.
+
+An authorization that went out is good until the account sends again, also after its transaction
+was cancelled: the cancel takes `n`, and the authorization is for `n + 1`.
+
 ## use
 
 - **Type:** `Signer.Nonces`
@@ -151,28 +164,33 @@ interface Nonces {
     account: Address.Address,
     chainId: number,
     send: (nonce: number) => Effect.Effect<A, E, R>,
+    count?: number,
   ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
 }
 ```
 
+`count` is how many nonces the transaction takes: 1 when it is left out, 2 when the account
+[delegates](#an-account-that-delegates) in it.
+
 Two processes on one key each have a counter, and collide. Write a strategy that shares one:
 a row lock in a database does it.
 
-```ts {13-15,18}
+```ts {14-16,19}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
 /**
  * Yours: locks the row of `key`, runs `use` with the number in it, and writes the number
- * plus one when `use` succeeded.
+ * plus `count` when `use` succeeded.
  */
 declare const withRow: <A, E, R>(
   key: string,
+  count: number,
   use: (next: number) => Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E, R>;
 
 const shared: Signer.Nonces = {
-  use: (account, chainId, send) => withRow(`${chainId}:${account}`, send),
+  use: (account, chainId, send, count = 1) => withRow(`${chainId}:${account}`, count, send),
 };
 
 const Worker = Layer.unwrap(

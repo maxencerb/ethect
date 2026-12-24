@@ -58,7 +58,10 @@ export const of = (
 /** The contract that the code of an account names: `0xef0100 ‖ address`. Any other code names none. */
 export const fromCode = (code: Hex.Hex): Option.Option<Address.Address> => Code.fromCode(code);
 
-/** The code of an account that delegates, for a state override: `0xef0100 ‖ address`. */
+/**
+ * The code of an account that delegates, for a state override: `0xef0100 ‖ address`. For the zero
+ * address it is none, `0x`.
+ */
 export const toCode = (delegate: Address.Address): Hex.Hex => Code.toCode(delegate);
 
 /** {@link digest} as a `Result`, for code that is not inside an `Effect`. */
@@ -130,7 +133,15 @@ export const simple7702: Delegate = {
   encode: Batch.executeBatch,
 };
 
-/** A contract with the batch function of ERC-7821: Solady's, OpenZeppelin's, or one's own. */
+/**
+ * A contract with the batch function of ERC-7821: Solady's, OpenZeppelin's, or one's own. It is
+ * asked whether it has it before the first batch on a chain.
+ *
+ * Two things to know of it first, since its code can move all the account holds. It has to refuse
+ * a batch that does not come from the account itself. And one that has to be told its owner is
+ * told in the transaction that delegates to it, `Tx.delegate` with that call: in a later one, a
+ * stranger may do it first.
+ */
 export const erc7821 = (address: Address.Address): Delegate => ({
   address,
   encode: Batch.execute,
@@ -150,16 +161,19 @@ export const calibur: Delegate = {
 
 /**
  * The signer, able to send several calls as one transaction: `Tx.send([approve, deposit])` is
- * then one signature, all or nothing. The account calls itself through `delegate`, and delegates
- * to it in the first of these transactions.
+ * then one transaction and one receipt, all or nothing. The account calls itself through
+ * `delegate`, and delegates to it in the first of these transactions.
  *
- * An account that delegates to another contract is left as it is: a batch fails with
- * `Tx.Unsupported`, and `Tx.send` goes back to one transaction per call. A wallet does not
- * compile here: it batches itself.
+ * With `batch: "atomic"` the calls go that way or not at all. Under `"auto"`, the default,
+ * `Tx.send` sends them one by one when they cannot be one transaction: an account that delegates
+ * to another contract is left as it is, for one. A wallet does not compile here: it batches
+ * itself.
  *
  * ```text
  * service   those of the signer
- * RPC       eth_getCode of the account at each batch, and of the delegate when it has to delegate
+ * RPC       eth_getCode of the account at each batch, and its eth_getTransactionCount at "latest"
+ *           while a delegation this signer sent may not be mined. Before the first batch on a
+ *           chain, eth_call of supportsExecutionMode, or eth_getCode, of the delegate
  * ```
  */
 export const batching: (

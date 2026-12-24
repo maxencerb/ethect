@@ -1,0 +1,135 @@
+---
+title: Delegation.check
+description: Says whether the chain would apply a signed EIP-7702 authorization now, and why not. A chain that does not apply one says nothing.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Says whether the chain would apply an authorization someone signed. Use it before you pay for
+the transaction that carries it.
+
+## Usage
+
+```ts {15}
+import { Data, Effect } from "effect";
+import { Address, Delegation, Tx } from "@ethect/core";
+import type { Authorization } from "@ethect/core/rpc";
+
+class NotOurContract extends Data.TaggedError("NotOurContract")<{}> {}
+
+/** Pays for the delegation of an account that signed it. */
+const sponsor = (authorization: Authorization.Authorization) =>
+  Effect.gen(function* () {
+    // whoever signs chooses the contract: pay for the one you know
+    if (authorization.address !== Delegation.simple7702.address) {
+      return yield* new NotOurContract();
+    }
+    // the account that signed
+    const account = yield* Delegation.check(authorization);
+    yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } });
+    // the account may have sent something in between: this says whether it worked
+    return yield* Delegation.of(account);
+  });
+```
+
+A chain passes over an authorization it does not take. The transaction is mined, says
+`"success"`, and the account runs no code. `check` finds it first.
+
+### Say why
+
+```ts {7-8}
+import { Effect } from "effect";
+import { Delegation } from "@ethect/core";
+import type { Authorization } from "@ethect/core/rpc";
+
+const explained = (authorization: Authorization.Authorization) =>
+  Delegation.check(authorization).pipe(
+    Effect.catchTag("DelegationSkipped", (error) =>
+      Effect.succeed(error.reason === "nonce" ? "sign again" : error.message),
+    ),
+  );
+```
+
+## Returns
+
+`Effect<Address.Address, Delegation.Skipped | Transport.Error, Transport.Transport>`
+
+The account that signed.
+
+## Parameters
+
+### authorization
+
+- **Type:** [`Authorization.Authorization`](/rpc/types/authorization/), of `@ethect/core/rpc`
+
+What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives.
+
+## Skipped
+
+- **Type:** `Delegation.Skipped`. Its `_tag` is `"DelegationSkipped"`
+
+| `reason` | The chain would pass over it because |
+| --- | --- |
+| `"signature"` | the signature is not valid |
+| `"chain"` | it is for another chain |
+| `"code"` | the account is a contract |
+| `"nonce"` | the account is not at that nonce: it has sent something since, or not enough yet |
+
+`authority` is the account that signed, left out for `"signature"`. `message` says the whole.
+[`Err.schema(Delegation.Skipped)`](/reference/err/schema/) is its Schema, to send it from a
+server.
+
+## Behavior
+
+- **It is right for now.** A transaction of the account changes its nonce, and the
+  authorization is then good for nothing.
+- **An account that delegates already passes.** The chain replaces the contract.
+- **For the account that sends the transaction, use [`Tx.delegate`](/reference/tx/options/#delegate).**
+  It signs for one nonce further, and `check` would call its nonce wrong.
+- **It looks at the block of [`Call.block`](/reference/call/options/)** when it is piped.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`Delegation.Skipped`](#skipped) | the chain would pass over it |
+| `RpcError`, `TransportError` | the node refused, or did not answer |
+
+## digest
+
+`Delegation.digest(authorization)` is the hash an account signs to authorize:
+`keccak256(0x05 ‖ rlp([chainId, address, nonce]))`. It is for a signer of your own.
+
+```ts {4}
+import { Delegation } from "@ethect/core";
+
+const { address } = Delegation.simple7702;
+const digest = Delegation.digest({ chainId: 1, address, nonce: 7 });
+```
+
+- **Parameters:** a [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization), or a signed one.
+- **Returns:** `Effect<Hash.Hash, Delegation.Error>`. It fails for a field that no
+  authorization holds, such as a negative nonce. `Delegation.Error` is
+  [`Transaction.Error`](/reference/transaction/#failures).
+
+## digestResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {4}
+import { Result } from "effect";
+import { Delegation, type Signer } from "@ethect/core";
+
+const digestOf = (unsigned: Signer.UnsignedAuthorization) => Result.getOrThrow(Delegation.digestResult(unsigned));
+```
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">the account is recovered from the signature</Request>
+  <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
+  <Request to="node" method='eth_getCode(account, "latest")'>sent together with the next one</Request>
+  <Request to="node" method='eth_getTransactionCount(account, "latest")'>its nonce</Request>
+</Requests>

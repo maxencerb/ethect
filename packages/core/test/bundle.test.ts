@@ -376,9 +376,9 @@ describe("bundle", { timeout: 60_000 }, () => {
     // the start of the batch of ERC-7821, the address of a delegate, a message of the batching,
     // one of the check
     const marks = {
-      erc7821: `"01".padEnd`,
+      erc7821: "${word(64)}",
       delegate: "0xe6cae83bde06e4c305530e199d7217f42808555b",
-      batching: "its signer signs no authorization",
+      batching: "it runs no batch through",
       check: "DelegationSkipped",
     };
     const holds = async (program: string) => {

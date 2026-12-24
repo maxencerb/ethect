@@ -6,8 +6,8 @@ description: The signers of Signer, for a program that signs and sends nothing. 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The [signers](/reference/signer/) of `Signer`, for a program that signs and sends nothing: a
-login, a permit, an order signed off-chain. Each is a `Layer` that provides `Signer.Signer`
-alone. The program ships no nonce, gas, fee or submission.
+login, a permit, an order signed off-chain. Each is a `Layer` that provides `Signer.Signer`,
+and no `Signer.Sender`. The program ships no nonce, gas, fee or submission.
 
 ```ts
 import { Signing } from "@ethect/core";
@@ -61,7 +61,7 @@ const pay = (to: Address.Address) =>
 // Effect<Receipt, …, Signer.Sender | Transport>: still needs what sends
 ```
 
-To send, build the signer with `Signer`: each of its constructors provides both services.
+To send, build the signer with `Signer`: each of its constructors provides what sends too.
 
 ### Next to Signer
 
@@ -80,18 +80,20 @@ and a layer of `Signing` given to it does not compile.
 
 | One `Signer.signMessage` with a local key | Minified | Gzipped |
 | --- | --- | --- |
-| `Signing.privateKey(key)` | 93.6 kB | 33.8 kB |
-| `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
+| `Signing.privateKey(key)` | 95.3 kB | 34.4 kB |
+| `Signer.privateKey(key)` | 201.5 kB | 70.4 kB |
 
 Bundled as on the [installation page](/getting-started/installation/#bundle-size), with
 rolldown.
 
 ## Returns
 
-`Layer<Signer.Signer, E, R>`
+`Layer<Signer.Signer, E, R>`, and `Layer<Signer.Signer | Signer.Authorizer, E, R>` for a key.
 
 Every constructor gives a layer that provides the
-[`Signer.Signer`](/reference/signer/#the-services) service alone. `Signing.privateKey` fails
+[services](/reference/signer/#the-services) that sign. A key also provides
+`Signer.Authorizer`, for [`Signer.signAuthorization`](/reference/signer/sign-authorization/).
+A wallet does not. `Signing.privateKey` fails
 with `SignerError` `"InvalidKey"` when the value is no key, and `Signing.connected` needs the
 [`Connection`](/reference/connection/layer/) it follows. The others need nothing and cannot
 fail.

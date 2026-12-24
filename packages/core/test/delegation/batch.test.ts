@@ -14,6 +14,8 @@ const abi = parseAbi([
   "struct Call { address to; uint256 value; bytes data; }",
   "function executeBatch(Call[] calls)",
   "function execute(bytes32 mode, bytes data) payable",
+  "struct BatchedCall { Call[] calls; bool revertOnFailure; }",
+  "function execute(BatchedCall batchedCall) payable",
   "error ExecuteError(uint256 index, bytes data)",
   "error CallFailed(bytes reason)",
   "error Other(uint256 index)",
@@ -83,6 +85,14 @@ describe("what the account gives when a call reverts", () => {
 
   it("Calibur holds the data of the call, and does not say which it was", () => {
     assert.deepStrictEqual(Batch.opened(erc7821, failed(inner)), { data: inner });
+    // called by the function of its own, as Rainbow does
+    const own = encodeFunctionData({
+      abi,
+      functionName: "execute",
+      args: [{ calls, revertOnFailure: true }],
+    });
+    assert.deepStrictEqual(Batch.opened(own, failed(inner)), { data: inner });
+    assert.deepStrictEqual(Batch.opened(own, error(1n, inner)), { data: error(1n, inner) });
   });
 
   it("an account of ERC-7821 gives the data of the call as it is", () => {

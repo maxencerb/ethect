@@ -55,15 +55,15 @@ const withWallet = (provider: Eip1193.Provider) =>
       Signer.all(Signer.wallet(provider), Signer.privateKey(key)),
     ),
   );
-// Layer<Signer.Signer | Signer.Sender, Signer.Error | ConfigError>
+// Layer<Signer.Signer | Signer.Sender | Signer.Authorizer, Signer.Error | ConfigError>
 ```
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender, E, R>`
+`Layer<Signer.Signer | Signer.Sender, E, R>`, with `Signer.Authorizer` and `Signer.Digests` when
+one of the signers provides them.
 
-A layer that provides both [services](/reference/signer/#the-services) over all of them. When one of them
-gives [`Signer.Digests`](/reference/signer/#signerdigests), so does the whole, for the accounts that have it. `E` is what building any of the signers can fail with, and `R` what any of them needs.
+A layer that provides these [services](/reference/signer/#the-services) over all of them. `E` is what building any of the signers can fail with, and `R` what any of them needs.
 
 ## Parameters
 
@@ -85,6 +85,9 @@ of them hold.
 - **A signer that cannot say what it holds is passed over** when another holds the sender. A
   wallet that is not connected does not stop a key from signing. When nobody else holds the
   sender, the failure is that signer's own.
+- **An authorization is signed by the signers that can.** For an account only a wallet holds,
+  [`Signer.signAuthorization`](/reference/signer/sign-authorization/) fails with
+  `"Unauthorized"`.
 - **A handle goes back to the signer of its account.** [`Tx.wait`](/reference/tx/wait/) asks the
   signer that gave it.
 - **Each signer keeps its own way with nonces.** Signers of the same account on the same

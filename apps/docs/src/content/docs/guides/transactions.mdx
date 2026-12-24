@@ -117,11 +117,13 @@ receipts, in the order of the calls.
 | The signer | The calls go | You get |
 | --- | --- | --- |
 | a key, as here | as two transactions with nonces in a row | one receipt per call |
+| a key with [`Delegation.batching`](/guides/batch-from-a-key/) | as one transaction, when they can be | one receipt for all |
 | a wallet that batches | as one batch, all or nothing, in one prompt | one receipt for all |
 | a wallet that does not | one prompt per call, each mined before the next | one receipt per call |
 
 With a key the two transactions are sent together, and they are not atomic: the approval can
-be mined and the deposit fail.
+be mined and the deposit fail. To make them one transaction, see
+[Batch from a key](/guides/batch-from-a-key/).
 
 ## When it fails
 

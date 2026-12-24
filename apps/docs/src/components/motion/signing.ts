@@ -3073,4 +3073,321 @@ export const signing = {
       },
     ],
   },
+  "reference/delegation": {
+    question: "What does it change for an account to delegate?",
+    paths: [
+      {
+        label: "Delegating",
+        summary: "An account signs, a transaction carries it, and a call to the account runs code.",
+        demo: {
+          api: "Delegation.set → Delegation.of",
+          moves: [
+            ["pack", ["chain 1", "simple7702", "nonce 7"], "Signed", "3 fields"],
+            ["sign", "0x0091…8826", "Signed", "r, s, parity"],
+            ["Node", "0x04…", "Code", "0xef0100e6ca…"],
+            ["Node", "call to account", "Runs", "simple7702"],
+          ],
+        },
+        names: ["Fields", "Sign", "Mine", "Call"],
+        steps: [
+          [
+            "Program",
+            "Name the chain, the contract and the nonce of the account.",
+            "Authorization",
+          ],
+          ["Signer", "Sign the hash of the three.", "Delegation.digest"],
+          [
+            "Node",
+            "Mine a transaction that carries it: the code of the account names the contract.",
+            "Type eip7702",
+          ],
+          [
+            "Chain",
+            "Run the code of the contract, on the storage of the account, when it is called.",
+            "Account runs code",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/batching": {
+    question: "What does a batch ask of the node before it goes out?",
+    paths: [
+      {
+        label: "Delegates already",
+        summary: "One request more than a single call.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "eth_getCode", "Code", "0xef0100e6ca…"],
+            ["pack", ["approve", "deposit"], "Batch", "0x34fcd5be…"],
+            ["Node", "fees, gas, nonce", "Fields", "Set"],
+            ["Node", "raw", "Batch", "0x4f…85"],
+          ],
+        },
+        names: ["Code", "Encode", "Fields", "Send"],
+        steps: [
+          ["Node", "Say what the account runs: the contract of the batch.", "eth_getCode"],
+          ["Program", "Encode the calls with `delegate.encode`.", "One call"],
+          ["Node", "Give the fees, the gas and the nonce, as for any call.", "Local signer"],
+          ["Node", "Take a transaction of the account to itself.", "eth_sendRawTransaction"],
+        ],
+      },
+      {
+        label: "Has to delegate",
+        summary: "Check the contract, estimate twice, then sign that the account delegates.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "eth_getCode", "Account", "0x"],
+            ["Node", "code of delegate", "Contract", "There"],
+            ["Node", "gas × 2", "Batch", "Both pass"],
+            ["sign", "nonce 8", "Batch", "Authorized"],
+            ["Node", "0x04…", "Account", "0xef0100e6ca…"],
+          ],
+        },
+        names: ["Code", "Contract", "Estimate", "Sign", "Send"],
+        steps: [
+          ["Node", "Say that the account runs nothing.", "eth_getCode"],
+          ["Node", "Say that the contract is on this chain.", "eth_getCode"],
+          [
+            "Node",
+            "Estimate with an authorization and without. The same gas twice refuses the batch.",
+            "eth_estimateGas × 2",
+          ],
+          ["Signer", "Sign for the nonce after the transaction’s.", "Authorization"],
+          ["Node", "Take the batch and the authorization together.", "Type eip7702"],
+        ],
+      },
+      {
+        label: "A call reverts",
+        summary: "Read which call failed out of what the account gives.",
+        demo: {
+          api: "Tx.send → Tx.Reverted",
+          moves: [
+            ["Node", "eth_estimateGas", "Data", "0x5a154675…", true],
+            ["decode", "ExecuteError", "Call", "1"],
+            ["decode", "0x79012fb2…", "Reason", "MaxDeposit"],
+          ],
+        },
+        names: ["Estimate", "Open", "Read"],
+        steps: [
+          ["Node", "Refuse the estimate with what the account reverts with.", "ExecutionReverted"],
+          ["Program", "Take the index and the data of the call out of it.", "Call 1"],
+          ["Program", "Read the data with the errors the calls declare.", "Tx.Reverted"],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/set": {
+    question: "How does an account delegate, and stop?",
+    paths: [
+      {
+        label: "set",
+        summary: "Send an empty transaction that carries the authorization.",
+        demo: {
+          api: "Delegation.set(simple7702)",
+          moves: [
+            ["Node", "pending count", "Nonce", "7"],
+            ["sign", ["simple7702", "nonce 8"], "Tx", "Authorized"],
+            ["Node", "0x04…, to 0x0", "Tx", "0xd8…72"],
+            ["Node", "receipt", "Code", "0xef0100e6ca…"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Send", "Receipt"],
+        steps: [
+          ["Node", "Give the next nonce of the account.", "eth_getTransactionCount"],
+          ["Signer", "Sign the authorization for the nonce after it.", "Nonce n + 1"],
+          ["Node", "Take a transaction to the zero address, with no data.", "Type eip7702"],
+          ["Program", "Receive the receipt. The account runs the contract.", "Delegated"],
+        ],
+      },
+      {
+        label: "revoke",
+        summary: "Delegate to the zero address, which takes the code away.",
+        demo: {
+          api: "Delegation.revoke",
+          moves: [
+            ["sign", ["0x0000…0000", "nonce 8"], "Tx", "Authorized"],
+            ["Node", "0x04…, to 0x0", "Tx", "0xde…6a"],
+            ["Node", "receipt", "Code", "0x"],
+          ],
+        },
+        names: ["Sign", "Send", "Receipt"],
+        steps: [
+          ["Signer", "Sign the authorization for the zero address.", "No contract"],
+          ["Node", "Take the transaction.", "Type eip7702"],
+          [
+            "Program",
+            "Receive the receipt. The account has no code, and its storage is as it was.",
+            "Revoked",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/of": {
+    question: "How is the contract of an account found?",
+    paths: [
+      {
+        label: "Delegates",
+        summary: "Read the address in the code of the account.",
+        demo: {
+          api: "Delegation.of(account)",
+          moves: [
+            ["Node", "eth_getCode", "Code", "0xef0100e6ca…"],
+            ["test", ["23 bytes", "0xef0100"], "Code", "Delegated"],
+            ["decode", "20 bytes", "Delegate", "0xe6ca…555b"],
+          ],
+        },
+        names: ["Code", "Check", "Address"],
+        steps: [
+          ["Node", "Give the code of the account.", "eth_getCode"],
+          ["Program", "See 23 bytes that start with `0xef0100`.", "A delegation"],
+          ["Program", "Give the address that follows, in `Option.some`.", "Option.some"],
+        ],
+      },
+      {
+        label: "Does not",
+        summary: "An account without code, and a contract, delegate to none.",
+        demo: {
+          api: "Delegation.of(account)",
+          moves: [
+            ["Node", "eth_getCode", "Code", "0x"],
+            ["test", ["0 bytes", "0xef0100"], "Delegate", "None", true],
+          ],
+        },
+        names: ["Code", "Check"],
+        steps: [
+          ["Node", "Give the code of the account: nothing.", "eth_getCode"],
+          ["Program", "Give `Option.none`.", "Option.none"],
+        ],
+      },
+    ],
+  },
+  "reference/delegation/check": {
+    question: "Would the chain apply this authorization?",
+    paths: [
+      {
+        label: "It would",
+        summary: "Recover the account, then compare its code and its nonce.",
+        demo: {
+          api: "Delegation.check(authorization)",
+          moves: [
+            ["hash", ["chain 1", "0xe6ca…", "nonce 7"], "Digest", "0x0091…8826"],
+            ["decode", "r, s, parity", "Account", "0xf39f…2266"],
+            ["Node", "code, count", "State", "0x · 7"],
+            ["test", ["nonce 7", "count 7"], "Account", "0xf39f…2266"],
+          ],
+        },
+        names: ["Digest", "Recover", "Ask", "Compare"],
+        steps: [
+          ["Program", "Hash the three fields that were signed.", "Delegation.digest"],
+          ["Program", "Recover the account from the signature.", "0xf39f…2266"],
+          ["Node", "Give the code and the nonce of the account, together.", "2 requests"],
+          ["Program", "Give the account: it is at the nonce that was signed.", "Applies"],
+        ],
+      },
+      {
+        label: "Nonce passed",
+        summary: "The account sent something since it signed.",
+        demo: {
+          api: "Delegation.check → Delegation.Skipped",
+          moves: [
+            ["decode", "r, s, parity", "Account", "0xf39f…2266"],
+            ["Node", "code, count", "State", "0x · 9"],
+            ["test", ["nonce 7", "count 9"], "Reason", "nonce", true],
+          ],
+        },
+        names: ["Recover", "Ask", "Compare"],
+        steps: [
+          ["Program", "Recover the account from the signature.", "0xf39f…2266"],
+          ["Node", "Say that the account is at nonce 9.", "2 requests"],
+          [
+            "Program",
+            'Fail with the reason `"nonce"`. The chain would mine it and say nothing.',
+            "Delegation.Skipped",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-authorization": {
+    question: "What does an account sign for someone else to send?",
+    paths: [
+      {
+        label: "One chain",
+        summary: "Read the nonce of the account, and sign three fields.",
+        demo: {
+          api: "Signer.signAuthorization(simple7702)",
+          moves: [
+            ["Node", "pending count", "Nonce", "7"],
+            ["hash", ["chain 1", "0xe6ca…", "nonce 7"], "Digest", "0x0091…8826"],
+            ["sign", "0x0091…8826", "Signed", "r, s, parity"],
+          ],
+        },
+        names: ["Nonce", "Digest", "Sign"],
+        steps: [
+          ["Node", "Give the next nonce of the account.", "eth_getTransactionCount"],
+          ["Program", "Hash the chain, the contract and the nonce.", "Delegation.digest"],
+          ["Signer", "Sign the hash. Nothing is sent.", "Authorization"],
+        ],
+      },
+      {
+        label: "Every chain",
+        summary: "Sign for chain 0, at a nonce you give. No node is asked.",
+        demo: {
+          api: "Signer.signAuthorization → everyChain",
+          moves: [
+            ["hash", ["chain 0", "0xe6ca…", "nonce 7"], "Digest", "0x9cf6…ffd0"],
+            ["sign", "0x9cf6…ffd0", "Signed", "r, s, parity"],
+          ],
+        },
+        names: ["Digest", "Sign"],
+        steps: [
+          ["Program", "Hash chain 0, the contract and the nonce.", "Delegation.digest"],
+          ["Signer", "Sign the hash. It is good on every chain.", "Authorization"],
+        ],
+      },
+    ],
+  },
+  "reference/signature/recover-authorization": {
+    question: "Who signed an authorization that names no account?",
+    paths: [
+      {
+        label: "Signed",
+        summary: "Hash the three fields, and recover the key.",
+        demo: {
+          api: "Signature.recoverAuthorization(…)",
+          moves: [
+            ["hash", ["chain 1", "0xe6ca…", "nonce 7"], "Digest", "0x0091…8826"],
+            ["pack", ["0x0091…8826", "r, s, parity"], "Signer", "Public key"],
+            ["hash", "Public key", "Signer", "0xf39f…2266"],
+          ],
+        },
+        names: ["Digest", "Recover", "Address"],
+        steps: [
+          ["Program", "Hash the chain, the contract and the nonce.", "Delegation.digest"],
+          ["Program", "Recover the public key from the hash and the signature.", "Recover key"],
+          ["Program", "Take the address of that key.", "0xf39f…2266"],
+        ],
+      },
+      {
+        label: "Signed by nobody",
+        summary: "Refuse what a chain refuses.",
+        demo: {
+          api: "Signature.recoverAuthorization(…)",
+          moves: [
+            ["decode", "yParity", "Parity", "27"],
+            ["test", ["27", "0 or 1"], "Error", "Signature.Error", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the parity of the signature.", "yParity"],
+          ["Program", "Fail: a parity is 0 or 1 in an authorization, and no other.", "No account"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

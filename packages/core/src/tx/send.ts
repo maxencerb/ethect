@@ -101,7 +101,10 @@ const sign = Effect.fnUntraced(
 /** The reasons that mean "not together": each call may still go alone. */
 const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
 
-/** The one rule: calls the signer refuses to take together are planned again, one each. */
+/**
+ * The one rule: calls the signer refuses to take together are planned again, one each. Any other
+ * refusal is of a call, and would be the same alone.
+ */
 const signOrSplit = (
   options: SendOptions,
   receipts: Array<Receipt.Receipt>,

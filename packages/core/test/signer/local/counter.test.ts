@@ -92,4 +92,67 @@ describe("the nonces of a transaction that authorizes", () => {
       }),
     ),
   );
+
+  it.effect("are all kept: the first of two is replaced, and gives its second nonce back", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        for (const nonce of [5, 7]) {
+          assert.strictEqual(yield* Counter.take(counter, 2), nonce);
+          Counter.accepted(counter, nonce, 2);
+        }
+        Counter.accepted(counter, 5);
+        assert.deepStrictEqual(yield* Counter.gaps(counter), [6]);
+        assert.deepStrictEqual(
+          [yield* Counter.take(counter), yield* Counter.take(counter)],
+          [6, 9],
+        );
+      }),
+    ),
+  );
+
+  it.effect("replaced by one that authorizes less: those past its own are free again", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* Counter.take(counter, 4), 5);
+        Counter.accepted(counter, 5, 4);
+        Counter.accepted(counter, 5, 2);
+        assert.deepStrictEqual(
+          [
+            yield* Counter.take(counter),
+            yield* Counter.take(counter),
+            yield* Counter.take(counter),
+          ],
+          [7, 8, 9],
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "are on their way until the account is past them, and only then is a node asked",
+    () => {
+      let mined = 5;
+      const asked: Array<unknown> = [];
+      const node = Transport.Transport.of({
+        request: (_method, params) => {
+          asked.push((params as ReadonlyArray<unknown>)[1]);
+          return Effect.succeed(`0x${mined.toString(16)}`);
+        },
+      });
+      return Effect.gen(function* () {
+        const counter = yield* Counter.of(alice.address, 1);
+        assert.isFalse(yield* Counter.delegates(counter));
+        assert.deepStrictEqual(asked, []);
+        Counter.accepted(counter, 5, 2);
+        assert.isTrue(yield* Counter.delegates(counter));
+        // the transaction is mined, and the authorization was passed over
+        mined = 6;
+        assert.isTrue(yield* Counter.delegates(counter));
+        mined = 7;
+        assert.isFalse(yield* Counter.delegates(counter));
+        assert.isFalse(yield* Counter.delegates(counter));
+        assert.deepStrictEqual(asked, ["latest", "latest", "latest"]);
+      }).pipe(Effect.provideService(Transport.Transport, node));
+    },
+  );
 });

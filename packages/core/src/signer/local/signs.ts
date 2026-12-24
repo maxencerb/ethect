@@ -5,7 +5,7 @@
  * `Signer.fromSign` and `Signer.make` provide them with the `Sender` of `local.ts`, built from
  * the same signatures.
  */
-import { Context, Effect, Layer, type Result } from "effect";
+import { Context, Effect, Layer, type Result, type Scope } from "effect";
 import * as Authorization from "../../crypto/authorization.ts";
 import * as Message from "../../crypto/Message.ts";
 import { toHex } from "../../crypto/signature/hex.ts";
@@ -139,11 +139,11 @@ export const authorizer = (signatures: Authorizations): Authorizer["Service"] =>
 /** A layer of both, for an account that sends nothing. */
 export const signing = <E, R>(
   signatures: Effect.Effect<Messages & Authorizations, E, R>,
-): Layer.Layer<Signer | Authorizer, E, R> =>
+): Layer.Layer<Signer | Authorizer, E, Exclude<R, Scope.Scope>> =>
   Layer.effectContext(
     Effect.map(signatures, (signatures) =>
       Context.make(Signer, signer(signatures)).pipe(
         Context.add(Authorizer, authorizer(signatures)),
       ),
     ),
-  ) as never;
+  );

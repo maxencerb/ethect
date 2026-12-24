@@ -10,6 +10,7 @@ import { ask } from "../../internal/ask.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
@@ -37,11 +38,17 @@ const request = (
 });
 
 /**
- * The state calls are measured on: the account at `nonce`. An authorization of the account
- * itself is good at one nonce only, and transactions of the account may still be on their way.
+ * The account as its calls find it, when it delegates in the transaction that carries them.
+ *
+ * - `nonce`: an authorization of the account itself is good at one nonce only, and transactions
+ *   of the account may still be on their way.
+ * - `code`: what the account will run, for an authorization that is not signed yet. The node
+ *   counts one nobody signed as any other, and applies none of it.
  */
-const standing = (from: Address.Address, nonce: number | undefined) =>
-  nonce === undefined ? undefined : { [from]: { nonce } };
+export interface Standing {
+  readonly nonce: number;
+  readonly code?: Hex.Hex;
+}
 
 const unapplied = () =>
   new TxUnsupported({
@@ -78,29 +85,35 @@ const authorized = <E, R>(
 
 /** The gas of one call, as a list of one. */
 const estimated =
-  (from: Address.Address, nonce: number | undefined) =>
-  (requests: ReadonlyArray<Request>): Effect.Effect<ReadonlyArray<bigint>, Error, Transport> => {
-    const override = standing(from, nonce);
-    return Effect.forEach(requests, (request) =>
-      ask(override === undefined ? estimateGas(request) : estimateGas(request, "latest", override)),
+  (from: Address.Address, standing: Standing | undefined) =>
+  (requests: ReadonlyArray<Request>): Effect.Effect<ReadonlyArray<bigint>, Error, Transport> =>
+    Effect.forEach(requests, (request) =>
+      ask(
+        standing === undefined
+          ? estimateGas(request)
+          : estimateGas(request, "latest", { [from]: standing }),
+      ),
     );
-  };
 
 /**
  * The gas limit of one call: the one its fields set, or `eth_estimateGas`. A
- * call that would revert fails with what the node answered. `nonce` is given for a transaction
+ * call that would revert fails with what the node answered. `standing` is given for a transaction
  * that carries an authorization of the account that sends it.
  */
 export const single = (
   from: Address.Address,
   call: Call.Encoded,
   fields: Tx.Fields,
-  nonce?: number,
+  standing?: Standing,
 ): Effect.Effect<bigint, TxUnsupported | Error, Transport> =>
   fields.gas === undefined
-    ? Effect.map(authorized([request(from, call, fields)], estimated(from, nonce)), ([gas]) => gas!)
+    ? Effect.map(
+        authorized([request(from, call, fields)], estimated(from, standing)),
+        ([gas]) => gas!,
+      )
     : Effect.succeed(fields.gas);
 
+/** They are not measured together, and each may still be measured alone. */
 const unsupported = (why: string) =>
   new TxUnsupported({
     reason: "gas",
@@ -132,10 +145,11 @@ const measured = (
 };
 
 /** Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. */
-const simulated = (from: Address.Address, nonce: number | undefined) =>
+const simulated = (from: Address.Address, standing: Standing | undefined) =>
   Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
-    const stateOverrides = standing(from, nonce);
-    const blockStateCalls = [{ calls: requests, ...(stateOverrides && { stateOverrides }) }];
+    const blockStateCalls = [
+      { calls: requests, ...(standing && { stateOverrides: { [from]: standing } }) },
+    ];
     const [block] = yield* ask(simulateV1({ blockStateCalls })).pipe(
       Effect.mapError((error) =>
         unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
@@ -148,22 +162,33 @@ const simulated = (from: Address.Address, nonce: number | undefined) =>
   });
 
 /**
+ * Whether a call after the first carries authorizations, and its gas is not set. Calls refused
+ * with `"gas"` are tried one by one, which promises that each can be measured alone. That one may
+ * not be: a node that leaves authorizations out would refuse it after the calls before it went out.
+ */
+const late = (fields: ReadonlyArray<Tx.Fields>): boolean =>
+  fields.some(
+    ({ authorizationList, gas }, index) =>
+      index > 0 && authorizationList !== undefined && gas === undefined,
+  );
+
+/**
  * The gas limit of each call, in order: the one its fields set, or the node's.
- * Nothing is asked when every limit is set. `nonce` is that of the first transaction, given
- * when one of them carries an authorization of the account that sends them.
+ * Nothing is asked when every limit is set. `standing` is that of the account at the first
+ * transaction, given when one of them carries an authorization of the account that sends them.
  */
 export const of: (
   from: Address.Address,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Tx.Fields>,
-  nonce?: number,
+  standing?: Standing,
 ) => Effect.Effect<ReadonlyArray<bigint>, Reverted | TxUnsupported | Error, Transport> =
-  Effect.fnUntraced(function* (from, calls, fields, nonce) {
+  Effect.fnUntraced(function* (from, calls, fields, standing) {
     const set = fields.map(({ gas }) => gas);
     if (set.every(Predicate.isNotUndefined)) return set;
     const [only] = calls;
     if (only !== undefined && calls.length === 1) {
-      const gas = yield* single(from, only, fields[0] ?? {}, nonce).pipe(
+      const gas = yield* single(from, only, fields[0] ?? {}, standing).pipe(
         Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
           Effect.fail(new Reverted({ call: 0, data })),
         ),
@@ -172,7 +197,13 @@ export const of: (
     }
     const asked = yield* authorized(
       calls.map((call, index) => request(from, call, fields[index] ?? {})),
-      simulated(from, nonce),
+      simulated(from, standing),
+    ).pipe(
+      Effect.mapError((error) =>
+        error instanceof TxUnsupported && late(fields)
+          ? new TxUnsupported({ reason: "signing", message: error.message })
+          : error,
+      ),
     );
     return asked.map((gas, index) => set[index] ?? gas);
   });

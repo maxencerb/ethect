@@ -99,6 +99,7 @@ export const parts = [
           {
             label: "Scripts and bots",
             items: [
+              { label: "Batch from a key", slug: "guides/batch-from-a-key" },
               { label: "How nonces are managed", slug: "guides/nonces" },
               { label: "An indexer that survives reorgs", slug: "guides/indexer" },
               { label: "Simulate before sending", slug: "guides/simulation" },
@@ -274,6 +275,7 @@ export const parts = [
               { label: "signMessage", slug: "reference/signer/sign-message" },
               { label: "signTypedData", slug: "reference/signer/sign-typed-data" },
               { label: "signTransaction", slug: "reference/signer/sign-transaction" },
+              { label: "signAuthorization", slug: "reference/signer/sign-authorization" },
             ],
           },
           {
@@ -301,7 +303,20 @@ export const parts = [
               { label: "recoverMessage", slug: "reference/signature/recover-message" },
               { label: "recoverTypedData", slug: "reference/signature/recover-typed-data" },
               { label: "recover", slug: "reference/signature/recover" },
+              { label: "recoverAuthorization", slug: "reference/signature/recover-authorization" },
               { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
+            ],
+          },
+          {
+            label: "Accounts that run code",
+            badge: "Delegation",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/delegation" },
+              { label: "batching", slug: "reference/delegation/batching" },
+              { label: "set, revoke", slug: "reference/delegation/set" },
+              { label: "of, fromCode, toCode", slug: "reference/delegation/of" },
+              { label: "check, digest", slug: "reference/delegation/check" },
             ],
           },
           {

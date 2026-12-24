@@ -133,7 +133,8 @@ const codes = Effect.all([
 - **`0x` means no code.** It is the answer for a plain account and for an address that was
   never used. It is never `null`.
 - **A delegated account has code.** An account that delegates with EIP-7702 answers `0xef0100`
-  followed by the address it delegates to.
+  followed by the address it delegates to. [`Delegation.of`](/reference/delegation/of/) gives
+  that address.
 
 ## Errors
 

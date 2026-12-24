@@ -48,7 +48,7 @@ const notAsOne = () =>
   new TxUnsupported({
     reason: "atomic",
     message:
-      'The signer cannot run several calls as one, all or nothing. Plan them with batch: "auto" or "never" instead',
+      'The signer cannot run several calls as one, all or nothing. A key can, with Delegation.batching. Or plan them with batch: "auto" or "never"',
   });
 
 // The types of the four functions are written with public names alone, helpers of

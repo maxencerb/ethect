@@ -2,13 +2,15 @@
  * How the accounts of EIP-7702 are told to run several calls as one, and what they give when one
  * of them reverts. Both sides are here, by the function that is called:
  *
- * | The account is called with         | A call that reverts gives                              |
- * | ---------------------------------- | ------------------------------------------------------ |
- * | `executeBatch((…)[])`              | `ExecuteError(uint256 index, bytes data)`              |
- * | `execute(bytes32, bytes)`, ERC-7821 | its own data, or `CallFailed(bytes data)` in Calibur   |
- * | anything else                      | what it gives is left as it is                         |
+ * | The account is called with          | A call that reverts gives                            |
+ * | ----------------------------------- | ---------------------------------------------------- |
+ * | `executeBatch((…)[])`               | `ExecuteError(uint256 index, bytes data)`            |
+ * | `execute(bytes32, bytes)`, ERC-7821 | its own data, or `CallFailed(bytes data)` in Calibur |
+ * | `execute(((…)[], bool))`, Calibur's | `CallFailed(bytes data)`                             |
+ * | anything else                       | what it gives is left as it is                       |
  *
- * Written and read by hand: these are the only three shapes, and every program that waits for a
+ * The third is how Rainbow calls the accounts it upgrades: ethect reads it and does not write it.
+ * Written and read by hand: these are the only shapes, and every program that waits for a
  * transaction ships what reads them.
  */
 import type * as Call from "../call/Call.ts";
@@ -18,6 +20,14 @@ import type * as Hex from "../primitives/Hex.ts";
 export const EXECUTE_BATCH = "0x34fcd5be";
 /** `execute(bytes32 mode, bytes executionData)`, of ERC-7821. */
 const EXECUTE = "0xe9ae5c53";
+/** The mode of ERC-7821 for calls that all succeed or all fail. */
+const TOGETHER = "01".padEnd(64, "0");
+/** What a contract of ERC-7821 is asked before it is sent a batch: `supportsExecutionMode(bytes32)`. */
+export const SUPPORTS = { function: EXECUTE, data: `0xd03c7914${TOGETHER}` } as const;
+/** `true`, as a contract answers it. */
+export const YES = `0x${"1".padStart(64, "0")}`;
+/** `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur. */
+const EXECUTE_CALIBUR = "0x99e1d016";
 /** `ExecuteError(uint256 index, bytes error)`. */
 const EXECUTE_ERROR = "0x5a154675";
 /** `CallFailed(bytes reason)`. */
@@ -52,10 +62,10 @@ const list = (calls: ReadonlyArray<Call.Encoded>): string => {
 export const executeBatch = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex =>
   `${EXECUTE_BATCH}${list(calls)}`;
 
-/** A batch for an account of ERC-7821, all or nothing: mode `0x01`, then zeros. */
+/** A batch for an account of ERC-7821, all or nothing. */
 export const execute = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex => {
   const data = list(calls);
-  return `${EXECUTE}${"01".padEnd(WORD, "0")}${word(64)}${word(data.length / 2)}${data}`;
+  return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}`;
 };
 
 /** The word at `index` of what follows a selector, as a number. `undefined` for one too large to be an index. */
@@ -93,7 +103,8 @@ export const opened = (input: Hex.Hex, data: Hex.Hex): Opened => {
     const [call, inner] = [numberAt(data, 0), bytesAt(data, 1)];
     if (call !== undefined && inner !== undefined) return { call, data: inner };
   }
-  if (input.startsWith(EXECUTE) && data.startsWith(CALL_FAILED)) {
+  const executes = input.startsWith(EXECUTE) || input.startsWith(EXECUTE_CALIBUR);
+  if (executes && data.startsWith(CALL_FAILED)) {
     const inner = bytesAt(data, 0);
     if (inner !== undefined) return { data: inner };
   }
