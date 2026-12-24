@@ -20,9 +20,9 @@ const byCode = new Map<number, Code>(
  * - one tag per standard code (`UserRejectedRequest`, `MethodNotFound`, …).
  * - `Unknown`: a code no standard defines.
  *
- * `InsufficientFunds`, `BaseFeeTooLow`, `IntrinsicGasTooLow` and `NonceTooLow` are codes of
- * `eth_simulateV1`, and of a read you make yourself. **A send never fails with them.** What a
- * node refuses to send is a `Signer.Error`, with a `reason` of its own:
+ * `InsufficientFunds`, `BaseFeeTooLow` and `IntrinsicGasTooLow` are codes of `eth_simulateV1`,
+ * and of a request you make yourself. **A send never fails with them.** What a node refuses to
+ * send is a `Signer.Error`, with a `reason` of its own:
  *
  * ```ts
  * // compiles, and never runs
@@ -45,8 +45,8 @@ export type Reason =
  * A JSON-RPC error. `code`, `message` and `data` are what the node sent;
  * `reason` is their classification, for `Effect.catchReason("RpcError", …)`.
  *
- * A transaction the node refused to take is not one of these: it is a `Signer.Error`, whose
- * `reason` says why (`"InsufficientFunds"`, `"FeeTooLow"`, …) and whose `cause` is this error.
+ * A transaction the node refused is a `Signer.Error` when its words are known: its `reason` says
+ * why (`"InsufficientFunds"`, `"FeeTooLow"`, …) and its `cause` is this error.
  *
  * It is no Schema: `Err.schema(RpcError)` is its Schema, which writes `data` as the JSON the
  * node sent. `new` checks nothing, and never throws.

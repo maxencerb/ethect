@@ -4,16 +4,16 @@
 
 A send says why it was refused, and `Tx.estimate` says what it costs before it is sent.
 
-**Seven reasons on `Signer.Error`, the same for a wallet and for a key:** `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"`, `"RequestPending"` and `"Unsupported"`. The words of Geth, reth, Erigon, Nethermind, Besu, anvil and zkSync are known, and those of MetaMask, Rabby and Ambire. `cause` is what the node or the wallet answered. The guide [When a send fails](https://ethect.dev/guides/send-errors/) says what to tell the person who clicked, for each.
+**Seven reasons on `Signer.Error`, the same for a wallet and for a key:** `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"`, `"RequestPending"` and `"Unsupported"`. They are the same whichever client or wallet answered, and `cause` is that answer. The guide [When a send fails](https://ethect.dev/guides/send-errors/) has a sentence to show for each.
 
 ```ts
 Tx.send(call).pipe(
   Effect.catchTag("SignerError", (error) => {
     switch (error.reason) {
       case "InsufficientFunds":
-        return show("Not enough ETH for this and its network fee");
+        return show("You do not have enough ETH to pay the network fee");
       case "RequestPending":
-        return show("Your wallet is already asking you something: open it");
+        return show("Your wallet has a request open. Answer it there, then try again");
       default:
         return show(error.message);
     }
@@ -21,7 +21,7 @@ Tx.send(call).pipe(
 );
 ```
 
-**`Tx.estimate(calls, options?)`** gives `{ fee, maxFee, fields }`, in wei. It needs a node and no signer, takes one call or several, and gives the cost to an account that cannot pay it. `Tx.send(calls, { fields })` with a key pays no more than `maxFee`.
+**`Tx.estimate(calls, options?)`** gives `{ fee, maxFee, fields }`, in wei. It needs a node and no signer, takes one call or several, and works even when the account cannot pay. On Ethereum, `Tx.send(calls, { fields })` with a key pays no more than `maxFee`. Optimism, Base and similar rollups add a fee that is not in it.
 
 ```ts
 const { fee, maxFee, fields } = yield* Tx.estimate(call, { from: me });
@@ -29,7 +29,7 @@ const { fee, maxFee, fields } = yield* Tx.estimate(call, { from: me });
 
 **Fixed: a lost answer never leads to a second payment.** With a key, when the answer to a transaction was lost, the send now ends with its hash, or with the `TransportError` of the lost answer. It signed the same payment again, at the next nonce, when the next answer was "nonce too low" and came from a node that was behind. "already known" is no longer enough either: the node is asked for the transaction, since Nethermind also says it of what it has just refused.
 
-**Breaking: a refused transaction is a `Signer.Error`, no longer an `RpcError`, with a key and with `TestSigner`.** This one compiles as before and no longer runs, so look for it. Completion offers those reasons on an `RpcError` because `eth_simulateV1` has codes for them: a send never fails with them.
+**Breaking: a refused transaction is a `Signer.Error`, no longer an `RpcError`, with a key and with `TestSigner`.** `Signer.signTransaction` too. This one compiles as before and no longer runs, so look for it. Completion offers those reasons on an `RpcError` because `eth_simulateV1` has codes for them: a send never fails with them.
 
 ```ts
 // before

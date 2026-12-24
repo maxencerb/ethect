@@ -53,7 +53,7 @@ A `Signer.Error` says why the node or the wallet refused: `"InsufficientFunds"`,
 `"RequestPending"`. [When a send fails](/guides/send-errors/) has a sentence for each.
 
 A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
-signer has then given its nonce back, or sent the same bytes again for two minutes: see
+signer has then given its nonce back, or an answer was lost and it keeps the nonce: see
 [`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered). From `wait`, it means the
 node could not say where the transaction stands, and the transaction may still be mined: wait
 again. From [`Tx.receipt`](/reference/tx/receipt/) it means the same: ask again.
@@ -66,8 +66,11 @@ Whether to sign again depends on what the failure says of what was sent.
 | --- | --- | --- |
 | `Tx.Reverted`, `Tx.Dropped` | it is over: in a block and reverted, or never to be in one. Nothing is still on its way | sign again, if it is still wanted |
 | `Signer.Rejected`, `Tx.Unsupported` | nothing was sent | sign again, or another way |
-| `Signer.Error` `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"ReplacementUnderpriced"`, `"RequestPending"` | nothing was sent. A wait never fails with these | change [what the reason says](/guides/send-errors/), then sign again |
-| `Signer.Error` `"AlreadyKnown"` | the network has this very transaction | do not sign again |
+| `Signer.Error` `"AlreadyKnown"` | the network says it has this very transaction | do not sign again |
+| `Signer.Error` `"Unknown"`, `"Disconnected"`, from `submit` | the wallet may have sent it | look at the activity of the wallet before you sign again |
+| any other `Signer.Error`, or an `RpcError`, from `submit` | nothing was sent | sign again, once [what the reason says](/guides/send-errors/) is fixed |
+| `TransportError`, from `submit` | with a wallet, nothing was sent. With a key, it may have been | with a key, [wait before you send again](/guides/nonces/#what-the-node-answers) |
+| any failure of `Tx.send`, for a list a wallet signs one by one | "nothing was sent" is said of the last signature alone. The ones before it are mined | read what is mined, then send the rest |
 | `Tx.Partial` | a part was sent: the transactions in `sent` | wait for `sent`, then send the calls from `failedAt` on |
 | `RpcError`, `TransportError`, `Transport.UnknownChain`, any other `Signer.Error`, from a wait | nobody could say where it stands. It may still be mined | wait again. Do not sign again |
 
