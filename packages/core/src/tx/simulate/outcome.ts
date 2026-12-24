@@ -5,15 +5,17 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as BlockOverride from "../../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 
-/** What is simulated: the calls as transactions carry them, their sender, and the state they run on. */
+/** What is simulated: the calls as transactions carry them, their sender, and the state and the block they run on. */
 export interface Simulated {
   readonly from: Address.Address;
   readonly calls: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
   readonly stateOverride: StateOverride.StateOverride | undefined;
+  readonly blockOverride: BlockOverride.BlockOverride | undefined;
 }
 
 /** What one call did. */

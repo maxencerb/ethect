@@ -9,7 +9,7 @@ import { runtime } from "../../../src/internal/bytecode/Executor.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { pack } from "../../../src/tx/simulate/pack.ts";
-import { Failed, Probe, Token, Vault } from "../../contract/definitions.ts";
+import { Closed, Failed, Probe, Token, Vault, Window } from "../../contract/definitions.ts";
 import { fieldsOf } from "../../contract/logs.ts";
 import { ok } from "../../crypto/keys.ts";
 import * as CompiledPool from "../../fixtures/contracts/Pool.ts";
@@ -17,6 +17,7 @@ import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
 import * as CompiledTeller from "../../fixtures/contracts/Teller.ts";
 import * as CompiledToken from "../../fixtures/contracts/Token.ts";
 import * as CompiledVault from "../../fixtures/contracts/Vault.ts";
+import * as CompiledWindow from "../../fixtures/contracts/Window.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
@@ -755,6 +756,65 @@ anvil("Tx.simulate", (it) => {
         },
       );
       assert.deepStrictEqual(alone.results, [42n]);
+    }),
+  );
+
+  it.effect("runs in the block the options pretend, one call or several, whichever the way", () =>
+    Effect.gen(function* () {
+      const at = yield* deploy(CompiledWindow);
+      const head = yield* Eth.getBlockByNumber("latest", false);
+      const blockOverride = { time: head!.timestamp + 600n, number: head!.number! + 50n };
+      const seen = { number: blockOverride.number, time: blockOverride.time };
+      const look = { to: at, data: Window.look() };
+      const alone = yield* Tx.simulate(look, { blockOverride });
+      assert.deepStrictEqual(alone.results, [seen]);
+      for (const way of ways) {
+        const given = yield* Tx.simulate([look, look], { blockOverride, ...way });
+        assert.deepStrictEqual(given.results, [seen, seen], way.method);
+        // piped around it, and what it is given wins
+        const piped = Tx.simulate([look, look], way).pipe(Call.blockOverride(blockOverride));
+        assert.deepStrictEqual((yield* piped).results, [seen, seen], way.method);
+        const other = { ...blockOverride, time: blockOverride.time + 1n };
+        const both = Tx.simulate([look, look], { ...way, blockOverride: other });
+        const later = { ...seen, time: other.time };
+        assert.deepStrictEqual(
+          (yield* both.pipe(Call.blockOverride(blockOverride))).results,
+          [later, later],
+          way.method,
+        );
+      }
+      // the revert of a door that is closed in ten minutes, before anything is sent
+      const enter = { to: at, data: Window.enter(blockOverride.time) };
+      yield* Tx.simulate(enter);
+      const failure = yield* Effect.flip(Tx.simulate(enter, { blockOverride }));
+      assert.instanceOf(failure, Tx.Reverted);
+      assert.instanceOf(failure.reason, Closed);
+    }),
+  );
+
+  it.effect("does not take a node that refuses a block for one that refuses the executor", () =>
+    Effect.gen(function* () {
+      const at = yield* deploy(CompiledWindow);
+      const head = yield* Eth.getBlockByNumber("latest", false);
+      const blockOverride = { time: head!.timestamp + 600n };
+      const calls = [
+        { to: at, data: Window.look() },
+        { to: at, data: Window.look() },
+      ] as const;
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        const { results } = yield* Tx.simulate(calls, { blockOverride });
+        assert.strictEqual(results[0].time, blockOverride.time);
+        // the executor is still asked for what has no block to pretend
+        yield* Tx.simulate(calls);
+      }).pipe(counting.provide, Refusing.over({ blockOverrides: true }));
+      assert.deepStrictEqual(methodsOf(counting), [
+        "eth_getCode",
+        "eth_call",
+        "eth_simulateV1",
+        "eth_getCode",
+        "eth_call",
+      ]);
     }),
   );
 

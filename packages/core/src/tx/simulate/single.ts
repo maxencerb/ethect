@@ -9,9 +9,17 @@ import { type Answer, type Outcome, type Simulated, transaction } from "./outcom
 /** Runs one call. A revert is what the call did, not a failure of the request. */
 export const run = (
   call: Call.Encoded,
-  { from, block, stateOverride }: Omit<Simulated, "calls">,
+  { from, block, stateOverride, blockOverride }: Omit<Simulated, "calls">,
 ): Effect.Effect<Answer, Error, Transport> =>
-  ask(ethCall(transaction(from, call), block, stateOverride)).pipe(
+  ask(
+    ethCall(
+      transaction(from, call),
+      block,
+      // params are positional: a state override comes before that of the block
+      blockOverride === undefined ? stateOverride : (stateOverride ?? {}),
+      blockOverride,
+    ),
+  ).pipe(
     Effect.map((data): Outcome => ({ success: true, data })),
     Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
       Effect.succeed<Outcome>({ success: false, data: data ?? "0x" }),

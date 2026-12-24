@@ -36,12 +36,16 @@ const limit = ({ gasUsed }: Simulate.Call): bigint => (gasUsed * 3n) / 2n;
 
 /** Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. */
 export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride }) {
+  Effect.fnUntraced(function* ({ from, calls, block, stateOverride, blockOverride }) {
     const requests = calls.map((encoded) => transaction(from, encoded));
     const blockStateCalls = [
-      { ...(stateOverride && { stateOverrides: stateOverride }), calls: requests },
+      {
+        ...(blockOverride && { blockOverrides: blockOverride }),
+        ...(stateOverride && { stateOverrides: stateOverride }),
+        calls: requests,
+      },
     ];
-    const [simulated] = yield* ask(simulateV1({ blockStateCalls }, block)).pipe(
+    const blocks = yield* ask(simulateV1({ blockStateCalls }, block)).pipe(
       Effect.catchIf(unserved, (error) =>
         Effect.fail(
           new NotServed({
@@ -51,6 +55,8 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
         ),
       ),
     );
+    // the last: a node fills the blocks up to a `number` that is pretended with empty ones
+    const simulated = blocks.at(-1);
     if (simulated?.calls.length !== calls.length) {
       return yield* new NotServed({
         why: "eth_simulateV1 did not answer for each call",

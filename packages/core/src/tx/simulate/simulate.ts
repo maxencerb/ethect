@@ -162,8 +162,8 @@ const settle = <E>(
  * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
- * the zero address; the block and the state are those of `Call.block` and `Call.stateOverride`,
- * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
+ * the zero address; the block and the state are those of `Call.block`, `Call.stateOverride` and
+ * `Call.blockOverride`, else the latest block and the state of the chain. `Call.from`, `Call.gas`
  * and `Call.unbatched` speak of reads: they do not reach a simulation.
  *
  * ```text
@@ -235,6 +235,7 @@ export const simulate: {
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
+    blockOverride: options?.blockOverride ?? reading.blockOverride,
   });
   return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
 });

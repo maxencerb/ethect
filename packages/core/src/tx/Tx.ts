@@ -18,6 +18,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
@@ -285,6 +286,8 @@ export interface SimulateOptions {
   readonly from?: Address.Address;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
+  /** Fields of the block to pretend: `{ time }`, `{ number }`. */
+  readonly blockOverride?: BlockOverride.BlockOverride;
   /**
    * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration.
    *   A sender with code (a contract, an account that delegates) loses it: a call that reaches
