@@ -200,7 +200,7 @@ const make = Effect.fnUntraced(function* (
             { concurrency: "unbounded" },
           );
           const operation = yield* sign(account, unsigned);
-          const hash = yield* sent(entryPoint, operation, Effect.succeed(since));
+          const { hash } = yield* sent(entryPoint, operation, Effect.succeed(since));
           lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: deploys(operation) });
           return hash;
         }),

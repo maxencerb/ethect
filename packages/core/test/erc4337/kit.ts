@@ -90,9 +90,15 @@ export const silence = Effect.fail(
   }),
 );
 
-/** A clock on which every wait is over at once: minutes of patience take no time in a test. */
+/** The shortest time that is a limit on something, and no pause between two tries. */
+const LIMIT = 30_000;
+
+/**
+ * A clock on which a pause is over at once: minutes of patience take no time in a test. A limit
+ * is over after a second, since what it is put on is a real process that has to answer.
+ */
 export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.suspend(() => {
+  Clock.clockWith((real) => {
     let now = Date.now();
     const nanos = () => BigInt(now) * 1_000_000n;
     return Effect.provideService(effect, Clock.Clock, {
@@ -102,12 +108,14 @@ export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       currentTimeNanos: Effect.sync(nanos),
       monotonicTimeNanosUnsafe: nanos,
       monotonicTimeNanos: Effect.sync(nanos),
-      sleep: (duration) =>
-        Effect.andThen(
-          Effect.sync(() => {
-            now += Duration.toMillis(duration);
-          }),
-          Effect.yieldNow,
-        ),
+      sleep: (duration) => {
+        const until = now + Duration.toMillis(duration);
+        const over = Effect.sync(() => {
+          now = Math.max(now, until);
+        });
+        return until - now < LIMIT
+          ? Effect.andThen(over, Effect.yieldNow)
+          : Effect.andThen(real.sleep(Duration.seconds(1)), over);
+      },
     } as Clock.Clock);
   });
