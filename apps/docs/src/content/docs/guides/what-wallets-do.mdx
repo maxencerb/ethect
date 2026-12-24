@@ -11,7 +11,7 @@ your user what it can do, and gives the steps for that one: your page is written
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const deposit = (calls: ReadonlyArray<Call.Any>) =>
+const deposit = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     // one step for both calls on a wallet that batches, one for each on another
     const steps = yield* Tx.plan(calls);
