@@ -167,7 +167,7 @@ contract.
 | `Tx.Unsupported` | `"creation"` | a call without `to`: a frame creates no contract. Call a factory |
 | `Tx.Unsupported` | `"atomic"` | more calls than one transaction takes: with one key that is 62, or 61 with `expiresIn`. Or more gas, or two different nonces or prices |
 | `Tx.Unsupported` | `"gas"` | one call, and the node cannot measure it: it has no `eth_simulateV1`. Set its `gas` in `fields` |
-| `Tx.Unsupported` | `"signing"` | the same, for several calls. Or a field with no place in a frame transaction: `gasPrice`, `accessList`, `type` |
+| `Tx.Unsupported` | `"signing"` | the same, for several calls. Or a field with no place in a frame transaction: `gasPrice`, `accessList`, `type`. Or `Tx.delegate`: it carries no authorization |
 | `Tx.Unsupported` | `"capability"` | a wallet capability that is not `optional`, such as a paymaster |
 | `Signer.Error` | `"InvalidKey"` | the value is no key, or `sign` gave the signature of another account |
 | `Signer.Error` | `"Unauthorized"` | `from` is another account |

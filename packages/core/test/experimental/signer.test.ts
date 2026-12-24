@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, type Layer, Option, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { FrameSigner, FrameTx, Prover } from "../../src/experimental.ts";
 import { EXPIRY_VERIFIER } from "../../src/experimental/frames/protocol.ts";
@@ -898,6 +898,26 @@ describe("a signer of frame transactions: what it refuses, before anything is as
       }),
     );
   }
+
+  it.effect("Tx.delegate around it, with the key of the account beside", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const Both = Layer.merge(Signer.privateKey(key), Alice);
+      const error = yield* Tx.submit(pay("a1")).pipe(
+        Tx.delegate(at("de")),
+        Effect.provide(Both),
+        node.provide,
+        Effect.flip,
+      );
+      assert.instanceOf(error, Tx.Unsupported);
+      assert.strictEqual(error.reason, "signing");
+      assert.include(error.message, at("de"));
+      assert.deepStrictEqual(
+        node.requests.filter(([method]) => method !== "eth_chainId"),
+        [],
+      );
+    }),
+  );
 
   it.effect("an end takes the room of a call: 61 of them, and not 62", () =>
     Effect.gen(function* () {

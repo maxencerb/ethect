@@ -2,8 +2,8 @@
  * The `Sender` of an account whose transactions are frame transactions.
  *
  * ```text
- * submit   refused before anything is asked: a deployment, more calls than one transaction
- *          takes, a capability, a field a frame transaction has no place for
+ * submit   refused before anything is asked: `Tx.delegate`, a deployment, more calls than one
+ *          transaction takes, a capability, a field a frame transaction has no place for
  *          the transaction before it, of this signer, is waited for: an account has one waiting.
  *          One the node lost is sent to it again. One that a `Tx.Broadcast` of yours took is
  *          not: the node was never given it
@@ -353,7 +353,13 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
-    submit: Effect.fnUntraced(function* ({ calls, from, chainId, ...request }) {
+    submit: Effect.fnUntraced(function* ({ calls, from, chainId, delegate, ...request }) {
+      if (delegate !== undefined) {
+        return yield* unsupported(
+          "signing",
+          `A frame transaction has no place for an authorization, so its account does not take the code of ${delegate.address}: Tx.delegate is for a signer whose key sends an ordinary transaction`,
+        );
+      }
       yield* held(from);
       const fields = fieldsOf(calls, request.fields);
       yield* refused(calls, fields);
