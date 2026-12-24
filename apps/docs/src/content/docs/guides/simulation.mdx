@@ -120,47 +120,79 @@ function](/guides/errors/#calls-passed-to-a-function) keeps the errors.
 ## What the user gives and gets
 
 A result says what a function returned. What the user wants to read is what leaves their account
-and what arrives. [`Tx.preview`](/reference/tx/preview/) runs the calls the same way, and reads
-the balances before them and after them.
+and what arrives, and who may take more later. [`Tx.preview`](/reference/tx/preview/) runs the
+calls the same way, and reads both before them and after them.
 
-```ts title="changes.ts" {13-14}
+```ts title="changes.ts" {28-31}
 import { BigDecimal, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
-// 100000000n of a token with 6 decimals: "+100". What is given starts with "-".
-const signed = (diff: bigint, decimals: number) => {
-  const amount = BigDecimal.format(BigDecimal.make(diff, decimals));
-  return diff > 0n ? `+${amount}` : amount;
-};
+// 100000000n of a token with 6 decimals: "100". Six digits after the point are enough to read:
+// what is given is rounded up, and what is received down.
+const amountOf = (value: bigint, decimals: number) =>
+  BigDecimal.format(BigDecimal.round(BigDecimal.make(value, decimals), { scale: 6, mode: "floor" }));
+const signed = (diff: bigint, decimals: number) => `${diff > 0n ? "+" : ""}${amountOf(diff, decimals)}`;
 
-/** A line per change: "-100 USDC", "+86.94 steakUSDC". */
+// Anyone can deploy a token whose symbol is "USDC": its address is always there.
+const named = ({ symbol, token }: { symbol: string | undefined; token: Address.Address }) =>
+  `${symbol ?? "unknown token"} (${token})`;
+
+const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
+  amount > 2n ** 255n ? "any amount of" : `up to ${amountOf(amount, decimals)}`;
+
+// The coin of the chain: "ETH", "POL".
+const coin = mainnet.nativeCurrency.symbol;
+
+/**
+ * A line for all that changes: "-100 USDC (0xa0b8…)", "+86.947 steakUSDC (0xbeef…)",
+ * "0x1111… may take up to 50 USDC (0xa0b8…)".
+ */
 export const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
   Effect.gen(function* () {
     // `metadata`: the symbol and the decimals of each token too, in the same request.
-    const { changes, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
+    const { changes, approvals, unread } = yield* Tx.preview(calls, {
+      from: user,
+      metadata: true,
+    });
     return [
       ...changes.map((change) => {
         switch (change._tag) {
           case "Ether":
-            return `${signed(change.diff, 18)} ETH`;
+            return `${signed(change.diff, 18)} ${coin}`;
           case "Token":
-            return `${signed(change.diff, change.decimals ?? 0)} ${change.symbol ?? change.token}`;
+            return `${signed(change.diff, change.decimals ?? 0)} ${named(change)}`;
           case "Nft":
-            return `${signed(change.diff, 0)} ${change.symbol ?? change.token} #${change.id}`;
+            return `${signed(change.diff, 0)} ${named(change)} #${change.id}`;
         }
       }),
-      ...unread.map((token) => `${token} moves, and its amount could not be read`),
+      ...approvals.map((approval) => {
+        switch (approval._tag) {
+          case "Token":
+            return `${approval.spender} may take ${allowed(approval)} ${named(approval)}`;
+          case "Nft":
+            return `${approval.spender} may take ${named(approval)} #${approval.id}`;
+          case "Nfts":
+            return `${approval.spender} may take all your ${named(approval)}`;
+        }
+      }),
+      ...unread.map(({ token, spender }) =>
+        spender
+          ? `What ${spender} may take of ${token} could not be read`
+          : `${token} may move, and how much could not be read`,
+      ),
     ];
   });
 ```
 
 - **The amounts are balances, and not what events say.** A token that keeps a fee is right.
+- **An approval the deposit uses up is not in the list.** One that is left is: somebody can still
+  take that much once the calls are done.
 - **The fees of the transactions are not in them.**
-- **A symbol is what the contract says.** Anyone can deploy a `USDC`: show the address of a token
-  you do not know.
+- **Show `unread`.** It is what the calls lead to and nobody could read.
+- **No line does not mean the calls are safe.** [What is not seen](/reference/tx/preview/#what-is-not-seen)
+  is on its page.
 - **It needs `eth_simulateV1`.** A node without it fails with `TxUnsupported`.
-
-What it does not see is on [its page](/reference/tx/preview/#what-is-not-seen).
 
 ## The two methods
 
@@ -242,7 +274,7 @@ One service is asked: the `Transport`. A simulation is never merged with other r
     <Request to="node" method="eth_simulateV1">alone</Request>
   </Phase>
   <Phase when="`Tx.preview`">
-    <Request to="node" method="eth_simulateV1">the calls between two reads of the balances. A second time when an event names a token that was not read</Request>
+    <Request to="node" method="eth_simulateV1">the calls between two reads of the balances and of the approvals. A second time when an event names one that was not read</Request>
   </Phase>
 </Requests>
 

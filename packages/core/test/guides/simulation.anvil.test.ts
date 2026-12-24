@@ -1,6 +1,7 @@
 import { assert } from "@effect/vitest";
 import { BigDecimal, Effect } from "effect";
 import { Abi, type Address, type Call, Contract, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
+import { mainnet } from "../../src/chains.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -83,28 +84,64 @@ const send = (
     });
   });
 
-// `changes.ts`. 100000000n of a token with 6 decimals: "+100". What is given starts with "-".
-const signed = (diff: bigint, decimals: number) => {
-  const amount = BigDecimal.format(BigDecimal.make(diff, decimals));
-  return diff > 0n ? `+${amount}` : amount;
-};
+// --- `changes.ts`
 
-/** A line per change: "-100 USDC", "+86.94 steakUSDC". */
+// 100000000n of a token with 6 decimals: "100". Six digits after the point are enough to read:
+// what is given is rounded up, and what is received down.
+const amountOf = (value: bigint, decimals: number) =>
+  BigDecimal.format(
+    BigDecimal.round(BigDecimal.make(value, decimals), { scale: 6, mode: "floor" }),
+  );
+const signed = (diff: bigint, decimals: number) =>
+  `${diff > 0n ? "+" : ""}${amountOf(diff, decimals)}`;
+
+// Anyone can deploy a token whose symbol is "USDC": its address is always there.
+const named = ({ symbol, token }: { symbol: string | undefined; token: Address.Address }) =>
+  `${symbol ?? "unknown token"} (${token})`;
+
+const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
+  amount > 2n ** 255n ? "any amount of" : `up to ${amountOf(amount, decimals)}`;
+
+// The coin of the chain: "ETH", "POL".
+const coin = mainnet.nativeCurrency.symbol;
+
+/**
+ * A line for all that changes: "-100 USDC (0xa0b8…)", "+86.947 steakUSDC (0xbeef…)",
+ * "0x1111… may take up to 50 USDC (0xa0b8…)".
+ */
 const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
   Effect.gen(function* () {
-    const { changes, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
+    // `metadata`: the symbol and the decimals of each token too, in the same request.
+    const { changes, approvals, unread } = yield* Tx.preview(calls, {
+      from: user,
+      metadata: true,
+    });
     return [
       ...changes.map((change) => {
         switch (change._tag) {
           case "Ether":
-            return `${signed(change.diff, 18)} ETH`;
+            return `${signed(change.diff, 18)} ${coin}`;
           case "Token":
-            return `${signed(change.diff, change.decimals ?? 0)} ${change.symbol ?? change.token}`;
+            return `${signed(change.diff, change.decimals ?? 0)} ${named(change)}`;
           case "Nft":
-            return `${signed(change.diff, 0)} ${change.symbol ?? change.token} #${change.id}`;
+            return `${signed(change.diff, 0)} ${named(change)} #${change.id}`;
         }
       }),
-      ...unread.map((token) => `${token} moves, and its amount could not be read`),
+      ...approvals.map((approval) => {
+        switch (approval._tag) {
+          case "Token":
+            return `${approval.spender} may take ${allowed(approval)} ${named(approval)}`;
+          case "Nft":
+            return `${approval.spender} may take ${named(approval)} #${approval.id}`;
+          case "Nfts":
+            return `${approval.spender} may take all your ${named(approval)}`;
+        }
+      }),
+      ...unread.map(({ token, spender }) =>
+        spender
+          ? `What ${spender} may take of ${token} could not be read`
+          : `${token} may move, and how much could not be read`,
+      ),
     ];
   });
 
@@ -136,8 +173,18 @@ anvil("guides/simulation", (it) => {
         requests.provide,
       );
       const name = yield* Erc20(vault).symbol();
-      assert.deepStrictEqual(shown, ["-4e-17 TEST", `+4e-17 ${name}`]);
+      // 40 units of a token with 18 decimals: what is given is rounded up, what is got down
+      assert.deepStrictEqual(shown, [`-0.000001 TEST (${usdc})`, `+0 ${name} (${vault})`]);
       assert.strictEqual(requests.count("eth_simulateV1"), 1);
+      // an approval alone moves nothing, and is a line
+      const unit = 10n ** 18n;
+      const allowing = (amount: bigint) => lines([Erc20(usdc).approve(vault, amount)], alice);
+      assert.deepStrictEqual(yield* allowing((unit * 5n) / 2n), [
+        `${vault} may take up to 2.5 TEST (${usdc})`,
+      ]);
+      assert.deepStrictEqual(yield* allowing(2n ** 256n - 1n), [
+        `${vault} may take any amount of TEST (${usdc})`,
+      ]);
       const over = yield* Effect.flip(lines(depositCalls(usdc, vault, alice, CAP + 1n), alice));
       assert.match(over.message, /^The call at index 1 reverted: ERC4626ExceededMaxDeposit/);
     }),

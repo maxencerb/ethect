@@ -167,7 +167,7 @@ submits the first row that is not done, then waits for its block.
 
 ## Say what moves
 
-Above the button, a line for each token the calls take and give: "-100 USDC", "+86.94 steakUSDC".
+Above the button, a line for each token the calls take and give, and for each approval they leave.
 `lines` is the function of [Simulate before sending](/guides/simulation/#what-the-user-gives-and-gets).
 It asks the node, and the wallet nothing.
 
@@ -182,8 +182,9 @@ import type { Calls } from "./settled";
 type Props = { calls: Calls; account: Address.Address };
 
 export function Changes({ calls, account }: Props) {
-  const [shown, setShown] = useState<ReadonlyArray<string>>([]);
+  const [shown, setShown] = useState<ReadonlyArray<string>>(); // undefined: not known yet
   useEffect(() => {
+    setShown(undefined); // never the amounts of other calls
     const previewed = lines(calls, account).pipe(
       // A call that would revert says why. So does a node that cannot preview.
       Effect.catch((error) => Effect.succeed([error.message])),
@@ -192,6 +193,8 @@ export function Changes({ calls, account }: Props) {
     const fiber = runtime.runFork(previewed);
     return () => void runtime.runFork(Fiber.interrupt(fiber));
   }, [calls, account]);
+  if (!shown) return <p>Reading what moves…</p>;
+  if (shown.length === 0) return <p>No balance and no approval changes.</p>;
   return (
     <ul>
       {shown.map((line) => (
