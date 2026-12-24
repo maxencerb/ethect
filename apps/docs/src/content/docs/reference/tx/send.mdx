@@ -324,6 +324,9 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   on one. An upgrade the user declines. A node that cannot measure calls sent together.
 - **Any other refusal ends the send, and nothing of that step went out.** One by one, that call would be
   refused too, after the ones before it were sent.
+- **The first call of each signature is checked.** With no contract at its address, the send stops
+  with `TxNoContract`: see [`Tx.submit`](/reference/tx/submit/#is-there-a-contract). After a
+  signature that was mined, it is the `cause` of a `TxPartial`.
 - **Each signature waits for the one before it.** A step is submitted once the step before it
   is in a block, as deep as `confirmations` asks.
 - **A send does not fail with `TransportUnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
@@ -354,6 +357,7 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 | --- | --- | --- |
 | [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
+| [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | `plan` | there is no contract at the address of the first call. Nothing was sent |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | `submit`, `wait` | nobody knows how it ended: wait for its `pending` again, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) with a local key, or look in the wallet before you send again |
@@ -374,11 +378,12 @@ requests are those of [`Tx.plan`](/reference/tx/plan/#under-the-hood),
 [`Tx.submit`](/reference/tx/submit/#under-the-hood) and
 [`Tx.wait`](/reference/tx/wait/#under-the-hood), in that order.
 
-One call, with a local key. Seven requests when it is mined at once, as on a development
-node, and four when every field is set:
+One call, with a local key. Eight requests when it is mined at once, as on a development
+node, and five when every field is set:
 
 <Requests>
   <Request to="node" method="eth_chainId">once per transport</Request>
+  <Request to="node" method='eth_getCode(to, "pending")'>once per contract</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="node" method="eth_estimateGas">the gas. A revert here fails the send: nothing is sent</Request>
@@ -395,12 +400,13 @@ On a chain with a block time, the receipt is not there yet. The wait goes on at 
   <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first, until it is in a block" />
 </Requests>
 
-One call, with a wallet. Three requests to the wallet and two to your node, then the heads as
+One call, with a wallet. Three requests to the wallet and three to your node, then the heads as
 above while it is in no block:
 
 <Requests>
   <Request to="wallet" method="eth_accounts">the sender, unless `from` is given</Request>
   <Request to="node" method="eth_chainId">once per transport, each time on a wallet given for no chain</Request>
+  <Request to="node" method='eth_getCode(to, "pending")'>once per contract</Request>
   <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
   <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>

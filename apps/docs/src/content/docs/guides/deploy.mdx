@@ -102,7 +102,7 @@ It reverts with the errors of the contract, as any call does. With a key of your
 before anything is signed. A wallet may sign it all the same, and it then reverts in a block: run
 [`Tx.simulate`](/reference/tx/simulate/) first.
 
-```ts {8-10}
+```ts {8-11}
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -142,7 +142,7 @@ The address of a plain deployment depends on who sends it, and when.
 most chains. The address of the contract then follows from the salt, the bytecode and the
 arguments, and from nothing else: it is known before anything is sent.
 
-```ts title="everywhere.ts" {7-9,16,19-20}
+```ts title="everywhere.ts" {7-9,15,18-20}
 import { Effect } from "effect";
 import { Deploy, Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -156,9 +156,8 @@ const deployment = deploySavings("Main", 1_000n).pipe(
 /** The contract, deployed if it is not there: run it as often as you like. */
 export const ensure = Deploy.find(deployment).pipe(
   Effect.catchTag("NotDeployed", () =>
-    // `find` again: a chain without the factory takes the transaction, and
-    // deploys nothing
-    Tx.send(deployment).pipe(Effect.andThen(Deploy.find(deployment))),
+    // on a chain without the factory: TxNoContract, and nothing is sent
+    Tx.send(deployment).pipe(Effect.andThen(Deploy.address(deployment))),
   ),
   // someone else was faster
   Effect.catchReason("TxReverted", "AlreadyDeployed", ({ at }) =>
@@ -184,8 +183,10 @@ export const ensure = Deploy.find(deployment).pipe(
   one of Foundry's `new Savings{salt: salt}(…)` in a script, and
   [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997) asks every chain to have it. Every chain of
   [`@ethect/core/chains`](/reference/chains/) has it, and so does anvil.
-- **A chain without the factory keeps the ether.** The transaction succeeds, deploys nothing, and
-  what `Tx.value` gave is lost. `Tx.simulate` fails there: run it first.
+- **On a chain without the factory, nothing is sent**: `Tx.send` fails with
+  [`TxNoContract`](/reference/tx/failures/#txnocontract). It looks at the first call of a list only,
+  and does not wait for a slow node. When ether goes with the deployment, run `Tx.simulate` first:
+  it fails there too.
 
 ```ts {14}
 import { Effect } from "effect";

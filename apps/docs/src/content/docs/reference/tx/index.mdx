@@ -89,6 +89,7 @@ const atOnce = Tx.send(calls);
 | `Tx.Dropped` | `"TxDropped"` | built from `reason`, `transaction` and `replacedBy`, or from the `handle` |
 | `Tx.Lost` | `"TxLost"` | built from `reason`, the hashes and the `cause`. It ends with what to do |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
+| `Tx.NoContract` | `"TxNoContract"` | given by `Tx.plan` or `Tx.submit`: `There is no contract at 0x… on chain 1 (Ethereum) …` |
 | `Tx.Partial` | `"TxPartial"` | built from `failedAt` and the `cause` |
 
 Sending also fails with [`Signer.Rejected`](/reference/signer/),

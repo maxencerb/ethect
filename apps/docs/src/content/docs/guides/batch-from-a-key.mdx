@@ -199,6 +199,7 @@ The first batch of an account, with `Delegation.simple7702`:
 
 <Requests>
   <Phase when="`Tx.send([approve, deposit])`">
+    <Request to="node" method='eth_getCode(USDC, "pending")'>is there a contract at the first call? Once per contract</Request>
     <Request to="node" method='eth_getCode(account, "latest")'>none: the account has to delegate</Request>
     <Case when="the code of the delegate">it does not: a transaction as any other</Case>
     <Case when="any other code" fails='`Tx.Unsupported` `"atomic"`'>it is left as it is</Case>

@@ -46,6 +46,7 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `"TxLost"` | `submit`, `wait`, `send` | nobody knows how it ended |
 | [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview` | the signer, or the node, cannot do this |
+| [`Tx.NoContract`](#txnocontract) | `"TxNoContract"` | `plan`, `submit`, `send` | there is no contract at the address of the call |
 | [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | an argument is no value of its type |
@@ -119,7 +120,7 @@ A call reverted: in its block, or before anything was sent.
 | `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, of a revert that a wallet gives in words alone, or why a transaction could not be run again |
 | `message` | `string` | which call, by its place when there are several, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
-```ts {9-12}
+```ts {8-12}
 import { Effect } from "effect";
 import { type Call, type Revert, Tx } from "@ethect/core";
 
@@ -497,6 +498,29 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"simulation"` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `"creation"` | a deployment, a call with no `to`, is asked to go in a batch, with a capability or with an authorization, or of a signer that creates no contract, such as a smart account | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 
+## Tx.NoContract
+
+There is no contract at the address of a call. That call was not signed.
+
+A chain accepts such a call: it succeeds, does nothing, and the address keeps the ether. The
+usual causes are a transport on another chain, a wrong address, or a contract deployed a moment
+ago that the node does not have yet.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `to` | [`Address.Address`](/reference/primitives/address/) | the address with no code |
+| `chainId` | `number` | the chain the call was for |
+| `message` | `string` | both, with the name of the chain when the transport was given for one, and what to check |
+
+```text
+There is no contract at 0x… on chain 1 (Ethereum), so the call was not sent. Check the address and the chain of the transport. If it was just deployed, the node may not have it yet.
+```
+
+In a `Tx.send` of several signatures, the ones before it may be in a block. The send then fails
+with a [`Tx.Partial`](#txpartial): its `cause` is this failure, and its `receipts` are theirs.
+
+Which calls are checked, and when, is in [`Tx.submit`](/reference/tx/submit/#is-there-a-contract).
+
 ## Tx.Partial
 
 A list was stopped half way: the calls before `failedAt` went out, and that one did not. The
@@ -507,7 +531,7 @@ user said no to the second signature, or the node refused the third transaction 
 | `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | all that went out: it can be waited for |
 | `receipts` | `ReadonlyArray<Receipt>` | the receipts of those in a block already. Empty from a key, which sends several before any is mined |
 | `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
-| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
+| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.NoContract`](#txnocontract), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
 | `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause` |
 
 With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
@@ -543,7 +567,7 @@ With line breaks added:
 A list can stop half way, or lose its answer. Both say what went out, so what is left can be sent
 later.
 
-```ts {10-25}
+```ts {9-24}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { settled } from "./settled";

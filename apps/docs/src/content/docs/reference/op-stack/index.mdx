@@ -39,7 +39,9 @@ with [`Transport.chains`](/reference/transport/chains/), and put each step on it
 check the chain they run on: on another one they fail with
 [`TransportUnknownChain`](/reference/transport/chains/), and ask nothing.
 
-A send does not: ether sent on the wrong chain is lost.
+A send looks for a contract at the address of its first call: on the wrong chain it fails with
+[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing is sent. It does not look at the
+calls after it.
 [`Transport.chainId`](/reference/transport/chains/#chainid) says which one a program is on.
 
 ## The chains it takes

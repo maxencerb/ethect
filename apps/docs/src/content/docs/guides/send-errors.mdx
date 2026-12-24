@@ -87,6 +87,7 @@ export const say = (error: Failure): string => {
     case "RpcError":
     case "TransportError":
       return "We could not reach the network. Nothing was sent. Try again";
+    case "TxNoContract":
     case "AbiError":
       return "Something went wrong on our side. Nothing was sent";
     default:
@@ -152,6 +153,8 @@ most ask nothing more of your page. These do:
 - **On a chain whose coin is not ETH,** use its name: `chain.nativeCurrency.symbol`.
 - **To say why the vault said no,** read `error.reason` of a `TxReverted`: see
   [Errors](/guides/errors/).
+- **`TxNoContract` is a mistake of the page:** a wrong address, or the wrong chain. Log
+  `error.message`. [`Tx.plan`](/reference/tx/plan/) finds it before anyone clicks.
 - **A double click, a reload, a second tab:** see
   [Send once, never twice](/guides/send-once/).
 - **An account with no ETH for the fee:** see [When a user has no ETH](/guides/no-eth/).
@@ -198,6 +201,7 @@ Knowing why takes no request: the reason is read in what the wallet or the node 
     <Request to="node">the fees, and the balance</Request>
   </Phase>
   <Phase when="the click, `Tx.submit` with a wallet">
+    <Request to="node" method="eth_getCode">the first time: is there a contract at the address?</Request>
     <Request to="wallet" method="eth_chainId">another chain, and no switch: `"ChainMismatch"`</Request>
     <Request to="wallet" method="eth_sendTransaction">its error is the reason: by its code, or else by its words</Request>
   </Phase>

@@ -185,10 +185,11 @@ const isThere = (deployment: Deploy.Deterministic<unknown, "payable" | "nonpayab
 - **`deployment`**: what [`deterministic`](#deterministic) gives.
 - **Returns:** `Effect<Address.Address, Deploy.NotDeployed | AbiError | Transport.Error, Transport>`.
 
-Ask it after the deployment when you do not know the chain. A chain without the factory takes the
-transaction as a call to an empty address: its receipt says success, and nothing was deployed.
-Ether sent with it is lost. [`Tx.simulate`](/reference/tx/simulate/) fails on such a chain, before
-anything is sent.
+On a chain without the factory, `Tx.send` fails with
+[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing is sent. Only the first call of a
+list is looked at: such a chain takes a deployment further down as a call to an empty address, and
+nothing is deployed. [`Tx.simulate`](/reference/tx/simulate/) fails there, before anything is sent,
+and `find` tells afterwards.
 
 ## initCode
 
