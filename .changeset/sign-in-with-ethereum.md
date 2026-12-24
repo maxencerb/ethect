@@ -20,7 +20,7 @@ const { address } = yield* Siwe.verify(signed, { domain: "app.example.com" });
 - `Siwe.connect(wallet, fields)` connects a wallet and signs in: one prompt on a wallet with ERC-7846, two on any other.
 - `Siwe.make` and `Siwe.parse` write and read the message of EIP-4361, strictly by its grammar. What they refuse is a `SiweMalformed` with the field that is wrong.
 - `Siwe.verify` fails with a `SiweRefused` whose `reason` is the rule: `"Domain"`, `"Statement"`, `"Expired"`, `"Signature"`, `"Nonce"` and the others. Accounts that are contracts are asked on the node, deployed (ERC-1271) or not yet (ERC-6492).
-- `Siwe.Nonces` keeps the nonces: `Siwe.noncesInMemory()`, `Siwe.noncesInKeyValueStore()`, or a layer of your own.
+- `Siwe.Nonces` keeps the nonces: `Siwe.noncesInMemory()` for one server, or a layer of your own for several.
 - `Siwe.Failure` is everything `Siwe.signIn` and `Siwe.connect` can fail with.
 - `TestWallet.make({ accounts, signIn: true })` is a wallet that connects and signs in with one prompt.
 - `Recap` writes and reads ReCaps, ERC-5573: what a sign-in grants, as data and as the sentences the user reads.

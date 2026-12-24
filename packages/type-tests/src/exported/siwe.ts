@@ -7,9 +7,7 @@ import { Recap, Siwe } from "@ethect/core/siwe";
 
 export const nonce = Siwe.nonce;
 export const inMemory = Siwe.noncesInMemory;
-export const inStore = Siwe.noncesInKeyValueStore;
 export const memory = Siwe.noncesInMemory();
-export const stored = Siwe.noncesInKeyValueStore({ lifetime: "5 minutes" });
 export const body = Siwe.signedSchema;
 export const parts = { make: Siwe.make, parse: Siwe.parse, parseResult: Siwe.parseResult };
 /** A page that says why a sign-in failed, with a failure of its own beside them. */

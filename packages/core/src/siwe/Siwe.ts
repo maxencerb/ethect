@@ -25,7 +25,7 @@ export {
   SiweRefused as Refused,
 } from "./errors.ts";
 export { make, parse, parseResult } from "./message.ts";
-export { nonce, Nonces, noncesInKeyValueStore, noncesInMemory } from "./nonces.ts";
+export { nonce, Nonces, noncesInMemory } from "./nonces.ts";
 export { signedSchema } from "./signed.ts";
 export { signIn } from "./signIn.ts";
 export { verify } from "./verify.ts";

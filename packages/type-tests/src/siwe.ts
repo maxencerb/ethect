@@ -13,7 +13,6 @@ import { mainnet } from "@ethect/core/chains";
 import { Recap, Siwe } from "@ethect/core/siwe";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import type * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { expectType, type Same } from "./assert.js";
 
 declare const user: Address.Address;
@@ -84,12 +83,6 @@ export const kept: Promise<Siwe.Message> = Effect.runPromise(
   Effect.provide(verified, Layer.merge(Node, Siwe.noncesInMemory())),
 );
 expectType<Same<ReturnType<typeof Siwe.noncesInMemory>, Layer.Layer<Siwe.Nonces>>>();
-expectType<
-  Same<
-    ReturnType<typeof Siwe.noncesInKeyValueStore>,
-    Layer.Layer<Siwe.Nonces, never, KeyValueStore.KeyValueStore>
-  >
->();
 
 /** What a server shares with others, as a service of its own. */
 export const Shared = Layer.succeed(Siwe.Nonces)({

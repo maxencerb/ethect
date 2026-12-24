@@ -9,8 +9,7 @@
 import { Clock, Context, Duration, Effect, Layer } from "effect";
 import { randomBytesUnsafe } from "effect/crypto/SecureRandom";
 import * as Encoding from "effect/encoding/Hex";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { SiweNoncesError } from "./errors.ts";
+import type { SiweNoncesError } from "./errors.ts";
 
 /**
  * Where a server keeps the nonces it gave. Your own is a layer of two
@@ -41,9 +40,6 @@ export const nonce: Effect.Effect<string, SiweNoncesError, Nonces> = Nonces.use(
 /** How long a nonce is kept: what a user needs to read a prompt and answer it. */
 const LIFETIME = Duration.minutes(10);
 
-const lifetimeOf = (lifetime: Duration.Input = LIFETIME) =>
-  Duration.toMillis(Duration.fromInputUnsafe(lifetime));
-
 /** Nonces in a map, each with when it is over. */
 export const keptIn = (kept: Map<string, number>, lifetime: number): Nonces["Service"] => ({
   keep: (nonce) =>
@@ -73,84 +69,7 @@ export const noncesInMemory = (
     /** How long a nonce can be used after it was given. Default 10 minutes. */
     readonly lifetime?: Duration.Input;
   } = {},
-): Layer.Layer<Nonces> => Layer.sync(Nonces)(() => keptIn(new Map(), lifetimeOf(options.lifetime)));
-
-/** What the store did not do, as the failure of the nonces. */
-const unanswered = Effect.mapError(
-  (cause: KeyValueStore.KeyValueStoreError) =>
-    new SiweNoncesError({
-      message: `The store of the nonces did not answer: ${cause.message}`,
-      cause,
-    }),
-);
-
-/**
- * The nonces being taken from each store: whoever asks for one of them comes
- * second. Kept by store, so that two layers built over one agree.
- */
-const takingFrom = new WeakMap<object, Set<string>>();
-
-/**
- * Nonces in Effect's `KeyValueStore`: files, a SQL table. A restart keeps them.
- *
- * A `KeyValueStore` reads and removes in two steps, so a nonce is taken once
- * among those who hold the same store: one process, which builds the store and
- * this layer once. Several servers need a `Nonces` of their own, whose `take`
- * is one step.
- *
- * ```text
- * keep    set "siwe-nonce:<nonce>" to when it is over, in milliseconds
- *         at most once per lifetime: reads every nonce, and removes those that are over
- * take    get, then remove
- * ```
- */
-export const noncesInKeyValueStore = (
-  options: {
-    /** How long a nonce can be used after it was given. Default 10 minutes. */
-    readonly lifetime?: Duration.Input;
-  } = {},
-): Layer.Layer<Nonces, never, KeyValueStore.KeyValueStore> =>
-  Layer.effect(Nonces)(
-    Effect.map(KeyValueStore.KeyValueStore, (shared) => {
-      const store = KeyValueStore.prefix(shared, "siwe-nonce:");
-      const lifetime = lifetimeOf(options.lifetime);
-      const isOver = (until: string, now: number) => !(now < Number(until));
-
-      /** When the nonces nobody used are looked for next. */
-      let next = 0;
-      const sweep = Effect.fnUntraced(function* (now: number) {
-        if (now < next) return;
-        next = now + lifetime;
-        for (const nonce of yield* store.keys) {
-          const until = yield* store.get(nonce);
-          if (until !== undefined && isOver(until, now)) yield* store.remove(nonce);
-        }
-      });
-
-      const taking = takingFrom.get(shared) ?? new Set<string>();
-      takingFrom.set(shared, taking);
-      const takeAlone = Effect.fnUntraced(function* (nonce: string) {
-        const until = yield* store.get(nonce);
-        if (until === undefined) return false;
-        yield* store.remove(nonce);
-        return !isOver(until, yield* Clock.currentTimeMillis);
-      });
-
-      return {
-        keep: Effect.fnUntraced(function* (nonce) {
-          const now = yield* Clock.currentTimeMillis;
-          yield* store.set(nonce, String(now + lifetime));
-          yield* sweep(now);
-        }, unanswered),
-        take: (nonce) =>
-          Effect.suspend(() => {
-            if (taking.has(nonce)) return Effect.succeed(false);
-            taking.add(nonce);
-            return Effect.ensuring(
-              takeAlone(nonce),
-              Effect.sync(() => taking.delete(nonce)),
-            );
-          }).pipe(unanswered),
-      };
-    }),
+): Layer.Layer<Nonces> =>
+  Layer.sync(Nonces)(() =>
+    keptIn(new Map(), Duration.toMillis(Duration.fromInputUnsafe(options.lifetime ?? LIFETIME))),
   );
