@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Layer, Redacted, Ref } from "effect";
+import { Effect, Fiber, Layer, Redacted, Ref } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -88,6 +88,17 @@ export const isGone = eventually((shares: bigint) => shares === 0n);
 /** Changes the price with no transaction: nothing is mined, and what is stuck stays stuck. */
 export const priceBecomes = (world: World, dollars: number) =>
   Anvil.setStorageAt(world.params.oracle, "0x0", `0x${priceOf(dollars).toString(16)}`);
+
+/**
+ * Mines a block that sets the price, once blocks are held. The keeper learns of the price with that
+ * block and not before: what it sends for it stays in the pool, whatever it was doing.
+ */
+export const mineAtPrice = Effect.fnUntraced(function* (world: World, dollars: number) {
+  const set = yield* Effect.forkChild(world.setPrice(dollars));
+  yield* Txpool.status().pipe(eventually(({ pending }) => pending === 1));
+  yield* Anvil.mine();
+  yield* Fiber.join(set);
+});
 
 /** What the keeper has in the pool, also what pays too little for the next block. */
 export const pooled = Effect.map(Txpool.contentFrom(KEEPER), ({ pending, queued }) => [

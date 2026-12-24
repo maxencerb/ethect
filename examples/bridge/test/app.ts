@@ -1,6 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { Effect, ManagedRuntime, Scope } from "effect";
-import { type App as OneChain, expect, pageTest } from "@ethect/examples-devnet/browser";
+import {
+  type App as OneChain,
+  expect,
+  newContext,
+  pageTest,
+} from "@ethect/examples-devnet/browser";
 import * as Wallets from "../../devnet/src/wallets.ts";
 import { type Services, World } from "../dev/world.ts";
 
@@ -63,7 +68,7 @@ export const test = pageTest(fileURLToPath(new URL("..", import.meta.url))).exte
       approve: answer("Approve"),
       reject: answer("Reject"),
       device: async (options = {}) => {
-        const context = await browser.newContext({ baseURL: server, ...options });
+        const context = await newContext(browser, { baseURL: server, ...options });
         devices.push(context);
         await prepare(context);
         return context.newPage();

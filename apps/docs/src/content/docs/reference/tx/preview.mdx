@@ -284,8 +284,6 @@ contract from the first call on. There is no `method`: `eth_simulateV1` is the o
 - **An approval of an NFT is told from that of its owner before.** The one a seller gave is no right
   over what the account has: the same approval given again by the account is in the list.
 - **An NFT made and destroyed by the calls is in no list.** The account has none before and after.
-- **Ether is read, also where it leaves logs.** Those of [`Ev.ether`](/reference/ev/ether/) are not
-  taken for a token.
 - **A call that reverts fails the preview**, as it does [a simulation](/reference/tx/simulate/#a-call-that-reverts).
   What the calls before it moved is not given.
 - **A contract the calls create can be read.** It held nothing before.

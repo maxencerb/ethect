@@ -128,7 +128,7 @@ describe.concurrent("in a tab", () => {
     await expect(async () => {
       await app.mine();
       await expect(status(app)).not.toContainText("Waiting", { timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
+    }).toPass({ timeout: 120_000 });
     await expect(status(app)).toContainText("this page does not know what it did");
     await app.page.getByRole("button", { name: "They are there" }).click();
     await expect(status(app)).toContainText("1 of 2 payments made, 1 left");

@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { Effect, Exit, Scope } from "effect";
 import type { Address } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
-import { type App, appTest } from "@ethect/examples-devnet/browser";
+import { type App, appTest, newContext } from "@ethect/examples-devnet/browser";
 import { names, people as named } from "../contracts/deploy.ts";
 import * as SafeWallet from "../safe/SafeWallet.ts";
 
@@ -111,7 +111,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
       return { page, app: page.frameLocator("iframe") };
     };
     const another = async () => {
-      const context = await browser.newContext();
+      const context = await newContext(browser);
       browsers.push(context);
       await context.route(`${NODE}**`, (route) => route.continue({ url: node }));
       return see(await context.newPage());

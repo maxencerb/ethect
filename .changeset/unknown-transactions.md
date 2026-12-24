@@ -6,7 +6,7 @@ A block or a transaction no longer fails to decode when a chain has a transactio
 out the usual fields. Tempo's `0x76` holds a list of calls and has no `to`, `value` or `input`: on
 that chain, `Eth.getTransactionByHash` and `Eth.getBlockByNumber(id, true)` failed with a
 `CodecError`. The same goes for `0x7d`, which the Lagoon upgrade adds to the OP Stack with no
-`nonce` and no `to`, and for the frame transactions of EIP-8141.
+`nonce` and no `to`.
 
 **Breaking:** on `Transaction.Unknown`, `nonce`, `to`, `gas`, `value` and `input` may be absent. On
 `Transaction.Transaction` they may be `undefined` until `type` is compared with a name.

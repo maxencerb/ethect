@@ -49,6 +49,7 @@ What runs the apps for development and tests. An app never imports it from `src/
 | `@ethect/examples-devnet/vite`    | `devnet()`: `vp dev` with a chain, its contracts, and two wallets in the page                                       |
 | `@ethect/examples-devnet/browser` | `appTest(root)`: a `test` whose `app` is the page in Chromium, on a chain of its own                                |
 |                                   | `pageTest(root)`: the same without the chain and the wallets                                                        |
+|                                   | `serve(config, onCleanup)`: the server of one more page, for one test file                                          |
 | `@ethect/examples-devnet`         | `Devnet`: the contracts below on a chain. `Local`: an empty chain, several, or a fork                               |
 |                                   | `deploy`, `deployToken`, `deployNames` for ENS, `Addresses`, and `eventually`, that waits for an answer to be right |
 
