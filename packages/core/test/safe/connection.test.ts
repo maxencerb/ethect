@@ -95,6 +95,29 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     }),
   );
 
+  it.effect("lists a Safe that answers after the time it had, and one click connects it", () => {
+    const page = around();
+    return Effect.gen(function* () {
+      const [state] = yield* reconnected;
+      assert.deepStrictEqual(state, { status: "disconnected" });
+      assert.deepStrictEqual(
+        (yield* Wallets.get).map(({ id }) => id),
+        ["io.metamask"],
+      );
+      yield* TestClock.adjust("5 seconds");
+      page.answer("getSafeInfo", info);
+      yield* turn;
+      const [safeWallet] = yield* Wallets.get;
+      assert.strictEqual(safeWallet?.id, "safe");
+      assert.strictEqual((yield* Connection.get).status, "disconnected");
+
+      const clicked = yield* Effect.forkChild(Connection.connect(safeWallet!));
+      yield* turn;
+      if (clicked.pollUnsafe() === undefined) page.answer("getSafeInfo", info);
+      assert.deepStrictEqual((yield* Fiber.join(clicked)).accounts, [safe]);
+    }).pipe(Effect.provide(app(page)));
+  });
+
   it.effect("goes on with the wallet that is remembered in a frame that is no Safe", () =>
     Effect.gen(function* () {
       for (const [page, time] of [
