@@ -45,41 +45,52 @@ chain, each new block is a page. The examples below leave the transport out.
 
 ### A page
 
-A page is a range of blocks, the events in it, and the hash of its last block.
+A page is a range of blocks, the events in it, and the hash of its last block. `toBlock` and
+`hash` are an `Ev.Cursor`: what to save to go on from there.
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `fromBlock` | `bigint` | the first block of the range |
 | `toBlock` | `bigint` | the last block of the range |
 | `hash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of block `toBlock` |
+| `head` | `bigint` | the latest block of the chain when the page was read. It costs no request |
 | `events` | `ReadonlyArray<Ev.Of<E>>` | the events of these blocks, in the order of the chain |
 
-A range that holds no event is a page too, with no events: your cursor moves all the same.
+A range that holds no event is a page too, with no events: where to go on moves all the same.
+
+`head` says how far the pages are. Without confirmations, they have caught up when `toBlock`
+is `head`.
 
 ### Stop and start again
 
-Save each page with the block after its last one: that is where to start again.
+Save where each page ends, and give it back as `after`. The pages go on with the block that
+follows, and `fromBlock` is only for the first run.
 
-```ts {14-15}
+```ts {16-17}
 import { Effect, Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
-type Transfer = Ev.Of<typeof Transfer>; // one transfer, decoded
 
-/** Saves the events of a page and the cursor, together. */
-declare const save: (
-  events: ReadonlyArray<Transfer>,
-  cursor: bigint,
-) => Effect.Effect<void>;
+/** Saves the events of a page and where it ends, together. */
+declare const save: (page: Ev.Page<typeof Transfer>) => Effect.Effect<void>;
 
-const index = (token: Address.Address, cursor: bigint) =>
-  Ev.pages(Transfer, { address: token, fromBlock: cursor, confirmations: 12 }).pipe(
-    Stream.runForEach((page) => save(page.events, page.toBlock + 1n)),
-  );
+/** Where the last pages end: none on the first run. */
+declare const ends: Effect.Effect<ReadonlyArray<Ev.Cursor>>;
+
+const index = (token: Address.Address) =>
+  Effect.gen(function* () {
+    const pages = Ev.pages(Transfer, {
+      address: token,
+      fromBlock: 19_000_000n,
+      after: yield* ends,
+    });
+    yield* Stream.runForEach(pages, save);
+  });
 ```
 
-A page saved whole, with its cursor, is never read again, and no block is skipped.
+A page saved whole, with its end, is never read again, and no block is skipped. A reorg that
+happened meanwhile is found too: see [what `after` does](#optionsafter-optional).
 
 ### A page that starts earlier
 
@@ -90,18 +101,21 @@ covers it:
 **a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
 `fromBlock` on.**
 
-```ts {9-12}
+```ts {12-15}
 import { Erc20, Ev } from "@ethect/core";
 
 const { Transfer } = Erc20;
 type Transfer = Ev.Of<typeof Transfer>; // one transfer, decoded
 
-type Stored = { readonly events: ReadonlyArray<Transfer>; readonly cursor: bigint };
+type Stored = {
+  readonly events: ReadonlyArray<Transfer>;
+  readonly ends: ReadonlyArray<Ev.Cursor>; // what `after` takes
+};
 
 /** What is stored once a page is saved: the rule needs no other case. */
-const saved = ({ events }: Stored, page: Ev.Page<typeof Transfer>): Stored => ({
+const saved = ({ events, ends }: Stored, page: Ev.Page<typeof Transfer>): Stored => ({
   events: [...events.filter((event) => event.log.blockNumber < page.fromBlock), ...page.events],
-  cursor: page.toBlock + 1n,
+  ends: [...ends.filter((end) => end.toBlock < page.fromBlock), page],
 });
 ```
 
@@ -119,8 +133,8 @@ import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
 
-const settled = (token: Address.Address, cursor: bigint) =>
-  Ev.pages(Transfer, { address: token, fromBlock: cursor, confirmations: 64 });
+const settled = (token: Address.Address, fromBlock: bigint) =>
+  Ev.pages(Transfer, { address: token, fromBlock, confirmations: 64 });
 ```
 
 ### Up to a block
@@ -171,13 +185,39 @@ Values to match, by field, as for [`Ev.logs`](/reference/ev/logs/#filterargs-opt
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 - **Default:** the block after the latest
 
-The first block of the first page: your cursor.
+The first block of the first page. With pages in [`after`](#optionsafter-optional), it is how
+far back a reorg may take them, and nothing starts there.
 
 ### options.toBlock (optional)
 
 - **Type:** `bigint`
 
 The last block of the last page. The stream ends there.
+
+### options.after (optional)
+
+- **Type:** `ReadonlyArray<Ev.Cursor>`, each `{ toBlock, hash }`
+- **Default:** none: the pages start at `fromBlock`
+
+Pages of an earlier run, in any order. The pages go on after the last one that is still on the
+chain.
+
+| The chain, since the last page | The first page starts |
+| --- | --- |
+| went on | at the block after the last page |
+| replaced the last pages | at the block after the last page that is still there. [The rule](#a-page-that-starts-earlier) replaces the others |
+| replaced every page in `after` | 64 blocks before the oldest one, and not before `fromBlock` |
+
+The last page alone is enough. The last 64 make a reorg read no more than what changed. Only
+the 64 highest are looked at.
+
+### options.maxRange (optional)
+
+- **Type:** `number`
+- **Default:** none: the past is asked for at once, then in the pieces the node accepts
+
+The most blocks one request asks for, so the most blocks a page covers. Set it when you know
+the limit of your node, or when it takes too long over a wide range.
 
 ### options.confirmations (optional)
 
@@ -204,7 +244,11 @@ How often a transport that cannot push is asked for its latest block. It sets
 - **The past is read in ranges the node accepts**, as [`Ev.logs`](/reference/ev/logs/#behavior)
   reads them: each range that is read is a page.
 - **A page of one block is read by the hash of the block**, so it holds one version of that
-  block and no other. At the head of the chain every page is one block.
+  block and no other. At the head of the chain every page is one block, for a program that saves
+  a page before the next block comes.
+- **The blocks that wait are one page.** Those that come while a page is read, or while you save
+  it, are one range with what is left to read. An indexer that is late reads wider ranges, and
+  not one request per block.
 - **A reorg gives a page that starts at the first block that changed, or before it.** The
   number and the hash of the last 64 blocks the pages covered are remembered. Of a range read
   at once, only the last block is. When the pages cannot tell where a reorg starts, the page
@@ -218,9 +262,8 @@ How often a transport that cannot push is asked for its latest block. It sets
   by its number. When its hash is not the one remembered, the blocks remembered are read back
   to one that did not change, and the next page starts after it. Otherwise the pages go on.
 - **With `confirmations` larger than any reorg, no page ever starts earlier.**
-- **Starting again knows nothing of what you saved.** A reorg that happened while nothing was
-  indexing is not seen. Use `confirmations`, or compare the `hash` you saved with the chain
-  before you start.
+- **Without `after`, starting again knows nothing of what you saved.** A reorg that happened
+  while nothing was indexing is not seen. Use `after`, or `confirmations`.
 - **A range is read by number.** Behind a gateway whose nodes are not at the same block, use
   `confirmations`.
 - **A list of no value matches nothing.** The pages come, with no event, and no log is asked
@@ -236,7 +279,10 @@ How often a transport that cannot push is asked for its latest block. It sets
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
 | `TransportError` | the node does not have a block it was asked for by number |
 
-A failure ends the stream. Start again from your cursor.
+A range that a node has no time for ends in the reason `Timeout`, or in HTTP 504 or 524. The
+message then names `maxRange`: fewer blocks take less time.
+
+A failure ends the stream. Start again [after what you saved](#stop-and-start-again).
 
 ## Under the hood
 
@@ -249,8 +295,12 @@ One service is asked: the `Transport`. The blocks come from
   <Phase when="`Ev.pages(events, { fromBlock, confirmations })`">
     <Request to="program">`cursor = fromBlock`</Request>
   </Phase>
+  <Phase when="with pages in `after`">
+    <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the end of the last page, then of the one before, until one has the hash that was saved. None when the head follows the last page</Request>
+    <Request to="program">`cursor` is the block after it</Request>
+  </Phase>
   <Phase when="on every head of `Block.watch`">
-    <Request to="program">`target = head.number - confirmations`</Request>
+    <Request to="program">`target = head.number - confirmations`, for the newest of the heads that wait</Request>
     <Case when="while `cursor <= target`">
       <Case when="one block">
         <Request to="node" method="eth_getLogs({ address, topics, blockHash })" />
@@ -259,7 +309,7 @@ One service is asked: the `Transport`. The blocks come from
         <Request to="node" method="eth_getLogs({ address, topics, fromBlock: cursor, toBlock: end })" />
         <Request to="node" method="eth_getBlockByNumber(end, false)">its hash, when the stream of blocks did not give it</Request>
       </Case>
-      <Request to="program">emits `{ fromBlock: cursor, toBlock: end, hash, events }`</Request>
+      <Request to="program">emits `{ fromBlock: cursor, toBlock: end, hash, head, events }`</Request>
       <Request to="program">`cursor = end + 1`</Request>
     </Case>
   </Phase>

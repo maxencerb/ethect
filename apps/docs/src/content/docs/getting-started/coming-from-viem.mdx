@@ -138,9 +138,10 @@ See [Send transactions](/guides/transactions/).
 | --- | --- | --- |
 | `parseEventLogs` | [`Ev.decode(events, logs)`](/reference/ev/decode/) | One event, an array, or a record that sorts them |
 | `decodeEventLog` | `Ev.decode(event, [log])` | A log that does not match is left out, and nothing throws |
-| `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/) | A range the node refuses is read in pieces |
+| `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/) | A range the node refuses is read in pieces. `maxRange` says how wide |
 | `watchContractEvent`, `watchEvent` | [`Ev.watch`](/reference/ev/watch/) | A `Stream`. `fromBlock` gives the past first, `confirmations` waits for depth |
 | `watchBlocks`, `watchBlockNumber` | [`Block.watch`](/reference/block/) | One per transport, shared by everyone who watches |
+| a read in `onBlock`, wagmi's `watch` | [`Block.refresh`](/reference/block/#refresh) | One run at a time, at the newest block. A failure is a value, and the next block runs again |
 | the `unwatch` function | stop reading the stream | |
 
 Like viem, `Ev.watch` and `Block.watch` poll over HTTP and are pushed over a WebSocket. See

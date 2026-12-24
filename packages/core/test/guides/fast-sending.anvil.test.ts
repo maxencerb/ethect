@@ -47,15 +47,13 @@ const fields = {
  * writes the oracle as a constant, `ORACLE`: here it is the one the test deployed.
  */
 const bot = (oracle: Address.Address) =>
-  Block.watch.pipe(
-    // One request per block: eth_sendRawTransaction.
-    Stream.mapEffect((head) =>
-      Effect.map(Tx.submit(set(head.number).at(oracle), { fields }), (pending) => ({
-        head,
-        pending,
-      })),
-    ),
-  );
+  // One request per block: eth_sendRawTransaction.
+  Block.refresh((head) =>
+    Effect.map(Tx.submit(set(head.number).at(oracle), { fields }), (pending) => ({
+      head,
+      pending,
+    })),
+  ).pipe(Stream.mapEffect(Effect.fromResult));
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint };

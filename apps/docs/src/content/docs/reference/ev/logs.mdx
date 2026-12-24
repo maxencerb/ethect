@@ -110,6 +110,23 @@ const history = (token: Address.Address) =>
   Ev.logs(Transfer, { address: token, fromBlock: "earliest", toBlock: "latest" });
 ```
 
+When you know how many blocks your node reads at once, say it: no request is refused to find
+out.
+
+```ts {10}
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const { Transfer } = Erc20;
+
+const since = (token: Address.Address, fromBlock: bigint) =>
+  Ev.logs(Transfer, {
+    address: token,
+    fromBlock,
+    toBlock: "latest",
+    maxRange: 10_000, // no request asks for more blocks
+  });
+```
+
 The result is one array, held in memory. For a history that does not fit, or that goes on,
 use [`Ev.pages`](/reference/ev/pages/): it gives one range of blocks at a time.
 
@@ -158,10 +175,18 @@ The first block of the range: a number, a tag, or an object that names the block
 
 The last block of the range.
 
+### filter.maxRange (optional)
+
+- **Type:** `number`
+- **Default:** none: the range is asked for at once, then in the pieces the node accepts
+
+The most blocks one request asks for, from the first one on. An end that is a tag is then read
+for its number before the range. A node that reads fewer still says so, and is asked for fewer.
+
 ## Behavior
 
 - **One request when the node reads the range.** The range is asked for at once, as you wrote
-  it, tags included.
+  it, tags included. With `maxRange`, it is one request per piece.
 - **A range the node refuses is halved**, and asked for again, down to one block. One block
   that fails is the failure of the whole.
 - **After a refusal, the pieces grow with care.** The first width the node reads is a
@@ -172,8 +197,8 @@ The last block of the range.
   number of logs it gives refuses the blocks that hold many. The pieces are narrow there, and
   grow back after them.
 - **A node that says its limit is asked for that many.** Geth, reth, Erigon and Besu say how
-  many blocks they read at once when they refuse a range, and so do some gateways. The pieces
-  are that wide from then on, and no wider: such a node refuses one request.
+  many blocks they read at once when they refuse a range, and so do Nitro and some gateways.
+  The pieces are that wide from then on, and no wider: such a node refuses one request.
 - **In the order of the chain.** The pieces are read one after the other.
 - **A list of no value matches nothing, and the node is not asked.** `args: { to: [] }` gives
   no event, and so does `address: []`. A node reads an empty list as "any".
@@ -190,7 +215,7 @@ The last block of the range.
 | `Ev.FilterError<E>` | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node refused a range of one block |
 | `RpcError` | the node has no logs for these blocks, such as history it pruned |
-| [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer. The range is not halved for that. |
+| [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer. The range is not halved for that. After a `Timeout`, HTTP 504 or 524, the message names `maxRange` |
 | `TransportError` | a block named by a tag or by its hash is one the node does not have |
 
 ## Under the hood
@@ -220,7 +245,7 @@ One service is asked: the `Transport`.
 | any other error, for more than one block | half as many blocks |
 | any error, for one block | none: it is the failure |
 
-The words that say a limit are those of Geth, reth, Erigon and Besu, and of four gateways whose
-answers were recorded. A node with other words is halved like any other.
+The words that say a limit are those of Geth, reth, Erigon, Besu and Nitro, and of eleven gateways
+whose answers were recorded. A node with other words is halved like any other.
 
 A block named by its hash costs one `eth_getBlockByHash` before the first request.
