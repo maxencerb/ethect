@@ -32,14 +32,7 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
   const carried = sent === null ? undefined : carriedBy(sent);
   if (sent === null || carried === undefined) return unknown();
   const { from, gas } = sent;
-  const { to, input, value } = carried;
-  const request = {
-    from,
-    data: input,
-    value,
-    ...(gas !== undefined && { gas }),
-    ...(to !== null && { to }),
-  };
+  const request = { from, ...carried, ...(gas !== undefined && { gas }) };
   return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
 });
 

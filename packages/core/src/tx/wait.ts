@@ -10,13 +10,13 @@
  *                       says it is pending
  *   cannot say          asked again at the next head, the first ask included. At 3 in a row
  *                       → that SignerError. "UnknownBatch", a wallet that does not know it:
- *                       at once, since that one never will
+ *                       → TxLost, at once, since that one never will
  *   included            its hashes are waited for on the node, for the receipts and the depth:
  *                       the signer is asked no more
  *                       none named: asked again at the heads. At 3 in a row → SignerError
  *   reverted            the same, then TxReverted: of the call the signer names, if it names
  *                       one, and with the reason it gives. It gives none → wait/reason.ts
- *   dropped             → TxDropped
+ *   dropped             → TxDropped "abandoned"
  *
  * every receipt is there, as deep as asked
  *   one reverted        → TxReverted, with why                                  wait/reason.ts
@@ -34,7 +34,7 @@ import { Sender } from "../signer/service.ts";
 import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Source, reverted } from "./declared.ts";
-import { TxDropped, type TxReverted } from "./errors.ts";
+import { TxDropped, TxLost, type TxReverted } from "./errors.ts";
 import { Options as Said } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { follow, followed } from "./wait/follow.ts";
@@ -45,14 +45,17 @@ type Options = WaitOptions<Constructors>;
 
 /** Transactions by their hashes, one per call: only the node is asked. */
 const ofHashes = (
-  { hashes, nonces, fields, from }: Transactions,
+  { hashes, nonces, fields, calls, from }: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
   const transactions = hashes.map((hash, index) => {
-    // said by the signer, in either place it says it
-    const nonce = nonces?.[index] ?? fields?.[index]?.nonce;
-    return followed(hash, nonce === undefined ? undefined : { from, nonce });
+    // Said by the signer, in either place it says it, or read from the node when it was
+    // submitted. With what else it went out with, it is the signer that said it.
+    const said = fields?.[index]?.nonce;
+    const nonce = nonces?.[index] ?? said;
+    const sent = { from, call: calls?.[index], signed: said !== undefined };
+    return followed(hash, nonce === undefined ? undefined : { ...sent, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
     succeeded(receipts, source, (transaction) => transaction),
@@ -105,11 +108,7 @@ const heard = (
  * it, and `first` is what it said before any head.
  */
 const atHeads = Effect.fnUntraced(function* (
-  answer: Effect.Effect<
-    Result.Result<Handle.Status, SignerError>,
-    SignerError,
-    Transport.Transport
-  >,
+  answer: Effect.Effect<Result.Result<Handle.Status, SignerError>, TxLost, Transport.Transport>,
   first: Result.Result<Handle.Status, SignerError>,
 ) {
   // The heads are watched from here to the end of the wait: the stream of the transport
@@ -138,7 +137,7 @@ const ofHandle = Effect.fnUntraced(function* (
   // will: that one fails the wait at once.
   const answer = Effect.flatMap(Effect.result(signer.status(handle)), (result) =>
     Result.isFailure(result) && result.failure.reason === "UnknownBatch"
-      ? Effect.fail(result.failure)
+      ? Effect.fail(new TxLost({ reason: "unknownBatch", receipts: [], cause: result.failure }))
       : Effect.succeed(result),
   );
   // Asked first, once: a batch that is settled needs no head to be known.
@@ -148,7 +147,7 @@ const ofHandle = Effect.fnUntraced(function* (
       ? first.success
       : yield* atHeads(answer, first);
   if (outcome._tag !== "included" && outcome._tag !== "reverted") {
-    return yield* new TxDropped({ receipts: [] });
+    return yield* new TxDropped({ reason: "abandoned", receipts: [] });
   }
   if (outcome._tag === "included" && outcome.hashes.length === 0) {
     return yield* new SignerError({
@@ -180,7 +179,7 @@ export const settled = (
   { confirmations }: Pick<Options, "confirmations">,
 ): Effect.Effect<
   ReadonlyArray<Receipt.Receipt>,
-  TxReverted<unknown> | TxDropped | SignerError | Transport.Error,
+  TxReverted<unknown> | TxDropped | TxLost | SignerError | Transport.Error,
   Sender | Transport.Transport
 > =>
   pending._tag === "Handle"
@@ -210,7 +209,7 @@ export const wait: {
     options?: WaitOptions,
   ): Effect.Effect<
     Receipt.Receipt,
-    TxReverted<never> | TxDropped | Transport.Error,
+    TxReverted<never> | TxDropped | TxLost | Transport.Error,
     Transport.Transport
   >;
   <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
@@ -218,7 +217,11 @@ export const wait: {
     options?: WaitOptions<Errors>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    TxReverted<InstanceType<Errors[number]>> | TxDropped | TransportUnknownChain | Transport.Error,
+    | TxReverted<InstanceType<Errors[number]>>
+    | TxDropped
+    | TxLost
+    | TransportUnknownChain
+    | Transport.Error,
     Transport.Transport
   >;
   <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
@@ -228,6 +231,7 @@ export const wait: {
     ReadonlyArray<Receipt.Receipt>,
     | TxReverted<InstanceType<Errors[number]>>
     | TxDropped
+    | TxLost
     | TransportUnknownChain
     | SignerError
     | Transport.Error,

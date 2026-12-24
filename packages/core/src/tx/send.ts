@@ -20,7 +20,7 @@ import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
+import { TxDropped, TxLost, TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
@@ -65,6 +65,10 @@ const placed =
     if (error instanceof TxDropped) {
       const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
       return new TxDropped({ ...fields, receipts: [...before, ...fields.receipts] }) as E;
+    }
+    if (error instanceof TxLost) {
+      const fields = held<ConstructorParameters<typeof TxLost>[0]>(error);
+      return new TxLost({ ...fields, receipts: [...before, ...fields.receipts] }) as E;
     }
     return error;
   };

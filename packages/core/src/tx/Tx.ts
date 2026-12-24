@@ -23,12 +23,13 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import type { TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { schema as pending } from "./json.ts";
 
 export {
   isOutcome,
   TxDropped as Dropped,
+  TxLost as Lost,
   TxPartial as Partial,
   TxReverted as Reverted,
   TxUnsupported as Unsupported,
@@ -145,10 +146,26 @@ export interface Transactions {
    *
    * Only a signer that signs in the program knows them. A wallet says the hash
    * and nothing else: what is not known is absent, never guessed.
+   *
+   * A signer that says the nonce here may have sent the transaction where the node does not see
+   * it, to a private relay: the silence of the node is then no sign that it was lost.
    */
   readonly fields?: ReadonlyArray<Fields>;
+  /**
+   * What each transaction carries, one per hash, in order. It tells whether what took the nonce
+   * of one is the same call with other fees. After a wallet, it is what the node has, which the
+   * user may have changed from what was asked. Absent when the node did not have it yet.
+   */
+  readonly calls?: ReadonlyArray<Carried>;
   readonly from: Address.Address;
   readonly chainId: number;
+}
+
+/** What a transaction carries: its target, none for a deployment, its data and its value. */
+export interface Carried {
+  readonly to?: Address.Address;
+  readonly data: Hex.Hex;
+  readonly value: bigint;
 }
 
 /** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
@@ -193,6 +210,7 @@ export declare namespace pendingSchema {
         readonly hashes: ReadonlyArray<string>;
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
+        readonly calls?: ReadonlyArray<Carried> | undefined;
         readonly from: string;
         readonly chainId: number;
       }
@@ -203,6 +221,12 @@ export declare namespace pendingSchema {
         readonly from: string;
         readonly chainId: number;
       };
+  /** What one transaction carries, as JSON data. */
+  interface Carried {
+    readonly to?: string | undefined;
+    readonly data: string;
+    readonly value: string;
+  }
   /** What one transaction went out with, as JSON data. */
   interface Fields {
     readonly nonce?: number | undefined;
@@ -256,6 +280,7 @@ export type Failure<E, F = never> =
   | SignerRejected
   | TxReverted<E>
   | TxDropped
+  | TxLost
   | TxUnsupported
   | TxPartial
   | AbiError

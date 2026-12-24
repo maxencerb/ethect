@@ -142,6 +142,7 @@ describe("types of Tx.send", () => {
       | Signer.Rejected
       | Tx.Reverted<OfToken>
       | Tx.Dropped
+      | Tx.Lost
       | Tx.Unsupported
       | Tx.Partial
       | AbiError.AbiError
@@ -152,6 +153,7 @@ describe("types of Tx.send", () => {
       | "SignerRejected"
       | "TxReverted"
       | "TxDropped"
+      | "TxLost"
       | "TxUnsupported"
       | "TxPartial"
       | "AbiError"
@@ -262,13 +264,17 @@ describe("types of Tx.wait", () => {
   /** What a wait on what a signer answered gives: it may be for another chain than the transport's. */
   type Waited<E, More = never, R = Transport.Transport> = Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Node | More,
+    Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node | More,
     R
   >;
 
   it("a hash needs no signer, and gives one receipt", () => {
     expectTypeOf(Tx.wait(hash)).toEqualTypeOf<
-      Effect.Effect<Receipt.Receipt, Tx.Reverted<never> | Tx.Dropped | Node, Transport.Transport>
+      Effect.Effect<
+        Receipt.Receipt,
+        Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+        Transport.Transport
+      >
     >();
     expectTypeOf(Tx.wait).toBeCallableWith(hash, { confirmations: 3 });
     expectTypeOf(Tx.wait).toBeCallableWith(hash, { confirmations: "safe" });

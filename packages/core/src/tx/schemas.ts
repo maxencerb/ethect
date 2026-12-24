@@ -10,7 +10,7 @@ import { rpcError } from "../errors/schemas.ts";
 import { ofClass, once } from "../internal/errorSchema.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { schema as pendingSchema } from "./json.ts";
 import type { Transactions } from "./Tx.ts";
 
@@ -56,9 +56,20 @@ export const txReverted = once<typeof TxReverted>(() => txRevertedOf([]));
 
 export const txDropped = once<typeof TxDropped>(() =>
   ofClass(TxDropped, "TxDropped", {
+    reason: Schema.Literals(["replaced", "cancelled", "abandoned"]),
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
     receipts: Schema.Array(Receipt.schema),
+  }),
+);
+
+export const txLost = once<typeof TxLost>(() =>
+  ofClass(TxLost, "TxLost", {
+    reason: Schema.Literals(["unknownTransaction", "nonceTaken", "unknownBatch"]),
+    transaction: Schema.optionalKey(Hash.schema),
+    replacedBy: Schema.optionalKey(Hash.schema),
+    receipts: Schema.Array(Receipt.schema),
+    cause: Schema.optionalKey(Schema.Union([rpcError(), Known.signerError()])),
   }),
 );
 

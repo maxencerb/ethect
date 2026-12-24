@@ -34,6 +34,7 @@ anvil("a local signer sends", (it) => {
       assert.deepStrictEqual(rest, {
         _tag: "Transactions",
         nonces: [0],
+        calls: [{ to: bob.address, data: "0x", value: 5n }],
         from: alice.address,
         chainId: ANVIL,
       });
@@ -359,7 +360,7 @@ anvil("a local signer sends nothing", (it) => {
         chainId: ANVIL,
       };
       const error = yield* Effect.flip(signer.status(handle));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason, "UnknownBatch");
       assert.include(error.message, "eip5792");
     }).pipe(Effect.provide(Alice)),
   );

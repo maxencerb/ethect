@@ -83,7 +83,10 @@ anvil("Tx.wait: a handle", (it) => {
       yield* Chain.drop(pending.id as Hash.Hash);
       const error = yield* Tx.wait(pending).pipe(Effect.flip);
       assert.instanceOf(error, Tx.Dropped);
-      assert.deepStrictEqual([error.transaction, error.receipts], [undefined, []]);
+      assert.deepStrictEqual(
+        [error.reason, error.transaction, error.receipts],
+        ["abandoned", undefined, []],
+      );
       assert.strictEqual(error.message, "The wallet gave up on the batch");
     }).pipe(Effect.provide(Batching), quickly),
   );
@@ -91,11 +94,10 @@ anvil("Tx.wait: a handle", (it) => {
   it.effect("needs the signer that gave it: another one does not know it", () =>
     Effect.gen(function* () {
       const { pending } = yield* deposit(40n);
-      const waiting = yield* Effect.forkChild(Tx.wait({ ...pending, kind: "eip5792" }));
-      // It cannot say, which may pass: it is asked again at the next heads, three times in all.
-      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
-      const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Signer.Error);
+      // It never will: the wait does not ask it again.
+      const error = yield* Effect.flip(Tx.wait({ ...pending, kind: "eip5792" }));
+      assert.instanceOf(error, Tx.Lost);
+      assert.strictEqual(error.reason, "unknownBatch");
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -140,9 +142,11 @@ anvil("Tx.wait: a handle", (it) => {
       // The other wallet answers 5730. That is no word on the batch: the wait says so, and
       // does not say that the batch is over.
       const error = yield* Tx.wait(pending).pipe(Effect.flip, through(other));
-      assert.instanceOf(error, Signer.Error);
-      assert.strictEqual(error.reason, "UnknownBatch");
-      assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, 5730);
+      assert.instanceOf(error, Tx.Lost);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.strictEqual(error.reason, "unknownBatch");
+      assert(error.cause?._tag === "SignerError" && error.cause.cause?._tag === "RpcError");
+      assert.strictEqual(error.cause.cause.code, 5730);
       assert.include(error.message, "may still be mined");
 
       // And it is: the wallet that took it says so, one block later.
@@ -372,7 +376,9 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       const signer = scripted({
         status: () => Effect.suspend(() => (asked++, Effect.fail(unknown))),
       });
-      assert.strictEqual(yield* Tx.wait(handle).pipe(Effect.flip, signer.provide), unknown);
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Lost);
+      assert.deepStrictEqual([error.reason, error.cause], ["unknownBatch", unknown]);
       assert.strictEqual(asked, 1);
     }).pipe(quickly),
   );

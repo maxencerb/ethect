@@ -95,10 +95,30 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [
     Tx.Dropped,
-    new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [receipt] }),
-    { _tag: "TxDropped", transaction: hash, replacedBy: other, receipts: [wire] },
+    new Tx.Dropped({
+      reason: "replaced",
+      transaction: hash,
+      replacedBy: other,
+      receipts: [receipt],
+    }),
+    {
+      _tag: "TxDropped",
+      reason: "replaced",
+      transaction: hash,
+      replacedBy: other,
+      receipts: [wire],
+    },
   ],
-  [Tx.Dropped, new Tx.Dropped({ receipts: [] }), { _tag: "TxDropped", receipts: [] }],
+  [
+    Tx.Dropped,
+    new Tx.Dropped({ reason: "abandoned", receipts: [] }),
+    { _tag: "TxDropped", reason: "abandoned", receipts: [] },
+  ],
+  [
+    Tx.Lost,
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, receipts: [receipt] }),
+    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, receipts: [wire] },
+  ],
   [
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
@@ -257,7 +277,7 @@ describe("errors and their Schemas", () => {
   it("the receipts of a dropped transaction are written as a node writes them", () => {
     const encoded = encodedBy(
       Tx.Dropped,
-      new Tx.Dropped({ transaction: hash, receipts: [receipt] }),
+      new Tx.Dropped({ reason: "replaced", transaction: hash, receipts: [receipt] }),
     );
     // bigints as hex quantities, the addresses in EIP-55 although they are lowercase in memory
     assert.strictEqual(receipt.from, BOB.toLowerCase());
@@ -329,6 +349,7 @@ describe("errors and their Schemas", () => {
     const lower = { ...wire, from: BOB.toLowerCase(), to: TOKEN.toLowerCase() };
     const read = Schema.decodeUnknownSync(Err.schema(Tx.Dropped))({
       _tag: "TxDropped",
+      reason: "abandoned",
       receipts: [lower],
     });
     assert.strictEqual(read.receipts[0]?.from, Address.makeUnsafe(BOB));
@@ -753,6 +774,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     const DepositFailure = Schema.Union([
       Tx.Reverted.schema([Err.schema(ExceededMaxDeposit), Err.schema(EnforcedPause)]),
       Err.schema(Tx.Dropped),
+      Err.schema(Tx.Lost),
       Err.schema(Tx.Unsupported),
       Err.schema(Tx.Partial),
       Err.schema(Signer.Rejected),
@@ -763,7 +785,8 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     ]);
     const failures = [
       new Tx.Reverted({ reason: exceeded, receipts: [] }),
-      new Tx.Dropped({ receipts: [] }),
+      new Tx.Dropped({ reason: "abandoned", receipts: [] }),
+      new Tx.Lost({ reason: "unknownBatch", receipts: [] }),
       new Signer.Rejected({ message: "No" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),
     ];

@@ -17,14 +17,19 @@
  *   no receipt yet
  *     its receipt                        eth_getTransactionReceipt, or the receipts of the head
  *     none, and nobody said who sent it  eth_getTransactionByHash: its sender, its nonce
- *       unknown to the node at 3 heads in a row, and for 2 minutes     → TxDropped
+ *       unknown to the node at 3 heads in a row, and for 2 minutes     → TxLost
  *       known, and it does not say its nonce or what it carries: only its receipt settles it
- *     none, and its nonce is taken       eth_getTransactionCount(sender, "latest")
- *       2 heads in a row: what took it, in the blocks since the nonce was last seen free
+ *     none, and its nonce is free        eth_getTransactionCount(sender, "latest")
+ *       for 2 minutes                    eth_getTransactionByHash: the node still has it, or
+ *                                        forgot it, at 3 heads in a row                 → TxLost
+ *                                        not asked when its signer said the nonce: it may have
+ *                                        gone where this node does not see it
+ *     none, and its nonce is taken       2 heads in a row: what took it           replaced.ts
  *         a type whose nonce is another  when the signer said it: only its receipt settles it
  *         itself                         it is in a block: its receipt is asked for again
  *         the same call, other fees      the wallet sped it up: the new hash is followed
- *         anything else, or nothing      → TxDropped { transaction, replacedBy }
+ *         another call                   → TxDropped { transaction, replacedBy }
+ *         not found, or not known to be the same call or another one    → TxLost
  *   a receipt
  *     deep enough?   a number n: head - block + 1 >= n.  "safe", "finalized": that block reached it
  *     when it is     asked for once more. Gone, or in another block: a reorg. The wait goes on
@@ -36,14 +41,16 @@
 import { Clock, Effect, Stream } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import { ask } from "../../internal/ask.ts";
+import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { TxDropped } from "../errors.ts";
-import type { WaitOptions } from "../Tx.ts";
+import { TxDropped, TxLost } from "../errors.ts";
+import type { Carried, WaitOptions } from "../Tx.ts";
+import { isSame } from "./carried.ts";
 import * as Receipts from "./receipts.ts";
 import { type Known, knownOf, type Sent, sentBy, takerOf } from "./replaced.ts";
 import { once, shared } from "./shared.ts";
@@ -64,7 +71,7 @@ export interface Followed {
   readonly strikes: number;
   /** How long the wait had gone on when the node last knew it, or its receipt, in milliseconds. */
   readonly heard: number;
-  /** The block what took its nonce is looked for from: the last one its nonce was seen free at. */
+  /** The last block its nonce was seen free at. */
   readonly since: bigint | undefined;
   /**
    * Whether it was asked for a moment ago, before any head: its receipt is there, or was not.
@@ -160,21 +167,33 @@ const deepEnough =
   (receipt, head) =>
     Effect.map(reachOf(confirmations, head), (reach) => isDeep(confirmations, receipt, reach));
 
-const dropped = (transaction: Hash.Hash, { mined }: Look, replacedBy?: Hash.Hash) =>
+/** Another transaction took its nonce, and does something else. One that does nothing cancelled it. */
+const dropped = (transaction: Hash.Hash, { mined }: Look, by: Hash.Hash, { from, call }: Sent) =>
   Effect.fail(
     new TxDropped({
+      reason: call !== undefined && isSame(call, nothing(from)) ? "cancelled" : "replaced",
       transaction,
+      replacedBy: by,
       receipts: mined,
-      ...(replacedBy !== undefined && { replacedBy }),
     }),
   );
+
+/** What a cancellation carries: nothing, to the account itself. */
+const nothing = (from: Address.Address): Carried => ({ to: from, data: "0x", value: 0n });
+
+/** Nobody can say what became of it. */
+const lost = (
+  transaction: Hash.Hash,
+  { mined }: Look,
+  why: Pick<TxLost, "reason" | "replacedBy" | "cause">,
+) => Effect.fail(new TxLost({ transaction, receipts: mined, ...why }));
 
 /** One look at a transaction: where it stands at this head. */
 const advance = Effect.fnUntraced(function* (
   tx: Followed,
   look: Look,
   deep: Depth,
-): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
+): Effect.fn.Return<Followed, TxDropped | TxLost | Error, Transport> {
   // A chain that moved takes back what was read from it, a settled receipt included.
   if (tx.settled && !look.moved) return { ...tx, heard: look.waited };
   // What was read a moment ago, before the heads, stands at the first of them.
@@ -208,7 +227,7 @@ const missing = Effect.fnUntraced(function* (
   tx: Followed,
   look: Look,
   deep: Depth,
-): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
+): Effect.fn.Return<Followed, TxDropped | TxLost | Error, Transport> {
   const { head } = look;
   const absent = { ...tx, receipt: undefined, settled: false, absentAt: head.hash, fresh: false };
   const again = (sent: Sent | undefined) => advance({ ...tx, sent, fresh: false }, look, deep);
@@ -232,7 +251,9 @@ const missing = Effect.fnUntraced(function* (
     const given = strikes < UNHEARD || look.waited - tx.heard < UNHEARD_FOR;
     // its receipt was not asked for at this head: nothing says this block does not hold it
     const absentAt = tx.fresh ? undefined : head.hash;
-    return given ? { ...absent, absentAt, strikes } : yield* dropped(tx.hash, look);
+    return given
+      ? { ...absent, absentAt, strikes }
+      : yield* lost(tx.hash, look, { reason: "unknownTransaction" });
   }
   if (tx.fresh && known?.mined) return yield* again(sent);
   const count = yield* once(
@@ -240,27 +261,44 @@ const missing = Effect.fnUntraced(function* (
     `count:${sent.from}`,
     ask(getTransactionCount(sent.from, "latest")),
   );
-  if (count <= sent.nonce) return { ...absent, sent, strikes: 0, since: head.number };
+  if (count <= sent.nonce) {
+    const free = { ...absent, sent, strikes: 0, since: head.number };
+    if (sent.signed) return free;
+    if (known !== undefined) return { ...free, heard: look.waited };
+    // The node had it, and may have forgotten it since. It is asked now and then, or this wait
+    // would have no end.
+    if (look.waited - tx.heard < UNHEARD_FOR) return free;
+    if ((yield* knownOf(tx.hash)) !== undefined) return { ...free, heard: look.waited };
+    const strikes = tx.strikes + 1;
+    return strikes < UNHEARD
+      ? { ...free, strikes }
+      : yield* lost(tx.hash, look, { reason: "unknownTransaction" });
+  }
   if (tx.fresh) return yield* again(sent);
   // Its nonce is taken and it has no receipt. At one head, that may be a node that has the
   // block and not the receipt yet. At two, another transaction took the nonce.
-  const since = tx.since ?? head.number;
   const strikes = tx.sent === undefined ? 1 : tx.strikes + 1;
-  if (strikes < TAKEN) return { ...absent, sent, strikes, since };
-  if (sent.carries === undefined) {
-    // Its signer said the nonce, and not the node, which may count that one apart.
-    const told = yield* knownOf(tx.hash);
-    if (told !== undefined && told.sent === undefined) return byReceipt(told);
+  if (strikes < TAKEN) return { ...absent, sent, strikes };
+  // Its signer may have said the nonce, and the node count that one apart.
+  const told = yield* knownOf(tx.hash);
+  if (told !== undefined && told.sent === undefined) return byReceipt(told);
+  const taker = yield* takerOf(tx.hash, sent, tx.since, head);
+  if ("refused" in taker) {
+    return yield* lost(tx.hash, look, { reason: "nonceTaken", cause: taker.refused });
   }
-  const taker = yield* takerOf(tx.hash, sent, since, head);
-  if (taker === undefined) return yield* dropped(tx.hash, look);
+  const by = taker.transaction;
+  if (by === undefined) return yield* lost(tx.hash, look, { reason: "nonceTaken" });
   // Itself: it is in a block after all, and its receipt is asked for again by its hash.
-  if (taker.hash === tx.hash) return { ...absent, sent, absentAt: undefined, strikes: 0, since };
-  const other = sentBy(taker);
-  if (other === undefined || other.carries !== sent.carries)
-    return yield* dropped(tx.hash, look, taker.hash);
+  if (by.hash === tx.hash) return { ...absent, sent, absentAt: undefined, strikes: 0 };
+  const call = sent.call ?? told?.sent?.call;
+  const other = sentBy(by);
+  // It may be the same call or not: nothing says what one of the two carries.
+  if (call === undefined || other === undefined) {
+    return yield* lost(tx.hash, look, { reason: "nonceTaken", replacedBy: by.hash });
+  }
+  if (!isSame(call, other.call)) return yield* dropped(tx.hash, look, by.hash, other);
   // The same call with other fees: the wallet sped it up, and it is in a block already.
-  return yield* advance(followed(taker.hash, other), look, deep);
+  return yield* advance(followed(by.hash, other), look, deep);
 });
 
 /** The transactions as they stood at the last head looked at, and the breaks counted by then. */
@@ -293,7 +331,7 @@ const atHead = Effect.fnUntraced(function* (
 const watched = (
   transactions: ReadonlyArray<Followed>,
   confirmations: Confirmations,
-): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> => {
+): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | TxLost | Error, Transport> => {
   const deep = deepEnough(confirmations);
   const settled = Effect.flatMap(Clock.currentTimeMillis, (began) =>
     ticks.pipe(
@@ -328,7 +366,7 @@ const watched = (
 export const follow: (
   transactions: ReadonlyArray<Followed>,
   confirmations: Confirmations,
-) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> =
+) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | TxLost | Error, Transport> =
   Effect.fnUntraced(function* (transactions, confirmations) {
     if (transactions.length === 0) return [];
     const asked = yield* Effect.forEach(

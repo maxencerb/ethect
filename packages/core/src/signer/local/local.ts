@@ -202,6 +202,9 @@ export const sender = (
         nonces: [...used],
         // what each one went out with: enough to send another one in its place
         fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
+        calls: calls
+          .slice(0, used.length)
+          .map(({ to, data, value }) => ({ ...(to !== undefined && { to }), data, value })),
         from,
         chainId,
       });
@@ -225,7 +228,7 @@ export const sender = (
     status: (handle) =>
       Effect.fail(
         failed(
-          "Unknown",
+          "UnknownBatch",
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),

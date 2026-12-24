@@ -4,7 +4,8 @@
  *
  * ```text
  * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208",
- *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"from":"0x…","chainId":1}
+ *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],
+ *  "calls":[{"to":"0x…","data":"0x","value":"0x1"}],"from":"0x…","chainId":1}
  * {"_tag":"Handle","kind":"eip5792","id":"0x…","from":"0x…","chainId":1}
  * ```
  *
@@ -16,6 +17,7 @@
 import { Option, Predicate, Schema, SchemaTransformation } from "effect";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
+import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type { Pending, pendingSchema } from "./Tx.ts";
@@ -52,12 +54,20 @@ const Fields = Schema.Struct({
   type: absent(Schema.String),
 });
 
+/** What one transaction carries. One that deploys has no target. */
+const Carried = Schema.Struct({
+  to: absent(Address.wireSchema),
+  data: Hex.schema,
+  value: Quantity.schema,
+});
+
 const Stored = Schema.Union([
   Schema.Struct({
     _tag: Schema.Literal("Transactions"),
     hashes: Schema.Array(Hash.schema),
     nonces: absent(Schema.Array(Count)),
     fields: absent(Schema.Array(Fields)),
+    calls: absent(Schema.Array(Carried)),
     from: Address.wireSchema,
     chainId: Count,
   }),
