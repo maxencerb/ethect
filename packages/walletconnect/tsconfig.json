@@ -13,7 +13,8 @@
       "@ethect/core/Eip1193": ["../core/src/transport/Eip1193.ts"],
       "@ethect/core/Hex": ["../core/src/primitives/Hex.ts"],
       "@ethect/core/Signer": ["../core/src/signer/Signer.ts"],
-      "@ethect/core/Wallets": ["../core/src/wallets/Wallets.ts"]
+      "@ethect/core/Wallets": ["../core/src/wallets/Wallets.ts"],
+      "@ethect/core/rpc/Wallet": ["../core/src/rpc/namespaces/Wallet.ts"]
     }
   },
   "include": ["src", "test", "vite.config.ts"]
