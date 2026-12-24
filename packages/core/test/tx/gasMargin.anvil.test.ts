@@ -1,7 +1,9 @@
 import { assert } from "@effect/vitest";
 import { Effect, Redacted, Result } from "effect";
 import { encodeFunctionData } from "viem";
-import { type Address, Call, Signer, Tx } from "../../src/index.ts";
+import { type Address, Call, Signer, Transport, Tx } from "../../src/index.ts";
+import { mainnet } from "../../src/chains.ts";
+import { register } from "../../src/internal/chain.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -11,6 +13,7 @@ import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { quickly, sendNow } from "./kit.ts";
+import { made } from "./simulate/kit.ts";
 
 const [first, second] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
 const Alice = Signer.privateKey(Redacted.make(first.hex));
@@ -66,7 +69,7 @@ anvil("Tx.GasMargin", (it) => {
       assert.strictEqual(short.failure.outOfGas, true);
       assert.strictEqual(
         short.failure.message,
-        "The call at index 0 reverted: it ran out of gas, its transaction used its whole limit",
+        "The call at index 0 reverted: it ran out of gas. Send it with more: its `gas`, or `Tx.GasMargin`",
       );
       const [receipt] = short.failure.receipts;
       assert.strictEqual(yield* gasOf(receipt!.transactionHash), receipt!.gasUsed);
@@ -107,6 +110,8 @@ anvil("Tx.GasMargin", (it) => {
       assert.strictEqual(yield* gasOf(plain.transactionHash), 21_000n);
       const set = yield* Tx.send(call, { fields: { gas: 300_001n } });
       assert.strictEqual(yield* gasOf(set.transactionHash), 300_001n);
+      const { raw } = yield* Signer.signTransaction(call, { fields: { gas: 300_002n } });
+      assert.strictEqual(yield* gasOf(yield* Eth.sendRawTransaction(raw)), 300_002n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -119,7 +124,7 @@ anvil("Tx.GasMargin", (it) => {
         blockStateCalls: [{ calls: calls.map((one) => ({ from: alice, ...one })) }],
       });
       const used = block!.calls.map(({ gasUsed }) => gasUsed);
-      const limits = [(used[0]! * 3n) / 2n, 21_000n, (used[2]! * 3n) / 2n];
+      const limits = used.map((gas) => (gas * 3n) / 2n);
       assert.deepStrictEqual(simulated.gas, limits);
       const { fields } = yield* Tx.estimate(calls, { from: alice });
       assert.deepStrictEqual(
@@ -131,6 +136,83 @@ anvil("Tx.GasMargin", (it) => {
         yield* Effect.forEach(receipts, ({ transactionHash }) => gasOf(transactionHash)),
         limits,
       );
+
+      // another margin, where each is asked for
+      const half = Effect.provideService(Tx.GasMargin, 0.5);
+      const more = used.map((gas) => (gas * 15n) / 8n);
+      const again = yield* half(Tx.simulate(calls, { from: alice, method: "simulateV1" }));
+      assert.deepStrictEqual(again.gas, more);
+      const estimated = yield* half(Tx.estimate(calls, { from: alice }));
+      assert.deepStrictEqual(
+        estimated.fields.map(({ gas }) => gas),
+        more,
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect(
+    "several calls on Monad, which measures none together: one by one, each estimated",
+    () =>
+      Effect.gen(function* () {
+        const { call } = yield* savings;
+        yield* Anvil.setChainId(143);
+        register(yield* Transport.Transport, { ...mainnet, id: 143, name: "Monad" });
+        const requests = Counting.make();
+        const refused = yield* requests.provide(
+          Effect.flip(Tx.send([call, call], { batch: "atomic" })),
+        );
+        assert.strictEqual(refused._tag, "TxUnsupported");
+        const receipts = yield* Tx.send([call, call]);
+        assert.deepStrictEqual(
+          receipts.map(({ status }) => status),
+          ["success", "success"],
+        );
+        assert.strictEqual(requests.count("eth_simulateV1"), 0);
+        // nothing is sent for the calls together
+        const together = yield* Effect.flip(
+          Effect.flatMap(Tx.plan([call, call]), ([step]) => Tx.submit(step!)),
+        );
+        assert.strictEqual(together._tag === "TxUnsupported" && together.reason, "gas");
+      }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("behind a proxy, which keeps some gas, it is told all the same", () =>
+    Effect.gen(function* () {
+      const { vault } = yield* savings;
+      const proxy = made(41);
+      // ERC-1167: every call goes to the vault, on the state of the proxy
+      yield* Anvil.setCode(
+        proxy,
+        `0x363d3d373d3d3d363d73${vault.slice(2)}5af43d82803e903d91602b57fd5bf3`,
+      );
+      for (const data of [deposit, withdraw]) yield* sendNow(alice, { to: proxy, data });
+      const call = { to: proxy, data: withdraw };
+      // a limit that was too low for the block before as well
+      const gas = (yield* Eth.estimateGas({ from: alice, ...call })) - 2_000n;
+      const failed = yield* Effect.flip(Tx.send(call, { fields: { gas } }));
+      assert(failed._tag === "TxReverted");
+      assert.strictEqual(failed.outOfGas, true);
+      const [receipt] = failed.receipts;
+      assert.isTrue(receipt!.gasUsed < gas);
+
+      // it needed more for what came before it in its block alone: run again on the block before,
+      // it passes, and its receipt does not say that it used all its gas
+      const short = yield* afterADeposit(proxy, bare(Tx.submit(call)));
+      assert(Result.isFailure(short) && short.failure._tag === "TxReverted");
+      assert.isFalse("outOfGas" in short.failure);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a revert that used its whole limit, the floor of its data, is no lack of gas", () =>
+    Effect.gen(function* () {
+      const refuses = made(42);
+      yield* Anvil.setCode(refuses, "0x5f5ffd");
+      const data = `0x${"01".repeat(4_000)}` as const;
+      const gas = 181_000n;
+      const failed = yield* Effect.flip(Tx.send({ to: refuses, data }, { fields: { gas } }));
+      assert(failed._tag === "TxReverted");
+      assert.strictEqual(failed.receipts[0]?.gasUsed, gas);
+      assert.isFalse("outOfGas" in failed);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -138,11 +220,20 @@ anvil("Tx.GasMargin", (it) => {
     Effect.gen(function* () {
       const { call } = yield* savings;
       const estimate = yield* Eth.estimateGas({ from: alice, ...call });
-      const block = estimate + 5_000n;
+      // room for the call and a transfer, and none for the margin
+      const block = estimate + 22_000n;
       yield* Anvil.setBlockGasLimit(block);
       yield* Chain.mine();
       const { fields } = yield* Tx.estimate(call, { from: alice });
       assert.strictEqual(fields[0]?.gas, block);
+      const calls = [call, { to: bob, value: 1n }];
+      const several = yield* Tx.estimate(calls, { from: alice });
+      const simulated = yield* Tx.simulate(calls, { from: alice, method: "simulateV1" });
+      assert.deepStrictEqual(
+        several.fields.map(({ gas }) => gas),
+        [block, 31_500n],
+      );
+      assert.deepStrictEqual(simulated.gas, [block, 31_500n]);
       const { raw } = yield* Signer.signTransaction(call);
       assert.strictEqual(yield* gasOf(yield* Eth.sendRawTransaction(raw)), block);
     }).pipe(Effect.provide(Alice)),
@@ -213,6 +304,26 @@ anvil("Tx.GasMargin in the tests of a program", (it) => {
         const short = yield* by(none);
         assert(Result.isFailure(short) && short.failure._tag === "TxReverted");
       }
+      const set = yield* Tx.send(call, { fields: { gas: 300_001n } }).pipe(
+        Effect.provide(Signer.wallet(wallet.provider)),
+      );
+      assert.strictEqual(yield* gasOf(set.transactionHash), 300_001n);
+    }).pipe(quickly),
+  );
+
+  it.effect("TestWallet sends a call that would revert with all the gas there is", () =>
+    Effect.gen(function* () {
+      const refuses = made(42);
+      yield* Anvil.setCode(refuses, "0x5f5ffd");
+      const { provider } = yield* TestWallet.make({ accounts: [alice] });
+      // ether to a contract that refuses it: 21,000 would run out of gas, and say so
+      const failed = yield* Effect.flip(Tx.send({ to: refuses, value: 1n })).pipe(
+        Effect.provide(Signer.wallet(provider)),
+      );
+      assert(failed._tag === "TxReverted", String(failed));
+      assert.isFalse("outOfGas" in failed);
+      const [receipt] = failed.receipts;
+      assert.strictEqual(yield* gasOf(receipt!.transactionHash), 2n ** 24n);
     }).pipe(quickly),
   );
 });

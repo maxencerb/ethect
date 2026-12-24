@@ -72,6 +72,12 @@ export const standing = (
     return (yield* ask(getTransactionByHash(hash))) === null ? "dropped" : "pending";
   });
 
+/** The gas limit of the latest block. */
+export const blockGas: Effect.Effect<bigint | undefined, Error, Transport> = Effect.map(
+  ask(getBlockByNumber("latest", false)),
+  (block) => block?.gasLimit,
+);
+
 /**
  * The gas a transaction is sent with when none is given: the node's estimate, and the margin a
  * signer with a key adds (`Tx.GasMargin`).
@@ -82,11 +88,7 @@ export const gasOf = (
 ): Effect.Effect<bigint, Error, Transport> =>
   Effect.flatMap(
     ask(override === undefined ? estimateGas(request) : estimateGas(request, "latest", override)),
-    (estimate) =>
-      added(
-        estimate,
-        Effect.map(ask(getBlockByNumber("latest", false)), (block) => block?.gasLimit),
-      ),
+    (estimate) => added(estimate, blockGas),
   );
 
 /** An account that has `Batch.sol`'s code for now, and the batches that still need it there. */

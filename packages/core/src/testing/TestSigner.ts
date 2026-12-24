@@ -54,8 +54,9 @@ const isList = (
 
 /**
  * The gas to send a transaction with: what was set, or the node's estimate and
- * the margin of `Tx.GasMargin`, as a signer with a key asks for. A revert found while estimating fails with what `reverted` makes of its data,
- * and nothing is sent. `override` is the state the estimate runs on.
+ * the margin of `Tx.GasMargin`, as a signer with a key asks for. A revert found while estimating
+ * fails with what `reverted` makes of its data, and nothing is sent. `override` is the state the
+ * estimate runs on.
  */
 const gasOf = (
   request: TransactionRequest.TransactionRequest,
