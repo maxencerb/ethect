@@ -274,34 +274,24 @@ describe("Signer.wallet: signatures asked at the same time", () => {
   it.effect("hold the next one back for a minute, and still hear their own answer", () =>
     Effect.gen(function* () {
       const answers: Array<(answer: unknown) => void> = [];
-      const state = { chainId: 1 };
       const provider = wallet({
-        eth_chainId: () => Effect.sync(() => `0x${state.chainId.toString(16)}`),
-        wallet_switchEthereumChain: ([{ chainId }]) =>
-          Effect.sync(() => {
-            state.chainId = Number(chainId);
-            return null;
-          }),
+        eth_chainId: gives("0x1"),
         eth_sendTransaction: () =>
           Effect.promise(() => new Promise((resolve) => void answers.push(resolve))),
       });
       const signer = yield* over(provider);
-      const submitting = (chainId: number) =>
-        Effect.forkChild(signer.submit({ ...submission, chainId }));
+      const submitting = Effect.forkChild(signer.submit(submission));
       /** How many prompts the wallet was given, once everything that can run has. */
       const prompts = Effect.map(turn, () => answers.length);
 
-      const first = yield* submitting(1);
+      const first = yield* submitting;
       assert.strictEqual(yield* prompts, 1);
-      const second = yield* submitting(10);
-      const third = yield* submitting(10);
+      const second = yield* submitting;
+      const third = yield* submitting;
       yield* TestClock.adjust("1 minute");
-      // for that minute the wallet is not moved under the prompt it shows
       assert.strictEqual(yield* prompts, 1);
-      assert.strictEqual(state.chainId, 1);
       yield* TestClock.adjust("1 second");
       assert.strictEqual(yield* prompts, 2);
-      assert.strictEqual(state.chainId, 10);
 
       // the phone is taken up again: the first is answered, and lets nobody in a second time
       answers[0]!(HASH);
@@ -313,13 +303,13 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       yield* Fiber.interrupt(third);
 
       // one that is given up late lets nobody in either
-      const fourth = yield* submitting(10);
+      const fourth = yield* submitting;
       yield* turn;
       yield* TestClock.adjust("61 seconds");
-      const fifth = yield* submitting(10);
+      const fifth = yield* submitting;
       assert.strictEqual(yield* prompts, 5);
       yield* Fiber.interrupt(fourth);
-      const sixth = yield* submitting(10);
+      const sixth = yield* submitting;
       assert.strictEqual(yield* prompts, 5);
       yield* Fiber.interrupt(fifth);
       assert.strictEqual(yield* prompts, 6);
@@ -434,9 +424,121 @@ describe("Signer.wallet: signatures asked at the same time", () => {
     }).pipe(node()),
   );
 
+  /** A wallet that sends on the chain it is on when its user approves, as Rainbow does. */
+  const rainbow = () => {
+    const { kept, state, waiting } = patient();
+    const sent: Array<readonly [value: string, on: number]> = [];
+    const provider = wallet({
+      eth_chainId: () => Effect.sync(() => `0x${state.chainId.toString(16)}`),
+      wallet_switchEthereumChain: ([{ chainId }]) =>
+        Effect.sync(() => {
+          state.chainId = Number(chainId);
+          return null;
+        }),
+      eth_sendTransaction: ([{ value }]) =>
+        kept("send", () => {
+          sent.push([value, state.chainId]);
+          return HASH;
+        })(),
+    });
+    return { provider, sent, waiting };
+  };
+  const paying = (chainId: number, value: bigint) => ({
+    ...submission,
+    chainId,
+    calls: [{ ...submission.calls[0], value }] as const,
+  });
+
+  it.effect("the wallet is not moved while a payment waits in it, however long it waits", () =>
+    Effect.gen(function* () {
+      const { provider, sent, waiting } = rainbow();
+      const signer = yield* over(provider);
+      const first = yield* Effect.forkChild(signer.submit(paying(1, 1000n)));
+      yield* turn;
+      const second = yield* Effect.forkChild(Effect.flip(signer.submit(paying(10, 7n))));
+      yield* TestClock.adjust("61 seconds");
+      const refused = yield* Fiber.join(second);
+      assert.strictEqual(tagged(refused), "SignerError RequestPending");
+      assert.strictEqual(
+        refused.message,
+        "The wallet still asks its user to sign for chain 1, and this is for chain 10: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, close it, or load the page again",
+      );
+      // nothing of the second reached the wallet: no payment, and no switch
+      assert.deepStrictEqual(asked(provider), [
+        "eth_chainId",
+        "eth_sendTransaction",
+        "eth_chainId",
+      ]);
+
+      // one for the chain it is on goes, while the first still waits
+      const third = yield* Effect.forkChild(signer.submit(paying(1, 3n)));
+      yield* turn;
+      assert.strictEqual(waiting.length, 2);
+
+      // approved late, each is sent where it was meant to be
+      waiting[0]!.answer();
+      waiting[1]!.answer();
+      yield* Fiber.join(first);
+      yield* Fiber.join(third);
+      assert.deepStrictEqual(sent, [
+        ["0x3e8", 1],
+        ["0x3", 1],
+      ]);
+
+      // and nothing waits any more: the other chain is reached
+      const fourth = yield* Effect.forkChild(signer.submit(paying(10, 7n)));
+      yield* turn;
+      waiting[2]!.answer();
+      yield* Fiber.join(fourth);
+      assert.deepStrictEqual(sent[2], ["0x7", 10]);
+    }).pipe(node()),
+  );
+
+  it.effect("nor while one waits that the app gave up", () =>
+    Effect.gen(function* () {
+      const { provider, sent, waiting } = rainbow();
+      const signer = yield* over(provider);
+      const first = yield* Effect.forkChild(signer.submit(paying(1, 1000n)));
+      yield* turn;
+      yield* Fiber.interrupt(first);
+      const error = yield* Effect.flip(signer.submit(paying(10, 7n)));
+      assert.strictEqual(tagged(error), "SignerError RequestPending");
+      assert.notInclude(asked(provider), "wallet_switchEthereumChain");
+      // its user approves it all the same
+      waiting[0]!.answer();
+      yield* turn;
+      assert.deepStrictEqual(sent, [["0x3e8", 1]]);
+      const second = yield* Effect.forkChild(signer.submit(paying(10, 7n)));
+      yield* turn;
+      waiting[1]!.answer();
+      yield* Fiber.join(second);
+      assert.deepStrictEqual(sent[1], ["0x7", 10]);
+    }).pipe(node()),
+  );
+
+  it.effect("a wallet that refused, or could not, shows nothing any more", () =>
+    Effect.gen(function* () {
+      const state = { chainId: 1 };
+      const provider = wallet({
+        eth_chainId: () => Effect.sync(() => `0x${state.chainId.toString(16)}`),
+        wallet_switchEthereumChain: ([{ chainId }]) =>
+          Effect.sync(() => {
+            state.chainId = Number(chainId);
+            return null;
+          }),
+        eth_sendTransaction: (params) =>
+          (state.chainId === 1 ? refuses(4001) : gives(HASH))(params),
+      });
+      const signer = yield* over(provider);
+      const error = yield* Effect.flip(signer.submit(submission));
+      assert.strictEqual(error._tag, "SignerRejected");
+      assert.strictEqual((yield* signer.submit({ ...submission, chainId: 10 })).chainId, 10);
+    }).pipe(node()),
+  );
+
   describe("one that is given up lets the next in, and one at a time", () => {
     /** A wallet that is on the chain it is asked about, and says so at once. */
-    const link = ((_: unknown) => Effect.succeed(1)) as Parameters<typeof Chain.make>[0];
+    const link = (() => Effect.succeed(1)) as unknown as Parameters<typeof Chain.make>[0];
     const pause = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
     /** Whether two more get in, one after the other. */

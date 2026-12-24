@@ -15,11 +15,17 @@
  * its minute is over
  *   the wallet shows its prompt       it goes on waiting for the answer
  *   it is still on its way there      it does nothing more: it waits for its turn again, and starts over
+ *
+ * the wallet shows a prompt for the chain it is on, and the next one is for another chain
+ *   SignerError "RequestPending", and no switch: Rainbow signs what it shows for the chain it is on when
+ *   its user approves, whatever chain the request names
  * ```
+ *
+ * A prompt is there until the wallet answers it. One that the program gave up is too.
  *
  * A signer that follows a connection gives it each of these answers.
  */
-import { Effect, Exit, Option, Scope, Semaphore } from "effect";
+import { Effect, Exit, Fiber, Option, Scope, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type SignerRejected, SignerError } from "../errors.ts";
 import { failure, orUnknownChain, refusal } from "./failures.ts";
@@ -35,7 +41,8 @@ export interface Chain {
    * cross, the second moving the wallet before the first was asked.
    *
    * One that had its turn for a minute holds no other one back, and goes on waiting: its user may
-   * have put the phone away, or closed a window that does not say so.
+   * have put the phone away, or closed a window that does not say so. One for another chain then
+   * fails: the wallet stays where it is until the prompt it shows is answered.
    */
   readonly on: <A, E>(
     chainId: number,
@@ -83,6 +90,23 @@ export const make = (
         ),
       );
 
+    /** The prompts the wallet has not answered. */
+    const shown = new Set<{ readonly chainId: number }>();
+
+    /** Asks the wallet, and notes that it shows a prompt until it answers, whoever waits for it. */
+    const prompting = <A, E>(chainId: number, sign: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+      Effect.uninterruptibleMask((restore) => {
+        const prompt = { chainId };
+        shown.add(prompt);
+        const answered = Effect.ensuring(
+          Effect.exit(sign),
+          Effect.sync(() => shown.delete(prompt)),
+        );
+        return Effect.flatMap(Effect.forkDetach(answered, { startImmediately: true }), (fiber) =>
+          restore(Effect.flatten(Fiber.join(fiber))),
+        );
+      });
+
     /** Has the wallet on a chain. Once `isLate`, it is another one's turn, and the wallet stays where it is. */
     const reach = Effect.fnUntraced(function* (chainId: number, isLate: () => boolean) {
       const before = yield* current;
@@ -91,6 +115,12 @@ export const make = (
         return yield* mismatch(
           `The wallet is on chain ${before}, and what it is asked to sign is for chain ${chainId}`,
         );
+      }
+      if ([...shown].some((prompt) => prompt.chainId === before)) {
+        return yield* new SignerError({
+          reason: "RequestPending",
+          message: `The wallet still asks its user to sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, close it, or load the page again`,
+        });
       }
       yield* switchTo(chainId);
       if (isLate()) return;
@@ -139,7 +169,7 @@ export const make = (
         /** Its answer, or none when it was late before it signed. */
         const attempt = turn((isLate) =>
           Effect.flatMap(reach(chainId, isLate), () =>
-            isLate() ? Effect.succeedNone : Effect.asSome(sign),
+            isLate() ? Effect.succeedNone : Effect.asSome(prompting(chainId, sign)),
           ),
         );
         const signed: Effect.Effect<A, E | SignerRejected | SignerError> = Effect.flatMap(
