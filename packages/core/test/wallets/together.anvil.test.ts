@@ -46,6 +46,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
           wallet: "safe",
           accounts: [safe.address],
           chainId: local.id,
+          host: true,
         });
         const listed = yield* Wallets.get;
         assert.deepStrictEqual(
