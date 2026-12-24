@@ -3,6 +3,7 @@ import { Effect, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, RpcError, Transport, TransportError, type Tx } from "../../../src/index.ts";
+import { simple7702 } from "../../fixtures/delegates.ts";
 import { alice, bob, pay, sent } from "./kit.ts";
 
 const unreachable = new TransportError.TransportError({
@@ -95,7 +96,10 @@ export const pool = () => {
           case "eth_chainId":
             return Effect.succeed("0x7a69");
           case "eth_getCode":
-            return Effect.succeed("0x");
+            // the contract that a test delegates to is there, and no account runs one
+            return Effect.succeed(
+              (params as ReadonlyArray<string>)[0] === simple7702.address ? simple7702.code : "0x",
+            );
           case "eth_estimateGas":
             return late(() => state.gas, state.measuresIn);
           case "eth_getTransactionByHash":
