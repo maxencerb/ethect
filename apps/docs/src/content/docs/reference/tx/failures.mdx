@@ -152,7 +152,7 @@ of the contract is declared:
 | The batch ran in | `reason` |
 | --- | --- |
 | an account of [`Delegation.batching`](/reference/delegation/batching/), Rainbow, Ambire, [`TestWallet`](/reference/testing/test-wallet/) | the declared error |
-| MetaMask | `Revert.Unknown`, with no data: it gives no receipt to read the error from |
+| MetaMask | none: it gives no receipt, and the wait ends with [`TxLost`](#txlost) |
 | another wallet | the declared error, or a `Revert.Unknown` when its code wraps it |
 
 [Simulate](/reference/tx/simulate/) before you send, and the reason does not depend on the wallet.
