@@ -26,7 +26,7 @@ const having = <T extends object>(of: T, fields: object): T =>
   Object.assign(Object.create(Object.getPrototypeOf(of)), of, fields);
 
 /**
- * The call, with bytes after its calldata: `usdc.transfer(to, n).pipe(Call.suffix(code), Tx.send)`.
+ * Puts bytes after the calldata of a call: `usdc.transfer(to, n).pipe(Call.suffix(code), Tx.send)`.
  * What it returns and what it reverts with are as they were. Ether alone gets data, these bytes.
  * A deployment is left as it is, one through the factory too: what follows its code is read by its
  * constructor, and is part of its address.
@@ -48,7 +48,7 @@ export const suffix =
 const CODE = /^[ -+\--~]+$/;
 
 /**
- * The suffix that says which app a transaction came from: its codes, as ERC-8021 writes them
+ * Writes the suffix that says which app a transaction came from: its codes, as ERC-8021 has them
  * (schema 0). For `Call.suffix`, or for the `dataSuffix` capability of a wallet.
  */
 export const attribution = (codes: ReadonlyArray<string>): Effect.Effect<Hex.Hex, AbiError> => {

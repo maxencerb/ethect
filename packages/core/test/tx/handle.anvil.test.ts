@@ -143,7 +143,7 @@ anvil("Tx.wait: a handle", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
-  it.effect("of a wallet, reverted: the reason is the wallet's, an index and then the error", () =>
+  it.effect("of a wallet, reverted: the reason is the error of the call that did", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
@@ -155,14 +155,11 @@ anvil("Tx.wait: a handle", (it) => {
       const pending = yield* Tx.submit(calls).pipe(signed);
       const error = yield* Tx.wait(pending, { errors: Err.of(calls) }).pipe(Effect.flip, signed);
       assert.instanceOf(error, Tx.Reverted);
-      // The error of the vault is declared, and the reason is not it: the code the wallet runs
-      // a batch with reverted, with the index of the call that failed and then with its error.
-      assert.instanceOf(error.reason, Revert.Unknown);
-      const { data } = error.reason;
-      assert.strictEqual(BigInt(data.slice(0, 66)), 1n);
-      const inner = Err.decode(Err.of(calls), `0x${data.slice(66)}`);
-      assert.instanceOf(inner, ExceededMaxDeposit);
-      assert.strictEqual(inner.max, CAP);
+      // The code the wallet runs a batch with reverts with what the call reverted with, as that
+      // of MetaMask and of Ambire do. Which call it was, nobody says.
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+      assert.strictEqual(error.reason.max, CAP);
+      assert.isUndefined(error.call);
     }).pipe(quickly),
   );
 

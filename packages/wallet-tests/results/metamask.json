@@ -1,0 +1,119 @@
+{
+  "name": "MetaMask",
+  "version": "13.61.1",
+  "facts": {
+    "discovery": {
+      "name": true,
+      "icon": true,
+      "listed": 1
+    },
+    "connect": {
+      "refused": "SignerRejected",
+      "after": "disconnected",
+      "account": "the first"
+    },
+    "reconnect": {
+      "before": "reconnecting",
+      "after": "connected",
+      "account": "the first",
+      "sameChain": true
+    },
+    "account": {
+      "told": true,
+      "signs": true
+    },
+    "chains": {
+      "known": "switched",
+      "unknown": "SignerError UnknownChain",
+      "refused": "SignerRejected",
+      "added": "switched",
+      "there": true
+    },
+    "permissions": {
+      "held": "eth_accounts",
+      "revoked": "revoked",
+      "told": true
+    },
+    "signatures": {
+      "refused": "SignerRejected",
+      "refusedData": "SignerRejected",
+      "message": true,
+      "typedData": true
+    },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
+    "transaction": {
+      "refused": "SignerRejected",
+      "sent": "sent",
+      "received": 5,
+      "left": 995,
+      "reverts": "TxReverted ERC20InsufficientBalance"
+    },
+    "capabilities": {
+      "atomic": "ready",
+      "names": [
+        "atomic",
+        "auxiliaryFunds"
+      ],
+      "everyChain": false
+    },
+    "batch": {
+      "refused": "SignerRejected",
+      "signatures": 1,
+      "ended": "included",
+      "again": "included",
+      "deposited": 80
+    },
+    "atomic": {
+      "ended": "included in one"
+    },
+    "batchReverts": {
+      "ended": "TxReverted RevertUnknown",
+      "approvalKept": false
+    },
+    "batchReload": {
+      "kept": "Handle",
+      "ended": "included",
+      "deposited": 40
+    },
+    "unknownBatch": {
+      "ended": "SignerError UnknownBatch"
+    },
+    "elsewhere": {
+      "signatures": 2,
+      "ended": "SignerError Unauthorized"
+    },
+    "locked": {
+      "state": "connected",
+      "planned": "1 signatures",
+      "whileLocked": "waits",
+      "unlocked": "signed"
+    },
+    "lockedReturn": {
+      "comesBack": "connected"
+    },
+    "answers": {
+      "refusedSignature": "refused: 4001",
+      "refusedTransaction": "refused: 4001",
+      "anotherAccount": "refused: 4100",
+      "typedElsewhere": "refused: -32603",
+      "unknownChain": "refused: 4902",
+      "unknownMethod": "refused: -32601",
+      "sendCalls": "{ id: hex }",
+      "callsStatus": "{ atomic: true, chainId: hex, id: hex, receipts: [{ blockHash: 32 bytes, blockNumber: hex, gasUsed: hex, logs: [], status: hex, transactionHash: 32 bytes }], status: number, version: string }",
+      "unknownBatch": "refused: 5730",
+      "batchElsewhere": "refused: -32602",
+      "unknownCapability": "refused: 5700"
+    }
+  },
+  "because": {
+    "capabilities": "The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.",
+    "batchReverts": "It says a batch that reverted failed with status 500, and gives no receipt: there is no error to read.",
+    "elsewhere": "It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).",
+    "locked": "It says nothing to the app: the connection stays, and a request waits for the password.",
+    "lockedReturn": "It gives its accounts to a page it knows, locked or not.",
+    "answers": "It refuses a batch for another chain than the one it is on."
+  }
+}

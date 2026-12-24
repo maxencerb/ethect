@@ -352,8 +352,9 @@ itself is what holds.
 
 A row shows `error.message`. For a call that fails before it is signed, it names the call with
 whole addresses: `The first call, deposit(101, 0x…) at 0x…, reverted: …`. The end alone is
-`error.reason.message`: `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
-what the wallet's own code reverted with, which may be raw data.
+`error.reason.message`: `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the
+wallet may not give it: MetaMask says that the batch reverted, and not why. To always have a
+sentence to show, [simulate](/guides/simulation/) before you ask for a signature.
 
 `Calls` types every call alike, so in `settled` the reason is typed `unknown`: a row shows only
 its `message`. `Err.of(calls)` still decodes it when the program runs. To match on the reason,

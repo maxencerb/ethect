@@ -31,7 +31,7 @@ export interface Options {
   readonly binary?: string;
   /** Extra command line arguments, such as `["--block-time", "1"]` or a fork URL. */
   readonly args?: ReadonlyArray<string>;
-  /** How long anvil may take to say it listens. Defaults to 10 seconds. */
+  /** How long anvil may take to say it listens. Defaults to 30 seconds: a busy machine is slow. */
   readonly startTimeout?: Duration.Input;
 }
 
@@ -85,7 +85,7 @@ export const make = (
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
 > =>
   Effect.gen(function* () {
-    const { binary = "anvil", args = [], startTimeout = "10 seconds" } = options;
+    const { binary = "anvil", args = [], startTimeout = "30 seconds" } = options;
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const lines: Array<string> = [];

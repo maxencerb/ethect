@@ -574,17 +574,18 @@ anvil("guide: a button with steps", (it) => {
     }),
   );
 
-  it.effect("a call that reverts in a batch: the reason is what the wallet's code gave", () =>
+  it.effect("a call that reverts in a batch: the reason is the error of the call", () =>
     Effect.gen(function* () {
       const { alice, vault, token, flow } = yield* depositing({}, CAP + 1n);
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve + deposit: failed"]);
       const error = flow.rows![0]!.error!;
       assert.strictEqual(error._tag, "TxReverted");
-      // The page says so: in a batch the declared error is not read. The day it is, this
-      // fails, and the sentence of the page is to change.
-      assert.notInclude(error.message, "ERC4626ExceededMaxDeposit(");
-      assert.include(error.message, "0x");
+      // What the code of the wallet reverted with, which is the error as the vault gave it.
+      assert.include(
+        error.message,
+        `ERC4626ExceededMaxDeposit(receiver: ${alice}, assets: 101, max: 100)`,
+      );
       // All or nothing: the approval of the batch did not stay either.
       assert.strictEqual(yield* Erc20(token).allowance(alice, vault), 0n);
       assert.strictEqual(yield* sharesOf(vault, alice), 0n);
