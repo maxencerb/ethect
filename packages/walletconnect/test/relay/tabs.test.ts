@@ -175,6 +175,43 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  it.effect("a message that a tab did not read is said again when the tab asks for it", () =>
+    Effect.gen(function* () {
+      const { first, live, wallet } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      const other = new BroadcastChannel(nameOf(yield* first.relay.id));
+      const said: Array<string> = [];
+      other.onmessage = ({ data }) => data._tag === "Message" && said.push(data.id);
+      const ask = (_tag: string, call: number) =>
+        other.postMessage({ _tag: "Ask", from: "other", call, ask: { _tag, topic } });
+      ask("Follow", 1);
+      yield* until(() => live.asked("irn_subscribe").length === 2);
+      yield* wallet.relay.publish(message("one"));
+      yield* until(() => said.length === 1);
+      ask("Refresh", 2);
+      yield* until(() => said.length === 2);
+      assert.strictEqual(said[0], said[1]);
+      other.postMessage({ _tag: "Read", topic, id: said[0] });
+      yield* until(() => live.unread(topic) === 0);
+      other.close();
+    }),
+  );
+
+  it.effect("with nothing to listen to say nothing to each other", () =>
+    Effect.gen(function* () {
+      const { first } = yield* opened;
+      yield* first.relay.publish(message("one"));
+      yield* pause;
+      const other = new BroadcastChannel(nameOf(yield* first.relay.id));
+      const said: Array<unknown> = [];
+      other.onmessage = ({ data }) => said.push(data);
+      yield* pass(60);
+      yield* pause;
+      other.close();
+      assert.deepStrictEqual(said, []);
+    }),
+  );
+
   it.effect("a first tab that a phone stopped has its place taken", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

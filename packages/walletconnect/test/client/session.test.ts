@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Queue, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { WalletConnect } from "../../src/index.ts";
+import { Relay } from "../../src/relay.ts";
 import { chains, connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
 import { tap } from "../harness/tap.ts";
@@ -131,6 +132,35 @@ describe("a session as a provider", () => {
       );
       assert.deepStrictEqual(error.data, { _tag: "WalletConnectError", reason: "NoAnswer" });
       assert.instanceOf((error as { readonly cause?: unknown }).cause, WalletConnect.Error);
+    }),
+  );
+
+  it.effect("waits for the wallet though the relay did not say that it has the request", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const unsure = new Relay.Error({ reason: "Unconfirmed", message: "It may have it" });
+      const service = yield* start(
+        {
+          ...relay,
+          publish: (message) =>
+            Effect.andThen(
+              relay.publish(message),
+              message.tag === 1108 ? Effect.fail(unsure) : Effect.void,
+            ),
+        },
+        yield* store,
+      );
+      const { approval, uri } = yield* service.connect({ chains });
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      const session = yield* approval;
+      const sending = yield* Effect.forkChild(
+        requested(session, { method: "eth_sendTransaction", params: [] }),
+      );
+      const asked = yield* wallet.next;
+      yield* TestClock.adjust("1 minute");
+      assert.isUndefined(sending.pollUnsafe());
+      yield* asked.succeed("0xabc");
+      assert.strictEqual(yield* Effect.orDie(Fiber.join(sending)), "0xabc");
     }),
   );
 

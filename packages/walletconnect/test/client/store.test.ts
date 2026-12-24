@@ -385,6 +385,21 @@ describe("a session that is ended", () => {
     }),
   );
 
+  it.effect("in another tab is over as soon as the wallet says something of it", () =>
+    Effect.gen(function* () {
+      const { kept, session, wallet } = yield* visited;
+      yield* Effect.orDie(kept.remove(`walletconnect/app/session/${session.topic}`));
+      const ended = yield* Deferred.make<void>();
+      session.on("disconnect", () => Deferred.doneUnsafe(ended, Exit.void));
+      yield* wallet.event("chainChanged", 8453, "eip155:8453");
+      yield* Deferred.await(ended);
+      assert.strictEqual(
+        (yield* Effect.flip(requested(session, { method: "eth_accounts" }))).code,
+        4900,
+      );
+    }),
+  );
+
   it.effect("is not there again while a slow store still has it", () =>
     Effect.gen(function* () {
       const { first, kept, relay, session, wallet } = yield* visited;

@@ -8,6 +8,7 @@
  * end(session)           forgotten, and no longer listened to. The other side is told within
  *                        five seconds, or else the next time this program starts
  * leave(room)            the same, for a room the other side has a session in, and this one has none
+ *                        Both say why, when there is something to say
  *
  * at the start           every session that was kept is listened to again, for as long as it takes
  * at its expiry          a session ends by itself, on each side
@@ -92,9 +93,9 @@ export interface Sessions<A> {
   readonly join: (room: Room) => Effect.Effect<Session<A>, RelayError>;
   readonly keep: (session: Session<A>, record: A) => Effect.Effect<void, WalletConnectError>;
   readonly change: (session: Session<A>, to: (now: A) => A) => Effect.Effect<void>;
-  readonly end: (session: Session<A>) => Effect.Effect<void>;
+  readonly end: (session: Session<A>, why?: Why) => Effect.Effect<void>;
   /** Tells the other side that nobody is there, within five seconds or at the next start. */
-  readonly leave: (room: Room) => Effect.Effect<void>;
+  readonly leave: (room: Room, why?: Why) => Effect.Effect<void>;
   /** Asks the other side. What it gives waits for the answer. */
   readonly ask: (
     session: Session<A>,
@@ -115,7 +116,10 @@ export interface Sessions<A> {
 
 const DAY = 24 * 60 * 60 * 1000;
 
-const disconnected = { code: 6000, message: "User disconnected." };
+/** Why a session ends, as the other side is told. */
+export type Why = Pick<Messages.Refusal, "code" | "message">;
+
+const disconnected: Why = { code: 6000, message: "User disconnected." };
 
 /** Why nothing can be asked of a session of a layer that is closed. */
 export const closed = new WalletConnectError({
@@ -174,8 +178,8 @@ export const make = <A extends Kept>(options: {
     }, Effect.uninterruptible);
 
     /** Tells the other side that a session is over, and forgets that it had to be told. */
-    const farewell = (room: Room) =>
-      channel.tell(room, "wc_sessionDelete", disconnected).pipe(
+    const farewell = (room: Room, { code, message }: Why = disconnected) =>
+      channel.tell(room, "wc_sessionDelete", { code, message }).pipe(
         Effect.andThen(leaving.remove(room.topic)),
         Effect.catch((error) => Effect.logDebug(`Not told yet: ${error.message}`)),
       );
@@ -183,17 +187,18 @@ export const make = <A extends Kept>(options: {
     /** `forgetting` runs once it is written that the other side is to be told, and before it is. */
     const leave = Effect.fnUntraced(function* (
       { key, topic }: Room,
+      why?: Why,
       forgetting: Effect.Effect<void> = Effect.void,
     ) {
       yield* noted(leaving.set(topic, { key, until: (yield* Clock.currentTimeMillis) + DAY }));
       yield* forgetting;
-      const saying = yield* Effect.forkIn(farewell({ topic, key }), scope);
+      const saying = yield* Effect.forkIn(farewell({ topic, key }, why), scope);
       yield* Effect.timeoutOption(Fiber.await(saying), "5 seconds");
     }, Effect.uninterruptible);
 
-    const end = (session: Session<A>) =>
+    const end = (session: Session<A>, why?: Why) =>
       Effect.suspend(() =>
-        gone.has(session.topic) ? Effect.void : leave(session, forget(session)),
+        gone.has(session.topic) ? Effect.void : leave(session, why, forget(session)),
       );
 
     // --- what the other side says --------------------------------------------------------------
@@ -398,7 +403,7 @@ export const make = <A extends Kept>(options: {
       keep,
       change,
       end,
-      leave: (room) => leave(room),
+      leave: (room, why) => leave(room, why),
       reply,
       ask: Effect.fnUntraced(function* (session, method, params, options) {
         const record = yield* current(session);

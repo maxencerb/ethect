@@ -267,7 +267,7 @@ export const make = ({
       waiting: Waiting,
       outcome: Outcome,
     ) {
-      const over = yield* Deferred.make<Session, Failure>();
+      const over = yield* Deferred.make<Session, WalletConnectError | Messages.Refusal>();
       settling.set(room.topic, (session, request) =>
         Effect.gen(function* () {
           if (Deferred.isDoneUnsafe(outcome)) return yield* gone;
@@ -275,10 +275,6 @@ export const make = ({
           yield* sessions.reply(session, request, Result.succeed(true));
           return seen(session);
         }).pipe(
-          Effect.tapErrorTag("Refusal", (error) =>
-            sessions.reply(session, request, Result.fail(error)),
-          ),
-          Effect.catchTag("Refusal", ({ message }) => Effect.fail(unsupported(message))),
           Effect.exit,
           Effect.flatMap((exit) => Deferred.done(over, exit)),
         ),
@@ -294,8 +290,17 @@ export const make = ({
             }),
           ),
       }).pipe(
-        Effect.tapError((error) =>
-          Effect.andThen(Deferred.fail(outcome, error), sessions.end(session)),
+        // The wallet has the session from the moment it approved, and is told why it is over. Its
+        // message is not answered with an error besides: the kit of Reown forgets the session at
+        // the error without a word to the wallet, then fails at the end that follows.
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const isRefused = error._tag === "Refusal";
+            const failure = isRefused ? unsupported(error.message) : error;
+            yield* Deferred.fail(outcome, failure);
+            yield* sessions.end(session, isRefused ? error : undefined);
+            return yield* failure;
+          }),
         ),
       );
       // given up while it was being kept

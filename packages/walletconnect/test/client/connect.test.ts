@@ -7,10 +7,10 @@ import type { WalletConnect } from "../../src/index.ts";
 import * as Channel from "../../src/protocol/channel.ts";
 import { keyOf } from "../../src/protocol/hex.ts";
 import * as Keys from "../../src/protocol/keys.ts";
-import type { Relay } from "../../src/relay.ts";
+import { Relay } from "../../src/relay.ts";
 import { app, chains, connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
-import { alice, approving, metadata, scan } from "../harness/wallet.ts";
+import { alice, approving, metadata, type Paired, scan } from "../harness/wallet.ts";
 
 /** The code shown now, and the one after. */
 const shown = (service: WalletConnect.WalletConnect["Service"]) =>
@@ -21,6 +21,28 @@ const shown = (service: WalletConnect.WalletConnect["Service"]) =>
       Effect.forkScoped,
     );
     return codes;
+  });
+
+const gaveUp = { code: 7000, message: "The app gave up this connection before it was approved" };
+
+/**
+ * The wallet is told that its session is over, and why. Its settle is not answered with an error
+ * besides: the kit of Reown forgets the session at the error, says nothing of it, and then fails at
+ * the end that follows.
+ */
+const told = (
+  wallet: Paired & { readonly settled: Effect.Effect<unknown, unknown> },
+  why: { readonly code: number; readonly message: string },
+) =>
+  Effect.gen(function* () {
+    const { method, params } = yield* Queue.take(wallet.inbox);
+    assert.deepStrictEqual({ method, params }, { method: "wc_sessionDelete", params: why });
+    const settled = yield* Effect.forkChild(Effect.exit(wallet.settled), {
+      startImmediately: true,
+    });
+    yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+    assert.isUndefined(settled.pollUnsafe());
+    yield* Fiber.interrupt(settled);
   });
 
 describe("connect", () => {
@@ -127,11 +149,8 @@ describe("connect", () => {
         assert(error._tag === "WalletConnectError");
         assert.strictEqual(error.reason, "Unsupported");
         assert.include(error.message, "asked for 1, 8453, and got 137");
-        const refused = yield* Effect.flip(wallet.settled);
-        assert.deepInclude(refused, { code: 5100 });
         // the wallet keeps no session the app does not have
-        const { method } = yield* Queue.take(wallet.inbox);
-        assert.strictEqual(method, "wc_sessionDelete");
+        yield* told(wallet, { code: 5100, message: error.message });
         assert.deepStrictEqual(yield* service.sessions, []);
       }),
   );
@@ -227,8 +246,7 @@ describe("connect", () => {
         // the person was in the wallet meanwhile, and says yes four minutes later
         yield* TestClock.adjust("4 minutes");
         const wallet = yield* proposal.approve({ namespaces: approving([1]) });
-        assert.deepInclude(yield* Effect.flip(wallet.settled), { code: 7000 });
-        assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
+        yield* told(wallet, gaveUp);
         assert.deepStrictEqual(yield* service.sessions, []);
         assert.deepStrictEqual(yield* Effect.orDie(store.keys), []);
         assert.strictEqual((yield* Effect.flip(approval))._tag, "SignerRejected");
@@ -261,9 +279,30 @@ describe("connect", () => {
       yield* Deferred.await(joining);
       yield* Fiber.interrupt(waiting);
       yield* Deferred.succeed(gate, undefined);
-      assert.deepInclude(yield* Effect.flip(wallet.settled), { code: 7000 });
-      assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
+      yield* told(wallet, gaveUp);
       assert.deepStrictEqual(yield* service.sessions, []);
+    }),
+  );
+
+  it.effect("tells it too when the relay does not let the app listen to the session", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const refused = new Relay.Error({ reason: "Refused", message: "no" });
+      let topics = 0;
+      const service = yield* start(
+        {
+          ...relay,
+          subscribe: (topic, receive) =>
+            Effect.suspend(() =>
+              topics++ === 0 ? relay.subscribe(topic, receive) : Effect.fail(refused),
+            ),
+        },
+        yield* store,
+      );
+      const { approval, uri } = yield* service.connect({ chains });
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      assert.strictEqual(yield* Effect.flip(approval), refused);
+      yield* told(wallet, { code: 6000, message: "User disconnected." });
     }),
   );
 
@@ -350,7 +389,7 @@ describe("connect", () => {
       });
       const error = yield* Effect.flip(approval);
       assert.deepInclude(error, { _tag: "WalletConnectError", reason: "Unsupported" });
-      assert.deepInclude(yield* Effect.flip(wallet.settled), { code: 1005 });
+      yield* told(wallet, { code: 1005, message: error.message });
       assert.deepStrictEqual(yield* service.sessions, []);
     }),
   );
