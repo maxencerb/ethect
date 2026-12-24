@@ -169,7 +169,8 @@ submits the first row that is not done, then waits for its block.
 
 Above the button, a line for each token the calls take and give, and for each approval they leave.
 `lines` is the function of [Simulate before sending](/guides/simulation/#what-the-user-gives-and-gets).
-It asks the node, and the wallet nothing.
+It asks the node, and the wallet nothing. No line does not mean the calls are safe: see [what is not
+seen](/reference/tx/preview/#what-is-not-seen).
 
 ```tsx title="Changes.tsx" uses="guides/simulation/changes.ts, guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
@@ -194,7 +195,7 @@ export function Changes({ calls, account }: Props) {
     return () => void runtime.runFork(Fiber.interrupt(fiber));
   }, [calls, account]);
   if (!shown) return <p>Reading what moves…</p>;
-  if (shown.length === 0) return <p>No balance and no approval changes.</p>;
+  if (shown.length === 0) return <p>Nothing found that changes.</p>;
   return (
     <ul>
       {shown.map((line) => (

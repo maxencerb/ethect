@@ -86,21 +86,22 @@ const send = (
 
 // --- `changes.ts`
 
-// 100000000n of a token with 6 decimals: "100". Six digits after the point are enough to read:
-// what is given is rounded up, and what is received down.
-const amountOf = (value: bigint, decimals: number) =>
-  BigDecimal.format(
-    BigDecimal.round(BigDecimal.make(value, decimals), { scale: 6, mode: "floor" }),
-  );
+// 1234567000000n of a token with 6 decimals: "1,234,567". Six digits after the point are enough.
+const written = new Intl.NumberFormat("en", { maximumFractionDigits: 6 });
+const amountOf = (value: bigint, decimals: number, mode: "floor" | "ceil") => {
+  const amount = BigDecimal.round(BigDecimal.make(value, decimals), { scale: 6, mode });
+  return written.format(BigDecimal.format(amount) as `${number}`);
+};
+
+// What is received is rounded down, and what is given, or may be taken, is rounded up.
 const signed = (diff: bigint, decimals: number) =>
-  `${diff > 0n ? "+" : ""}${amountOf(diff, decimals)}`;
+  `${diff > 0n ? "+" : ""}${amountOf(diff, decimals, "floor")}`;
+const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
+  amount > 2n ** 255n ? "any amount of" : `up to ${amountOf(amount, decimals, "ceil")}`;
 
 // Anyone can deploy a token whose symbol is "USDC": its address is always there.
 const named = ({ symbol, token }: { symbol: string | undefined; token: Address.Address }) =>
   `${symbol ?? "unknown token"} (${token})`;
-
-const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
-  amount > 2n ** 255n ? "any amount of" : `up to ${amountOf(amount, decimals)}`;
 
 // The coin of the chain: "ETH", "POL".
 const coin = mainnet.nativeCurrency.symbol;
@@ -133,15 +134,16 @@ const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.
             return `${approval.spender} may take ${allowed(approval)} ${named(approval)}`;
           case "Nft":
             return `${approval.spender} may take ${named(approval)} #${approval.id}`;
-          case "Nfts":
+          case "All":
             return `${approval.spender} may take all your ${named(approval)}`;
         }
       }),
-      ...unread.map(({ token, spender }) =>
-        spender
-          ? `What ${spender} may take of ${token} could not be read`
-          : `${token} may move, and how much could not be read`,
-      ),
+      ...unread.map(({ token, id, spender }) => {
+        const what = id === undefined ? token : `${token} #${id}`;
+        return spender
+          ? `What ${spender} may take of ${what} could not be read`
+          : `${what} may move, and how much could not be read`;
+      }),
     ];
   });
 
@@ -184,6 +186,13 @@ anvil("guides/simulation", (it) => {
       ]);
       assert.deepStrictEqual(yield* allowing(2n ** 256n - 1n), [
         `${vault} may take any amount of TEST (${usdc})`,
+      ]);
+      // less than what is shown is not shown as nothing, and a large amount is written in full
+      assert.deepStrictEqual(yield* allowing(5n), [
+        `${vault} may take up to 0.000001 TEST (${usdc})`,
+      ]);
+      assert.deepStrictEqual(yield* allowing(10n ** 35n), [
+        `${vault} may take up to 100,000,000,000,000,000 TEST (${usdc})`,
       ]);
       const over = yield* Effect.flip(lines(depositCalls(usdc, vault, alice, CAP + 1n), alice));
       assert.match(over.message, /^The call at index 1 reverted: ERC4626ExceededMaxDeposit/);

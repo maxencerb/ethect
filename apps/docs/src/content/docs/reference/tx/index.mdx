@@ -69,7 +69,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.PreviewOptions`](/reference/tx/preview/#parameters) | type | `account`, `tokens` and `metadata`, with `from`, `block` and `stateOverride`. |
 | [`Tx.Preview`](/reference/tx/preview/#returns) | type | What previewed calls did: `changes`, `approvals` and `unread`, with `results` and `gas`. |
 | [`Tx.Change`](/reference/tx/preview/#txchange) | type | Ether, a token or an NFT, `before` and `after` the calls. `Tx.Change.Described` has a `symbol` too. |
-| [`Tx.Approval`](/reference/tx/preview/#txapproval) | type | What a `spender` may take after the calls, and could not before: of a token, one NFT or all of them. |
+| [`Tx.Approval`](/reference/tx/preview/#txapproval) | type | What a `spender` may take after the calls, and could not before: of a token, one NFT or all there is in a contract. |
 | [`Tx.Unread`](/reference/tx/preview/#txunread) | type | What a preview could not read: a `token`, its `id`, or what a `spender` may take of it. |
 
 ## Failures
