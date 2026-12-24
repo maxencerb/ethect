@@ -326,7 +326,11 @@ export const unexplained = ({ nonce, warned }: NonNullable<Counter["missing"]>) 
 /** Forgets what was sent at a nonce: something else is mined there, or nobody knows. */
 export const forget = (counter: Counter, nonce: number): void => {
   counter.sent.delete(nonce);
-  if (counter.taken.has(nonce)) counter.taken.set(nonce, undefined);
+  // nor does it come back, or its authorizations, when what is on its way in its place is refused
+  for (const [at, before] of counter.taken) {
+    const isIts = before !== undefined && "of" in before && before.of === nonce;
+    if (at === nonce || isIts) counter.taken.set(at, undefined);
+  }
   unauthorize(counter, nonce);
   if (counter.missing?.nonce === nonce) counter.missing = unexplained(counter.missing);
 };
