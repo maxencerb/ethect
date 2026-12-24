@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Schedule, Stream } from "effect";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
@@ -216,6 +216,47 @@ describe("CoinbaseWallet: what the person and the wallet say no with", () => {
       assert.strictEqual(yield* coinbase.opened, 3);
     }),
   );
+
+  for (const [method, params] of [
+    ["eth_sendTransaction", [{ from: wire.alice, to: wire.bob, value: "0x1" }]],
+    ["wallet_sendCalls", [{ version: "2.0.0", from: wire.alice, chainId: "0x1", calls: [] }]],
+  ] as const) {
+    it.live(`${method}: once the wallet was asked, a popup that closes is no refusal`, () =>
+      Effect.gen(function* () {
+        const { app, coinbase } = yield* connected({ silent: [method] });
+        const pay = Effect.flip(app.ask(method, params));
+        // the page still says who it is: the wallet was not asked
+        const early = yield* Effect.sync(() => {
+          const paying = Effect.runFork(pay);
+          Effect.runSync(coinbase.close);
+          return paying;
+        });
+        assert.strictEqual((yield* Fiber.join(early)).code, 4001);
+        assert.isFalse((yield* coinbase.wallet.requests).some((asked) => asked.method === method));
+
+        for (const [leave, why] of [
+          [coinbase.close, "The window of Coinbase Wallet was closed before it answered"],
+          [app.disconnect, "The app gave the request up before the wallet answered"],
+        ] as const) {
+          yield* app.ask("eth_requestAccounts");
+          const { length } = yield* coinbase.wallet.requests;
+          const paying = yield* Effect.forkChild(pay);
+          yield* coinbase.wallet.requests.pipe(
+            Effect.repeat({
+              until: (all) => all.slice(length).some((asked) => asked.method === method),
+              schedule: Schedule.spaced(1),
+            }),
+          );
+          yield* leave;
+          assert.deepStrictEqual(yield* Fiber.join(paying), {
+            code: -32603,
+            message: `${why}. If you approved the payment, it may be on its way: look at the activity of the account before you try again`,
+            data: undefined,
+          });
+        }
+      }),
+    );
+  }
 
   it.live("a wallet that forgot the page: the account is dropped, and connecting works again", () =>
     Effect.gen(function* () {

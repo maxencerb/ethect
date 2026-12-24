@@ -11,7 +11,8 @@
  *   asked for again while it opens                           the same window, once it is there
  *   given up while it opens                                  closed as soon as it is there
  * PopupLoaded        the page says who it is, and the requests go out
- * PopupUnload, or the window is gone                         what waits is refused: 4001
+ * PopupUnload, or the window is gone                         what waits is refused: 4001. A payment
+ *                                                            that was posted may be sent: -32603
  * the page fails, and nobody else asks in it                 the window is closed
  * no PopupLoaded after `loadTimeout`                         fails, and the window is closed
  * gone before PopupLoaded    HEAD, the page's own address: does its `Cross-Origin-Opener-Policy`
@@ -49,10 +50,14 @@ const HEADERS = "5 seconds";
 
 /** A window that is open. Whatever is asked in it fails once it is not. */
 export interface Conversation {
-  /** Posts a request, once the window is loaded, and waits for its answer. */
+  /**
+   * Posts a request, once the window is loaded, and waits for its answer. A window that is over
+   * says no for the person, except to what `pays` and was posted: that one may be sent.
+   */
   readonly ask: (
     sender: string,
     content: Protocol.Content,
+    pays?: boolean,
   ) => Effect.Effect<Protocol.Answer, Failure>;
 }
 
@@ -94,7 +99,14 @@ export interface Windows {
   readonly end: (failure: Failure) => Effect.Effect<void>;
 }
 
-const closed = rejected("The window of the wallet was closed before it answered");
+const closed = rejected("The window of Coinbase Wallet was closed before it answered");
+
+/** The same for a payment the wallet was asked for: nobody knows whether the person approved it. */
+const unsure = ({ message }: Failure) =>
+  internal(
+    `${message}. If you approved the payment, it may be on its way: look at the activity of the account before you try again`,
+  );
+
 const refused = unopened(
   "The browser blocked the popup of the wallet: open it from a click, or show `CoinbaseWallet.blocked`",
 );
@@ -217,22 +229,27 @@ export const make = Effect.fnUntraced(function* (options: {
       return yield* Effect.fail(mine.stopped);
     }
 
-    /** Runs what needs the window for as long as it is open. */
-    const within = <A>(effect: Effect.Effect<A, Failure>) =>
-      Effect.raceFirst(Deferred.await(over), effect);
     const opened: Opened = {
       page,
       end,
       users: 0,
-      ask: (sender, content) =>
-        Effect.gen(function* () {
+      ask: (sender, content, pays = false) => {
+        let posted = false;
+        const ended = Effect.mapError(Deferred.await(over), (failure) =>
+          pays && posted ? unsure(failure) : failure,
+        );
+        const answered = Effect.gen(function* () {
           yield* Deferred.await(ready);
           const id = crypto.randomUUID();
           const answer = Deferred.makeUnsafe<Protocol.Answer, Failure>();
           answers.set(id, answer);
-          yield* page.post(Protocol.request(id, sender, content, yield* Clock.currentTimeMillis));
+          const request = Protocol.request(id, sender, content, yield* Clock.currentTimeMillis);
+          posted = true;
+          yield* page.post(request);
           return yield* Deferred.await(answer);
-        }).pipe(within),
+        });
+        return Effect.raceFirst(ended, answered);
+      },
     };
     current = opened;
 
@@ -264,7 +281,7 @@ export const make = Effect.fnUntraced(function* (options: {
       ),
     );
     yield* Effect.all([greeting, looking], { concurrency: "unbounded", discard: true }).pipe(
-      within,
+      Effect.raceFirst(Deferred.await(over)),
       Effect.ignore,
       Effect.forkIn(scope),
     );
