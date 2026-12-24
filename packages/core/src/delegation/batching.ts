@@ -41,7 +41,9 @@ type Request = Parameters<Sender["Service"]["submit"]>[0];
 
 const refused = (message: string) => new TxUnsupported({ reason: "atomic", message });
 
-/** Why calls cannot be one transaction of the account to itself, before the chain is asked anything. */
+/**
+ * Why calls cannot be one transaction of the account to itself, before the chain is asked anything.
+ */
 const problemOf = ({ calls, delegate }: Request, to: Delegate): string | undefined => {
   if (calls.some((call) => call.to === undefined)) {
     return "A deployment cannot be one of several calls run as one: an account calls, and creates no contract";
@@ -54,7 +56,10 @@ const problemOf = ({ calls, delegate }: Request, to: Delegate): string | undefin
     : undefined;
 };
 
-/** Whether the bytes of each call are what a transaction takes: nothing reads them again once encoded. */
+/**
+ * Whether the bytes of each call are what a transaction takes: nothing reads them again once
+ * encoded.
+ */
 const encodable = (calls: ReadonlyArray<Call.Encoded>, chainId: number) =>
   Effect.forEach(
     calls,

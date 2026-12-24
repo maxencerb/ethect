@@ -31,7 +31,9 @@ export class CalldataTooLarge extends Err.make("OptimismPortal_CalldataTooLarge"
 /** The portal is paused: nothing is proved nor finalised until it is not. */
 export class CallPaused extends Err.make("OptimismPortal_CallPaused", {}) {}
 
-/** The target is an account with delegated code that refused the call: it can be finalised again. */
+/**
+ * The target is an account with delegated code that refused the call: it can be finalised again.
+ */
 export class DelegatedTargetCallFailed extends Err.make(
   "OptimismPortal_DelegatedTargetCallFailed",
   {},
@@ -43,7 +45,9 @@ export class GasLimitTooLow extends Err.make("OptimismPortal_GasLimitTooLow", {}
 /** The game is not one the portal takes: blacklisted, retired, or of another factory. */
 export class ImproperDisputeGame extends Err.make("OptimismPortal_ImproperDisputeGame", {}) {}
 
-/** The game is of a type that was not trusted when it was created, or its claim was proved false. */
+/**
+ * The game is of a type that was not trusted when it was created, or its claim was proved false.
+ */
 export class InvalidDisputeGame extends Err.make("OptimismPortal_InvalidDisputeGame", {}) {}
 
 /** The withdrawal is not in the state of the L2 the game is about. */
@@ -139,7 +143,9 @@ const outputRootProof = struct({
   latestBlockhash: bytes32,
 });
 
-/** A message to the L2, with the ether and the gas it takes. The sender pays for the gas on the L1. */
+/**
+ * A message to the L2, with the ether and the gas it takes. The sender pays for the gas on the L1.
+ */
 export const depositTransaction = Fn.payable<
   [to: _, value: _, gasLimit: _, isCreation: _, data: _]
 >()("depositTransaction", {

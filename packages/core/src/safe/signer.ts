@@ -154,7 +154,9 @@ const build = Effect.fnUntraced(function* (
       asked.set(id, { at: now + LATER, missing: 0 });
     });
 
-  /** Whether what a handle needs is gone. `isThere` is asked now and then, and not at each block. */
+  /**
+   * Whether what a handle needs is gone. `isThere` is asked now and then, and not at each block.
+   */
   const isGone = Effect.fnUntraced(function* <E, R>(
     id: string,
     { first, times }: Patience,
@@ -324,8 +326,8 @@ const build = Effect.fnUntraced(function* (
       case "Reverted":
         return { _tag: "reverted", hashes: [ended.hash] };
       case "Failed":
-        // its transaction is a success, which says nothing of the calls: this does. The Safe does not
-        // say what they reverted with
+        // its transaction is a success, which says nothing of the calls: this does. The Safe does
+        // not say what they reverted with
         return { _tag: "reverted", hashes: [ended.hash], data: "0x" };
     }
   });

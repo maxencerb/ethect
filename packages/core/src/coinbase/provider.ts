@@ -278,7 +278,9 @@ export const make = Effect.fnUntraced(function* (options: {
     };
   });
 
-  /** The keys of the page, and the secret it shares with the wallet: asked of it when there is none. */
+  /**
+   * The keys of the page, and the secret it shares with the wallet: asked of it when there is none.
+   */
   const agreed = (then: number, window: Conversation, connects: boolean) =>
     oneHandshake(
       Effect.gen(function* () {
@@ -380,7 +382,10 @@ export const make = Effect.fnUntraced(function* (options: {
     });
   };
 
-  /** Asks the node the wallet named for the chain. Its URL is a secret: no failure and no span has it. */
+  /**
+   * Asks the node the wallet named for the chain. Its URL is a secret: no failure and no span has
+   * it.
+   */
   const node = (session: Session, { method, params = [] }: Request) => {
     const url = nodeOf(session);
     if (url === undefined) {

@@ -93,8 +93,8 @@ export const make = ({
     // --- a session ------------------------------------------------------------------------------
 
     /**
-     * An update that came: another tab of this wallet wrote it to the store before it sent it. One that
-     * the store knows nothing of is the app's.
+     * An update that came: another tab of this wallet wrote it to the store before it sent it. One
+     * that the store knows nothing of is the app's.
      */
     const updated = Effect.fnUntraced(function* (session: Kept, request: Messages.Request) {
       const there = yield* Effect.orElseSucceed(sessions.stored(session), () => undefined);
@@ -109,8 +109,8 @@ export const make = ({
     });
 
     /**
-     * Says a change to the app, which was made here already. Done once the relay has it: the app may
-     * sleep, and what it answers changes nothing.
+     * Says a change to the app, which was made here already. Done once the relay has it: the app
+     * may sleep, and what it answers changes nothing.
      */
     const change = Effect.fnUntraced(function* (
       session: Kept,
@@ -216,7 +216,8 @@ export const make = ({
       );
     const list = Effect.map(sessions.all, listed);
 
-    // --- what apps ask ----------------------------------------------------------------------------
+    // --- what apps ask
+    // ----------------------------------------------------------------------------
 
     const requests = yield* Requests.make({ batches, channel, seen, sessions, store });
     yield* Deferred.succeed(asked, requests);

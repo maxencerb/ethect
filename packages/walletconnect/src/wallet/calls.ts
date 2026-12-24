@@ -83,7 +83,8 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
       Effect.succeed<Batch>({ id, chainId, atomic: false, whole: false, pending: sent }),
     ),
     Effect.catch((error) => {
-      // Nothing went out: the app may ask again under this id. Of what is lost, its status is asked.
+      // Nothing went out: the app may ask again under this id. Of what is lost, its status is
+      // asked.
       const left =
         error._tag !== "TxLost"
           ? batches.remove(session, id)

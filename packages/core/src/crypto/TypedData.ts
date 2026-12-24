@@ -26,7 +26,9 @@ const MAX_DEPTH = 64;
 
 const fail = (message: string) => Result.fail(new TypedDataError({ message }));
 
-/** A failure that names the value it is about by where it is: `Mail.to.wallet`, `Order.offer[1]`. */
+/**
+ * A failure that names the value it is about by where it is: `Mail.to.wallet`, `Order.offer[1]`.
+ */
 const failAt = (path: ReadonlyArray<string>, problem: string) =>
   fail(`${path.join("")} ${problem}`);
 
@@ -34,7 +36,10 @@ const failAt = (path: ReadonlyArray<string>, problem: string) =>
 const hasher = (types: Types) => {
   const typeHashes = new Map<string, Elementary.Word>();
 
-  /** The hash of a struct's type, made once, when a value of it is met: an app may declare thousands. */
+  /**
+   * The hash of a struct's type, made once, when a value of it is met: an app may declare
+   * thousands.
+   */
   const typeHash = (name: string): Elementary.Word => {
     const known = typeHashes.get(name);
     if (known !== undefined) return known;

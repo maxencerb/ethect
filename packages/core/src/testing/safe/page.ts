@@ -96,7 +96,10 @@ const plain = {
   refundReceiver: Address.zero,
 } as const;
 
-/** What cannot be done with the page: no such transaction, no such owner, or a node that does not answer. */
+/**
+ * What cannot be done with the page: no such transaction, no such owner, or a node that does not
+ * answer.
+ */
 export class TestSafeError extends Data.TaggedError("TestSafeError")<{
   readonly message: string;
 }> {}
@@ -110,11 +113,16 @@ export interface Options {
    * it. Default: the first account of the node.
    */
   readonly owners?: ReadonlyArray<Address.Address>;
-  /** How many of them have to sign. Default 1: a transaction is executed as soon as it is asked for. */
+  /**
+   * How many of them have to sign. Default 1: a transaction is executed as soon as it is asked for.
+   */
   readonly threshold?: number;
   /** Whoever looks at the page is no owner: every prompt is refused. Default `false`. */
   readonly readOnly?: boolean;
-  /** Messages are signed by a transaction, as a Safe with no off-chain signing does. Default `false`. */
+  /**
+   * Messages are signed by a transaction, as a Safe with no off-chain signing does. Default
+   * `false`.
+   */
   readonly signsOnChain?: boolean;
   /** The tokens `SafeApp.balances` gives beside ether, once the Safe has some. Default: none. */
   readonly tokens?: ReadonlyArray<Address.Address>;

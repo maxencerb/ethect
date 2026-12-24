@@ -40,8 +40,8 @@ import { type Error, Transport } from "../../transport/service.ts";
 import * as Refusals from "../refusals.ts";
 
 /**
- * What was accepted at a nonce. Its signed bytes, to be sent again if the node forgets it, unless it
- * did not go to the node: they are not the node's to have. Nor has it a hash when a program sent
+ * What was accepted at a nonce. Its signed bytes, to be sent again if the node forgets it, unless
+ * it did not go to the node: they are not the node's to have. Nor has it a hash when a program sent
  * it itself, at a nonce it had from `Nonces.use`.
  */
 export type Kept = {
@@ -93,8 +93,8 @@ export interface Counter {
   /** The first nonce above all that is known to be mined, unless the chain went back. */
   floor: number;
   /**
-   * The highest the floor ever was. Below it, a program was told once that what it sent is over, and
-   * may have signed it again: nothing is sent there in place of another, whatever a reorg does.
+   * The highest the floor ever was. Below it, a program was told once that what it sent is over,
+   * and may have signed it again: nothing is sent there in place of another, whatever a reorg does.
    */
   closed: number;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
@@ -334,12 +334,14 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
   return undefined;
 };
 
-/** How long what the node said of a transaction is good for: two looks of a wait, in milliseconds. */
+/**
+ * How long what the node said of a transaction is good for: two looks of a wait, in milliseconds.
+ */
 const SAID_FOR = 30_000;
 
 /**
- * What is known of a transaction that is in no block. What is at its nonce answers for it, itself or
- * what was sent in its place: one of the two is mined there, and that says what became of it.
+ * What is known of a transaction that is in no block. What is at its nonce answers for it, itself
+ * or what was sent in its place: one of the two is mined there, and that says what became of it.
  *
  * It answers for 30 seconds after the node took it or counted it. Then the wait asks the node
  * itself, by the hashes it has and by what is pending at the nonce: tx/wait/known.ts.
@@ -365,12 +367,12 @@ export const word = (
  * What a wait concluded of a transaction, and the nonce it had when it is kept here.
  *
  * What is kept at a nonce may be another transaction than the one waited for: its replacement, or
- * the one that was to replace it. It stays only when it is what is mined there. The program was told
- * that the payment is over, and may have signed it again.
+ * the one that was to replace it. It stays only when it is what is mined there. The program was
+ * told that the payment is over, and may have signed it again.
  */
 export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
-  // Lost, it takes what is kept at its nonce along, whatever that is: a wait that does not know of a
-  // raise asked for the first one, and the program may now sign the payment again. Not an
+  // Lost, it takes what is kept at its nonce along, whatever that is: a wait that does not know of
+  // a raise asked for the first one, and the program may now sign the payment again. Not an
   // authorization: it is no payment, and the transaction it is in still waits.
   const there = nonce === undefined ? undefined : counter.sent.get(nonce);
   const isLost = became === "lost" && there !== undefined && !("of" in there);
@@ -419,7 +421,8 @@ export const isRefused = (exit: Exit.Exit<unknown, unknown>): boolean =>
   });
 
 /**
- * Runs a send when its turn comes at each of its nonces. The turns go once nobody has or awaits one.
+ * Runs a send when its turn comes at each of its nonces. The turns go once nobody has or awaits
+ * one.
  *
  * The highest nonce is waited for first. A send that has its nonces may fill a hole below them, and
  * never above: no two of them wait for each other.
@@ -452,7 +455,8 @@ export type Sending<A extends Kept, E, R> = (
 
 /**
  * Sends something at a nonce when its turn comes, and keeps what was accepted. It takes `count`
- * nonces from there on. Nothing is sent when what is at one of them then is not what it `mayFollow`.
+ * nonces from there on. Nothing is sent when what is at one of them then is not what it
+ * `mayFollow`.
  *
  * What was kept there is forgotten first: from the moment something else may reach the node, the
  * old bytes may be a second payment.
@@ -499,10 +503,10 @@ const place = <A extends Kept, E, R>(
           const isOut = signed !== undefined && !isRefused(exit);
           if (isOut) doubt(counter);
           if (isOut && !isTooLow(exit)) {
-            // Cut short, and nobody knows whether it arrived. What replaces another is sent again if
-            // the node has not got it: at this nonce it is no second payment, and the first one must
-            // not come back. Anything else is not: a program whose timeout cut a payment may sign it
-            // again at the next nonce, and both would be paid.
+            // Cut short, and nobody knows whether it arrived. What replaces another is sent again
+            // if the node has not got it: at this nonce it is no second payment, and the first one
+            // must not come back. Anything else is not: a program whose timeout cut a payment may
+            // sign it again at the next nonce, and both would be paid.
             if (isInstead) return keep(counter, nonce, signed, count);
             // nor does anybody know which authorizations are there: the node says what follows
             for (const at of authorizedIn(counter, nonce)) counter.sent.delete(at);
@@ -598,7 +602,8 @@ const keep = (counter: Counter, nonce: number, sent: Kept, count: number): void 
   }
   // it takes the place of one that authorized more: nothing uses the nonces after its own
   unauthorize(counter, nonce, nonce + count);
-  // What is over is forgotten when the count is read: now and then, for a program that asks nothing.
+  // What is over is forgotten when the count is read: now and then, for a program that asks
+  // nothing.
   if (counter.sent.size % (2 * KEPT) === 0) doubt(counter);
 };
 

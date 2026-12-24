@@ -16,7 +16,9 @@ import { definitionOf as eventOf } from "./event.ts";
 import { TypeId as FnTypeId, type Rules } from "./function.ts";
 import { type Again, isOverloaded, TypeId as Shared, variantsOf } from "./overload.ts";
 
-/** What a record holds under a key: a function, a name several functions share, an event, an error. */
+/**
+ * What a record holds under a key: a function, a name several functions share, an event, an error.
+ */
 export type Definition = Fn.Any | ((...args: ReadonlyArray<any>) => unknown) | Ev.Any | Err.Any;
 
 export type Definitions = Readonly<Record<string, Definition>>;
@@ -34,7 +36,10 @@ const isDefinition = (value: unknown): value is Definition =>
 /** The prefix of a key that holds a definition under its kind: `event Paused(address)`. */
 const KIND = /^(?:function|event|error) /;
 
-/** The name a key is of: `transfer` for `transfer`, `transfer(address,uint256)` and `function transfer(…)`. */
+/**
+ * The name a key is of: `transfer` for `transfer`, `transfer(address,uint256)` and
+ * `function transfer(…)`.
+ */
 const nameOf = (key: string): string => {
   const bare = key.replace(KIND, "");
   const parenthesis = bare.indexOf("(");

@@ -16,7 +16,9 @@ import type { Error } from "../transport/service.ts";
 import { txRevertedOf } from "./schemas.ts";
 import type { Pending, RevertedSchema, Transactions } from "./Tx.ts";
 
-/** Why a call reverted, in a sentence: the message of the reason when it has one, its tag otherwise. */
+/**
+ * Why a call reverted, in a sentence: the message of the reason when it has one, its tag otherwise.
+ */
 const named = (reason: unknown): string => {
   if (Predicate.isTagged(reason, "RevertUnknown")) {
     return ` ${unread((reason as unknown as Revert.Unknown).data)}`;
@@ -59,8 +61,8 @@ const sentences = ({ replay, hint }: Unsure, likely: unknown): ReadonlyArray<str
 };
 
 /**
- * Error: a transaction reverted in its block, and nobody can say for sure why. It was run again on the
- * state before its block and on the state after it: a reason is given when both revert alike.
+ * Error: a transaction reverted in its block, and nobody can say for sure why. It was run again on
+ * the state before its block and on the state after it: a reason is given when both revert alike.
  *
  * - `"inconclusive"`: the two did not do the same, neither reverts, or its receipt says that it did
  *   something else.
@@ -170,8 +172,8 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   }
 
   /**
-   * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`: the errors
-   * are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
+   * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`:
+   * the errors are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
    * machinery of custom errors. Read back, it is a `Tx.Reverted`, and its reason an instance of
    * its class. A reason the list does not name is written as `Revert.Unknown`, with its revert
    * data.
@@ -184,9 +186,9 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
 }
 
 /**
- * Error: what was sent will not be mined, and a chain proves it: another transaction took its nonce, in a
- * block as deep as `confirmations` asks. What `receipts` does not show as a success can be signed
- * again, and is then sent once.
+ * Error: what was sent will not be mined, and a chain proves it: another transaction took its
+ * nonce, in a block as deep as `confirmations` asks. What `receipts` does not show as a success can
+ * be signed again, and is then sent once.
  *
  * - `"replaced"`: what took its nonce does something else.
  * - `"cancelled"`: what took its nonce does nothing: no ether and no data, to the account itself.
@@ -257,18 +259,18 @@ const lostBecause = (lost: TxLost): string => {
 };
 
 /**
- * Error: nobody knows how it ended. What was sent may still be mined, or be in a block already under
- * another hash, sped up in the wallet. Signing again may send it twice: look in the wallet first.
- * With a key of this program, send it again at its `nonce`: two transactions at one nonce are never
- * both mined.
+ * Error: nobody knows how it ended. What was sent may still be mined, or be in a block already
+ * under another hash, sped up in the wallet. Signing again may send it twice: look in the wallet
+ * first. With a key of this program, send it again at its `nonce`: two transactions at one nonce
+ * are never both mined.
  *
  * - `"unanswered"`: nobody answered. With a `pending`, wait for it again: it may be in a block.
  *   Without one, a wallet did not say whether it sent a transaction, and knows no id of it.
  * - `"unknownTransaction"`: the node never heard of the transaction, or forgot it.
  * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
  *   does the same.
- * - `"unknownBatch"`: the signer does not know the batch, gave up on it, or cannot be asked for one.
- *   Or it says that the calls reverted, and the transactions it names are successes.
+ * - `"unknownBatch"`: the signer does not know the batch, gave up on it, or cannot be asked for
+ *   one. Or it says that the calls reverted, and the transactions it names are successes.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -286,8 +288,9 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   /** What took its nonce, when that was found. */
   readonly replacedBy?: Hash.Hash;
   /**
-   * Its nonce, when a local signer sent it and the node has not got it: said by the `pending`, or by
-   * the signer when a hash was waited for on its transport. Sending again at it, with `fields: { nonce }`, never pays twice.
+   * Its nonce, when a local signer sent it and the node has not got it: said by the `pending`, or
+   * by the signer when a hash was waited for on its transport. Sending again at it, with
+   * `fields: { nonce }`, never pays twice.
    */
   readonly nonce?: number;
   /**
@@ -381,8 +384,8 @@ export class TxNoContract extends Data.TaggedError("TxNoContract")<{
 }> {}
 
 /**
- * Error: a list was stopped half way. The calls before `failedAt` went out, and that one did not. Wait
- * for `sent`, then send the calls from `failedAt` on.
+ * Error: a list was stopped half way. The calls before `failedAt` went out, and that one did not.
+ * Wait for `sent`, then send the calls from `failedAt` on.
  *
  * After `Tx.speedUp` or `Tx.cancel`, a part of the transactions were replaced, and one was not.
  * Every call went out long before: `failedAt` is their number, and no call is left to send.

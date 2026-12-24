@@ -303,7 +303,9 @@ export const make = Effect.fnUntraced(function* (options: {
     ).pipe(Effect.uninterruptible);
   });
 
-  /** Nobody shows the button. Somebody has a moment to, or what waits for it would wait for ever. */
+  /**
+   * Nobody shows the button. Somebody has a moment to, or what waits for it would wait for ever.
+   */
   const unheard = Effect.suspend(() => {
     if (waiting === undefined || listeners > 0) return Effect.void;
     const mine = ++alone;

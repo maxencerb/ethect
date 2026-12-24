@@ -81,7 +81,8 @@ const attempt = Effect.fnUntraced(function* (withdrawal: Withdrawal, { at, index
   const [stored] = proof.storageProof;
   if (claimed !== root || stored === undefined) return undefined;
   // what the proof holds is read, and not what the node wrote beside it. The portal reads the same
-  // nodes, with those that are inside of another one as entries of their own: as they are given here
+  // nodes, with those that are inside of another one as entries of their own: as they are given
+  // here
   const found = Trie.slot(proof.storageHash, Bytes.fromDigits(slot, 2), stored.proof);
   if (Result.isFailure(found)) return yield* slotInvalid(MESSAGE_PASSER, slot, found.failure.why);
   if (found.success.value !== 1n) return number < blockNumber ? undefined : number;

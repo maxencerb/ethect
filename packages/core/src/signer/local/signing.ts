@@ -51,11 +51,11 @@ export const signTypedData = (
   );
 
 /**
- * The fields of a transaction in which `from` delegates too (EIP-7702). They hold the authorization,
- * signed for the nonce after the transaction's and after those of the list, and what is decided
- * before it is signed: the nonce, the fees, and the gas that the call takes with the code the
- * account will have. So nothing is signed for a call that would revert, and the sender has nothing
- * left to ask.
+ * The fields of a transaction in which `from` delegates too (EIP-7702). They hold the
+ * authorization, signed for the nonce after the transaction's and after those of the list, and what
+ * is decided before it is signed: the nonce, the fees, and the gas that the call takes with the
+ * code the account will have. So nothing is signed for a call that would revert, and the sender has
+ * nothing left to ask.
  */
 const delegating = Effect.fnUntraced(function* (
   from: Address.Address,

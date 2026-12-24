@@ -12,10 +12,14 @@ export type Types = TypedData["types"];
 /** A type that is an array: what it is an array of, and how many when that is fixed. */
 export const ARRAY_REGEXP = /^(.+)\[(\d*)\]$/;
 
-/** The pairs of brackets of an array, from the first one: it is tried at one place, however long the type is. */
+/**
+ * The pairs of brackets of an array, from the first one: it is tried at one place, however long the
+ * type is.
+ */
 const BRACKETS_REGEXP = /^(?:\[\d*\])+$/;
 const NAME_REGEXP = /^[A-Za-z0-9_$:]+$/;
-// What reads as a type of Solidity, sizes that do not exist included: others would read `uint7` as one.
+// What reads as a type of Solidity, sizes that do not exist included: others would read `uint7` as
+// one.
 const SOLIDITY_REGEXP = /^(address|bool|string|(u?int|bytes)\d*)$/;
 
 /**

@@ -64,7 +64,10 @@ export interface Info {
   readonly modules: ReadonlyArray<Address.Address>;
   /** The contract that checks each transaction before and after. */
   readonly guard?: Address.Address;
-  /** The contract that answers for the Safe what it does not answer itself, such as whether it signed. */
+  /**
+   * The contract that answers for the Safe what it does not answer itself, such as whether it
+   * signed.
+   */
   readonly fallbackHandler?: Address.Address;
 }
 
@@ -73,8 +76,8 @@ export interface Progress {
   /** What the owners sign. It is no transaction hash: a node has never heard of it. */
   readonly safeTxHash: Hash.Hash;
   /**
-   * Its place in the queue: a Safe executes its transactions in the order of their nonces. One sent at
-   * once with no nonce given was made for this one, and may run at a later one.
+   * Its place in the queue: a Safe executes its transactions in the order of their nonces. One sent
+   * at once with no nonce given was made for this one, and may run at a later one.
    */
   readonly nonce: number;
   /** How many owners have to sign it. */
@@ -112,7 +115,10 @@ export interface Missing extends Progress {
 
 // --- a transaction --------------------------------------------------------------
 
-/** One thing a Safe does: a call to a contract, ether sent, or the code of a contract run as the Safe. */
+/**
+ * One thing a Safe does: a call to a contract, ether sent, or the code of a contract run as the
+ * Safe.
+ */
 export interface Action {
   readonly to: Address.Address;
   readonly value: bigint;
@@ -126,9 +132,13 @@ export interface Action {
 
 /** What the owners sign: the ten fields of a transaction. */
 export interface Fields extends Action {
-  /** Gas set aside for the calls. When it or `gasPrice` is not 0, calls that fail use up the nonce. */
+  /**
+   * Gas set aside for the calls. When it or `gasPrice` is not 0, calls that fail use up the nonce.
+   */
   readonly safeTxGas: bigint;
-  /** The next four are a {@link Refund}, when `gasPrice` is not 0. {@link prepare} asks for none. */
+  /**
+   * The next four are a {@link Refund}, when `gasPrice` is not 0. {@link prepare} asks for none.
+   */
   readonly baseGas: bigint;
   readonly gasPrice: bigint;
   readonly gasToken: Address.Address;
@@ -199,8 +209,8 @@ export const rejection: (transaction: Transaction) => Effect.Effect<Transaction,
  * program that prints them all hides nothing.
  *
  * The calls come first, in their order, with the names of the functions they call: those of the
- * contracts given, each at its address, and those of the Safe itself. A call to anything else has no
- * `name`. When somebody asked for a refund, it is the last entry.
+ * contracts given, each at its address, and those of the Safe itself. A call to anything else has
+ * no `name`. When somebody asked for a refund, it is the last entry.
  *
  * It asks nothing, and never fails: a call whose bytes are not exactly what its function writes
  * has no name either.
@@ -292,8 +302,8 @@ export const sign: (
 
 /**
  * Leaves a transaction and its signatures to the other owners. One that the queue has already gets
- * the signatures that are new. It gives what `Tx.wait` and {@link status} take, also when the answer
- * of the queue was lost: a failure says that the queue does not have it.
+ * the signatures that are new. It gives what `Tx.wait` and {@link status} take, also when the
+ * answer of the queue was lost: a failure says that the queue does not have it.
  */
 export const propose: (
   transaction: Transaction,
@@ -326,8 +336,8 @@ export const nextNonce: (
 
 /**
  * Runs a transaction that enough owners signed. Any account may: whoever sends it pays. Hashes
- * approved on chain count. It gives what the sender answered, for `Tx.wait`: {@link status} says what
- * became of the calls.
+ * approved on chain count. It gives what the sender answered, for `Tx.wait`: {@link status} says
+ * what became of the calls.
  */
 export const execute: (
   transaction: Transaction,
@@ -339,7 +349,9 @@ export const execute: (
      * signature is missing. Without it, a transaction that lacks a signature is not sent.
      */
     readonly approve?: boolean;
-    /** Approves a transaction that has a {@link Refund} too. What the owners signed needs no word. */
+    /**
+     * Approves a transaction that has a {@link Refund} too. What the owners signed needs no word.
+     */
     readonly refund?: boolean;
   },
 ) => Effect.Effect<
@@ -367,8 +379,8 @@ export interface Submitted {
   /** What the owners sign: for a link to Safe{Wallet}, or to find it in the queue. */
   readonly safeTxHash: Hash.Hash;
   /**
-   * Its place in the queue. Absent when it was sent at once and you gave no nonce: another transaction
-   * may get in before it.
+   * Its place in the queue. Absent when it was sent at once and you gave no nonce: another
+   * transaction may get in before it.
    */
   readonly nonce?: number;
   /** The Safe when it was made: its nonce, at a block. What it ran since is counted from there. */
@@ -505,7 +517,9 @@ export const fromJson: (text: string) => Effect.Effect<Transaction, SafeError> =
 
 // --- a new Safe -----------------------------------------------------------------------
 
-/** What a new Safe is made of. Its address is made of all of it: change anything, and it is another. */
+/**
+ * What a new Safe is made of. Its address is made of all of it: change anything, and it is another.
+ */
 export interface Setup {
   readonly owners: ReadonlyArray<Address.Address>;
   /** How many of them have to sign. */

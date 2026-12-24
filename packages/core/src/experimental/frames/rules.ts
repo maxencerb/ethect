@@ -123,7 +123,9 @@ const ofFrame = (
 
 const isExpiry = ({ mode, target }: Frame) => mode === "verify" && target === EXPIRY_VERIFIER;
 
-/** The rules of the transaction itself. Those on its gas are asked once its frames are known good. */
+/**
+ * The rules of the transaction itself. Those on its gas are asked once its frames are known good.
+ */
 const ofWhole = (tx: Unsigned | Signed): Problem => {
   const { chainId, nonce, sender, frames, maxFee, maxPriorityFeePerGas } = tx;
   const total = frames.length + tx.proofs.length;

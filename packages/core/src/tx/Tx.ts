@@ -264,8 +264,9 @@ export interface Transactions {
    */
   readonly contents?: ReadonlyArray<Hash.Hash>;
   /**
-   * What was sent last at each nonce, with the `fields` beside it: what {@link speedUp} sends again.
-   * After {@link cancel}, it is the cancellation. Only a signer that signs in the program says it.
+   * What was sent last at each nonce, with the `fields` beside it: what {@link speedUp} sends
+   * again. After {@link cancel}, it is the cancellation. Only a signer that signs in the program
+   * says it.
    */
   readonly calls?: ReadonlyArray<Call.Encoded>;
   readonly from: Address.Address;
@@ -296,7 +297,8 @@ export interface Handle {
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give.
+   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
+   * give.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
@@ -409,12 +411,18 @@ export declare namespace pendingSchema {
  */
 export const pendingSchema: pendingSchema = pending;
 
-/** The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or of a plain revert. */
+/**
+ * The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or
+ * of a plain revert.
+ */
 export interface ReasonEncoded {
   readonly _tag: string;
 }
 
-/** A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a decimal string. */
+/**
+ * A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a
+ * decimal string.
+ */
 export interface RevertedEncoded {
   readonly _tag: "TxReverted";
   readonly reason: ReasonEncoded;

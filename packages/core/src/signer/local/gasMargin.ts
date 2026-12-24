@@ -36,7 +36,10 @@ const WHOLE = 10_000n;
 /** The highest margin there is, a thousand times what was measured: `Infinity` is that. */
 const HIGHEST = 1000;
 
-/** The margin in those parts. What is no share of anything, a negative number or `NaN`, adds nothing. */
+/**
+ * The margin in those parts. What is no share of anything, a negative number or `NaN`, adds
+ * nothing.
+ */
 const parts = (margin: number): bigint =>
   margin > 0 ? BigInt(Math.round(Math.min(margin, HIGHEST) * Number(WHOLE))) : 0n;
 

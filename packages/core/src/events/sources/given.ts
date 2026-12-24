@@ -31,7 +31,10 @@ export type Told = Log.Log | Range | Again;
 
 /** What a source remembers of the logs it gave. */
 export interface Given {
-  /** The ends a reading goes on from. Until it is over, a log the node tells says nothing of the blocks before it. */
+  /**
+   * The ends a reading goes on from. Until it is over, a log the node tells says nothing of the
+   * blocks before it.
+   */
   readonly ends: () => Blocks;
   /**
    * The logs to give for what the source was told, each one once.
@@ -64,7 +67,10 @@ export const from = (fromBlock: bigint): Given => {
   let done = fromBlock - 1n;
   /** The ends of the last ranges that were read. */
   let read: Blocks = [];
-  /** Where the reading under way started, and the logs it took back: a node may tell of them only then. */
+  /**
+   * Where the reading under way started, and the logs it took back: a node may tell of them only
+   * then.
+   */
   let under: Blocks | undefined;
   const gone = new Map<string, bigint>();
 

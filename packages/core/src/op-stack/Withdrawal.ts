@@ -95,7 +95,9 @@ export interface Game {
   readonly address: Address.Address;
   /** Its kind. Open: a chain may move to another one. */
   readonly type: number;
-  /** The output root it claims for the chain of the withdrawal. Nothing says yet that it is true. */
+  /**
+   * The output root it claims for the chain of the withdrawal. Nothing says yet that it is true.
+   */
   readonly root: Hash.Hash;
   /** What the claim is about: a block of the L2, or its last block at a time in Unix seconds. */
   readonly at:
@@ -498,12 +500,16 @@ export declare namespace schema {
   };
 }
 
-/** A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own. */
+/**
+ * A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own.
+ */
 export const schema: schema = stored;
 
 /** A withdrawal as text. It cannot fail. */
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
-/** The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none. */
+/**
+ * The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none.
+ */
 export const fromJson = (stored: string | null | undefined): Option.Option<Withdrawal> =>
   text.fromJson(stored);

@@ -41,7 +41,9 @@ const request = (
 
 /** An address given code that fails at once, and so uses every gas it is given. */
 const BURNER = `0x${"fe".repeat(20)}` as Address.Address;
-/** More than most calls add in state, and little enough for 61 of them: a node caps a simulation. */
+/**
+ * More than most calls add in state, and little enough for 61 of them: a node caps a simulation.
+ */
 const BURNED = 500_000n;
 const burn: TransactionRequest.TransactionRequest = { from: BURNER, to: BURNER, gas: BURNED };
 const burning = { stateOverrides: { [BURNER]: { code: "0xfe" } } } as const;

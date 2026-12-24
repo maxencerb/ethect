@@ -187,7 +187,8 @@ export const metamask: Extension = {
           await byTestId(prompts, "connect-more-accounts-button").click();
           both = true;
         }
-        // The window that connects may come between the look above and this one: it is for the next.
+        // The window that connects may come between the look above and this one: it is for the
+        // next.
         const yes = both ? YES : YES.filter((id) => id !== CONNECT);
         await clickAny(prompts, answer === "yes" ? yes : NO);
       },

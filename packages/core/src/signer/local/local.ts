@@ -122,7 +122,10 @@ const isOpen = ({ gas, gasPrice, maxFeePerGas, maxPriorityFeePerGas }: Tx.Fields
   gas === undefined ||
   (gasPrice === undefined && (maxFeePerGas === undefined || maxPriorityFeePerGas === undefined));
 
-/** The `Sender` of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
+/**
+ * The `Sender` of an account that signs with `signatures`, and hands out its nonces with
+ * `options.nonces`.
+ */
 export const sender = (
   signatures: Signatures,
   { nonces = Nonces.serial }: LocalOptions = {},
@@ -233,7 +236,9 @@ export const sender = (
         const counter = yield* Counter.of(address, transaction.chainId);
         const shown = yield* toTheNode;
         const content = contentOf(transaction);
-        /** What is kept of it. In doubt, the next look sends it again if the node has not got it. */
+        /**
+         * What is kept of it. In doubt, the next look sends it again if the node has not got it.
+         */
         const kept = (hash: Hash.Hash, raw: Hex.Hex, isTaken: boolean, now: number) =>
           shown
             ? { content, hash, raw, at: isTaken ? now : Number.NEGATIVE_INFINITY }
@@ -390,7 +395,9 @@ export const sender = (
           ? yield* ready(at === undefined ? at : { nonce: at - signs }, looking)
           : yield* Effect.as(looking, []);
 
-      /** The first transaction, in which the account delegates: prepared once its nonce is known. */
+      /**
+       * The first transaction, in which the account delegates: prepared once its nonce is known.
+       */
       const delegating = (delegate: NonNullable<typeof wanted>) =>
         Effect.fnUntraced(function* (nonce: number) {
           const measured = yield* ready({ nonce, code: toCode(delegate.address) });

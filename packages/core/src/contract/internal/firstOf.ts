@@ -187,7 +187,9 @@ export const firstOf = (
     return decoded;
   };
 
-  /** The bytes of an answer: those of the first function that can return it, else as the last fails. */
+  /**
+   * The bytes of an answer: those of the first function that can return it, else as the last fails.
+   */
   const encode = (answer: unknown) => {
     let encoded = encodeOutput(first, answer);
     for (let index = 1; index < functions.length && Result.isFailure(encoded); index++) {

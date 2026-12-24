@@ -44,7 +44,10 @@ import { Delegating, Options } from "./options.ts";
 import type { Cost, EstimatedFields, EstimateOptions, Fields } from "./Tx.ts";
 import { measured } from "./why.ts";
 
-/** What a node says of an account it would not run the calls for: a refusal, or a revert that says nothing. */
+/**
+ * What a node says of an account it would not run the calls for: a refusal, or a revert that says
+ * nothing.
+ */
 const mayBeFunds = (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
   error._tag === "RpcError" || (error._tag === "EstimateReverted" && (error.data ?? "0x") === "0x");
 

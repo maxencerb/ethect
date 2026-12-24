@@ -119,7 +119,10 @@ export const failing = (kind: Kind, name: string, reason: string): Declared =>
     ? { kind, define: failingFunction(name, reason) }
     : declare[kind](name, { [kind]: refused(reason) });
 
-/** The list an item holds under `key`. None for what is no list: an absent one is empty when `optional`. */
+/**
+ * The list an item holds under `key`. None for what is no list: an absent one is empty when
+ * `optional`.
+ */
 const listAt = (
   item: object,
   key: string,

@@ -65,7 +65,9 @@ const bytesHash = (name: string, hex: Hex.Hex): Hashed<Hash.Hash> =>
 
 // keccak256("PaymasterSignature")[:8], which ends `paymasterAndData` when a signature is in it
 const PAYMASTER_SIGNATURE = "0x22e325a297439656";
-/** The paymaster and its limits, then the length and the mark of a signature: the least there is. */
+/**
+ * The paymaster and its limits, then the length and the mark of a signature: the least there is.
+ */
 const SHORTEST = 2 + (52 + 2 + 8) * 2;
 
 /** What the account signs of `paymasterAndData` in 0.9: all of it but the paymaster's signature. */

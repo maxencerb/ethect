@@ -106,7 +106,9 @@ export class Sidecar {
     );
   }
 
-  /** Why no node takes it, whatever the transaction. Whether the proofs hold is for the node to say. */
+  /**
+   * Why no node takes it, whatever the transaction. Whether the proofs hold is for the node to say.
+   */
   get problem(): string | undefined {
     const { blobs, commitments, proofs } = this;
     // one that was stored and is read again may be anything

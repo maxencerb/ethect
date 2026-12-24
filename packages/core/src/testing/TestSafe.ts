@@ -9,8 +9,8 @@
  *
  * With `queue` for `SafeQueue`, `Safe.waiting` and `Safe.changes` read what the owners were asked.
  *
- * The page has one window, as the real one. A prompt that comes while it is open discards the one in
- * it, and hears itself that it was rejected.
+ * The page has one window, as the real one. A prompt that comes while it is open discards the one
+ * in it, and hears itself that it was rejected.
  */
 import { Effect, Layer, type Scope } from "effect";
 import type * as Address from "../primitives/Address.ts";

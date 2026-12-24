@@ -30,9 +30,14 @@ export { signedSchema } from "./signed.ts";
 export { signIn } from "./signIn.ts";
 export { verify } from "./verify.ts";
 
-/** What a sign-in message says. `Siwe.make` writes it, and fails on what EIP-4361 does not allow. */
+/**
+ * What a sign-in message says. `Siwe.make` writes it, and fails on what EIP-4361 does not allow.
+ */
 export interface Fields {
-  /** The host that asks, with its port when it has one: `location.host`. Wallets compare it with the page. */
+  /**
+   * The host that asks, with its port when it has one: `location.host`. Wallets compare it with the
+   * page.
+   */
   readonly domain: string;
   /** The account that signs in. */
   readonly address: Address.Address;
@@ -84,7 +89,10 @@ export type Failure = SiweMalformed | SignerRejected | SignerError;
  * refuses every message.
  */
 export interface Expected {
-  /** The host of your site, with its port when it has one. It comes from your settings, never from the request. */
+  /**
+   * The host of your site, with its port when it has one. It comes from your settings, never from
+   * the request.
+   */
   readonly domain: string;
   /** What the user signs in to. */
   readonly uri?: string;

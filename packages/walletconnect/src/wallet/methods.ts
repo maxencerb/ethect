@@ -1,8 +1,8 @@
 /**
  * The methods `Wallet.handle` answers, which a session has unless the wallet says otherwise.
  *
- * `eth_sign` is not one of them: it signs any 32 bytes, a transaction included, and shows nothing of
- * them. `personal_sign` does what an app needs of it.
+ * `eth_sign` is not one of them: it signs any 32 bytes, a transaction included, and shows nothing
+ * of them. `personal_sign` does what an app needs of it.
  */
 export const methods: ReadonlyArray<string> = [
   "eth_accounts",

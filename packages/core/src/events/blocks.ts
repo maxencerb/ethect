@@ -28,7 +28,10 @@ export const remembered = 64;
 
 export { numberOf };
 
-/** A block as a request for logs names an end of its range: one named by an object is read for its number. */
+/**
+ * A block as a request for logs names an end of its range: one named by an object is read for its
+ * number.
+ */
 export const bound = (
   block: BlockId.BlockId | undefined,
 ): Effect.Effect<bigint | BlockId.Tag | undefined, Error, Transport> =>
@@ -118,7 +121,10 @@ export const standing = Effect.fnUntraced(function* <E, R>(
   return [];
 });
 
-/** Where to read from when no block remembered stands: as far back as a reorg is followed, before the oldest. */
+/**
+ * Where to read from when no block remembered stands: as far back as a reorg is followed, before
+ * the oldest.
+ */
 export const wellBefore = (oldest: Block): bigint => {
   const before = oldest.number - BigInt(remembered);
   return before < 0n ? 0n : before;

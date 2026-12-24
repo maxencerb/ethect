@@ -20,24 +20,22 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Clock, Deferred, Effect, Queue, type Scope } from "effect";
 import * as Socket from "effect/socket/Socket";
 import * as Read from "../protocol/read.ts";
+import { BATCH, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
 import type { Exchange, Kept, Problem } from "./exchange.ts";
-import type { Limits } from "./RelayServer.ts";
+import type { Wire } from "./wire.ts";
 
 /** The longest frame that is read, in characters. */
-const LONGEST = 1_000_000;
-/** The most topics of one request. */
-const BATCH = 500;
+const FRAME = 1_000_000;
 /** The shortest and the longest time a message may ask to be kept for, in seconds. */
 const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
-/** How often a quiet client hears something. The official SDK leaves after 35 seconds of silence. */
+/**
+ * How often a quiet client hears something. The official SDK leaves after 35 seconds of silence.
+ */
 const BEAT = "30 seconds";
 /** The characters of a frame that count for a request more: a long one takes longer to read. */
-const EACH = 20_000;
+const WEIGHT = 20_000;
 /** How much may wait in the memory of a socket for a client to read it, in bytes. */
 const UNREAD = 8_000_000;
-
-/** The longest message, in characters: a request, or anything else. */
-const [REQUEST, OTHER] = [399_000, 106_496];
 
 const refuse = (code: number, message: string, data?: string): Problem => ({
   code,
@@ -55,7 +53,8 @@ const frame = (id: string, more: object) =>
  * answer digit by digit: as a number of JavaScript, the last ones would be lost.
  */
 const idOf = (id: unknown, text: string): string | undefined => {
-  if (typeof id === "string") return /^\d+$/.test(id) ? id : undefined;
+  // zeros before it would make an answer that is no JSON
+  if (typeof id === "string") return /^(?:0|[1-9]\d*)$/.test(id) ? id : undefined;
   if (typeof id !== "number" || id < 0 || !Number.isInteger(id)) return undefined;
   if (Number.isSafeInteger(id)) return String(id);
   for (const [, digits] of text.matchAll(/"id"\s*:\s*(\d+)/g)) {
@@ -64,29 +63,16 @@ const idOf = (id: unknown, text: string): string | undefined => {
   return undefined;
 };
 
-/** The topics a request names, by its method. */
-const topicsOf = (method: unknown, params: { readonly [key: string]: unknown }): unknown => {
-  switch (method) {
-    case "irn_publish":
-    case "irn_subscribe":
-    case "irn_unsubscribe":
-    case "irn_fetchMessages":
-      return [params["topic"]];
-    case "irn_batchSubscribe":
-    case "irn_batchFetchMessages":
-      return params["topics"];
-    case "irn_batchUnsubscribe":
-      return Read.items(params["subscriptions"]).map((one) => Read.fields(one)["topic"]);
-    case "wc_proposeSession":
-      return [params["pairingTopic"]];
-    case "wc_approveSession":
-      return [params["sessionTopic"], params["pairingTopic"]];
-    default:
-      return undefined;
-  }
-};
+type Params = { readonly [name: string]: unknown };
 
-/** The same, in lowercase, or why they are none. */
+/** What a method does with the topics it names. */
+interface Method {
+  readonly topics: (params: Params) => unknown;
+  /** Its result, or why there is none. */
+  readonly run: (names: readonly [string, string], params: Params) => object;
+}
+
+/** The topics of a request, in lowercase, or why they are none. */
 const namesOf = (topics: unknown): ReadonlyArray<string> | Problem => {
   if (!Array.isArray(topics) || topics.some((name) => typeof name !== "string")) return UNREADABLE;
   if (topics.length === 0) return refuse(-32600, "The batch contains no items", "BatchEmpty");
@@ -102,19 +88,18 @@ const namesOf = (topics: unknown): ReadonlyArray<string> | Problem => {
 const followed = (client: string, topic: string) => bytesToHex(sha256(utf8ToBytes(topic + client)));
 
 export const serve = ({
-  behind,
   client,
   exchange,
   limits,
   socket,
+  wire,
 }: {
   readonly socket: Socket.Socket;
   /** The id of the client. */
   readonly client: string;
   readonly exchange: Exchange;
-  readonly limits: Limits & { readonly requestsPerSecond: number };
-  /** How much waits in the memory of the socket, where the platform says it. */
-  readonly behind: () => number;
+  readonly limits: { readonly message: number | undefined; readonly requestsPerSecond: number };
+  readonly wire: Wire;
 }): Effect.Effect<void, Socket.SocketError, Scope.Scope> =>
   Effect.gen(function* () {
     const clock = yield* Clock.clockWith(Effect.succeed);
@@ -154,12 +139,12 @@ export const serve = ({
     /** Leaves a message in a topic, or says why it does not. */
     const publish = (
       topic: string,
-      { attestation, message, ttl: asked }: { readonly [key: string]: unknown },
+      { attestation, message, ttl: asked }: Params,
       tag: number | undefined,
     ): Problem | undefined => {
       const ttl = Read.count(asked);
       if (typeof message !== "string" || ttl === undefined || tag === undefined) return UNREADABLE;
-      const most = limits.message ?? (tag === 1108 ? REQUEST : OTHER);
+      const most = limits.message ?? (tag === 1108 ? LONGEST : LONGEST_OTHER);
       if (message.length > most) {
         const why = `Message: PayloadSizeLimitExceeded(${most})`;
         return refuse(-32600, why, "PayloadSizeExceeded");
@@ -170,44 +155,65 @@ export const serve = ({
       return exchange.publish(peer, { topic, message, tag, ...proof }, ttl, now());
     };
 
-    /** What a request comes to: a result, or why there is none. */
-    const answer = (
-      method: string,
-      params: { readonly [key: string]: unknown },
-      names: ReadonlyArray<string>,
-    ): unknown => {
-      const done = { result: true };
-      const [name, other] = names as [string, string];
-      switch (method) {
-        case "irn_publish":
-          return publish(name, params, Read.count(params["tag"])) ?? done;
-        case "irn_subscribe":
-        case "irn_batchSubscribe": {
-          const ids = names.map((name) => followed(client, name));
-          const result = method === "irn_subscribe" ? ids[0] : ids;
-          return exchange.follow(peer, names, now()) ?? { result };
-        }
-        case "irn_unsubscribe":
-        case "irn_batchUnsubscribe":
-          for (const name of names) exchange.leave(peer, name, now());
-          return done;
-        case "wc_proposeSession": {
-          const proposal = { ...params, message: params["sessionProposal"] };
-          return exchange.follow(peer, [name], now()) ?? publish(name, proposal, 1100) ?? done;
-        }
-        case "wc_approveSession": {
-          const { sessionProposalResponse, sessionSettlementRequest, ttl } = params;
-          return (
-            exchange.follow(peer, [name], now()) ??
-            publish(name, { ttl, message: sessionSettlementRequest }, 1102) ??
-            publish(other, { ttl, message: sessionProposalResponse }, 1101) ??
-            done
-          );
-        }
-        default:
-          // to fetch messages gives none: they come to who follows the topic
-          return { result: { messages: [], hasMore: false } };
-      }
+    const done = { result: true };
+    const follow = (names: ReadonlyArray<string>) => exchange.follow(peer, names, now());
+    const leave = (names: ReadonlyArray<string>) => {
+      for (const name of names) exchange.leave(peer, name, now());
+      return done;
+    };
+    // what waits comes to who follows a topic, so there is nothing to fetch
+    const nothing = () => ({ result: { messages: [], hasMore: false } });
+    const one = ({ topic }: Params) => [topic];
+    const many = ({ topics }: Params) => topics;
+
+    const methods = new Map<unknown, Method>(
+      Object.entries<Method>({
+        irn_publish: {
+          topics: one,
+          run: ([name], params) => publish(name, params, Read.count(params["tag"])) ?? done,
+        },
+        irn_subscribe: {
+          topics: one,
+          run: ([name]) => follow([name]) ?? { result: followed(client, name) },
+        },
+        irn_batchSubscribe: {
+          topics: many,
+          run: (names) => follow(names) ?? { result: names.map((name) => followed(client, name)) },
+        },
+        irn_unsubscribe: { topics: one, run: ([name]) => leave([name]) },
+        irn_batchUnsubscribe: {
+          topics: ({ subscriptions }) =>
+            Read.items(subscriptions).map((it) => Read.fields(it)["topic"]),
+          run: leave,
+        },
+        irn_fetchMessages: { topics: one, run: nothing },
+        irn_batchFetchMessages: { topics: many, run: nothing },
+        wc_proposeSession: {
+          topics: ({ pairingTopic }) => [pairingTopic],
+          run: ([name], params) =>
+            follow([name]) ??
+            publish(name, { ...params, message: params["sessionProposal"] }, 1100) ??
+            done,
+        },
+        wc_approveSession: {
+          topics: ({ pairingTopic, sessionTopic }) => [sessionTopic, pairingTopic],
+          run: ([session, pairing], { sessionProposalResponse, sessionSettlementRequest, ttl }) =>
+            follow([session]) ??
+            publish(session, { ttl, message: sessionSettlementRequest }, 1102) ??
+            publish(pairing, { ttl, message: sessionProposalResponse }, 1101) ??
+            done,
+        },
+      }),
+    );
+
+    /** What a request comes to, and how many topics it names. */
+    const answer = (id: string, asked: unknown, params: Params): readonly [object, number] => {
+      const method = methods.get(asked);
+      const names = method === undefined ? UNREADABLE : namesOf(method.topics(params));
+      if (id.length < 16) return [refuse(-32600, "Invalid request ID", "InvalidRequestId"), 0];
+      if (method === undefined || "code" in names) return [names, 0];
+      // as many as the method names: `namesOf` read each of them
+      return [method.run(names as readonly [string, string], params), names.length];
     };
 
     /**
@@ -215,27 +221,18 @@ export const serve = ({
      * message was read is free.
      */
     const hear = (text: string): number => {
-      const parsed = Read.fields(text.length > LONGEST ? undefined : Read.json(text));
+      const parsed = Read.fields(text.length > FRAME ? undefined : Read.json(text));
       const { id: given, method, result } = parsed;
       const id = idOf(given, text);
       if (id !== undefined && method === undefined) {
         return result !== undefined && exchange.read(peer, Number(id), now()) ? 0 : 1;
       }
-      const params = Read.fields(parsed["params"]);
-      const names = namesOf(topicsOf(method, params));
-      const outcome =
-        id === undefined
-          ? UNREADABLE
-          : id.length < 16
-            ? refuse(-32600, "Invalid request ID", "InvalidRequestId")
-            : "code" in names
-              ? names
-              : answer(String(method), params, names);
+      const [outcome, count] =
+        id === undefined ? [UNREADABLE, 0] : answer(id, method, Read.fields(parsed["params"]));
       // what cannot be read is of no request: the id is lost
-      if (outcome === UNREADABLE) say(frame("0", { error: UNREADABLE }));
-      else
-        say(frame(id!, "code" in (outcome as object) ? { error: outcome } : (outcome as object)));
-      return "code" in names ? 1 : 1 + names.length / 10;
+      const under = id === undefined || outcome === UNREADABLE ? "0" : id;
+      say(frame(under, "code" in outcome ? { error: outcome } : outcome));
+      return 1 + count / 10;
     };
 
     // --- the connection -------------------------------------------------------------------------
@@ -260,8 +257,8 @@ export const serve = ({
       let at = now();
       while (true) {
         for (const text of yield* pull) {
-          left -= hear(text) + text.length / EACH;
-          if (behind() > UNREAD) yield* Deferred.succeed(ending, "This client does not read");
+          left -= hear(text) + text.length / WEIGHT;
+          if (wire.behind() > UNREAD) yield* Deferred.succeed(ending, "This client does not read");
           left = Math.min(
             limits.requestsPerSecond,
             left + ((now() - at) / 1000) * limits.requestsPerSecond,
@@ -272,10 +269,8 @@ export const serve = ({
         }
       }
     });
-    yield* Effect.raceFirst(
-      Effect.ignore(reading),
-      Effect.flatMap(Deferred.await(ending), (why) =>
-        Effect.ignore(writer.write(new Socket.CloseEvent(1008, why))),
-      ),
-    );
+    const why = yield* Effect.raceFirst(Effect.ignore(reading), Deferred.await(ending));
+    if (why === undefined) return;
+    yield* Effect.ignore(writer.write(new Socket.CloseEvent(1008, why)));
+    yield* wire.hangUp;
   });

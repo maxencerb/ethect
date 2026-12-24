@@ -14,8 +14,8 @@ export interface Failed {
 }
 
 /**
- * Gives the call that failed, as data for a report: that of a read, inside `Call.all` too, and that of
- * a `Tx.Reverted` whose call is known. None for a failure of the node, which every read of one
+ * Gives the call that failed, as data for a report: that of a read, inside `Call.all` too, and that
+ * of a `Tx.Reverted` whose call is known. None for a failure of the node, which every read of one
  * request shares, for several calls a wallet ran as one, and for an error read back from JSON.
  *
  * ```ts

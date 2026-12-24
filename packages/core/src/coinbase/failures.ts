@@ -31,7 +31,9 @@ export const internal = (message: string): Failure => ({ code: codes.InternalErr
 /** The same, before the wallet was asked: a payment was not sent. */
 export const unopened = (message: string): Failure => ({ ...internal(message), data: notSent });
 
-/** What the wallet itself refused. Its window is its own to close: the page closes it for the rest. */
+/**
+ * What the wallet itself refused. Its window is its own to close: the page closes it for the rest.
+ */
 export class Refused extends Data.TaggedError("Refused")<{ readonly failure: Failure }> {}
 
 /** An error of the wallet, as it sent it. One without a code or a message gets them. */

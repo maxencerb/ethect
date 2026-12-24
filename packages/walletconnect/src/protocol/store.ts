@@ -27,7 +27,10 @@ import { WalletConnectError } from "./errors.ts";
 /** A key: text in a store, and `Redacted` as soon as it is read. */
 export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
 
-/** The name of what an app gave an id, among the records of a session. It may be any text: its hash is the name. */
+/**
+ * The name of what an app gave an id, among the records of a session. It may be any text: its hash
+ * is the name.
+ */
 export const nameIn = (topic: string, id: string): string =>
   `${topic}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
 
@@ -37,15 +40,17 @@ export interface Collection<A> {
   /** The names of the records there are. */
   readonly names: Effect.Effect<ReadonlyArray<string>, WalletConnectError>;
   readonly has: (name: string) => Effect.Effect<boolean, WalletConnectError>;
-  /** A record, or `undefined` when there is none. One that does not read is removed: it has a key. */
+  /**
+   * A record, or `undefined` when there is none. One that does not read is removed: it has a key.
+   */
   readonly get: (name: string) => Effect.Effect<A | undefined, WalletConnectError>;
   readonly set: (name: string, record: A) => Effect.Effect<void, WalletConnectError>;
   readonly remove: (name: string) => Effect.Effect<void, WalletConnectError>;
 }
 
 /**
- * A failure of a store as it can be shown. What a driver gives as its own cause may hold what was to
- * be written, and that is a key: of it, the name stays, such as `QuotaExceededError`.
+ * A failure of a store as it can be shown. What a driver gives as its own cause may hold what was
+ * to be written, and that is a key: of it, the name stays, such as `QuotaExceededError`.
  */
 export const shown = ({ cause, key, message, method }: KeyValueStoreError): KeyValueStoreError =>
   new KeyValueStoreError({

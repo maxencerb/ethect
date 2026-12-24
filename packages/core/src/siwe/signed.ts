@@ -15,7 +15,10 @@ export const signedSchema: Schema.Codec<
  */
 export const MAX_SIGNATURE = 32_768;
 
-/** Whether something is whole bytes, and no more than a signature has. None at all is some contracts' own. */
+/**
+ * Whether something is whole bytes, and no more than a signature has. None at all is some
+ * contracts' own.
+ */
 export const isSignature = (value: unknown): value is Hex.Hex =>
   typeof value === "string" &&
   value.length <= 2 + 2 * MAX_SIGNATURE &&

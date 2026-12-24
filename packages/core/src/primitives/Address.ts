@@ -47,7 +47,10 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
   readonly message: string;
 }> {}
 
-/** The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped first. */
+/**
+ * The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped
+ * first.
+ */
 const checksums = Bounded.make<string, ChecksumAddress>(8192);
 
 // The digits as ASCII, and the checksum as it is written: one buffer of each, filled and read

@@ -34,8 +34,8 @@
  * the page closes        4900, for what was still asked
  * ```
  *
- * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own, with
- * which calls that fail are in a transaction that succeeds.
+ * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own,
+ * with which calls that fail are in a transaction that succeeds.
  */
 import { Clock, Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
 import { ask as isSigned } from "../../crypto/signature/account.ts";
@@ -131,7 +131,10 @@ const forgotten: Refusal = {
     "Safe{Wallet} was asked for something else before it answered this, and does not say whether it was signed: look there before you ask again",
 };
 
-/** Said of a prompt after one with no answer: Safe{Wallet} says "rejected" for it when that one is closed. */
+/**
+ * Said of a prompt after one with no answer: Safe{Wallet} says "rejected" for it when that one is
+ * closed.
+ */
 const unsure: Refusal = {
   code: codes.InternalError,
   message:
@@ -148,7 +151,9 @@ export const make: (
     // --- what it is allowed to ask -----------------------------------------------
 
     let deployed = false;
-    /** A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself. */
+    /**
+     * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself.
+     */
     const ready = Effect.suspend(() =>
       deployed
         ? Effect.void
@@ -188,8 +193,9 @@ export const make: (
      * for either, and an app that hears "rejected" has its user pay again.
      *
      * Two windows close with no answer: the one of a message signed on chain, and any whose owner
-     * chose "Add to batch". So one with no answer after a minute holds nothing back any more. A later
-     * prompt ends it, and is not said refused when what Safe{Wallet} closed may be the other one.
+     * chose "Add to batch". So one with no answer after a minute holds nothing back any more. A
+     * later prompt ends it, and is not said refused when what Safe{Wallet} closed may be the other
+     * one.
      */
     const prompt = Effect.fnUntraced(function* <A>(
       question: Effect.Effect<A, SafeAppError, SafeApp>,
@@ -449,8 +455,8 @@ export const make: (
       ),
     ]);
 
-    // It tells the app nothing: the Safe and its chain are the same for as long as the page is open,
-    // and another one reloads it.
+    // It tells the app nothing: the Safe and its chain are the same for as long as the page is
+    // open, and another one reloads it.
     const { provider } = yield* Made.make(
       (method, params) =>
         methods.get(method)?.(params) ??

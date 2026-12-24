@@ -1,4 +1,7 @@
-/** What the tests know of a wallet that is a browser extension: where it is released, and how it is used. */
+/**
+ * What the tests know of a wallet that is a browser extension: where it is released, and how it is
+ * used.
+ */
 import type { BrowserContext, Locator, Page } from "playwright";
 import type { Contract, Release } from "./Cache.ts";
 import type { Differences } from "../suite/expected.ts";

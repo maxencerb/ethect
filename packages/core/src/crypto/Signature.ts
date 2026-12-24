@@ -89,7 +89,9 @@ export const hashMessage = (
   message: string | { readonly raw: Hex.Hex },
 ): Effect.Effect<Hash.Hash, SignatureError> => Effect.fromResult(messageDigest(message));
 
-/** The digest of typed data as `Signer.signTypedData` and `eth_signTypedData_v4` sign it (EIP-712). */
+/**
+ * The digest of typed data as `Signer.signTypedData` and `eth_signTypedData_v4` sign it (EIP-712).
+ */
 export const hashTypedData = (data: Signer.TypedData): Effect.Effect<Hash.Hash, SignatureError> =>
   Effect.fromResult(typedDataDigest(data));
 

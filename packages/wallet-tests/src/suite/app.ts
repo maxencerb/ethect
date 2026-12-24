@@ -1,4 +1,7 @@
-/** The app under test: the layers a page would build, over whichever wallets and storage it is given. */
+/**
+ * The app under test: the layers a page would build, over whichever wallets and storage it is
+ * given.
+ */
 import { Block, Connection, Signer } from "@ethect/core";
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";

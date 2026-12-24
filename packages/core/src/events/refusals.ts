@@ -59,7 +59,9 @@ export const gateways: Readonly<Record<Gateway, string>> = {
   tenderly: "block range too large: maximum",
 };
 
-/** A range refused for its number of blocks, with the most the node reads at once when it says so. */
+/**
+ * A range refused for its number of blocks, with the most the node reads at once when it says so.
+ */
 export interface TooManyBlocks {
   readonly limit: bigint | undefined;
 }

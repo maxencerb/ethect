@@ -40,8 +40,8 @@ export interface Provider {
  * - A `TransportError` is code -32603 with its message. A defect is code -32603 too, and says its
  *   kind alone, since its message may hold a secret.
  * - What it needs comes from where `make` runs.
- * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener that
- *   throws keeps nothing from the others.
+ * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener
+ *   that throws keeps nothing from the others.
  * - Once the scope closes, the requests that wait are interrupted. They and all that come after are
  *   refused with 4900, and no effect runs.
  */

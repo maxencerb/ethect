@@ -21,7 +21,9 @@ const proven = (
         ),
   );
 
-/** The transaction with the proof of each prover, asked in turn: a device shows one thing at a time. */
+/**
+ * The transaction with the proof of each prover, asked in turn: a device shows one thing at a time.
+ */
 export const signed: (
   transaction: Unsigned,
 ) => Effect.Effect<Signed, FrameTxInvalid | SignerRejected | SignerError> = Effect.fnUntraced(

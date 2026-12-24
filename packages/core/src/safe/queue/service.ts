@@ -10,8 +10,9 @@ export class SafeQueue extends Context.Service<
   SafeQueue,
   {
     /**
-     * Keeps a transaction, or adds the signatures that are new to the one it has. A failure says that
-     * it does not have it: when it may, since an answer was lost, the failure has `mayHaveIt: true`.
+     * Keeps a transaction, or adds the signatures that are new to the one it has. A failure says
+     * that it does not have it: when it may, since an answer was lost, the failure has
+     * `mayHaveIt: true`.
      */
     readonly put: (entry: Entry) => Effect.Effect<void, SafeQueueError>;
     /** The transaction of a hash, or `"NotFound"`. */

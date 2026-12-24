@@ -91,7 +91,10 @@ const explained = {
   upgradeRejected: "The user refused the upgrade of the account that a batch needs",
 } as const;
 
-/** The rows an error code decides. A wallet that has no `wallet_sendCalls` is the one `unserved` tells. */
+/**
+ * The rows an error code decides. A wallet that has no `wallet_sendCalls` is the one `unserved`
+ * tells.
+ */
 const rows: Partial<Record<Code, keyof typeof explained>> = {
   UnsupportedChainId: "atomic",
   BundleTooLarge: "atomic",

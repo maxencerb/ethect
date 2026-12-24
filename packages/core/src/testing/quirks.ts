@@ -28,7 +28,9 @@ export interface Wallet {
   readonly known: Effect.Effect<ReadonlyArray<number>, Failure>;
   /** What it says of batches for an account: one that agreed to an upgrade has it. */
   readonly statusOf: (account: Address.Address) => Atomic;
-  /** Has `wallet_getCallsStatus` know a transaction of an account as a batch, whose id is its hash. */
+  /**
+   * Has `wallet_getCallsStatus` know a transaction of an account as a batch, whose id is its hash.
+   */
   readonly follow: (hash: Hash.Hash, from: Address.Address) => Effect.Effect<void, Failure>;
   /** The batches it sent, by the hash of their transaction: those of before a reload are there. */
   readonly ops: Map<string, { readonly from: Address.Address; readonly chainId: number }>;
@@ -548,7 +550,8 @@ const permissions = (
   let requested = false;
   return {
     MetaMask: [],
-    // It lists what a page asked for by this method, and not what a connection gave (ProviderController.ts).
+    // It lists what a page asked for by this method, and not what a connection gave
+    // (ProviderController.ts).
     Ambire: [
       unasked(wallet, (list) => {
         requested = true;
