@@ -300,7 +300,7 @@ describe("a group", () => {
         // the scripted node says it is on chain 10 whichever it is
         chain(11, { contracts: multicall3(0n) }).pipe(over(two)),
       ]);
-      const [here] = yield* Effect.all(
+      const [here, there] = yield* Effect.all(
         [
           Call.all([{ to: TOKEN, data: echo(1n) }, Call.chainId]).pipe(Transport.on(10)),
           Effect.result(Call.all(reads(2)).pipe(Transport.on(11))),
@@ -312,7 +312,12 @@ describe("a group", () => {
         callsOf(one).map(({ calls }) => calls?.length),
         [2],
       );
-      assert.lengthOf(callsOf(two), 0);
+      // the reads of the other chain left on their own, and its node is not on it
+      assert.isTrue(Result.isFailure(there));
+      assert.deepStrictEqual(
+        callsOf(two).map(({ calls }) => calls?.length),
+        [2],
+      );
     }),
   );
 
@@ -488,6 +493,15 @@ describe("a group too large, or that fails", () => {
         const node = FakeNode.make({ before: () => Effect.fail(refused) });
         assert.strictEqual(yield* Effect.flip(Call.all(reads(8)).pipe(node.provide)), refused);
         assert.lengthOf(node.requests, 1, String(status));
+      }
+      // the same, said in JSON-RPC
+      for (const refused of [
+        RpcError.fromWire({ code: -32005, message: "rate limit exceeded" }),
+        RpcError.fromWire({ code: -32000, message: "invalid api key" }, { status: 401 }),
+      ]) {
+        const node = FakeNode.make({ before: () => Effect.fail(refused) });
+        assert.strictEqual(yield* Effect.flip(Call.all(reads(8)).pipe(node.provide)), refused);
+        assert.lengthOf(node.requests, 1, refused.message);
       }
     }),
   );

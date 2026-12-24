@@ -14,6 +14,7 @@ import type { CodecError } from "../../errors/CodecError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
+import { refusesAll } from "../../transport/failures.ts";
 import type * as Transport from "../../transport/service.ts";
 import { ethCall } from "../direct.ts";
 import type { Request } from "../Reader.ts";
@@ -22,23 +23,16 @@ import * as Multicall3 from "./multicall3.ts";
 /** What an aggregate fails with as a whole. */
 export type Failure = Transport.Error | AbiError | CodecError;
 
-/** The statuses a server refuses a request with whatever its size: not allowed, or too many of them. */
-const refusals = [401, 403, 429];
+/** The failures of a node that did not answer: it was not reached, or not in time. */
+const silent = new Set(["Unreachable", "ConnectionLost", "Timeout", "Closed"]);
 
 /**
- * A failure that a smaller request would meet too: the node was not reached,
- * or its server refused the request before running it. Halving it would only
- * send more of what failed.
+ * A failure that a smaller request would meet too: the node did not answer, or its server
+ * refuses any request. Halving it would only send more of what failed.
  */
-export const unreached = (error: Failure): error is Transport.Error => {
-  if (error._tag !== "TransportError") return false;
-  const { reason } = error;
-  return (
-    reason._tag === "Unreachable" ||
-    reason._tag === "ConnectionLost" ||
-    (reason._tag === "HttpStatus" && refusals.includes(reason.status))
-  );
-};
+export const unreached = (error: Failure): error is Transport.Error =>
+  (error._tag === "TransportError" || error._tag === "RpcError") &&
+  (silent.has(error.reason._tag) || refusesAll(error));
 
 /**
  * The most a call offers for its gas. A node runs a call that offers nothing

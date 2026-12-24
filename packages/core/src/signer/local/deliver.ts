@@ -7,6 +7,8 @@ import { Duration, Effect, Schedule } from "effect";
 import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
+import { isRateLimited } from "../../transport/failures.ts";
+import { isMismatch } from "../../transport/mismatch.ts";
 import * as Transport from "../../transport/service.ts";
 import { Broadcast } from "./broadcast.ts";
 import * as Refusals from "./refusals.ts";
@@ -19,9 +21,17 @@ const again = Schedule.exponential("200 millis").pipe(
   Schedule.upTo({ duration: "2 minutes" }),
 );
 
-/** No answer at all: the bytes may have arrived or not. A request that could not be written never left. */
+/**
+ * No answer at all: the bytes may have arrived or not. A node over its rate did not take them.
+ * A request that could not be written never left, and none leaves by a transport that is closed
+ * or on another chain.
+ */
 const unanswered = (error: Transport.Error): boolean =>
-  error._tag === "TransportError" && error.reason._tag !== "Unserializable";
+  isRateLimited(error) ||
+  (error._tag === "TransportError" &&
+    error.reason._tag !== "Unserializable" &&
+    error.reason._tag !== "Closed" &&
+    !isMismatch(error));
 
 /**
  * Whether the node has the transaction, pending or mined. Only that is read
@@ -39,7 +49,7 @@ const known = (hash: Hash.Hash) =>
  * Sends signed bytes through `Tx.Broadcast` until a node answers, and gives
  * the hash of the transaction once a node has it.
  *
- * - No answer: the same bytes again, for two minutes. An answer that is no
+ * - No answer, or a node over its rate: the same bytes again, for two minutes. An answer that is no
  *   hash is no answer: the `CodecError` of a broadcast is read as one.
  * - "already known": the node has it, which is what was asked.
  * - "nonce too low": after an answer that was lost, this very transaction may

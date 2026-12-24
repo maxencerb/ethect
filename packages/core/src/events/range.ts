@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import type { RpcError } from "../errors/RpcError.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Log from "../rpc/shapes/chain/Log.ts";
+import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import { numberOf } from "./blocks.ts";
 import { type Criteria, logsIn } from "./criteria.ts";
@@ -60,6 +61,14 @@ export const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => 
   return { width: most, threshold: undefined, most };
 };
 
+/**
+ * Whether a refusal is of the range: fewer blocks may be read. A node that is over its rate, or
+ * whose server refuses any request, would refuse them too, one request for each. What it says
+ * of blocks in words is believed, whatever the HTTP status.
+ */
+const isOfRange = (error: Error): error is RpcError =>
+  error._tag === "RpcError" && (!refusesAll(error) || Refusals.of(error) !== undefined);
+
 /** A piece that was read: what it holds, its last block, and how wide the next one is. */
 export interface Piece<A> {
   readonly value: A;
@@ -71,7 +80,8 @@ export interface Piece<A> {
  * Reads the first blocks of `from..to`: as many as the node accepts at once.
  *
  * A range the node answers with an error is halved and asked for again, down
- * to one block. One block that fails is the failure.
+ * to one block. One block that fails is the failure, and so is an error that is
+ * not about the range: a rate limit, a server that refuses any request.
  */
 export const piece = <A, R>(
   read: (from: bigint, to: bigint) => Effect.Effect<A, Error, R>,
@@ -84,7 +94,7 @@ export const piece = <A, R>(
   const full = pace.width !== undefined && end - from + 1n === pace.width;
   return read(from, end).pipe(
     Effect.map((value) => ({ value, toBlock: end, pace: full ? widened(pace) : pace })),
-    Effect.catchTag("RpcError", (refusal) =>
+    Effect.catchIf(isOfRange, (refusal) =>
       end > from
         ? piece(read, from, to, narrowed(pace, end - from + 1n, refusal))
         : Effect.fail(refusal),
@@ -107,8 +117,8 @@ export const between = (
     ...(fromBlock !== undefined && { fromBlock }),
     ...(toBlock !== undefined && { toBlock }),
   }).pipe(
-    Effect.catchTag(
-      "RpcError",
+    Effect.catchIf(
+      isOfRange,
       Effect.fnUntraced(function* (refusal) {
         const [from, to] = yield* Effect.all(
           [numberOf(fromBlock ?? "latest"), numberOf(toBlock ?? "latest")],

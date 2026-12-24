@@ -3,8 +3,12 @@ import { Effect } from "effect";
 import { RpcError, type Transport, TransportError } from "../../src/index.ts";
 import * as Range from "../../src/events/range.ts";
 
+/** An error in JSON-RPC, which came with an HTTP status. */
+const answered = (status: number, message: string, code = -32000) =>
+  RpcError.fromWire({ code, message }, { status });
+
 /** A node that reads `limit` blocks at once, and says so with these words when asked for more. */
-const limited = (limit: bigint, message: string, code = -32000) => {
+const limited = (limit: bigint, message: string, code = -32000, status?: number) => {
   const asked: Array<readonly [from: bigint, to: bigint]> = [];
   return {
     asked,
@@ -13,7 +17,11 @@ const limited = (limit: bigint, message: string, code = -32000) => {
       Effect.suspend(() => {
         asked.push([from, to]);
         return to - from + 1n > limit
-          ? Effect.fail(RpcError.fromWire({ code, message }))
+          ? Effect.fail(
+              status === undefined
+                ? RpcError.fromWire({ code, message })
+                : answered(status, message, code),
+            )
           : Effect.succeed(`${from}-${to}`);
       }),
   };
@@ -192,6 +200,34 @@ describe("a range read in pieces", () => {
         });
       assert.strictEqual(yield* Effect.flip(all(read, 0n, 99n)), down);
       assert.strictEqual(asked, 1);
+    }),
+  );
+
+  it.effect.each<[name: string, error: Transport.Error]>([
+    ["a node over its rate", RpcError.fromWire({ code: -32005, message: "rate limit exceeded" })],
+    ["a server that asks for a key", answered(401, "invalid api key")],
+    ["a server that refuses the plan", answered(403, "not in your plan")],
+    ["a server that is down", answered(503, "no backend is healthy")],
+  ])("does not halve for %s: fewer blocks would be refused too", ([, error]) =>
+    Effect.gen(function* () {
+      let asked = 0;
+      const read = () =>
+        Effect.suspend(() => {
+          asked++;
+          return Effect.fail(error);
+        });
+      assert.strictEqual(yield* Effect.flip(all(read, 0n, 99n)), error);
+      assert.strictEqual(asked, 1);
+    }),
+  );
+
+  it.effect("halves when the words are about blocks, whatever the HTTP status", () =>
+    Effect.gen(function* () {
+      for (const status of [403, 429, 500]) {
+        const node = limited(5n, "query exceeds max block range 5", -32000, status);
+        yield* all(node.read, 0n, 9n);
+        assert.deepStrictEqual(widths(node.asked), [10, 5, 5], String(status));
+      }
     }),
   );
 

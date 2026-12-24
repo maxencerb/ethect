@@ -134,6 +134,38 @@ describe("a node that does not answer", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect("or is over its rate: the bytes are sent again, the same", () =>
+    Effect.gen(function* () {
+      const answers = [
+        RpcError.fromWire({ code: -32005, message: "rate limit exceeded" }),
+        RpcError.fromWire({ code: 429, message: "Too many requests" }, { status: 429 }),
+      ];
+      const busy = node({
+        send: (raw) => {
+          const refused = answers.shift();
+          return refused === undefined ? Effect.succeed(keccak256(raw)) : Effect.fail(refused);
+        },
+      });
+      const fiber = yield* Effect.forkChild(send.pipe(busy.provide));
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual((yield* Fiber.join(fiber)).nonces, [0]);
+      assert.strictEqual(busy.sends.length, 3);
+      assert.strictEqual(new Set(busy.sends.map(({ raw }) => raw)).size, 1);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("is not sent anything more once its transport is closed", () =>
+    Effect.gen(function* () {
+      const closed = new TransportError.TransportError({
+        reason: { _tag: "Closed" },
+        message: "The transport is closed",
+      });
+      const gone = node({ send: () => Effect.fail(closed) });
+      assert.strictEqual(yield* Effect.flip(send).pipe(gone.provide), closed);
+      assert.strictEqual(gone.sends.length, 1);
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect("is not sent a request that could not be written twice", () =>
     Effect.gen(function* () {
       const unwritable = new TransportError.TransportError({
