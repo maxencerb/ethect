@@ -116,7 +116,7 @@ The class is no Schema: a program that only reads and sends ships none.
 [`Err.schema(C)`](/reference/err/schema/) gives its Schema, to declare in the failure of a
 query or of a command. An error is written as its tag and its fields, each
 [by its Solidity type](/reference/err/schema/#how-a-field-is-written), and read back as an
-instance of your class, with its message.
+instance of your class. Its message no longer says the read.
 
 ```ts {10}
 import { Schema } from "effect";
@@ -164,7 +164,10 @@ class Broken extends Err.make("Broken", { 0: Abi.uint256 }) {}
 - **A `string` named `message` is the message.** Such an error has the text the contract gave it.
 - **A field named `message` of any other type is `message_`.** The message is words, and the
   field may be bytes: `ExecutionFailed(uint256 commandIndex, bytes message)` has
-  `error.message_`. `new` takes it under that name, and so does JSON.
+  `error.message_`. `new` takes it under that name, and so does JSON. An error that has a
+  `message_` of its own keeps it: the other is then `message__`.
+- **Text in the message is between quotes.** `NotListed(name: "usdc")`: a line break in it is
+  written `\n`, so that no contract writes a line in your log. Hex is as it is.
 - **A field named `_tag` is dropped.** It is decoded from revert data and kept nowhere: the
   tag is the name of the error, and the field is not written. Give it another name: only the
   order and the types of the fields are in the selector.
