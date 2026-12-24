@@ -158,9 +158,16 @@ one send of a program.
 Submit first, then limit the wait. Your program has the `pending` whatever happens, and can wait for it
 again:
 
-```ts
-const pending = yield * Tx.submit(call);
-const receipt = yield * Tx.wait(pending).pipe(Effect.timeout("10 seconds"));
+```ts {7-8}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const pay = <A, E>(call: Call.Call<A, E>) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit(call);
+    // the limit is on the wait: the send is not cut
+    return yield* Tx.wait(pending).pipe(Effect.timeout("10 seconds"));
+  });
 ```
 
 [Send once, never twice](/guides/send-once/) says what to keep, and when it is safe to ask for a
