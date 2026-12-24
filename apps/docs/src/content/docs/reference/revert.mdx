@@ -71,7 +71,7 @@ called does not declare.
 - Read it afterwards with [`Err.decode`](/reference/err/decode/) and the errors it may be:
   `unknown.data` is what to pass.
 - Data that is `0x` is a `revert()` with nothing, a revert the node gave no data for, or a call
-  that used all its gas. A transaction whose reason was looked for and not found is
+  that used all its gas. A transaction whose reason is not sure is a
   [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
 
 ## Panic codes

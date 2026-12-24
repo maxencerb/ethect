@@ -37,6 +37,9 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | see below |
 | [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | see below |
 
+The `reason` of a `Tx.Reverted` says why. When it is not sure, it is
+[`Tx.Unexplained`](#txunexplained), with what is likely.
+
 `Tx.Failure<E>` is what [`Tx.send`](/reference/tx/send/) fails with: all of them but
 `TransportUnknownChain`, since a send waits on the transport it has just submitted on. `E` is
 the errors the calls declare.
@@ -106,10 +109,10 @@ A call reverted: in its block, or before anything was sent.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `reason` | `E \| Revert.Revert \| Tx.Unexplained` | why: one of the errors of the calls, a plain [`Revert`](/reference/revert/), or [`Tx.Unexplained`](#txunexplained) when nobody could say |
+| `reason` | `E \| Revert.Revert \| Tx.Unexplained` | why: one of the errors of the calls, a plain [`Revert`](/reference/revert/), or [`Tx.Unexplained`](#txunexplained) when it is not sure |
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
-| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, or of a transaction it could not run again |
+| `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, or why a transaction could not be run again |
 | `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
@@ -194,7 +197,7 @@ that lists no error.
 | --- | --- | --- |
 | an error the list names | its tag and its fields, [by their Solidity types](/reference/err/schema/#how-a-field-is-written) | an instance of its class |
 | a `Revert.Reason`, a `Revert.Panic`, a `Revert.Unknown` | [its tag and its fields](/reference/revert/#as-a-schema) | the same |
-| a `Tx.Unexplained` | its tag and its `replay` | the same |
+| a `Tx.Unexplained` | its tag, its `replay`, its `message`, and `likely` written as a reason is | the same, `likely` read as a reason is |
 | a custom error the list does not name | a `Revert.Unknown`: its `selector`, and as `data` the revert data it was read from | a `Revert.Unknown`. [`Err.decode`](/reference/err/decode/) reads its `data` as the error |
 | a reason no `Err.make` class built | a `Revert.Unknown` whose `selector` and `data` are `0x` | the same |
 
@@ -203,7 +206,7 @@ that lists no error.
 | `reason` | as above |
 | `call` | a number, when there is one |
 | `receipts` | as a node writes them: quantities in hex, addresses in EIP-55 |
-| `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) |
+| `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) or a [`TransportError`](/reference/errors/transport-error/) |
 | `message` | not written: it is made from the fields, on either side |
 
 | Type | Is |
@@ -214,47 +217,57 @@ that lists no error.
 
 ## Tx.Unexplained
 
-The `reason` of a transaction that reverted in its block, when running it again did not say
-why. A receipt says that a transaction reverted, and not why.
+A receipt says that a transaction reverted, and not why. ethect runs it again to find out: once
+on the state before its block, once on the state after. When both revert alike, that is the
+reason. When they do not, the `reason` is `Tx.Unexplained`, which says what is `likely`.
 
-```ts {7-12}
+```ts {6-8}
 import { Effect } from "effect";
 import { Tx, type Hash } from "@ethect/core";
 
-const explain = (hash: Hash.Hash) =>
+const deposited = (hash: Hash.Hash) =>
   Tx.wait(hash).pipe(
-    Effect.map(() => "Done"),
-    Effect.catchReason("TxReverted", "TxUnexplained", ({ replay }) =>
-      Effect.succeed(
-        replay === "passes"
-          ? "Another transaction came first. Check the amounts, then try again"
-          : "It reverted. Your node cannot say why",
-      ),
+    Effect.map(() => "Deposited"),
+    Effect.catchReason("TxReverted", "TxUnexplained", ({ likely }) =>
+      Effect.succeed(likely ? `It failed, most likely because: ${likely.message}` : "It failed. Try again"),
     ),
   );
 ```
 
-| `replay` | Means | Then |
-| --- | --- | --- |
-| `"passes"` | it does not revert when it is run again. A transaction before it in the block changed the outcome: someone bought first, or a limit was reached | [simulate](/reference/tx/simulate/) it on the latest block. If it passes, it can be sent again |
-| `"unanswered"` | the node could not run it as in its block. `cause` is what it said, when it answered | ask a node that has the state of older blocks |
+| Before its block | After it | The `reason` | `likely` |
+| --- | --- | --- | --- |
+| reverts | reverts with the same data | the error | |
+| reverts | reverts with other data | `Tx.Unexplained`, `"inconclusive"` | what it reverts with after |
+| passes | reverts | `Tx.Unexplained`, `"inconclusive"` | what it reverts with after |
+| reverts | passes | `Tx.Unexplained`, `"inconclusive"` | what it reverts with before |
+| passes | passes | `Tx.Unexplained`, `"inconclusive"` | none |
+| one of the two could not be run | | `Tx.Unexplained`, `"unanswered"` | what the other one reverts with, if it does |
 
-The transaction is run on the state of the block before, with the number, the time, the base
-fee, the recipient, the randomness and the gas limit of its own block. It pays the price it
-paid. A contract that looks at the clock answers as it did.
+Someone who approves and deposits in one block, with no tokens, shows why both are asked. Before
+the block there was no allowance yet: run there alone, the deposit says
+`ERC20InsufficientAllowance`, and the person approves once more for nothing. After it, it says
+`ERC20InsufficientBalance`. ethect gives that one as `likely`, and never the other as a fact.
 
+- **What is likely is most often right, and not always.** Show it as such. To be sure,
+  [simulate](/reference/tx/simulate/) the calls on the latest block before you send them again.
 - **A revert with no data is not unexplained.** It is a
   [`Revert.Unknown`](/reference/revert/#what-is-unknown) whose `data` is `0x`: the contract gave
   no reason.
-- **Neither is a transaction that used all its gas.** Its reason is the same `Revert.Unknown`,
-  and `cause` says what happened: `out of gas`.
-- **A node that takes no field of a block is asked again without them.** What reverts then is the
-  reason. What passes then says nothing of its own block: it is `"unanswered"`.
+- **Neither is a transaction that ran out of gas**, both times it is run again. Its reason is the
+  same `Revert.Unknown`, and the `cause` of the `Tx.Reverted` says `out of gas`.
+- **It takes ten seconds at most.** The revert is said even when the node says nothing more: that
+  is `"unanswered"`.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `replay` | `"passes" \| "unanswered"` | what running it again gave |
+| `replay` | `"inconclusive" \| "unanswered"` | whether running it again settled nothing, or the node could not do it. Then the `cause` of the `Tx.Reverted` is what it said |
+| `likely` | `{ _tag: string; message: string }`, optional | what it most likely reverted with: one of the errors you gave, an instance of its class, or a plain [`Revert`](/reference/revert/) |
 | `message` | `string` | the same as a sentence, with what to do |
+
+A transaction is run before its block with the number and the time of its own, and after it at
+the price it paid. A node that takes no field of a block, as Scroll, or that ignores them, as
+zkSync Era, runs it at the time of the block before. A contract that looks at the time then
+gives what is `likely`, more often than a reason.
 
 ## Tx.Dropped
 

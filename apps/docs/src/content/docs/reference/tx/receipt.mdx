@@ -136,10 +136,10 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
   [`Tx.wait`](/reference/tx/wait/) tells them apart, by watching.
 - **A transaction that reverted is `TxReverted`.** Its receipt is in `receipts`. It has no
   `call`: a hash is no call of a list.
-- **The reason of a revert is found by running the transaction again**, with `eth_call` on the
-  state of the block before, and the number, the time and the other fields of its own block.
-  Three more requests, only when it reverted. When that says nothing, the reason is
-  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
+- **The reason of a revert is found by running the transaction again**, with `eth_call`, on the
+  state before its block and on the state after it. Four more requests, only when it
+  reverted. When the two do not revert alike, the reason is
+  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained), with what is likely.
 - **It says nothing of depth.** A receipt is of a block, which a reorg can still take. For a
   depth, `Tx.wait(hash, { confirmations })`: one more request when the transaction is already
   that deep.
@@ -152,7 +152,7 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
 
 | Error | When |
 | --- | --- |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | the transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or that nobody could say |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | the transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached. Nothing is known of the transaction |
 
 ## Under the hood
@@ -168,8 +168,9 @@ Only the `Transport` is asked.
     <Case when='`status: "success"`' gives="the receipt" />
     <Case when='`status: "reverted"`' fails="`TxReverted`">
       <Request to="node" method="eth_getTransactionByHash(hash)">with the next, together</Request>
-      <Request to="node" method="eth_getBlockByHash(blockHash)">the fields of its block</Request>
-      <Request to="node" method="eth_call({ from, to, data, value, gas, gasPrice }, block - 1, {}, { number, time, … })">asked again with no price and no fields when the node refuses</Request>
+      <Request to="node" method="eth_getBlockByHash(blockHash)">the time of its block</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1, {}, { number, time })">with the next, together. Asked again without the fields of the block when the node refuses them</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas, gasPrice }, block)">asked again with no price when the sender can no longer pay it</Request>
     </Case>
   </Phase>
 </Requests>

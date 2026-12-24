@@ -45,7 +45,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
-| [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) | error | The `reason` of a revert nobody could explain: run again, the transaction passes, or the node could not run it. |
+| [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) | error | The `reason` of a revert that is not sure, with what is `likely`: run again before its block and after it, the transaction did not revert alike. |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
@@ -72,7 +72,7 @@ const atOnce = Tx.send(calls);
 | Failure | `_tag` | Its `message` |
 | --- | --- | --- |
 | `Tx.Reverted` | `"TxReverted"` | built from `call` and `reason`: `The call at index 1 reverted: paused`. What the node said follows, when there is a `cause` |
-| `Tx.Unexplained` | `"TxUnexplained"` | built from `replay`. It is a `reason` of `Tx.Reverted`, never a failure by itself |
+| `Tx.Unexplained` | `"TxUnexplained"` | what is likely, then what to do. It is a `reason` of `Tx.Reverted`, never a failure by itself |
 | `Tx.Dropped` | `"TxDropped"` | built from `transaction` and `replacedBy` |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
 | `Tx.Partial` | `"TxPartial"` | given by the signer |

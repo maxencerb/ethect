@@ -192,7 +192,8 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 - **Several calls as one really are one transaction.** The signer puts a small contract at the
   account's own address, has the account send itself one transaction that carries the calls,
   and puts the account's own code back: on the first `status` that finds the transaction mined
-  or dropped, and at the latest when the layer is released. See
+  or dropped, and at the latest when the layer is released. When it reverted, the first `status`
+  after one more block does it. See
   [`TestWallet`](/reference/testing/test-wallet/#behavior) for what an account with that code
   does.
 - **A reorg does not run the calls again.** Once their transaction is mined and `status` has
@@ -245,7 +246,10 @@ Every request goes to the node of the `Transport` in context, when `submit` or `
     <Case when="none">
       <Request to="node" method="eth_getTransactionByHash(id)">pending or dropped</Request>
     </Case>
-    <Case when="mined or dropped">
+    <Case when="it reverted, with several calls as one">
+      <Request to="node" method="eth_blockNumber">whether another block was mined since</Request>
+    </Case>
+    <Case when="mined or dropped, and not reverted in the last block">
       <Request to="node" method="anvil_setCode(account, its own code)" />
     </Case>
   </Phase>

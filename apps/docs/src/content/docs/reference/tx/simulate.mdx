@@ -258,12 +258,14 @@ take them in different ways.
 
 | | One call, or `"override"` | `"simulateV1"` |
 | --- | --- | --- |
-| `time` | any | after the block it starts from. An earlier one is an `RpcError` |
+| `time`, in seconds | any | after the block it starts from. An earlier one is an `RpcError` |
 | `number` | any | after the block it starts from, by 256 at most on Geth, reth and Nethermind |
 | `baseFeePerGas` | no effect on most nodes: an `eth_call` that pays nothing runs with a base fee of 0 | what the calls see |
 
-A node that takes no block override answers `-32602`, as Scroll does. One call then fails with
-that `RpcError`. Several calls are tried with `eth_simulateV1`.
+Not every node can pretend a block. Scroll refuses with `-32602`: one call fails with that
+`RpcError`, several are tried with `eth_simulateV1`. zkSync Era ignores the fields and answers for
+the current block, with no error. On Arbitrum, `number` changes nothing: contracts there see
+Ethereum's block number.
 
 ### options.method (optional)
 
