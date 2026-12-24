@@ -16,8 +16,9 @@
  * module it does not import: that type has to be named through a path of the package's `exports`,
  * which has one for each module that exports types. Every checker reports a type that cannot be
  * (TS2883, TS4023). The two that write files, `tsc` and `tsrs`, also emit the declarations: what
- * they wrote must import nothing by a path into a package, and must type-check when it is read
- * back as a dependency reads it (`tsconfig.emitted.json`).
+ * they wrote must import nothing by a path into a package, must say `Receipt` for a receipt and
+ * not its fields, and must type-check when it is read back as a dependency reads it
+ * (`tsconfig.emitted.json`).
  *
  * Then the programs that are alone: each file of `src/exported/alone` is compiled the same way,
  * as a program of its own. None imports `@ethect/core` itself: one imports another entry point,
@@ -155,6 +156,23 @@ const pathsIn = (directory: string): ReadonlyArray<string> =>
   );
 
 /**
+ * The declarations that spell out the fields of a receipt. What a compiler writes for a value is
+ * what an editor shows over it: a receipt has a name, and is shown by it.
+ */
+const spelledIn = (directory: string): ReadonlyArray<string> =>
+  filesIn(directory).flatMap((file) =>
+    /\bcumulativeGasUsed\??: bigint\b/.test(readFileSync(file, "utf8"))
+      ? [`${relative(repoRoot, file)} spells out a receipt, where it could say \`Receipt\``]
+      : [],
+  );
+
+/** What is wrong with the declarations that were emitted. */
+const wrongIn = (directory: string): ReadonlyArray<string> => [
+  ...pathsIn(directory),
+  ...spelledIn(directory),
+];
+
+/**
  * The project of one file of `src/exported/alone`: the options of the declarations project,
  * and that file as the whole program. It is emitted beside the others, to be read back with them.
  */
@@ -224,7 +242,7 @@ const main = (): number => {
     }
     failures += 1;
     if (found.length > 0) {
-      console.log(`FAIL  ${cell}  (a path in what was emitted)`);
+      console.log(`FAIL  ${cell}  (what was emitted)`);
       console.log(report(found.join("\n")));
     }
     if (failed.length > 0) {
@@ -278,9 +296,9 @@ const main = (): number => {
     // what an earlier checker emitted is not what this one is asked about
     rmSync(emittedDir, { recursive: true, force: true });
     const emitted = run(checker, DECLARATIONS, [emit(join(repoRoot, DECLARATIONS))], () =>
-      pathsIn(emittedDir),
+      wrongIn(emittedDir),
     );
-    const emittedAlone = run(checker, each, alone.map(emit), () => pathsIn(emittedDir));
+    const emittedAlone = run(checker, each, alone.map(emit), () => wrongIn(emittedDir));
     if (emitted && emittedAlone) run(checker, EMITTED, [checker.command(join(repoRoot, EMITTED))]);
   }
   if (skipped > 0) console.log(`\n${skipped} check(s) skipped: not every checker is installed.`);

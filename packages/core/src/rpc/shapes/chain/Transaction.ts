@@ -102,7 +102,7 @@ export const legacySchema = Schema.Struct({
   gasPrice: Quantity.schema,
   chainId: nullish(Quantity.numberSchema),
 });
-export type Legacy = typeof legacySchema.Type;
+export interface Legacy extends Schema.Schema.Type<typeof legacySchema> {}
 
 /** An EIP-2930 transaction: a gas price and an access list. */
 export const eip2930Schema = Schema.Struct({
@@ -111,7 +111,7 @@ export const eip2930Schema = Schema.Struct({
   type: typed("0x1", "eip2930"),
   gasPrice: Quantity.schema,
 });
-export type Eip2930 = typeof eip2930Schema.Type;
+export interface Eip2930 extends Schema.Schema.Type<typeof eip2930Schema> {}
 
 /** An EIP-1559 transaction: a fee cap and a priority fee. */
 export const eip1559Schema = Schema.Struct({
@@ -120,7 +120,7 @@ export const eip1559Schema = Schema.Struct({
   ...fees,
   type: typed("0x2", "eip1559"),
 });
-export type Eip1559 = typeof eip1559Schema.Type;
+export interface Eip1559 extends Schema.Schema.Type<typeof eip1559Schema> {}
 
 /** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
 export const eip4844Schema = Schema.Struct({
@@ -132,7 +132,7 @@ export const eip4844Schema = Schema.Struct({
   maxFeePerBlobGas: Quantity.schema,
   blobVersionedHashes: Schema.Array(Hash.schema),
 });
-export type Eip4844 = typeof eip4844Schema.Type;
+export interface Eip4844 extends Schema.Schema.Type<typeof eip4844Schema> {}
 
 /** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
 export const eip7702Schema = Schema.Struct({
@@ -143,7 +143,7 @@ export const eip7702Schema = Schema.Struct({
   to: Address.wireSchema,
   authorizationList: Authorization.listSchema,
 });
-export type Eip7702 = typeof eip7702Schema.Type;
+export interface Eip7702 extends Schema.Schema.Type<typeof eip7702Schema> {}
 
 /**
  * A transaction of a type this library does not know, such as an L2's deposit
@@ -174,7 +174,7 @@ export const unknownSchema = Schema.Struct({
   s: nullish(Hex.schema),
   type: unknownTypeSchema,
 });
-export type Unknown = typeof unknownSchema.Type;
+export interface Unknown extends Schema.Schema.Type<typeof unknownSchema> {}
 
 /** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
 const exactly = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
@@ -212,7 +212,7 @@ export const schema = Schema.Union([
   // what a value that is no object is told, as before the copies, which would be listed by type
   expected: "object",
 });
-export type Transaction = typeof schema.Type;
+export type Transaction = Legacy | Eip2930 | Eip1559 | Eip4844 | Eip7702 | Unknown;
 
 // What a transaction gains by being signed and mined.
 const signed = [

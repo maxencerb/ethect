@@ -37,4 +37,5 @@ export const schema = Schema.Struct({
   logs: Schema.Array(Log.schema),
   logsBloom: Hex.schema,
 });
-export type Receipt = typeof schema.Type;
+/** The receipt of a transaction, decoded: what executing it did. */
+export interface Receipt extends Schema.Schema.Type<typeof schema> {}

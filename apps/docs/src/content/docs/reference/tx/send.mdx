@@ -226,9 +226,20 @@ const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
 
 `Effect<ReadonlyArray<Receipt>, Tx.Failure<E>, Sender | Transport>` for a list of calls.
 
-A [`Receipt`](/rpc/types/receipt/) is always a success: a transaction that reverted is a
-failure. `E` is the errors the calls declare. A list of no call gives no receipt, and asks
-nothing.
+A receipt is always of a success: a transaction that reverted is a failure. `E` is the errors
+the calls declare. A list of no call gives no receipt, and asks nothing.
+
+### Tx.Receipt
+
+The type of a receipt, for a function of yours that takes one:
+
+```ts
+import type { Tx } from "@ethect/core";
+
+const blockOf = (receipt: Tx.Receipt): bigint => receipt.blockNumber;
+```
+
+It is `Receipt.Receipt` of `@ethect/core/rpc`: [its fields](/rpc/types/receipt/#fields).
 
 ## Parameters
 
@@ -289,12 +300,11 @@ calls. Piped: [`Tx.fields`](/reference/tx/options/#fields).
 ```ts title="send.ts"
 import { Effect } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
 
 export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?: Tx.SendOptions) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls, options); // one step per signature
-    const receipts: Array<Receipt.Receipt> = [];
+    const receipts: Array<Tx.Receipt> = [];
     for (const step of steps) {
       const pending = yield* Tx.submit(step, options); // one signature
       const errors = Err.of(step.calls); // what a revert may be

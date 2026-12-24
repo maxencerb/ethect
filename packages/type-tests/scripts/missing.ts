@@ -172,6 +172,10 @@ export const misquoted = (table: ReadonlyArray<Row>, output: string): ReadonlyAr
       : [`${name}: the page says "${says}", the checker "${said.at(-1) ?? "nothing"}"`];
   };
   return [
+    // the program that sends has a receipt in its type: by its name, the line that counts is near
+    ...(/\btransactionHash\b/.test(output)
+      ? ["an error spells out the fields of a receipt, where it could say `Receipt`"]
+      : []),
     ...table.flatMap((row) => wrong(row, (lines.get(row.name) ?? []).slice(-1))),
     ...BESIDE.flatMap((row) => wrong(row, lines.get(row.name) ?? [])),
   ];

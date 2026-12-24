@@ -145,8 +145,8 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 
 ### The compiler names what is missing
 
-A program that lacks something does not compile where it runs, at `Effect.runPromise`. The error is
-long. Near its end, one line names a service:
+A program that lacks something does not compile where it runs, at `Effect.runPromise`. The last
+line of the error names a service:
 
 ```txt
 Type 'HttpClient' is not assignable to type 'never'

@@ -30,13 +30,12 @@ left out.
 Give an array of events. The result follows the order of the logs, and `_tag` tells the events
 apart.
 
-```ts {8-11}
-import { Erc4626, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {7-10}
+import { Erc4626, Ev, type Tx } from "@ethect/core";
 
 const { Deposit, Transfer } = Erc4626;
 
-const moved = (receipt: Receipt.Receipt) => {
+const moved = (receipt: Tx.Receipt) => {
   let total = 0n;
   for (const event of Ev.decode([Transfer, Deposit], receipt.logs)) {
     if (event._tag === "Transfer") total += event.value;
@@ -50,13 +49,12 @@ const moved = (receipt: Receipt.Receipt) => {
 
 Give a record. The result has the same keys, each with the logs of its event.
 
-```ts {7-8}
-import { Erc4626, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {6-7}
+import { Erc4626, Ev, type Tx } from "@ethect/core";
 
 const { Deposit, Transfer } = Erc4626;
 
-const sorted = (receipt: Receipt.Receipt) => {
+const sorted = (receipt: Tx.Receipt) => {
   const events = { transfers: Transfer, deposited: Deposit };
   const { transfers, deposited } = Ev.decode(events, receipt.logs);
   return { transfers: transfers.length, shares: deposited.map((deposit) => deposit.shares) };
@@ -69,12 +67,11 @@ ERC-20 and ERC-721 both declare `Transfer(address,address,uint256)`, so their lo
 same first topic. They differ by how many fields are indexed, which is how many topics a log
 has after the first.
 
-```ts {6}
-import { Erc20, Erc721, Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {5}
+import { Erc20, Erc721, Ev, type Tx } from "@ethect/core";
 
 // a log with two topics after the first is the transfer of a token, one with three of an NFT
-const both = (receipt: Receipt.Receipt) =>
+const both = (receipt: Tx.Receipt) =>
   Ev.decode({ tokens: Erc20.Transfer, nfts: Erc721.Transfer }, receipt.logs);
 ```
 
