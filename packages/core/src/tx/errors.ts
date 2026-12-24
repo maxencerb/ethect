@@ -157,7 +157,14 @@ export const isOutcome = <E>(error: E): error is E & (TxReverted<unknown> | TxDr
  * Schema. `new` checks nothing, and never throws.
  */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
-  readonly reason: "atomic" | "upgradeRejected" | "capability" | "gas" | "signing" | "simulation";
+  readonly reason:
+    | "atomic"
+    | "upgradeRejected"
+    | "capability"
+    | "gas"
+    | "signing"
+    | "simulation"
+    | "replacement";
   readonly message: string;
 }> {}
 

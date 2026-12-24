@@ -2,6 +2,7 @@
  * Sending calls as transactions, in four functions: {@link plan} says how many
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
+ * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
@@ -38,6 +39,7 @@ export { fromJson, toJson } from "./json.ts";
 export { batch, capabilities, confirmations, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
 export { receipt } from "./receipt.ts";
+export { cancel, speedUp } from "./replace.ts";
 export { send } from "./send.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
@@ -93,6 +95,17 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly errors?: Errors;
 }
 
+/** What {@link speedUp} and {@link cancel} pay. */
+export interface ReplaceOptions {
+  /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
+  readonly limit?: bigint;
+  /**
+   * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
+   * what the node suggests when that is more.
+   */
+  readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
+}
+
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
 export interface ReceiptOptions<Errors extends Constructors = readonly []> {
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
@@ -132,8 +145,13 @@ export type Pending = Transactions | Handle;
 /** Transaction hashes: any node knows where they stand. */
 export interface Transactions {
   readonly _tag: "Transactions";
-  /** One per call, in order. */
+  /** One per call, in order: the last transaction that was sent to make it. */
   readonly hashes: ReadonlyArray<Hash.Hash>;
+  /**
+   * The others that {@link speedUp} and {@link cancel} sent at the nonce of each, in its place: the
+   * same call with lower fees, or a cancellation. One of them all is mined.
+   */
+  readonly others?: ReadonlyArray<ReadonlyArray<Hash.Hash>>;
   /**
    * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
    * chain whose accounts have other nonces leaves it out.
@@ -143,20 +161,24 @@ export interface Transactions {
    */
   readonly nonces?: ReadonlyArray<number>;
   /**
-   * What each transaction went out with, one per hash, in order: its nonce, its
-   * gas, its fees, and what else was set. Given back as the `fields` of a
-   * submit, with more fees, it sends another one in its place.
+   * What was sent last at each nonce went out with, in order: its nonce, its gas, its fees, and
+   * what else was set.
    *
    * Only a signer that signs in the program knows them. A wallet says the hash
    * and nothing else: what is not known is absent, never guessed.
    */
   readonly fields?: ReadonlyArray<Fields>;
   /**
-   * What each transaction does, as one hash, one per transaction, in order. It tells whether what
-   * took the nonce of one does the same, with other fees. Only a signer that signs in the program
-   * says it: a person can change a call in their wallet.
+   * What each call does, as one hash, one per call, in order. It tells whether what took the nonce
+   * of one does the same, with other fees. Only a signer that signs in the program says it: a
+   * person can change a call in their wallet.
    */
   readonly contents?: ReadonlyArray<Hash.Hash>;
+  /**
+   * What was sent last at each nonce, with the `fields` beside it: what {@link speedUp} sends again.
+   * After {@link cancel}, it is the cancellation. Only a signer that signs in the program says it.
+   */
+  readonly calls?: ReadonlyArray<Call.Encoded>;
   readonly from: Address.Address;
   readonly chainId: number;
 }
@@ -205,9 +227,11 @@ export declare namespace pendingSchema {
     | {
         readonly _tag: "Transactions";
         readonly hashes: ReadonlyArray<string>;
+        readonly others?: ReadonlyArray<ReadonlyArray<string>> | undefined;
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
         readonly contents?: ReadonlyArray<string> | undefined;
+        readonly calls?: ReadonlyArray<Call> | undefined;
         readonly from: string;
         readonly chainId: number;
       }
@@ -218,6 +242,12 @@ export declare namespace pendingSchema {
         readonly from: string;
         readonly chainId: number;
       };
+  /** A call as it was signed, as JSON data. `to` is `null` for one that deploys. */
+  interface Call {
+    readonly to: string | null;
+    readonly data: string;
+    readonly value: string;
+  }
   /** What one transaction went out with, as JSON data. */
   interface Fields {
     readonly nonce?: number | undefined;

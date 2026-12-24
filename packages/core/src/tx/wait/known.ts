@@ -29,6 +29,8 @@ export interface Sent {
    * a node that does not have it is then no sign that it was lost.
    */
   readonly signed?: boolean;
+  /** The others its signer sent at that nonce, in its place: more fees, or a cancellation. */
+  readonly others?: ReadonlyArray<Hash.Hash>;
 }
 
 /** Whether a type has no name here: it is its byte. */

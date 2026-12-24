@@ -34,9 +34,13 @@ import * as Refusals from "./refusals.ts";
  * did not go to the node: they are not the node's to have. Nor has it a hash when a program sent
  * it itself, at a nonce it had from `Nonces.use`.
  */
-export type Kept =
+export type Kept = {
+  /** What it does, as one hash: `internal/content.ts`. */
+  readonly content?: Hash.Hash;
+} & (
   | { readonly hash: Hash.Hash; readonly raw: Hex.Hex }
-  | { readonly hash: Hash.Hash | undefined; readonly raw: undefined };
+  | { readonly hash: Hash.Hash | undefined; readonly raw: undefined }
+);
 
 /** Where an account stands on a chain, as its signers know it. */
 export interface Counter {
@@ -50,6 +54,8 @@ export interface Counter {
   readonly sent: Map<number, Kept>;
   /** The nonces on their way to the node, with what was kept at each before. */
   readonly taken: Map<number, Kept | undefined>;
+  /** One permit for each nonce something was sent at in place of another: see {@link instead}. */
+  readonly gates: Map<number, Semaphore.Semaphore>;
   /** The first nonce above all that is known to be mined. */
   floor: number;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
@@ -85,6 +91,7 @@ export const of = (
         holes: [],
         sent: new Map(),
         taken: new Map(),
+        gates: new Map(),
         floor: 0,
         doubts: 1,
         answered: 0,
@@ -134,6 +141,9 @@ export const read = (counter: Counter): Effect.Effect<number, Error, Transport> 
       for (const nonce of counter.sent.keys()) {
         if (nonce < count - KEPT) counter.sent.delete(nonce);
       }
+      for (const nonce of counter.gates.keys()) {
+        if (nonce < count) counter.gates.delete(nonce);
+      }
       counter.next = after(counter, count);
       counter.holes = counter.holes.filter((hole) => hole >= count && hole < counter.next);
       // a doubt raised while the node was being asked is not answered by this count
@@ -178,6 +188,13 @@ export const release = (counter: Counter, nonce: number): void => {
   counter.holes = [...new Set([...counter.holes, nonce])].sort((a, b) => a - b);
 };
 
+/** Leaves a nonce out of those given back, and says whether it was one. */
+const claimed = (counter: Counter, nonce: number): boolean => {
+  const { holes } = counter;
+  counter.holes = holes.filter((hole) => hole !== nonce);
+  return counter.holes.length < holes.length;
+};
+
 /** The counter is at least past a nonce, which nothing else is to take. */
 const pass = (counter: Counter, nonce: number): void => {
   counter.next = Math.max(counter.next, nonce + 1);
@@ -197,6 +214,10 @@ export const forget = (counter: Counter, nonce: number): void => {
   if (counter.taken.has(nonce)) counter.taken.set(nonce, undefined);
 };
 
+/** Whether what is kept at a nonce is this transaction. */
+const isKept = ({ sent }: Counter, nonce: number, hash: Hash.Hash | undefined): boolean =>
+  hash !== undefined && sent.get(nonce)?.hash === hash;
+
 /** The nonce at which a transaction is kept, or was before the one on its way. */
 const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined => {
   for (const kept of [sent, taken]) {
@@ -205,12 +226,15 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
   return undefined;
 };
 
-/** What a wait concluded of a transaction. Only the one that is kept is forgotten when it is lost. */
-export const over = (counter: Counter, { hash, nonce, became }: Over): void => {
+/**
+ * What a wait concluded of a transaction. Only the one that is kept is forgotten when it is lost,
+ * and what took its nonce is not when it is kept itself: a cancellation, sent from here.
+ */
+export const over = (counter: Counter, { hash, nonce, became, by }: Over): void => {
   const kept = nonceOf(counter, hash);
   const at = nonce ?? kept;
   if (became !== "lost" && at !== undefined) mined(counter, at);
-  if (became === "outrun" && at !== undefined) forget(counter, at);
+  if (became === "outrun" && at !== undefined && !isKept(counter, at, by)) forget(counter, at);
   if (became === "lost" && kept !== undefined) {
     forget(counter, kept);
     if (!counter.taken.has(kept)) release(counter, kept);
@@ -244,17 +268,42 @@ export const at = <A extends Kept, E, R>(
     Effect.sync(() => {
       counter.taken.set(nonce, counter.sent.get(nonce));
       counter.sent.delete(nonce);
+      // one that was given back is no other send's from here on
+      return claimed(counter, nonce);
     }),
     () => sending,
-    (_, exit) =>
+    (wasHole, exit) =>
       Effect.sync(() => {
         const before = counter.taken.get(nonce);
         counter.taken.delete(nonce);
         if (Exit.isSuccess(exit)) return keep(counter, nonce, exit.value);
         if (!isRefused(exit)) return doubt(counter);
         if (before !== undefined) counter.sent.set(nonce, before);
+        if (wasHole) release(counter, nonce);
       }),
   );
+
+/**
+ * Sends something in place of what was sent at a nonce, unless this program sent something there
+ * that is not among what it `replaces`: the nonce is then used, and nothing is sent.
+ *
+ * Two of them at one nonce go one after the other. A cancellation and a raise asked for at once
+ * would both be accepted, and the last one is what is mined.
+ */
+export const instead = <A, E, R>(
+  counter: Counter,
+  nonce: number,
+  replaces: ReadonlyArray<Hash.Hash>,
+  sending: Effect.Effect<A, E, R>,
+): Effect.Effect<A | undefined, E, R> =>
+  Effect.suspend(() => {
+    const gate = counter.gates.get(nonce) ?? Semaphore.makeUnsafe(1);
+    counter.gates.set(nonce, gate);
+    return Effect.suspend((): Effect.Effect<A | undefined, E, R> => {
+      const content = counter.sent.get(nonce)?.content;
+      return content === undefined || replaces.includes(content) ? sending : Effect.undefined;
+    }).pipe(Semaphore.withPermit(gate));
+  });
 
 /** The send of a nonce went through. What it sent is kept already when the signer sent it. */
 export const used = (counter: Counter, nonce: number): void => {
@@ -292,8 +341,7 @@ export const gaps = (counter: Counter): Effect.Effect<ReadonlyArray<number>, Err
 
 /** Takes one nonce among those given back. `false` when a send took it first. */
 export const claim = (counter: Counter, nonce: number): boolean => {
-  if (!counter.holes.includes(nonce)) return false;
-  counter.holes = counter.holes.filter((hole) => hole !== nonce);
-  counter.taken.set(nonce, undefined);
-  return true;
+  const isHole = claimed(counter, nonce);
+  if (isHole) counter.taken.set(nonce, undefined);
+  return isHole;
 };

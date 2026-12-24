@@ -16,7 +16,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | "InvalidKey"
     | "UnknownBatch"
     | "Unknown"
-    | "MissingNonce";
+    | "MissingNonce"
+    | "ReplacementUnderpriced";
   readonly message: string;
   /** With `"MissingNonce"`: the nonce nothing was sent at, which every later one waits for. */
   readonly nonce?: number;

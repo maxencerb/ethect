@@ -64,7 +64,7 @@ const judged = Effect.fnUntraced(function* (
 
 /** Transactions by their hashes, one per call: only the node is asked. */
 const ofHashes = (
-  { hashes, nonces, fields, contents, from }: Transactions,
+  { hashes, others, nonces, fields, contents, from }: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
@@ -73,7 +73,7 @@ const ofHashes = (
     const nonce = nonces?.[index] ?? fields?.[index]?.nonce;
     if (nonce === undefined) return { hash };
     const content = contents?.[index];
-    const sent = { from, nonce, signed: true };
+    const sent = { from, nonce, signed: true, others: others?.[index] ?? [] };
     return { hash, sent: content ? { ...sent, content: { hash: content, whole: true } } : sent };
   });
   return Effect.flatMap(follow(transactions, confirmations), (ended) =>

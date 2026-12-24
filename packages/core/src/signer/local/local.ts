@@ -10,7 +10,7 @@ import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { contentOf } from "../../internal/content.ts";
+import { contentOf, empty } from "../../internal/content.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -26,6 +26,7 @@ import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import * as Look from "./look.ts";
 import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
+import * as Refusals from "./refusals.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
@@ -156,9 +157,10 @@ export const sender = (
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
         const hash = yield* deliver(signed);
-        return shown ? { hash, raw: signed.raw } : { hash, raw: undefined };
+        const content = contentOf(transaction);
+        return shown ? { hash, content, raw: signed.raw } : { hash, content, raw: undefined };
       });
-      const { hash } = yield* Counter.at(counter, nonce, sending);
+      const { hash, content } = yield* Counter.at(counter, nonce, sending);
       if (shown) {
         yield* Lookout.leave({
           account: address,
@@ -167,7 +169,7 @@ export const sender = (
           over: (over) => Counter.over(counter, over),
         });
       }
-      return { hash, nonce };
+      return { hash, nonce, content };
     });
 
   /**
@@ -175,12 +177,12 @@ export const sender = (
    * measured. It is not 21,000 on every chain: Arbitrum adds the price of the bytes on Ethereum.
    */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
-    const empty = { to: address, data: "0x", value: 0n } as const;
+    const nothing = empty(address);
     const { fees, gas } = yield* Effect.all(
-      { fees: Fees.of({}, yield* Fees.market), gas: Gas.single(address, empty, {}) },
+      { fees: Fees.of({}, yield* Fees.market), gas: Gas.single(address, nothing, {}) },
       { concurrency: "unbounded" },
     );
-    return yield* send({ ...empty, ...fees, chainId, gas })(nonce);
+    return yield* send({ ...nothing, ...fees, chainId, gas })(nonce);
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
@@ -247,18 +249,20 @@ export const sender = (
 
       const hashes: Array<Hash.Hash> = [];
       const used: Array<number> = [];
+      const contents: Array<Hash.Hash> = [];
       const sent = (): Tx.Transactions => ({
         _tag: "Transactions",
         hashes: [...hashes],
         nonces: [...used],
         // what each one went out with: enough to send another one in its place
         fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
-        contents: calls.slice(0, used.length).map(contentOf),
+        contents: [...contents],
+        calls: calls.slice(0, used.length),
         from,
         chainId,
       });
       for (const [index, transaction] of prepared.entries()) {
-        const { hash, nonce } = yield* one(transaction).pipe(
+        const { hash, nonce, content } = yield* one(transaction).pipe(
           Effect.mapError((error) =>
             index === 0
               ? error
@@ -271,11 +275,29 @@ export const sender = (
         );
         hashes.push(hash);
         used.push(nonce);
+        contents.push(content);
       }
       if (shown && (ahead || (yield* Look.isDue(counter)))) {
         yield* Effect.forkDetach(Look.beside(counter));
       }
       return sent();
+    }),
+    replace: Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces }) {
+      yield* held(from);
+      yield* onChain(chainId);
+      const { nonce } = fields;
+      const sending = Effect.map(send({ ...call, ...fields, chainId })(nonce), ({ hash }) => hash);
+      return yield* Counter.instead(
+        yield* Counter.of(address, chainId),
+        nonce,
+        replaces,
+        // something is mined there: these bytes went nowhere
+        Effect.catchIf(
+          sending,
+          (error) => Refusals.of(error) === "nonceTooLow",
+          () => Effect.undefined,
+        ),
+      );
     }),
     status: (handle) =>
       Effect.fail(

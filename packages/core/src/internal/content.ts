@@ -21,6 +21,13 @@ export interface Carried {
   readonly authorizationList?: Authorization.List;
 }
 
+/**
+ * What a cancellation does: nothing, to the account itself. It is what a wallet sends to take a
+ * nonce, and how a wait knows that one was mined.
+ */
+export const empty = (account: Address.Address) =>
+  ({ to: account, data: "0x", value: 0n }) as const;
+
 /** The hash of what a transaction carries. Hex is read in either case. */
 export const contentOf = ({
   to,

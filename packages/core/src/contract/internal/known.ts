@@ -49,6 +49,7 @@ export const signerError = once<typeof SignerError>(() =>
       "UnknownBatch",
       "Unknown",
       "MissingNonce",
+      "ReplacementUnderpriced",
     ]),
     message: Schema.String,
     nonce: Schema.optionalKey(Schema.Number),
