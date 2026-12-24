@@ -104,7 +104,7 @@ beside the fees of each send, and while a [`Tx.wait`](/reference/tx/wait/) runs.
 | --- | --- | --- |
 | a transaction it sent | sends the same bytes again | sees one line in the log, at the debug level |
 | a transaction it sent, which the node refuses now | sends nothing behind it | sees the send fail with [the refusal](#refused-now) |
-| a transaction that ended in a `Tx.Lost` | never sends it again | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
+| a transaction that ended in a `Tx.Lost` | never sends it again, nor a raise of it | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
 | nothing it sent, below something it sent | sends nothing | sees the send fail with [`"MissingNonce"`](#a-missing-nonce) |
 
 The bytes are in memory, and what is mined is kept 64 nonces deep: a program that restarted has

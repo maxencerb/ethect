@@ -1,12 +1,14 @@
 import { assert } from "@effect/vitest";
 import { type Duration, Effect, Fiber, Option, Semaphore } from "effect";
-import { type Call, Tx } from "../../src/index.ts";
+import { type Call, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { unreachable } from "../harness/mockPool.ts";
 import { Alice, alice, bob } from "../signer/local/kit.ts";
 import { afterwards, aLook, eventually, quickly } from "../tx/kit.ts";
+import { settled } from "./failures.ts";
 
 // The examples of `reference/tx/speed-up`, run as the page has them. The bot is told how long to
 // wait: the page says 36 seconds.
@@ -19,11 +21,12 @@ const insist = <A, E>(call: Call.Call<A, E>, patience: Duration.Input) =>
     // refused, or at the limit: what was sent before still stands, so it is still waited for
     const orAsBefore = Effect.orElseSucceed(() => pending);
     for (let raises = 0; raises < 5; raises++) {
-      const receipts = yield* Tx.wait(pending).pipe(Effect.timeoutOption(patience));
+      const receipts = yield* settled(pending, [call]).pipe(Effect.timeoutOption(patience));
       if (Option.isSome(receipts)) return receipts.value;
       pending = yield* Tx.speedUp(pending, { limit: 200n * gwei }).pipe(orAsBefore);
     }
-    return yield* Tx.wait(yield* Tx.cancel(pending).pipe(orAsBefore));
+    // no limit: it has to win
+    return yield* settled(yield* Tx.cancel(pending).pipe(orAsBefore), [call]);
   });
 
 const outcome = (pending: Tx.Pending) =>
@@ -91,6 +94,37 @@ anvil("guides: speed up or cancel", (it) => {
       const paid = yield* Fiber.join(paying);
       // two raises, or more on a machine that is busy: the first one mined ends it
       assert.strictEqual(paid._tag, "Success");
+      assert.strictEqual((yield* balance) - had, 7n);
+      assert.strictEqual((yield* used) - before, 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("the node misses an answer after a raise: the bot goes on, and it is paid once", () =>
+    Effect.gen(function* () {
+      yield* Chain.automine(false);
+      const [had, before] = [yield* balance, yield* used];
+      const requests = Counting.make();
+      const missed: Array<string> = [];
+      /** The first receipt that is asked for after the raise gets no answer. */
+      const misses = Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            Effect.suspend(() => {
+              const isRaised = requests.count("eth_sendRawTransaction") >= 2;
+              if (!isRaised || missed.length > 0 || method !== "eth_getTransactionReceipt")
+                return inner.request(method, params);
+              missed.push(method);
+              return Effect.fail(unreachable);
+            }),
+        }),
+      );
+      const paying = yield* Effect.forkChild(
+        insist(payment, "300 millis").pipe(requests.provide, misses),
+      );
+      yield* eventually(() => requests.count("eth_sendRawTransaction") >= 3);
+      yield* Chain.mine();
+      yield* Fiber.join(paying);
+      assert.strictEqual(missed.length, 1);
       assert.strictEqual((yield* balance) - had, 7n);
       assert.strictEqual((yield* used) - before, 1);
     }).pipe(Effect.provide(Alice), quickly),

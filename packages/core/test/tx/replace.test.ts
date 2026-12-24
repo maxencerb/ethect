@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
-import { type Hex, Signer, Tx } from "../../src/index.ts";
+import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { TestSigner } from "../../src/testing.ts";
 import * as Ledger from "../signer/local/ledger.ts";
@@ -36,6 +36,10 @@ const on = <A, E>(
   const node = pool();
   return body(node).pipe(Effect.provide(Alice), node.provide) as Effect.Effect<A, E>;
 };
+
+/** On the same node, from another program, or this one after a reload: its signer knows nothing. */
+const elsewhere = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.updateService(effect, Transport.Transport, (transport) => ({ ...transport }));
 
 describe("Tx.cancel: the payment never goes out again", () => {
   it.effect("the node forgets the cancellation: the next send sends that one again", () =>
@@ -438,6 +442,121 @@ describe("a nonce has one send at a time", () => {
           assert.isTrue(isEmpty(node.has.get(0)!));
         }),
       ),
+  );
+});
+
+describe("a wait that does not know of a raise", () => {
+  const paid = (node: ReturnType<typeof Ledger.make>) => node.chain().map(({ value }) => value);
+
+  /** Seconds go by, with a block every so often. */
+  const pass = Effect.fnUntraced(function* (
+    node: ReturnType<typeof Ledger.make>,
+    seconds: number,
+    every = Number.POSITIVE_INFINITY,
+  ) {
+    for (let second = 1; second <= seconds; second++) {
+      yield* TestClock.adjust("1 second");
+      if (second % every === 0) node.mine();
+    }
+  });
+
+  const onLedger = <A, E>(
+    test: (node: ReturnType<typeof Ledger.make>) => Effect.Effect<A, E, any>,
+  ) => {
+    const node = Ledger.make();
+    return test(node).pipe(Effect.provide(Alice), node.provide) as Effect.Effect<A, E>;
+  };
+
+  it.effect.each([
+    ["of this program", (press) => press],
+    ["of another program, or a wallet", elsewhere],
+  ] as ReadonlyArray<readonly [string, typeof elsewhere]>)(
+    "a raise %s waits, and no block comes for minutes: nothing is lost",
+    ([, from]) =>
+      onLedger((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          yield* from(Tx.speedUp(first));
+          const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(first)));
+          yield* pass(node, 600);
+          assert.isUndefined(waiting.pollUnsafe());
+          node.mine();
+          yield* pass(node, 60, 12);
+          assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
+          assert.deepStrictEqual(paid(node), [7n]);
+        }),
+      ),
+  );
+
+  it.effect("a cancellation from elsewhere waits: the payment is lost only when it is over", () =>
+    onLedger((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        yield* elsewhere(Tx.cancel(first));
+        const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(first)));
+        yield* pass(node, 600);
+        assert.isUndefined(waiting.pollUnsafe());
+        node.mine();
+        yield* pass(node, 60, 12);
+        const error = yield* Fiber.join(waiting);
+        assert.strictEqual(error._tag === "TxDropped" && error.reason, "cancelled");
+      }),
+    ),
+  );
+
+  it.effect("the raise is lost and refused: lost for the first is lost for the raise", () =>
+    onLedger((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        const raised = yield* Tx.speedUp(first);
+        assert.notStrictEqual(raised, first);
+        node.forget(0);
+        node.state.refuses = true;
+        const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(first)));
+        yield* pass(node, 200, 12);
+        const error = yield* Fiber.join(waiting);
+        assert.instanceOf(error, Tx.Lost);
+        assert.strictEqual(error.nonce, 0);
+        node.state.refuses = false;
+        // the program signs it again: nothing of the first two comes back beside it
+        const again = yield* Effect.forkChild(send(open, 7n));
+        yield* pass(node, 60, 12);
+        assert.deepStrictEqual((yield* Fiber.join(again)).nonces, [0]);
+        assert.deepStrictEqual(paid(node), [7n]);
+      }),
+    ),
+  );
+});
+
+describe("a raise that is refused after a reload", () => {
+  it.effect.each([
+    ["serial", Signer.Nonces.serial],
+    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4 })],
+  ] as const)("%s, beside a send: the payment keeps its nonce", ([, nonces]) =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.state.price = "0x1";
+        node.state.answersIn = 100;
+        node.state.refuses = (raw) =>
+          valueOf(raw) === 7n ? "insufficient funds for gas * price + value" : undefined;
+        // a transport of its own: this signer knows nothing of what was sent
+        yield* Effect.gen(function* () {
+          const both = yield* Effect.forkChild(
+            Effect.all([Effect.flip(Tx.speedUp(first, { fees })), send(set, 100n)], {
+              concurrency: 2,
+            }),
+          );
+          yield* TestClock.adjust("1 second");
+          const [error] = yield* Fiber.join(both);
+          assert.strictEqual(error._tag, "SignerError");
+          const next = yield* Effect.forkChild(send(set, 200n));
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.join(next);
+        }).pipe(Effect.provide(Signer.privateKey(keyOf(alice), { nonces })), elsewhere);
+        assert.deepStrictEqual(node.paid(), [7n, 100n, 200n]);
+      }),
+    ),
   );
 });
 

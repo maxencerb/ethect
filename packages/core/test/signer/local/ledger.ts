@@ -239,6 +239,12 @@ export const make = () => {
     state,
     /** Whether something waits for a block, whatever is below it. */
     isWaiting: () => pool.size > 0,
+    /** What waits at a nonce, when nothing is missing below it: the node counts it. */
+    counted: (nonce: number) => {
+      let next = countOf(known());
+      while (waiting(next) !== undefined) if (next++ === nonce) return pool.get(nonce);
+      return undefined;
+    },
     /** Loses what waits at one nonce, the `index`th of those. */
     forget: (index: number) => {
       const nonces = [...pool.keys()];

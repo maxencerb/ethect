@@ -20,8 +20,7 @@
  *   another one is     it is forgotten
  *   it reverted        the same: the program was told that it is over, and may have signed again
  *   it is lost         the same, and its nonce is given back: the next one sent takes it
- *   replaced here      before the new one leaves. It comes back when that one went nowhere: it was
- *                      refused, or cut short before it was signed, or the nonce was used by then
+ *   replaced here      before the new one leaves
  * ```
  *
  * A transaction in which the account authorizes (EIP-7702) takes several nonces: its own, and the
@@ -86,7 +85,7 @@ export interface Counter {
   holes: ReadonlyArray<number>;
   /** The last transaction accepted at each nonce, until it is over. */
   readonly sent: Map<number, Kept>;
-  /** The nonces on their way to the node, with what was kept at each before. */
+  /** The nonces handed out and not settled yet, with what was kept at each one that is replaced. */
   readonly taken: Map<number, Kept | undefined>;
   /** The turns at each nonce, for as long as a send has or awaits one: see {@link inTurn}. */
   readonly turns: Map<number, { readonly turn: Semaphore.Semaphore; asked: number }>;
@@ -280,7 +279,7 @@ export const release = (counter: Counter, nonce: number, count = 1): void => {
 };
 
 /** Leaves a nonce out of those given back, and says whether it was one. */
-const claimed = (counter: Counter, nonce: number): boolean => {
+const dropHole = (counter: Counter, nonce: number): boolean => {
   const { holes } = counter;
   counter.holes = holes.filter((hole) => hole !== nonce);
   return counter.holes.length < holes.length;
@@ -341,6 +340,9 @@ const SAID_FOR = 30_000;
 /**
  * What is known of a transaction that is in no block. What is at its nonce answers for it, itself or
  * what was sent in its place: one of the two is mined there, and that says what became of it.
+ *
+ * It answers for 30 seconds after the node took it or counted it. Then the wait asks the node
+ * itself, by the hashes it has and by what is pending at the nonce: tx/wait/known.ts.
  */
 export const word = (
   counter: Counter,
@@ -367,13 +369,18 @@ export const word = (
  * that the payment is over, and may have signed it again.
  */
 export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
-  const kept = nonceOf(counter, hash);
+  // Lost, it takes what is kept at its nonce along, whatever that is: a wait that does not know of a
+  // raise asked for the first one, and the program may now sign the payment again. Not an
+  // authorization: it is no payment, and the transaction it is in still waits.
+  const there = nonce === undefined ? undefined : counter.sent.get(nonce);
+  const isLost = became === "lost" && there !== undefined && !("of" in there);
+  const kept = nonceOf(counter, hash) ?? (isLost ? nonce : undefined);
   const at = nonce ?? kept;
   if (at === undefined) return undefined;
   if (became !== "lost") {
     const authorized = authorizedIn(counter, at);
-    const there = became === "mined" ? hash : by;
-    if (there !== undefined && nonceOf(counter, there) === at) {
+    const settled = became === "mined" ? hash : by;
+    if (settled !== undefined && nonceOf(counter, settled) === at) {
       mined(counter, Math.max(at, ...authorized));
     } else {
       mined(counter, at);
@@ -394,7 +401,7 @@ export const over = (counter: Counter, { hash, nonce, became, by }: Over): numbe
 };
 
 /** Whether a send ended on "nonce too low": something is mined there, and it is not this one. */
-const isUsed = (exit: Exit.Exit<unknown, unknown>): boolean =>
+const isTooLow = (exit: Exit.Exit<unknown, unknown>): boolean =>
   Refusals.of(Option.getOrUndefined(Exit.findErrorOption(exit))) === "nonceTooLow";
 
 /**
@@ -408,7 +415,7 @@ export const isRefused = (exit: Exit.Exit<unknown, unknown>): boolean =>
     onSome: (error) =>
       Predicate.isTagged(error, "TransportError")
         ? Refusals.isRefusal(error as TransportError, "eth_sendRawTransaction")
-        : !isUsed(exit),
+        : !isTooLow(exit),
   });
 
 /**
@@ -448,7 +455,7 @@ export type Sending<A extends Kept, E, R> = (
  * nonces from there on. Nothing is sent when what is at one of them then is not what it `mayFollow`.
  *
  * What was kept there is forgotten first: from the moment something else may reach the node, the
- * old bytes may be a second payment. They come back when the new ones went nowhere.
+ * old bytes may be a second payment.
  */
 const place = <A extends Kept, E, R>(
   counter: Counter,
@@ -467,12 +474,13 @@ const place = <A extends Kept, E, R>(
         if (!nonces.every((at) => mayFollow(counter.sent.get(at), at))) return undefined;
         const { next } = counter;
         // one that was given back, or never handed out, is no other send's from here on
-        const free = nonces.filter((at) => claimed(counter, at) || at >= next);
+        const holes = nonces.filter((at) => dropHole(counter, at));
+        const free = nonces.filter((at) => holes.includes(at) || at >= next);
         for (const at of nonces) {
           counter.taken.set(at, counter.sent.get(at));
           counter.sent.delete(at);
         }
-        return { free, signed: undefined as Kept | undefined };
+        return { holes, free, signed: undefined as Kept | undefined };
       }),
       (going): Effect.Effect<A | undefined, E, R> =>
         going === undefined
@@ -483,13 +491,14 @@ const place = <A extends Kept, E, R>(
       (going, exit) =>
         Effect.sync(() => {
           if (going === undefined) return;
+          // read again: a wait or a reset may have forgotten it since
           const before = nonces.map((at) => [at, counter.taken.get(at)] as const);
           for (const at of nonces) counter.taken.delete(at);
           if (Exit.isSuccess(exit)) return keep(counter, nonce, exit.value!, count);
           const { signed } = going;
           const isOut = signed !== undefined && !isRefused(exit);
           if (isOut) doubt(counter);
-          if (isOut && !isUsed(exit)) {
+          if (isOut && !isTooLow(exit)) {
             // Cut short, and nobody knows whether it arrived. What replaces another is sent again if
             // the node has not got it: at this nonce it is no second payment, and the first one must
             // not come back. Anything else is not: a program whose timeout cut a payment may sign it
@@ -500,9 +509,16 @@ const place = <A extends Kept, E, R>(
             return;
           }
           if (isOut) mined(counter, nonce);
+          // it went nowhere: refused, cut short before it was signed, or the nonce was used by then
           for (const [at, kept] of before) if (kept !== undefined) counter.sent.set(at, kept);
-          // one above those handed out is still that
-          for (const at of going.free) if (at < counter.next) release(counter, at);
+          for (const at of going.free) {
+            // one above those handed out is still that
+            if (at >= counter.next) continue;
+            release(counter, at);
+            // The counter never handed it out: another program, or this one before a reload, may
+            // have something there. The node says so.
+            if (!going.holes.includes(at)) doubt(counter);
+          }
         }),
     ),
   );
@@ -621,7 +637,7 @@ export const gaps = (counter: Counter): Effect.Effect<ReadonlyArray<number>, Err
 
 /** Takes one nonce among those given back. `false` when a send took it first. */
 export const claim = (counter: Counter, nonce: number): boolean => {
-  const isHole = claimed(counter, nonce);
+  const isHole = dropHole(counter, nonce);
   if (isHole) counter.taken.set(nonce, undefined);
   return isHole;
 };

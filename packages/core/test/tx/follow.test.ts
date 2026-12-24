@@ -99,7 +99,7 @@ const scriptedNode = () => {
       case "eth_getTransactionByHash":
         return Effect.succeed(state.transactions.get(String(first)) ?? null);
       case "eth_getTransactionCount": {
-        if (second === "latest") return Effect.succeed(hex(state.count));
+        if (second === "latest" || second === "pending") return Effect.succeed(hex(state.count));
         const at = Number(second);
         countedAt.push(at);
         if (state.refusal !== undefined) return Effect.fail(state.refusal);
@@ -1205,7 +1205,8 @@ describe("Tx.wait: the receipts of a block", () => {
         node.state.blockReceipts = () => nine.slice(0, 8).map((hash) => receipt(hash, first));
         yield* TestClock.adjust("1 second");
         yield* until(() => node.count("eth_getBlockReceipts") === 1);
-        yield* until(() => node.count("eth_getTransactionCount") === 2);
+        // of the ninth: whether its nonce is taken, and whether something waits at it
+        yield* until(() => node.count("eth_getTransactionCount") === 3);
         assert.isUndefined(waiting.pollUnsafe());
         node.chain.mine();
         const second = node.chain.wireAt();
@@ -2164,7 +2165,8 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
         yield* until(() => node.count("eth_getTransactionCount") === 1);
         yield* settle;
         assert.strictEqual(signer.state.looks, 0);
-        yield* nextHead(node, () => node.count("eth_getTransactionCount") === 2);
+        // its nonce is free, and nothing waits at it
+        yield* nextHead(node, () => node.count("eth_getTransactionCount") === 3);
         yield* settle;
         assert.strictEqual(signer.state.looks, 1);
       }).pipe(node.provide);

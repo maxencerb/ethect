@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { type Signer, type Transport, Tx } from "../../../src/index.ts";
+import { type Signer, Transport, Tx } from "../../../src/index.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
 import { Alice, bob, pay } from "./kit.ts";
 import * as Ledger from "./ledger.ts";
@@ -34,6 +34,8 @@ const steps = {
   submitCut: 1,
   wait: 5,
   waitLong: 2,
+  waitBeside: 4,
+  reload: 1,
   mine: 4,
   reorg: 3,
   forget: 3,
@@ -65,6 +67,19 @@ interface Payment {
   /** Whether the program itself asked for something else at its nonce, and whether to cancel it. */
   isGivenUp: boolean;
   isCancelled: boolean;
+  /** Whether a cancellation of it was cut short: the program has no pending of it. */
+  isCut: boolean;
+  /** Which program signed it: after a reload, there is another one. */
+  readonly program: number;
+}
+
+const ending = (pending: Tx.Transactions) => Effect.exit(Tx.wait(pending));
+
+/** How a wait ended, whether something of the payment waited then, and how much the node had taken. */
+interface Waited {
+  readonly exit: Effect.Success<ReturnType<typeof ending>>;
+  readonly isOut: boolean;
+  readonly taken: number;
 }
 
 const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof Ledger.make>) {
@@ -78,8 +93,18 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
   const lost = new Map<number, number>();
   /** The nonces another program used. */
   const outside = new Set<number>();
+  /** The waits that go on beside the steps, and how each ended. */
+  const beside: Array<{
+    readonly payment: Payment;
+    readonly fiber: Fiber.Fiber<Waited>;
+  }> = [];
   let value = 0n;
   let calls = 0;
+  let program = 0;
+  /** That of the program that runs: a signer keeps what it knows for one transport. */
+  let transport = yield* Transport.Transport;
+  const here = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => Effect.provideService(effect, Transport.Transport, transport));
 
   const check = (holds: boolean, what: string) =>
     assert(holds, `${what}\nseed ${seed}\n  ${said.join("\n  ")}`);
@@ -90,7 +115,7 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
     seconds: number,
     every = Number.POSITIVE_INFINITY,
   ) {
-    const fiber = yield* Effect.forkChild(Effect.exit(effect));
+    const fiber = yield* Effect.forkChild(here(Effect.exit(effect)));
     for (let second = 1; second <= seconds && fiber.pollUnsafe() === undefined; second++) {
       yield* TestClock.adjust("1 second");
       if (second % every === 0) node.mine();
@@ -109,7 +134,7 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
     (told === "nothing" || told === "mined") &&
     !isGivenUp &&
     !said.some((step) =>
-      ["pressCut", "submitCut", "elsewhere", "late", "refuses"].includes(step),
+      ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step),
     ) &&
     cut.size === 0;
   const nonceOf = ({ first }: Payment) => first.nonces![0]!;
@@ -154,33 +179,61 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       told: "nothing",
       isGivenUp: false,
       isCancelled: false,
+      isCut: false,
+      program,
     });
   });
 
+  /**
+   * After a reload, the nonce alone protects. The program has what it stored: the last pending of
+   * what is not over, as far as it knows, and of what it did not replace itself.
+   */
+  const isStored = ({ told, isGivenUp, isCancelled }: Payment) =>
+    (told === "nothing" || told === "mined") && (!isGivenUp || isCancelled);
+
   /** A press of a button, on a pending the program has: the first one, or the last. */
   const press = (payment: Payment) => {
-    const [isCancel, isFirst] = [next(2) === 0, next(2) === 0];
+    const isOld = payment.program !== program;
+    const isCancel = next(2) === 0 || (isOld && payment.isCut);
+    const isFirst = next(2) === 0 && !isOld;
     said.push(
       `  ${isCancel ? "cancel" : "speedUp"} ${isFirst ? "first" : "last"} of ${payment.value}`,
     );
     if (isCancel) payment.isGivenUp = payment.isCancelled = true;
-    return (isCancel ? Tx.cancel : Tx.speedUp)(isFirst ? payment.first : payment.last).pipe(
+    const given = isFirst ? payment.first : payment.last;
+    return (isCancel ? Tx.cancel : Tx.speedUp)(given).pipe(
       Effect.tap((pending) =>
         Effect.sync(() => {
-          payment.last = pending;
+          // two at once: one that sent nothing gives back what it was given, and says nothing new
+          if (pending !== given) payment.last = pending;
+        }),
+      ),
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          payment.isCut ||= isCancel;
         }),
       ),
     );
   };
 
-  /** Waits, and does what the failure says: over, it is signed again. Lost, at its nonce. */
-  const wait = Effect.fnUntraced(function* (payment: Payment, seconds: number, every: number) {
-    const exit = yield* over(Tx.wait(payment.last), seconds, every);
-    if (exit === undefined) return false;
+  /**
+   * How a wait ends, and what the node had of the payment then. When it says that the payment is
+   * lost, nothing of it waits: the program signs it again. The node does not count what waits above
+   * a nonce it misses.
+   */
+  const waited = (payment: Payment, pending: Tx.Transactions) =>
+    Effect.map(ending(pending), (exit) => {
+      const there = node.counted(nonceOf(payment));
+      const isOut = there?.value === payment.value || (there?.value === 0n && payment.isCancelled);
+      return { exit, isOut, taken: node.taken.length } satisfies Waited;
+    });
+
+  /** Does what the end of a wait says: over, it is signed again. Lost, at its nonce. */
+  const heard = Effect.fnUntraced(function* (payment: Payment, { exit, isOut, taken }: Waited) {
     if (Exit.isSuccess(exit)) {
       said.push(`  = ${payment.value} mined`);
       payment.told = "mined";
-      return true;
+      return;
     }
     const error = Option.getOrThrow(Exit.findErrorOption(exit));
     said.push(`  = ${payment.value} ${error._tag}`);
@@ -189,17 +242,39 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       const [by, own] = [error.replacedBy, payment.first.hashes[0]].map((hash) =>
         node.taken.findIndex((entry) => entry.hash === hash),
       );
-      const isAsked = payment.isGivenUp || outside.has(nonceOf(payment)) || by! < own!;
+      // Nor does a program that was reloaded know of what the node forgot: it gives the nonce again.
+      const isAsked =
+        payment.isGivenUp ||
+        payment.program !== program ||
+        outside.has(nonceOf(payment)) ||
+        by! < own!;
       check(isAsked, `${payment.value} was replaced, and nobody asked for it`);
       payment.told = "over";
       if (isLast(payment)) yield* over(submit(payment.call), 60);
     } else if (error._tag === "TxLost" && error.nonce !== undefined) {
       check(!isWell(payment), `${payment.value} is lost, and nothing lost it`);
       if (payment.told !== "over") payment.told = "lost";
-      lost.set(nonceOf(payment), node.taken.length);
+      check(!isOut, `${payment.value} is lost, and the node still has it, or what replaced it`);
+      lost.set(nonceOf(payment), taken);
       if (isLast(payment)) yield* over(submit(payment.call, { nonce: error.nonce }), 60);
     }
-    return true;
+  });
+
+  const wait = Effect.fnUntraced(function* (payment: Payment, seconds: number, every: number) {
+    const end = yield* over(waited(payment, payment.last), seconds, every);
+    if (end !== undefined) yield* heard(payment, yield* end);
+    return end !== undefined;
+  });
+
+  /** What the waits beside the steps said since the last one. */
+  const listen = Effect.gen(function* () {
+    for (const one of beside.slice()) {
+      const end = one.fiber.pollUnsafe();
+      if (end === undefined) continue;
+      beside.splice(beside.indexOf(one), 1);
+      said.push(`the wait beside, for the first of ${one.payment.value}`);
+      yield* heard(one.payment, yield* end);
+    }
   });
 
   /**
@@ -259,7 +334,15 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
     else if (step === "late") node.state.late = 1 - node.state.late;
     else if (step === "refuses") node.state.refuses = !node.state.refuses;
     else if (step === "elsewhere") outside.add(node.elsewhere(1_000_000n + BigInt(index)));
-    else if (payment === undefined) continue;
+    else if (step === "reload") {
+      for (const { fiber } of beside.splice(0)) yield* Fiber.interrupt(fiber);
+      program++;
+      transport = { ...transport };
+    } else if (payment === undefined) continue;
+    else if (step === "waitBeside") {
+      const fiber = yield* Effect.forkChild(here(waited(payment, payment.first)));
+      beside.push({ payment, fiber });
+    } else if (payment.program !== program && !isStored(payment)) continue;
     else if (step === "submitAt") {
       const within = next(3) === 0 ? 1 + next(500) : 30_000;
       yield* over(submit(calls++, { nonce: nonceOf(payment), within }), 60);
@@ -278,6 +361,7 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       yield* over(Effect.all(some, { concurrency: "unbounded" }), 60);
     } else yield* wait(payment, step === "wait" ? 15 : 180, next(2) === 0 ? 12 : 1000);
     yield* TestClock.adjust(`${next(12)} seconds`);
+    yield* listen;
     holds();
   }
 
@@ -287,6 +371,15 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
   for (const payment of payments.slice()) {
     const isOver = yield* wait(payment, 400, 12);
     check(isOver || node.isWaiting(), `the wait of ${payment.value} does not end`);
+    holds();
+  }
+  for (const { payment, fiber } of beside.splice(0)) {
+    const end = yield* over(Fiber.join(fiber), 400, 12);
+    check(
+      end !== undefined || node.isWaiting(),
+      `the wait beside of ${payment.value} does not end`,
+    );
+    if (end !== undefined) yield* heard(payment, yield* end);
     holds();
   }
 });
