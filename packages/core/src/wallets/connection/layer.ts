@@ -70,6 +70,9 @@ interface Kept {
   readonly session?: Open | undefined;
 }
 
+/** The request that asks a wallet for its accounts. */
+type Asks = Parameters<typeof connection>[1];
+
 const shown = (kept: Kept): State => kept.asking ?? kept.settled;
 
 // An event carries what the request of the same name answers.
@@ -175,26 +178,26 @@ export const layer = (
       const attempts = yield* FiberHandle.make<Connected, SignerRejected | SignerError>();
 
       /** Asks a wallet for its accounts, and connects it when it is still the one being asked. */
-      const ask = Effect.fnUntraced(function* (wallet: Listed, asking: Connecting) {
+      const ask = Effect.fnUntraced(function* (wallet: Listed, asking: Connecting, accounts: Asks) {
         const provider = yield* wallet.provider;
-        const connected = yield* over(provider)(connection(wallet.id, Wallet.requestAccounts()));
+        const connected = yield* over(provider)(connection(wallet.id, accounts));
         const opened = yield* open(provider, connected, (now) => now.asking === asking);
         // Overtaken by another wallet: as interrupted, which it is about to be.
         return opened ? connected : yield* Effect.interrupt;
       });
 
-      const attempt = (wallet: Listed) => {
+      const attempt = (wallet: Listed, accounts: Asks) => {
         const asking: Connecting = { status: "connecting", wallet: wallet.id };
         return Effect.acquireUseRelease(
           change((now) => ({ ...now, asking })),
-          () => ask(wallet, asking),
+          () => ask(wallet, asking, accounts),
           // It answered, or was given up: the state it had, unless another wallet is asked by now.
           () => change((now) => (now.asking === asking ? { ...now, asking: undefined } : now)),
         );
       };
 
-      const connect = (wallet: Listed) =>
-        Effect.flatMap(FiberHandle.run(attempts, attempt(wallet)), (asked) =>
+      const connect = (wallet: Listed, accounts: Asks = Wallet.requestAccounts()) =>
+        Effect.flatMap(FiberHandle.run(attempts, attempt(wallet, accounts)), (asked) =>
           Effect.onInterrupt(Fiber.join(asked), () => Fiber.interrupt(asked)),
         );
 

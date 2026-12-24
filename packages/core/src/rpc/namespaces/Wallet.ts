@@ -59,7 +59,8 @@ export const connect = Method.make<[request: _]>()(
     accounts: Schema.Array(
       Schema.Struct({
         address: Address.wireSchema,
-        capabilities: optional(WalletCapabilities.schema),
+        // What a capability answers is its own: the ERC leaves it unknown.
+        capabilities: optional(Schema.Record(Schema.String, Schema.Unknown)),
       }),
     ),
   }),

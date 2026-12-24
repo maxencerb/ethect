@@ -3,27 +3,26 @@
  *
  * ```text
  * wallet_connect, with the capability `signInWithEthereum`
- *   a message signed by the account   it is what is given back
+ *   the message, signed               it is what is given back
  *   4001                              SignerRejected
- *   anything else                     the wallet has no such method, or left the sign-in out:
- *                                     it is asked again below, with `personal_sign`
+ *   anything else                     the wallet has no such method, or left the sign-in out,
+ *                                     or signed another message: it is asked again below
  *
  * eth_requestAccounts, eth_chainId    the connection, as `Connection.connect` makes it
  * personal_sign                       only when there is no signature yet: a second prompt
  * ```
  */
-import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import * as Address from "../primitives/Address.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Signer from "../signer/Signer.ts";
 import * as Signing from "../signer/Signing.ts";
 import { refusal } from "../signer/wallet/failures.ts";
-import { over } from "../wallets/connection/wallet.ts";
 import * as Connection from "../wallets/Connection.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
 import type { SiweMalformed } from "./errors.ts";
-import { make, parseResult } from "./message.ts";
-import { signedSchema } from "./signed.ts";
+import { make, parse } from "./message.ts";
+import { isSignature, signedSchema } from "./signed.ts";
 import { signIn } from "./signIn.ts";
 import type { Fields, Message, Signed } from "./Siwe.ts";
 
@@ -56,19 +55,24 @@ const asked = (message: Message) =>
     capabilities: { signInWithEthereum: capability(message) },
   }).pipe(
     Effect.map(({ accounts: [account] }) => signedOf(account?.capabilities?.signInWithEthereum)),
-    Effect.catch((error) => {
-      const failure = refusal("connect and sign in")(error);
-      return failure._tag === "SignerRejected" ? Effect.fail(failure) : Effect.succeedNone;
-    }),
+    Effect.catch((error) =>
+      refusal("connect")(error)._tag === "SignerRejected" ? Effect.fail(error) : Effect.succeedNone,
+    ),
   );
 
-/** Whether a wallet signed what it was asked to, for the account the app is now connected to. */
-const answers = (signed: Signed, message: Message, account: Address.Address): boolean =>
-  Result.match(parseResult(signed.message), {
-    onFailure: () => false,
-    onSuccess: (read) =>
-      read.address === account && read.nonce === message.nonce && read.domain === message.domain,
-  });
+/**
+ * Whether a wallet signed what it was asked to: the same message, whichever way it writes a
+ * time. When it was issued is the wallet's to say, unless the app said it.
+ */
+const isAnswer = Effect.fnUntraced(
+  function* ({ message, signature }: Signed, fields: Fields) {
+    const read = yield* parse(message);
+    const signed = yield* make(read);
+    const wanted = yield* make({ ...fields, issuedAt: fields.issuedAt ?? read.issuedAt });
+    return signed.text === wanted.text && signature !== "0x" && isSignature(signature);
+  },
+  Effect.catch(() => Effect.succeed(false)),
+);
 
 /**
  * Connects a wallet and signs in, in one prompt when the wallet has ERC-7846,
@@ -78,7 +82,7 @@ const answers = (signed: Signed, message: Message, account: Address.Address): bo
  * ```text
  * service   Connection
  * wallet    wallet_connect with `signInWithEthereum`, eth_requestAccounts, eth_chainId
- *           personal_sign, when wallet_connect gave no signature
+ *           personal_sign, when wallet_connect did not give this message signed
  * ```
  *
  * A user who refuses the second prompt is connected, and not signed in.
@@ -90,18 +94,17 @@ export const connect: (
   Effect.fnUntraced(function* (wallet, fields) {
     // Its account is not known yet. What is wrong with the rest is said before any prompt.
     const message = yield* make({ ...fields, address: Address.zero });
-    let signed = Option.none<Signed>();
-    const { accounts } = yield* Connection.connect({
-      ...wallet,
-      // Asked as the connection takes the provider: its state is `connecting` for as long.
-      provider: Effect.tap(wallet.provider, (provider) =>
-        Effect.map(over(provider)(asked(message)), (answer) => {
-          signed = answer;
-        }),
-      ),
+    let answer = Option.none<Signed>();
+    const accounts = Effect.flatMap(asked(message), (signed) => {
+      answer = signed;
+      return Wallet.requestAccounts();
     });
-    const [address] = accounts;
-    if (Option.isSome(signed) && answers(signed.value, message, address)) return signed.value;
+    const connection = yield* Connection.Connection;
+    const { accounts: given } = yield* connection.connect(wallet, accounts);
+    const [address] = given;
+    if (Option.isSome(answer) && (yield* isAnswer(answer.value, { ...fields, address }))) {
+      return answer.value;
+    }
     const { issuedAt } = message;
     return yield* Effect.provide(signIn({ ...fields, address, issuedAt }), Signing.connected());
   });

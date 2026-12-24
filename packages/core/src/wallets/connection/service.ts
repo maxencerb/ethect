@@ -1,6 +1,9 @@
 import { Context, type Effect, type Stream } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
+import type * as Address from "../../primitives/Address.ts";
+import type * as Method from "../../rpc/Method.ts";
 import { type SignerRejected, SignerError } from "../../signer/errors.ts";
+import type { Transport } from "../../transport/service.ts";
 import type { Wallet } from "../service.ts";
 import type { Connected, Session, State } from "../Connection.ts";
 
@@ -13,7 +16,14 @@ export class Connection extends Context.Service<
   {
     readonly get: Effect.Effect<State>;
     readonly changes: Stream.Stream<State>;
-    readonly connect: (wallet: Wallet) => Effect.Effect<Connected, SignerRejected | SignerError>;
+    /**
+     * `accounts` is the request that asks the wallet for its accounts, with a prompt:
+     * `eth_requestAccounts` when it is left out.
+     */
+    readonly connect: (
+      wallet: Wallet,
+      accounts?: Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>,
+    ) => Effect.Effect<Connected, SignerRejected | SignerError>;
     readonly reconnect: Effect.Effect<State>;
     readonly disconnect: Effect.Effect<void>;
     readonly switchChain: (

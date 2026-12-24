@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Layer } from "effect";
+import { Clock, DateTime, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { Address, Connection, Signer, type Wallets } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -154,12 +155,104 @@ describe("Siwe.connect", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("asks again when a field that was sent is another one in what the wallet signed", () =>
+    Effect.gen(function* () {
+      const sent = {
+        ...fields,
+        statement: "Sign in to Example.",
+        expirationTime: at("2026-01-31T12:10:00Z"),
+        notBefore: at("2026-01-31T11:59:00Z"),
+        requestId: "login-42",
+        resources: ["https://app.example.com/tos"],
+        scheme: "https",
+      };
+      const others: ReadonlyArray<Partial<Siwe.Fields>> = [
+        { uri: "https://app.example.com/other" },
+        { chainId: 1 },
+        { scheme: undefined },
+        { statement: "I give you everything." },
+        { statement: undefined },
+        { issuedAt: at("2026-01-31T12:00:01Z") },
+        { expirationTime: undefined },
+        { expirationTime: at("2126-01-31T12:10:00Z") },
+        { notBefore: undefined },
+        { requestId: "another" },
+        { resources: undefined },
+        { resources: [...sent.resources, "urn:recap:e30"] },
+      ];
+      const message = yield* textFor(alice, sent);
+      for (const other of others) {
+        const provider = walletWith(
+          signsAs(wire.alice, yield* textFor(alice, { ...sent, ...other })),
+        );
+        const signed = yield* Siwe.connect(listed("other.wallet", provider), sent);
+        assert.deepStrictEqual(
+          signed,
+          { message, signature: ofPersonalSign },
+          JSON.stringify(other),
+        );
+      }
+      // The same moments, written as another program writes them.
+      const rewritten = message.replaceAll(".000Z", "Z");
+      const provider = walletWith(signsAs(wire.alice, rewritten));
+      const signed = yield* Siwe.connect(listed("same.wallet", provider), sent);
+      assert.deepStrictEqual(signed, { message: rewritten, signature: ofConnect });
+    }).pipe(app(), node()),
+  );
+
+  it.effect("leaves it to the wallet to say when, unless the app said it", () =>
+    Effect.gen(function* () {
+      const { issuedAt: _, ...untimed } = fields;
+      const message = yield* textFor(alice, { issuedAt: at("2026-01-31T12:00:07Z") });
+      const provider = walletWith(signsAs(wire.alice, message));
+      const signed = yield* Siwe.connect(listed("one.wallet", provider), untimed);
+      assert.deepStrictEqual(signed, { message, signature: ofConnect });
+
+      // The second prompt is for the message of the first, minutes later.
+      yield* TestClock.setTime(Date.parse("2026-01-31T12:00:00Z"));
+      const clock = yield* Clock.Clock; // the wallet runs outside of the test
+      const slow = walletWith((params) =>
+        TestClock.setTime(Date.parse("2026-01-31T12:03:00Z")).pipe(
+          Effect.provideService(Clock.Clock, clock),
+          Effect.andThen(refuses(4200)(params)),
+        ),
+      );
+      const second = yield* Siwe.connect(listed("slow.wallet", slow), untimed);
+      assert.strictEqual(second.message, yield* textFor(alice));
+    }).pipe(app(), node()),
+  );
+
+  it.effect("takes the signature beside a capability of any form, and none it cannot use", () =>
+    Effect.gen(function* () {
+      const message = yield* textFor(alice);
+      const signs = (signature: string, more = {}) =>
+        gives({
+          accounts: [
+            {
+              address: wire.alice,
+              capabilities: { signInWithEthereum: { message, signature }, ...more },
+            },
+          ],
+        });
+      const beside = walletWith(signs(ofConnect!, { beta: true }));
+      assert.deepStrictEqual(yield* Siwe.connect(listed("beta.wallet", beside), fields), {
+        message,
+        signature: ofConnect,
+      });
+      for (const unusable of ["0x", "0xabc", `0x${"ab".repeat(32_769)}`]) {
+        const provider = walletWith(signs(unusable));
+        const signed = yield* Siwe.connect(listed("odd.wallet", provider), fields);
+        assert.strictEqual(signed.signature, ofPersonalSign, unusable.slice(0, 10));
+      }
+    }).pipe(app(), node()),
+  );
+
   it.effect("stops at a user who says no, whichever prompt it is", () =>
     Effect.gen(function* () {
       const first = walletWith(refuses(4001));
       const error = yield* Effect.flip(Siwe.connect(listed("one.wallet", first), fields));
       assert.strictEqual(tagged(error), "SignerRejected");
-      assert.strictEqual(error.message, "The user refused to connect and sign in");
+      assert.strictEqual(error.message, "The user refused to connect");
       assert.deepStrictEqual(asked(first), ["wallet_connect"]);
       assert.deepStrictEqual(yield* Connection.get, { status: "disconnected" });
 
@@ -208,14 +301,12 @@ describe("Siwe.connect", () => {
       const closed: Wallets.Wallet = {
         id: "closed.wallet",
         name: "Closed",
-        provider: Effect.fail(new Signer.Rejected({ message: "The user closed the window" })),
+        provider: Effect.fail(
+          new Signer.Error({ reason: "Unknown", message: "The SDK did not load" }),
+        ),
       };
       const error = yield* Effect.flip(Siwe.connect(closed, fields));
-      assert.strictEqual(error.message, "The user closed the window");
-      assert.strictEqual(
-        (yield* Effect.flip(Connection.connect(closed))).message,
-        "The user closed the window",
-      );
+      assert.strictEqual(error.message, "The SDK did not load");
     }).pipe(app(), node()),
   );
 });
