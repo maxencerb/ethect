@@ -5,7 +5,8 @@ pragma solidity ^0.8.24;
 /// is called before the calls that are simulated and after them, and reads what an account holds.
 /// Nothing it calls can change the state: a token whose `balanceOf` writes fails instead.
 /// calldata: [to (20) | gas (32) | length (4) | data]*, as the executor's, each with the most gas
-///           it may use: a token that burns what it is given takes nothing from the others
+///           it may use. It reverts when it has not that much left to give: a read that failed for
+///           want of gas would look like one that found nothing
 /// returns:  [success (1) | gas used (8) | length (4) | return data]*, one per read
 ///
 /// A list is 56 bytes at least. Called with one word, an address, it returns the ether it holds.
@@ -25,8 +26,11 @@ contract Reader {
                 let len := shr(224, calldataload(add(i, 52)))
                 let input := add(ptr, 0x40)
                 calldatacopy(input, add(i, 56), len)
+                // a call is given 63/64 of what there is at most, whatever it asks for
+                let most := calldataload(add(i, 20))
+                if lt(gas(), add(add(most, shr(5, most)), 5000)) { revert(0, 0) }
                 let before := gas()
-                let ok := staticcall(calldataload(add(i, 20)), shr(96, calldataload(i)), input, len, 0, 0)
+                let ok := staticcall(most, shr(96, calldataload(i)), input, len, 0, 0)
                 let used := sub(before, gas())
                 let size := returndatasize()
                 if gt(size, KEPT) { size := KEPT }
