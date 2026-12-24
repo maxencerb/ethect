@@ -28,12 +28,12 @@ describe("over HTTP, from a page", () => {
       const page = BrowserFetch.make((body) =>
         Array.isArray(body) ? body.map(onMainnet) : onMainnet(body),
       );
-      const id = yield* Eth.chainId().pipe(
+      const price = yield* Eth.gasPrice().pipe(
         // what is traced is what would carry the trace
         Effect.withSpan("a click"),
         Effect.provide(Transport.bare(chain).pipe(Layer.provide(page.layer))),
       );
-      assert.strictEqual(id, 1);
+      assert.strictEqual(price, 1n);
       assert.isAbove(page.sent.length, 0);
       for (const headers of page.sent) {
         assert.deepStrictEqual(headers, { "content-type": "application/json" });
@@ -52,7 +52,7 @@ describe("over HTTP, from a page", () => {
         (body) => (Array.isArray(body) ? body.map(onMainnet) : onMainnet(body)),
         ["content-type", "traceparent", "b3"],
       );
-      yield* Eth.chainId().pipe(
+      yield* Eth.gasPrice().pipe(
         Effect.withSpan("a click"),
         Effect.provide(Transport.bare(traced).pipe(Layer.provide(own.layer))),
       );

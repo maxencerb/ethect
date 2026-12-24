@@ -56,6 +56,7 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
   const { account = `0x${"a1".repeat(20)}` as Address.Address } = answers;
   const service: Service = {
     accounts: Effect.succeed([account]),
+    replace: () => unscripted("replace"),
     status: () => unscripted("status"),
     signTransaction: () => unscripted("signTransaction"),
     ...answers,

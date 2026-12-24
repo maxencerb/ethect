@@ -21,7 +21,9 @@ import type * as Eip1193 from "./Eip1193.ts";
 
 type Wire = typeof RpcError.Wire.Type;
 
-/** What an answer fails with: a refusal with its code, or a `TransportError`, which gives -32603. */
+/**
+ * What an answer fails with: a refusal with its code, or a `TransportError`, which gives -32603.
+ */
 type Failure = Wire | TransportError;
 
 /** Rejects as a wallet does: with an `Error`, and no `data` when there is none. */

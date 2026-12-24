@@ -1,4 +1,6 @@
-/** The wallets of `@ethect/core/testing`: what an app is tested with, held here to the real ones. */
+/**
+ * The wallets of `@ethect/core/testing`: what an app is tested with, held here to the real ones.
+ */
 import { TestWallet } from "@ethect/core/testing";
 import { ambire } from "../extension/wallets/ambire.ts";
 import { metamask } from "../extension/wallets/metamask.ts";

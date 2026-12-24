@@ -32,7 +32,10 @@ const following = <A>(
 ) =>
   Effect.gen(function* () {
     const connection = yield* Connection;
-    /** What was built for each wallet that was signed with. It lasts as long as the wallet is connected. */
+    /**
+     * What was built for each wallet that was signed with. It lasts as long as the wallet is
+     * connected.
+     */
     const built = new WeakMap<Session, A>();
     const building = yield* Semaphore.make(1);
     const of = (session: Session): Effect.Effect<A> =>
@@ -80,6 +83,7 @@ export const connected = (
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
           submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+          replace: (request) => Effect.flatMap(current, ({ sender }) => sender.replace(request)),
           status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>
             Effect.flatMap(current, ({ sender }) => sender.signTransaction(account, call, fields)),

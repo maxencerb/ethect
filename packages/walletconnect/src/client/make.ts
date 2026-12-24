@@ -75,7 +75,10 @@ const PROPOSING = "10 seconds";
 
 /** What a code that waits for a wallet is listened to with. */
 const Waiting = Schema.Struct({
-  /** The pairing's key, which the code has in it, and the secret this side answers the wallet's with. */
+  /**
+   * The pairing's key, which the code has in it, and the secret this side answers the wallet's
+   * with.
+   */
   key: Store.Key,
   secret: Store.Key,
   /** The identity at the relay it was made under. */
@@ -200,19 +203,25 @@ export const make = (
       changed: (session, before, after) => lives.get(session)?.changed(before, after),
     });
 
-    const seen = (session: Kept): Session => {
+    const seen = (session: Kept, { peer }: Record.Record): Effect.Effect<Session> => {
       const known = lives.get(session);
-      if (known !== undefined) return known.session;
-      const { peer } = SubscriptionRef.getUnsafe(session.record)!;
-      const live = Provider.make(sessions, session, peer, context);
-      lives.set(session, live);
-      return live.session;
+      if (known !== undefined) return Effect.succeed(known.session);
+      return Effect.map(Provider.make(sessions, session, peer, context), (made) => {
+        // another fiber may have made it meanwhile
+        const live = lives.get(session) ?? made;
+        lives.set(session, live);
+        return live.session;
+      });
     };
     const listed = (all: ReadonlyArray<Kept>) =>
-      all.flatMap((session) =>
-        SubscriptionRef.getUnsafe(session.record) === undefined ? [] : [seen(session)],
+      Effect.forEach(
+        all.flatMap((session) => {
+          const record = SubscriptionRef.getUnsafe(session.record);
+          return record === undefined ? [] : [[session, record] as const];
+        }),
+        ([session, record]) => seen(session, record),
       );
-    const list = Effect.map(sessions.all, listed);
+    const list = Effect.flatMap(sessions.all, listed);
 
     // --- the wallet's answer to a code --------------------------------------------------------
 
@@ -271,7 +280,7 @@ export const make = (
           if (Deferred.isDoneUnsafe(outcome)) return yield* gone;
           yield* settled(session, request.params, waiting);
           yield* sessions.reply(session, request, Result.succeed(true));
-          return seen(session);
+          return yield* seen(session, SubscriptionRef.getUnsafe(session.record)!);
         }).pipe(
           Effect.exit,
           Effect.flatMap((exit) => Deferred.done(over, exit)),
@@ -306,8 +315,9 @@ export const make = (
     });
 
     /**
-     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to the
-     * proposal: a code that was given up is waited for all the same, to tell a wallet that comes.
+     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to
+     * the proposal: a code that was given up is waited for all the same, to tell a wallet that
+     * comes.
      */
     const follow = (
       waiting: Waiting,
@@ -502,7 +512,7 @@ export const make = (
       sessions: list,
       changes: Stream.mapEffect(sessions.changes, () =>
         Effect.catch(list, (error) =>
-          Effect.as(Effect.logWarning(error.message, error), listed(sessions.known())),
+          Effect.andThen(Effect.logWarning(error.message, error), listed(sessions.known())),
         ),
       ),
       code: Stream.changes(SubscriptionRef.changes(shown)),

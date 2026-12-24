@@ -28,7 +28,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { knownOf } from "./known.ts";
+import { isKnown } from "./known.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
@@ -38,7 +38,7 @@ const again = Effect.fnUntraced(function* (tx: Followed, waited: number) {
   const { hash, sent, lost } = tx;
   if (lost?.reason !== "unknownTransaction") return tx;
   yield* Lookout.quiet(sent?.from);
-  if ((yield* knownOf(hash)) !== undefined) return { hash, sent, heard: waited };
+  if (yield* isKnown(tx)) return { hash, sent, heard: waited };
   return (yield* isHeld(tx)) ? { hash, sent } : tx;
 });
 

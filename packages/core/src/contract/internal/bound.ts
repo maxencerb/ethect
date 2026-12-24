@@ -106,7 +106,9 @@ interface Held {
   args: ReadonlyArray<unknown>;
 }
 
-/** The data of a function: the function and its arguments, and `at`, which puts it at an address. */
+/**
+ * The data of a function: the function and its arguments, and `at`, which puts it at an address.
+ */
 export const Data = function (this: Held, fn: Fn.Any, args: ReadonlyArray<unknown>) {
   this.fn = fn;
   this.args = args;

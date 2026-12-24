@@ -29,6 +29,7 @@ import {
   between,
   betweenNode,
   bob,
+  bundled,
   funded,
   giving,
   hurried,
@@ -372,12 +373,17 @@ anvil("A payment is made once", (it) => {
           const pending = yield* hurried(Tx.submit(pay));
           const clock = aheadOfTime();
           const waiting = yield* Effect.forkChild(clock.provide(Effect.flip(Tx.wait(pending))));
-          yield* eventually(() => looks === 1);
-          yield* clock.skip(TWO_MINUTES);
-          yield* Chain.mine();
-          yield* eventually(() => looks === 2);
+          // its two minutes begin when the first answer is read: the second look comes after that
+          yield* eventually(() => looks >= 2);
           assert.isUndefined(waiting.pollUnsafe());
-          yield* Chain.mine();
+          yield* clock.skip(TWO_MINUTES);
+          // it looks again at each block, and how many it takes is its own to say
+          while (waiting.pollUnsafe() === undefined) {
+            const before = looks;
+            yield* Chain.mine();
+            yield* eventually(() => looks > before || waiting.pollUnsafe() !== undefined);
+          }
+          assert.isAtLeast(looks, 3);
           const error = yield* Fiber.join(waiting);
           assert.instanceOf(error, Tx.Lost);
           assert.deepStrictEqual([error.reason, error.pending], ["unknownBatch", pending]);
@@ -617,7 +623,8 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       yield* Effect.gen(function* () {
         const me = yield* funded;
         const first = yield* Tx.submit(giving(token, me, 0n));
-        yield* TestBundler.bundle;
+        // in its block before the wait looks: a look that finds the block halfway reads the logs too
+        yield* bundled;
         yield* Tx.wait(first);
         const given = yield* head;
         const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
@@ -863,7 +870,7 @@ anvil("The node says what became of an operation", (it) => {
         // the node has nothing of it yet, and the bundler cannot say
         assert.strictEqual((yield* Effect.flip(statusOf(pending)))._tag, "SignerError");
         gone = false;
-        yield* TestBundler.bundle;
+        yield* bundled;
         gone = true;
         assert.strictEqual(yield* statusOf(pending), "included");
       }).pipe(Effect.provide(Mine()), leaving);

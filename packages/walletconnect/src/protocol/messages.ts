@@ -15,8 +15,8 @@
  * | a proposal refused    | 1120, 1121  | 5 minutes         |               |
  * | anything else         | 0           | 1 day             |               |
  *
- * The times are those of the SDK. The specification has 5 minutes for a request, and 30 seconds for a
- * ping: a phone that is in a pocket takes longer.
+ * The times are those of the SDK. The specification has 5 minutes for a request, and 30 seconds for
+ * a ping: a phone that is in a pocket takes longer.
  *
  * The tag is all the relay knows of a message. A reader goes by the method, never by the tag.
  */
@@ -58,8 +58,8 @@ const other: Posting = { tag: 0, ttl: DAY, prompt: false };
 export const asking = (method: string): Posting => postings[method] ?? other;
 
 /**
- * How the answer to a request of a method is. A proposal that is refused has tags of its own: one for
- * the no of a person, and one for that of the wallet itself.
+ * How the answer to a request of a method is. A proposal that is refused has tags of its own: one
+ * for the no of a person, and one for that of the wallet itself.
  */
 export const answering = (method: string, refusal?: Refusal): Posting => {
   const asked = postings[method];

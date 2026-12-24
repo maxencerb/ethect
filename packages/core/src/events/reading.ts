@@ -4,8 +4,10 @@
  */
 import { Cause, Effect, identity, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
+import { remembered as followed } from "../chain/follow.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
+import { smaller } from "../internal/bigint.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
@@ -35,10 +37,16 @@ import * as Pace from "./range.ts";
  */
 export const near = 16n;
 
-/** How many of the latest blocks are remembered, as `Block.watch` does: a reorg is that deep at most. */
-export const recent = 256;
+/**
+ * How many of the latest blocks are remembered, as `Block.watch` does: a reorg is that deep at
+ * most.
+ */
+export const recent = followed;
 
-/** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. No block is ever infinitely deep. */
+/**
+ * How many blocks follow a block that is deep enough: a whole number, and none for what is no
+ * number of blocks. No block is ever infinitely deep.
+ */
 const depthOf = (confirmations: number) =>
   confirmations > 0 ? BigInt(Math.floor(Math.min(confirmations, Number.MAX_SAFE_INTEGER))) : 0n;
 
@@ -80,7 +88,10 @@ export interface Options {
    * chain has one of them at most, and both are kept until it is asked.
    */
   readonly after: Blocks;
-  /** Reads a range by number until it holds what is known to be in it: a node that is late gives less. */
+  /**
+   * Reads a range by number until it holds what is known to be in it: a node that is late gives
+   * less.
+   */
   readonly whole?: ((read: Effect.Effect<Logs, Error, Transport>) => typeof read) | undefined;
   /** What such an end is called in a failure. */
   readonly names: { readonly last: string; readonly all: string };
@@ -133,7 +144,10 @@ export const reading = (
       const depth = typeof confirmations === "string" ? 0n : depthOf(confirmations);
       let pace = Pace.starting(most);
 
-      /** None of as many ends as are remembered is on the chain: nothing says how far back it is another one. */
+      /**
+       * None of as many ends as are remembered is on the chain: nothing says how far back it is
+       * another one.
+       */
       const allReplaced = () =>
         new TransportError({
           reason: { _tag: "MalformedResponse", body: null },
@@ -158,14 +172,17 @@ export const reading = (
       const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
 
       const latest = () => chain.at(-1)!.number;
-      /** The block the depth is counted from. The node of the tag may be ahead of the one of the heads. */
-      const top = () => Pace.least(latest(), tagged);
+      /**
+       * The block the depth is counted from. The node of the tag may be ahead of the one of the
+       * heads.
+       */
+      const top = () => smaller(latest(), tagged);
       /** How many blocks next to the head are read by their hash. */
       const byHash = () =>
         replacedAt !== undefined && latest() - replacedAt <= near ? BigInt(remembered) : near;
       const cursor = () => (ends.length === 0 ? start : ends.at(-1)!.number + 1n);
       /** The last block that is deep enough for a page. */
-      const target = () => Pace.least(top() - depth, toBlock);
+      const target = () => smaller(top() - depth, toBlock);
 
       /** A block at or below the head: one of `Block.watch`, or asked for by its number. */
       const headerOf = (number: bigint) => {
@@ -226,7 +243,8 @@ export const reading = (
         if (parent === undefined) return yield* goBack;
         // a reorg of blocks that a page covered: they are read again, from the first that changed
         if (parent !== tip && cursor() > head.number) {
-          // the last page is of a chain that was left before: no page is of the blocks up to the parent
+          // the last page is of a chain that was left before: no page is of the blocks up to the
+          // parent
           if (!isKnown) return yield* goBack;
           ends = ends.filter((end) => end.number < parent.number);
           if (parent.number >= first) ends = [...ends, parent];
@@ -246,7 +264,10 @@ export const reading = (
         return last === undefined || last.hash === block.parentHash;
       };
 
-      /** Some blocks, each by its hash. None unless they are one chain, which follows the page before. */
+      /**
+       * Some blocks, each by its hash. None unless they are one chain, which follows the page
+       * before.
+       */
       const each = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const numbers = Array.from({ length: Number(to - from) + 1 }, (_, i) => from + BigInt(i));
         const blocks = yield* Effect.forEach(numbers, headerOf, { concurrency: "unbounded" });
@@ -297,16 +318,19 @@ export const reading = (
         return isOne && (block === undefined || follows(block)) ? read : undefined;
       });
 
-      /** The blocks of the next page: as many up to the target as the node accepts, or the last ones. */
+      /**
+       * The blocks of the next page: as many up to the target as the node accepts, or the last
+       * ones.
+       */
       const next = Effect.suspend(() => {
         const from = cursor();
         const far = latest() - byHash();
         if (from > far) {
-          const to = Pace.least(target(), from + Pace.least(near, most) - 1n);
+          const to = smaller(target(), from + smaller(near, most) - 1n);
           return Effect.map(each(from, to), (value) => ({ value, toBlock: to, pace }));
         }
         const read = (from: bigint, to: bigint) => (from === to ? each : wide)(from, to);
-        return Pace.piece(read, from, Pace.least(target(), far), pace);
+        return Pace.piece(read, from, smaller(target(), far), pace);
       });
 
       /** The next page, once there is a block for it. Ends after the last block asked for. */

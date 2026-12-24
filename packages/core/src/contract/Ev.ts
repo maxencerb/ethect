@@ -120,7 +120,10 @@ export interface Cursor {
 export interface Page<E extends Events> extends Cursor {
   /** The first block of the page. One that does not follow the page before means a reorg. */
   readonly fromBlock: bigint;
-  /** The latest block of the chain when the page was read, or the `"safe"` or `"finalized"` one with such `confirmations`. */
+  /**
+   * The latest block of the chain when the page was read, or the `"safe"` or `"finalized"` one with
+   * such `confirmations`.
+   */
   readonly head: bigint;
   readonly events: ReadonlyArray<Of<E>>;
 }

@@ -1,0 +1,111 @@
+/**
+ * The fees of a transaction sent in the place of another one.
+ *
+ * ```text
+ * a node takes it for a tenth more on the fee cap and on the tip, rounded up: geth, reth, Erigon,
+ * Nethermind. Besu asks for a tenth on what is paid, base fee included: `raiseMore`
+ *
+ * the fees given       as they are. One that is not is an eighth higher than it was
+ * none given           each an eighth higher and 1 wei, or what the node suggests if that is more
+ * over the limit       the limit. When it is no tenth more, nothing is sent
+ * ```
+ */
+import { Effect } from "effect";
+import { SignerError } from "../../signer/errors.ts";
+import type * as Market from "../../signer/local/fees.ts";
+import type { Error, Transport } from "../../transport/service.ts";
+import type { Fields, ReplaceOptions } from "../Tx.ts";
+
+/** The most a transaction pays for a unit of gas, and its tip. */
+interface Fees {
+  readonly cap: bigint;
+  readonly tip: bigint;
+}
+
+const most = (a: bigint, b: bigint) => (a > b ? a : b);
+const least = (a: bigint, b: bigint) => (a < b ? a : b);
+
+/**
+ * What a fee is raised to when nobody says: an eighth more, and 1 wei. Above {@link lowest},
+ * always.
+ */
+export const higher = (fee: bigint): bigint => fee + fee / 8n + 1n;
+
+/**
+ * What a `limit` has to allow: the least a node takes in the place of a fee, a tenth more, rounded
+ * up.
+ */
+export const lowest = (fee: bigint): bigint => most((fee * 11n + 9n) / 10n, fee + 1n);
+
+/** What the node suggests for a transaction of the same kind. */
+const suggested = Effect.fnUntraced(function* (
+  isLegacy: boolean,
+  market: Market.Market,
+): Effect.fn.Return<Fees, Error, Transport> {
+  if (isLegacy) {
+    const price = yield* market.price;
+    return { cap: price, tip: price };
+  }
+  const [base = 0n, tip] = yield* Effect.all([market.base, market.tip], {
+    concurrency: "unbounded",
+  });
+  return { cap: 2n * base + tip, tip };
+});
+
+/** The fees given. A `gasPrice` is both the cap and the tip, as a node reads it. */
+const given = (old: Fees, fees: NonNullable<ReplaceOptions["fees"]>): Fees => {
+  const cap = fees.maxFeePerGas ?? fees.gasPrice;
+  const tip =
+    fees.maxPriorityFeePerGas ?? fees.gasPrice ?? least(higher(old.tip), cap ?? higher(old.cap));
+  return { cap: cap ?? most(higher(old.cap), tip), tip };
+};
+
+/** The fees that replace those of a transaction, as fields of the same kind. */
+export const raise: (
+  sent: Fields,
+  options: ReplaceOptions,
+  market: Market.Market,
+) => Effect.Effect<Market.Fees, SignerError | Error, Transport> = Effect.fnUntraced(function* (
+  { maxFeePerGas, maxPriorityFeePerGas, gasPrice = 0n },
+  { fees, limit },
+  market,
+) {
+  const isLegacy = maxFeePerGas === undefined;
+  const old: Fees = { cap: maxFeePerGas ?? gasPrice, tip: maxPriorityFeePerGas ?? gasPrice };
+  let next: Fees;
+  if (fees !== undefined) next = given(old, fees);
+  else {
+    const now = yield* suggested(isLegacy, market);
+    next = { cap: most(higher(old.cap), now.cap), tip: most(higher(old.tip), now.tip) };
+  }
+  if (limit !== undefined && next.cap > limit) {
+    if (limit < lowest(old.cap)) {
+      return yield* new SignerError({
+        reason: "ReplacementUnderpriced",
+        message: `A node takes a replacement for ${lowest(old.cap)} wei a unit of gas or more, and the limit is ${limit}: nothing was sent, and what was sent before still stands`,
+      });
+    }
+    next = { cap: limit, tip: least(next.tip, limit) };
+  }
+  return isLegacy
+    ? { gasPrice: next.cap }
+    : { maxFeePerGas: next.cap, maxPriorityFeePerGas: next.tip };
+});
+
+/**
+ * A raise with a tenth of the base fee in its tip, for a node that refused the first one: it counts
+ * the base fee in what is paid. None when that is over the limit, or the fees were given.
+ */
+export const raiseMore = Effect.fnUntraced(function* (
+  { maxFeePerGas: cap, maxPriorityFeePerGas = 0n }: Market.Fees,
+  { fees, limit }: ReplaceOptions,
+  market: Market.Market,
+): Effect.fn.Return<Market.Fees | undefined, Error, Transport> {
+  if (fees !== undefined || cap === undefined) return undefined;
+  const base = (yield* market.base) ?? 0n;
+  const tip = maxPriorityFeePerGas + (base + 9n) / 10n;
+  const next = most(cap, base + tip);
+  return limit !== undefined && next > limit
+    ? undefined
+    : { maxFeePerGas: next, maxPriorityFeePerGas: tip };
+});

@@ -213,8 +213,8 @@ export const candidates = Effect.fnUntraced(function* (
   const sound = [...(yield* atEnds(portal, chainId, covering))];
   const newest = sound[0];
 
-  // The oldest game of a full page is late enough: there may be older ones, settled sooner. They are of
-  // use only when the game is what is waited for: the age of the proof is the same with any.
+  // The oldest game of a full page is late enough: there may be older ones, settled sooner. They
+  // are of use only when the game is what is waited for: the age of the proof is the same with any.
   const proofDecides = sound.some(({ moment }) => moment === now + maturity + 1n);
   const mayBeOlder = latestGames.length === Number(PAGE) && covering.at(-1) === recent.at(-1);
   if (mayBeOlder && !proofDecides) {

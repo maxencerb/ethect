@@ -94,7 +94,9 @@ export interface SmartAccount {
    * signature.
    */
   readonly nonceKey?: (lane: bigint) => bigint;
-  /** Gas an estimate misses: a check that is skipped once the stub signature is seen to be wrong. */
+  /**
+   * Gas an estimate misses: a check that is skipped once the stub signature is seen to be wrong.
+   */
   readonly minimumGas?: Partial<UserOperation.Gas>;
   /**
    * What one of its calls reverted with, out of what the account did, and which call it was. For

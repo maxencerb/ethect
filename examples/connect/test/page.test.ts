@@ -61,6 +61,22 @@ describe.concurrent("every kind of wallet, in one list", () => {
     await expect.poll(() => standIns.run(standIns.sessions)).toHaveLength(0);
   });
 
+  test("asks the phone from two tabs", async ({ app }) => {
+    const { page } = app;
+    await pick(page, PHONE);
+    await code(page).click();
+    await expect(account(page, "Test phone")).toBeVisible();
+    const tab = await page.context().newPage();
+    await tab.goto("/");
+    await expect(account(tab, "Test phone")).toBeVisible();
+    await use(tab);
+    await page.bringToFront();
+    await use(page);
+    await tab.close();
+    await button(page, "Sign a message").click();
+    await expect(status(page)).toHaveText(/^Signed: 0x[0-9a-f]{100}/);
+  });
+
   test("connects a passkey in a popup, and finds it after a reload", async ({ app, standIns }) => {
     const { page } = app;
     await pick(page, PASSKEY);

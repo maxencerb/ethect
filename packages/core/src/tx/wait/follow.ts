@@ -92,11 +92,19 @@ const became = ({ receipt, settled, instead, lost }: Followed): Lookout.Over["be
   return settled ? "mined" : "lost";
 };
 
-/** Tells its signer what became of a transaction, which gives its nonce. */
+/**
+ * Tells its signer what became of a transaction, which gives its nonce. What the signer keeps is
+ * the last one it sent there: of one that is lost, all that it sent in its place are too.
+ */
 const tell = (tx: Followed) => {
   const { hash, sent } = tx.instead?.of ?? tx;
   const by = tx.instead?.dropped.replacedBy ?? tx.lost?.replacedBy;
-  return Lookout.tell({ hash, nonce: sent?.nonce, became: became(tx), by }, sent?.from);
+  const over = { nonce: sent?.nonce, became: became(tx), by };
+  const hashes = over.became === "lost" ? [hash, ...(sent?.others ?? [])] : [hash];
+  return Effect.map(
+    Effect.forEach(hashes, (hash) => Lookout.tell({ ...over, hash }, sent?.from)),
+    (nonces) => nonces.find((nonce) => nonce !== undefined),
+  );
 };
 
 /** The transactions as they stood at the last head looked at, and the breaks counted by then. */
@@ -105,7 +113,9 @@ interface Watched {
   readonly breaks: number;
 }
 
-/** One head of a wait that began at `began`: a look at each transaction, and all once it is over. */
+/**
+ * One head of a wait that began at `began`: a look at each transaction, and all once it is over.
+ */
 const atHead = Effect.fnUntraced(function* (
   began: number,
   deep: Depth,

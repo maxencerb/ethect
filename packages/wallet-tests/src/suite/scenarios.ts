@@ -3,20 +3,22 @@ import {
   type Address,
   type Chain,
   Connection,
+  type Eip1193,
   Err,
+  type Hash,
   Signature,
   Signer,
   Transport,
   Tx,
   Wallets,
 } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-import { Array as Arr, Effect, Fiber, Option, Schedule, Stream } from "effect";
+import { Eth, Wallet } from "@ethect/core/rpc";
+import { Array as Arr, Effect, Fiber, Option, Predicate, Schedule, Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Token, Vault } from "../../../core/test/contract/definitions.ts";
 import { remember } from "./app.ts";
 import * as Scenario from "./Scenario.ts";
-import { CAP, chainOf, reach, Setting } from "./Setting.ts";
+import { CAP, chainOf, type Node, reach, Setting } from "./Setting.ts";
 import { approving, refusing, User } from "./User.ts";
 
 // --- what the scenarios share -------------------------------------------------
@@ -459,6 +461,76 @@ const shape = (value: unknown): string => {
   return /^0x[0-9a-f]*$/.test(value) ? "hex" : "string";
 };
 
+/** Asks the wallet itself, with nothing of ethect in between. */
+const asking =
+  (provider: Eip1193.Provider) =>
+  (method: string, ...params: ReadonlyArray<unknown>) =>
+    Effect.tryPromise({
+      try: () => provider.request({ method, params }),
+      catch: (error) => error as { readonly code?: number },
+    }).pipe(Effect.timeout("20 seconds"));
+
+/** Whether a chain has a transaction, or gets it in the next seconds. */
+const has = (node: Node, hash: Hash.Hash) =>
+  Eth.getTransactionByHash(hash).pipe(
+    Effect.repeat({
+      until: (found) => found !== null,
+      schedule: Schedule.max([Schedule.spaced("200 millis"), Schedule.recurs(15)]),
+    }),
+    Effect.map((found) => found !== null),
+    Effect.provide(reach(node)),
+  );
+
+/** Where a transaction that the wallet was asked for went: `home`, `other`, or nowhere. */
+const landing = <E, R>(asked: Effect.Effect<unknown, E, R>) =>
+  Effect.gen(function* () {
+    const { home, other } = yield* Setting;
+    const hash = (yield* asked) as Hash.Hash;
+    const [here, there] = yield* Effect.all([has(home, hash), has(other, hash)], {
+      concurrency: 2,
+    });
+    return there ? "sent on the other chain" : here ? "sent on the first chain" : "lost";
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.succeed(
+        Predicate.hasProperty(error, "code") ? `refused: ${String(error.code)}` : "no answer",
+      ),
+    ),
+  );
+
+const late = Scenario.make(
+  "The app asks for another chain while a transaction waits, then the user approves it",
+  Effect.gen(function* () {
+    const { accounts, home, other } = yield* Setting;
+    const from = yield* arrived;
+    // Both chains are given to the page: the switch asks nothing more of the user.
+    yield* approving(Connection.switchChain(other.id));
+    yield* approving(Connection.switchChain(home.id));
+    const ask = asking((yield* Connection.session).provider);
+    const paying = yield* Effect.forkChild(
+      landing(
+        ask("eth_sendTransaction", {
+          from,
+          to: accounts[1],
+          value: "0x1",
+          chainId: `0x${home.id.toString(16)}`,
+        }),
+      ),
+    );
+    yield* Effect.sleep("4 seconds"); // its window is open, and nobody answers
+    const moved = yield* Effect.option(
+      Effect.timeout(
+        ask("wallet_switchEthereumChain", { chainId: `0x${other.id.toString(16)}` }),
+        "4 seconds",
+      ),
+    );
+    return {
+      moved: Option.isSome(moved),
+      sent: yield* approving(Fiber.join(paying)),
+    };
+  }),
+);
+
 const answers = Scenario.make(
   "What the wallet answers, word for word",
   Effect.gen(function* () {
@@ -466,11 +538,7 @@ const answers = Scenario.make(
     const from = yield* arrived;
     const { provider } = yield* Connection.session;
     const chainId = `0x${home.id.toString(16)}`;
-    const ask = (method: string, ...params: ReadonlyArray<unknown>) =>
-      Effect.tryPromise({
-        try: () => provider.request({ method, params }),
-        catch: (error) => error as { readonly code?: number },
-      }).pipe(Effect.timeout("20 seconds"));
+    const ask = asking(provider);
     /** The code a request is refused with, or the shape of its answer. */
     const answer = (method: string, ...params: ReadonlyArray<unknown>) =>
       Effect.match(ask(method, ...params), {
@@ -481,6 +549,14 @@ const answers = Scenario.make(
       { to: accounts[1], value: "0x1" },
       { to: accounts[1], value: "0x1" },
     ];
+    const transactionElsewhere = landing(
+      ask("eth_sendTransaction", {
+        from,
+        to: accounts[1],
+        value: "0x1",
+        chainId: `0x${other.id.toString(16)}`,
+      }),
+    );
     const { types, ...mail } = typedData(other.id, from);
     const EIP712Domain = [
       { name: "name", type: "string" },
@@ -523,6 +599,7 @@ const answers = Scenario.make(
       unknownCapability: yield* refusing(
         answer("wallet_sendCalls", { ...request, capabilities: { test: { optional: false } } }),
       ),
+      transactionElsewhere: yield* approving(transactionElsewhere),
     };
   }),
 );
@@ -547,6 +624,7 @@ export const scenarios = {
   elsewhere,
   locked,
   lockedReturn,
+  late,
   answers,
 };
 

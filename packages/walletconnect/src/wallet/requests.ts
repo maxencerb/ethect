@@ -28,9 +28,9 @@
  * What is kept of a request is in `records.ts`. What only reads the wallet is not written down.
  *
  * A store that takes no more is no reason to do a thing twice. What cannot be written down is not
- * begun, and is forgotten: asked again at the next start, it would be done after its app was told that
- * nothing was. That nothing was done is only said once the store said so, under the lock of the
- * request: another tab may have paid, and be closed.
+ * begun, and is forgotten: asked again at the next start, it would be done after its app was told
+ * that nothing was. That nothing was done is only said once the store said so, under the lock of
+ * the request: another tab may have paid, and be closed.
  *
  * Two tabs of a wallet both show a request. A lock keeps one out while the other does the work, and
  * the store says to the second one that it is done.
@@ -86,8 +86,8 @@ interface Live {
 /** How many requests of a session may wait: a person looks at one at a time. */
 const MOST = 20;
 /**
- * How much of a session may wait, in characters: the store of a page has 5 MB, for all of its apps. The
- * code of the largest contract is 256,000 of them.
+ * How much of a session may wait, in characters: the store of a page has 5 MB, for all of its apps.
+ * The code of the largest contract is 256,000 of them.
  */
 const ROOM = 400_000;
 
@@ -98,7 +98,10 @@ const interrupted = internal(
   "The wallet stopped while it answered this request. It may have signed and sent it: look in the wallet before you ask again",
 );
 
-/** What it is told when the store does not say what became of a request: another tab may have done it. */
+/**
+ * What it is told when the store does not say what became of a request: another tab may have done
+ * it.
+ */
 const unread = internal(
   "The wallet could not read what it kept of this request. Look in the wallet before you ask again",
 );
@@ -197,8 +200,8 @@ export const make = ({
     });
 
     /**
-     * Sends the answer of a request that is done, and forgets it once the relay has it. Whoever waits
-     * for this does so for 5 seconds: it goes on without them, and at the next start.
+     * Sends the answer of a request that is done, and forgets it once the relay has it. Whoever
+     * waits for this does so for 5 seconds: it goes on without them, and at the next start.
      */
     const deliver = Effect.fnUntraced(function* (
       session: Kept,
@@ -215,7 +218,10 @@ export const make = ({
       yield* Effect.timeoutOption(Fiber.await(yield* Effect.forkIn(sending, scope)), "5 seconds");
     });
 
-    /** Writes down what came of a request that was begun. If it cannot, its record still says that it was. */
+    /**
+     * Writes down what came of a request that was begun. If it cannot, its record still says that
+     * it was.
+     */
     const done = Effect.fnUntraced(function* (name: string, begun: Written, outcome: Outcome) {
       const record = withAnswer(begun, outcome);
       if (isKept(record)) yield* noted(records.set(name, record));
@@ -223,8 +229,9 @@ export const make = ({
     });
 
     /**
-     * Writes down the answer to a request of which nothing was done. A store that does not take it is to
-     * forget the request, or it would be asked again. `false` when it does not do that either.
+     * Writes down the answer to a request of which nothing was done. A store that does not take it
+     * is to forget the request, or it would be asked again. `false` when it does not do that
+     * either.
      */
     const settled = (name: string, record: Written): Effect.Effect<boolean> =>
       isKept(record)
@@ -251,7 +258,10 @@ export const make = ({
 
     // --- an answer ------------------------------------------------------------------------------
 
-    /** Whether a request still waits, read under its lock. The person may have taken minutes to say yes. */
+    /**
+     * Whether a request still waits, read under its lock. The person may have taken minutes to say
+     * yes.
+     */
     const isLeft = Effect.fnUntraced(function* ({ name, record }: Live) {
       if (record.expiry <= (yield* seconds)) return false;
       // answered in another tab, or gone with its session
@@ -259,8 +269,8 @@ export const make = ({
     });
 
     /**
-     * Whether a request that waits may be done: `undefined`, or the refusal to give, or `"over"` when its
-     * session is.
+     * Whether a request that waits may be done: `undefined`, or the refusal to give, or `"over"`
+     * when its session is.
      */
     const stopped = Effect.fnUntraced(function* ({ record, request, session }: Live) {
       // what this tab knows of the session, and what another one may have changed
@@ -298,8 +308,8 @@ export const make = ({
       });
 
     /**
-     * The work of a request that waits, under its lock, until its answer is written down: nothing when
-     * its session is over.
+     * The work of a request that waits, under its lock, until its answer is written down: nothing
+     * when its session is over.
      */
     const perform = <R>(
       live: Live,
@@ -336,8 +346,8 @@ export const make = ({
       });
 
     /**
-     * Answers a request once, whoever else is at it, and says whether it did. `answering` runs under the
-     * lock of a request that waits.
+     * Answers a request once, whoever else is at it, and says whether it did. `answering` runs
+     * under the lock of a request that waits.
      */
     const once = <R>(
       live: Live,
@@ -390,7 +400,10 @@ export const make = ({
         if (!live.taken) yield* close(live);
       }).pipe(Effect.raceFirst(Deferred.await(live.over)), Effect.forkIn(live.session.scope));
 
-    /** Forgets a request once its time is over: until then it is known, should the relay give it again. */
+    /**
+     * Forgets a request once its time is over: until then it is known, should the relay give it
+     * again.
+     */
     const forgetting = (session: Kept, name: string, expiry: number) =>
       Effect.andThen(until(expiry + LATE), noted(records.remove(name))).pipe(
         Effect.forkIn(session.scope),
@@ -460,7 +473,8 @@ export const make = ({
 
     /**
      * Writes down a request, unless another tab did, and says whether it still waits: the other tab
-     * may be at it already. One that cannot be written down is answered: shown, it might be done twice.
+     * may be at it already. One that cannot be written down is answered: shown, it might be done
+     * twice.
      */
     const isWaiting = Effect.fnUntraced(function* (session: Kept, name: string, record: Written) {
       const outcome = yield* Effect.gen(function* () {
@@ -608,8 +622,8 @@ export const make = ({
         return receive(session, message).pipe(
           // The store does not say whether it was answered: shown, it might be done twice.
           Effect.catch(told(unread)),
-          // Something that breaks what reads it, such as a list in a list ten thousand times: what this
-          // app asks next is still heard.
+          // Something that breaks what reads it, such as a list in a list ten thousand times: what
+          // this app asks next is still heard.
           Effect.catchDefect(
             told(refusal(codes.invalidParams, "The wallet cannot read this request")),
           ),

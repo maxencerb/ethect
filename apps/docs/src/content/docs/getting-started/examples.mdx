@@ -1,6 +1,6 @@
 ---
 title: Example apps
-description: Twelve whole apps to run on your machine and copy. Nine pages, in React or with no framework, two programs for a server and a script, each with its tests on a local chain.
+description: Thirteen whole apps to run on your machine and copy. Ten pages, in React or with no framework, two programs for a server and a script, each with its tests on a local chain.
 ---
 
 Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, test
@@ -25,6 +25,7 @@ the local chain.
 | [`sign-in`](https://github.com/maxencerb/ethect/tree/main/examples/sign-in) | Sign in with a wallet, and keep a list on the server. React | one prompt or two, a session in a cookie, two tabs, a server that restarts |
 | [`treasury`](https://github.com/maxencerb/ethect/tree/main/examples/treasury) | Pay a list of people from a Safe. React | an app inside Safe\{Wallet}, one transaction for the list, who still has to sign, runs every owner sees with no server |
 | [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless) | Deposit in a vault with a passkey, no wallet and no ether. React | a gas service behind your server, the gas in USDC, a reload in the middle, a second device |
+| [`wallet`](https://github.com/maxencerb/ethect/tree/main/examples/wallet) | A wallet that apps connect to over WalletConnect. React | a key under a password, what an app asks in words, a relay on your machine, a restart in the middle of a payment |
 | [`portfolio`](https://github.com/maxencerb/ethect/tree/main/examples/portfolio) | What accounts hold on three chains. React, rendered on a server | one call per chain, ENS names, node URLs that stay on the server, a chain that is away |
 | [`indexer`](https://github.com/maxencerb/ethect/tree/main/examples/indexer) | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again |
 | [`keeper`](https://github.com/maxencerb/ethect/tree/main/examples/keeper) | A bot that liquidates positions of a Morpho market | many transactions at once, fees that are raised, a cancel, a budget, a crash |
@@ -59,6 +60,7 @@ What is in `src/` runs as it is.
 | a page inside Safe\{Wallet} | [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
 | a phone, and a passkey, in the same list | [Every kind of wallet](/guides/wallet-selection/#every-kind-of-wallet-in-one-list) |
 | an account with a passkey, and gas the app pays | [Gasless deposits and passkeys](/guides/smart-accounts/) |
+| what an app asks a wallet, and a relay to try it with | [A wallet that apps connect to](/guides/walletconnect-wallet/) |
 | many reads in one request | [Read many things at once](/guides/reading/) |
 | several chains at once | [Several chains](/guides/multi-chain/) |
 | a deposit, and a withdrawal in three steps | [A bridge](/guides/bridge/) |

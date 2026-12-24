@@ -19,7 +19,7 @@ yield* Eth.sendRawTransaction(signed.raw);
 const [receipt] = yield* Tx.wait(Tx.fromSigned(signed));
 ```
 
-- `Tx.fromSigned(signed)` makes a `Tx.Transactions` of what `Signer.signTransaction` gave: what `Tx.submit` gives of the same transaction from a key. When something else takes the nonce, the wait ends in a `Tx.Dropped`.
+- `Tx.fromSigned(signed)` makes a `Tx.Transactions` of what `Signer.signTransaction` gave: what `Tx.submit` gives of the same transaction from a key. When something else takes the nonce, the wait ends in a `Tx.Dropped`. `Tx.speedUp` and `Tx.cancel` take it too.
 - `Tx.submit(calls, { batch })` says how calls are grouped, as `Tx.plan` and `Tx.send` do. `Tx.SubmitCallsOptions` is the type of these options.
 - `Tx.estimate` holds `Tx.delegate` and `Call.stateOverride` piped around it.
 - `AnvilNode.placeDelegate(Delegation.simple7702)`, in `@ethect/core/testing`, puts the contract of a batch on a local chain. Its parameter is a `Delegation.Simple7702`: the types refuse any other delegate.

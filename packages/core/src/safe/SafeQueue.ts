@@ -7,8 +7,8 @@
  * | `layer`   | in Safe's own service, the one Safe{Wallet} shows its owners, or one of your own |
  * | `memory`  | in this program: for a test, a Safe of one owner, signatures passed by hand      |
  *
- * Nothing a queue says is trusted: `Safe.waiting` and `Safe.status` hash each transaction again, and
- * check each signature. The functions of `Safe` are what a program calls.
+ * Nothing a queue says is trusted: `Safe.waiting` and `Safe.status` hash each transaction again,
+ * and check each signature. The functions of `Safe` are what a program calls.
  */
 import type { DateTime, Layer, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";

@@ -89,8 +89,8 @@ interface Connection {
 }
 
 /**
- * What a reconnection found of a host: there is none, it did not answer in time, or there is nothing
- * more to wait for from it.
+ * What a reconnection found of a host: there is none, it did not answer in time, or there is
+ * nothing more to wait for from it.
  */
 type Host = "none" | "late" | "heard";
 
@@ -290,8 +290,8 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   });
 
   /**
-   * A host once it answers what shows no prompt, however long it takes. One that fails is asked again
-   * when the list has it anew: it may be in it only for as long as it can answer.
+   * A host once it answers what shows no prompt, however long it takes. One that fails is asked
+   * again when the list has it anew: it may be in it only for as long as it can answer.
    */
   const answered = (from: Disconnected) =>
     wallets.changes.pipe(
@@ -364,7 +364,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** The reconnection that runs, for whoever waits for it. */
   let running: Fiber.Fiber<State> | undefined;
 
-  /** The reconnection of a connection that is not confirmed, once the click that is asked has ended. */
+  /**
+   * The reconnection of a connection that is not confirmed, once the click that is asked has ended.
+   */
   const afterClick = SubscriptionRef.changes(kept).pipe(
     Stream.filter(({ asking }) => asking === undefined),
     Stream.runHead,

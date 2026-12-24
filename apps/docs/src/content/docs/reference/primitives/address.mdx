@@ -444,8 +444,9 @@ The messages of ethect:
 | `0x12O4…` | `"Characters"` | `An address has the digits 0 to 9 and the letters a to f after 0x, and 0x12O4… has “O”` |
 | `0xF39Fd6…` | `"Checksum"` | `A character of 0xF39Fd6… is wrong: its capital letters are not those of its checksum. Copy it again` |
 
-- **What does not show is named by its number.** A page or a file can add a character that has no
-  width to what is copied. The message has `<U+200B>` in its place.
+- **A character that is not of ASCII is named by its number.** A page or a file can add one that
+  does not show to what is copied: a space of no width, `U+200B`, or one that does not break,
+  `U+00A0`. The Cyrillic “а” looks like the letter a, and is given as `“а” (U+0430)`.
 - **Spaces around it are not taken off.** Trim what a person typed before you give it to `make`.
 - **An address copied from Safe\{Wallet}** has its chain before it, `eth:0x…`:
   [An app inside Safe\{Wallet}](/guides/inside-a-safe/#an-address-copied-from-safewallet) reads it.

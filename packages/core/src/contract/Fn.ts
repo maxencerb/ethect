@@ -53,7 +53,9 @@ export interface Fn<
   /** `0x70a08231` */
   readonly selector: Hex.Hex;
   readonly mutability: M;
-  /** What it is made of: the types of its inputs and outputs, and its errors. Read by the library. */
+  /**
+   * What it is made of: the types of its inputs and outputs, and its errors. Read by the library.
+   */
   readonly [Internal.TypeId]: Internal.Definition<F>;
 }
 
@@ -272,10 +274,16 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
 export const pure: Definer<"pure"> = definer("pure");
 
-/** Defines a function that reads the chain. Its data at an address is a read: `balanceOf(owner).at(USDC)`. */
+/**
+ * Defines a function that reads the chain. Its data at an address is a read:
+ * `balanceOf(owner).at(USDC)`.
+ */
 export const view: Definer<"view"> = definer("view");
 
-/** Defines a function that writes. Its data at an address is sent: `transfer(to, amount).at(USDC).pipe(Tx.send)`. */
+/**
+ * Defines a function that writes. Its data at an address is sent:
+ * `transfer(to, amount).at(USDC).pipe(Tx.send)`.
+ */
 export const nonpayable: Definer<"nonpayable"> = definer("nonpayable");
 
 /** Defines a function that writes and takes ether: a call of it carries `value`. */
@@ -371,7 +379,9 @@ export interface RulesBy<A, E> {
   readonly nonpayable: NoSideEffects<A, E>;
 }
 
-/** The mutability of a function with rules: a nonpayable one said to have no side effects is a view. */
+/**
+ * The mutability of a function with rules: a nonpayable one said to have no side effects is a view.
+ */
 export interface ReadAs<M> {
   readonly view: M;
   readonly pure: M;

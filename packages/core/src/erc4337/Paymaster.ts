@@ -40,7 +40,9 @@ export interface Sponsorship {
   readonly paymasterPostOpGasLimit?: bigint;
 }
 
-/** The sponsorship an estimate is made with. `isFinal`: it is the real one, and `data` is not asked. */
+/**
+ * The sponsorship an estimate is made with. `isFinal`: it is the real one, and `data` is not asked.
+ */
 export interface Stub extends Sponsorship {
   readonly isFinal?: boolean;
 }
@@ -57,7 +59,9 @@ export class Paymaster extends Context.Service<
     readonly stub: (
       request: Request,
     ) => Effect.Effect<Stub, UserOperationRefused | AbiError | Transport.Error>;
-    /** Once the gas is known. The operation has the fields of the stub, and does not change after. */
+    /**
+     * Once the gas is known. The operation has the fields of the stub, and does not change after.
+     */
     readonly data: (
       request: Request,
     ) => Effect.Effect<Sponsorship, UserOperationRefused | AbiError | Transport.Error>;

@@ -1,4 +1,7 @@
-/** The lookups: a name to an address and back, and a text record. Each is one read of the Universal Resolver. */
+/**
+ * The lookups: a name to an address and back, and a text record. Each is one read of the Universal
+ * Resolver.
+ */
 import { Effect, Option, Result } from "effect";
 import type * as Call from "../call/Call.ts";
 import { LOCAL_BATCH } from "../call/ccip/batch.ts";
@@ -144,8 +147,8 @@ export const address: (
 
 /**
  * The primary name of an address, on Ethereum or on the chain asked for. The
- * Universal Resolver checks that the name resolves back to the address. A name that is not in normalised form is no
- * answer either: it only looks like the name it would normalise to.
+ * Universal Resolver checks that the name resolves back to the address. A name that is not in
+ * normalised form is no answer either: it only looks like the name it would normalise to.
  */
 export const name: (
   ens: Resolving,

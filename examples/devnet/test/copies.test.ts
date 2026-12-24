@@ -12,7 +12,7 @@ const copies: ReadonlyArray<readonly [file: string, apps: ReadonlyArray<string>]
   ["src/WalletPicker.tsx", [...pages, "bridge"]],
   ["src/live.ts", [...pages, "treasury", "gasless"]],
   ["src/hooks.ts", all],
-  ["src/main.tsx", all],
+  ["src/main.tsx", [...all, "wallet"]],
 ];
 
 describe("a file that several apps have", () => {

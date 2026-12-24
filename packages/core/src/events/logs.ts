@@ -6,7 +6,10 @@ import { bound } from "./blocks.ts";
 import { criteriaFor } from "./criteria.ts";
 import * as Range from "./range.ts";
 
-/** Past events, in one array. A wide range is asked in pieces the node accepts, or as wide as `maxRange` says. */
+/**
+ * Past events, in one array. A wide range is asked in pieces the node accepts, or as wide as
+ * `maxRange` says.
+ */
 export const logs: <const E extends Ev.Events>(
   events: E,
   filter?: Ev.Filter<E>,

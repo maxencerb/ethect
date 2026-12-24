@@ -29,7 +29,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { chainOf } from "../internal/chain.ts";
 import { chargesLimit } from "../internal/chargesLimit.ts";
-import { miscounted, shared } from "../internal/fields.ts";
+import { miscounted, ofEach, shared } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
@@ -119,9 +119,7 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
     ...(asked !== undefined && { fields: asked }),
     ...(delegating !== undefined && { delegate: delegating }),
   };
-  const fields = yield* Effect.forEach(calls, (_, index) =>
-    sendable((Array.isArray(asked) ? asked[index] : asked) ?? {}, request),
-  );
+  const fields = yield* Effect.forEach(ofEach(calls, asked), (each) => sendable(each, request));
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const delegate = delegating?.address;
   const { stateOverride } = yield* Reading;
@@ -177,8 +175,8 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
  * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
- * calls is in neither. Several calls are priced as a transaction each. For a batch from a key, price
- * the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
+ * calls is in neither. Several calls are priced as a transaction each. For a batch from a key,
+ * price the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
  *
  * On a chain of the OP Stack it is the cost of the gas alone: `Fee.estimate` of
  * `@ethect/core/op-stack` counts the rest too. The gas limit alone, for one call:

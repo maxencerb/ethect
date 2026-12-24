@@ -9,7 +9,9 @@ import { Effect, type Scope } from "effect";
 export const isInFront = (): boolean =>
   (globalThis.document as Document | undefined)?.visibilityState !== "hidden";
 
-/** Runs `online` when the network is back, and `inFront` when the page is, until the scope closes. */
+/**
+ * Runs `online` when the network is back, and `inFront` when the page is, until the scope closes.
+ */
 export const listen = (on: {
   readonly online: () => void;
   readonly inFront: () => void;

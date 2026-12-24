@@ -573,6 +573,33 @@ anvil("TestWallet like any of them", (it) => {
   );
 });
 
+anvil("TestWallet like each of them: a transaction for another chain", (it) => {
+  it.effect.each([ambire, metamask, rainbow, safe])("$_tag sends it on its own", (like) =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like });
+      const from = Address.checksum(alice);
+      const before = yield* Eth.getBalance(bob);
+      yield* ask(wallet, "eth_sendTransaction", [{ from, to: bob, value: "0x1", chainId: "0x1" }]);
+      assert.strictEqual((yield* Eth.getBalance(bob)) - before, 1n);
+    }),
+  );
+
+  it.effect("Rabby refuses it, and sends one for the chain it is on", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby });
+      const payment = (chainId: string) => [{ from: alice, to: bob, value: "0x1", chainId }];
+      assert.deepStrictEqual(yield* refusal(wallet, "eth_sendTransaction", payment("0x1")), {
+        code: -32602,
+        message: "chainId should be same as current chainId",
+      });
+      const hash = (yield* ask(wallet, "eth_sendTransaction", payment("0x7a69"))) as Hash.Hash;
+      assert.strictEqual((yield* Chain.mined(hash)).status, "success");
+    }),
+  );
+});
+
 anvil("TestWallet like Safe", (it) => {
   it.effect("answers a hash no node knows, and says the transaction in the status alone", () =>
     Effect.gen(function* () {

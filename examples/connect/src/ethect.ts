@@ -36,7 +36,9 @@ const Remote = Layer.mergeAll(
   CoinbaseWallet.layer(DEV ? { ...app, url: `${location.origin}/stand-ins/popup.html` } : app),
   DEV
     ? WalletConnect.onRelay(app).pipe(
-        Layer.provide(Relay.webSocket({ url: `ws://${location.host}/__stand-ins/relay` })),
+        Layer.provide(
+          Relay.acrossTabs(Relay.webSocket({ url: `ws://${location.host}/__stand-ins/relay` })),
+        ),
       )
     : WalletConnect.layer({
         ...app,

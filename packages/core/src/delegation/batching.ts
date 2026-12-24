@@ -22,6 +22,7 @@ import { Context, Effect, Layer, Option } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
+import { listed } from "../internal/fields.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
@@ -40,11 +41,10 @@ type Request = Parameters<Sender["Service"]["submit"]>[0];
 
 const refused = (message: string) => new TxUnsupported({ reason: "atomic", message });
 
-/** Why calls cannot be one transaction of the account to itself, before the chain is asked anything. */
-const problemOf = ({ calls, delegate, fields }: Request, to: Delegate): string | undefined => {
-  if (Array.isArray(fields)) {
-    return "Several calls run as one are one transaction, and each call has transaction fields of its own: give one set for all of them";
-  }
+/**
+ * Why calls cannot be one transaction of the account to itself, before the chain is asked anything.
+ */
+const problemOf = ({ calls, delegate }: Request, to: Delegate): string | undefined => {
   if (calls.some((call) => call.to === undefined)) {
     return "A deployment cannot be one of several calls run as one: an account calls, and creates no contract";
   }
@@ -56,7 +56,10 @@ const problemOf = ({ calls, delegate, fields }: Request, to: Delegate): string |
     : undefined;
 };
 
-/** Whether the bytes of each call are what a transaction takes: nothing reads them again once encoded. */
+/**
+ * Whether the bytes of each call are what a transaction takes: nothing reads them again once
+ * encoded.
+ */
 const encodable = (calls: ReadonlyArray<Call.Encoded>, chainId: number) =>
   Effect.forEach(
     calls,
@@ -142,6 +145,8 @@ const through = (
   });
 
   const batch = Effect.fnUntraced(function* (request: Request) {
+    const listing = listed(request.fields);
+    if (listing !== undefined) return yield* listing;
     const problem = problemOf(request, delegate);
     if (problem !== undefined) return yield* refused(problem);
     const { calls } = request;

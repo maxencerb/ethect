@@ -44,7 +44,10 @@ export const handleOf = (
   chainId,
 });
 
-/** All that a handle says: `Safe.Submitted`, and the nonce it was made for, known to be its own or not. */
+/**
+ * All that a handle says: `Safe.Submitted`, and the nonce it was made for, known to be its own or
+ * not.
+ */
 export interface Sent extends Safe.Submitted {
   readonly nonce: number;
 }

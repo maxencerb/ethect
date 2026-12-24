@@ -28,8 +28,8 @@
  * a method it does not have                     no answer
  * ```
  *
- * A transaction is one of a real Safe: its fields, and the hash its owners sign. The Safe on the node
- * says its owners and its nonce, so `Safe.waiting` and `Safe.changes` read it, with `queue`.
+ * A transaction is one of a real Safe: its fields, and the hash its owners sign. The Safe on the
+ * node says its owners and its nonce, so `Safe.waiting` and `Safe.changes` read it, with `queue`.
  */
 import { Data, DateTime, Deferred, Effect, FiberSet, Latch, Layer, Result } from "effect";
 import * as Call from "../../call/Call.ts";
@@ -87,7 +87,10 @@ const together = (calls: ReadonlyArray<Safe.Action>): Safe.Action =>
         operation: "delegatecall",
       };
 
-/** What Safe{Wallet} sets for each transaction: a call that fails takes no nonce, and nobody is paid. */
+/**
+ * What Safe{Wallet} sets for each transaction: a call that fails takes no nonce, and nobody is
+ * paid.
+ */
 const plain = {
   safeTxGas: 0n,
   baseGas: 0n,
@@ -96,7 +99,10 @@ const plain = {
   refundReceiver: Address.zero,
 } as const;
 
-/** What cannot be done with the page: no such transaction, no such owner, or a node that does not answer. */
+/**
+ * What cannot be done with the page: no such transaction, no such owner, or a node that does not
+ * answer.
+ */
 export class TestSafeError extends Data.TaggedError("TestSafeError")<{
   readonly message: string;
 }> {}
@@ -110,17 +116,22 @@ export interface Options {
    * it. Default: the first account of the node.
    */
   readonly owners?: ReadonlyArray<Address.Address>;
-  /** How many of them have to sign. Default 1: a transaction is executed as soon as it is asked for. */
+  /**
+   * How many of them have to sign. Default 1: a transaction is executed as soon as it is asked for.
+   */
   readonly threshold?: number;
   /** Whoever looks at the page is no owner: every prompt is refused. Default `false`. */
   readonly readOnly?: boolean;
-  /** Messages are signed by a transaction, as a Safe with no off-chain signing does. Default `false`. */
+  /**
+   * Messages are signed by a transaction, as a Safe with no off-chain signing does. Default
+   * `false`.
+   */
   readonly signsOnChain?: boolean;
   /** The tokens `SafeApp.balances` gives beside ether, once the Safe has some. Default: none. */
   readonly tokens?: ReadonlyArray<Address.Address>;
   /**
-   * The app, as `queue` names it beside what it proposed. Default: `App`, at the address of the page
-   * the test runs in, when it runs in one.
+   * The app, as `queue` names it beside what it proposed. Default: `App`, at the address of the
+   * page the test runs in, when it runs in one.
    */
   readonly app?: Origin;
 }
@@ -167,16 +178,9 @@ interface Window {
   readonly sign: Effect.Effect<object, TestSafeError>;
 }
 
-const FROM_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
 /** A text as Safe{Wallet} signs it: hex that is the bytes of a text is taken for that text. */
 const read = (text: string): string =>
-  /^0x([0-9a-f]{2})*$/i.test(text)
-    ? Hex.toBytesResult(text).pipe(
-        Result.flatMap((bytes) => Result.try(() => FROM_UTF8.decode(bytes))),
-        Result.getOrElse(() => text),
-      )
-    : text;
+  Hex.isHex(text) ? Result.getOrElse(Hex.toUtf8Result(text), () => text) : text;
 
 const wrong = (message: string) => Effect.fail(new TestSafeError({ message }));
 
@@ -315,7 +319,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     proposals.set(id, yield* signedBy(yield* proposalOf(id), owner));
   });
 
-  /** The owners execute an empty transaction at the nonce of this one, as Safe{Wallet} has them do. */
+  /**
+   * The owners execute an empty transaction at the nonce of this one, as Safe{Wallet} has them do.
+   */
   const reject = Effect.fnUntraced(function* (id: Hash.Hash) {
     const proposal = yield* inTurn(id);
     const { calls, safeTxHash } = yield* onNode(rejection(proposal.transaction));
@@ -581,7 +587,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     };
     /** The request the page answers for: the last one, until its window is closed. */
     let current: string | undefined;
-    /** What the user does with the next prompt, and with the next question whether to discard one. */
+    /**
+     * What the user does with the next prompt, and with the next question whether to discard one.
+     */
     let then: "sign" | "refuse" | "leave" | "batch" = "sign";
     let keeps = false;
 

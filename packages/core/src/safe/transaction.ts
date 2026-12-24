@@ -23,7 +23,10 @@ export type Said = Pick<Safe.Transaction, "since"> &
     Pick<Safe.Transaction, "confirmations" | "note" | "origin" | "proposedBy" | "proposedAt">
   >;
 
-/** A transaction of these fields: its hash and what it does are read from them, and from nothing else. */
+/**
+ * A transaction of these fields: its hash and what it does are read from them, and from nothing
+ * else.
+ */
 export const of = (
   { safe, chainId, fields: given }: Hashed,
   said: Said,
@@ -50,9 +53,9 @@ const isSame = (a: Safe.Action, b: Safe.Action | undefined) =>
   a.operation === b.operation;
 
 /**
- * A copy of the transaction, once what is said of it is what its fields say: its hash, and the calls
- * a person or a rule looked at. Nothing is signed, stored or run before, and what is signed is the
- * copy: whoever holds the one that was given may still change it.
+ * A copy of the transaction, once what is said of it is what its fields say: its hash, and the
+ * calls a person or a rule looked at. Nothing is signed, stored or run before, and what is signed
+ * is the copy: whoever holds the one that was given may still change it.
  */
 export const checked = (
   transaction: Safe.Transaction,
@@ -85,7 +88,10 @@ export const checked = (
   return Effect.succeed(read.success);
 };
 
-/** What a queue holds under a hash, once its fields are found to be those of that hash for this Safe. */
+/**
+ * What a queue holds under a hash, once its fields are found to be those of that hash for this
+ * Safe.
+ */
 export const ofEntry = (
   { safe, chainId, safeTxHash }: Of & Pick<Entry, "safeTxHash">,
   { fields, ...entry }: Entry,
@@ -114,7 +120,9 @@ export const ofEntry = (
   );
 };
 
-/** The fields nothing here sets: the Safe pays nobody back, and a call that fails takes no nonce. */
+/**
+ * The fields nothing here sets: the Safe pays nobody back, and a call that fails takes no nonce.
+ */
 const plain = {
   safeTxGas: 0n,
   baseGas: 0n,
@@ -123,7 +131,10 @@ const plain = {
   refundReceiver: Address.zero,
 } as const;
 
-/** The contract that runs several calls: the one of the Safe's version first, else any that is there. */
+/**
+ * The contract that runs several calls: the one of the Safe's version first, else any that is
+ * there.
+ */
 const batching = Effect.fnUntraced(function* (safe: Address.Address, version: string) {
   const own = Object.entries(multiSendCallOnly).find(([of]) => version.startsWith(of));
   const others = Object.values(multiSendCallOnly).flat();
@@ -137,8 +148,8 @@ const batching = Effect.fnUntraced(function* (safe: Address.Address, version: st
 });
 
 /**
- * Fails when a transaction runs its calls with a contract the chain does not have: it would succeed,
- * use its nonce, and do nothing.
+ * Fails when a transaction runs its calls with a contract the chain does not have: it would
+ * succeed, use its nonce, and do nothing.
  */
 export const canRun = ({
   safeTxHash,

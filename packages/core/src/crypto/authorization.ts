@@ -17,7 +17,9 @@ import * as Secp256k1 from "./Secp256k1.ts";
 import { isUpper, refusedUpper } from "./signature/upper.ts";
 import { quantity, sized } from "./transaction/write.ts";
 
-/** What is signed of an authorization: one to sign holds numbers, and one that is signed bigints. */
+/**
+ * What is signed of an authorization: one to sign holds numbers, and one that is signed bigints.
+ */
 type Unsigned = UnsignedAuthorization | Authorization.Authorization;
 
 /** The byte before the list: no transaction starts with it, so none can be signed by mistake. */

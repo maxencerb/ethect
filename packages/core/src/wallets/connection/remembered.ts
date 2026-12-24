@@ -7,8 +7,8 @@
  * reconnect                                     once, when the layer is built
  * ```
  *
- * A wallet that does not answer at a visit is not forgotten: it was late, or locked, or this browser
- * has it no more. What the cookie has:
+ * A wallet that does not answer at a visit is not forgotten: it was late, or locked, or this
+ * browser has it no more. What the cookie has:
  *
  * ```text
  * connected                                  that wallet
@@ -20,8 +20,9 @@
  * answer at this visit                       what it had before: it is asked again at the next one
  * ```
  *
- * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the cookie
- * still names the wallets this tab left there. Otherwise another tab changed it since, and it stays.
+ * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the
+ * cookie still names the wallets this tab left there. Otherwise another tab changed it since, and
+ * it stays.
  *
  * In a frame, a cookie that is not there once it was written is written again with `partitioned`,
  * and so is each one after it. The site around is another one: Safe{Wallet}, for an app it opens.
@@ -56,7 +57,9 @@ const following = (known: Settled, next: Settled): Settled =>
 const writing = (initial: Settled) => {
   /** The connection to write, beside a wallet that is asked. */
   let known = initial;
-  /** It is the one of another tab: the user picked a wallet here since, and has not connected it. */
+  /**
+   * It is the one of another tab: the user picked a wallet here since, and has not connected it.
+   */
   let borrowed = false;
   let asked: string | undefined;
   let left = initial.status === "disconnected" ? initial.left : undefined;
@@ -95,15 +98,18 @@ const writing = (initial: Settled) => {
 const leaving = (left: string | undefined) => (left === undefined ? {} : { left });
 
 /**
- * Layer: `Connection.layer` for a page, whether a server renders it or not: it starts from the connection
- * its cookie holds, keeps the cookie in step with the wallet, and runs `Connection.reconnect` once.
- * Where there is no `document`, on a server, it is `Connection.layer()`.
+ * Layer: `Connection.layer` for a page, whether a server renders it or not: it starts from the
+ * connection its cookie holds, keeps the cookie in step with the wallet, and runs
+ * `Connection.reconnect` once. Where there is no `document`, on a server, it is
+ * `Connection.layer()`.
  *
  * These are `fromCookie`, `toCookie` and `reconnect`. Another store takes the three in its place.
  */
 export const remembered = (
   options: CookieOptions & {
-    /** How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds. */
+    /**
+     * How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds.
+     */
     readonly reconnectTimeout?: Duration.Input;
   } = {},
 ): Layer.Layer<Connection, never, Wallets> =>

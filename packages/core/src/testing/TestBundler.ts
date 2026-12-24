@@ -123,7 +123,9 @@ const senderCreator = Fn.view()("senderCreator", { inputs: [], output: addressTy
 const getUserOpHash = (wire: Wire.Any) =>
   Fn.view<[operation: _]>()("getUserOpHash", { inputs: [structOf(wire)], output: bytes32 });
 
-/** The state an operation that delegates its sender runs on: the code of a delegation (EIP-7702). */
+/**
+ * The state an operation that delegates its sender runs on: the code of a delegation (EIP-7702).
+ */
 const delegated = ({ sender, eip7702Auth }: UserOperation): StateOverride.StateOverride =>
   eip7702Auth ? { [sender]: { code: Hex.concat("0xef0100", eip7702Auth.address) } } : {};
 
@@ -140,7 +142,9 @@ const failedOp = (data: unknown): { readonly index: number; readonly reason: str
         ),
       );
 
-/** The code ERC-7769 has for what the entry point refused: the signature, the paymaster, the rest. */
+/**
+ * The code ERC-7769 has for what the entry point refused: the signature, the paymaster, the rest.
+ */
 const codeOf = (reason: string) =>
   /^AA[23]4/.test(reason) ? -32507 : reason.startsWith("AA3") ? -32501 : -32500;
 

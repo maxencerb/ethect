@@ -57,6 +57,9 @@ The profiles refuse typed data for another chain than the one they are on: `-326
 [`Signer.signTypedData`](/reference/signer/wallet/) switches the wallet first, so only a request you
 send to the provider yourself meets it.
 
+A transaction that names another chain in its `chainId` is refused by `rabby` alone, with `-32602`.
+The others do not read it, and send it on the chain they are on.
+
 ## ambire
 
 Ambire v7.3.2: extension `0dad3307`, ambire-common `29b6a016`.

@@ -1,14 +1,15 @@
 /**
  * What a node means when it refuses a transaction, and what a wallet means when it will not
  * ask its user. A few of them say it with a code. The others say it in words, and each has its
- * own: this is the one place where the text of an error is read. Words that are not here are
- * not guessed: the error stays what it is.
+ * own: this is the one place where those of a refused transaction are read. Words that are not
+ * here are not guessed: the error stays what it is.
  *
  * An error is not always a refusal. A gateway answers for a node that said nothing in time, and a
  * node may give up on a request it still runs. {@link isRefusal} and {@link isUnknown} say which.
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
+import { REVERT } from "../internal/revertWord.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { isUntaken } from "../transport/failures.ts";
@@ -187,6 +188,18 @@ export const pending: ReadonlyArray<string> = [
 export const accountless: ReadonlyArray<string> = ["must has at least one account"];
 
 /**
+ * What a wallet writes, in lowercase, when what it is asked to sign names another chain than the
+ * one it is on. No code says it: these come with -32600, -32602 and -32603.
+ */
+export const elsewhere: ReadonlyArray<string> = [
+  "chainid should be same as current chainid", // Rabby: a transaction, and typed data
+  "chainid must match the network client", // MetaMask, in the code it checks a transaction with
+  "must match the active chainid", // MetaMask: typed data
+  "chain id mismatch", // Rainbow: typed data
+  "does not match the current network chainid", // Ambire: typed data
+];
+
+/**
  * What a wallet writes, in lowercase, when its user said no and its code says something else.
  */
 export const rejected: ReadonlyArray<string> = [
@@ -200,7 +213,8 @@ const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
 
 // In this order: Erigon's "underpriced" is also in what is said of a replacement.
 const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
-  // Where the message ends: "known transaction type" and "already known on-chain" say another thing.
+  // Where the message ends: "known transaction type" and "already known on-chain" say another
+  // thing.
   ["alreadyKnown", words(texts.alreadyKnown, "\\W*$")],
   ["nonceTooLow", words(texts.nonceTooLow)],
   ["replacementUnderpriced", words(texts.replacementUnderpriced)],
@@ -215,6 +229,7 @@ const refusing = words(unnamed);
 const prompting = words(pending);
 const empty = words(accountless);
 const rejecting = words(rejected);
+const mismatching = words(elsewhere);
 
 /**
  * What an error says: its message, and the one of the error it was made of. A wallet writes
@@ -230,21 +245,20 @@ const sentences = ({ message, data }: RpcError): ReadonlyArray<string> => {
 const says = (error: RpcError, words: RegExp): boolean =>
   sentences(error).some((sentence) => words.test(sentence));
 
-/** The word in a sentence. An app may have it in its address, which MetaMask writes in some. */
-const REVERTED = /(?:^|[^/.])revert/i;
-
 /** The selectors of `Error(string)` and `Panic(uint256)`: no node writes them of its own. */
-const REVERT = /^0x(?:08c379a0|4e487b71)/i;
+const REVERT_DATA = /^0x(?:08c379a0|4e487b71)/i;
 
 /** The data of a revert an error holds: as its `data`, or in the error a wallet wraps. */
 const revertIn = (data: unknown): Hex.Hex | undefined => {
-  if (Predicate.isString(data)) return REVERT.test(data) ? (data as Hex.Hex) : undefined;
+  if (Predicate.isString(data)) return REVERT_DATA.test(data) ? (data as Hex.Hex) : undefined;
   return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
 };
 
-/** Whether an error says that a contract reverted, in the word or in the data: a code alone may not. */
+/**
+ * Whether an error says that a contract reverted, in the word or in the data, whatever its code.
+ */
 const saysReverted = (error: RpcError): boolean =>
-  says(error, REVERTED) ||
+  says(error, REVERT) ||
   revertIn(error.data) !== undefined ||
   (error.reason._tag === "ExecutionReverted" && (error.reason.data ?? "0x") !== "0x");
 
@@ -252,13 +266,9 @@ const saysReverted = (error: RpcError): boolean =>
  * Whether an error is the revert of a contract, whatever its code: its words are the contract's
  * then, and say nothing of the transaction. Moonbeam and Hardhat answer a revert with the code
  * of an internal error.
- *
- * zkSync refuses a transaction with the code of a revert, with no data and without the word. Its
- * own sentence is what tells the two apart.
  */
 const reverted = (error: RpcError): boolean =>
-  saysReverted(error) ||
-  (error.reason._tag === "ExecutionReverted" && !says(error, /\binsufficient funds for gas\b/i));
+  error.reason._tag === "ExecutionReverted" || saysReverted(error);
 
 /**
  * What the answer of a node says of the transaction it refused: its code, or else its words. A
@@ -273,7 +283,9 @@ export const of = (failure: unknown): Refusal | undefined => {
   return byCode[error.reason._tag] ?? wordings.find(([, words]) => says(error, words))?.[0];
 };
 
-/** The codes of a request that never got to the pool: it was not read, or there is no such method. */
+/**
+ * The codes of a request that never got to the pool: it was not read, or there is no such method.
+ */
 const unread: ReadonlySet<number> = new Set([
   codes.ParseError,
   codes.InvalidRequest,
@@ -369,8 +381,8 @@ export const revertOf = (error: RpcError): { readonly data: Hex.Hex | undefined 
 };
 
 /**
- * What a provider of this library puts in the `data` of an error when nothing can have been sent, and
- * its code does not say it: the window of the wallet never opened, the relay was not reached.
+ * What a provider of this library puts in the `data` of an error when nothing can have been sent,
+ * and its code does not say it: the window of the wallet never opened, the relay was not reached.
  */
 export const notSent = { sent: false } as const;
 
@@ -379,12 +391,18 @@ export const saysNotSent = ({ data }: RpcError): boolean =>
   Predicate.hasProperty(data, "sent") && data.sent === false;
 
 /**
- * Whether a wallet says that it already asks its user something: in its words, or by its code when it
- * is a provider of this library.
+ * Whether a wallet says that it already asks its user something: in its words, or by its code when
+ * it is a provider of this library.
  */
 export const isPending = (error: RpcError): boolean =>
   (!reverted(error) && says(error, prompting)) ||
   (error.reason._tag === "ResourceUnavailable" && saysNotSent(error));
+
+/**
+ * Whether a wallet says, in its words, that it is on another chain than what it is asked to sign.
+ */
+export const isElsewhere = (error: RpcError): boolean =>
+  !reverted(error) && says(error, mismatching);
 
 /** Whether a wallet says, in its words, that it holds no account to ask with. */
 export const isAccountless = (error: RpcError): boolean => says(error, empty);

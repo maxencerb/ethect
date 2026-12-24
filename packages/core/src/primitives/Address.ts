@@ -47,7 +47,10 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
   readonly message: string;
 }> {}
 
-/** The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped first. */
+/**
+ * The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped
+ * first.
+ */
 const checksums = Bounded.make<string, ChecksumAddress>(8192);
 
 // The digits as ASCII, and the checksum as it is written: one buffer of each, filled and read
@@ -89,6 +92,26 @@ const read = (value: unknown): string | undefined => {
     : undefined;
 };
 
+/** What shows nothing of its own: a control, a space of any width, a mark that goes on a letter. */
+const UNSEEN = /[\p{C}\p{Z}\p{M}]/u;
+
+/**
+ * A character a message names. One that is not of ASCII may look like one that is: it has its
+ * number.
+ */
+const named = (character: string): string => {
+  if (character === " ") return "a space";
+  const code = character.codePointAt(0)!;
+  const number = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  if (UNSEEN.test(character)) return number;
+  return code < 128 ? `“${character}”` : `“${character}” (${number})`;
+};
+
+/**
+ * An address but for what is before its digits, where another character may look like `0` or `x`.
+ */
+const DISGUISED = /^.{0,3}?([^ -~]).{0,2}[0-9a-fA-F]{8}/u;
+
 /** Why a value {@link read} refused is no address. */
 const refusal = (value: unknown): InvalidAddressError => {
   const because = (reason: InvalidAddressError["reason"], message: string) =>
@@ -102,15 +125,16 @@ const refusal = (value: unknown): InvalidAddressError => {
   }
   const shown = quoted(value);
   if (!value.startsWith("0x")) {
-    return because("Characters", `An address starts with 0x, and ${shown} does not`);
+    const [, other] = DISGUISED.exec(value) ?? [];
+    const why = other === undefined ? "" : `: it has ${named(other)}`;
+    return because("Characters", `An address starts with 0x, and ${shown} does not${why}`);
   }
   const digits = value.slice(2);
   const [wrong] = /[^0-9a-fA-F]/u.exec(digits) ?? [];
   if (wrong !== undefined) {
-    const named = wrong === " " ? "a space" : `“${quoted(wrong)}”`;
     return because(
       "Characters",
-      `An address has the digits 0 to 9 and the letters a to f after 0x, and ${shown} has ${named}`,
+      `An address has the digits 0 to 9 and the letters a to f after 0x, and ${shown} has ${named(wrong)}`,
     );
   }
   return digits.length === 40

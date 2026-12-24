@@ -34,8 +34,8 @@
  * the page closes        4900, for what was still asked
  * ```
  *
- * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own, with
- * which calls that fail are in a transaction that succeeds.
+ * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own,
+ * with which calls that fail are in a transaction that succeeds.
  */
 import { Clock, Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
 import { ask as isSigned } from "../../crypto/signature/account.ts";
@@ -117,16 +117,9 @@ interface Call {
   readonly value?: bigint | undefined;
 }
 
-// A mark at the start of a text (U+FEFF) is a part of it: left out, the owners would sign another one.
-const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-/** The text that bytes in hex are, when they are one. */
-const textOf = (bytes: Hex.Hex) =>
-  Result.flatMap(Hex.toBytesResult(bytes), (read) => Result.try(() => decoder.decode(read)));
-
 /** Whether Safe{Wallet} reads a text as the hex of another one, and signs that one. */
 const isHexOfText = (text: string) =>
-  Hex.isHex(text) && text.length % 2 === 0 && Result.isSuccess(textOf(text));
+  Hex.isHex(text) && text.length % 2 === 0 && Result.isSuccess(Hex.toUtf8Result(text));
 
 /** How long a prompt with no answer keeps the next one from being shown, in milliseconds. */
 const HELD = 60_000;
@@ -138,7 +131,10 @@ const forgotten: Refusal = {
     "Safe{Wallet} was asked for something else before it answered this, and does not say whether it was signed: look there before you ask again",
 };
 
-/** Said of a prompt after one with no answer: Safe{Wallet} says "rejected" for it when that one is closed. */
+/**
+ * Said of a prompt after one with no answer: Safe{Wallet} says "rejected" for it when that one is
+ * closed.
+ */
 const unsure: Refusal = {
   code: codes.InternalError,
   message:
@@ -155,7 +151,9 @@ export const make: (
     // --- what it is allowed to ask -----------------------------------------------
 
     let deployed = false;
-    /** A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself. */
+    /**
+     * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself.
+     */
     const ready = Effect.suspend(() =>
       deployed
         ? Effect.void
@@ -195,8 +193,9 @@ export const make: (
      * for either, and an app that hears "rejected" has its user pay again.
      *
      * Two windows close with no answer: the one of a message signed on chain, and any whose owner
-     * chose "Add to batch". So one with no answer after a minute holds nothing back any more. A later
-     * prompt ends it, and is not said refused when what Safe{Wallet} closed may be the other one.
+     * chose "Add to batch". So one with no answer after a minute holds nothing back any more. A
+     * later prompt ends it, and is not said refused when what Safe{Wallet} closed may be the other
+     * one.
      */
     const prompt = Effect.fnUntraced(function* <A>(
       question: Effect.Effect<A, SafeAppError, SafeApp>,
@@ -343,7 +342,9 @@ export const make: (
     });
 
     const personalSign = Effect.fnUntraced(function* (message: Hex.Hex) {
-      const read = Result.all([textOf(message), Message.digest({ raw: message })]);
+      // A mark at the start of a text (U+FEFF) is a part of it: left out, the owners would sign
+      // another one.
+      const read = Result.all([Hex.toUtf8Result(message), Message.digest({ raw: message })]);
       if (Result.isFailure(read)) {
         return yield* refuse(
           codes.InvalidParams,
@@ -430,8 +431,13 @@ export const make: (
         }),
       ),
       serve(Wallet.getCallsStatus, callsStatus),
-      serve(Wallet.sendTransaction, ({ data, from, to, value }) =>
-        Effect.andThen(isSafe(from), send([{ to, data, value }])),
+      serve(Wallet.sendTransaction, ({ chainId = safe.chainId, data, from, to, value }) =>
+        chainId === safe.chainId
+          ? Effect.andThen(isSafe(from), send([{ to, data, value }]))
+          : refuse(
+              codes.InvalidParams,
+              `The Safe is on chain ${safe.chainId}, and the transaction is for chain ${chainId}`,
+            ),
       ),
       serve(Wallet.personalSign, (message, account) =>
         Effect.andThen(isSafe(account), personalSign(message)),
@@ -449,8 +455,8 @@ export const make: (
       ),
     ]);
 
-    // It tells the app nothing: the Safe and its chain are the same for as long as the page is open,
-    // and another one reloads it.
+    // It tells the app nothing: the Safe and its chain are the same for as long as the page is
+    // open, and another one reloads it.
     const { provider } = yield* Made.make(
       (method, params) =>
         methods.get(method)?.(params) ??

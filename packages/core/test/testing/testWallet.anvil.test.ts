@@ -376,6 +376,30 @@ anvil("TestWallet: signing and sending", (it) => {
     }),
   );
 
+  it.effect("sends for the chain it is on, and refuses a transaction for another", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const asked = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 10],
+        approve: asked.approve,
+      });
+      const pay = (chainId: number) =>
+        Wallet.sendTransaction({ from: alice, to: bob, value: 1n, chainId });
+      const refused = yield* Effect.flip(pay(10)).pipe(through(wallet));
+      assert.strictEqual(refused._tag === "RpcError" && refused.code, -32602);
+      assert.deepStrictEqual(asked.prompts, []);
+      const hash = yield* pay(ANVIL).pipe(through(wallet));
+      assert.strictEqual((yield* Chain.mined(hash)).from, alice);
+      // it moved, to a chain it has no node on
+      yield* wallet.setChain(10);
+      assert.strictEqual(yield* refusal(pay(ANVIL)).pipe(through(wallet)), -32602);
+      const nodeless = yield* Effect.flip(pay(10)).pipe(through(wallet));
+      assert.include(nodeless.message, "TestWallet.onChains");
+    }),
+  );
+
   it.effect("signs a message and typed data as the node does, when the user agrees", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;

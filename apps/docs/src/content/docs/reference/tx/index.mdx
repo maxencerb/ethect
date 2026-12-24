@@ -36,6 +36,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One step, or calls that make one: what the signer is asked at once. Hands it to the network and does not wait. |
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
+| [`Tx.speedUp(pending, options?)`](/reference/tx/speed-up/#txspeedup) | function | Sends what is not mined yet again, with more fees, at the same nonce. |
+| [`Tx.cancel(pending, options?)`](/reference/tx/speed-up/#txcancel) | function | Sends an empty transaction in the place of what is not mined yet. `Tx.wait` says which one was mined. |
 | [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now, in one request: its receipt, or none when it is in no block. Waits for nothing. |
 | [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
 | [`Tx.fromJson(text)`](/reference/tx/storing/#txfromjson) | function | The pending a text holds, or none. It never throws. |
@@ -64,13 +66,14 @@ const atOnce = Tx.send(calls);
 | [`Tx.Step`](/reference/tx/plan/#txstep) | type | One thing to sign, as `plan` decided it. Today a `Tx.Step.Calls`: `calls`, `atomic`, `from`, `chainId`. |
 | [`Tx.Pending`](/reference/tx/wait/#txpending) | type | What a signer answered, as plain data: `Tx.Transactions` or `Tx.Handle`. |
 | [`Tx.Receipt`](/reference/tx/send/#txreceipt) | type | The receipt of a transaction: what `send`, `wait` and `receipt` give. |
-| [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | type | Transaction hashes, one per call, with their sender and chain. With a local key, also their nonces, their gas and fees, and a hash of what each one does. |
+| [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | type | Transaction hashes, one per call, with their sender and chain. With a local key, also their nonces, their gas and fees, the calls, and a hash of what each one does. |
 | [`Tx.Handle`](/reference/tx/wait/#txhandle) | type | An id only the signer can resolve, such as a wallet batch. [`Tx.Handle.Status`](/reference/signer/#where-a-handle-stands) is where it stands. |
 | [`Tx.PlanOptions`](/reference/tx/plan/#parameters) | type | `batch` and `from`. |
 | [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `fields`: the options for a step. |
 | [`Tx.SubmitCallsOptions`](/reference/tx/submit/#parameters) | type | The same with `batch`: the options for calls. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, and the `errors` a revert may be. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
+| [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |

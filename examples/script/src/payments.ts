@@ -75,10 +75,10 @@ export const readPayments = Effect.fnUntraced(function* (rows: ReadonlyArray<Row
           read,
           (error) => !isOutage(error),
           (error) => {
-            const { message } = error;
-            problems.push(
-              `line ${line}: ${message.includes(typed) ? message : `${typed}: ${message}`}`,
-            );
+            const { _tag, message } = error;
+            // of an amount too long to quote, only the length is said: it can be a private key
+            const named = _tag === "AmountError" || message.includes(typed);
+            problems.push(`line ${line}: ${named ? message : `${typed}: ${message}`}`);
             return Effect.undefined;
           },
         );

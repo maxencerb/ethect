@@ -1,4 +1,6 @@
-/** How the lookups read: at the latest block, offchain lookups followed, and failing as ENS does. */
+/**
+ * How the lookups read: at the latest block, offchain lookups followed, and failing as ENS does.
+ */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type { Following } from "../call/ccip/following.ts";

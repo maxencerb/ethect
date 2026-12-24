@@ -439,6 +439,26 @@ describe("a question that only reads", () => {
     }),
   );
 
+  it.effect("is kept for the 100 batches asked for last", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* reading;
+      const read = (batch: number) =>
+        Effect.gen(function* () {
+          const asking = yield* Effect.forkChild(
+            Effect.orDie(requested(session, { ...status, params: [`0x${batch.toString(16)}`] })),
+          );
+          yield* (yield* wallet.next).succeed({ status: batch });
+          return yield* Fiber.join(asking);
+        });
+      yield* Effect.forEach(
+        Array.from({ length: 101 }, (_, batch) => batch),
+        read,
+      );
+      // nothing holds the first any more: the wallet is asked again
+      assert.deepStrictEqual(yield* read(0), { status: 0 });
+    }),
+  );
+
   it.effect("has what the wallet can do once, until the wallet approves something else", () =>
     Effect.gen(function* () {
       const { session, wallet } = yield* reading;

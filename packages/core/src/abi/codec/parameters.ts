@@ -37,7 +37,9 @@ export type Failed = AbiError | Failure<unknown>;
 
 const fail = (message: string) => Result.fail(new AbiError({ message }));
 
-/** What a failure of the codec is to its user: an `AbiError`, or the error a type of your own gave. */
+/**
+ * What a failure of the codec is to its user: an `AbiError`, or the error a type of your own gave.
+ */
 export const unwrap = (failed: Failed): unknown =>
   failed instanceof Failure ? failed.error : failed;
 
@@ -45,7 +47,10 @@ export const unwrap = (failed: Failed): unknown =>
 export const fromCodec = <A>(result: Result.Result<A, Failed>): Effect.Effect<A, unknown> =>
   Result.isSuccess(result) ? Effect.succeed(result.success) : Effect.fail(unwrap(result.failure));
 
-/** A result of the codec as its user gets it: the failure of a type of your own is the error it holds. */
+/**
+ * A result of the codec as its user gets it: the failure of a type of your own is the error it
+ * holds.
+ */
 export const resultOf = <A>(result: Result.Result<A, Failed>): Result.Result<A, unknown> =>
   Result.mapError(result, unwrap);
 

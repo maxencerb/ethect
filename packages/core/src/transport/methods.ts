@@ -58,8 +58,8 @@ export const isHeld = (method: string): boolean => held.has(method);
 
 /**
  * Whether two nodes may be given the same request. A read, a filter, and bytes that are signed:
- * they are the same transaction, or the same operation of an account (ERC-4337), wherever they go. What a node or a wallet signs itself would be
- * another one.
+ * they are the same transaction, or the same operation of an account (ERC-4337), wherever they go.
+ * What a node or a wallet signs itself would be another one.
  */
 export const isForAny = (method: string): boolean =>
   isRead(method) ||

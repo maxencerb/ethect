@@ -76,7 +76,10 @@ export interface Channel {
 export interface Listening {
   /** The id of a question that was asked before: its answer may be the first to come. */
   readonly expected?: number;
-  /** Called with the id of an answer to a question nobody asked here: another tab of this side did it. */
+  /**
+   * Called with the id of an answer to a question nobody asked here: another tab of this side did
+   * it.
+   */
   readonly answered?: (id: Messages.Id) => Effect.Effect<void>;
 }
 

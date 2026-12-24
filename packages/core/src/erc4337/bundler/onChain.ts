@@ -19,7 +19,9 @@ const mismatch = (what: string, asked: number, { chainId }: Service) =>
 export const callsOnChain = (bundler: Service, asked: number): Effect.Effect<void, SignerError> =>
   mismatch("The calls are for", asked, bundler);
 
-/** Whether the node in context is on it. One that cannot say is not contradicted: its answers will. */
+/**
+ * Whether the node in context is on it. One that cannot say is not contradicted: its answers will.
+ */
 export const nodeOnChain = (bundler: Service): Effect.Effect<void, SignerError, Transport> =>
   chainId.pipe(
     Effect.catch(() => Effect.succeed(bundler.chainId)),

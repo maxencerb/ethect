@@ -45,7 +45,10 @@ const NOT_AN_APP = new Set([
   "view-source:",
 ]);
 
-/** The longest address that is read, and the most there is of the rest: a store keeps it, and a page shows it. */
+/**
+ * The longest address that is read, and the most there is of the rest: a store keeps it, and a page
+ * shows it.
+ */
 const LONGEST = 2_000;
 const NAME = 200;
 const DESCRIPTION = 1_000;
@@ -76,8 +79,8 @@ const site = (address: unknown): string =>
   /^https?:$/.test(schemeOf(address) ?? "") ? text(address) : "";
 
 /**
- * The beginning of a text, on one line and with nothing hidden in it. A name of two lines has its second
- * one read as a line of whoever shows it: "Verified by your wallet".
+ * The beginning of a text, on one line and with nothing hidden in it. A name of two lines has its
+ * second one read as a line of whoever shows it: "Verified by your wallet".
  */
 const shown = (value: unknown, most: number): string =>
   visible(
@@ -98,7 +101,8 @@ export const metadata = (value: unknown): Metadata => {
     name: shown(name, NAME),
     description: shown(description, DESCRIPTION),
     url: site(url),
-    // a picture is asked for as soon as it is shown: of a site, and not of what is on the network of the person
+    // a picture is asked for as soon as it is shown: of a site, and not of what is on the network
+    // of the person
     icons: texts(icons)
       .filter((icon) => schemeOf(icon) === "https:")
       .slice(0, ICONS),
@@ -128,7 +132,9 @@ export const quoted = (text: string): string =>
     ? text
     : text.replace(TOKENS, (found) => (/^-?\d{16,}$/.test(found) ? `"${found}"` : found));
 
-/** The same as {@link json}, with every digit of a long integer: as a number it would be rounded. */
+/**
+ * The same as {@link json}, with every digit of a long integer: as a number it would be rounded.
+ */
 export const exactJson = (value: string): unknown => json(quoted(value));
 
 /**

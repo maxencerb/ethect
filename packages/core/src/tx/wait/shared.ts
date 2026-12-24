@@ -4,6 +4,7 @@
  */
 import { Effect, Exit } from "effect";
 import type * as Block from "../../chain/Block.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import { together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { type Error, Transport } from "../../transport/service.ts";
@@ -18,19 +19,17 @@ export interface Shared {
   blockReceipts: boolean;
 }
 
-/** The heads whose answers are kept: a wait that is slower than the others is a few heads behind. */
+/**
+ * The heads whose answers are kept: a wait that is slower than the others is a few heads behind.
+ */
 const KEPT = 4;
 
 /** The state of each transport: made by its first wait, and gone with the transport. */
-const states = new WeakMap<Transport["Service"], Shared>();
-
-const stateOf = (transport: Transport["Service"]): Shared => {
-  const known = states.get(transport);
-  if (known !== undefined) return known;
-  const made: Shared = { followed: 0, asked: new Map(), blockReceipts: true };
-  states.set(transport, made);
-  return made;
-};
+const stateOf = perTransport((): Shared => ({
+  followed: 0,
+  asked: new Map(),
+  blockReceipts: true,
+}));
 
 /** What the waits of the transport in context share. */
 export const shared: Effect.Effect<Shared, never, Transport> = Transport.useSync(stateOf);

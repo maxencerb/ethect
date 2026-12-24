@@ -36,8 +36,10 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import { SignerError, type SignerRejected } from "../signer/errors.ts";
+import { irreplaceable } from "../signer/irreplaceable.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
 import { type Both, both, Sender, Signer } from "../signer/service.ts";
+import { unanswered } from "../signer/unanswered.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { changed, TxLost, TxUnsupported } from "../tx/errors.ts";
@@ -81,8 +83,8 @@ const ofSafe = <A, E, R>(effect: Effect.Effect<A, E | Failure, R>) =>
 /** The same, where a node that does not answer is a failure of the signer too. */
 const ofSigner = <A, E, R>(effect: Effect.Effect<A, E | Failure | Transport.Error, R>) =>
   Effect.catchTags(ofSafe(effect) as Effect.Effect<A, SignerError | Transport.Error, R>, {
-    RpcError: ({ message }) => Effect.fail(new SignerError({ reason: "Unknown", message })),
-    TransportError: ({ message }) => Effect.fail(new SignerError({ reason: "Unknown", message })),
+    RpcError: (error) => Effect.fail(unanswered(error)),
+    TransportError: (error) => Effect.fail(unanswered(error)),
   }) as Effect.Effect<A, Exclude<E, Failure | Transport.Error> | SignerError, R>;
 
 /**
@@ -152,7 +154,9 @@ const build = Effect.fnUntraced(function* (
       asked.set(id, { at: now + LATER, missing: 0 });
     });
 
-  /** Whether what a handle needs is gone. `isThere` is asked now and then, and not at each block. */
+  /**
+   * Whether what a handle needs is gone. `isThere` is asked now and then, and not at each block.
+   */
   const isGone = Effect.fnUntraced(function* <E, R>(
     id: string,
     { first, times }: Patience,
@@ -322,8 +326,8 @@ const build = Effect.fnUntraced(function* (
       case "Reverted":
         return { _tag: "reverted", hashes: [ended.hash] };
       case "Failed":
-        // its transaction is a success, which says nothing of the calls: this does. The Safe does not
-        // say what they reverted with
+        // its transaction is a success, which says nothing of the calls: this does. The Safe does
+        // not say what they reverted with
         return { _tag: "reverted", hashes: [ended.hash], data: "0x" };
     }
   });
@@ -376,6 +380,7 @@ const build = Effect.fnUntraced(function* (
           creates: false,
           all: {},
         } as const),
+      replace: irreplaceable("its owners reject it on the page of the Safe"),
       submit: (request) =>
         submit(request).pipe(
           Semaphore.withPermit(turn),

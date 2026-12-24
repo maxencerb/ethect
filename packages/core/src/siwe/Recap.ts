@@ -65,7 +65,10 @@ const flaw = ({ att }: Recap): string | undefined => {
   return undefined;
 };
 
-/** JSON with no spaces and the keys of every object in order, which `JSON.stringify` keeps to but for keys that are numbers. */
+/**
+ * JSON with no spaces and the keys of every object in order, which `JSON.stringify` keeps to but
+ * for keys that are numbers.
+ */
 const canonical = (value: Schema.Json): string => {
   if (typeof value !== "object" || value === null) return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;

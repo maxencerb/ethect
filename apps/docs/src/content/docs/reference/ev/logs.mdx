@@ -233,7 +233,7 @@ One service is asked: the `Transport`.
     <Request to="node" label="the range" method="eth_getLogs({ address, topics, fromBlock, toBlock })" />
     <Case when="the node reads it">done</Case>
     <Case when="refused">
-      <Request to="node" method="eth_getBlockByNumber(tag, false)">for an end that is a tag</Request>
+      <Request to="node" method="eth_blockNumber">for an end that is `"latest"`. For another tag: `eth_getBlockByNumber(tag, false)`</Request>
       <Request to="node" label="in pieces" method="eth_getLogs({ …, fromBlock: n, toBlock: m })">half as many blocks</Request>
       <Case when="refused again">half of that, down to one block</Case>
       <Case when="read">the next piece, an eighth wider</Case>

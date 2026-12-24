@@ -208,7 +208,9 @@ interface Nodes {
   readonly chain: Effect.Effect<number, Failure>;
   /** The node of a chain. A wallet with none there is refused: 4901, and why. */
   readonly of: (chainId: number) => Effect.Effect<Node, Failure>;
-  /** The chain of a node that `of` gave. None: the wallet has one node, and needs no name for it. */
+  /**
+   * The chain of a node that `of` gave. None: the wallet has one node, and needs no name for it.
+   */
   readonly chainOf: (node: Node) => number | undefined;
   /** The node that holds the keys of its accounts: a message is signed on any chain. */
   readonly keys: Effect.Effect<Node, Failure>;
@@ -305,7 +307,9 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           ]
         : [];
 
-    /** The account a request is for: the one it names, which the page must be given, or the first. */
+    /**
+     * The account a request is for: the one it names, which the page must be given, or the first.
+     */
     const holding = (account: Address.Address | undefined = shown()[0]) =>
       account !== undefined && shown().includes(account)
         ? Effect.succeed(account)
@@ -489,7 +493,11 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
+          const { chainId } = request;
           const from = yield* holding(request.from);
+          if (chainId !== undefined && chainId !== (yield* chain)) {
+            return yield* refusal(-32602, Quirks.ELSEWHERE);
+          }
           const node = yield* here;
           yield* asked(from);
           const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
@@ -574,7 +582,9 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
             standard: (method, params) => respond(handlers, method, params),
           });
 
-    /** The answer to a request: the wallet's own, or the node's for what the wallet leaves to it. */
+    /**
+     * The answer to a request: the wallet's own, or the node's for what the wallet leaves to it.
+     */
     const answer = ({ method, params = [] }: Request) => {
       if (!connected) return Effect.fail(disconnected);
       // Before anything else: an account whose batch is mined has its own code back.
@@ -604,7 +614,8 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
         const answered = new Promise<unknown>((resolve, reject) => {
           run(waiting(request)).addObserver((exit) => {
             if (Exit.isSuccess(exit)) return resolve(exit.value);
-            // Its scope closed, before the answer or before the request: a page is not left waiting.
+            // Its scope closed, before the answer or before the request: a page is not left
+            // waiting.
             reject(Cause.hasInterrupts(exit.cause) ? disconnected : Cause.squash(exit.cause));
           });
         });

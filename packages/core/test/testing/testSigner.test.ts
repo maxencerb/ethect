@@ -66,6 +66,25 @@ describe("TestSigner: a node that does not take a transaction", () => {
       node(error, placed),
     );
 
+  it.effect("refuses fields for each of several calls as one, as a signer with a key does", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Tx.submit(
+          [
+            { to: bob, value: 1n },
+            { to: bob, value: 2n },
+          ],
+          { fields: [{ nonce: 5 }, { nonce: 9, maxFeePerGas: 1n }] },
+        ),
+      );
+      assert.deepInclude(error, { _tag: "TxUnsupported", reason: "atomic" });
+      assert.include(error.message, "fields of its own");
+    }).pipe(
+      Effect.provide(TestSigner.layer({ accounts: [alice], atomic: "supported" })),
+      node({ code: -32000, message: "it was sent" }),
+    ),
+  );
+
   it.effect("several calls as one: the same", () =>
     Effect.gen(function* () {
       for (const lie of [...lies, { code: -32603, message: "Internal error" }]) {

@@ -1,11 +1,12 @@
 import { assert } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { Address, Call, Delegation, Err, type Hex, Signer, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
 import { Batching, deposit } from "../delegation/kit.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
 import { Alice, alice, bob, carol } from "../signer/local/kit.ts";
 import { afterwards, CAP, quickly, setup } from "./kit.ts";
 
@@ -108,6 +109,22 @@ anvil("Tx.fromSigned", (it) => {
       yield* Tx.send(other, { fields: { nonce: signed.nonce } });
       const error = yield* Effect.flip(afterwards(Tx.wait(Tx.fromSigned(signed))));
       assert.isTrue(error._tag === "TxDropped" && error.reason === "replaced");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("is sped up after a reload, and cancelled", () =>
+    Effect.gen(function* () {
+      yield* Chain.automine(false);
+      const signed = yield* Signer.signTransaction(pay);
+      yield* deliver(signed);
+      const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(Tx.fromSigned(signed))));
+      const faster = yield* Tx.speedUp(stored);
+      const sent = yield* Eth.getTransactionByHash(faster.hashes[0]!);
+      assert.deepInclude(sent, { nonce: signed.nonce, to: carol.address, value: 1n });
+      const cancelled = yield* Tx.cancel(faster);
+      yield* Anvil.mine();
+      const error = yield* Effect.flip(Tx.wait(cancelled));
+      assert.isTrue(error._tag === "TxDropped" && error.reason === "cancelled");
     }).pipe(Effect.provide(Alice), quickly),
   );
 

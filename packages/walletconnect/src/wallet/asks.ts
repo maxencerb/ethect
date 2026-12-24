@@ -90,7 +90,9 @@ const onChain = (what: string, chainId: unknown, place: Place): Reading<void> =>
 
 // --- a message ---------------------------------------------------------------------------------
 
-/** Bytes as the text they are, with nothing hidden in it. There is none for bytes that are no UTF-8. */
+/**
+ * Bytes as the text they are, with nothing hidden in it. There is none for bytes that are no UTF-8.
+ */
 const textOf = (message: Hex.Hex): string | undefined =>
   Option.getOrUndefined(
     Option.liftThrowable(() => {
@@ -152,7 +154,10 @@ const callOf = (value: unknown): Reading<Call.Encoded> => {
   return Result.succeed({ to: address, data: written, value: amount });
 };
 
-/** What this wallet has no place for. Left out, another transaction than the one asked would be signed. */
+/**
+ * What this wallet has no place for. Left out, another transaction than the one asked would be
+ * signed.
+ */
 const ELSEWHERE = ["authorizationList", "blobs", "blobVersionedHashes", "sidecars"] as const;
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -167,8 +172,8 @@ const FEES = ["gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
 
 /**
  * The fields an app sets: the wallet decides the others. The fee and the nonce of what this wallet
- * sends are among those: a person would pay a fee nobody showed them, or have one of their transactions
- * replaced. An app that sends the transaction itself has to set them.
+ * sends are among those: a person would pay a fee nobody showed them, or have one of their
+ * transactions replaced. An app that sends the transaction itself has to set them.
  */
 const fieldsOf = (value: unknown, sends: boolean): Reading<Tx.Fields> => {
   const given = Read.fields(value);

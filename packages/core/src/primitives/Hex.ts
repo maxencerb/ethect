@@ -233,7 +233,9 @@ export const concat = (...values: ReadonlyArray<Hex>): Hex => {
 /** The most bytes a text of hex holds: V8 has no string of more than 2^29 - 24 characters. */
 const MOST_BYTES = 2 ** 28 - 13;
 
-/** The digits a value is filled up to. A size that is none, or that no text holds, fills nothing. */
+/**
+ * The digits a value is filled up to. A size that is none, or that no text holds, fills nothing.
+ */
 const filled = (size: number): number => (size <= MOST_BYTES ? Math.trunc(size) * 2 : 0);
 
 /** Zero bytes before the value, up to `size` bytes. A value as long or longer is as it is. */

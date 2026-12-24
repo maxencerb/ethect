@@ -14,7 +14,10 @@ import type { RpcError } from "../errors/RpcError.ts";
 import { SignerError } from "./errors.ts";
 import * as Refusals from "./refusals.ts";
 
-/** A nonce that is used or too high, or a node that says to wait, is the signer's to read, or stays the answer of the node. */
+/**
+ * A nonce that is used or too high, or a node that says to wait, is the signer's to read, or stays
+ * the answer of the node.
+ */
 type Said = Exclude<Refusals.Refusal, "nonceTooLow" | "nonceTooHigh" | "busy">;
 
 const said: Readonly<Record<Said, readonly [SignerError["reason"], string]>> = {
@@ -38,6 +41,9 @@ export const unsent = (error: RpcError): SignerError | undefined => {
   return new SignerError({ reason, message: `${message}: ${error.message}`, cause: error });
 };
 
-/** A failure of a send, said as {@link unsent} says it when it is a node's refusal, and as it was otherwise. */
+/**
+ * A failure of a send, said as {@link unsent} says it when it is a node's refusal, and as it was
+ * otherwise.
+ */
 export const explained = <E extends { readonly _tag: string }>(error: E): E | SignerError =>
   (error._tag === "RpcError" ? unsent(error as unknown as RpcError) : undefined) ?? error;

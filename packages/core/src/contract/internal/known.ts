@@ -1,8 +1,8 @@
 /**
  * The Schemas of the errors of encoding, of reverts, of signers, of delegation, of chains, of ENS
  * and of Safe: built the first time one is asked for, then kept. Each is its own definition, so a
- * program ships the ones it reaches and none of the custom errors' machinery. Those of a request are in
- * `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
+ * program ships the ones it reaches and none of the custom errors' machinery. Those of a request
+ * are in `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
  *
  * Written, an error is its tag and its fields; read back, it is an instance of its class, so
  * `instanceof`, its message and `catchTag` work on both sides.
@@ -19,7 +19,6 @@ import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Address from "../../primitives/Address.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
-import { PermitDeadlineError, PermitUnsupported } from "../../standards/internal/unsupported.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import * as Revert from "../Revert.ts";
 
@@ -108,21 +107,6 @@ export const unknownChain = once<typeof TransportUnknownChain>(() =>
 export const ensError = once<typeof EnsError>(() =>
   ofClass(EnsError, "EnsError", {
     reason: Schema.Literals(["InvalidName", "Gateway", "Resolver"]),
-    message: Schema.String,
-  }),
-);
-
-export const permitUnsupported = once<typeof PermitUnsupported>(() =>
-  ofClass(PermitUnsupported, "PermitUnsupported", {
-    reason: Schema.Literals(["none", "other", "domain", "signature"]),
-    token: Address.wireSchema,
-    message: Schema.String,
-  }),
-);
-
-export const permitDeadlineError = once<typeof PermitDeadlineError>(() =>
-  ofClass(PermitDeadlineError, "PermitDeadlineError", {
-    reason: Schema.Literals(["past", "milliseconds", "clock"]),
     message: Schema.String,
   }),
 );

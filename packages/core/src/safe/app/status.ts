@@ -11,8 +11,8 @@
  * | `CANCELLED`                            | `"Replaced"`   |
  *
  * The page asks Safe's service, and answers "Request failed" when that one fails, whatever the
- * reason: an outage, or a transaction an owner deleted. A question that is refused or gets no answer
- * is asked again, after 0.5 s, then twice as long each time, up to a minute:
+ * reason: an outage, or a transaction an owner deleted. A question that is refused or gets no
+ * answer is asked again, after 0.5 s, then twice as long each time, up to a minute:
  *
  * ```text
  * a question of the app          four times more, over 7.5 seconds
@@ -70,7 +70,10 @@ const again = <A>(
 /** Asks with this hash, the one its owners sign and no other. */
 const asked = (safeTxHash: string) => Effect.map(transaction({ safeTxHash }), statusOf);
 
-/** The hash the owners sign, in what a submit gave: the id of a handle, or the hash of a transaction. */
+/**
+ * The hash the owners sign, in what a submit gave: the id of a handle, or the hash of a
+ * transaction.
+ */
 const idOf = (pending: Tx.Pending) =>
   pending._tag === "Handle" ? pending.id : (pending.hashes[0] ?? "");
 

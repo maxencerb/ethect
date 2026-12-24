@@ -4,13 +4,15 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import { over } from "./connection/wallet.ts";
 import type { Wallet } from "./service.ts";
 
-/** A wallet answers in a few milliseconds, or never: some do not know the method and say nothing. */
+/**
+ * A wallet answers in a few milliseconds, or never: some do not know the method and say nothing.
+ */
 const PATIENCE = "1 second";
 
 /**
  * The same wallet, which also forgets the page when `Connection.disconnect` ends its connection:
- * the next `Connection.connect` asks the user again. It is the `forget` of the wallet, which another
- * wallet picked in its place does not run. For `Wallets.map`:
+ * the next `Connection.connect` asks the user again. It is the `forget` of the wallet, which
+ * another wallet picked in its place does not run. For `Wallets.map`:
  *
  * ```ts
  * Wallets.browser.pipe(Wallets.map(Wallets.revoking))

@@ -39,8 +39,7 @@ const sign = (sell: Address.Address, amount: bigint, expiry: number) =>
 | [`TypedData.Domain`](#domain) | type | What a signature is for. |
 | [`TypedData.TypedData`](#struct) | type | What a struct writes, and what is signed. The same as `Signer.TypedData`. |
 
-For a permit, use [`Permit`](/reference/standards/permit/): its struct is declared there. Typed
-data that comes as JSON, from a server or another app, goes to
+Typed data that comes as JSON, from a server or another app, goes to
 [`Signer.signTypedData`](/reference/signer/sign-typed-data/) as it is.
 
 ## make
@@ -87,9 +86,6 @@ const program = (exchange: Address.Address, amount: bigint) =>
     return fill(order, signature).at(exchange); // a call to give to `Tx.send`
   });
 ```
-
-[Approve with a signature](/guides/signed-approvals/#permit2-for-the-other-tokens) does both,
-with Permit2 and the router of Uniswap.
 
 ## Domain
 

@@ -217,48 +217,8 @@ Use one key per process. Or share the counter: a strategy is one function, and a
 a database implements it. See [`Signer.Nonces`](/reference/signer/nonces/#use).
 
 **A stuck transaction.** A transaction whose fees are too low stays pending, and every later
-nonce waits behind it. Send another one at its nonce: with more fees to replace it, or with
-nothing in it to cancel it. [`Tx.submit`](/reference/tx/submit/) gives what it sent each
-transaction with, in `fields`: its nonce, its gas and its fees. Nothing is kept aside.
-
-```ts title="stuck.ts" {15,19-21,25}
-import { type Address, type Call, Tx } from "@ethect/core";
-
-const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-/** Twice the fees it went out with. */
-const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
-  maxFeePerGas: twice(maxFeePerGas),
-  maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
-  gasPrice: twice(gasPrice), // a transaction priced the old way has this one alone
-});
-
-/** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
-export const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-  // `sent` has its gas with its nonce: see below
-  Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
-
-/** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-export const cancel = (me: Address.Address, sent: Tx.Fields) =>
-  Tx.submit({ to: me }, {
-    fields: { nonce: sent.nonce, ...raised(sent) },
-  });
-
-/** What the first transaction of a pending went out with. A wallet does not say: undefined. */
-export const sentWith = (pending: Tx.Pending) =>
-  pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
-```
-
-- **Set `gas` with the `nonce`.** A field you leave out is estimated, and a node may estimate
-  on its pending state, where the stuck transaction has already run. The replacement then
-  gets less gas than it needs alone, and runs out of gas. A cancellation runs nothing, so its gas
-  is left to the node: it is more than 21,000 on Arbitrum.
-- **Most nodes replace a transaction only when both fees are at least a tenth higher.**
-- **A wait on the first transaction finds what took its nonce.** After `bump` it gives the
-  receipt of the second one, which is the same call. After `cancel` it fails with `TxDropped`,
-  `"cancelled"`, and `replacedBy` is the hash of the second.
-- **A nonce you set does not go through the counter.** Once the node accepted it, the counter
-  is at least that nonce plus one.
+nonce waits behind it. [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) send another one at
+its nonce, with more fees.
 
 ## Under the hood
 

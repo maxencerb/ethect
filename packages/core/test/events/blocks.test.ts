@@ -189,7 +189,7 @@ describe("the number of a block", () => {
     }),
   );
 
-  it.effect("is read for a tag and for a hash", () =>
+  it.effect("is read for the latest block, with the smaller request, and for a hash", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 6 });
       const { hash } = node.at(2);
@@ -199,7 +199,7 @@ describe("the number of a block", () => {
       ]).pipe(over(node));
       assert.deepStrictEqual(numbers, [5n, 2n]);
       assert.deepStrictEqual(node.calls, [
-        ["eth_getBlockByNumber", "latest", false],
+        ["eth_blockNumber"],
         ["eth_getBlockByHash", hash, false],
       ]);
     }),

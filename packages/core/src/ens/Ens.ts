@@ -54,7 +54,10 @@ export const address = (
 ): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens> =>
   Ens.use((ens) => ens.address(name, options));
 
-/** The primary name of an address, checked to point back to it. `chainId` asks for its name on another EVM chain. */
+/**
+ * The primary name of an address, checked to point back to it. `chainId` asks for its name on
+ * another EVM chain.
+ */
 export const name = (
   address: Address.Address,
   options?: { readonly chainId?: number },

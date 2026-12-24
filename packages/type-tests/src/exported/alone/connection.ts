@@ -1,4 +1,7 @@
-/** The connection of a wallet alone: the module `Connection` by its own path, and never `@ethect/core`. */
+/**
+ * The connection of a wallet alone: the module `Connection` by its own path, and never
+ * `@ethect/core`.
+ */
 import * as Connection from "@ethect/core/Connection";
 
 type Wallet = Parameters<typeof Connection.connect>[0];

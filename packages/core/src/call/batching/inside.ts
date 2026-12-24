@@ -28,7 +28,10 @@ export const ARB_CHAIN_ID = selectorOf("arbChainID()");
 const ARB_BLOCK_NUMBER = selectorOf("arbBlockNumber()");
 const ARB_BLOCK_HASH = selectorOf("arbBlockHash(uint256)");
 
-/** The contract of EIP-2935: called with the number of one of the last 8,191 blocks, it returns its hash. */
+/**
+ * The contract of EIP-2935: called with the number of one of the last 8,191 blocks, it returns its
+ * hash.
+ */
 const HISTORY = "0x0000f90827f1c53a10cb7a02335b175320002935" as Address.Address;
 
 /** How one read is asked inside a call. */

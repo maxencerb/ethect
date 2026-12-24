@@ -45,7 +45,7 @@ to. Each `bigint` is written as the hex quantity a node writes, and each address
 form, as every address ethect writes:
 
 ```json
-{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"contents":["0x9c…"],"from":"0xf39F…","chainId":1}
+{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"contents":["0x9c…"],"calls":[{"to":"0xA0b8…","data":"0xa905…","value":"0x0"}],"from":"0xf39F…","chainId":1}
 ```
 
 ## Tx.fromJson
@@ -85,8 +85,10 @@ const pay = (call: Call.Call<unknown>) =>
 - **It knows more than the hash.** When another transaction takes the nonce, the wait ends in a
   [`TxDropped`](/reference/tx/failures/#txdropped). `Tx.wait(signed.hash)` finds that only when the
   node still has the first one.
-- **The `fields`, the `contents` and `atomic` are read from the bytes.** Those of a type ethect does
-  not read leave the three out. It never fails.
+- **The `fields`, the `calls`, the `contents` and `atomic` are read from the bytes.** Those of a type
+  ethect does not read leave the four out. It never fails.
+- **It can be sped up and cancelled**, with [`Tx.speedUp`](/reference/tx/speed-up/) and `Tx.cancel`,
+  as what a submit gives.
 - **It sends nothing, and neither does the wait.** When the node forgets the transaction, the wait
   ends in a [`TxLost`](/reference/tx/failures/#txlost) after two minutes. Send the same bytes again:
   they can be mined once.
@@ -118,14 +120,18 @@ const received = (data: unknown) =>
 
 | What the pending holds | Encoded as |
 | --- | --- |
-| a `bigint`: `gas` and the fees | a hex quantity: `"0x5208"` |
-| an address: `from`, those of an access list | its EIP-55 form |
+| a `bigint`: `gas`, the fees, the `value` of a call | a hex quantity: `"0x5208"` |
+| an address: `from`, the `to` of a call, those of an access list | its EIP-55 form |
+| the `to` of a call that deploys: `undefined` | `null` |
 | a count: `chainId`, the nonces | a number |
-| a hash: `hashes`, `contents` | the same text |
+| a hash or bytes: `hashes`, `others`, `contents`, the `data` of a call | the same text |
 | a key set to `undefined` | nothing: the key is left out |
 
 - **Decoding reads what `Tx.fromJson` reads**: an address in any case, as the lowercase
   `Address`, and a pending stored before it held its fees. A key it does not know is left out.
+- **What a local key sent holds its calls**, for [`Tx.speedUp`](/reference/tx/speed-up/): the text is
+  as long as their data. To store less, leave `calls` out: a wait does not need them, and
+  `Tx.speedUp` and `Tx.cancel` then fail with `Tx.Unsupported`.
 - **Data that is no pending fails**, with a `SchemaError`, where `Tx.fromJson` gives none. So
   does encoding a pending no signer gives, such as one with a chain id that is no count.
 - **A pending is the data to keep, and a [step](/reference/tx/plan/#txstep) is not**: its calls

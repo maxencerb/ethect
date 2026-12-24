@@ -10,6 +10,6 @@
 | `"Characters"` | `An address starts with 0x, and ada.eth does not`                                                            |
 | `"Checksum"`   | `A character of 0xF39F… is wrong: its capital letters are not those of its checksum. Copy it again` |
 
-A character that does not show, as a page or a file adds one, is written as its number: `<U+200B>`. `"Nonce"` is of `Address.fromCreate` alone.
+A character that is not of ASCII is given with its number: `U+00A0` for a space that does not break, `“а” (U+0430)` for the Cyrillic letter that looks like an a. `"Nonce"` is of `Address.fromCreate` alone.
 
 **Breaking.** The words of the messages are others, those of a `SchemaError` of `Address.schema` included. A test that builds an `InvalidAddressError` gives it a `reason`.

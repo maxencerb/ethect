@@ -13,7 +13,8 @@ cd examples/wallet && vp run dev
 
 You need [Foundry](https://getfoundry.sh). `dev` starts a local chain, a relay, the wallet on
 `localhost:5173` and a flower shop on `localhost:5174`. Make the wallet, take the test ether, then copy
-the link of the shop into the wallet. Nothing you do there leaves your machine.
+the link of the shop into the wallet. Nothing you do there leaves your machine. The pages work on this
+machine alone, also with `--host`: a browser makes no key on a page that comes over plain http from another.
 
 ## What to look at
 
@@ -49,6 +50,8 @@ The largest line says what the wallet found out, and never what the app says of 
 - A sign that the relay is away. The wallet says so when you paste a link, and not later.
 - A relay for transactions, in place of your node. What it has not shown to the node is not in the count of the
   account, so two tabs that send through it can take the same nonce, and one payment is lost.
+- Two payments confirmed at the same moment in two tabs. Both can take the same nonce, and one of them is
+  lost.
 - A question is worked out once. If the chain moves while you read it, the words do not follow.
 - The code to scan of the shop. [`connect`](../connect) draws one.
 

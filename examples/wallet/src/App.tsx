@@ -19,7 +19,7 @@ export function App() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const typed = new FormData(event.currentTarget);
-    const password = String(typed.get("password"));
+    const password = typed.get("password") as string;
     if (isNew && password.length < SHORTEST) {
       return setStatus(`Take a password of ${SHORTEST} characters at least`);
     }

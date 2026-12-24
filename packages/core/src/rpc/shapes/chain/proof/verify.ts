@@ -22,7 +22,9 @@ import { LIE, ProofInvalid, slotInvalid } from "./errors.ts";
 const NO_CODE = "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470";
 const ZERO = `0x${"0".repeat(64)}`;
 
-/** What is known of an account: each field with the ways it can be written, the first being its own. */
+/**
+ * What is known of an account: each field with the ways it can be written, the first being its own.
+ */
 interface Account {
   readonly nonce: readonly [bigint];
   readonly balance: readonly [bigint];

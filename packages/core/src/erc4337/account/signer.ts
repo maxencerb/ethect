@@ -23,9 +23,11 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { irreplaceable } from "../../signer/irreplaceable.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
+import { unanswered } from "../../signer/unanswered.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -133,12 +135,6 @@ const asSigner = <A, E, R>(
     if (Predicate.isTagged(error, "AbiError")) return failed("Unknown", error.message);
     return error as Exclude<E, UserOperationRefused | AbiError>;
   });
-
-/** A node or a bundler that did not say: for the functions of a signer that fail as one. */
-const unanswered = (error: Transport.Error): SignerError =>
-  error._tag === "RpcError"
-    ? new SignerError({ reason: "Unknown", message: error.message, cause: error })
-    : failed("Disconnected", error.message);
 
 const make = Effect.fnUntraced(function* (
   account: SmartAccount,
@@ -274,6 +270,9 @@ const make = Effect.fnUntraced(function* (
   const sender: Sender["Service"] = {
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
+    replace: irreplaceable(
+      "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
+    ),
     submit: Effect.fnUntraced(function* ({
       calls,
       from,

@@ -1,6 +1,6 @@
 /**
- * What an app asks for, and what a wallet approves, by chain. On the wire (CAIP-25) both are an object
- * of namespaces:
+ * What an app asks for, and what a wallet approves, by chain. On the wire (CAIP-25) both are an
+ * object of namespaces:
  *
  * ```text
  * { "eip155": { accounts: ["eip155:1:0x…", "eip155:10:0x…"], methods: […], events: […] } }
@@ -10,8 +10,8 @@
  * The chains approved are read from the accounts: `chains` may be there or not, and a chain with no
  * account is of no use. A namespace that is not Ethereum's is left out.
  *
- * An app asks in two objects. What is `required` has to be approved whole, and what is `optional` in
- * any part. Apps of today require nothing.
+ * An app asks in two objects. What is `required` has to be approved whole, and what is `optional`
+ * in any part. Apps of today require nothing.
  */
 import { Option, Result, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
@@ -175,7 +175,10 @@ const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
   return NAME.exec(name)?.[2] === undefined ? Read.items(chains) : [name, ...Read.items(chains)];
 };
 
-/** The longest name of an event that is read, and how many are: a wallet approves them all, and keeps them. */
+/**
+ * The longest name of an event that is read, and how many are: a wallet approves them all, and
+ * keeps them.
+ */
 const LONGEST = 100;
 const EVENTS = 50;
 

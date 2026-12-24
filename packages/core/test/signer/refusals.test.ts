@@ -352,6 +352,7 @@ const outcomes: Readonly<Record<string, string>> = {
   "already-known": "SignerError AlreadyKnown",
   "replacement-underpriced": "SignerError ReplacementUnderpriced",
   "request-pending": "SignerError RequestPending",
+  "chain-mismatch": "SignerError ChainMismatch",
   "unsupported-signing": "TxUnsupported signing",
   "unsupported-watch-asset": "SignerError Unsupported",
   unknown: "SignerError Unknown",
@@ -396,15 +397,24 @@ describe("what a wallet means by its answer", () => {
   );
 
   it("every text has an answer of a wallet that holds it", () => {
-    const messages = answersOf("wallets")
-      .filter(({ file }) => file.startsWith("request-pending"))
-      .map(({ error }) => error.message.toLowerCase());
-    for (const text of Refusals.pending) {
-      assert.isTrue(
-        messages.some((message) => message.includes(text)),
-        `no answer holds "${text}"`,
-      );
+    const texts = { "request-pending": Refusals.pending, "chain-mismatch": Refusals.elsewhere };
+    for (const [kind, those] of Object.entries(texts)) {
+      const messages = answersOf("wallets")
+        .filter(({ file }) => file.startsWith(kind))
+        .map(({ error }) => error.message.toLowerCase());
+      for (const text of those) {
+        assert.isTrue(
+          messages.some((message) => message.includes(text)),
+          `no answer holds "${text}"`,
+        );
+      }
     }
+  });
+
+  it("a contract that writes the words of a wallet on another chain is no wallet", () => {
+    const error = said(3, "execution reverted: Chain Id mismatch");
+    assert.isFalse(Refusals.isElsewhere(error));
+    assert.isUndefined(refusedToSend("send the transaction", error));
   });
 
   it("a wallet with no account refuses for itself, and not for its user", () => {
