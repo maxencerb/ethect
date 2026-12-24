@@ -183,9 +183,15 @@ otherwise. The official SDK counts on several of them. This relay does what Reow
 | `publishedAt` | In seconds. `tag` is left out when it is 0. |
 | a client that is refused | An HTTP status. With `useOnCloseEvent=true`, the socket opens, and closes with the code `3000` and why. |
 
-Three things are not as on Reown's. No project id is asked for. A quiet client is sent a request, `irn_ping`, every 30
-seconds, where Reown's sends a ping of the socket: clients pass over it. And there are no webhooks, and no push
-notifications.
+Four things are not as on Reown's:
+
+- **No project id is asked for.**
+- **A quiet client is sent a request, `irn_ping`,** every 30 seconds. Reown's sends a ping of the socket. Clients pass
+  over it.
+- **What `wc_proposeSession` and `wc_approveSession` leave is given at once,** also to a client that followed the topic
+  before. Reown's did not give a proposal or a settlement to such a client in 4 seconds. The SDK does not count on
+  either: a side follows a topic once it knows of it.
+- **There are no webhooks and no push notifications.**
 
 ## Under the hood
 
