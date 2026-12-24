@@ -77,7 +77,7 @@ const label = ({ step }: Row) =>
     .join(" + ") ?? "Your earlier transaction";
 
 // Why a wallet does not take calls together, and may take each alone. Any other refusal is shown.
-const APART: ReadonlyArray<string> = ["atomic", "upgradeRejected", "gas"];
+const APART: ReadonlyArray<string> = ["Atomic", "UpgradeRejected", "Gas"];
 
 /** `localStorage`, as far as the page uses it. It outlives a page: a reload keeps it. */
 const storage = () => {
@@ -242,7 +242,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       return run(
         sign(step!, (change) => {
           const { error } = change;
-          const apart = error instanceof Tx.Unsupported && APART.includes(error.reason);
+          const apart = error instanceof Tx.Unsupported && APART.includes(error.reason._tag);
           if (apart && step!.calls.length > 1) split(row!.id, step!);
           else update(change);
         }),
@@ -812,7 +812,7 @@ anvil("guide: a button with steps", (it) => {
       // another wallet answers that it does not know it. That is no word on the batch, which
       // is still on its way: the wait says so, and does not say the batch was dropped.
       const asking = yield* reloaded.click(reasonOf(Tx.wait(pending)));
-      assert.deepStrictEqual(asking, Exit.succeed("unknownBatch"));
+      assert.deepStrictEqual(asking, Exit.succeed("UnknownBatch"));
       yield* Chain.mine();
       assert.strictEqual(yield* sharesOf(vault, alice), 40n);
     }),

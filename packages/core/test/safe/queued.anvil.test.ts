@@ -112,7 +112,7 @@ anvil("A Safe and the queue of its service", (it) => {
       const [found] = yield* Safe.waiting(safe);
       expect(found!.confirmations.map(({ owner }) => owner)).toEqual([alice.address]);
       const refused = yield* Effect.flip(Safe.execute(found!).pipe(as(Safes.stranger)));
-      expect(refused).toMatchObject({ reason: "NotEnough" });
+      expect(refused).toMatchObject({ reason: { _tag: "NotEnough" } });
     }).pipe(Effect.provide(over(service)));
   });
 
@@ -136,7 +136,7 @@ anvil("A Safe and the queue of its service", (it) => {
       const refused = yield* Effect.flip(
         Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice))),
       );
-      expect(refused).toMatchObject({ _tag: "SignerError", reason: "Unknown" });
+      expect(refused).toMatchObject({ _tag: "SignerError", reason: { _tag: "Unknown" } });
       expect((refused as Error).message).toContain("Tx.fields({ nonce })");
       yield* Tx.send([pay(1n)]).pipe(
         Tx.fields({ nonce: (yield* Safe.info(safe)).nonce }),
@@ -171,7 +171,7 @@ anvil("A Safe and the queue of its service", (it) => {
         const ended = yield* Effect.flip(Tx.wait(pending));
         expect(ended).toMatchObject({
           _tag: "TxLost",
-          reason: "unknownBatch",
+          reason: { _tag: "UnknownBatch" },
           cause: { message: expect.stringContaining("Tx.fields({ nonce: 0 })") },
         });
 
@@ -219,10 +219,10 @@ anvil("A Safe and the queue of its service", (it) => {
       );
       expect(refused).toMatchObject({
         _tag: "SignerError",
-        cause: { _tag: "SafeQueueError", reason: "RateLimited" },
+        cause: { _tag: "SafeQueueError", reason: { _tag: "RateLimited" } },
       });
       const { cause } = refused as Signer.Error & { readonly cause: SafeQueue.Error };
-      expect(cause.retryAt).toBeDefined();
+      expect(cause.reason).toHaveProperty("retryAt");
     }).pipe(
       Effect.provide(
         over(
@@ -303,7 +303,7 @@ anvil("A Safe and the queue of its service", (it) => {
       if (refused._tag === "Failure") {
         expect(Option.getOrThrow(Cause.findErrorOption(refused.cause))).toMatchObject({
           _tag: "SafeQueueError",
-          reason: "Unauthorized",
+          reason: { _tag: "Unauthorized" },
         });
       }
       yield* Anvil.mine(1);

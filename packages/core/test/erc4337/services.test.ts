@@ -155,7 +155,7 @@ describe("A service on another chain", () => {
         ),
       ]).pipe(Effect.provide(Around));
       for (const error of errors) {
-        assert.deepStrictEqual(error._tag === "SignerError" && [error.reason, error.message], [
+        assert.deepStrictEqual(error._tag === "SignerError" && [error.reason._tag, error.message], [
           "ChainMismatch",
           "The node is on chain 1, and the bundler is on chain 31337",
         ]);

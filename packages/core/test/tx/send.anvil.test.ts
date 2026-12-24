@@ -162,7 +162,7 @@ anvil("Tx.send: one call", (it) => {
           },
         ).pipe(Effect.flip, sign);
         assert.instanceOf(error, Tx.Unsupported);
-        assert.strictEqual(error.reason, "capability");
+        assert.strictEqual(error.reason._tag, "Capability");
       }).pipe(quickly),
   );
 });
@@ -317,7 +317,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const { sign } = yield* wallet({ atomic: "ready", approve });
       const error = yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.flip, sign);
       assert.instanceOf(error, Tx.Unsupported);
-      assert.strictEqual(error.reason, "upgradeRejected");
+      assert.strictEqual(error.reason._tag, "UpgradeRejected");
       assert.deepStrictEqual(prompts, ["upgrade"]);
     }).pipe(quickly),
   );
@@ -329,7 +329,7 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
       const { sign } = yield* wallet({ atomic: "unsupported", approve });
       const error = yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.flip, sign);
       assert.instanceOf(error, Tx.Unsupported);
-      assert.strictEqual(error.reason, "atomic");
+      assert.strictEqual(error.reason._tag, "Atomic");
       assert.deepStrictEqual(prompts, []);
     }).pipe(quickly),
   );
@@ -444,9 +444,9 @@ anvil("Tx.send: several calls, with a local key", (it) => {
     Effect.gen(function* () {
       const { calls } = yield* depositing();
       const [pay] = calls;
-      const apart = ["atomic", "upgradeRejected", "gas"] as const;
+      const apart = ["Atomic", "UpgradeRejected", "Gas"] as const;
       // any other is about a call or its fields: alone, it would be refused too
-      const whole = ["capability", "signing", "simulation", "creation"] as const;
+      const whole = ["Capability", "Signing", "Simulation", "Creation"] as const;
       for (const reason of [...apart, ...whole]) {
         const asked: Array<number> = [];
         const sending = Tx.send([pay, pay]).pipe(
@@ -456,7 +456,9 @@ anvil("Tx.send: several calls, with a local key", (it) => {
               asked.push(request.calls.length);
               return request.calls.length === 1
                 ? sender.submit(request)
-                : Effect.fail(new Tx.Unsupported({ reason, message: "Not these" }));
+                : Effect.fail(
+                    new Tx.Unsupported({ reason: { _tag: reason }, message: "Not these" }),
+                  );
             },
           })),
         );
@@ -465,7 +467,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
           assert.deepStrictEqual(asked, [2, 1, 1], reason);
         } else {
           const error = yield* Effect.flip(sending);
-          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, reason);
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, reason);
           assert.deepStrictEqual(asked, [2], reason);
         }
       }
@@ -478,7 +480,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       const { calls } = yield* depositing();
       const error = yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.flip, requests.provide);
       assert.instanceOf(error, Tx.Unsupported);
-      assert.strictEqual(error.reason, "atomic");
+      assert.strictEqual(error.reason._tag, "Atomic");
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
     }).pipe(Effect.provide(Alice), quickly),
   );

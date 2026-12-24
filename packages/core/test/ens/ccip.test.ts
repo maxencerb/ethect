@@ -98,7 +98,7 @@ describe("an offchain lookup", () => {
       );
       yield* TestClock.adjust("10 seconds");
       const error = yield* Fiber.join(fiber);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://slow.test/{data} gave no answer: it did not answer within 10 seconds",
@@ -118,7 +118,7 @@ describe("an offchain lookup", () => {
       assert.isUndefined(fiber.pollUnsafe());
       yield* TestClock.adjust("1 second");
       const error = yield* Fiber.join(fiber);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://slow59.test/{data} gave no answer: the lookup has taken its 30 seconds",
@@ -163,7 +163,7 @@ describe("an offchain lookup", () => {
       assert.isUndefined(fiber.pollUnsafe());
       yield* TestClock.adjust("1 second");
       const error = yield* Fiber.join(fiber);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://gateway.test/{data} gave no answer: the lookup has taken its 30 seconds",
@@ -197,7 +197,7 @@ describe("an offchain lookup", () => {
       const urls = ["one", "two", "three"].map((host) => `https://${host}.test/{data}`);
       const ens = names(lookup(urls), http);
       const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://three.test/{data} gave no answer: the lookup has read its 10 MiB of answers",
@@ -301,7 +301,7 @@ describe("the hosts of Ens.layer", () => {
       );
       const none = Names.make({ http, answer, hosts: [] });
       const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), none.layer));
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://names.example.com/{data} gave no answer: names.example.com is not one of the hosts the program allows",
@@ -344,7 +344,7 @@ describe("what fetch is told of a lookup", () => {
         [{ credentials: "omit", redirect: "error" }],
       );
       assert.notProperty(asked[0]!.headers, "x-app");
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://gateway.test/{data} gave no answer: it cannot be reached, or it answered with a redirect",
@@ -419,7 +419,7 @@ describe("a batch of lookups, answered here", () => {
             : Names.reverting({ abi: Names.universal, errorName: "ResolverError", args: ["0x"] }),
       });
       const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), deeper.layer));
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(error.message, "Batches of lookups are nested more than 4 deep");
       assert.strictEqual(http.requests.length, 1);
     }),
@@ -448,7 +448,7 @@ describe("a batch of lookups, answered here", () => {
       assert.isUndefined(fiber.pollUnsafe());
       yield* TestClock.adjust("1 second");
       const error = yield* Fiber.join(fiber);
-      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
         "The gateway https://slow0-4.test/{data} gave no answer: the lookup has taken its 30 seconds",
@@ -462,7 +462,7 @@ describe("a batch of lookups, answered here", () => {
     Effect.gen(function* () {
       const ens = names(lookup(["x-batch-gateway:true"], "0x1234"), FakeHttp.none);
       const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
-      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
       assert.strictEqual(
         error.message,
         "The contract asked for a batch of lookups that does not decode",

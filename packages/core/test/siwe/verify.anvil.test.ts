@@ -37,8 +37,13 @@ const signedBy = (owner: typeof alice, address: Address.Address, chainId = ANVIL
     return { message: message.text, signature };
   });
 
-const reasonOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.map(Effect.flip(effect), (error) => ("reason" in error ? error.reason : error._tag));
+const reasonOf = <
+  A,
+  E extends { readonly _tag: string; readonly reason?: { readonly _tag: string } },
+  R,
+>(
+  effect: Effect.Effect<A, E, R>,
+) => Effect.map(Effect.flip(effect), (error) => error.reason?._tag ?? error._tag);
 
 anvil("Siwe.verify on a node", (it) => {
   it.effect("asks a contract account, on the chain the message names", () =>

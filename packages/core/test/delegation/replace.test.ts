@@ -30,7 +30,7 @@ const nonces = (sends: ReadonlyArray<Hex.Hex>) => sends.map(nonceOf);
 const refused = Effect.fnUntraced(function* (replace: ReturnType<typeof Tx.speedUp>) {
   const failure = yield* Effect.flip(replace);
   assert(failure._tag === "TxUnsupported");
-  assert.strictEqual(failure.reason, "replacement");
+  assert.strictEqual(failure.reason._tag, "Replacement");
   return failure.message;
 });
 

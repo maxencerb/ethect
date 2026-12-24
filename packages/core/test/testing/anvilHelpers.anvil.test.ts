@@ -153,7 +153,7 @@ anvil("AnvilNode.placeDelegate", (it) => {
         quickly,
       );
       const refused = yield* Effect.flip(pay);
-      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason._tag, "Atomic");
 
       const counting = Counting.make();
       yield* AnvilNode.placeDelegate(Delegation.simple7702).pipe(counting.provide);

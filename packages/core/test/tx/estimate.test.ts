@@ -96,7 +96,7 @@ describe("Tx.estimate refuses what a send refuses, and asks no node", () => {
         const { asked, provide } = node({});
         const error = yield* Effect.flip(provide(Tx.estimate([pay, pay], { fields })));
         assert(error._tag === "TxUnsupported");
-        assert.strictEqual(error.reason, "signing");
+        assert.strictEqual(error.reason._tag, "Signing");
         assert.include(error.message, `${name} is of one transaction, and these calls take 2`);
         assert.deepStrictEqual(asked, []);
       }),
@@ -171,7 +171,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
         });
         const error = yield* Effect.flip(scroll.provide(Tx.estimate(pay, { from: poor })));
         assert(error._tag === "SignerError", error._tag);
-        assert.strictEqual(error.reason, "InsufficientFunds");
+        assert.strictEqual(error.reason._tag, "InsufficientFunds");
         assert.include(error.message, "have 0");
       }
     }),
@@ -232,7 +232,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
     Effect.gen(function* () {
       const old = node({});
       const error = yield* Effect.flip(old.provide(Tx.estimate([pay, pay], { from: poor })));
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.strictEqual(old.asked.filter((method) => method === "eth_simulateV1").length, 1);
     }),
   );
@@ -312,7 +312,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       });
       const asked = node({});
       const error = yield* asked.provide(several);
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.deepStrictEqual(asked.asked, []);
     }),
   );
@@ -323,7 +323,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       const submit = (fields: Tx.Fields) =>
         Effect.flatMap(Tx.plan([pay, pay]), ([step]) => Tx.submit(step!, { fields }));
       const error = yield* answering.provide(Effect.flip(submit({})));
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.deepStrictEqual(answering.asked, ["eth_chainId"]);
 
       // with the gas of each, nothing is to be measured: it goes on to what is left to ask

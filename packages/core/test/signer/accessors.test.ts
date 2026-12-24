@@ -64,7 +64,7 @@ describe("Signer", () => {
     Effect.gen(function* () {
       const error = yield* holding([])(Effect.flip(Signer.address));
       assert.strictEqual(error._tag, "SignerError");
-      assert.strictEqual(error.reason, "Unauthorized");
+      assert.strictEqual(error.reason._tag, "Unauthorized");
       assert.strictEqual(error.message, "The signer holds no account");
     }),
   );

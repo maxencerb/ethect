@@ -35,7 +35,7 @@ describe("a seed phrase stays secret", () => {
       };
       for (const [reason, failure] of Object.entries(failures)) {
         const seen = yield* observed(Effect.withSpan(failure, "read"));
-        assert.strictEqual(seen.error.reason, reason);
+        assert.strictEqual(seen.error.reason._tag, reason);
         assertSealed(seen);
         // nor the bytes of the marker, as an array shows them
         assert.notInclude(seen.written + seen.logs + seen.spans, "115, 51, 99");
@@ -43,7 +43,7 @@ describe("a seed phrase stays secret", () => {
       }
       // every word is of the list: none of them is named
       const checksum = yield* observed(given(words.toReversed().join(" "), english));
-      assert.strictEqual(checksum.error.reason, "Checksum");
+      assert.strictEqual(checksum.error.reason._tag, "Checksum");
       assert.notMatch(checksum.written + checksum.logs + checksum.spans, /junk/);
     }),
   );

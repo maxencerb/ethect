@@ -181,8 +181,8 @@ describe("Tx.simulate: what a node answers", () => {
       // what the node said of the call, as the error it is
       assert.instanceOf(failure.cause, RpcError.RpcError);
       assert.deepStrictEqual(
-        [failure.cause.code, failure.cause.message, failure.cause.reason],
-        [-32015, "out of gas", { _tag: "ExecutionError" }],
+        [failure.cause.code, failure.cause.message, failure.cause.reason._tag],
+        [-32015, "out of gas", "ExecutionError"],
       );
       assert.strictEqual(
         failure.message,

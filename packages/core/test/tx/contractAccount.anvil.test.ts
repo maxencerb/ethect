@@ -68,7 +68,7 @@ anvil("One call, with a wallet like Safe", (it) => {
           Effect.provide(Signer.wallet(wallet.provider)),
         );
         assert.instanceOf(failure, Tx.Unsupported);
-        assert.strictEqual(failure.reason, "creation");
+        assert.strictEqual(failure.reason._tag, "Creation");
         assert.include(failure.message, "Deploy.deterministic");
       }
       const asked = yield* methods(wallet);

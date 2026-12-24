@@ -336,7 +336,7 @@ describe("a node that does not answer", () => {
         const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(poor.provide));
         yield* TestClock.adjust("200 millis");
         const error = yield* Fiber.join(fiber);
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InsufficientFunds");
       }).pipe(Effect.provide(Alice)),
     );
 
@@ -401,7 +401,7 @@ describe("a node that does not answer", () => {
         Effect.provideService(Tx.Broadcast, both),
         chain.provide,
       );
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -570,7 +570,7 @@ describe("a node that answers", () => {
       });
       const poor = yield* outcome(nethermind("insufficient funds"));
       assert(poor._tag === "Failure" && poor.failure._tag === "SignerError");
-      assert.strictEqual(poor.failure.reason, "InsufficientFunds");
+      assert.strictEqual(poor.failure.reason._tag, "InsufficientFunds");
       // its nonce is used by then: what the node had is in a block
       const used = yield* outcome(nethermind("nonce too low"));
       assert.strictEqual(used._tag, "Success");
@@ -610,7 +610,7 @@ describe("a node that answers", () => {
         yield* TestClock.adjust("200 millis");
         const error = yield* Fiber.join(fiber);
         assert(error._tag === "SignerError");
-        assert.strictEqual(error.reason, "InsufficientFunds");
+        assert.strictEqual(error.reason._tag, "InsufficientFunds");
         assert.lengthOf(busy.sends, 2);
       }
     }).pipe(Effect.provide(Alice)),
@@ -755,7 +755,7 @@ describe("a node that answers", () => {
         const error = yield* Effect.flip(
           submit(alice.address, [pay(bob.address)], { fields: transaction }),
         );
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "FeeTooLow");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "FeeTooLow");
         assert.isTrue(error.message.endsWith(": transaction underpriced"), error.message);
         assert.strictEqual(picky.sends.length, 1);
         refuses = false;

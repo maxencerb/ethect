@@ -844,7 +844,7 @@ anvil("TestWallet: a page that connects twice", (it) => {
             until: (asked) => asked.length > 0,
           });
           const error = yield* Effect.flip(Connection.connect(wallet));
-          assert.strictEqual(error._tag === "SignerError" && error.reason, "RequestPending");
+          assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "RequestPending");
         }).pipe(Effect.provide(Layer.provideMerge(Connection.layer(), Wallets.of([wallet]))));
       }
     }),

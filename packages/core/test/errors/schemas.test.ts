@@ -99,33 +99,38 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   [
     Delegation.Skipped,
     new Delegation.Skipped({
-      reason: "nonce",
+      reason: { _tag: "Nonce" },
       authority: Address.makeUnsafe(BOB),
       message: "The account is at 1",
     }),
-    { _tag: "DelegationSkipped", reason: "nonce", authority: BOB, message: "The account is at 1" },
+    {
+      _tag: "DelegationSkipped",
+      reason: { _tag: "Nonce" },
+      authority: BOB,
+      message: "The account is at 1",
+    },
   ],
   [
     Blob.Error,
-    new Blob.Error({ reason: "Kzg", message: "The KZG library failed" }),
-    { _tag: "BlobError", reason: "Kzg", message: "The KZG library failed" },
+    new Blob.Error({ reason: { _tag: "Kzg" }, message: "The KZG library failed" }),
+    { _tag: "BlobError", reason: { _tag: "Kzg" }, message: "The KZG library failed" },
   ],
   [
     Delegation.Skipped,
-    new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
-    { _tag: "DelegationSkipped", reason: "signature", message: "Nobody signed it" },
+    new Delegation.Skipped({ reason: { _tag: "Signature" }, message: "Nobody signed it" }),
+    { _tag: "DelegationSkipped", reason: { _tag: "Signature" }, message: "Nobody signed it" },
   ],
   [
     Tx.Dropped,
     new Tx.Dropped({
-      reason: "replaced",
+      reason: { _tag: "Replaced" },
       transaction: hash,
       replacedBy: other,
       receipts: [receipt],
     }),
     {
       _tag: "TxDropped",
-      reason: "replaced",
+      reason: { _tag: "Replaced" },
       transaction: hash,
       replacedBy: other,
       receipts: [wire],
@@ -133,18 +138,27 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [
     Tx.Dropped,
-    new Tx.Dropped({ reason: "cancelled", receipts: [] }),
-    { _tag: "TxDropped", reason: "cancelled", receipts: [] },
+    new Tx.Dropped({ reason: { _tag: "Cancelled" }, receipts: [] }),
+    { _tag: "TxDropped", reason: { _tag: "Cancelled" }, receipts: [] },
   ],
   [
     Tx.Lost,
-    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, receipts: [receipt] }),
-    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, receipts: [wire] },
+    new Tx.Lost({ reason: { _tag: "UnknownTransaction" }, transaction: hash, receipts: [receipt] }),
+    { _tag: "TxLost", reason: { _tag: "UnknownTransaction" }, transaction: hash, receipts: [wire] },
   ],
   [
     Tx.Lost,
-    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
-    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] },
+    new Tx.Lost({
+      reason: { _tag: "UnknownTransaction", nonce: 7 },
+      transaction: hash,
+      receipts: [],
+    }),
+    {
+      _tag: "TxLost",
+      reason: { _tag: "UnknownTransaction", nonce: 7 },
+      transaction: hash,
+      receipts: [],
+    },
   ],
   [
     Tx.Unexplained,
@@ -153,57 +167,62 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [
     Tx.Unsupported,
-    new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
-    { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },
+    new Tx.Unsupported({
+      reason: { _tag: "Atomic" },
+      message: "The wallet cannot run calls as one",
+    }),
+    {
+      _tag: "TxUnsupported",
+      reason: { _tag: "Atomic" },
+      message: "The wallet cannot run calls as one",
+    },
   ],
   [
     Tx.Unsupported,
-    new Tx.Unsupported({ reason: "creation", message: "It creates no contract" }),
-    { _tag: "TxUnsupported", reason: "creation", message: "It creates no contract" },
+    new Tx.Unsupported({ reason: { _tag: "Creation" }, message: "It creates no contract" }),
+    { _tag: "TxUnsupported", reason: { _tag: "Creation" }, message: "It creates no contract" },
   ],
   [
     Ens.Error,
-    new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
-    { _tag: "EnsError", reason: "InvalidName", message: "A label is empty" },
+    new Ens.Error({ reason: { _tag: "InvalidName" }, message: "A label is empty" }),
+    { _tag: "EnsError", reason: { _tag: "InvalidName" }, message: "A label is empty" },
   ],
   [
     SafeApp.Error,
-    new SafeApp.Error({ reason: "NoAnswer", message: "Safe{Wallet} did not answer" }),
-    { _tag: "SafeAppError", reason: "NoAnswer", message: "Safe{Wallet} did not answer" },
+    new SafeApp.Error({ reason: { _tag: "NoAnswer" }, message: "Safe{Wallet} did not answer" }),
+    { _tag: "SafeAppError", reason: { _tag: "NoAnswer" }, message: "Safe{Wallet} did not answer" },
   ],
   [
     Safe.Error,
-    new Safe.Error({ reason: "NotEnough", message: "1 of 2 owners signed" }),
-    { _tag: "SafeError", reason: "NotEnough", message: "1 of 2 owners signed" },
+    new Safe.Error({ reason: { _tag: "NotEnough" }, message: "1 of 2 owners signed" }),
+    { _tag: "SafeError", reason: { _tag: "NotEnough" }, message: "1 of 2 owners signed" },
   ],
   [
     SafeQueue.Error,
     new SafeQueue.Error({
-      reason: "RateLimited",
+      reason: { _tag: "RateLimited", retryAt: DateTime.makeUnsafe("2026-12-24T09:30:00Z") },
       message: "Too many requests",
       mayHaveIt: true,
-      retryAt: DateTime.makeUnsafe("2026-12-24T09:30:00Z"),
     }),
     {
       _tag: "SafeQueueError",
-      reason: "RateLimited",
+      reason: { _tag: "RateLimited", retryAt: "2026-12-24T09:30:00.000Z" },
       message: "Too many requests",
       mayHaveIt: true,
-      retryAt: "2026-12-24T09:30:00.000Z",
     },
   ],
   [
     Signer.Error,
     new Signer.Error({
-      reason: "Unknown",
+      reason: { _tag: "Unknown" },
       message: "Too many requests",
-      cause: new SafeQueue.Error({ reason: "Unavailable", message: "No answer" }),
+      cause: new SafeQueue.Error({ reason: { _tag: "Unavailable" }, message: "No answer" }),
     }),
     {
       _tag: "SignerError",
-      reason: "Unknown",
+      reason: { _tag: "Unknown" },
       message: "Too many requests",
-      cause: { _tag: "SafeQueueError", reason: "Unavailable", message: "No answer" },
+      cause: { _tag: "SafeQueueError", reason: { _tag: "Unavailable" }, message: "No answer" },
     },
   ],
   [
@@ -337,21 +356,23 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [
     Signer.Error,
-    new Signer.Error({ reason: "Unauthorized", message: "The signer holds no account" }),
-    { _tag: "SignerError", reason: "Unauthorized", message: "The signer holds no account" },
+    new Signer.Error({ reason: { _tag: "Unauthorized" }, message: "The signer holds no account" }),
+    {
+      _tag: "SignerError",
+      reason: { _tag: "Unauthorized" },
+      message: "The signer holds no account",
+    },
   ],
   [
     Signer.Error,
     new Signer.Error({
-      reason: "MissingNonce",
-      nonce: 7,
+      reason: { _tag: "MissingNonce", nonce: 7 },
       message: "The nonce 7 is missing",
       cause: RpcError.fromWire({ code: -32000, message: "transaction underpriced" }),
     }),
     {
       _tag: "SignerError",
-      reason: "MissingNonce",
-      nonce: 7,
+      reason: { _tag: "MissingNonce", nonce: 7 },
       message: "The nonce 7 is missing",
       cause: {
         _tag: "RpcError",
@@ -364,13 +385,13 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   [
     Signer.Error,
     new Signer.Error({
-      reason: "UnknownChain",
+      reason: { _tag: "UnknownChain" },
       message: "The wallet does not know chain 10",
       cause: RpcError.fromWire({ code: 4902, message: "Unrecognized chain ID" }),
     }),
     {
       _tag: "SignerError",
-      reason: "UnknownChain",
+      reason: { _tag: "UnknownChain" },
       message: "The wallet does not know chain 10",
       cause: {
         _tag: "RpcError",
@@ -433,7 +454,7 @@ describe("errors and their Schemas", () => {
   it("the receipts of a dropped transaction are written as a node writes them", () => {
     const encoded = encodedBy(
       Tx.Dropped,
-      new Tx.Dropped({ reason: "replaced", transaction: hash, receipts: [receipt] }),
+      new Tx.Dropped({ reason: { _tag: "Replaced" }, transaction: hash, receipts: [receipt] }),
     );
     // bigints as hex quantities, the addresses in EIP-55 although they are lowercase in memory
     assert.strictEqual(receipt.from, BOB.toLowerCase());
@@ -505,7 +526,7 @@ describe("errors and their Schemas", () => {
     const lower = { ...wire, from: BOB.toLowerCase(), to: TOKEN.toLowerCase() };
     const read = Schema.decodeUnknownSync(Err.schema(Tx.Dropped))({
       _tag: "TxDropped",
-      reason: "cancelled",
+      reason: { _tag: "Cancelled" },
       receipts: [lower],
     });
     assert.strictEqual(read.receipts[0]?.from, Address.makeUnsafe(BOB));
@@ -662,32 +683,33 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
   });
 
   it("every reason of a signer crosses", () => {
-    const reasons: Record<Signer.Error["reason"], true> = {
-      Unauthorized: true,
-      ChainMismatch: true,
-      UnknownChain: true,
-      Disconnected: true,
-      InvalidKey: true,
-      UnknownBatch: true,
-      MissingNonce: true,
-      Unknown: true,
-      InsufficientFunds: true,
-      FeeTooLow: true,
-      GasTooLow: true,
-      AlreadyKnown: true,
-      ReplacementUnderpriced: true,
-      RequestPending: true,
-      Unsupported: true,
+    const reasons: Record<Signer.Error["reason"]["_tag"], Signer.Error["reason"]> = {
+      Unauthorized: { _tag: "Unauthorized" },
+      ChainMismatch: { _tag: "ChainMismatch" },
+      UnknownChain: { _tag: "UnknownChain" },
+      Disconnected: { _tag: "Disconnected" },
+      InvalidKey: { _tag: "InvalidKey" },
+      UnknownBatch: { _tag: "UnknownBatch" },
+      MissingNonce: { _tag: "MissingNonce", nonce: 0 },
+      Unknown: { _tag: "Unknown" },
+      InsufficientFunds: { _tag: "InsufficientFunds" },
+      FeeTooLow: { _tag: "FeeTooLow" },
+      GasTooLow: { _tag: "GasTooLow" },
+      AlreadyKnown: { _tag: "AlreadyKnown" },
+      ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
+      RequestPending: { _tag: "RequestPending" },
+      Unsupported: { _tag: "Unsupported" },
     };
-    for (const reason of Object.keys(reasons) as Array<Signer.Error["reason"]>) {
+    for (const reason of Object.values(reasons)) {
       const error = new Signer.Error({ reason, message: "No" });
-      assert.strictEqual((across(Err.schema(Signer.Error), error) as Signer.Error).reason, reason);
+      const back = across(Err.schema(Signer.Error), error) as Signer.Error;
+      assert.deepStrictEqual(back.reason, reason);
     }
   });
 
   it("a signer failure crosses with the wallet's answer as its own class", () => {
     const error = new Signer.Error({
-      reason: "Unknown",
+      reason: { _tag: "Unknown" },
       message: "The wallet answered wallet_getCallsStatus with what cannot be read",
       cause: unreadable,
     });
@@ -1038,16 +1060,16 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
 
   it("Tx.Unsupported crosses JSON with each of its reasons", () => {
     const reasons = [
-      "atomic",
-      "upgradeRejected",
-      "capability",
-      "gas",
-      "signing",
-      "simulation",
-      "creation",
+      "Atomic",
+      "UpgradeRejected",
+      "Capability",
+      "Gas",
+      "Signing",
+      "Simulation",
+      "Creation",
     ] as const;
     for (const reason of reasons) {
-      const failure = new Tx.Unsupported({ reason, message: "No" });
+      const failure = new Tx.Unsupported({ reason: { _tag: reason }, message: "No" });
       const back = acrossJson(Err.schema(Tx.Unsupported), failure);
       assert.instanceOf(back, Tx.Unsupported);
       assert.isTrue(Equal.equals(back, failure));
@@ -1066,17 +1088,21 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       reason: { _tag: "Unreachable" },
       message: "No node",
     });
-    const refused = new Signer.Error({ reason: "InsufficientFunds", message: "Too poor" });
+    const refused = new Signer.Error({
+      reason: { _tag: "InsufficientFunds" },
+      message: "Too poor",
+    });
     const limited = RpcError.fromWire({ code: -32005, message: "Too many requests" });
     const lost = [unanswered, refused, limited].map(
-      (cause) => new Tx.Lost({ reason: "unanswered", pending: sent, receipts: [], cause }),
+      (cause) =>
+        new Tx.Lost({ reason: { _tag: "Unanswered" }, pending: sent, receipts: [], cause }),
     );
     const partial = [
       unanswered,
       refused,
       limited,
       new Signer.Rejected({ message: "No" }),
-      new Tx.Unsupported({ reason: "gas", message: "No estimate" }),
+      new Tx.Unsupported({ reason: { _tag: "Gas" }, message: "No estimate" }),
       new Tx.Reverted({ reason: new Revert.Reason({ message: "no" }), receipts: [] }),
       new AbiError.AbiError({ message: "No number" }),
     ].map((cause) => new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }));
@@ -1097,7 +1123,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       chainId: 1,
     } as const;
     const waited = new Tx.Lost({
-      reason: "unanswered",
+      reason: { _tag: "Unanswered" },
       pending: handle,
       receipts: [],
       cause: refused,
@@ -1122,8 +1148,8 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     ]);
     const failures = [
       new Tx.Reverted({ reason: exceeded, receipts: [] }),
-      new Tx.Dropped({ reason: "cancelled", receipts: [] }),
-      new Tx.Lost({ reason: "unknownBatch", receipts: [] }),
+      new Tx.Dropped({ reason: { _tag: "Cancelled" }, receipts: [] }),
+      new Tx.Lost({ reason: { _tag: "UnknownBatch" }, receipts: [] }),
       new Signer.Rejected({ message: "No" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),
     ];

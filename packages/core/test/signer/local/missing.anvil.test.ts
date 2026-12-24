@@ -153,7 +153,7 @@ anvil("what the node lost of a local signer", (it) => {
       yield* Anvil.setBalance(alice.address, 5n * 10n ** 17n);
       const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
       assert(error._tag === "SignerError");
-      assert.strictEqual(error.reason, "InsufficientFunds");
+      assert.strictEqual(error.reason._tag, "InsufficientFunds");
       assert.include(
         error.message,
         `The node lost ${payment.hashes[0]} (nonce 0), and refuses it now`,
@@ -231,10 +231,7 @@ anvil("another program on the key of a local signer", (it) => {
 
         const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
         assert.instanceOf(error, Signer.Error);
-        assert.deepStrictEqual(
-          [(error as Signer.Error).reason, (error as Signer.Error).nonce],
-          ["MissingNonce", 1],
-        );
+        assert.deepStrictEqual((error as Signer.Error).reason, { _tag: "MissingNonce", nonce: 1 });
 
         const filled = yield* send({ nonce: 1 });
         yield* clock.skip(TEN_SECONDS);
@@ -258,9 +255,9 @@ anvil("another program on the key of a local signer", (it) => {
         ],
       });
       const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
-      const { nonce } = error as Signer.Error;
-      assert.strictEqual(nonce, 0);
-      yield* send({ ...more, nonce: nonce! });
+      assert(error._tag === "SignerError" && error.reason._tag === "MissingNonce");
+      assert.strictEqual(error.reason.nonce, 0);
+      yield* send({ ...more, nonce: error.reason.nonce });
       const batch = yield* sent(alice.address, [pay(bob.address), pay(bob.address)], {
         fields: more,
       });
@@ -399,14 +396,15 @@ anvil("a payment a wait lost", (it) => {
       const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(hash!)));
       const error = yield* whileMining(waiting, clock, 20_000);
       assert.instanceOf(error, Tx.Lost);
-      const { nonce } = error as Tx.Lost;
-      assert.strictEqual(nonce, 0);
+      const { reason } = error as Tx.Lost;
+      assert(reason._tag === "UnknownTransaction");
+      assert.strictEqual(reason.nonce, 0);
       assert.include(error.message, "send it at its nonce: fields: { nonce: 0 }");
 
       yield* Anvil.setBalance(alice.address, wealth);
       yield* Eth.sendRawTransaction(raw);
       // one of the two is mined, whichever the node keeps
-      const again = yield* toCarol(1000n, { ...more, nonce: nonce! });
+      const again = yield* toCarol(1000n, { ...more, nonce: reason.nonce });
       yield* Chain.mine();
       yield* receipts(again);
       assert.isNull(yield* Eth.getTransactionReceipt(hash!));

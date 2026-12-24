@@ -36,7 +36,7 @@ const outcome = (pending: Tx.Pending) =>
     Effect.catchTag("TxDropped", ({ reason, replacedBy }) =>
       Effect.succeed(
         // it will never be made
-        reason === "cancelled" ? `Cancelled by ${replacedBy}` : `Replaced by ${replacedBy}`,
+        reason._tag === "Cancelled" ? `Cancelled by ${replacedBy}` : `Replaced by ${replacedBy}`,
       ),
     ),
   );
@@ -44,7 +44,7 @@ const outcome = (pending: Tx.Pending) =>
 const raise = (pending: Tx.Pending, limit: bigint) =>
   Tx.speedUp(pending, { limit }).pipe(
     Effect.catchTag("SignerError", (error) =>
-      error.reason === "ReplacementUnderpriced"
+      error.reason._tag === "ReplacementUnderpriced"
         ? Effect.as(Effect.logWarning(`Still waiting, at ${limit} wei`), pending)
         : Effect.fail(error),
     ),
@@ -144,7 +144,7 @@ anvil("guides: speed up or cancel", (it) => {
       yield* Chain.mine();
       const error = yield* Fiber.join(paying);
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.reason, "cancelled");
+      assert.strictEqual(error.reason._tag, "Cancelled");
       assert.strictEqual(yield* balance, had);
       assert.strictEqual((yield* used) - before, 1);
     }).pipe(Effect.provide(Alice), quickly),
@@ -168,7 +168,7 @@ anvil("guides: speed up or cancel", (it) => {
       yield* Chain.mine();
       const error = yield* Fiber.join(paying);
       assert(error._tag === "TxDropped");
-      assert.strictEqual(error.reason, "cancelled");
+      assert.strictEqual(error.reason._tag, "Cancelled");
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 3);
       assert.strictEqual(yield* balance, had);
       assert.strictEqual((yield* used) - before, 1);

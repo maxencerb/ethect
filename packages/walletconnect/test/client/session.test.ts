@@ -143,7 +143,10 @@ describe("a session as a provider", () => {
         error.message,
         "The wallet did not answer personal_sign in 15 minutes. The wallet may have it: look in it first",
       );
-      assert.deepStrictEqual(error.data, { _tag: "WalletConnectError", reason: "NoAnswer" });
+      assert.deepStrictEqual(error.data, {
+        _tag: "WalletConnectError",
+        reason: { _tag: "NoAnswer" },
+      });
       assert.instanceOf(error, Error);
     }),
   );
@@ -151,7 +154,10 @@ describe("a session as a provider", () => {
   it.effect("waits for the wallet though the relay did not say that it has the request", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
-      const unsure = new Relay.Error({ reason: "Unconfirmed", message: "It may have it" });
+      const unsure = new Relay.Error({
+        reason: { _tag: "Unconfirmed" },
+        message: "It may have it",
+      });
       const service = yield* start(
         {
           ...relay,
@@ -521,7 +527,7 @@ describe("the end of a session", () => {
         assert.deepStrictEqual([late.code, late.message.includes("connect again")], [4900, true]);
         assert.deepStrictEqual(late.data, {
           _tag: "WalletConnectError",
-          reason: "Ended",
+          reason: { _tag: "Ended" },
           sent: false,
         });
       }

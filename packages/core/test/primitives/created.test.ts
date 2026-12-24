@@ -37,12 +37,12 @@ describe("Address.fromCreate", () => {
     Effect.gen(function* () {
       for (const nonce of [-1, 1.5, Number.NaN, 2 ** 53]) {
         const error = yield* Effect.flip(Address.fromCreate({ from: Address.zero, nonce }));
-        assert.strictEqual(error.reason, "Nonce");
+        assert.strictEqual(error.reason._tag, "Nonce");
         assert.include(error.message, `got ${nonce}`);
       }
       const short = "0x1234" as Address.Address;
       const error = yield* Effect.flip(Address.fromCreate({ from: short, nonce: 0 }));
-      assert.strictEqual(error.reason, "Length");
+      assert.strictEqual(error.reason._tag, "Length");
       assert.strictEqual(error.message, "An address has 40 characters after 0x, and 0x1234 has 4");
     }),
   );

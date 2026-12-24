@@ -29,7 +29,7 @@ export const sendAll = (
         })),
       // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
       TxLost: (lost) =>
-        lost.reason === "unanswered" && lost.pending !== undefined
+        lost.reason._tag === "Unanswered" && lost.pending !== undefined
           ? Effect.map(settled(lost.pending, calls), (rest) => {
               const receipts = [...lost.receipts, ...rest];
               return { receipts, left: calls.slice(receipts.length) };

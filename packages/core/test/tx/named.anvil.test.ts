@@ -74,7 +74,7 @@ const saying = (
 };
 
 const pending = Effect.succeed({ _tag: "pending" } as const);
-const unknown = new Signer.Error({ reason: "UnknownBatch", message: "Not mine" });
+const unknown = new Signer.Error({ reason: { _tag: "UnknownBatch" }, message: "Not mine" });
 
 /**
  * A clock that runs as the real one, on which ten seconds are over when the test says so: what a
@@ -302,8 +302,8 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         // the calls may have been made in another transaction: nobody proved that they were not
         assert.instanceOf(error, Tx.Lost);
         assert.deepStrictEqual(
-          [error.reason, error.transaction, error.replacedBy],
-          ["nonceTaken", hash, cancel],
+          [error.reason, error.transaction],
+          [{ _tag: "NonceTaken", replacedBy: cancel, sameCalls: false }, hash],
         );
         assert.strictEqual(
           error.message,
@@ -418,8 +418,8 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Lost);
       assert.deepStrictEqual(
-        [error.reason, error.transaction, error.replacedBy, error.sameCalls],
-        ["nonceTaken", hash, other, false],
+        [error.reason, error.transaction],
+        [{ _tag: "NonceTaken", replacedBy: other, sameCalls: false }, hash],
       );
     }),
   );
@@ -452,7 +452,11 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         yield* clock.end;
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason, error.replacedBy], ["nonceTaken", other]);
+        assert.deepStrictEqual(error.reason, {
+          _tag: "NonceTaken",
+          replacedBy: other,
+          sameCalls: false,
+        });
       }),
   );
 
@@ -475,7 +479,8 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     ["does not know the batch", () => Effect.fail(unknown)],
     [
       "cannot say, three times",
-      () => Effect.fail(new Signer.Error({ reason: "Unknown", message: "No such method" })),
+      () =>
+        Effect.fail(new Signer.Error({ reason: { _tag: "Unknown" }, message: "No such method" })),
     ],
     [
       "says it is in a block and names nothing",
@@ -519,7 +524,10 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", nobody]);
+      assert.deepStrictEqual(
+        [error.reason._tag, error.transaction],
+        ["UnknownTransaction", nobody],
+      );
     }),
   );
 
@@ -596,7 +604,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
       const signer = saying(() => Effect.succeed({ _tag: "reverted", hashes }));
       const error = yield* Tx.wait(naming(...hashes)).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.receipts], ["unknownBatch", [other]]);
+      assert.deepStrictEqual([error.reason._tag, error.receipts], ["UnknownBatch", [other]]);
     }).pipe(quickly),
   );
 
@@ -648,7 +656,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
         saying(() => Effect.fail(unknown)).provide,
       );
       assert.instanceOf(error, Tx.Lost);
-      assert.strictEqual(error.reason, "unknownBatch");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
     }).pipe(quickly),
   );
 
@@ -745,7 +753,7 @@ anvil("Tx.wait: a handle that names its transactions, and a revert", (it) => {
       const signer = saying(() => Effect.succeed({ _tag: "dropped" }));
       const error = yield* Tx.wait(naming(hash)).pipe(Effect.flip, signer.provide, quickly);
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.reason, "replaced");
+      assert.strictEqual(error.reason._tag, "Replaced");
     }),
   );
 });

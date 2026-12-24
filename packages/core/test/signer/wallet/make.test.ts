@@ -47,7 +47,7 @@ describe("the services of a wallet signer, built from a provider", () => {
       assert.deepStrictEqual(yield* two.sender.accounts, [bob]);
       yield* one.sender.submit(submission);
       const error = yield* Effect.flip(two.sender.submit(submission));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "ChainMismatch");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "ChainMismatch");
 
       // the wallet changes: the first signer is closed, and the second is as it was
       yield* Scope.close(firstScope, Exit.void);

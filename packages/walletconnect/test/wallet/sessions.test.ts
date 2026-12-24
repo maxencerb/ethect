@@ -70,7 +70,7 @@ describe("a session of a wallet", () => {
         session.emit({ name: "chainChanged", data: 1n, chainId: 1 }),
       ]) {
         const error = yield* Effect.flip(work);
-        assert.strictEqual(error.reason, "Unsupported");
+        assert.strictEqual(error.reason._tag, "Unsupported");
       }
       assert.lengthOf((yield* session.get).accounts, 2);
     }),
@@ -89,7 +89,7 @@ describe("a session of a wallet", () => {
       assert.deepStrictEqual(yield* wallet.sessions, []);
       assert.deepStrictEqual(yield* service.sessions, []);
       const error = yield* Effect.flip(theirs.extend);
-      assert.strictEqual(error.reason, "Ended");
+      assert.strictEqual(error.reason._tag, "Ended");
     }),
   );
 
@@ -192,7 +192,7 @@ describe("a session of a wallet", () => {
     Effect.gen(function* () {
       const { app, close, relay, session, store } = yield* Phone.reached();
       yield* close;
-      assert.strictEqual((yield* Effect.flip(session.extend)).reason, "Closed");
+      assert.strictEqual((yield* Effect.flip(session.extend)).reason._tag, "Closed");
       const wallet = yield* Phone.open(relay, store);
       const [again] = yield* wallet.sessions;
       assert.strictEqual(again!.topic, session.topic);

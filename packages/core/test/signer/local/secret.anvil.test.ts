@@ -215,7 +215,7 @@ describe("the key of a local signer stays secret", () => {
         const layer = Signer.privateKey(Redacted.make(value as string));
         const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(layer)));
         assert.strictEqual(error._tag, "SignerError");
-        assert.strictEqual(error.reason, "InvalidKey");
+        assert.strictEqual(error.reason._tag, "InvalidKey");
         assert.strictEqual(
           error.message,
           "Expected a private key: 32 bytes of hex, with or without the 0x prefix, above zero and below the order of secp256k1",
@@ -227,7 +227,7 @@ describe("the key of a local signer stays secret", () => {
       // what is not wrapped at all is no key either
       const bare = Signer.privateKey(holder.hex as never);
       const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(bare)));
-      assert.strictEqual(error.reason, "InvalidKey");
+      assert.strictEqual(error.reason._tag, "InvalidKey");
       assertNoKey(written(error));
     }),
   );
@@ -241,7 +241,7 @@ describe("the key of a local signer stays secret", () => {
         Redacted.wipeUnsafe(wiped);
         return yield* Effect.flip(Signer.signMessage("hello"));
       }).pipe(Effect.provide(Signer.privateKey(wiped)));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InvalidKey");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InvalidKey");
       assertNoKey(written(error));
     }),
   );

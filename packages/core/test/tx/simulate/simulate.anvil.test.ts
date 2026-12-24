@@ -420,7 +420,7 @@ anvil("Tx.simulate", (it) => {
           ] as const) {
             const failure = yield* Effect.flip(Tx.simulate(calls, { from: sender }));
             assert.instanceOf(failure, Tx.Unsupported);
-            assert.strictEqual(failure.reason, "simulation");
+            assert.strictEqual(failure.reason._tag, "Simulation");
             assert.strictEqual(
               failure.message,
               "The calls cannot be simulated: the sender has code, which the executor would replace, and the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",
@@ -607,7 +607,7 @@ anvil("Tx.simulate", (it) => {
         // unless the override is asked for by name: the node refuses it again
         const forced = yield* Effect.flip(Tx.simulate(calls, { from: bob, method: "override" }));
         assert.instanceOf(forced, Tx.Unsupported);
-        assert.strictEqual(forced.reason, "simulation");
+        assert.strictEqual(forced.reason._tag, "Simulation");
         assert.strictEqual(
           forced.message,
           "The calls cannot be simulated: the node refused a state override (too many arguments, want at most 2)",
@@ -658,7 +658,7 @@ anvil("Tx.simulate", (it) => {
       const neither = Refusing.over({ stateOverrides: true, methods: ["eth_simulateV1"] });
       const failure = yield* Effect.flip(Tx.simulate(calls, { from: bob })).pipe(neither);
       assert.instanceOf(failure, Tx.Unsupported);
-      assert.strictEqual(failure.reason, "simulation");
+      assert.strictEqual(failure.reason._tag, "Simulation");
       assert.strictEqual(
         failure.message,
         "The calls cannot be simulated: the node refused a state override (too many arguments, want at most 2), and the node does not serve eth_simulateV1 (the method eth_simulateV1 does not exist)",

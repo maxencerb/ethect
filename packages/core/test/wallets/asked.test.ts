@@ -378,7 +378,7 @@ describe("Signer.connected, while a wallet is being asked", () => {
       yield* Effect.forkChild(Connection.connect(phone().wallet));
       yield* turn;
       const error = yield* Effect.flip(Signer.signMessage("hello"));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "Disconnected");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Disconnected");
       assert.strictEqual(error.message, "A wallet is being asked to connect");
       const none = yield* Effect.flip(Connection.session);
       assert.strictEqual(none.message, "A wallet is being asked to connect");

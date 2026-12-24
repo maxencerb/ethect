@@ -28,7 +28,7 @@ const failing = (signer: WalletConnect.Session["signer"]) =>
 
 const assertUnsent = (error: Effect.Success<ReturnType<typeof failing>>, reason: string) => {
   assert(error._tag === "SignerError", `${reason} is ${error._tag}`);
-  assert.strictEqual(WalletConnect.reasonOf(error), reason);
+  assert.strictEqual(WalletConnect.reasonOf(error)?._tag, reason);
 };
 
 /** An app with a session, on a relay a test can break. The app is closed with `close`. */
@@ -53,8 +53,8 @@ const connected = Effect.gen(function* () {
   return { broken, close: Scope.close(page, Exit.void), kept, own, service, session, wallet };
 });
 
-const relayError = (reason: Relay.Error["reason"]) =>
-  new Relay.Error({ reason, message: `The relay says ${reason}` });
+const relayError = (reason: Relay.Error["reason"]["_tag"]) =>
+  new Relay.Error({ reason: { _tag: reason }, message: `The relay says ${reason}` });
 
 describe("a payment that did not go out", () => {
   for (const reason of [
@@ -156,7 +156,7 @@ describe("a payment that did not go out", () => {
       } as typeof provider);
       const error = yield* failing(signer);
       assert(error._tag === "SignerError", error._tag);
-      assert.strictEqual(error.reason, "Disconnected");
+      assert.strictEqual(error.reason._tag, "Disconnected");
       assert.include(error.message, "No wallet is connected");
     }),
   );
@@ -166,7 +166,7 @@ describe("a payment that went out", () => {
   it("is never said not to be sent", () => {
     const inDoubt = [
       relayError("Unconfirmed"),
-      new WalletConnect.Error({ reason: "NoAnswer", message: "No answer" }),
+      new WalletConnect.Error({ reason: { _tag: "NoAnswer" }, message: "No answer" }),
     ];
     for (const error of inDoubt) {
       assert.deepStrictEqual(failure(error).data, { _tag: error._tag, reason: error.reason });
@@ -186,9 +186,9 @@ describe("a payment that went out", () => {
       for (const fiber of [silent, unconfirmed]) {
         const error = yield* Fiber.join(fiber);
         assert(error._tag === "TxLost");
-        assert.strictEqual(error.reason, "unanswered");
+        assert.strictEqual(error.reason._tag, "Unanswered");
         assert(error.cause instanceof Signer.Error);
-        assert.strictEqual(WalletConnect.reasonOf(error.cause), "NoAnswer");
+        assert.strictEqual(WalletConnect.reasonOf(error.cause)?._tag, "NoAnswer");
       }
     }),
   );

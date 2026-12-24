@@ -66,7 +66,7 @@ describe("blobs that are not of fromBytes", () => {
       Effect.gen(function* () {
         const error = yield* Effect.flip(Blob.toBytes(blobs));
         assert.isTrue(error instanceof Blob.Error);
-        assert.strictEqual(error.reason, "InvalidBlob");
+        assert.strictEqual(error.reason._tag, "InvalidBlob");
         assert.include(error.message, message);
       }),
   );

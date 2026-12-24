@@ -71,7 +71,7 @@ describe("Mnemonic.signer", () => {
       const phrase = yield* given(junk, english);
       const Broken = Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), "m/44'/60'/x"] });
       const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(Broken)));
-      assert.strictEqual(error._tag === "MnemonicError" && error.reason, "InvalidPath");
+      assert.strictEqual(error._tag === "MnemonicError" && error.reason._tag, "InvalidPath");
       const None = Mnemonic.signer(phrase, { paths: [] });
       assert.deepStrictEqual(yield* Signer.accounts.pipe(Effect.provide(None)), []);
     }),

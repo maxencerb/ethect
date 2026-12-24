@@ -25,7 +25,7 @@ describe("Ens.normalize and Ens.namehash", () => {
       for (const effect of [Ens.normalize(lookalike), Ens.namehash(lookalike)]) {
         const error = yield* Effect.flip(effect);
         assert.strictEqual(error._tag, "EnsError");
-        assert.strictEqual(error.reason, "InvalidName");
+        assert.strictEqual(error.reason._tag, "InvalidName");
         assert.match(error.message, /^Not a valid name: .*illegal mixture: Cyrillic/);
       }
     }),
