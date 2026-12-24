@@ -4,4 +4,5 @@
  * for. An entry point of its own, so that an application without one ships none of it.
  */
 export * as EntryPoint from "./erc4337/EntryPoint.ts";
+export * as Passkey from "./erc4337/Passkey.ts";
 export * as UserOperation from "./erc4337/UserOperation.ts";
