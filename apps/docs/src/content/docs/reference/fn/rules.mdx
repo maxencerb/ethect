@@ -44,7 +44,7 @@ catches, and returns the amounts. Read off
 that ABI, its call is a write, and `yield*` does not compile. Said to have no side effects, its
 call is a read: an effect, batched, merged and kept like a view's.
 
-```ts {11-14,23}
+```ts {11-14,17-23}
 import { Abi, Address, Fn } from "@ethect/core";
 
 const QuoterV2 = Abi.parse([
@@ -112,7 +112,7 @@ what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the loo
 | `"Infinity"` | The answer holds at every block. The key of such a function has no block |
 | `(exit) => …` | Decided by the answer, a revert included: a pool once made, a market that exists |
 
-```ts {5-10,13}
+```ts {5-10,13-15}
 import { Exit } from "effect";
 import { Erc4626, Fn } from "@ethect/core";
 

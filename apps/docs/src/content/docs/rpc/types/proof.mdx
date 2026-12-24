@@ -33,7 +33,7 @@ Checks a proof against the state root of a block, and gives it back. It asks no 
 The state root has to come from someone else than the proof: a second node, best your own. Both
 would then have to tell the same lie.
 
-```ts {22-25}
+```ts {21-23,25}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";

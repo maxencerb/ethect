@@ -73,7 +73,7 @@ first, with `forge build --libraries`.
 With an ABI declared `as const`, write no signature: `Deploy.fromJson` reads the constructor in
 it, and every error.
 
-```ts {15-16}
+```ts {17}
 import { Abi, Deploy } from "@ethect/core";
 
 const abi = [
@@ -102,7 +102,7 @@ It reverts with the errors of the contract, as any call does. With a key of your
 before anything is signed. A wallet may sign it all the same, and it then reverts in a block: run
 [`Tx.simulate`](/reference/tx/simulate/) first.
 
-```ts {8-10}
+```ts {8-9}
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -140,7 +140,7 @@ The address of a plain deployment depends on who sends it, and when.
 most chains. The address of the contract then follows from the salt, the bytecode and the
 arguments, and from nothing else: it is known before anything is sent.
 
-```ts title="everywhere.ts" {7,12-15}
+```ts title="everywhere.ts" {7,13,16}
 import { Effect } from "effect";
 import { Deploy, Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
