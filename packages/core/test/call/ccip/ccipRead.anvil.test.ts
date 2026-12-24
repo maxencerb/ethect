@@ -202,6 +202,45 @@ anvil("the hosts Call.ccipRead asks", (it) => {
     }),
   );
 
+  it.effect("with none named, a server has a domain name: no address, and no name alone", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => FakeHttp.json({ data: "0x" }));
+      const { contract } = yield* prices("https://prices.example.com./{data}");
+      yield* Effect.exit(contract.priceOf(GOLD).pipe(Effect.provide(Asked(http))));
+      assert.strictEqual(http.requests.length, 1);
+      const hosts = [
+        "localhost:8443",
+        "localhost.",
+        "kubernetes",
+        "127.0.0.1",
+        "127.0.0.1.",
+        "0x7f.1",
+        "2130706433",
+        "10.0.0.1",
+        "169.254.169.254",
+        "93.184.216.34",
+        "[::1]:2376",
+        "[::ffff:127.0.0.1]",
+        "[2606:4700::1111]",
+      ];
+      for (const host of hosts) {
+        const url = `https://${host}/{data}`;
+        const { contract: hostile } = yield* prices(url);
+        const read = hostile.priceOf(GOLD);
+        const error = yield* failure(read.pipe(Effect.provide(Asked(FakeHttp.none))));
+        assert.strictEqual(
+          error.message,
+          `The gateway ${url} gave no answer: ${new URL(url).host} is not a domain name, and is asked only when the program names it in its hosts`,
+        );
+      }
+      // named, it is asked
+      const { contract: mine } = yield* prices("https://10.0.0.1:8443/{data}");
+      const named = Asked(http, { hosts: ["10.0.0.1:8443"] });
+      yield* Effect.exit(mine.priceOf(GOLD).pipe(Effect.provide(named)));
+      assert.strictEqual(http.requests.length, 2);
+    }),
+  );
+
   it.effect("this machine is asked only once the program names it", () =>
     Effect.gen(function* () {
       const gateway = yield* serve(honest);

@@ -85,9 +85,16 @@ interface Answer {
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 
 /**
+ * A name with a dot, as DNS has them, and no address: the last part of an IPv4 is a number, an
+ * IPv6 has no dot. The parser of URLs has already written `0x7f.1` as `127.0.0.1`.
+ */
+const DOMAIN = /[^.]\.[^.]*[^.\d][^.]*\.?$/;
+
+/**
  * Why a URL is not asked, if it is not. Only `https` is, on a host of `hosts` when the program
- * names some. A gateway on the program's own machine is asked over `http` too, once it is named:
- * a contract alone cannot send a request there.
+ * names some, else on one with a domain name: a contract alone sends no request to an address,
+ * nor to a name of the network the program is in. What the name resolves to is not checked.
+ * A gateway on the program's own machine is asked over `http` too, once it is named.
  */
 const refused = (url: string, hosts: Http["hosts"]): string | undefined => {
   const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
@@ -96,7 +103,10 @@ const refused = (url: string, hosts: Http["hosts"]): string | undefined => {
   const named = hosts?.some((each) => each.toLowerCase() === host);
   if (protocol !== "https:" && !(protocol === "http:" && named && LOOPBACK.test(hostname)))
     return "it is not an https URL";
-  return named === false ? `${host} is not one of the hosts the program allows` : undefined;
+  if (named === false) return `${host} is not one of the hosts the program allows`;
+  return named || DOMAIN.test(hostname)
+    ? undefined
+    : `${host} is not a domain name, and is asked only when the program names it in its hosts`;
 };
 
 /** The request itself, and its answer read to the end. */
