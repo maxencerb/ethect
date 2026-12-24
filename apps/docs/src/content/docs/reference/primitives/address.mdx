@@ -253,7 +253,7 @@ const nextContract = (from: Address.Address) =>
 - **Parameters:** `from` (`Address.Address`), the account, and `nonce` (`number`), that of the
   transaction. A contract that creates contracts has a nonce too, which starts at 1.
 - **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`. It fails when the nonce is
-  not a whole number from 0.
+  not a whole number from 0: the `value` of the error is then the nonce, as text.
 - **After the fact**, the receipt of a creation has it: `receipt.contractAddress`.
 
 ## fromCreate2
@@ -279,7 +279,9 @@ const poolOf = (factory: Address.Address, id: Hex.Hex, initCode: Hex.Hex) =>
   [`Hex.padStart`](/reference/primitives/hex/#padstart-and-padend).
 - **`initCodeHash`** (`Hash.Hash`): the Keccak-256 of the bytecode followed by the encoded
   arguments of the constructor.
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`.
+- **Returns:** `Effect<Address.Address, Address.InvalidAddressError | Hex.InvalidHexError>`. A
+  salt or a hash that is not 32 bytes fails with
+  [`InvalidHexError`](/reference/primitives/hex/#invalidhexerror).
 
 ## zero
 
@@ -400,7 +402,7 @@ take the checksum when you show it.
 ## InvalidAddressError
 
 The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with: a string that is not
-an address, a wrong checksum, or a nonce, salt or hash of the wrong size.
+an address, a wrong checksum, or a nonce that is none.
 
 | Field | Type | Notes |
 | --- | --- | --- |

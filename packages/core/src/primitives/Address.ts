@@ -15,6 +15,7 @@
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Brand, Data, Effect, Result, Schema, SchemaGetter, SchemaTransformation } from "effect";
+import { addressOf } from "../crypto/addressOf.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
@@ -135,12 +136,25 @@ export const equals = (self: Address, that: Address): boolean => self === that;
 /** The zero address. */
 export const zero = "0x0000000000000000000000000000000000000000" as Address;
 
-/** The address a hash ends with: its last 20 bytes. */
-const lastOf = (preimage: Uint8Array): Address =>
-  Hex.fromBytes(keccak_256(preimage).subarray(12)) as Address;
+/** The bytes of who creates a contract. */
+const creatorOf = (from: Address): Effect.Effect<Uint8Array, InvalidAddressError> => {
+  const creator = Bytes.sized(from, 20);
+  return creator === undefined
+    ? Effect.fail(
+        new InvalidAddressError({ value: from, message: `Expected 20 bytes in from, got ${from}` }),
+      )
+    : Effect.succeed(creator);
+};
 
-const invalid = (value: string, message: string) =>
-  Effect.fail(new InvalidAddressError({ value, message }));
+/** The 32 bytes of a salt or of a hash, which `name` says. */
+const wordOf = (name: string, value: Hex.Hex): Effect.Effect<Uint8Array, Hex.InvalidHexError> => {
+  const word = Bytes.sized(value, 32);
+  return word === undefined
+    ? Effect.fail(
+        new Hex.InvalidHexError({ value, message: `Expected 32 bytes in ${name}, got ${value}` }),
+      )
+    : Effect.succeed(word);
+};
 
 /**
  * The address of the contract `from` creates with its transaction number `nonce`, or with its
@@ -153,13 +167,17 @@ export const fromCreate = ({
 }: {
   readonly from: Address;
   readonly nonce: number;
-}): Effect.Effect<Address, InvalidAddressError> => {
-  const creator = Bytes.sized(from, 20);
-  if (creator === undefined) return invalid(from, `Expected 20 bytes in from, got ${from}`);
-  return Number.isSafeInteger(nonce) && nonce >= 0
-    ? Effect.succeed(lastOf(Rlp.encode([creator, Bytes.fromUint(BigInt(nonce))])))
-    : invalid(`${nonce}`, `Expected a nonce, a whole number from 0, got ${nonce}`);
-};
+}): Effect.Effect<Address, InvalidAddressError> =>
+  Effect.flatMap(creatorOf(from), (creator) =>
+    Number.isSafeInteger(nonce) && nonce >= 0
+      ? Effect.succeed(addressOf(Rlp.encode([creator, Bytes.fromUint(BigInt(nonce))])))
+      : Effect.fail(
+          new InvalidAddressError({
+            value: `${nonce}`,
+            message: `Expected a nonce, a whole number from 0, got ${nonce}`,
+          }),
+        ),
+  );
 
 const CREATE2 = Uint8Array.of(0xff);
 
@@ -176,16 +194,11 @@ export const fromCreate2 = ({
   readonly from: Address;
   readonly salt: Hex.Hex;
   readonly initCodeHash: Hash;
-}): Effect.Effect<Address, InvalidAddressError> => {
-  const creator = Bytes.sized(from, 20);
-  if (creator === undefined) return invalid(from, `Expected 20 bytes in from, got ${from}`);
-  const salted = Bytes.sized(salt, 32);
-  if (salted === undefined) return invalid(salt, `Expected 32 bytes in salt, got ${salt}`);
-  const hash = Bytes.sized(initCodeHash, 32);
-  return hash === undefined
-    ? invalid(initCodeHash, `Expected 32 bytes in initCodeHash, got ${initCodeHash}`)
-    : Effect.succeed(lastOf(Bytes.concat([CREATE2, creator, salted, hash])));
-};
+}): Effect.Effect<Address, InvalidAddressError | Hex.InvalidHexError> =>
+  Effect.map(
+    Effect.all([creatorOf(from), wordOf("salt", salt), wordOf("initCodeHash", initCodeHash)]),
+    (parts) => addressOf(Bytes.concat([CREATE2, ...parts])),
+  );
 
 const isValid = Schema.makeFilter<string>(
   (value) => {
