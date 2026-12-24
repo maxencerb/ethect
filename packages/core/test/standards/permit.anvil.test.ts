@@ -421,7 +421,7 @@ anvil("Permit", (it) => {
       const address = yield* token(USUAL);
       yield* AnvilNode.placeMulticall3();
       // ten years ahead of this machine, whose clock says 1970 in a test
-      yield* Anvil.increaseTime(10n * 365n * 86_400n);
+      yield* Anvil.increaseTime(10 * 365 * 86_400);
       yield* Anvil.mine(1);
       const now = yield* Call.timestamp;
       const asked = allowance(address);

@@ -155,7 +155,7 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 const mined = Effect.gen(function* () {
   yield* Anvil.mine();
   // three blocks, their timestamps 12 seconds apart
-  yield* Anvil.mine(3, 12n);
+  yield* Anvil.mine(3, 12);
   return yield* Eth.blockNumber(); // 4n
 });
 ```
@@ -163,7 +163,7 @@ const mined = Effect.gen(function* () {
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `blocks` (optional) | `number` | how many blocks to mine. One when left out. |
-| `interval` (optional) | `bigint` | the seconds between the timestamps of two blocks, the first one included |
+| `interval` (optional) | `number` | the seconds between the timestamps of two blocks, the first one included |
 
 - **JSON-RPC:** `anvil_mine`
 - **Returns:** `null`.

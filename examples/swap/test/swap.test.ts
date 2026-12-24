@@ -150,7 +150,7 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
       const wanted = yield* order("ETH", "USDC", "1");
       yield* Anvil.setAutomine(false);
       // The block that takes it comes more than twenty minutes after it was sent.
-      const late = Effect.andThen(Anvil.increaseTime(1300n), Anvil.mine());
+      const late = Effect.andThen(Anvil.increaseTime(1300), Anvil.mine());
       const services = yield* Effect.context<Effect.Services<typeof late>>();
       const failure = yield* wallet
         .swap(wanted, ({ status }) => {
