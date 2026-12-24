@@ -2,20 +2,29 @@
 "@ethect/core": minor
 ---
 
-Smart accounts (ERC-4337), at `@ethect/core/erc4337`. A smart account is the signer of a program:
-`Tx.send` makes one operation of its calls, and the program does not change.
+Gasless transactions and passkeys. A smart account (ERC-4337) can be the signer of a program:
+`Tx.send` makes one operation of its calls, and you can pay for its gas. The program does not change.
 
 ```ts
-import { Bundler, Paymaster, Passkey, SmartAccount } from "@ethect/core/erc4337";
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler, Passkey, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 
-const App = SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
-  Layer.provide([
-    Passkey.browser, // who signs
-    Paymaster.layer(base.pipe(Transport.http(url))), // who pays
-    Bundler.layer(base.pipe(Transport.http(url))), // who sends
-  ]),
-  Layer.provideMerge(Transport.layer(base)),
-);
+// your own server, which adds the key of a service that sends and pays
+const service = base.pipe(Transport.http("https://example.com/api/gas"));
+
+export const accountOf = (passkey: Passkey.Credential) =>
+  SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
+    Layer.provide([
+      Passkey.browser, // who signs
+      Paymaster.layer(service), // who pays
+      Bundler.layer(service), // who sends
+    ]),
+    Layer.provideMerge(Transport.layer(base)),
+    Layer.provide(FetchHttpClient.layer),
+  );
 ```
 
 - `SmartAccount.signer`: the account pays. `SmartAccount.sponsored`: a paymaster does, and a program
@@ -31,23 +40,14 @@ const App = SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
 - `@ethect/core/rpc` has `BundlerRpc` and `PaymasterRpc`, with their types `UserOperation` and
   `PaymasterData`.
 - `Signer.Digests` is a new service: what signs any 32 bytes.
+- A failure of `Tx.submit` from a smart account says that nothing was sent. When nobody can say
+  whether the bundler has the operation, you get its handle, and `Tx.wait` says what became of it.
+  An operation is signed again, or said to be dropped, only when the chain proves that it cannot run.
+- The first operation of an account goes alone. The sends beside it wait for it, then go at once.
 
-What breaks:
+**Nothing breaks in a program that sends.** `Signer.privateKey`, `Signer.fromSign` and their twins in
+`Signing` also give `Signer.Digests`. A layer you annotated without it still compiles: name it where a
+smart account needs it.
 
-- `Signer.privateKey`, `Signer.fromSign`, `Signing.privateKey` and `Signing.fromSign` give
-  `Signer.Digests` too. A layer whose type is written by hand has to say it:
-
-  ```ts
-  // before
-  const Key: Layer.Layer<Signer.Signer | Signer.Sender | Signer.Authorizer, Signer.Error> = …
-  // after
-  const Key: Layer.Layer<
-    Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests,
-    Signer.Error
-  > = …
-  ```
-
-- `Tx.Unsupported` has a new `reason`, `"creation"`: a signer that deploys no contract was asked to. A
-  `switch` over every reason needs a case for it.
-- `Tx.Handle.Status` may have `logs`: which logs of the transaction are those of the calls. The
-  receipts of `Tx.wait` then hold these alone. A signer that does not give it changes nothing.
+`Tx.Handle.Status` may have `logs`: which logs of the transaction are those of the calls. The receipts of
+`Tx.wait` then hold these alone. A signer that does not give it changes nothing.
