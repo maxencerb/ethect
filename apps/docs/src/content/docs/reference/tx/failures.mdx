@@ -237,18 +237,15 @@ The paymaster of a [smart account](/guides/smart-accounts/) that takes its due i
 after the calls. When it cannot, every call is undone. `undone` says so, there is no `call`, and
 `reason` is what the paymaster reverted with. The `message` on entry point 0.7 and later:
 
-```text
-The calls ran, and were undone: the paymaster 0x9f1f…6bcd could not take
-its due after them. It reverted: transfer amount exceeds allowance
+```text wrap
+The calls ran, and were undone: the paymaster 0x9f1f…6bcd could not take its due after them. It reverted: transfer amount exceeds allowance
 ```
 
 Entry point 0.6 logs nothing of it. A call that reverted without data looks the same there, and the
 message says both:
 
-```text
-The calls were undone. Either one of them reverted without data, or they
-all ran and the paymaster 0x9f1f…6bcd could not take its due: look at
-what the account approved to it
+```text wrap
+The calls were undone. Either one of them reverted without data, or they all ran and the paymaster 0x9f1f…6bcd could not take its due: look at what the account approved to it
 ```
 
 Look at the approval first: [Pay the gas in a token](/reference/erc4337/#pay-the-gas-in-a-token)
@@ -475,8 +472,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes |
 
 ```text wrap
-The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be
-mined, or have been sped up: look in the wallet before you sign again
+The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be mined, or have been sped up: look in the wallet before you sign again
 ```
 
 It is written as a `Tx.Dropped` is, with its `cause` as its own class.

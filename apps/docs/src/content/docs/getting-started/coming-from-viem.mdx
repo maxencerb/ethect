@@ -422,6 +422,10 @@ is written with [`Chain.make`](/reference/chain/#make).
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
 | ZKsync extensions, and the interop actions of `viem/op-stack` | none |
+| `getEip712Domain` | none: read `eip712Domain` as any function of a contract |
+| `defineToken`, and the tokens viem ships | none: a token is [`Erc20(address)`](/reference/standards/erc20/#at-an-address) |
+| `toRlp`, `fromRlp`, `sha256`, `ripemd160` | none |
+| `serializeErc6492Signature`, and ERC-7739 | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps

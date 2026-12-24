@@ -148,7 +148,7 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 A program that lacks something does not compile where it runs, at `Effect.runPromise`. The last
 line of the error names a service:
 
-```txt
+```txt wrap
 Type 'HttpClient' is not assignable to type 'never'
 ```
 
