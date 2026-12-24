@@ -17,6 +17,7 @@ export * as Err from "./contract/Err.ts";
 export * as Ev from "./contract/Ev.ts";
 export * as Revert from "./contract/Revert.ts";
 export * as Contract from "./contract/Contract.ts";
+export * as Deploy from "./deploy/Deploy.ts";
 export { Erc20 } from "./standards/Erc20.ts";
 export { Erc721 } from "./standards/Erc721.ts";
 export { Erc1155 } from "./standards/Erc1155.ts";

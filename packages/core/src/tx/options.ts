@@ -48,10 +48,13 @@ export const capabilities = (asked: WalletCapabilities.Request) => said({ capabi
 export const fields = (set: Fields | ReadonlyArray<Fields>) => said({ fields: set });
 
 /**
- * The call, with ether: only the call of a payable function takes some. It changes the call,
- * so it is piped before the verb: `Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send)`.
+ * The call, with ether: only the call of a payable function takes some, or the deployment of a
+ * payable constructor. It changes the call, so it is piped before the verb:
+ * `Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send)`.
  */
 export const value =
   (wei: bigint) =>
-  <A, E, F>(call: Call.Write<A, E, "payable", F>): Call.Write<A, E, "payable", F> =>
+  <C extends Call.Write<any, any, "payable", any> | Call.Creation<any, "payable", any>>(
+    call: C,
+  ): C =>
     new Write(call.to, call.data, wei) as never;

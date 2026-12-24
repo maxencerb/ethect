@@ -18,7 +18,7 @@ import { type Answer, NotServed, type Outcome, type Simulated, transaction } fro
  * An error that is no revert is what the node said of a call that failed
  * another way, such as out of gas: it is kept as the `cause`.
  */
-const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
+export const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
   if (status === "success") return { success: true, data: returnData };
   const said = error && RpcError.fromWire(error);
   if (said?.reason._tag === "ExecutionReverted") {

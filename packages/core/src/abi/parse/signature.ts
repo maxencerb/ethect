@@ -231,6 +231,33 @@ const functionOf = (reader: Reader, structs: Structs) => {
   return { name, item };
 };
 
+/**
+ * A constructor, as the item of a function of that name, or why it does not parse: with
+ * parameters as those of a function, then `payable` or nothing. None for any other signature.
+ */
+export const constructorOf = (
+  signature: string,
+  structs: Structs,
+): Result.Result<Item, string> | undefined => {
+  const reader = readerOf(signature);
+  if (word(reader) !== "constructor") return undefined;
+  expect(reader, "(", "An opening parenthesis");
+  const inputs = parameters(reader, structs, [], LOCATIONS);
+  keyword(reader, ["external", "public"]);
+  const stateMutability = keyword(reader, ["nonpayable", "payable"]) ?? "nonpayable";
+  end(reader, "Only payable follows the parameters of a constructor");
+  const message = failureOf(reader);
+  return message === undefined
+    ? Result.succeed({
+        type: "function",
+        name: "constructor",
+        stateMutability,
+        inputs,
+        outputs: [],
+      })
+    : Result.fail(message);
+};
+
 /** An event or an error, from after the word that says which. */
 const fieldsOf = (reader: Reader, structs: Structs, kind: "event" | "error") => {
   const { name, inputs } = named(reader, structs, kind, kind === "event" ? ["indexed"] : NONE);

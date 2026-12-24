@@ -1,14 +1,50 @@
 /** What a custom error holds of its definition, and revert data read as one. */
-import { Predicate, Result } from "effect";
+import { type Effect, Predicate, Result } from "effect";
+import type * as Call from "../../call/Call.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
+import type { RpcError } from "../../errors/RpcError.ts";
+import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
+import type { Transport } from "../../transport/service.ts";
 import * as Revert from "../Revert.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
 
 /** The key under which an error class holds its definition. */
 export const TypeId = "~@ethect/core/Err";
+
+/**
+ * The key under which an error class says how it is known when the node does not say it: a revert
+ * with no data, of a contract that hides the reason of another. `Deploy.AlreadyDeployed` has one,
+ * for the factory it goes through. A program that sends no such call ships nothing of it.
+ */
+export const Why = "~@ethect/core/Err/why";
+
+/** A call that reverted with no data, and what it ran on. */
+export interface Hidden {
+  readonly from: Address.Address;
+  readonly call: Call.Encoded;
+  /** The calls run before it, which the block does not have. */
+  readonly before: ReadonlyArray<Call.Encoded>;
+  readonly block: BlockId.BlockId;
+  readonly stateOverride: StateOverride.StateOverride | undefined;
+}
+
+/** What was hidden of a revert with no data. Nothing when it is not known. */
+export interface Found {
+  /** The error itself. */
+  readonly reason?: object;
+  /** The revert data of the contract behind. */
+  readonly data?: Hex.Hex | undefined;
+  /** What the node said, when the contract behind failed and did not revert. */
+  readonly cause?: RpcError;
+}
+
+/** Finds what a call that reverted with no data hides. */
+export type Explain = (hidden: Hidden) => Effect.Effect<Found, never, Transport>;
 
 /** What an error is made of. */
 export interface Definition {

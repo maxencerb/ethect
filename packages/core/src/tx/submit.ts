@@ -26,6 +26,7 @@ import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
+import { why } from "./why.ts";
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
@@ -115,9 +116,10 @@ export const submit: <
     signer.capabilities(from, chainId),
   );
   const { id, fields } = options;
+  const encoded = yield* Effect.forEach(calls, Call.encode);
   return yield* signer
     .submit({
-      calls: yield* Effect.forEach(calls, Call.encode),
+      calls: encoded,
       atomic,
       from,
       chainId,
@@ -130,8 +132,16 @@ export const submit: <
         // Read with the errors of the call that failed, then with those of the others: a
         // call may revert with an error of a contract it calls, which another call declares.
         const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
-        const reason = Err.decode(errors, data ?? "0x");
-        return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
+        const hidden = {
+          from,
+          call: encoded[call]!,
+          before: encoded.slice(0, call),
+          block: "latest",
+          stateOverride: undefined,
+        } as const;
+        return Effect.flatMap(why(errors, data ?? "0x", hidden), (known) =>
+          Effect.fail(new TxReverted({ call, receipts: [], ...known })),
+        );
       }),
     );
 }) as never;

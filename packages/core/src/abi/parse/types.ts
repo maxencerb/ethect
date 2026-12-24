@@ -306,6 +306,46 @@ export type ParseAll<Signatures extends ReadonlyArray<string>> = string extends 
       [Index in keyof Signatures]: ItemOf<Signatures[Index], StructsOf<Signatures[number]>>;
     }>;
 
+/** The signature of a constructor as that of a function of this name. None for another signature. */
+type AsFunction<Signature> = Signature extends `constructor${infer Rest}`
+  ? Trim<Rest> extends `(${string}`
+    ? `function constructor${Trim<Rest>}`
+    : never
+  : never;
+
+/** What the signature of a constructor declares, and otherwise a message: why it does not parse. */
+type ConstructorItem<Signature, Structs> =
+  ItemOf<AsFunction<Signature>, Structs> extends infer Item
+    ? Item extends string
+      ? Item
+      : Item extends {
+            readonly stateMutability: "payable" | "nonpayable";
+            readonly outputs: readonly [];
+          }
+        ? Item
+        : "Only payable follows the parameters of a constructor"
+    : never;
+
+/** The constructor among signatures, as the item of a function of that name. None when there is none. */
+export type ConstructorIn<Signatures extends ReadonlyArray<string>> = {
+  [Index in keyof Signatures]: ConstructorItem<
+    Trim<Signatures[Index]>,
+    StructsOf<Signatures[number]>
+  >;
+}[number];
+
+/** {@link Checked}, with the constructor read as well: a contract leaves it out. */
+export type CheckedWithConstructor<Signatures extends ReadonlyArray<string>> = {
+  [Index in keyof Signatures]: [AsFunction<Trim<Signatures[Index]>>] extends [never]
+    ? Verdict<Signatures[Index], StructsOf<Signatures[number]>>
+    : ConstructorItem<
+          Trim<Signatures[Index]>,
+          StructsOf<Signatures[number]>
+        > extends infer Message extends string
+      ? Message
+      : Signatures[Index];
+};
+
 /** The signature of a function as it is, and otherwise a message: why it does not parse, or that it is no function. */
 export type CheckedFn<
   Signature extends string,

@@ -35,6 +35,7 @@
     "./Ev": "./dist/contract/Ev.mjs",
     "./Revert": "./dist/contract/Revert.mjs",
     "./Contract": "./dist/contract/Contract.mjs",
+    "./Deploy": "./dist/deploy/Deploy.mjs",
     "./Erc20": "./dist/standards/Erc20.mjs",
     "./Erc721": "./dist/standards/Erc721.mjs",
     "./Erc1155": "./dist/standards/Erc1155.mjs",

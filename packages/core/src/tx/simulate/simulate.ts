@@ -29,6 +29,7 @@ import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Options as Sending } from "../options.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
+import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import * as SimulateV1 from "./simulateV1.ts";
@@ -139,16 +140,19 @@ const answerOf = (
 const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
+  { calls: encoded, ...on }: Simulated,
 ) =>
   Effect.forEach(
     outcomes,
     // an `AbiError`, or what a type of your own fails with: the signatures say which
-    ({ success, data, cause }, index): Effect.Effect<unknown, unknown> => {
+    ({ success, data, cause }, index): Effect.Effect<unknown, unknown, Transport.Transport> => {
       const call = calls[index]!;
       if (success) return fromCodec(resultOf(call, data));
-      const reason = Err.decode(Err.of([call, ...calls]), data);
-      return Effect.fail(
-        new TxReverted({ call: index, reason, receipts: [], ...(cause && { cause }) }),
+      const hidden = { ...on, call: encoded[index]!, before: encoded.slice(0, index) };
+      return Effect.flatMap(why(Err.of([call, ...calls]), data, hidden), (known) =>
+        Effect.fail(
+          new TxReverted({ call: index, receipts: [], ...(cause && { cause }), ...known }),
+        ),
       );
     },
   );
@@ -230,11 +234,12 @@ export const simulate: {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
   // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
   const reading = yield* Reading;
-  const answer = yield* answerOf(options?.method, {
+  const simulated: Simulated = {
     from: options?.from ?? (yield* Sending).from ?? Address.zero,
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
-  });
-  return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
+  };
+  const answer = yield* answerOf(options?.method, simulated);
+  return { results: yield* settle(list, answer.outcomes, simulated), gas: answer.gas };
 });

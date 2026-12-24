@@ -5,7 +5,7 @@
  * ```text
  * eth_getTransactionByHash(hash)                           what was sent
  * eth_call({ from, to, data, value, gas }, block - 1)      run again, on the block before its own
- *   it reverts          → the revert data, read with the errors given
+ *   it reverts          → the revert data, read with the errors given (`why.ts`)
  *   anything else       → a revert with no data
  * ```
  */
@@ -18,17 +18,30 @@ import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
 import { TxReverted } from "../errors.ts";
+import { type Known, why } from "../why.ts";
 
 /** A revert nothing is known of. */
-const unknown = () => Err.decode([], "0x");
+const unknown = (): Known => ({ reason: Err.decode([], "0x") });
 
-/** A reverted transaction, run again on the block before its own: it fails as that run does. */
-const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
+/** A reverted transaction, run again on the block before its own, and why that run reverts. */
+const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, errors: Constructors) {
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
   if (sent === null) return unknown();
   const { from, to, input, value, gas } = sent;
   const request = { from, data: input, value, gas, ...(to !== null && { to }) };
-  return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
+  const block = receipt.blockNumber - 1n;
+  return yield* ask(call(request, block)).pipe(
+    Effect.as(unknown()),
+    Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
+      why(errors, data ?? "0x", {
+        from,
+        call: { to: to ?? undefined, data: input, value },
+        before: [],
+        block,
+        stateOverride: undefined,
+      }),
+    ),
+  );
 });
 
 /**
@@ -39,13 +52,8 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
 export const reasonOf = (
   receipt: Receipt.Receipt,
   errors: Constructors,
-): Effect.Effect<unknown, never, Transport> =>
-  ranAgain(receipt).pipe(
-    Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-      Effect.succeed(Err.decode(errors, data ?? "0x")),
-    ),
-    Effect.catch(() => Effect.succeed(unknown())),
-  );
+): Effect.Effect<Known, never, Transport> =>
+  Effect.catch(ranAgain(receipt, errors), () => Effect.succeed(unknown()));
 
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
@@ -61,6 +69,6 @@ export const succeeded: (
     const call = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[call];
     if (reverted === undefined) return receipts;
-    const reason = yield* reasonOf(reverted, errors);
-    return yield* new TxReverted({ reason, receipts, ...(perCall && { call }) });
+    const known = yield* reasonOf(reverted, errors);
+    return yield* new TxReverted({ ...known, receipts, ...(perCall && { call }) });
   });
