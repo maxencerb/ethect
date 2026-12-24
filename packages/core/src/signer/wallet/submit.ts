@@ -57,8 +57,7 @@ const explained = {
   atomic: "The wallet does not take these calls as one batch (EIP-5792)",
   capability: "The wallet lacks a capability that was asked for, and not as optional",
   upgradeRejected: "The user refused the upgrade of the account that a batch needs",
-  creation:
-    "The wallet deploys nothing in a batch (EIP-5792): deploy through a factory, with Deploy.deterministic",
+  creation: "The wallet deploys nothing in a batch (EIP-5792): deploy through a factory contract",
 } as const;
 
 /** The rows an error code decides. A wallet that has no `wallet_sendCalls` is the one `unserved` tells. */

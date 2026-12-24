@@ -409,7 +409,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       assert.strictEqual((yield* outcome(refusing, several)).as, "SignerError Unknown");
       const signer = yield* over(willing(refusing));
       const { message } = yield* Effect.flip(signer.submit(deploys));
-      assert.include(message, "Deploy.deterministic");
+      assert.include(message, "deploy through a factory contract");
       assert.include(message, "refused with -32602");
     }).pipe(node()),
   );
