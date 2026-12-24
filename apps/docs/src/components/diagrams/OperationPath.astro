@@ -1,7 +1,7 @@
 ---
 // The way of a user operation: the calls of the program become one operation that the owner of
 // the account signs, the bundler puts it in a transaction, and the entry point has the account
-// run it. Who pays is under the chain: the account, or a paymaster.
+// run it. The paymaster pays the bundler back, or the account does.
 import DiagramFrame from './DiagramFrame.astro';
 ---
 
@@ -21,9 +21,9 @@ import DiagramFrame from './DiagramFrame.astro';
     <div class="ethect-dg-region ethect-op-lane">
       <p class="ethect-dg-said ethect-dg-title">the bundler</p>
       <div class="ethect-op-row">
-        <span class="ethect-dg-node">handleOps</span>
+        <span class="ethect-dg-node">one transaction</span>
       </div>
-      <p class="ethect-dg-note ethect-dg-said">its own transaction, beside the operations of others</p>
+      <p class="ethect-dg-note ethect-dg-said">it holds the operations of others too</p>
     </div>
     <span class="ethect-dg-wire is-down ethect-op-wire"></span>
     <div class="ethect-dg-region ethect-op-lane">
@@ -33,7 +33,13 @@ import DiagramFrame from './DiagramFrame.astro';
         <span class="ethect-dg-node ethect-dg-is-node">your account</span>
       </div>
       <p class="ethect-dg-note ethect-dg-said">
-        checks the signature, has the account run both calls, then pays the bundler back
+        checks the signature, then has the account run both calls
+      </p>
+      <div class="ethect-op-row">
+        <span class="ethect-dg-node ethect-dg-is-node">paymaster</span>
+      </div>
+      <p class="ethect-dg-note ethect-dg-said">
+        pays the bundler back. Without one, your account does
       </p>
     </div>
   </div>

@@ -93,7 +93,7 @@ export const parts = [
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
-              { label: "Smart accounts", slug: "guides/smart-accounts" },
+              { label: "Smart accounts and passkeys", slug: "guides/smart-accounts" },
             ],
           },
           {
@@ -104,6 +104,7 @@ export const parts = [
               { label: "Simulate before sending", slug: "guides/simulation" },
               { label: "Send fast", slug: "guides/fast-sending" },
               { label: "Several chains", slug: "guides/multi-chain" },
+              { label: "A gasless treasury", link: "/guides/smart-accounts/#from-a-server" },
               { label: "Resolve ENS names", slug: "guides/names" },
               { label: "Testing", slug: "guides/testing" },
             ],

@@ -3,8 +3,40 @@ import type { Trace } from "./trace.ts";
 // The bundler and the paymaster are the services of these scenes, and the owner signs.
 export const smartAccounts = {
   "guides/smart-accounts": {
-    question: "What happens when the deposit runs from a smart account?",
+    question: "What happens when the person clicks Deposit?",
     paths: [
+      {
+        label: "You pay",
+        summary: "The service says that it pays, then the person confirms with a finger or a face.",
+        demo: {
+          api: "Tx.send → sponsored",
+          moves: [
+            ["pack", ["approve", "deposit"], "Operation", "2 calls"],
+            ["Paymaster", "Would you pay?", "Paymaster", "0x7777…b2c5"],
+            ["Bundler", "Estimate the gas", "Operation", "Gas known"],
+            ["Paymaster", "Sign that you pay", "Paymaster", "Signed"],
+            ["sign", "0x77ab…03f1", "Signature", "0x2d…1c"],
+            ["Bundler", "Send the operation", "Operation", "0x77ab…03f1"],
+          ],
+        },
+        names: ["Calls", "Offer", "Gas", "Sponsor", "Owner", "Send"],
+        steps: [
+          ["Program", "Encode the two calls. The account may hold no ETH.", "Calls"],
+          [
+            "Service",
+            "The paymaster gives fields as long as the real ones.",
+            "pm_getPaymasterStubData",
+          ],
+          ["Service", "The bundler estimates the gas with those fields.", "Estimate the gas"],
+          [
+            "Service",
+            "The paymaster signs the operation, with its gas and its fees.",
+            "pm_getPaymasterData",
+          ],
+          ["Signer", "The passkey signs the whole, paymaster included.", "Owner's signature"],
+          ["Service", "The bundler takes the operation.", "eth_sendUserOperation"],
+        ],
+      },
       {
         label: "The account pays",
         summary: "Two calls go out as one operation, and a bundler puts it in a block.",
@@ -40,40 +72,8 @@ export const smartAccounts = {
         ],
       },
       {
-        label: "You pay",
-        summary: "A paymaster service says that it pays, before the person signs.",
-        demo: {
-          api: "Tx.send → sponsored",
-          moves: [
-            ["pack", ["approve", "deposit"], "Operation", "2 calls"],
-            ["Paymaster", "Would you pay?", "Paymaster", "0x7777…b2c5"],
-            ["Bundler", "Estimate the gas", "Operation", "Gas known"],
-            ["Paymaster", "Sign that you pay", "Paymaster", "Signed"],
-            ["sign", "0x77ab…03f1", "Signature", "0x2d…1c"],
-            ["Bundler", "Send the operation", "Operation", "0x77ab…03f1"],
-          ],
-        },
-        names: ["Calls", "Offer", "Gas", "Sponsor", "Owner", "Send"],
-        steps: [
-          ["Program", "Encode the two calls. The account may hold no ETH.", "Calls"],
-          [
-            "Service",
-            "The paymaster gives fields as long as the real ones.",
-            "pm_getPaymasterStubData",
-          ],
-          ["Service", "The bundler estimates the gas with those fields.", "Estimate the gas"],
-          [
-            "Service",
-            "The paymaster signs the operation, with its gas and its fees.",
-            "pm_getPaymasterData",
-          ],
-          ["Signer", "The owner signs the whole, paymaster included.", "Owner's signature"],
-          ["Service", "The bundler takes the operation.", "eth_sendUserOperation"],
-        ],
-      },
-      {
         label: "It cannot pay",
-        summary: "An account without ETH is told how much it needs. Nothing is signed.",
+        summary: "An account without ETH is told how much it needs. Nothing is sent.",
         demo: {
           api: "Tx.send → SignerError",
           moves: [
@@ -130,7 +130,8 @@ export const smartAccounts = {
       },
       {
         label: "Two at once",
-        summary: "Each operation takes a nonce of its own series, so none waits for the other.",
+        summary:
+          "The account is deployed already. Each operation has its own series of nonces: none waits.",
         demo: {
           api: "SmartAccount.signer → two sends",
           moves: [
@@ -152,7 +153,7 @@ export const smartAccounts = {
       },
       {
         label: "No answer",
-        summary: "The bundler took the operation and its answer was lost.",
+        summary: "The bundler took the operation and its answer was lost. Nobody signs again.",
         demo: {
           api: "SmartAccount.signer → the same bytes",
           moves: [
@@ -183,17 +184,17 @@ export const smartAccounts = {
           moves: [
             ["Node", "eth_getCode", "Account", "No code"],
             ["Node", "eth_getTransactionCount", "Account", "Nonce 4"],
-            ["sign", ["Simple7702Account", "nonce 4"], "Signed", "Authorization"],
             ["sign", "0x5a02…77c3", "Signed", "Operation"],
+            ["sign", ["Simple7702Account", "nonce 4"], "Signed", "Authorization"],
             ["Bundler", "Send the operation", "Account", "Upgraded"],
           ],
         },
-        names: ["Look", "Nonce", "Upgrade", "Sign", "Send"],
+        names: ["Look", "Nonce", "Sign", "Upgrade", "Send"],
         steps: [
           ["Node", "Say that the account runs no code.", "eth_getCode"],
           ["Node", "Give the nonce the authorization is for.", "eth_getTransactionCount"],
-          ["Signer", "The key signs that its account runs the contract.", "EIP-7702 authorization"],
-          ["Signer", "It signs the operation, which covers the authorization.", "Operation"],
+          ["Signer", "The key signs the operation, which names the contract.", "Operation"],
+          ["Signer", "It signs that its account runs that contract.", "EIP-7702 authorization"],
           [
             "Service",
             "The bundler sends both in one transaction. The address is the same.",

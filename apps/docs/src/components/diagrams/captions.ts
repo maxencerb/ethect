@@ -17,7 +17,7 @@ export const captions = {
   ReaderLookup:
     "A read is run with yield*. It looks Call.Reader up by its key in the context of its fiber, where the layer of the transport put it, and the reader asks the node through the Transport. The definition the read was made from imports its types and no reader: a program ships the code that reads only with the layer that gives it.",
   OperationPath:
-    "Your program makes one operation of its calls, and the owner of the account signs it. The bundler puts it in a transaction of its own, beside the operations of others. On the chain, the entry point checks the signature, has your account run the calls as one, and pays the bundler back: with the account's ether, or a paymaster's.",
+    "Your program makes one operation of its calls, and the owner signs it. The bundler puts it in a transaction. On the chain, the entry point checks the signature and has your account run the calls. The bundler is paid back by the paymaster, or by the account.",
   HydratedCard:
     "What the browser asks for a card of four reads, symbol, decimals, allowance and balanceOf, when it starts and at its next read. With nothing sent, it asks the four in one request, then the balance: 5 calls in 2 requests. Hydrated with what Call.recorded gave at latest, it asks the balance alone each time: 2 calls in 2 requests. Rendered at one block hash with Call.recorded and read at that hash, it asks nothing, then at latest the allowance and the balance in one request: 2 calls in 1 request.",
 } as const;
