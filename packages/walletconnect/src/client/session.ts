@@ -24,6 +24,7 @@
  * other failure of ours is of a request nobody got.
  */
 import {
+  Cache,
   Clock,
   type Context,
   DateTime,
@@ -84,6 +85,8 @@ const refused =
  */
 const READS = new Set(["wallet_getCallsStatus", "wallet_getCapabilities"]);
 const READ_TTL = 5 * 60;
+/** How many answers of each of them are kept: those asked for last. */
+const KEPT = 100;
 
 /**
  * Typed data as every wallet can read it. The reader of the official SDK looks for integers of 17
@@ -95,12 +98,12 @@ const readable = (method: string, params: unknown): unknown =>
     ? params.map((param) => (typeof param === "string" ? Read.quoted(param) : param))
     : (params ?? []);
 
-export const make = (
+export const make = Effect.fnUntraced(function* (
   sessions: Sessions.Sessions<Record.Record>,
   live: Sessions.Session<Record.Record>,
   peer: Session["peer"],
   context: Context.Context<never>,
-): Live => {
+): Effect.fn.Return<Live> {
   const current = Effect.mapError(sessions.current(live), (error) => failure(error));
 
   /** The answer of a request that went out cannot come any more, or did not come in time. */
@@ -159,21 +162,23 @@ export const make = (
       return yield* ask(method, params, chainId);
     });
 
-  /** The questions that read, by what they ask: several who ask the same wait for one answer. */
-  const questions = new Map<string, Effect.Effect<unknown, Rejection>>();
-
-  /** Asks once for all who ask the same, and again once `lasts` is over. */
-  const once = Effect.fnUntraced(function* (
+  /**
+   * What a method that reads gave, by its params: several who ask the same wait for one answer,
+   * and it is asked again once `lasts` is over.
+   */
+  const kept = (
     method: string,
-    params: unknown,
     lasts: (exit: Exit.Exit<unknown, Rejection>) => Duration.Input,
-  ) {
-    const key = JSON.stringify([method, params]);
-    const asking = yield* Effect.cachedWithTTL(forward(method, params), lasts);
-    const question = questions.get(key) ?? asking;
-    questions.set(key, question);
-    return yield* question;
-  });
+  ): Effect.Effect<Cache.Cache<string, unknown, Rejection>> =>
+    Cache.makeWith((params: string) => forward(method, JSON.parse(params)), {
+      capacity: KEPT,
+      requireServicesAt: "lookup",
+      timeToLive: lasts,
+    });
+  const statuses = yield* kept("wallet_getCallsStatus", () => "5 seconds");
+  const abilities = yield* kept("wallet_getCapabilities", (exit) =>
+    Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+  );
 
   const switchTo = Effect.fnUntraced(function* (params: unknown) {
     const [asked] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
@@ -206,9 +211,7 @@ export const make = (
       return said === undefined ? [] : [[quantity(chainId), said] as const];
     });
     return known.length === 0
-      ? yield* once("wallet_getCapabilities", params, (exit) =>
-          Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
-        )
+      ? yield* Cache.get(abilities, JSON.stringify(params ?? []))
       : Object.fromEntries(known);
   });
 
@@ -224,7 +227,7 @@ export const make = (
       case "wallet_getCapabilities":
         return capabilities(params);
       case "wallet_getCallsStatus":
-        return once(method, params, () => "5 seconds");
+        return Cache.get(statuses, JSON.stringify(params ?? []));
       default:
         return forward(method, params);
     }
@@ -249,7 +252,11 @@ export const make = (
     emit,
     changed: (before, after) => {
       // what the wallet can do goes with what it approved
-      if (after?.grants !== before.grants) questions.clear();
+      if (after?.grants !== before.grants) {
+        Effect.runSync(
+          Effect.andThen(Cache.invalidateAll(statuses), Cache.invalidateAll(abilities)),
+        );
+      }
       if (after === undefined) {
         emit("accountsChanged", []);
         return emit("disconnect", over());
@@ -261,4 +268,4 @@ export const make = (
       }
     },
   };
-};
+});
