@@ -67,7 +67,8 @@ await bot.pipe(Effect.provide(Bot), Effect.runPromise);
 - **The same block can come twice.** When the node fails and is back before a new block, the
   effect runs at its latest block again. The bot compares `head.hash`, so it sends once.
 - **`Tx.submit`** signs and sends, and does not wait for a receipt. `Tx.send` would hold the
-  bot until the transaction is mined.
+  bot until the transaction is mined. A script that needs the receipt gets it in one request, with
+  [`Tx.sync`](/reference/tx/sync/).
 - **`Bot`** is what the program runs with: a signer over your key, and a node. Both secrets
   come from the environment.
 

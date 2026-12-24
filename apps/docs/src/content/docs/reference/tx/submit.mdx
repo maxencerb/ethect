@@ -299,6 +299,8 @@ guide [Send blobs](/guides/blobs/) has the whole program.
   [below](#is-there-a-contract).
 - **Calls are encoded here.** A signer never sees an ABI. An argument that does not encode
   fails with an `AbiError` before the signer is asked anything.
+- **[`Tx.sync`](/reference/tx/sync/) changes nothing here.** The pending comes as soon as the node has
+  the transaction.
 - **Optional capabilities are dropped here, not by the signer.** When one is marked
   `optional`, the signer is asked what it has (`Signer.capabilities`), and those it lacks are
   left out. A capability it reports with `supported: false` or `status: "unsupported"` is one

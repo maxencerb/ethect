@@ -278,6 +278,13 @@ How deep each transaction must be before its receipt is given. See
 [`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional). Piped:
 [`Tx.confirmations`](/reference/tx/options/#confirmations).
 
+### options.sync (optional)
+
+- **Type:** `Duration.Input`
+
+How long the node may hold its answer, to give the receipt with it. Piped:
+[`Tx.sync`](/reference/tx/sync/).
+
 ### options.capabilities (optional)
 
 - **Type:** [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/)
