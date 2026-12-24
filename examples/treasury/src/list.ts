@@ -11,8 +11,8 @@ import {
 } from "./payments.ts";
 
 /**
- * What fits in a transaction, 16.7 million gas, whatever the list pays: from the Glamsterdam fork on, in
- * January 2027, 82 payments of ether to accounts that are new.
+ * What fits in a transaction, 16.7 million gas, whatever the list pays: it leaves 200,000 gas for each
+ * payment, and a token may do more than move a balance.
  */
 const MOST = 80;
 

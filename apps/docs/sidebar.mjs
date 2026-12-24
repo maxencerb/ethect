@@ -122,7 +122,6 @@ export const parts = [
               { label: "Several chains", slug: "guides/multi-chain" },
               { label: "A gasless treasury", link: "/guides/smart-accounts/#from-a-server" },
               { label: "Resolve ENS names", slug: "guides/names" },
-              { label: "Frame transactions (experimental)", slug: "guides/frame-transactions" },
               { label: "Testing", slug: "guides/testing" },
               { label: "A wallet for development", slug: "guides/browser-wallet" },
             ],
@@ -195,7 +194,6 @@ export const parts = [
               { label: "watch", slug: "reference/ev/watch" },
               { label: "pages", slug: "reference/ev/pages" },
               { label: "Source", slug: "reference/ev/source" },
-              { label: "ether", slug: "reference/ev/ether" },
               { label: "is", slug: "reference/ev/is" },
             ],
           },
@@ -622,25 +620,6 @@ export const parts = [
           { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
           { label: "TestBundler", slug: "reference/testing/test-bundler" },
           { label: "TestPasskey", slug: "reference/testing/test-passkey" },
-        ],
-      },
-      // `@ethect/core/experimental`: what follows a text that is not final, under its own name.
-      {
-        label: "Experimental",
-        collapsed: true,
-        items: [
-          {
-            label: "Signers with frames",
-            badge: "FrameSigner",
-            slug: "reference/experimental/frame-signer",
-          },
-          {
-            label: "Frame transactions",
-            badge: "FrameTx",
-            slug: "reference/experimental/frame-tx",
-          },
-          { label: "Frames", badge: "Frame", slug: "reference/experimental/frame" },
-          { label: "Provers", badge: "Prover", slug: "reference/experimental/prover" },
         ],
       },
     ],

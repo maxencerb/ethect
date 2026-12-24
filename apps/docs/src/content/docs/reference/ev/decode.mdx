@@ -38,7 +38,7 @@ const { Deposit, Transfer } = Erc4626;
 const told = (vault: Address.Address, receipt: Tx.Receipt) => {
   const lines: Array<string> = [];
   for (const event of Ev.decode([Transfer, Deposit], receipt.logs)) {
-    // the asset has a `Transfer` too, and so has ether
+    // the asset has a `Transfer` too
     if (event.log.address !== vault) continue;
     if (event._tag === "Transfer") lines.push(`${event.value} shares to ${event.to}`);
     else lines.push(`deposit of ${event.assets}`);
@@ -72,16 +72,12 @@ has after the first.
 ```ts {5}
 import { Erc20, Erc721, Ev, type Tx } from "@ethect/core";
 
-// two topics after the first: an amount, of a token or of ether. Three: an NFT
+// a log with two topics after the first is the transfer of a token, one with three of an NFT
 const both = (receipt: Tx.Receipt) =>
   Ev.decode({ tokens: Erc20.Transfer, nfts: Erc721.Transfer }, receipt.logs);
 ```
 
 In an array, both have the tag `"Transfer"`: tell them apart with `instanceof`, or by a field.
-
-Since the Glamsterdam fork, ether that moves is an `Erc20.Transfer` too: first the ether the
-transaction carries, then what contracts send, among the other logs. Keep
-[`log.address !== Ev.ether`](/reference/ev/ether/#tokens-only) for tokens only.
 
 ## Returns
 

@@ -14,16 +14,15 @@ export const ether = (wei: bigint): string => {
 
 /**
  * More gas than it takes to make the call of a transaction, whatever that call does. It is a part
- * of what is paid back, and "at most" is a promise. The most expensive call there is, since the
- * Glamsterdam fork:
+ * of what is paid back, and "at most" is a promise. The most expensive call there is:
  *
  * ```text
- * to an account that is not there yet   183,600   its state (EIP-8037). 25,000 before the fork
+ * to an account that is not there yet    25,000
  * that was not read before                2,600   and as much for the code a key delegates to
  * with a value                            9,000
  * ```
  *
- * That is under 200,000. The rest is for a fork that raises one of them: look at it again then.
+ * That is under 40,000. The rest is for a chain that asks more for one of them.
  */
 const CALLING = 250_000n;
 

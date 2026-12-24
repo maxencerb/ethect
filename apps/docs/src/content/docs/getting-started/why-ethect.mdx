@@ -88,7 +88,6 @@ else is installed with it.
 | JSON-RPC | `@ethect/core/rpc` | 170 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
 | Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) for an app, [`Wallet`](/walletconnect/wallet/) for a wallet, and the [`Relay`](/walletconnect/relay/) between them: a package of its own, with no part of the WalletConnect SDK |
 | Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
-| Experimental | `@ethect/core/experimental` | [frame transactions](/guides/frame-transactions/), which no mainnet runs yet |
 
 Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
 against Geth, reth, Erigon, Nethermind and the clients of several other chains: see
@@ -102,7 +101,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
 | connectors for the SDK of a wallet | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
-| ZKsync extensions, and messages between two chains of the OP Stack | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
+| ZKsync extensions, and messages between two chains of the OP Stack | none |
 
 ## Compared to viem
 

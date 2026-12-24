@@ -90,7 +90,7 @@ An [`AccessList.Result`](/rpc/types/access-list/):
 | `gasUsed` | `bigint` | the gas the transaction uses when sent with that list |
 | `error` | `string` (optional) | set when the transaction would fail |
 
-A transfer of ether to an account that exists, and has no code, gives `{ accessList: [], gasUsed: 21000n }`.
+A transfer of ether to an account without code gives `{ accessList: [], gasUsed: 21000n }`.
 
 ## Parameters
 

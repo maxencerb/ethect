@@ -49,7 +49,7 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
 | `blockHash` | `Hash` | |
 | `blockNumber` | `bigint` | |
 | `from` | `Address` | the sender |
-| `to` | `Address \| null` | `null` when there is no single target: a contract creation, or a frame transaction. `contractAddress` says whether a contract was created |
+| `to` | `Address \| null` | `null` when there is no single target, as for a contract creation. `contractAddress` says whether a contract was created |
 | `status` | `"success" \| "reverted"` (optional) | absent before Byzantium |
 | `root` | `Hash` (optional) | the state root after the transaction, before Byzantium only |
 | `type` | `Transaction.Type` or a `Hex` (optional) | the [type](/rpc/types/transaction/#types) of the transaction |

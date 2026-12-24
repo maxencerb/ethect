@@ -315,7 +315,7 @@ const asAnAccount = (usdc: Address.Address, vault: Address.Address, user: Addres
 
 | | `"override"` | `"simulateV1"` |
 | --- | --- | --- |
-| Request | one `eth_call` | one `eth_simulateV1`, and one more or a few on a chain that runs the Glamsterdam fork |
+| Request | one `eth_call` | one `eth_simulateV1` |
 | How | the code of an executor is placed on the sender for the call. It runs the calls | each call is a transaction of a block the node makes up |
 | Picked | for a sender without code | for a sender with code, when the node refuses the override, or when a call creates a contract |
 | The sender, during the calls | has code, 386 bytes | is the account it is |
@@ -450,7 +450,6 @@ a simulation is never batched with reads.
     <Case when="2. the sender has no code" gives="the executor's answer" />
     <Case when='3. `"simulateV1"`: the sender has code, or the node refused the override or ignored it'>
       <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, blockOverrides: blockOverride, calls }] }, block)" />
-      <Request to="node" method="eth_simulateV1">again with the gas found, on the same block, on a chain that runs the Glamsterdam fork: see below</Request>
     </Case>
     <Case when="4. not served" fails="`Tx.Unsupported`" />
   </Phase>
@@ -488,8 +487,3 @@ fourth, since a refund lowers what is used below what had to be there, then the 
 not what had to be there: for one call, [`Tx.estimate`](/reference/tx/estimate/) asks the node for
 that, and its limit is lower. On Monad, `gas` is no measure: its nodes give the limit of a block as
 what each call used.
-
-On a chain that runs the Glamsterdam fork, the calls are simulated again with these limits, on the
-same block. A call that fills a slot and empties it gets that gas back, so it needs far more than it
-uses. Its limit is doubled and tried again, up to what the block has left. Most calls need one more
-request.

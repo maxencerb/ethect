@@ -85,7 +85,7 @@ export const list =
   };
 
 /** An entry that is a list itself, one reader for each of its members, in order. */
-export const members =
+const members =
   <A extends object>(
     readers: ReadonlyArray<{ readonly [K in keyof A]: readonly [K, Reader<A[K]>] }[keyof A]>,
   ): Reader<A> =>
