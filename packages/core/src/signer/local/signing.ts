@@ -1,17 +1,25 @@
 import { Effect } from "effect";
 import * as Call from "../../call/Call.ts";
+import { toCode } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
+import { required } from "../../internal/capability.ts";
 import { chainId as chainOfTransport } from "../../internal/chainId.ts";
+import { miscounted, uncreatable } from "../../internal/fields.ts";
+import { merge } from "../../internal/merge.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
-import type { TxUnsupported } from "../../tx/errors.ts";
+import { TxUnsupported } from "../../tx/errors.ts";
+import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
 import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
+import { carrying, ownOf, unsigned } from "./authorizations.ts";
+import * as Counter from "./counter.ts";
+import * as Gas from "./gas.ts";
 import { sender } from "./sender.ts";
 
 /** Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. */
@@ -34,7 +42,43 @@ export const signTypedData = (
     Effect.flatMap(sender(signer, options.from), (from) => signer.signTypedData(from, data)),
   );
 
-/** Signs a call as a transaction, and sends nothing. Most browser wallets cannot. */
+/**
+ * The fields of a transaction in which `from` delegates too (EIP-7702). They hold the authorization,
+ * signed for the nonce after the transaction's and after those of the list, and what it was signed
+ * with: the nonce, and the gas that the call takes with the code the account will have. The gas is
+ * measured first, so nothing is signed for a call that would revert.
+ */
+const delegating = Effect.fnUntraced(function* (
+  from: Address.Address,
+  call: Call.Encoded,
+  fields: Tx.Fields,
+  to: NonNullable<typeof Delegating.Service>,
+) {
+  const chainId = yield* chainOfTransport;
+  const own = yield* Effect.fromResult(ownOf(from, chainId, fields));
+  const { address, authorize } = to(from, chainId);
+  // the fields of a transaction that was signed hold the authorization it has: it is that one
+  if (own.at(-1)?.address === address) return fields;
+  const nonce = fields.nonce ?? (yield* Effect.flatMap(Counter.of(from, chainId), Counter.peek));
+  const draft = carrying(fields, unsigned(address, chainId));
+  const refused = uncreatable(call, draft);
+  if (refused !== undefined) return yield* refused;
+  const gas = yield* Gas.single(from, call, draft, { nonce, code: toCode(address) });
+  return { ...carrying(fields, yield* authorize(nonce + 1 + own.length)), nonce, gas };
+});
+
+/**
+ * Signs a call as a transaction, and sends nothing. Most browser wallets cannot.
+ *
+ * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, of which a list
+ * has one set, and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
+ * it is `optional`: a transaction has no place for one.
+ *
+ * ```text
+ * service   Sender, and Authorizer with `Tx.delegate` around it
+ * RPC       what a send asks before it signs: the fees, the gas and the nonce, unless they are set
+ * ```
+ */
 export const signTransaction: (
   call: Call.Call<any, any>,
   options?: { readonly from?: Address.Address; readonly fields?: Tx.Fields },
@@ -42,11 +86,28 @@ export const signTransaction: (
   Signed,
   SignerRejected | TxUnsupported | AbiError | SignerError | Transport.Error,
   Sender | Transport.Transport
-> = Effect.fnUntraced(function* (call, options = {}) {
+> = Effect.fnUntraced(function* (call, given) {
+  const options: Tx.SendOptions = merge(yield* Options, given);
+  const lacking = required(options.capabilities);
+  if (lacking !== undefined) {
+    return yield* new TxUnsupported({
+      reason: "capability",
+      message: `A transaction that is signed and not sent has no capability "${lacking}"`,
+    });
+  }
   const signer = yield* Sender;
   const from = yield* sender(signer, options.from);
   const encoded = yield* Call.encode(call);
-  return yield* signer.signTransaction(from, encoded, options.fields ?? {});
+  const { fields: set } = options;
+  const wrong = miscounted(set, 1);
+  if (wrong !== undefined) return yield* wrong;
+  const fields = (Array.isArray(set) ? set[0] : set) ?? {};
+  const to = yield* Delegating;
+  return yield* signer.signTransaction(
+    from,
+    encoded,
+    to === undefined ? fields : yield* delegating(from, encoded, fields, to),
+  );
 });
 
 /**
