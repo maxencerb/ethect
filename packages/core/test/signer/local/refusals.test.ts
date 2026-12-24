@@ -5,13 +5,15 @@ import * as Refusals from "../../../src/signer/local/refusals.ts";
 
 const root = new URL("../../fixtures/refusals/", import.meta.url);
 
-/** What a file holds, by its name: `nonce-too-low`, `already-known`, or a refusal that is neither. */
+/** What a file holds, by its name: a refusal the signer acts on, or another one. */
 const expected = (file: string): Refusals.Refusal | undefined =>
   file.startsWith("nonce-too-low")
     ? "nonceTooLow"
     : file.startsWith("already-known")
       ? "alreadyKnown"
-      : undefined;
+      : file.startsWith("refused-replacement-underpriced")
+        ? "replacementUnderpriced"
+        : undefined;
 
 /**
  * What each client answered `eth_sendRawTransaction` with: one folder per
@@ -47,9 +49,9 @@ describe("what a node means by refusing a transaction", () => {
     }
   });
 
-  it("every client of the table has both answers, and every text of the table has one", () => {
+  it("every client of the table has each answer, and every text of the table has one", () => {
     for (const [client, texts] of Object.entries(Refusals.clients)) {
-      for (const refusal of ["nonceTooLow", "alreadyKnown"] as const) {
+      for (const refusal of ["nonceTooLow", "alreadyKnown", "replacementUnderpriced"] as const) {
         const messages = answers
           .filter((answer) => answer.client === client && answer.refusal === refusal)
           .map((answer) => answer.error.message.toLowerCase());
@@ -76,7 +78,7 @@ describe("what a node means by refusing a transaction", () => {
     assert.strictEqual(refused("Known transaction"), "alreadyKnown");
   });
 
-  it("takes no other refusal for one of the two", () => {
+  it("takes no other refusal for one of them", () => {
     const refused = (message: string) => Refusals.of(RpcError.fromWire({ code: -32000, message }));
     for (const message of [
       "unknown transaction type",

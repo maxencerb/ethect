@@ -6,15 +6,17 @@
 import { Predicate } from "effect";
 
 /**
- * The two refusals a signer acts on.
+ * The refusals a signer acts on.
  *
  * - `"nonceTooLow"`: the account already used the nonce.
  * - `"alreadyKnown"`: the node has this very transaction. It is no refusal: the
  *   transaction is where it was sent.
+ * - `"replacementUnderpriced"`: another transaction waits at that nonce, and this one does not pay
+ *   enough more to take its place.
  *
- * Any other refusal means the transaction went nowhere, and its nonce is free.
+ * After the first two the nonce is used. Any other refusal means the transaction went nowhere, and its nonce is free.
  */
-export type Refusal = "nonceTooLow" | "alreadyKnown";
+export type Refusal = "nonceTooLow" | "alreadyKnown" | "replacementUnderpriced";
 
 /** The clients whose words are known. */
 export type Client = "geth" | "reth" | "erigon" | "nethermind" | "besu" | "anvil";
@@ -25,19 +27,37 @@ export type Client = "geth" | "reth" | "erigon" | "nethermind" | "besu" | "anvil
  * result in front, Nethermind a detail after a comma.
  */
 export const clients: Readonly<Record<Client, Readonly<Record<Refusal, ReadonlyArray<string>>>>> = {
-  geth: { nonceTooLow: ["nonce too low"], alreadyKnown: ["already known"] },
-  reth: { nonceTooLow: ["nonce too low"], alreadyKnown: ["already known"] },
+  geth: {
+    nonceTooLow: ["nonce too low"],
+    alreadyKnown: ["already known"],
+    replacementUnderpriced: ["replacement transaction underpriced"],
+  },
+  reth: {
+    nonceTooLow: ["nonce too low"],
+    alreadyKnown: ["already known"],
+    replacementUnderpriced: ["replacement transaction underpriced"],
+  },
   erigon: {
     nonceTooLow: ["nonce too low"],
     alreadyKnown: ["already known", "existing txn with same hash"],
+    replacementUnderpriced: ["replacement transaction underpriced"],
   },
   // before it took Geth's words, Nethermind answered with the names of its own results
   nethermind: {
     nonceTooLow: ["nonce too low", "oldnonce"],
     alreadyKnown: ["already known", "alreadyknown"],
+    replacementUnderpriced: ["replacement transaction underpriced"],
   },
-  besu: { nonceTooLow: ["nonce too low"], alreadyKnown: ["known transaction"] },
-  anvil: { nonceTooLow: ["nonce too low"], alreadyKnown: ["transaction already imported"] },
+  besu: {
+    nonceTooLow: ["nonce too low"],
+    alreadyKnown: ["known transaction"],
+    replacementUnderpriced: ["replacement transaction underpriced"],
+  },
+  anvil: {
+    nonceTooLow: ["nonce too low"],
+    alreadyKnown: ["transaction already imported"],
+    replacementUnderpriced: ["replacement transaction underpriced"],
+  },
 };
 
 /**
@@ -53,10 +73,11 @@ const wording = (refusal: Refusal): RegExp =>
 const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   ["alreadyKnown", wording("alreadyKnown")],
   ["nonceTooLow", wording("nonceTooLow")],
+  ["replacementUnderpriced", wording("replacementUnderpriced")],
 ];
 
 /**
- * Which of the two a failure is: the answer of a node, an `RpcError`, whose
+ * Which of them a failure is: the answer of a node, an `RpcError`, whose
  * message holds the words of one. `undefined` for any other failure.
  */
 export const of = (failure: unknown): Refusal | undefined => {

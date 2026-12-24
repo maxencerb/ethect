@@ -25,7 +25,7 @@ import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import * as Look from "./look.ts";
-import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
+import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
@@ -155,15 +155,22 @@ export const sender = (
   const send = (transaction: Prepared) =>
     Effect.fnUntraced(function* (nonce: number) {
       const counter = yield* Counter.of(address, transaction.chainId);
-      counter.taken.add(nonce);
-      return yield* Effect.gen(function* () {
+      const shown = yield* toTheNode;
+      const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
         const hash = yield* deliver(signed);
-        const shown = yield* toTheNode;
-        Counter.keep(counter, nonce, { hash, raw: shown ? signed.raw : undefined });
-        if (shown) yield* Lookout.leave(address, Look.forWaits(counter));
-        return { hash, nonce };
-      }).pipe(Effect.ensuring(Effect.sync(() => counter.taken.delete(nonce))));
+        return shown ? { hash, raw: signed.raw } : { hash, raw: undefined };
+      });
+      const { hash } = yield* Counter.at(counter, nonce, sending);
+      if (shown) {
+        yield* Lookout.leave({
+          account: address,
+          chainId: transaction.chainId,
+          look: Look.ofWaits(counter),
+          over: (over) => Counter.over(counter, over),
+        });
+      }
+      return { hash, nonce };
     });
 
   /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
@@ -175,9 +182,8 @@ export const sender = (
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
   /**
-   * One transaction: at the next nonce of the account, or at the one it sets.
-   * A nonce that is set does not go through `nonces`. Once it is accepted,
-   * the counter is at least past it.
+   * One transaction: at the next nonce of the account, or at the one it sets, which does not go
+   * through `nonces`. Once it is accepted, the counter is past it either way.
    */
   const one = (transaction: Prepared) => {
     const { chainId, nonce } = transaction;
@@ -185,9 +191,7 @@ export const sender = (
       ? nonces
           .use(address, chainId, send(transaction))
           .pipe(Effect.provideService(Filler, fill(chainId)))
-      : Effect.tap(send(transaction)(nonce), () =>
-          Effect.map(Counter.of(address, chainId), (counter) => Counter.accepted(counter, nonce)),
-        );
+      : send(transaction)(nonce);
   };
 
   return {
@@ -221,26 +225,21 @@ export const sender = (
       const counter = yield* Counter.of(address, chainId);
       const shown = yield* toTheNode;
       const set = fields.flatMap(({ nonce }) => nonce ?? []);
-      // The signer picks a nonce, and something is asked of the node anyway: whether an earlier
-      // one is missing is asked with it, and nothing is sent behind a hole. With nothing to ask,
-      // a send is one request: it goes first, and the look is after it, now and then.
-      const first =
+      // The signer picks a nonce, and something is asked of the node anyway: what the node has is
+      // asked with it, and nothing is sent behind a gap. With nothing to ask, a send is one
+      // request: it goes first, and the look is beside it, now and then.
+      const looks =
         shown &&
         set.length < calls.length &&
         (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
-      const unbroken = Effect.flatMap(Look.look(counter), (missing) =>
-        missing === undefined || set.includes(missing.nonce)
-          ? Effect.void
-          : Effect.fail(Look.failure(counter, missing)),
-      );
-      // A nonce that was set may leave a hole below it, which only the node can say.
-      const ahead = Counter.inDoubt(counter) || set.some((nonce) => nonce > counter.next);
+      // A nonce that was set may leave a gap below it, which only the node can say.
+      const ahead = set.some((nonce) => nonce > counter.next);
       const prepared = yield* prepare(
         chainId,
         calls,
         fields,
         Gas.of(from, calls, fields),
-        first ? unbroken : Effect.void,
+        looks ? Look.before(counter, set, isElsewhere(nonces)) : Effect.void,
       );
 
       const hashes: Array<Hash.Hash> = [];
@@ -270,8 +269,8 @@ export const sender = (
         hashes.push(hash);
         used.push(nonce);
       }
-      if (shown && !first && (ahead || (yield* Look.isDue(counter)))) {
-        yield* Effect.forkDetach(Look.aside(counter, Math.max(...used)));
+      if (shown && (ahead || (yield* Look.isDue(counter)))) {
+        yield* Effect.forkDetach(Look.beside(counter));
       }
       return sent();
     }),

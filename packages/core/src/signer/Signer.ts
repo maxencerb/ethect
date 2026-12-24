@@ -92,7 +92,7 @@ export interface Nonces {
 // Read when this module loads: the file that makes it imports nothing that leads back here.
 /**
  * The two ways nonces are handed out: one transaction of an account at a time, or several.
- * `reset` starts the count over.
+ * `reset` starts the count over, for a chain that a test took back.
  */
 export const Nonces: typeof nonces = nonces;
 

@@ -19,9 +19,14 @@
  *   every one is in a block, dropped or  → the receipts, and what is lost and dropped
  *   lost, or waits behind one that is
  *   lost
+ *
+ * in the end                             the signers of this program are told what became of each:
+ *                                        what is not mined is not theirs to send again
+ *                                                                     signer/local/counter.ts
  * ```
  */
 import { Clock, Effect, Stream } from "effect";
+import * as Lookout from "../../internal/lookout.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped, TxLost } from "../errors.ts";
@@ -66,6 +71,21 @@ const isOver = (txs: ReadonlyArray<Followed>): boolean => {
   return txs.every((tx) => tx.settled || tx.lost !== undefined || (isLost && tx.behind));
 };
 
+/**
+ * What a signer is told of a transaction. One that waits behind a lost one is lost too: whoever
+ * waits is told to look, then to sign all of them again.
+ */
+const became = ({ settled, instead, lost }: Followed): Lookout.Over["became"] => {
+  if (instead !== undefined || lost?.reason === "nonceTaken") return "outrun";
+  return settled ? "mined" : "lost";
+};
+
+/** Tells its signer what became of a transaction. */
+const tell = (tx: Followed) => {
+  const { hash, sent } = tx.instead?.of ?? tx;
+  return Lookout.tell({ hash, nonce: sent?.nonce, became: became(tx) }, sent?.from);
+};
+
 /** The transactions as they stood at the last head looked at, and the breaks counted by then. */
 interface Watched {
   readonly txs: ReadonlyArray<Followed>;
@@ -94,7 +114,7 @@ const QUIET = "15 seconds";
 const watched = (
   transactions: ReadonlyArray<Followed>,
   confirmations: Confirmations,
-): Effect.Effect<Ended, Error, Transport> => {
+): Effect.Effect<ReadonlyArray<Followed>, Error, Transport> => {
   const deep = deepEnough(confirmations);
   const over = Effect.flatMap(Clock.currentTimeMillis, (began) =>
     ticks(QUIET).pipe(
@@ -111,13 +131,39 @@ const watched = (
       state.followed += transactions.length;
       return state;
     }),
-    () => Effect.map(over, ended),
+    () => over,
     (state) =>
       Effect.sync(() => {
         state.followed -= transactions.length;
       }),
   );
 };
+
+/** The transactions, once none is on its way. */
+const followed = Effect.fnUntraced(function* (
+  transactions: ReadonlyArray<Followed>,
+  confirmations: Confirmations,
+): Effect.fn.Return<ReadonlyArray<Followed>, Error, Transport> {
+  const asked = yield* Effect.forEach(
+    transactions,
+    (tx) =>
+      Effect.map(Receipts.of(tx.hash), (receipt): Followed => ({ ...tx, receipt, fresh: true })),
+    { concurrency: "unbounded" },
+  );
+  const receipts = asked.flatMap((tx) => tx.receipt ?? []);
+  // One is in no block yet: the heads say when. What was read stands at the first of them.
+  if (receipts.length < asked.length) return yield* watched(asked, confirmations);
+  const reach = yield* reachOf(confirmations);
+  if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) {
+    return asked.map((tx) => ({ ...tx, settled: true }));
+  }
+  // Not deep enough: the heads say when. The receipts are held as any that was read at an
+  // earlier head, and each is asked for once more at the head that makes it deep enough.
+  return yield* watched(
+    asked.map((tx) => ({ ...tx, fresh: false })),
+    confirmations,
+  );
+});
 
 /**
  * Waits until none of the transactions is on its way, and says what became of them: in a block as
@@ -126,28 +172,13 @@ const watched = (
  * The receipts are asked for first, together. When all are there and deep enough, that is the
  * whole wait: no block is watched, so a transaction mined long ago costs its one request.
  */
-export const follow: (
+export const follow = (
   transactions: ReadonlyArray<Followed>,
   confirmations: Confirmations,
-) => Effect.Effect<Ended, Error, Transport> = Effect.fnUntraced(
-  function* (transactions, confirmations) {
-    if (transactions.length === 0) return { receipts: [] };
-    const asked = yield* Effect.forEach(
-      transactions,
-      (tx) =>
-        Effect.map(Receipts.of(tx.hash), (receipt): Followed => ({ ...tx, receipt, fresh: true })),
-      { concurrency: "unbounded" },
-    );
-    const receipts = asked.flatMap((tx) => tx.receipt ?? []);
-    // One is in no block yet: the heads say when. What was read stands at the first of them.
-    if (receipts.length < asked.length) return yield* watched(asked, confirmations);
-    const reach = yield* reachOf(confirmations);
-    if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) return { receipts };
-    // Not deep enough: the heads say when. The receipts are held as any that was read at an
-    // earlier head, and each is asked for once more at the head that makes it deep enough.
-    return yield* watched(
-      asked.map((tx) => ({ ...tx, fresh: false })),
-      confirmations,
-    );
-  },
-);
+): Effect.Effect<Ended, Error, Transport> =>
+  transactions.length === 0
+    ? Effect.succeed({ receipts: [] })
+    : followed(transactions, confirmations).pipe(
+        Effect.tap((txs) => Effect.forEach(txs, tell, { discard: true })),
+        Effect.map(ended),
+      );

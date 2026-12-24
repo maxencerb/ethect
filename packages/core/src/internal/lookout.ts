@@ -1,34 +1,73 @@
 /**
  * What a signer that signs here leaves for the waits of the same transport: a look for what the
- * node forgot of an account, which sends it again. A wait runs it and knows nothing of nonces or
- * signed bytes, so a program that only waits ships neither.
+ * node forgot of an account, and an ear for what became of its transactions. A wait knows nothing
+ * of nonces or signed bytes, so a program that only waits ships neither.
  */
 import { Effect } from "effect";
 import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import { Transport } from "../transport/service.ts";
+import { chainId as transportChainId } from "./chainId.ts";
 
-/** A look for an account. `moved`: the chain took blocks back, so it is worth one now. */
-type Lookout = (moved: boolean) => Effect.Effect<void, never, Transport>;
+/** What a wait concluded of one transaction. */
+export interface Over {
+  readonly hash: Hash.Hash;
+  /** Its nonce, when the wait knows it. */
+  readonly nonce?: number | undefined;
+  /**
+   * It is in a block, or the same calls with other fees are. Another transaction is, at its nonce.
+   * Or nobody knows.
+   */
+  readonly became: "mined" | "outrun" | "lost";
+}
 
-/** The looks of each transport, by account. Gone with the transport. */
-const lookouts = new WeakMap<Transport["Service"], Map<Address.Address, Lookout>>();
+interface Lookout {
+  readonly account: Address.Address;
+  readonly chainId: number;
+  /** Sends again what the node forgot of the account. */
+  readonly look: Effect.Effect<void, never, Transport>;
+  readonly over: (over: Over) => void;
+}
 
-/** Leaves the look of an account whose transactions went to the node in context. */
-export const leave = (
-  account: Address.Address,
-  lookout: Lookout,
-): Effect.Effect<void, never, Transport> =>
+/** The lookouts of each transport, by chain and account. Gone with the transport. */
+const lookouts = new WeakMap<Transport["Service"], Map<string, Lookout>>();
+
+/** Leaves the lookout of an account whose transactions went to the node in context. */
+export const leave = (lookout: Lookout): Effect.Effect<void, never, Transport> =>
   Transport.useSync((transport) => {
-    const known = lookouts.get(transport) ?? new Map<Address.Address, Lookout>();
-    lookouts.set(transport, known.set(account, lookout));
+    const known = lookouts.get(transport) ?? new Map<string, Lookout>();
+    lookouts.set(transport, known.set(`${lookout.chainId}:${lookout.account}`, lookout));
   });
+
+/** The lookouts for the chain the transport is on now: a wallet's user may move it. */
+const here = Effect.flatMap(Transport, (transport) => {
+  const known = [...(lookouts.get(transport)?.values() ?? [])];
+  return known.length === 0
+    ? Effect.succeed(known)
+    : Effect.map(transportChainId, (chainId) => known.filter((one) => one.chainId === chainId));
+});
 
 /** Runs the look of an account beside the caller, when a signer of this transport left one. */
-export const look = (
-  account: Address.Address,
-  moved: boolean,
+export const look = (account: Address.Address): Effect.Effect<void, never, Transport> =>
+  here.pipe(
+    Effect.flatMap((known) => known.find((one) => one.account === account)?.look ?? Effect.void),
+    // the node did not say its chain: the next look asks again
+    Effect.ignore,
+    Effect.forkDetach,
+    Effect.asVoid,
+  );
+
+/**
+ * Tells the signers of this transport what became of a transaction: the one of `account`, or all
+ * when nobody said who sent it. Its hash says whose it was.
+ */
+export const tell = (
+  over: Over,
+  account: Address.Address | undefined,
 ): Effect.Effect<void, never, Transport> =>
-  Transport.use((transport) => {
-    const lookout = lookouts.get(transport)?.get(account);
-    return lookout === undefined ? Effect.void : Effect.asVoid(Effect.forkDetach(lookout(moved)));
-  });
+  here.pipe(
+    Effect.map((known) => {
+      for (const one of known) if (account === undefined || account === one.account) one.over(over);
+    }),
+    Effect.ignore,
+  );
