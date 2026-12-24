@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { Abi, Address, Erc20, Hash, Hex, Tx } from "@ethect/core";
+import { Abi, Address, Amount, Erc20, Hash, Hex, Tx } from "@ethect/core";
 import { deploy, deployToken, Token } from "@ethect/examples-devnet";
 import type { Market } from "../src/morpho.ts";
 import * as Morpho from "./bytecode/Morpho.ts";
@@ -7,8 +7,6 @@ import * as Oracle from "./bytecode/Oracle.ts";
 
 /** What the keeper does not use: how a market comes to be, and how someone borrows. */
 const Lending = Abi.fromJson(Morpho.abi);
-
-const MAX = 2n ** 256n - 1n;
 
 /** 6 decimals for the loan, 18 for the collateral: a price of 3000 is 3000e6 for 1e18. */
 export const usd = (amount: number) => BigInt(Math.round(amount * 1e6));
@@ -53,7 +51,7 @@ export const createMarket = Effect.fn("createMarket")(function* (
 
   yield* mint(loanToken, lender, usd(1_000_000));
   yield* Tx.send([
-    Erc20(loanToken).approve(morpho, MAX),
+    Erc20(loanToken).approve(morpho, Amount.maxUint256),
     Lending(morpho).supply(params, usd(1_000_000), 0n, lender, "0x"),
   ]).pipe(Tx.from(lender));
 
@@ -71,7 +69,7 @@ export const createMarket = Effect.fn("createMarket")(function* (
       const collateral = ether(position.ether);
       yield* mint(collateralToken, account, collateral);
       yield* Tx.send([
-        Erc20(collateralToken).approve(morpho, MAX),
+        Erc20(collateralToken).approve(morpho, Amount.maxUint256),
         Lending(morpho).supplyCollateral(params, collateral, account, "0x"),
         Lending(morpho).borrow(params, usd(position.dollars), 0n, account, account),
       ]).pipe(Tx.from(account));

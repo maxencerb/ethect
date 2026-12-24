@@ -1,5 +1,5 @@
 import { Data, Effect, Schedule, Stream } from "effect";
-import { Address, Block, Call, Erc20, Ev, Signer } from "@ethect/core";
+import { Address, Amount, Block, Call, Erc20, Ev, Signer } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { Alerts } from "./Alerts.ts";
 import { type DeliveryPolicy, makeDelivery } from "./deliver.ts";
@@ -82,7 +82,7 @@ export const run = Effect.fn("Keeper")(function* ({ market, delivery, minProfit 
     // The market takes what is repaid from this wallet.
     if (allowance < 2n ** 128n) {
       if (isUnderWay(APPROVAL)) return;
-      const call = loan.approve(market.morpho, 2n ** 256n - 1n);
+      const call = loan.approve(market.morpho, Amount.maxUint256);
       return yield* start(APPROVAL, { call, repays: 0n }, baseFee);
     }
     if (price === 0n) {

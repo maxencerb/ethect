@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer, Redacted, Ref } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Signer } from "@ethect/core";
+import { Address, Amount, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
@@ -50,8 +50,6 @@ type Settings = Partial<Keeper.KeeperOptions["delivery"]> & {
   readonly alerts?: Layer.Layer<Alerts>;
 };
 
-const gwei = 10n ** 9n;
-
 type Kept = Pick<World, "market"> & { readonly file: string };
 
 /** The keeper on that market, until it ends. */
@@ -60,8 +58,8 @@ export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }:
     market: world.market,
     minProfit: minProfit ?? usd(1),
     delivery: {
-      maxFeePerGas: 100n * gwei,
-      tip: gwei,
+      maxFeePerGas: 100n * Amount.gwei,
+      tip: Amount.gwei,
       patience: "10 seconds",
       stopWithin: "5 seconds",
       ...delivery,
@@ -69,7 +67,7 @@ export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }:
   }).pipe(
     Effect.provide([
       alerts ?? Layer.succeed(Alerts)({ send: () => Effect.void }),
-      State.layer(world.file, gasPerDay ?? 10n ** 18n),
+      State.layer(world.file, gasPerDay ?? Amount.ether),
       Signer.privateKey(KEEPER_KEY),
     ]),
   );

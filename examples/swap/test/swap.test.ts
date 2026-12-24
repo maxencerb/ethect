@@ -1,11 +1,10 @@
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import { type Address, Call, Signer, Tx } from "@ethect/core";
+import { type Address, Amount, Call, Signer, Tx } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { TestWallet } from "@ethect/core/testing";
 import { Devnet } from "@ethect/examples-devnet";
 import { deployTaxed, uniswap } from "../contracts/deploy.ts";
-import { parse } from "../src/amounts.ts";
 import { AnyToken, Permit2, PERMIT2, ROUTER, type Token, TOKENS } from "../src/contracts.ts";
 import { inWords } from "../src/errors.ts";
 import type { Tell } from "../src/pending.ts";
@@ -32,7 +31,7 @@ const tokenOf = (symbol: string) => TOKENS.find((token) => token.symbol === symb
 /** An order as the page makes it: what is typed, the best quote, half a percent of slippage. */
 const orderOf = (from: Token, to: Token, typed: string) =>
   Effect.gen(function* () {
-    const quote = yield* bestQuote(from, to, parse(typed, from.decimals)!);
+    const quote = yield* bestQuote(from, to, yield* Amount.parse(typed, from.decimals));
     assert.isDefined(quote, `a quote from ${from.symbol} to ${to.symbol}`);
     const order: Order = { from, to, quote, least: leastOf(quote.amountOut, 50) };
     return order;
@@ -188,7 +187,7 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
   it.effect("has no quote for a token without a pool", () =>
     Effect.gen(function* () {
       const lonely = { symbol: "LONELY", decimals: 18, address: PERMIT2 };
-      assert.isUndefined(yield* bestQuote(lonely, tokenOf("USDC"), 10n ** 18n));
+      assert.isUndefined(yield* bestQuote(lonely, tokenOf("USDC"), Amount.ether));
     }),
   );
 });

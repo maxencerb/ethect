@@ -203,7 +203,7 @@ describe.concurrent("morpho-deposit", () => {
       await expect(problem).toHaveText("This is not an amount of USDC");
     }
     await input.fill("10001");
-    await expect(problem).toHaveText("You have 10,000 USDC");
+    await expect(problem).toHaveText("You have 10000 USDC");
   });
 
   test.skipIf(fork)("says that a vault is full, and asks for no signature", async ({ app }) => {

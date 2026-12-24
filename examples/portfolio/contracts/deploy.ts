@@ -1,5 +1,5 @@
 import { Context, Effect, Layer } from "effect";
-import { Abi, Address, type Hex, Tx } from "@ethect/core";
+import { Abi, Address, Amount, type Hex, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { deploy, deployToken, Local, Token } from "@ethect/examples-devnet";
@@ -29,7 +29,7 @@ const furnish = (id: number) =>
     const usdc = (yield* deployToken("USD Coin", "USDC", 6)).address;
     const weth = (yield* deployToken("Wrapped Ether", "WETH", 18)).address;
     yield* mint(usdc, alice!, 1_250_500_000n * BigInt(id === 1 ? 2 : 1));
-    yield* mint(weth, alice!, 3n * 10n ** 17n);
+    yield* mint(weth, alice!, (3n * Amount.ether) / 10n);
     yield* mint(usdc, bob!, 42_000_000n);
     if (id !== 1) return [usdc, weth];
 

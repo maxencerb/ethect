@@ -28,13 +28,12 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 ## How they are written
 
 - What is in `src/` runs as it is in an app of your own. The files that several apps have, such as
-  `ethect.ts` and `amounts.ts`, are copies: read one app, and you have all of it.
+  `ethect.ts` and `pending.ts`, are copies: read one app, and you have all of it.
 - A test says that the copies are the same: `devnet/test/copies.test.ts`.
 - A line that works around something the library lacks starts with `Until`, and says what ends it.
 
 | `Until`                                                                | In                                         | Ended by the branch     |
 | ---------------------------------------------------------------------- | ------------------------------------------ | ----------------------- |
-| the library writes amounts                                             | `amounts.ts`, `indexer/src/api.ts`         | `feat/values`           |
 | `Erc20` reads the `approve` of USDT                                    | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`       |
 | the library tells a transaction that was sped up from one that is gone | `errors.ts`, `weth/src/main.ts`            | `fix/lost-transactions` |
 | a wallet that never heard of batches gives `UnknownBatch` too          | `pending.ts`                               | `fix/what-was-sent`     |

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe } from "vite-plus/test";
+import { Amount } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
 import { uniswap } from "../contracts/deploy.ts";
@@ -35,17 +36,17 @@ describe.concurrent("swap", () => {
   test("swaps a token in three prompts, or in one", async ({ app }) => {
     await connect(app, "Plain Wallet");
     await swap(app, "1000", "USDC", "ETH");
-    for (const doing of ["Approving USDC", "Allowing the swap of USDC", "Swapping 1,000 USDC"]) {
+    for (const doing of ["Approving USDC", "Allowing the swap of USDC", "Swapping 1000 USDC"]) {
       await expect(status(app)).toContainText(doing);
       await app.approve();
     }
-    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ ETH$/);
+    await expect(status(app)).toHaveText(/^Swapped 1000 USDC for 0\.\d+ ETH$/);
 
     await button(app, "Disconnect").click();
     await connect(app, "Batching Wallet");
     await swap(app, "1000", "USDC", "ETH");
     await app.approve();
-    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ ETH$/);
+    await expect(status(app)).toHaveText(/^Swapped 1000 USDC for 0\.\d+ ETH$/);
   });
 
   test("says what went wrong, and takes the next try", async ({ app }) => {
@@ -183,8 +184,8 @@ describe.concurrent("swap", () => {
         to: bob!,
         nonce,
         gas: 21_000n,
-        maxFeePerGas: 10n ** 11n,
-        maxPriorityFeePerGas: 10n ** 10n,
+        maxFeePerGas: 100n * Amount.gwei,
+        maxPriorityFeePerGas: 10n * Amount.gwei,
       }),
     );
     const cancelled = "You replaced the transaction in your wallet. Nothing was swapped";

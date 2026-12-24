@@ -1,7 +1,7 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { BigDecimal, Config, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Hash, Signer, Transport } from "@ethect/core";
+import { Address, Amount, Hash, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Alerts } from "./Alerts.ts";
 import * as Keeper from "./Keeper.ts";
@@ -25,7 +25,7 @@ const Main = Effect.gen(function* () {
     fromBlock: BigInt(yield* Config.Int("FROM_BLOCK")),
   };
   const maxFeePerGas = yield* Units("MAX_FEE_GWEI", 9);
-  const tip = yield* Units("TIP_GWEI", 9).pipe(Config.withDefault(10n ** 9n));
+  const tip = yield* Units("TIP_GWEI", 9).pipe(Config.withDefault(Amount.gwei));
   const gasPerDay = yield* Units("GAS_ETHER_PER_DAY", 18);
   const minProfit = yield* Config.schema(Schema.BigIntFromString, "MIN_PROFIT");
   const file = yield* Config.String("STATE_FILE").pipe(Config.withDefault("data/state.json"));

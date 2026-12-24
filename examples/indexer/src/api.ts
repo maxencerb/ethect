@@ -1,6 +1,6 @@
 import { Data, Effect, Layer, Schema, SchemaTransformation } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { Address } from "@ethect/core";
+import { Address, Amount } from "@ethect/core";
 import { Indexer } from "./Indexer.ts";
 import { Store } from "./Store.ts";
 
@@ -39,16 +39,6 @@ const listParams = Effect.gen(function* () {
     before: before && { block: before[0], logIndex: before[2] },
   };
 });
-
-// Until the library writes amounts: `BigDecimal.format` gives `1.5e+0` for one with 16 decimals.
-/** Units as text, every digit: `1500000n` with 6 decimals is `1.5`. */
-const exact = (units: bigint, decimals: number): string => {
-  if (units < 0n) return `-${exact(-units, decimals)}`;
-  const text = units.toString().padStart(decimals + 1, "0");
-  const point = text.length - decimals;
-  const fraction = text.slice(point).replace(/0+$/, "");
-  return fraction ? `${text.slice(0, point)}.${fraction}` : text.slice(0, point);
-};
 
 /** A page of rows, and the `before` that asks for the next one. */
 const page = (
@@ -117,7 +107,7 @@ const balances = Effect.gen(function* () {
       ...balance,
       units: String(units),
       // A token that does not say its decimals has no amount to show: the units are all there is.
-      amount: balance.decimals === null ? null : exact(units, balance.decimals),
+      amount: balance.decimals === null ? null : Amount.format(units, balance.decimals),
     })),
   );
 });

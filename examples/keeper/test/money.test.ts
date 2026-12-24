@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { assert, layer } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Layer } from "effect";
-import { type Hex, Transport, TransportError } from "@ethect/core";
+import { Amount, type Hex, Transport, TransportError } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
@@ -27,11 +27,9 @@ import {
   setUp,
 } from "./support.ts";
 
-const gwei = 10n ** 9n;
-
 /** A block with nothing in it: its base fee is over what the keeper has sent with. */
 const emptyBlock = Effect.gen(function* () {
-  yield* Anvil.setNextBlockBaseFeePerGas(50n * gwei);
+  yield* Anvil.setNextBlockBaseFeePerGas(50n * Amount.gwei);
   yield* Anvil.mine();
 });
 
