@@ -4,6 +4,8 @@
  * ```text
  * Tx.send(calls)     one operation of all the calls: they succeed or fail as one
  *   in turn          the operation that puts the account on the chain goes alone  account/first.ts
+ *                    nobody can say whether the bundler has that one: a send that waits for it
+ *                    gives it the same bytes again first
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
  *   sent             the hash of the operation is the handle Tx.wait is given
@@ -34,17 +36,17 @@ import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
 import { arrivalOf, executions, prepared } from "../operation/prepare.ts";
 import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
-import { isSpent, sent } from "../operation/send.ts";
+import { given as givenAgain, isSpent, sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
 import { Paymaster } from "../Paymaster.ts";
 import type { Execution, Options, SmartAccount } from "../SmartAccount.ts";
-import type { Fees } from "../UserOperation.ts";
+import type { Fees, UserOperation } from "../UserOperation.ts";
 import { wrapped } from "./erc6492.ts";
 import * as First from "./first.ts";
 import * as Lanes from "./lanes.ts";
 import { statusOf } from "./status.ts";
 
-/** How long a send waits for the first operation of its account, as long as one is given again. */
+/** How long a send waits for the first operation of its account. */
 const PATIENCE = "2 minutes";
 
 /** The kind of the handles it gives: the id of one is the hash of an operation. */
@@ -153,23 +155,37 @@ const make = Effect.fnUntraced(function* (
     chainId: bundler.chainId,
   });
 
+  /** The first operation of the account, while nobody can say whether the bundler has it. */
+  let doubted: { readonly hash: Hash.Hash; readonly operation: UserOperation } | undefined;
+
+  /** Gives a first operation in doubt to the bundler again, before it is waited for. */
+  const givenFirst = Effect.fnUntraced(function* (hash: Hash.Hash) {
+    if (doubted?.hash !== hash) return;
+    if (yield* givenAgain(entryPoint, doubted.operation)) doubted = undefined;
+  });
+
+  /** Why a send that waited for the first operation was not sent. */
+  const waited = (hash: Hash.Hash) =>
+    new UserOperationRefused({
+      reason: "Deployment",
+      message:
+        doubted?.hash === hash
+          ? `The account ${address} is not there yet, and nobody can say whether its first operation, ${hash}, is on its way. This one waited two minutes for it, and was not sent`
+          : `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
+    });
+
   const { arrival, inTurn, over } = First.make({
     read: arrivalOf(account, bundler.chainId),
     stays: deployment !== undefined,
     ended: (hash) =>
-      settled(handleOf(hash), { errors: [] }, {}).pipe(
+      Effect.andThen(givenFirst(hash), settled(handleOf(hash), { errors: [] }, {})).pipe(
         Effect.catchTags({ TxReverted: () => Effect.void, TxDropped: () => Effect.void }),
         Effect.timeoutOrElse({
           duration: PATIENCE,
-          orElse: () =>
-            Effect.fail(
-              new UserOperationRefused({
-                reason: "Deployment",
-                message: `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
-              }),
-            ),
+          orElse: () => Effect.fail(waited(hash)),
         }),
         Effect.provideService(Sender, sender),
+        Effect.provideService(Bundler, bundler),
       ),
   });
 
@@ -200,8 +216,10 @@ const make = Effect.fnUntraced(function* (
             { concurrency: "unbounded" },
           );
           const operation = yield* sign(account, unsigned);
-          const { hash } = yield* sent(entryPoint, operation, Effect.succeed(since));
-          lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: deploys(operation) });
+          const { hash, doubt } = yield* sent(entryPoint, operation, Effect.succeed(since));
+          const first = deploys(operation);
+          if (first && doubt) doubted = { hash, operation };
+          lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
           return hash;
         }),
         passing,

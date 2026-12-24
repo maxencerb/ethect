@@ -2,7 +2,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option } from "effect";
 import { Bundler, EntryPoint, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { Delegation, Signer, type Transport, Tx } from "../../src/index.ts";
+import { Delegation, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -193,6 +193,75 @@ anvil("The first operation of an account", (it) => {
         yield* TestBundler.bundle;
         yield* Effect.all([Tx.wait(first), Tx.wait(next)]);
       }).pipe(Effect.provide(Mine()), provide);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  /** A bundler that breaks at the first operation, and takes nothing, while `broken` says so. */
+  const breaking = (broken: () => boolean) =>
+    between(
+      (request) => (method, params) =>
+        method === "eth_sendUserOperation" && broken()
+          ? Effect.fail(RpcError.fromWire({ code: -32603, message: "Internal error" }))
+          : request(method, params),
+    );
+
+  it.effect("in doubt, is given to the bundler again by the next send, which goes after it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        // nobody has it, and nobody can say so
+        const first = yield* Tx.submit(giving(token, me));
+        yield* Tx.send(Token(token).transfer(bob, 1n));
+        yield* Tx.wait(first);
+      }).pipe(
+        Effect.provide(Mine()),
+        provide,
+        breaking(() => operations.length === 1),
+        Effect.provide(TestBundler.layer()),
+      );
+      const [first, again, next] = operations;
+      assert.deepStrictEqual(again, first);
+      assert.deepStrictEqual(deploying(operations), [true, true, false]);
+      assert.notStrictEqual(next!.nonce, first!.nonce);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }),
+  );
+
+  it.effect("that nobody has: the next one says that nobody can say, each time", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      let broken = true;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const first = yield* Tx.submit(giving(token, me));
+        assert(first._tag === "Handle");
+        const next = Tx.submit(Token(token).transfer(bob, 1n));
+        for (const times of [2, 3]) {
+          const error = yield* Effect.flip(hurried(next));
+          assert.strictEqual(
+            error.message,
+            `The account ${me} is not there yet, and nobody can say whether its first operation, ${first.id}, is on its way. This one waited two minutes for it, and was not sent`,
+          );
+          assert.strictEqual(operations.length, times);
+        }
+        // the bundler is itself again
+        broken = false;
+        const sent = yield* Effect.forkChild(next);
+        yield* moment;
+        yield* TestBundler.bundle;
+        const last = yield* Fiber.join(sent);
+        yield* TestBundler.bundle;
+        yield* Effect.all([Tx.wait(first), Tx.wait(last)]);
+      }).pipe(
+        Effect.provide(Mine()),
+        provide,
+        breaking(() => broken),
+      );
+      assert.deepStrictEqual(deploying(operations), [true, true, true, true, false]);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
     }).pipe(Effect.provide(Manual)),
   );
