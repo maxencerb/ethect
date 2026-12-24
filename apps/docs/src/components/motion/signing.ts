@@ -292,7 +292,7 @@ export const signing = {
         demo: {
           api: "Keystore.decrypt(file, password)",
           moves: [
-            ["test", ["8192 rounds", "4194304 at most"], "Derived", "Accepted"],
+            ["test", ["65536 rounds", "4194304 at most"], "Derived", "Accepted"],
             ["hash", ["password", "salt"], "Derived", "32 bytes"],
             ["hash", ["16 bytes", "0x4ebb…eb30"], "Mac", "0x5da7…c80c"],
             ["decode", "0x4ebb…eb30", "Key", "Hidden"],

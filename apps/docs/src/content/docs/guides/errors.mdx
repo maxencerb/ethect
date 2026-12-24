@@ -177,8 +177,8 @@ of its class, with its message. A program that writes no failure ships no Schema
 
 `InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
 input fails with, and a program that only parses ships nothing of Schema. `KeystoreError`
-is not one either: a password stays where it is typed. Nor is `AnvilError`: it stays in the test
-that starts anvil.
+is not one either: a file is opened where its password is typed, and the failure stays there.
+Nor is `AnvilError`: it stays in the test that starts anvil.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
