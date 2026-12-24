@@ -123,6 +123,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
   "@ethect/walletconnect": "walletconnect/",
   "@ethect/walletconnect/wallet": "walletconnect/wallet/",
   "@ethect/walletconnect/relay": "walletconnect/relay/",
+  "@ethect/walletconnect/server": "walletconnect/server/",
 };
 
 /** The path of a word list, `@ethect/core/mnemonic/english`, opens a file of this folder. */

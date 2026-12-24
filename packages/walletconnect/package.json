@@ -22,9 +22,11 @@
     ".": "./dist/index.mjs",
     "./wallet": "./dist/wallet.mjs",
     "./relay": "./dist/relay.mjs",
+    "./server": "./dist/server.mjs",
     "./WalletConnect": "./dist/client/WalletConnect.mjs",
     "./wallet/Wallet": "./dist/wallet/Wallet.mjs",
     "./relay/Relay": "./dist/relay/Relay.mjs",
+    "./server/RelayServer": "./dist/server/RelayServer.mjs",
     "./package.json": "./package.json"
   },
   "publishConfig": {

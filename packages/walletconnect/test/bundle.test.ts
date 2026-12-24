@@ -46,7 +46,7 @@ const bundled = async (program: string): Promise<string> => {
 // A bundler runs in each test: it is given time, since the whole suite runs beside it.
 describe("bundle", { timeout: 60_000 }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
-    const entries = ["index", "wallet", "relay"].map(entry);
+    const entries = ["index", "wallet", "relay", "server"].map(entry);
     assert.strictEqual(await bundled(entries.map((from) => `import ${from};`).join("\n")), "");
     const unused = entries.map((from, index) => `import * as Entry${index} from ${from};`);
     assert.strictEqual(await bundled(unused.join("\n")), "");
@@ -131,9 +131,11 @@ describe("bundle", { timeout: 60_000 }, () => {
       ".",
       "./wallet",
       "./relay",
+      "./server",
       "./WalletConnect",
       "./wallet/Wallet",
       "./relay/Relay",
+      "./server/RelayServer",
       "./package.json",
     ]);
   });

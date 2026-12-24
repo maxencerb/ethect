@@ -58,6 +58,9 @@ name it only to change what is around it.
 | `projectId` | `string`, optional | none | Sent when the socket opens, for a relay that asks for one. |
 | `requestTimeout` | a `Duration` input | `"30 seconds"` | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. |
 
+Such a relay is one file away: [`RelayServer`](/walletconnect/server/), for tests, or for an app and a wallet that are
+both yours.
+
 - **The socket opens for the first topic**, and closes when there is nothing left to listen to.
 - **A lost socket is opened again**, for as long as it takes. In a browser, that is at once when the
   network is back, or when the page is in front again after a sleep.
@@ -70,7 +73,8 @@ name it only to change what is around it.
 
 - **Type:** `Layer<Relay>`
 
-A relay in this process, for a program that holds both sides. It opens no socket and keeps nothing on
+A relay in this process, for a program that holds both sides. For two programs, start
+[a relay server](/walletconnect/server/). It opens no socket and keeps nothing on
 a disk. It forgets a message when its time is over, as a real one does.
 
 ## acrossTabs

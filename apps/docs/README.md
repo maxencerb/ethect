@@ -148,7 +148,8 @@ what they need. Open the nearest existing page next to yours and match it.
   types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
   `@ethect/core/testing`, and frame transactions from `@ethect/core/experimental`.
   `WalletConnect` comes from `@ethect/walletconnect`, `Wallet` from `@ethect/walletconnect/wallet`,
-  and `Relay` from `@ethect/walletconnect/relay`. The gates refuse anything else.
+  `Relay` from `@ethect/walletconnect/relay`, and `RelayServer` from
+  `@ethect/walletconnect/server`. The gates refuse anything else.
 - **What is experimental says so** in the first sentence of its page, with what runs it today.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
