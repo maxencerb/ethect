@@ -5,7 +5,7 @@
 import { Data, Effect, Stream } from "effect";
 import type * as Subscription from "../rpc/Subscription.ts";
 import { isGone, isRateLimited } from "../transport/failures.ts";
-import { checkOf } from "../transport/here.ts";
+import { hereOf, onceHere } from "../transport/here.ts";
 import type { Error, Subscriptions } from "../transport/service.ts";
 import { ask } from "./ask.ts";
 import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
@@ -36,14 +36,13 @@ export const opened = <Kind extends Subscription.Any>(
   const encode = encodeParams("eth_subscribe", kind.params);
   const decode = decodeResult("eth_subscribe", kind.item);
   return Stream.unwrap(
-    Effect.map(
-      Effect.andThen(checkOf(subscriptions), ask(encode(trimEnd(args)))),
-      (params: ReadonlyArray<unknown>) =>
-        subscriptions.opened([kind.kind, ...params]).pipe(
-          Stream.catchIf(refusesToPush, () => Stream.fail(new Refused())),
-          // an item that does not read is a failure of the transport, as for a call
-          Stream.map(({ items }) => Stream.mapEffect(items, (item) => ask(decode(item)))),
-        ),
+    Effect.map(ask(encode(trimEnd(args))), (params: ReadonlyArray<unknown>) =>
+      subscriptions.opened([kind.kind, ...params]).pipe(
+        Stream.catchIf(refusesToPush, () => Stream.fail(new Refused())),
+        onceHere(hereOf(subscriptions)),
+        // an item that does not read is a failure of the transport, as for a call
+        Stream.map(({ items }) => Stream.mapEffect(items, (item) => ask(decode(item)))),
+      ),
     ),
   );
 };

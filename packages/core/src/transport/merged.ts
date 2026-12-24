@@ -7,18 +7,20 @@
  * built              every member, with the transport made of them, and closed with it
  * a request          goes where the strategy sends it
  * the first use of   its chain is checked: one on another chain serves no request. A wrap
- * a member           asks nothing: whoever holds it checks it, through it
+ * a member           asks nothing: whoever holds it checks it, through it. One that is made of
+ *                    several checks its own, and is not checked again
  * subscriptions      of several members: held by the first one that can push, then by the
  *                    next one when its connection is lost
  * ```
  */
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { checked } from "./checked.ts";
 import { type Connected, connect, nameOf, named } from "./connector.ts";
-import { heldBy, onceHere } from "./held.ts";
-import { hereBy } from "./here.ts";
+import { gated, heldBy } from "./held.ts";
+import { checking, type Here, hereOf } from "./here.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
+import { remade } from "./through.ts";
 import type { Connector, Member, Needs, ProvidesSome, Request } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
@@ -30,6 +32,8 @@ export interface Assembled {
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
   /** What it pushes with. A transport with none has no `Subscriptions`. */
   readonly subscriptions: Subscriptions["Service"] | undefined;
+  /** Its check, where it makes one. */
+  readonly here?: Here | undefined;
 }
 
 /**
@@ -46,14 +50,14 @@ export const assembled = <R>(
     transports: ReadonlyArray<Transport["Service"]>,
     // of each, in the same order: `undefined` for one that cannot push
     pushers: ReadonlyArray<Subscriptions["Service"] | undefined>,
-  ) => Effect.Effect<Assembled, never, R>,
+  ) => Effect.Effect<Assembled, never, R | Scope.Scope>,
 ): Connected<any, any> => {
   const transport = Layer.effectContext(
     Effect.gen(function* () {
       const built = yield* Effect.forEach(members, (each) =>
         Layer.build(each.transport as Layer.Layer<Transport>),
       );
-      const { request, subscriptions } = yield* assemble(
+      const { request, subscriptions, here } = yield* assemble(
         built.map((context) => Context.get(context, Transport)),
         built.map((context) =>
           Option.getOrUndefined(
@@ -61,9 +65,11 @@ export const assembled = <R>(
           ),
         ),
       );
-      const requests = Context.make(Transport, {
-        request: (method, params) => request({ method, params }),
-      });
+      const service = Transport.of({ request: (method, params) => request({ method, params }) });
+      const requests = Context.make(
+        Transport,
+        here === undefined ? service : checking(service, here),
+      );
       return subscriptions === undefined
         ? requests
         : Context.add(requests, Subscriptions, subscriptions);
@@ -94,24 +100,34 @@ export const merged =
     const connected = members.map((member) => member(chain));
     const names = connected.map(nameOf);
     return assembled(chain, connected, `${kind}(${names.join(", ")})`, (built, pushers) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         // Each member is checked against the chain, the first time it is used.
-        const through = built.map((transport, index) =>
-          checked(chain, names[index]!, transport.request),
-        );
-        const pushing = pushers.flatMap((pusher, index) =>
-          pusher === undefined ? [] : [onceHere(pusher, hereBy(through[index]!))],
-        );
+        const checks = yield* Effect.forEach(built, (transport, index) => {
+          const own = hereOf(transport);
+          return own === undefined
+            ? checked(chain, names[index]!, transport.request)
+            : Effect.succeed({ through: (send: typeof transport.request) => send, here: own });
+        });
+        const pushing = pushers.flatMap((pusher, index) => {
+          if (pusher === undefined) return [];
+          const { through, here } = checks[index]!;
+          return [gated(remade(pusher, through), here)];
+        });
+        /** The members, each asked as `request` says. */
+        const members = (request: (index: number) => Member["request"]) =>
+          strategy(
+            checks.map(({ here }, index) =>
+              checking({ index, name: names[index]!, request: request(index) }, here),
+            ),
+          );
         return {
-          request: strategy(
-            built.map((transport, index): Member => {
-              const send = through[index]!(transport.request);
-              return {
-                index,
-                name: names[index]!,
-                request: ({ method, params }) => send(method, params),
-              };
-            }),
+          request: members((index) => {
+            const send = checks[index]!.through(built[index]!.request);
+            return ({ method, params }) => send(method, params);
+          }),
+          // Nothing is sent: whichever member a request would go to is on the right chain.
+          here: Effect.asVoid(
+            members((index) => () => checks[index]!.here)({ method: "eth_chainId", params: [] }),
           ),
           // A merged transport that has no member to push with has no `Subscriptions`.
           subscriptions: pushing.length === 0 ? undefined : heldBy(pushing),

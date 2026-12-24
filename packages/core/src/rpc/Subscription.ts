@@ -12,7 +12,7 @@ import type { Matching, Named, Unnamed } from "../internal/names.ts";
 import * as Internal from "../internal/overload.ts";
 import type { Overloaded } from "../internal/overload.ts";
 import type * as Method from "./Method.ts";
-import { checkOf } from "../transport/here.ts";
+import { hereOf, onceHere } from "../transport/here.ts";
 import { Subscriptions } from "../transport/service.ts";
 
 /**
@@ -66,8 +66,9 @@ export const make =
         Effect.gen(function* () {
           const subscriptions = yield* Subscriptions;
           const params = yield* encode(args);
-          yield* checkOf(subscriptions);
-          return subscriptions.subscribe([kind, ...params]).pipe(Stream.mapEffect(decode));
+          return subscriptions
+            .subscribe([kind, ...params])
+            .pipe(onceHere(hereOf(subscriptions)), Stream.mapEffect(decode));
         }),
       );
     return Object.assign(open, { kind, params: schema, item }) as Subscription<

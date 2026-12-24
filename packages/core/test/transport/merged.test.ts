@@ -318,12 +318,10 @@ describe("the chain of each member", () => {
         Effect.flip,
       );
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 8453 });
-      assert.strictEqual(
-        error.message,
-        "The transport fallback(custom, custom) given for chain 1 is on chain 8453",
-      );
+      assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 8453");
       // it is not moved on from: the other member was not asked
-      assert.deepStrictEqual([a.calls, b.calls], [["eth_chainId"], []]);
+      assert.deepStrictEqual(a.calls, ["eth_chainId", "eth_chainId", "eth_blockNumber"]);
+      assert.deepStrictEqual(b.calls, []);
     }),
   );
 
@@ -338,11 +336,13 @@ describe("the chain of each member", () => {
         assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
         // what was read of the wrong chain was not given, and nobody was asked in its place
         assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId", "eth_blockNumber"], []]);
-        // it is not asked again, and it fails the same way
+        // the next request asks again, and fails the same way, whatever `when` says
         yield* TestClock.adjust("1 minute");
         assert.strictEqual((yield* Effect.flip(Eth.blockNumber())).message, error.message);
-        assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_blockNumber"]);
-        // whatever `when` says
+        assert.deepStrictEqual(asked(b, c), [2, 0]);
+        // and when the node is on the right chain by then, it is used
+        b.chainId = 1;
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
       }).pipe(
         over(Transport.fallback([a.connector, b.connector, c.connector], { when: () => true })),
       );

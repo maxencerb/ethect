@@ -101,7 +101,7 @@ anvil("several transports as one, against a node", (it) => {
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 31337 });
       assert.match(
         error.message,
-        /^The transport fallback\(.*\) given for chain 1 is on chain 31337$/,
+        /^The transport 127\.0\.0\.1:\d+ given for chain 1 is on chain 31337$/,
       );
     }),
   );

@@ -3,12 +3,13 @@
  * over HTTP, WebSocket and IPC: a fallback then moves on from one that is silent. A wallet has
  * no limit, since its user is thinking, and neither has a subscription once the node took it.
  */
-import { Context, Duration, Effect, Option } from "effect";
+import { Clock, Context, Duration, Effect, Option } from "effect";
 import { TransportError } from "../errors/TransportError.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
 
-const standard = Duration.seconds(30);
+/** The time a node has when nothing is said. */
+export const standard = Duration.seconds(30);
 
 /**
  * How long a node has to answer one request, its body included: 30 seconds by default, and
@@ -26,23 +27,40 @@ export const Timeout: Context.Reference<Duration.Input> = Context.Reference<Dura
   { defaultValue: () => standard },
 );
 
+/**
+ * What the node `name` answers to `method`, in the time whoever asks gives it. With `since`,
+ * the time that passed since then is already spent.
+ */
+export const within = <A>(
+  name: string,
+  method: string,
+  answer: Effect.Effect<A, Error>,
+  since?: number,
+): Effect.Effect<A, Error> =>
+  Effect.flatMap(Timeout, (input) => {
+    const allowed = Option.getOrElse(Duration.fromInput(input), () => standard);
+    if (!Duration.isFinite(allowed)) return answer;
+    const inTime = (duration: Duration.Duration) =>
+      Effect.timeoutOrElse(answer, {
+        duration,
+        orElse: (): Effect.Effect<never, Error> =>
+          Effect.fail(
+            new TransportError({
+              reason: { _tag: "Timeout" },
+              message: `${name} did not answer ${method} within ${Duration.format(allowed)}`,
+            }),
+          ),
+      });
+    return since === undefined
+      ? inTime(allowed)
+      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          inTime(Duration.subtract(allowed, Duration.millis(now - since))),
+        );
+  });
+
 /** A way to send calls to the node `name`, each with the time it has. */
 export const limited =
   (name: string): Through =>
   (request) =>
   (method, params) =>
-    Effect.flatMap(Timeout, (input) => {
-      const duration = Option.getOrElse(Duration.fromInput(input), () => standard);
-      return Duration.isFinite(duration)
-        ? Effect.timeoutOrElse(request(method, params), {
-            duration,
-            orElse: (): Effect.Effect<never, Error> =>
-              Effect.fail(
-                new TransportError({
-                  reason: { _tag: "Timeout" },
-                  message: `${name} did not answer ${method} within ${Duration.format(duration)}`,
-                }),
-              ),
-          })
-        : request(method, params);
-    });
+    within(name, method, request(method, params));

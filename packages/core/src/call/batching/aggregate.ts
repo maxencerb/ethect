@@ -23,8 +23,8 @@ import * as Multicall3 from "./multicall3.ts";
 /** What an aggregate fails with as a whole. */
 export type Failure = Transport.Error | AbiError | CodecError;
 
-/** The failures of a node that did not answer: it was not reached, or not in time. */
-const silent = new Set(["Unreachable", "ConnectionLost", "Timeout", "Closed"]);
+/** The failures of a node that did not answer: not reached, not in time, or on another chain. */
+const silent = new Set(["Unreachable", "ConnectionLost", "Timeout", "WrongChain", "Closed"]);
 
 /**
  * A failure that a smaller request would meet too: the node did not answer, or its server

@@ -351,7 +351,7 @@ describe("Transport.on", () => {
       const { life, layer } = transportOf(base);
       yield* Effect.gen(function* () {
         const first = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
-        const second = yield* Eth.gasPrice().pipe(Transport.on(1), Effect.flip);
+        const second = yield* Transport.chainId.pipe(Transport.on(1), Effect.flip);
         for (const error of [first, second]) {
           assert.strictEqual(error._tag, "TransportError");
           assert.strictEqual(
@@ -359,8 +359,8 @@ describe("Transport.on", () => {
             "The transport custom given for chain 1 is on chain 8453",
           );
         }
-        // what was read of the wrong chain was not given, and nothing more is asked of it
-        assert.deepStrictEqual(base.calls, [["eth_chainId"], ["eth_blockNumber"]]);
+        // what was read of the wrong chain was not given, and the next one asks again
+        assert.deepStrictEqual(base.calls, [["eth_chainId"], ["eth_blockNumber"], ["eth_chainId"]]);
         assert.strictEqual(life.built, 1);
       }).pipe(Effect.provide(Transport.chains([chain(1).pipe(Transport.fromLayer(layer))])));
     }),
@@ -376,13 +376,11 @@ describe("Transport.on", () => {
       yield* Effect.gen(function* () {
         const error = yield* Eth.blockNumber().pipe(Transport.on(1), askedOnce, Effect.flip);
         assert.strictEqual(error, down);
-        // the chain of the transport is still the one it was given for
-        assert.strictEqual(yield* Transport.chainId.pipe(Transport.on(1)), 1);
       }).pipe(Effect.provide(Transport.chains([chain(1).pipe(Transport.fromLayer(away))])));
     }),
   );
 
-  it.effect("the chain id under it is the key, and asks the node nothing", () =>
+  it.effect("the chain id under it is the key, and the node is asked once whether it is", () =>
     Effect.gen(function* () {
       const { base, Chains } = twoChains();
       yield* Effect.gen(function* () {
@@ -392,7 +390,7 @@ describe("Transport.on", () => {
         );
         assert.deepStrictEqual(ids, Array(20).fill(8453));
         assert.strictEqual(yield* Transport.chainId.pipe(Transport.on(8453)), 8453);
-        assert.deepStrictEqual(base.calls, []);
+        assert.deepStrictEqual(base.calls, [["eth_chainId"]]);
       }).pipe(Effect.provide(Chains));
     }),
   );

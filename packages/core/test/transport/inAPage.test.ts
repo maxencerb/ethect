@@ -60,7 +60,7 @@ describe("over HTTP, from a page", () => {
 
       // and one that does not take it is out of reach of the page
       const refusing = BrowserFetch.make(onMainnet);
-      const error = yield* Eth.chainId().pipe(
+      const error = yield* Eth.blockNumber().pipe(
         askedOnce,
         Effect.flip,
         Effect.provide(Transport.bare(traced).pipe(Layer.provide(refusing.layer))),

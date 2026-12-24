@@ -3,111 +3,129 @@
  * and by a merged transport for each of its members. Nothing is asked when it is built.
  *
  * ```text
- * the first request    eth_chainId, asked once for all who come before its answer
+ * the first request    eth_chainId, asked once for all who come before its answer, with the
+ *                      default time and tries. Each waits as long as its own `Timeout` says
  *   a read             leaves with it, and its answer is given once the chain is the right one
  *   anything else      leaves after it: nothing is sent, signed or asked on another chain
  * the right chain      nothing is asked again
- * another chain        the failure of every request but eth_chainId, which says that chain
+ * another chain        the failure of every request but eth_chainId, which says that chain. The
+ *                      next one asks again
  * no such method       the node is not contradicted: its requests go on
  * no answer            the failure of the requests that waited. The next one asks again
+ * the layer released   the question ends with it, and who waits is told
  * ```
  */
-import { Deferred, Effect, Result } from "effect";
+import { Clock, Effect, Exit, Result, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
+import { shared } from "../internal/shared.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
+import { closing } from "./closed.ts";
 import { refusesAll } from "./failures.ts";
+import type { Here } from "./here.ts";
 import { isRead } from "./methods.ts";
 import { mismatch } from "./mismatch.ts";
+import { isNodeFailure } from "./nodeFailure.ts";
 import { type Error, Transport } from "./service.ts";
 import type { Through } from "./through.ts";
+import { within } from "./timeout.ts";
 
 /** Whether a node answered, with an error: it was reached, and spoke for itself. */
 const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
 
 /**
- * A way to send calls to the transport `name`, given for `chain`, whose node is asked its chain
- * with `request`. All that is sent through it shares the one answer.
+ * Whether a node says that it has no `eth_chainId`: it is used unchecked, as a relay is that
+ * takes transactions and nothing else. One in trouble says nothing of its chain.
  */
-export const checked = (
+const cannotSay = (error: Error): boolean =>
+  error._tag === "RpcError" &&
+  (error.reason._tag === "MethodNotFound" ||
+    error.reason._tag === "MethodNotSupported" ||
+    !isNodeFailure(error));
+
+/** What the node said when it was asked. */
+type Said = Result.Result<number, Error>;
+
+/**
+ * The check of the transport `name`, given for `chain`, whose node is asked its chain with
+ * `request`: how calls are sent `through` it, and what waits until the node is known to be
+ * `here`. All of them share the one answer. The question ends with the scope.
+ */
+export const checked = Effect.fnUntraced(function* (
   chain: Chain.Any,
   name: string,
   request: Transport["Service"]["request"],
-): Through => {
-  /** Whether the node said its chain, or said that it cannot: it is not asked again. */
+): Effect.fn.Return<{ readonly through: Through; readonly here: Here }, never, Scope.Scope> {
+  const closed = yield* closing(chain, "before the node said its chain");
+  /** Whether the node said the right chain, or said that it cannot: it is not asked again. */
   let known = false;
-  /** The chain it is on, where it said another one. */
-  let other: number | undefined;
-  /** The one question, for all who are first together. */
-  let asking: Effect.Effect<Result.Result<number, Error>> | undefined;
 
-  /** Asks the question, and gives what waits for its answer. */
-  const asked = Effect.suspend(() => {
-    if (asking !== undefined) return Effect.succeed(asking);
-    const answer = Deferred.makeUnsafe<Result.Result<number, Error>>();
-    asking = Deferred.await(answer);
-    const question = ask(ethChainId()).pipe(
+  /** Why nothing passes, after what the node said. */
+  const refusal = (said: Said): Error | undefined => {
+    if (Result.isSuccess(said)) {
+      return said.success === chain.id ? undefined : mismatch(chain, name, said.success);
+    }
+    return cannotSay(said.failure) ? undefined : said.failure;
+  };
+
+  const asked = shared(
+    ask(ethChainId()).pipe(
       Effect.provideService(Transport, { request }),
+      Effect.raceFirst(closed),
       Effect.result,
-      Effect.flatMap((said) => {
-        if (Result.isSuccess(said)) {
-          known = true;
-          if (said.success !== chain.id) other = said.success;
-        } else if (spoke(said.failure)) {
-          known = true;
-        } else {
-          asking = undefined;
-        }
-        return Deferred.succeed(answer, said);
-      }),
-    );
-    // The question is no caller's own: one who gives up does not take the answer from the others.
-    // It leaves before what comes after it.
-    return Effect.as(Effect.forkDetach(question, { startImmediately: true }), asking);
-  });
-  const answer = Effect.flatten(asked);
+      Effect.tap((said) => Effect.sync(() => void (known = refusal(said) === undefined))),
+    ),
+    (exit) => Exit.isSuccess(exit) && refusal(exit.value) === undefined,
+  );
 
-  /** What the answer means for a request that waited for it. */
-  const passed = (said: Result.Result<number, Error>): Effect.Effect<void, Error> =>
-    other !== undefined
-      ? Effect.fail(mismatch(chain, name, other))
-      : known
+  /** Waits for the answer, for as long as whoever asks has left of its time. */
+  const heard = (answer: Effect.Effect<Said>, since?: number) =>
+    within(name, "eth_chainId", answer, since);
+
+  const passed = (answer: Effect.Effect<Said>, since?: number): Here =>
+    Effect.suspend(() =>
+      known
         ? Effect.void
-        : Effect.fail((said as Result.Failure<number, Error>).failure);
+        : Effect.flatMap(heard(answer, since), (said) => {
+            const error = refusal(said);
+            return error === undefined ? Effect.void : Effect.fail(error);
+          }),
+    );
 
-  return (send) => (method, params) =>
+  const here: Here = Effect.suspend(() =>
+    known ? Effect.void : Effect.flatMap(asked, (answer) => passed(answer)),
+  );
+
+  const through: Through = (send) => (method, params) =>
     Effect.suspend(() => {
-      if (known) {
-        return other === undefined || method === "eth_chainId"
-          ? send(method, params)
-          : Effect.fail(mismatch(chain, name, other));
-      }
+      if (known) return send(method, params);
       // The question is the request: its answer is the one the node gave.
       if (method === "eth_chainId") {
-        return Effect.flatMap(answer, (said) =>
-          Result.isSuccess(said)
-            ? Effect.succeed(`0x${said.success.toString(16)}`)
-            : Effect.fail(said.failure),
+        return Effect.flatMap(
+          Effect.flatMap(asked, (answer) => heard(answer)),
+          (said) =>
+            Result.isSuccess(said)
+              ? Effect.succeed(`0x${said.success.toString(16)}`)
+              : Effect.fail(said.failure),
         );
       }
       if (!isRead(method)) {
-        return Effect.flatMap(answer, (said) =>
-          Effect.andThen(
-            passed(said),
-            Effect.suspend(() => send(method, params)),
-          ),
+        return Effect.andThen(
+          here,
+          Effect.suspend(() => send(method, params)),
         );
       }
-      return Effect.flatMap(asked, (waiting) =>
-        Effect.flatMap(Effect.result(send(method, params)), (got) =>
-          Effect.flatMap(waiting, (said) => {
-            const outcome = Effect.fromResult(got);
-            // Neither was answered: the failure is that of the request.
-            return !known && Result.isFailure(got) && !spoke(got.failure)
-              ? outcome
-              : Effect.andThen(passed(said), outcome);
-          }),
+      return Effect.flatMap(Clock.currentTimeMillis, (since) =>
+        Effect.flatMap(asked, (answer) =>
+          Effect.flatMap(Effect.result(send(method, params)), (got) =>
+            // One that was not answered has its failure: there is nothing to check.
+            Result.isFailure(got) && !spoke(got.failure)
+              ? Effect.fail(got.failure)
+              : Effect.andThen(passed(answer, since), Effect.fromResult(got)),
+          ),
         ),
       );
     });
-};
+
+  return { through, here };
+});

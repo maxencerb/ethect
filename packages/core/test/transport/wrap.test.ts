@@ -12,6 +12,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { flow } from "effect/Function";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { Address, Call, RpcError, Transport, TransportError } from "../../src/index.ts";
@@ -342,7 +343,8 @@ describe("Transport.wrap", () => {
       );
       assert.strictEqual(error._tag, "TransportError");
       assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
-      assert.deepStrictEqual(seen, ["wrap eth_chainId"]);
+      const asked = ["wrap eth_chainId", "wrap eth_chainId", "wrap eth_blockNumber"];
+      assert.deepStrictEqual(seen, asked);
     }),
   );
 
@@ -354,6 +356,9 @@ describe("Transport.wrap", () => {
       a.fails = down;
       yield* Effect.gen(function* () {
         assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), down);
+        // the question is asked as often as by default
+        yield* TestClock.adjust("5 seconds");
+        assert.lengthOf(methods(a), 5);
         a.fails = undefined;
         assert.strictEqual(yield* Eth.blockNumber(), 7n);
       }).pipe(
@@ -361,11 +366,11 @@ describe("Transport.wrap", () => {
         Effect.provide(Transport.layer(chain(1).pipe(a.connector, noting("wrap", seen)))),
       );
       // each time the check of the chain, and the request beside it: as without the wrap
-      const asked = ["eth_chainId", "eth_blockNumber", "eth_chainId", "eth_blockNumber"];
-      assert.deepStrictEqual(methods(a), asked);
+      assert.deepStrictEqual(methods(a).slice(0, 2), ["eth_chainId", "eth_blockNumber"]);
+      assert.deepStrictEqual(methods(a).slice(5), ["eth_chainId", "eth_blockNumber"]);
       assert.deepStrictEqual(
         seen,
-        asked.map((method) => `wrap ${method}`),
+        methods(a).map((method) => `wrap ${method}`),
       );
     }),
   );
@@ -493,7 +498,7 @@ describe("the model of a wrap", () => {
         assert.deepStrictEqual(yield* counts, [
           "1 a.example: 2",
           "1 <redacted>: 0",
-          "1 fallback(a.example, <redacted>): 2",
+          "1 fallback(a.example, <redacted>): 1",
         ]);
         aFails = true;
         assert.strictEqual(yield* Eth.blockNumber(), 11n);
@@ -501,7 +506,7 @@ describe("the model of a wrap", () => {
         assert.deepStrictEqual(yield* counts, [
           "1 a.example: 3",
           "1 <redacted>: 2",
-          "1 fallback(a.example, <redacted>): 3",
+          "1 fallback(a.example, <redacted>): 2",
         ]);
       }).pipe(Effect.provide(Mainnet), Effect.provide(nodes.layer));
     }),

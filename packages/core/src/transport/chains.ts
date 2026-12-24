@@ -8,7 +8,7 @@ import { register } from "../internal/chain.ts";
 import { checked } from "./checked.ts";
 import { closedOf } from "./closed.ts";
 import { type Connected, isConnected, nameOf, nowhere } from "./connector.ts";
-import { checking, hereBy } from "./here.ts";
+import { checking, type Here, hereOf } from "./here.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
@@ -49,9 +49,23 @@ const connected = (chain: Chain.Any): Connected<unknown> =>
   isConnected(chain) ? chain : publicly(chain);
 
 /**
+ * The check a merged transport makes of its members, for who waits for the chain and sends
+ * nothing. It is tried as a request is. Once one member was on the right chain it is done: each
+ * of the others is still checked before anything is sent to it.
+ */
+const checkedOnce = (sent: Through, own: Here): Here => {
+  let known = false;
+  const here = sent(() => own)("eth_chainId", []);
+  return Effect.suspend(() =>
+    known ? Effect.void : Effect.tap(here, () => Effect.sync(() => void (known = true))),
+  );
+};
+
+/**
  * The transport of a chain, as the program is given it. A request that failed is sent again as
  * `Retries` says, and one made after the layer was released fails with that. Its node is asked
- * which chain it is on with the first request, and one on another chain answers none. The chain
+ * which chain it is on with the first request, and one on another chain answers none. A
+ * transport made of several asks that of each of them, and is not asked again here. The chain
  * of the transport is the one it was given for: nobody asks again, and what reads through it
  * knows what the chain says of itself.
  */
@@ -73,8 +87,12 @@ const onChain = (
           Effect.suspend(() => (released ? Effect.fail(closedOf(given)) : request(method, params))),
         );
       const request = sent(inner.request);
-      const through = checked(given, nameOf(given), request);
-      const service = Transport.of({ request: through(request) });
+      const own = hereOf(inner);
+      const { through, here } =
+        own === undefined
+          ? yield* checked(given, nameOf(given), request)
+          : { through: (send: typeof request) => send, here: checkedOnce(sent, own) };
+      const service = checking(Transport.of({ request: through(request) }), here);
       register(service, given);
       const provided = Context.make(Transport, service);
       const pusher = Context.getOption(context as Context.Context<never>, Subscriptions);
@@ -86,7 +104,7 @@ const onChain = (
             Subscriptions,
             checking(
               remade(subscriptions, (call) => through(sent(call))),
-              hereBy(through),
+              own === undefined ? here : Effect.void,
             ),
           ),
       });
