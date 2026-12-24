@@ -1575,6 +1575,25 @@ describe("Tx.wait: over, when a chain proves it", () => {
     }),
   );
 
+  it.effect(
+    "a third one took the nonce, and the node still has the other: that third one is it",
+    () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const C = hashOf(0xcc);
+        replace(node);
+        node.state.transactions.set(C, transaction(C, 5));
+        yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(Tx.wait({ ...said([A], [5]), others: [[C]] }));
+          yield* settle;
+          yield* untilOver(node, waiting);
+          const error = yield* Effect.flip(Fiber.join(waiting));
+          assert.instanceOf(error, Tx.Dropped);
+          assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", B]);
+        }).pipe(node.provide);
+      }),
+  );
+
   it.effect("forgotten at two heads, then its nonce taken: the two are counted apart", () =>
     Effect.gen(function* () {
       const node = scriptedNode();

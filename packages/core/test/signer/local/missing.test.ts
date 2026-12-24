@@ -580,6 +580,35 @@ describe("what a wait says of a nonce, and what is kept there", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("a nonce given back, and one above it is mined: nothing is sent at it", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      node.state.answersIn = 100;
+      node.state.refuses = (raw) => (valueOf(raw) === 7n ? "transaction underpriced" : undefined);
+      const first = yield* Effect.forkChild(Effect.exit(send(set, 7n)));
+      yield* TestClock.adjust(1);
+      const second = yield* Effect.forkChild(send(set, 1n));
+      yield* TestClock.adjust(100);
+      yield* Fiber.join(first);
+      const { hashes, nonces } = yield* Fiber.join(second);
+      assert.deepStrictEqual(nonces, [1]);
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      assert.deepStrictEqual(counter.holes, [0]);
+      // another program filled it
+      yield* told(hashes[0]!, "mined", 1);
+      const third = yield* Effect.forkChild(send(set, 2n));
+      yield* TestClock.adjust(100);
+      assert.deepStrictEqual((yield* Fiber.join(third)).nonces, [2]);
+    }).pipe(
+      node.provide,
+      Effect.provide(
+        Signer.privateKey(keyOf(alice), {
+          nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "leave" }),
+        }),
+      ),
+    );
+  });
+
   it.effect(
     "what is mined at a nonce fills those below it, and nothing is given back there",
     () => {

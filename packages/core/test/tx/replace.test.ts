@@ -743,7 +743,7 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
 
   it.effect("a signer of your own says it with `replace`: it is given all it needs", () =>
     Effect.gen(function* () {
-      const asked: Array<Parameters<NonNullable<Signer.Sender["Service"]["replace"]>>[0]> = [];
+      const asked: Array<Parameters<Signer.Sender["Service"]["replace"]>[0]> = [];
       const hash = `0x${"bb".repeat(32)}` as const;
       const signer = scripted({
         replace: (request) => Effect.sync(() => (asked.push(request), hash)),
@@ -756,6 +756,10 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
         chainId: ANVIL,
         fields: { nonce: 4, gas: 21_000n, gasPrice: 9n },
       });
+      // the fields say the nonce too
+      const { nonces: _, ...unsaid } = whole;
+      yield* Tx.speedUp(unsaid, { fees: { gasPrice: 9n } }).pipe(signer.provide);
+      assert.deepStrictEqual(asked[1], asked[0]);
       // the same bytes again: nothing changed
       const same = scripted({ replace: () => Effect.succeed(whole.hashes[0]!) });
       assert.strictEqual(yield* Tx.speedUp(whole, { fees: {} }).pipe(same.provide), whole);
