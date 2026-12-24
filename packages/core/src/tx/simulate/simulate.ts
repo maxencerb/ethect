@@ -11,7 +11,7 @@
  *   no code                       the executor's answer
  *   code                          eth_simulateV1, or else TxUnsupported "simulation"
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
- *   authorizations                eth_simulateV1: the sender may be one of those that take code
+ *   authorizations, Tx.delegate   eth_simulateV1: the sender may be one of those that take code
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
  * ```
  */
@@ -21,14 +21,17 @@ import { type Call, encode } from "../../call/Call.ts";
 import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
+import { toCode } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Input } from "../../internal/calls.ts";
+import { uncreatable } from "../../internal/fields.ts";
 import * as Address from "../../primitives/Address.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
+import { unsigned } from "../../signer/local/authorizations.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
-import { Options as Sending } from "../options.ts";
+import { Delegating, Options as Sending } from "../options.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
 import * as Executor from "./executor.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
@@ -162,6 +165,23 @@ const settle = <E>(
     },
   );
 
+/**
+ * The same, for a sender that delegates in the first transaction: `Tx.delegate`. Nobody signs for a
+ * simulation, so a state override gives the code, and an authorization that nobody signed adds the
+ * gas of one that is.
+ */
+const delegated = (address: Address.Address, simulated: Simulated): Simulated => {
+  const { from, stateOverride, authorizationList = [] } = simulated;
+  return {
+    ...simulated,
+    stateOverride: {
+      ...stateOverride,
+      [from]: { ...stateOverride?.[from], code: toCode(address) },
+    },
+    authorizationList: [...authorizationList, unsigned(address, 0)],
+  };
+};
+
 // Its types are written with public names alone, helpers of `src/internal/` left out: a program
 // that exports what it gives, with `declaration: true`, has to be able to name every part of it.
 // In each, one call is simulated as the tuple of itself, and the errors are those the calls
@@ -172,8 +192,9 @@ const settle = <E>(
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
  * the zero address; the block and the state are those of `Call.block` and `Call.stateOverride`,
- * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
- * and `Call.unbatched` speak of reads: they do not reach a simulation.
+ * else the latest block and the state of the chain. With `Tx.delegate`, the sender runs the code of
+ * the delegate from the first call on. `Call.from`, `Call.gas`, `Call.blockOverride` and
+ * `Call.unbatched` speak of reads: they do not reach a simulation.
  *
  * ```text
  * service   Transport
@@ -239,12 +260,20 @@ export const simulate: {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
   // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
   const reading = yield* Reading;
-  const answer = yield* answerOf(options?.method, {
+  const asked: Simulated = {
     from: options?.from ?? (yield* Sending).from ?? Address.zero,
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
     authorizationList: options?.authorizationList,
-  });
+  };
+  const delegate = (yield* Delegating)?.(asked.from, 0).address;
+  if (delegate !== undefined && options?.method === "override")
+    return yield* unsupported(hasCode());
+  const simulated = delegate === undefined ? asked : delegated(delegate, asked);
+  const [first] = simulated.calls;
+  const refused = first && uncreatable(first, simulated);
+  if (refused !== undefined) return yield* refused;
+  const answer = yield* answerOf(options?.method, simulated);
   return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
 });

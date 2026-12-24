@@ -479,6 +479,61 @@ anvil("an account that delegates in the transaction of another", (it) => {
   );
 });
 
+anvil("a simulation with Tx.delegate around it", (it) => {
+  const options = { from: alice.address };
+
+  it.effect("runs the calls on an account that has the code: one call, and several", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const set = { to: alice.address, data: Probe.set(5n) } as const;
+      const read = { to: alice.address, data: Probe.value() } as const;
+      const one = yield* Tx.simulate(set, options).pipe(Tx.delegate(probe));
+      // it gives the value it replaces
+      assert.deepStrictEqual(one.results, [0n]);
+      const several = yield* Tx.simulate([set, read], options).pipe(Tx.delegate(probe));
+      assert.deepStrictEqual(several.results, [0n, 5n]);
+      const reverted = yield* Effect.flip(
+        Tx.simulate({ to: alice.address, data: Probe.fail() }, options).pipe(Tx.delegate(probe)),
+      );
+      assert.isTrue(reverted._tag === "TxReverted" && reverted.reason instanceof Failed);
+      assert.strictEqual(yield* delegateOf(alice.address), undefined);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("keeps what else is put on the account, and counts the gas of the authorization", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const read = { to: alice.address, data: Probe.value() } as const;
+      const held = { state: { [word(0n)]: word(7n) } };
+      const measured = { ...options, method: "simulateV1" } as const;
+      const { results, gas } = yield* Tx.simulate(read, {
+        ...measured,
+        stateOverride: { [alice.address]: held },
+      }).pipe(Tx.delegate(probe));
+      assert.deepStrictEqual(results, [7n]);
+      // the same call, on an account that has the code already
+      const already = yield* Tx.simulate(read, {
+        ...measured,
+        stateOverride: { [alice.address]: { ...held, code: Delegation.toCode(probe) } },
+      });
+      assert.isAtLeast(Number(gas[0]! - already.gas[0]!), 12_500);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("refuses what no transaction does, and what would lose the code", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const refusal = (call: Call.Call<any, any>, more?: Tx.SimulateOptions) =>
+        Tx.simulate(call, { ...options, ...more }).pipe(Tx.delegate(probe), Effect.flip);
+      const creation = yield* refusal({ data: "0x6001" });
+      assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason, "creation");
+      const executor = yield* refusal(pay, { method: "override" });
+      assert.strictEqual(executor._tag === "TxUnsupported" && executor.reason, "simulation");
+      assert.include(executor.message, "which the executor would replace");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
 anvil("what an authorization cannot be sent with", (it) => {
   /** The failure of a submit with these fields, and what was asked of the node for it. */
   const refusal = (fields: Tx.Fields, call: Call.Call<any, any, any> = pay) =>
