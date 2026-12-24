@@ -3,7 +3,7 @@
  * before its block and after it. The node is scripted: `replay.anvil.test.ts` runs a real one.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   Address,
@@ -195,10 +195,44 @@ describe("a transaction that reverted, run again before its block and after it",
     Effect.gen(function* () {
       const bare = says(-32000, "execution reverted");
       for (const after of [bare, reverts("0x")]) {
-        const { reason } = yield* failureOf(at(bare, after));
+        const { error, reason } = yield* failureOf(at(bare, after));
         assert.instanceOf(reason, Revert.Unknown);
         assert.strictEqual(reason.data, "0x");
+        assert.isUndefined(error.cause);
       }
+    }),
+  );
+
+  it.effect("reverts with words and no data: the words are the cause, and compared", () =>
+    Effect.gen(function* () {
+      const poor = says(-32000, "execution reverted: ERC20: transfer amount exceeds balance");
+      const { error } = yield* failureOf(at(poor, poor));
+      assert.deepStrictEqual(error.reason, none);
+      assert.instanceOf(error.cause, RpcError.RpcError);
+      assert.strictEqual(
+        error.message,
+        "A call reverted: Reverted without data (the node said: execution reverted: ERC20: transfer amount exceeds balance)",
+      );
+      // beside data, they say nothing more
+      const named = says(3, "execution reverted: Closed", closed);
+      assert.isUndefined((yield* failureOf(at(named, named))).error.cause);
+      const paused = says(-32000, "execution reverted: Pausable: paused");
+      const other = yield* unsure(at(paused, poor));
+      assert.strictEqual(other.reason.replay, "inconclusive");
+      assert.match(other.error.message, /exceeds balance\)$/);
+    }),
+  );
+
+  it.effect("the two are sent together: each is asked while the other one waits", () =>
+    Effect.gen(function* () {
+      const asked = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const;
+      const meet = (mine: 0 | 1): Answer =>
+        Deferred.succeed(asked[mine], undefined).pipe(
+          Effect.andThen(Deferred.await(asked[mine === 0 ? 1 : 0])),
+          Effect.andThen(reverts(taken)),
+        );
+      const { reason } = yield* failureOf(at(meet(0), meet(1)));
+      assert.instanceOf(reason, Taken);
     }),
   );
 
@@ -209,7 +243,7 @@ describe("a transaction that reverted, run again before its block and after it",
       assert.instanceOf(reason.likely, Closed);
       assert.strictEqual(
         error.message,
-        "A call reverted: Most likely: Closed(number: 10, time: 100). Run again before its block and after it, it did not do the same, so this is not sure",
+        "A call reverted: Most likely: Closed(number: 10, time: 100). Run again before its block and after it, it did not do both times what it did in its block, so this is not sure",
       );
     }),
   );
@@ -250,6 +284,97 @@ describe("a transaction that reverted, run again before its block and after it",
       const nothing = yield* unsure(at(passes, noState));
       assert.strictEqual(nothing.reason.replay, "unanswered");
       assert.isFalse("likely" in nothing.reason);
+      assert.lengthOf(nothing.calls, 2);
+    }),
+  );
+});
+
+describe("what the receipt says of a run", () => {
+  const all = { gasUsed: sent.gas };
+  const authorized = {
+    type: "0x4",
+    authorizationList: [
+      { address: to, chainId: "0x1", nonce: "0x0", yParity: "0x0", r: "0x1", s: "0x1" },
+    ],
+  };
+
+  it.effect("it used all its gas, and a revert leaves some: likely at most", () =>
+    Effect.gen(function* () {
+      const twice = at(reverts(taken), reverts(taken));
+      const { reason } = yield* unsure({ ...twice, receipt: all });
+      assert.strictEqual(reason.replay, "inconclusive");
+      assert.instanceOf(reason.likely, Taken);
+      // so does one that has authorizations: what comes back to it is never all it left
+      yield* unsure({ ...twice, receipt: all, transaction: authorized });
+    }),
+  );
+
+  it.effect("it left some, and what halts uses all of it: likely at most", () =>
+    Effect.gen(function* () {
+      const { error, reason } = yield* unsure({ ...at(outOfGas, outOfGas), receipt: {} });
+      assert.strictEqual(reason.replay, "inconclusive");
+      assert.deepStrictEqual(reason.likely, none);
+      assert.match(error.message, /\(the node said: out of gas\)$/);
+    }),
+  );
+
+  it.effect("one of the two is as it says: that one is likely, before its block or after it", () =>
+    Effect.gen(function* () {
+      const left = yield* unsure({ ...at(reverts(taken), outOfGas), receipt: {} });
+      assert.instanceOf(left.reason.likely, Taken);
+      assert.isUndefined(left.error.cause);
+      const used = yield* unsure({ ...at(outOfGas, reverts(taken)), receipt: all });
+      assert.deepStrictEqual(used.reason.likely, none);
+      assert.match(used.error.message, /out of gas/);
+      // the other one passes: what is there is likely
+      const alone = yield* unsure({ ...at(passes, outOfGas), receipt: {} });
+      assert.deepStrictEqual(alone.reason.likely, none);
+    }),
+  );
+
+  it.effect("nothing of a halt that has authorizations: some of its gas comes back", () =>
+    Effect.gen(function* () {
+      const { error } = yield* failureOf({
+        ...at(outOfGas, outOfGas),
+        receipt: {},
+        transaction: authorized,
+      });
+      assert.deepStrictEqual(error.reason, none);
+    }),
+  );
+
+  it.effect("nothing when the gas it was given is not known", () =>
+    Effect.gen(function* () {
+      const { error } = yield* failureOf({
+        ...at(outOfGas, outOfGas),
+        receipt: {},
+        transaction: { type: "0x7f", gas: undefined },
+      });
+      assert.deepStrictEqual(error.reason, none);
+    }),
+  );
+
+  it.effect("nothing on a chain that charges the limit", () =>
+    Effect.gen(function* () {
+      const monad = { transaction: { chainId: "0x8f" } };
+      const { reason } = yield* failureOf({
+        ...at(reverts(taken), reverts(taken)),
+        ...monad,
+        receipt: all,
+      });
+      assert.instanceOf(reason, Taken);
+      const { error } = yield* failureOf({ ...at(outOfGas, outOfGas), ...monad, receipt: {} });
+      assert.deepStrictEqual(error.reason, none);
+    }),
+  );
+
+  it.effect("a halt and a revert with no data are not alike, whatever it says", () =>
+    Effect.gen(function* () {
+      const { reason } = yield* unsure({
+        ...at(reverts("0x"), outOfGas),
+        transaction: { chainId: "0x8f" },
+      });
+      assert.strictEqual(reason.replay, "inconclusive");
     }),
   );
 });
@@ -319,7 +444,10 @@ describe("a run that fails and does not revert", () => {
     Effect.gen(function* () {
       for (const said of words) {
         const halts = says(-32000, said);
-        const { error } = yield* failureOf(at(halts, halts));
+        const { error } = yield* failureOf({
+          ...at(halts, halts),
+          receipt: { gasUsed: sent.gas },
+        });
         assert.deepStrictEqual(error.reason, none, said);
         assert.strictEqual(
           error.message,
@@ -396,16 +524,68 @@ describe("what a node that cannot run it says", () => {
     }),
   );
 
-  it.effect("nothing, for ten seconds: the revert is said", () =>
+  it.effect("nothing, six seconds for one of the two: what the other one said is likely", () =>
     Effect.gen(function* () {
-      const waiting = yield* Effect.forkChild(unsure(at(reverts(taken), Effect.never)));
-      yield* TestClock.adjust("9 seconds");
+      for (const scripted of [at(reverts(taken), Effect.never), at(Effect.never, reverts(taken))]) {
+        const waiting = yield* Effect.forkChild(unsure(scripted));
+        yield* TestClock.adjust("5 seconds");
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        const { error, reason } = yield* Fiber.join(waiting);
+        assert.strictEqual(reason.replay, "unanswered");
+        assert.instanceOf(reason.likely, Taken);
+        assert.isUndefined(error.cause);
+        assert.lengthOf(error.receipts, 1);
+      }
+    }),
+  );
+
+  it.effect("nothing for one, and words for the other: the words are the cause", () =>
+    Effect.gen(function* () {
+      const late = (scripted: Node) =>
+        Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(unsure(scripted));
+          yield* TestClock.adjust("6 seconds");
+          return yield* Fiber.join(waiting);
+        });
+      const halted = yield* late({ ...at(Effect.never, outOfGas), receipt: { gasUsed: sent.gas } });
+      assert.deepStrictEqual(halted.reason.likely, none);
+      assert.match(halted.error.message, /\(the node said: out of gas\)$/);
+      const refused = yield* late(at(busy, Effect.never));
+      assert.instanceOf(refused.error.cause, TransportError.TransportError);
+    }),
+  );
+
+  it.effect("nothing at all: ten seconds, then the revert is said", () =>
+    Effect.gen(function* () {
+      const silent = { ...at(Effect.never, Effect.never), block: Effect.never };
+      const waiting = yield* Effect.forkChild(unsure(silent));
+      yield* TestClock.adjust("4 seconds");
+      yield* TestClock.adjust("5 seconds");
       assert.isUndefined(waiting.pollUnsafe());
       yield* TestClock.adjust("1 second");
-      const { error, reason } = yield* Fiber.join(waiting);
+      const { reason } = yield* Fiber.join(waiting);
       assert.strictEqual(reason.replay, "unanswered");
-      assert.isUndefined(error.cause);
-      assert.lengthOf(error.receipts, 1);
+      assert.isFalse("likely" in reason);
+    }),
+  );
+
+  it.effect("nothing of its block, or of the transaction: four seconds for each", () =>
+    Effect.gen(function* () {
+      const block = yield* Effect.forkChild(
+        failureOf({ ...at(reverts(taken), reverts(taken)), block: Effect.never }),
+      );
+      yield* TestClock.adjust("4 seconds");
+      const { reason, calls } = yield* Fiber.join(block);
+      assert.instanceOf(reason, Taken);
+      assert.deepInclude(calls, [asked, "0x9"]);
+      const transaction = yield* Effect.forkChild(
+        unsure({ ...at(passes, passes), silent: Effect.never }),
+      );
+      yield* TestClock.adjust("4 seconds");
+      const unheard = yield* Fiber.join(transaction);
+      assert.strictEqual(unheard.reason.replay, "unanswered");
+      assert.deepStrictEqual(unheard.calls, []);
     }),
   );
 });
@@ -445,6 +625,28 @@ describe("what a run is asked again for", () => {
       assert.instanceOf(error.reason, Taken);
       assert.lengthOf(calls, 3);
       assert.deepInclude(calls, [asked, "0xa"]);
+    }),
+  );
+
+  it.effect("a value its sender cannot pay: nothing was run, and it is no halt", () =>
+    Effect.gen(function* () {
+      // reth, Base and Mantle
+      const poor = says(-32000, "EVM error: OutOfFunds");
+      const all = { gasUsed: sent.gas };
+      const { error, reason, calls } = yield* unsure({ ...at(poor, poor), receipt: all });
+      assert.strictEqual(reason.replay, "unanswered");
+      assert.isFalse("likely" in reason);
+      assert.match(error.message, /\(the node said: EVM error: OutOfFunds\)$/);
+      assert.lengthOf(calls, 3);
+      const after = yield* unsure(at(reverts(taken), poor));
+      assert.instanceOf(after.reason.likely, Taken);
+    }),
+  );
+
+  it.effect("nothing else: another refusal of the fields is not asked again", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* unsure(at(noState, reverts(taken)));
+      assert.lengthOf(calls, 2);
     }),
   );
 });

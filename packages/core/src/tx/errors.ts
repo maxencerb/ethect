@@ -31,7 +31,9 @@ const sentences = ({ replay, hint }: Unsure, likely: unknown): ReadonlyArray<str
     ];
   }
   if (likely !== undefined) {
-    return ["Run again before its block and after it, it did not do the same, so this is not sure"];
+    return [
+      "Run again before its block and after it, it did not do both times what it did in its block, so this is not sure",
+    ];
   }
   return [
     "It does not revert when it is run again",
@@ -47,7 +49,8 @@ const sentences = ({ replay, hint }: Unsure, likely: unknown): ReadonlyArray<str
  * A transaction reverted in its block, and nobody can say for sure why. It was run again on the
  * state before its block and on the state after it: a reason is given when both revert alike.
  *
- * - `"inconclusive"`: the two did not do the same, or neither reverts.
+ * - `"inconclusive"`: the two did not do the same, neither reverts, or its receipt says that it did
+ *   something else.
  * - `"unanswered"`: the node could not run it both times. It may no longer have that state.
  *
  * It is no Schema: `Err.schema(Tx.Unexplained)` is its Schema, which reads `likely` as a plain
@@ -96,7 +99,8 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /**
    * What the node said of a call that failed and did not revert, such as one
-   * that ran out of gas, or why a transaction could not be run again.
+   * that ran out of gas, of a revert in words and no data, or why a transaction could not be run
+   * again.
    */
   declare readonly cause?: Error;
 

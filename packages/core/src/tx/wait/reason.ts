@@ -7,7 +7,7 @@
  * eth_getBlockByHash(blockHash)                           the time of its block    ┘
  * eth_call({ from, to, data, … }, block - 1, {}, { number, time })                 ┐ sent together
  * eth_call({ from, to, data, …, gasPrice }, block)                                 ┘
- *   what the two say together                                                      ../replay.ts
+ *   what the two and the receipt say together                                      ../replay.ts
  * ```
  *
  * - **The run before** is given the number and the time of its block: most of what a contract looks
@@ -16,9 +16,10 @@
  *   run at no price.
  * - A transaction that does not say what it carries, of a type this library does not know, cannot
  *   be run again.
- * - All of it takes ten seconds at most: the receipt has said what matters.
+ * - All of it takes ten seconds at most: the receipt has said what matters. What is read first has
+ *   four of them, and each run six: what arrived in time counts.
  */
-import { Effect } from "effect";
+import { Effect, Option, Result } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { chainOf } from "../../internal/chain.ts";
 import { chargesLimit } from "../../internal/chargesLimit.ts";
@@ -31,10 +32,11 @@ import type * as TransactionRequest from "../../rpc/shapes/execution/Transaction
 import * as Transport from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
-import { runs, twice, unanswered } from "../replay.ts";
+import { cannotPay, fits, runs, twice, unanswered } from "../replay.ts";
 import { type Carried, carriedBy } from "./carried.ts";
 
-const PATIENCE = "10 seconds";
+/** How long what is read before the two runs may take. */
+const PATIENCE = "4 seconds";
 
 /** What a transaction asks for, as a call that pays nothing, with the lists it came with. */
 const requestOf = (
@@ -51,32 +53,42 @@ const requestOf = (
   ...("blobVersionedHashes" in sent && { blobVersionedHashes: sent.blobVersionedHashes }),
 });
 
-const cannotPay = (error: Transport.Error): boolean => /insufficient funds/i.test(error.message);
-
-/** What the receipt says of a transaction that passes both times it is run again. */
-const hintOf = Effect.fnUntraced(function* (
+/** What a transaction was given and what it used, on a chain that may charge for the limit. */
+const gasOf = Effect.fnUntraced(function* (
   sent: Transaction.Transaction,
-  { gasUsed, transactionIndex }: Receipt.Receipt,
+  { gasUsed }: Receipt.Receipt,
 ) {
   const chain = chainOf(yield* Transport.Transport)?.id ?? ("chainId" in sent && sent.chainId);
-  if (sent.gas === gasUsed && !chargesLimit(chain || undefined)) return "gas" as const;
-  return transactionIndex === 0 ? ("first" as const) : undefined;
+  return {
+    gas: sent.gas,
+    gasUsed,
+    chargesLimit: chargesLimit(chain || undefined),
+    authorizes: "authorizationList" in sent,
+  };
 });
 
-/** Runs a transaction again, before its block and after it. */
-const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
+/** Runs a transaction again, before its block and after it. It never fails. */
+const whyOf = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
   const { blockHash, blockNumber: number, effectiveGasPrice: gasPrice } = receipt;
-  const [sent, block] = yield* Effect.all(
+  const [found, block] = yield* Effect.all(
     [
-      ask(getTransactionByHash(receipt.transactionHash)),
+      Effect.timeoutOption(ask(getTransactionByHash(receipt.transactionHash)), PATIENCE).pipe(
+        Effect.result,
+      ),
       // a block that cannot be read is not pretended
-      Effect.orElseSucceed(ask(getBlockByHash(blockHash, false)), () => null),
+      Effect.timeoutOption(ask(getBlockByHash(blockHash, false)), PATIENCE).pipe(
+        Effect.map(Option.getOrNull),
+        Effect.orElseSucceed(() => null),
+      ),
     ],
     { concurrency: "unbounded" },
   );
+  if (Result.isFailure(found)) return unanswered(found.failure);
+  const sent = Option.getOrNull(found.success);
   const carried = sent === null ? undefined : carriedBy(sent);
   if (sent === null || carried === undefined) return unanswered();
   const request = requestOf(sent, carried);
+  const spent = yield* gasOf(sent, receipt);
   const plainly = runs(request, number - 1n);
   const known = yield* twice(
     block === null
@@ -87,23 +99,14 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
     runs({ ...request, ...(gasPrice != null && { gasPrice }) }, number).pipe(
       Effect.catchIf(cannotPay, () => runs(request, number)),
     ),
+    fits(spent),
   );
   if (known.unsure?.replay !== "inconclusive" || known.data !== undefined) return known;
-  const hint = yield* hintOf(sent, receipt);
-  return { unsure: { ...known.unsure, ...(hint && { hint }) } };
+  // it passes both times
+  const usedAll = spent.gas === spent.gasUsed && !spent.chargesLimit;
+  const hint = usedAll ? "gas" : receipt.transactionIndex === 0 ? "first" : undefined;
+  return { unsure: { ...known.unsure, ...(hint && { hint }) } } satisfies Declared.Known;
 });
-
-/**
- * Why a transaction reverted, as far as a node can say. It never fails, and never waits for long:
- * a node that does not answer leaves the reason unexplained.
- */
-const whyOf = (
-  receipt: Receipt.Receipt,
-): Effect.Effect<Declared.Known, never, Transport.Transport> =>
-  ranAgain(receipt).pipe(
-    Effect.catch((cause) => Effect.succeed(unanswered(cause))),
-    Effect.timeoutOrElse({ duration: PATIENCE, orElse: () => Effect.succeed(unanswered()) }),
-  );
 
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
