@@ -2,6 +2,7 @@
 import { Result } from "effect";
 import { decodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import { layoutOf, type Type } from "../../abi/Type.ts";
+import { string } from "../../abi/types/elementary.ts";
 import { type Fields as Written, struct } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 
@@ -25,6 +26,20 @@ export const fieldsOf = (fields: Written): Fields => {
     names,
     types: names.map((name) => fields[name]!),
     refused: layout?.kind === "invalid" ? new AbiError({ message: layout.reason }) : undefined,
+  };
+};
+
+/**
+ * The fields of an error, by the names its instances have them under: `message` is the error in
+ * words, so a field of that name which is no text of Solidity is `message_`.
+ */
+export const errorFieldsOf = (fields: Written): Fields => {
+  const defined = fieldsOf(fields);
+  const type = fields.message;
+  if (type === undefined || type === string) return defined;
+  return {
+    ...defined,
+    names: defined.names.map((name) => (name === "message" ? "message_" : name)),
   };
 };
 

@@ -20,3 +20,7 @@ export const written = (value: unknown, within: ReadonlyArray<unknown> = []): st
     .map(([name, field]) => `${JSON.stringify(name)}:${written(field, inside)}`);
   return `{${fields.join(",")}}`;
 };
+
+/** A value inside a message: a struct or a list as its text, anything else as it is. */
+export const shown = (value: unknown): string =>
+  typeof value === "object" && value !== null ? written(value) : String(value);

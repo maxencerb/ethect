@@ -159,8 +159,11 @@ class Broken extends Err.make("Broken", { 0: Abi.uint256 }) {}
 - **`new` checks nothing.** An instance is built from decoded data without a check that could
   throw: with fields of their types, it never throws. A value out of range is only refused when
   it is encoded.
-- **A field named `message` is the message.** Such an error has the text the contract gave it.
-  Without one, the message is the error written with its values.
+- **The message is the error with its values.**
+- **A `string` named `message` is the message.** Such an error has the text the contract gave it.
+- **A field named `message` of any other type is `message_`.** The message is words, and the
+  field may be bytes: `ExecutionFailed(uint256 commandIndex, bytes message)` has
+  `error.message_`. `new` takes it under that name, and so does JSON.
 - **A field named `_tag` is dropped.** It is decoded from revert data and kept nowhere: the
   tag is the name of the error, and the field is not written. Give it another name: only the
   order and the types of the fields are in the selector.
