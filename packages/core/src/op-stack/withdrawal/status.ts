@@ -116,11 +116,12 @@ export const status: (
     finality: settings.finality().at(address),
     proofs: settings.proofs(hash).at(address),
   });
-  if (read.finalized) return { _tag: "Finalized" };
+  const readAt = at(read.now);
+  if (read.finalized) return { _tag: "Finalized", readAt };
   const { registry, factory, maturity, finality, proofs } = read;
   const said = Option.all({ registry, factory, maturity, finality, proofs });
   if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal: address });
-  if (read.paused) return { _tag: "Paused" };
+  if (read.paused) return { _tag: "Paused", readAt };
 
   const [gameType, submitters] = yield* Effect.all(
     [
@@ -137,15 +138,16 @@ export const status: (
     (account) => proofOf(withdrawal, portal, account),
     { concurrency: PAGE },
   )).filter((one) => one !== undefined);
-  if (made.some((one) => one.finalized)) return { _tag: "Finalized" };
+  if (made.some((one) => one.finalized)) return { _tag: "Finalized", readAt };
   const taken = made.find((one) => one.taken);
-  if (taken !== undefined) return { _tag: "ReadyToFinalize", proof: taken.proof };
+  if (taken !== undefined) return { _tag: "ReadyToFinalize", readAt, proof: taken.proof };
   const [first] = made
     .filter(({ course }) => course.sound)
     .sort((a, b) => soonest(a.moment, b.moment));
   if (first !== undefined) {
     return {
       _tag: "ChallengePeriod",
+      readAt,
       proof: first.proof,
       ...(first.moment !== undefined && { until: at(first.moment) }),
       resolved: first.course.resolvedAt !== undefined,
@@ -157,9 +159,11 @@ export const status: (
   const refused = fallen !== undefined && { refused: fallen.proof };
   const found = yield* candidates(withdrawal, portal);
   const [game, ...others] = found.games;
-  if (game !== undefined) return { _tag: "ReadyToProve", games: [game, ...others], ...refused };
+  if (game !== undefined)
+    return { _tag: "ReadyToProve", readAt, games: [game, ...others], ...refused };
   return {
     _tag: "WaitingToProve",
+    readAt,
     ...(found.until !== undefined && { until: at(found.until) }),
     ...refused,
   };

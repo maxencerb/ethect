@@ -121,6 +121,7 @@ describe("withdrawals", () => {
   });
 
   it("have a status that a switch goes through, each with what it holds", () => {
+    expectTypeOf<Withdrawal.Status["readAt"]>().toEqualTypeOf<DateTime.Utc>();
     const said = (status: Withdrawal.Status): DateTime.Utc | string | undefined => {
       switch (status._tag) {
         case "WaitingToProve":

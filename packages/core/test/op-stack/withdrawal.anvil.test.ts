@@ -138,10 +138,13 @@ recorded(
     const until = resolved.until!;
     assert.isAbove(Number(until), Number(START + 7n * DAY));
     yield* at(until - 1n);
-    assert.strictEqual((yield* statusOf(withdrawal))._tag, "ChallengePeriod");
+    const early = waitOf(yield* statusOf(withdrawal));
+    // a second is left, on the clock of the chain
+    assert.strictEqual(early.until! - seconds(early.readAt)!, 1n);
     yield* at(until);
     const ready = yield* statusOf(withdrawal);
     assert(ready._tag === "ReadyToFinalize");
+    assert.strictEqual(seconds(ready.readAt), until);
     assert.strictEqual(ready.proof.submitter, alice.address);
 
     // anyone finalises it, with the proof of Alice: what it carries goes to who it is for
@@ -154,7 +157,9 @@ recorded(
       })),
       [{ withdrawalHash: withdrawal.hash, success: true }],
     );
-    assert.deepStrictEqual(yield* statusOf(withdrawal), { _tag: "Finalized" });
+    const over = yield* statusOf(withdrawal);
+    assert.strictEqual(over._tag, "Finalized");
+    assert.isAtLeast(Number(seconds(over.readAt)), Number(until));
 
     const again = yield* Effect.flip(Tx.send(finalize).pipe(Transport.on(mainnet)));
     assert(again._tag === "TxReverted");
@@ -327,7 +332,7 @@ recorded(
     const games = gamesOf(yield* statusOf(withdrawal));
     const { guardian, superchain } = yield* guardianOf(optimism);
     yield* impersonating(mainnet, guardian, Config(superchain).pause(Address.zero));
-    assert.deepStrictEqual(yield* statusOf(withdrawal), { _tag: "Paused" });
+    assert.strictEqual((yield* statusOf(withdrawal))._tag, "Paused");
     const refused = yield* Effect.flip(proven(withdrawal, games));
     assert(refused._tag === "TxReverted");
     assert.strictEqual(

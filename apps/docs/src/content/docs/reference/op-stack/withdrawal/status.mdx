@@ -70,7 +70,9 @@ proves the withdrawal, whoever else did.
 `Withdrawal.Status` is one of six, told apart by `_tag`. `Withdrawal.Status.ReadyToProve` is the
 type of one of them.
 
-| `_tag` | Holds | Means |
+Each has `readAt`, the time of the block of Ethereum it was read in.
+
+| `_tag` | Also holds | Means |
 | --- | --- | --- |
 | `"WaitingToProve"` | `until?`, `refused?` | no claim covers its block yet. `until` is when one should, from the pace of the last ones |
 | `"ReadyToProve"` | `games`, `refused?` | it can be proved, with any of [these](#game). The one that lets it end first is in front |
@@ -85,6 +87,18 @@ type of one of them.
   claim can still be disputed, and a dispute moves `until`.
 - For `WaitingToProve` it is an estimate.
 - On Base, a claim is settled after the one it builds on. If that one is late, `until` is too early.
+
+`readAt` and `until` are on the clock of Ethereum. How long is left is the time between the two. The
+clock of the device can be wrong, and the one of a local chain can be days away:
+
+```ts {6}
+import { DateTime, Duration } from "effect";
+import type { Withdrawal } from "@ethect/core/op-stack";
+
+/** "4 days left" */
+export const left = ({ readAt, until }: Withdrawal.Status.ChallengePeriod) =>
+  until && `${Math.ceil(Duration.toDays(DateTime.distance(readAt, until)))} days left`;
+```
 
 `refused` is the [proof](#proof) that was made already and fell with its claim: the user paid for it,
 and has to prove again. It is the latest one, or the one of `submitter`. It is absent when nobody
@@ -132,8 +146,8 @@ counts can push `until` back. Compare `proof.submitter` with your account to see
 The status as a stream: the first one, then each that differs from the one before. It ends after
 `Finalized`. It asks again every minute, or at each `interval`. `submitter` is the one of `status`.
 
-On OP Mainnet the `finalizableAt` of a game moves with the clock. That alone is no new status:
-`ReadyToProve` comes once, and again when the games change.
+`readAt` moves with the clock and, on OP Mainnet, so does the `finalizableAt` of a game. That alone
+is no new status: `ReadyToProve` comes once, and again when the games change.
 
 ```ts {8}
 import { Effect, Stream } from "effect";
@@ -162,7 +176,7 @@ It fails with what `status` fails with.
   reads the L2, and fails with `WithdrawalUndone`.
 - **Somebody has to settle the game** once its time is over. Whoever runs the chain does, and
   anyone can. Until then the status stays `ChallengePeriod`, and `until` moves on with the clock.
-- **The clock is the one of Ethereum**: the time of its last block.
+- **The clock is the one of Ethereum**: the time of its last block, which is `readAt`.
 - **`Finalized` does not say that the call to the target succeeded.** The event
   `WithdrawalFinalized` does: see
   [whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived).

@@ -119,8 +119,16 @@ export type Status =
   | Status.Finalized;
 
 export declare namespace Status {
+  /** What every status has. */
+  interface Read {
+    /**
+     * The time of the block of the L1 it was read in. The moments of a status are on that clock:
+     * `until` is this long after `readAt`, whatever the clock of the device says.
+     */
+    readonly readAt: DateTime.Utc;
+  }
   /** There is no dispute game to prove it with yet: the L1 has most often not heard of its block. */
-  interface WaitingToProve {
+  interface WaitingToProve extends Read {
     readonly _tag: "WaitingToProve";
     /** When there should be one, from the pace of the last ones. Absent when they do not say. */
     readonly until?: DateTime.Utc;
@@ -128,7 +136,7 @@ export declare namespace Status {
     readonly refused?: Proof;
   }
   /** It can be proved, with any of these games. The one that lets it end first is in front. */
-  interface ReadyToProve {
+  interface ReadyToProve extends Read {
     readonly _tag: "ReadyToProve";
     readonly games: readonly [Game, ...Array<Game>];
     /**
@@ -139,7 +147,7 @@ export declare namespace Status {
     readonly refused?: Proof;
   }
   /** It was proved, and the claim it was proved with can still be disputed, or was settled a moment ago. */
-  interface ChallengePeriod {
+  interface ChallengePeriod extends Read {
     readonly _tag: "ChallengePeriod";
     readonly proof: Proof;
     /**
@@ -152,16 +160,16 @@ export declare namespace Status {
     readonly resolved: boolean;
   }
   /** It can be finalised, with this proof. */
-  interface ReadyToFinalize {
+  interface ReadyToFinalize extends Read {
     readonly _tag: "ReadyToFinalize";
     readonly proof: Proof;
   }
   /** The portal is paused: nothing is proved nor finalised until it is not. */
-  interface Paused {
+  interface Paused extends Read {
     readonly _tag: "Paused";
   }
   /** Done, whether or not the call to its target succeeded. */
-  interface Finalized {
+  interface Finalized extends Read {
     readonly _tag: "Finalized";
   }
 }
@@ -310,15 +318,18 @@ export const status: (
 > = statusOf;
 
 /** A status without what moves with the clock alone. */
-const lasting = (status: Status) =>
-  status._tag === "ReadyToProve"
-    ? { ...status, games: status.games.map((game) => ({ ...game, finalizableAt: undefined })) }
-    : status;
+const lasting = (status: Status) => ({
+  ...status,
+  readAt: undefined,
+  ...(status._tag === "ReadyToProve" && {
+    games: status.games.map((game) => ({ ...game, finalizableAt: undefined })),
+  }),
+});
 
 /**
  * The status of a withdrawal, asked again and again: the first one, then each that differs from
- * the one before. It ends after `Finalized`. The `finalizableAt` of the games moves with the
- * clock, and is no difference.
+ * the one before. It ends after `Finalized`. `readAt` and the `finalizableAt` of the games move with
+ * the clock, and are no difference.
  *
  * ```text
  * service   Call.Reader, Transport, of the L1

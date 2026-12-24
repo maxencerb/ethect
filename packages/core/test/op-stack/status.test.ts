@@ -27,6 +27,9 @@ const withdrawal: Withdrawal.Withdrawal = {
   hash: `0x${"bb".repeat(32)}` as Hash.Hash,
 };
 
+/** The time of the block every read is made in, unless a test moves it. */
+const READ_AT = DateTime.makeUnsafe(Number(NOW) * 1000);
+
 /** The kind of game OP Mainnet trusts, which is about a time, and the kind of Base, about a block. */
 const SUPER = 9;
 const BASE = 621;
@@ -136,7 +139,10 @@ describe("a game is one to prove with", () => {
       assert.deepStrictEqual(placesOf(yield* l1.status(withdrawal)), [5]);
       const none = games.map(() => ({ blacklisted: true }));
       const blocked = L1.make({ type: SUPER, games: none, proofs: [] });
-      assert.deepStrictEqual(yield* blocked.status(withdrawal), { _tag: "WaitingToProve" });
+      assert.deepStrictEqual(yield* blocked.status(withdrawal), {
+        _tag: "WaitingToProve",
+        readAt: READ_AT,
+      });
     }),
   );
 
@@ -234,7 +240,7 @@ describe("the proofs", () => {
         proofs: [{ by: account(1), game: 0, at: NOW - 8n * DAY }],
         finalized: () => l1.asked.includes("provenWithdrawals"),
       });
-      assert.deepStrictEqual(yield* l1.status(withdrawal), { _tag: "Finalized" });
+      assert.deepStrictEqual(yield* l1.status(withdrawal), { _tag: "Finalized", readAt: READ_AT });
     }),
   );
 
@@ -352,6 +358,8 @@ describe("changes", () => {
         seen.map(({ _tag }) => _tag),
         ["ReadyToProve"],
       );
+      // the one that was given is the first, read when the clock moved for the first time
+      assert.strictEqual(seconds(seen[0]!.readAt), NOW + 60n);
       // a stranger's proof is no difference for whoever named an account, and theirs is one
       proofs.push({ by: account(2), game: 0, at: now });
       yield* minutes(2);
