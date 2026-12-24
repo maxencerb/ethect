@@ -1,5 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Tracer } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
   Abi,
@@ -290,6 +301,40 @@ describe("a group", () => {
     }),
   );
 
+  it.effect.each([
+    ["with no window", {}],
+    ["with a window", { window: "20 millis" }],
+  ] as const)("is the reads that wait as long, and are asked again alike: %s", ([, options]) =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const hurried = Effect.provideService(Transport.Timeout, "2 seconds");
+      const once = Effect.provideService(Transport.Retries, { when: () => false });
+      const [a, b, c, d, e, f, g] = reads(7);
+      const reading = yield* Effect.forkChild(
+        Effect.all(
+          // two of each: what the second of a pair is given is equal, and another object
+          [
+            a!,
+            b!,
+            hurried(c!),
+            hurried(d!),
+            once(e!),
+            f!.pipe(Effect.provideService(Transport.Retries, { schedule: Schedule.recurs(1) })),
+            g!,
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.provide(Call.batching(options)), node.provide),
+      );
+      yield* settle;
+      yield* TestClock.adjust("20 millis");
+      assert.deepStrictEqual(yield* Fiber.join(reading), upTo(7));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [3, 2, undefined, undefined],
+      );
+    }),
+  );
+
   it.effect("is per chain under Transport.on", () =>
     Effect.gen(function* () {
       const [one, two] = [FakeNode.make(), FakeNode.make()];
@@ -488,6 +533,9 @@ describe("a group too large, or that fails", () => {
         [401, { _tag: "HttpStatus", status: 401, body: "" }],
         [403, { _tag: "HttpStatus", status: 403, body: "" }],
         [0, { _tag: "ConnectionLost" }],
+        // a smaller one would wait as long again, and nothing answers a transport that is closed
+        [0, { _tag: "Timeout" }],
+        [0, { _tag: "Closed" }],
       ] as const) {
         const refused = new TransportError.TransportError({ reason, message: `refused ${status}` });
         const node = FakeNode.make({ before: () => Effect.fail(refused) });
