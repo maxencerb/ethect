@@ -14,6 +14,7 @@ import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
+import { unanswered } from "../signer/unanswered.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { reverted } from "../tx/declared.ts";
@@ -93,12 +94,6 @@ const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
       ? cause
       : new TxLost({ reason: "unanswered", receipts: [], cause }),
   );
-
-/** A node that did not answer is a signer that cannot be reached. */
-const unreachable = (error: Error) =>
-  error._tag === "RpcError"
-    ? new SignerError({ reason: "Unknown", message: error.message, cause: error })
-    : new SignerError({ reason: "Disconnected", message: error.message });
 
 const noKey = (what: string) =>
   new SignerError({
@@ -241,7 +236,7 @@ const service = (
             hashes,
           } as const;
         }).pipe(
-          Effect.mapError((error) => (error._tag === "SignerError" ? error : unreachable(error))),
+          Effect.mapError((error) => (error._tag === "SignerError" ? error : unanswered(error))),
         ),
       signTransaction: () =>
         Effect.fail(

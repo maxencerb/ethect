@@ -25,7 +25,6 @@ import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
-import { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { Broadcast } from "../../signer/local/broadcast.ts";
 import { deliver, heardAgain, isLost } from "../../signer/local/deliver.ts";
@@ -33,6 +32,7 @@ import { onChain } from "../../signer/local/onChain.ts";
 import * as Refusals from "../../signer/refusals.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import type { Capabilities, Sender } from "../../signer/service.ts";
+import { unanswered } from "../../signer/unanswered.ts";
 import { isGone, isRateLimited } from "../../transport/failures.ts";
 import { type Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
@@ -82,13 +82,9 @@ const unknown = (message: string) => failed("Unknown", message);
 /** How long a chain may give no block before the node is asked again all the same. */
 const QUIET = "4 seconds";
 
-/** What the node could not say, as the failure of the signer that asked. */
+/** Why a status could not be read: the transaction that is known may not be one either. */
 const unreadable = (error: FrameTxInvalid | Error) =>
-  new SignerError({
-    reason: "Unknown",
-    message: error.message,
-    ...(error._tag === "RpcError" && { cause: error }),
-  });
+  error._tag === "FrameTxInvalid" ? unknown(error.message) : unanswered(error);
 
 /** What a signer remembers of a transaction it sent. */
 interface Sent {
