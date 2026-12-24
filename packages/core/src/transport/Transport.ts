@@ -93,8 +93,7 @@ export interface Opened {
 
 /**
  * Where a node is. A `Redacted` URL is a secret, such as one with an API key in it: nothing
- * of it is written in a failure, a log or a span. A plain string is written by its host in a
- * failure, and whole in the spans of the HTTP client.
+ * of it is written in a failure, a log or a span. A plain string is written by its host.
  */
 export type Url = string | Redacted.Redacted<string>;
 
