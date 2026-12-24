@@ -19,6 +19,7 @@ import * as Bytes from "../../src/crypto/bytes.ts";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import * as Trie from "../../src/crypto/Trie.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import { listOf, nested } from "../harness/nested.ts";
 import { packed, pathOf, trie } from "../harness/trie.ts";
 
 const withdrawal: Withdrawal.Withdrawal = {
@@ -263,5 +264,51 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
         const failure = yield* Effect.flip(proving(20, 2).call);
         assert.strictEqual(failure._tag, "WithdrawalNoGame");
       }),
+  );
+});
+
+describe("a storage proof that nests lists deeper than a stack goes", () => {
+  it.effect("is refused, and the failure names the node of the trie", () =>
+    Effect.gen(function* () {
+      const key = getWithdrawalHashStorageSlot({ withdrawalHash: withdrawal.hash });
+      const path = pathOf(key);
+      // a branch, with a leaf inside of it that is on the path and holds the lists
+      const leaf = listOf(Rlp.encode(packed(path.slice(1), true)), nested(10_000));
+      const branch = Array.from({ length: 17 }, (_, digit) =>
+        digit === Number.parseInt(path[0]!, 16) ? leaf : Uint8Array.of(0x80),
+      );
+      const node = toHex(listOf(...branch));
+      const chain = MockChain.make({ length: 3, chainId: 8453 });
+      const { hash } = chain.wireAt(1);
+      // the version of the root that is claimed, and the state root of each block of the mock
+      const zeros = `0x${"00".repeat(32)}` as const;
+      const answer = {
+        address: "0x4200000000000000000000000000000000000016",
+        balance: "0x0",
+        nonce: "0x1",
+        codeHash: hash,
+        storageHash: keccak256(node),
+        accountProof: [],
+        storageProof: [{ key, value: "0x1", proof: [node] }],
+      };
+      const game: Withdrawal.Game = {
+        index: 5n,
+        address: withdrawal.sender,
+        type: 0,
+        root: keccak256(concat([zeros, zeros, keccak256(node), hash] as Array<Hex>)) as Hash.Hash,
+        at: { _tag: "Block", number: 1n },
+      };
+      const failure = yield* Withdrawal.prove(withdrawal, [game]).pipe(
+        Effect.flip,
+        Effect.provideService(Transport.Transport, {
+          request: (method, params) =>
+            method === "eth_getProof"
+              ? Effect.succeed(answer)
+              : chain.transport.request(method, params),
+        }),
+      );
+      assert.strictEqual(failure._tag, "ProofInvalid");
+      assert.include(failure.message, "its node 1 is not RLP");
+    }),
   );
 });
