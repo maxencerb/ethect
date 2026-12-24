@@ -1,0 +1,161 @@
+/**
+ * Coinbase Wallet with a passkey: the wallet at keys.coinbase.com, in a popup the page opens.
+ * The person signs there with their passkey, and the app holds no key.
+ *
+ * It is an EIP-1193 provider like that of a browser wallet: `wallets` puts it in the list, and
+ * `Connection`, `Signer` and `Tx` do not know which one it is.
+ *
+ * ```text
+ * connecting, signing, sending   the popup: a request sealed with keys of this page and of the wallet
+ * the account, its chain         the page, from the store: a reload opens nothing
+ * reads, the status of a batch   the node the wallet named for the chain
+ * ```
+ */
+import { Context, type Duration, Effect, Layer, Stream } from "effect";
+import type { HttpClient } from "effect/http/HttpClient";
+import type { KeyValueStore } from "effect/persistence/KeyValueStore";
+import type * as Chain from "../chain/Chain.ts";
+import { inApp } from "../internal/coinbaseApp.ts";
+import type * as Eip1193 from "../transport/Eip1193.ts";
+import { hostOf } from "../transport/url.ts";
+import { of } from "../wallets/sources.ts";
+import type * as Wallets from "../wallets/Wallets.ts";
+import { codes } from "../internal/rpcCodes.ts";
+import * as Kept from "./kept.ts";
+import * as Popup from "./Popup.ts";
+import * as Provider from "./provider.ts";
+import * as Windows from "./windows.ts";
+
+/** What the wallet is told of the app, and where it is. */
+export interface Options {
+  /** What the wallet shows of the app. */
+  readonly metadata: {
+    readonly name: string;
+    /** The first one is shown. Left out: the wallet shows none. */
+    readonly icons?: ReadonlyArray<string>;
+  };
+  /** The chains of the app. The account starts on the first one. */
+  readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
+  /** Where the wallet is. Default: `https://keys.coinbase.com/connect`. */
+  readonly url?: string;
+  /** How long the popup may take to load before the request fails. Default: 30 seconds. */
+  readonly loadTimeout?: Duration.Input;
+}
+
+/** A request whose popup the browser refused to open. */
+export interface Blocked {
+  /** The method that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"`. */
+  readonly method: string;
+  /** Opens the popup. Run it from a click, and the request goes on. */
+  readonly open: Effect.Effect<void>;
+  /** Gives the request up: whoever waits for it gets `Signer.Rejected`. */
+  readonly cancel: Effect.Effect<void>;
+}
+
+/** The wallet at keys.coinbase.com, as this page talks to it. */
+export class CoinbaseWallet extends Context.Service<
+  CoinbaseWallet,
+  {
+    readonly provider: Eip1193.Provider;
+    /** The request that waits for a click now, `undefined` when none does. */
+    readonly blocked: Stream.Stream<Blocked | undefined>;
+    /** Drops the keys and the account. The wallet is not told: it has no message for it. */
+    readonly disconnect: Effect.Effect<void>;
+    /**
+     * Whether `wallets` lists it. Not on a server, and not in the browser of Coinbase's own app:
+     * `Wallets.browser` has that wallet, as the host of the page.
+     */
+    readonly listed: boolean;
+  }
+>()("@ethect/core/coinbase/CoinbaseWallet") {}
+
+/**
+ * Over the `Popup` in context: a wallet a test controls, or a window of your own. `layer` gives
+ * it the popup of the browser.
+ *
+ * The keys of the page, the account and its chain are kept in the store under
+ * `coinbase/<host of the wallet>`, and read again for each request: another tab may have changed
+ * them. Whoever reads the store can read what the page and the wallet say to each other. They
+ * cannot sign: that takes the person, their passkey, and the popup.
+ */
+export const onPopup = (
+  options: Options,
+): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient> =>
+  Layer.effect(CoinbaseWallet)(
+    Effect.gen(function* () {
+      const { chains, loadTimeout = "30 seconds", metadata } = options;
+      const { url = "https://keys.coinbase.com/connect" } = options;
+      const ids = chains.map((chain) => chain.id);
+      const events = Provider.emitter();
+      const windows = yield* Windows.make({
+        url,
+        loadTimeout,
+        app: { name: metadata.name, icon: metadata.icons?.[0] ?? "", chains: ids },
+      });
+      const { disconnect, provider } = yield* Provider.make({
+        chains: ids,
+        first: chains[0].id,
+        kept: yield* Kept.make(
+          `coinbase/${hostOf(url)}`,
+          Kept.none(chains[0].id),
+          Provider.told(events),
+        ),
+        windows,
+        events,
+      });
+      yield* Effect.addFinalizer(() =>
+        windows.end({ code: codes.Disconnected, message: "The app let go of the wallet" }),
+      );
+      return { provider, blocked: windows.blocked, disconnect, listed: !inApp() };
+    }),
+  );
+
+/**
+ * Over a popup of this browser. Nothing opens until a request needs the person: then
+ * `window.open` comes first, so that a request made in a click is let through.
+ */
+export const layer = (
+  options: Options,
+): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient> =>
+  Layer.effect(CoinbaseWallet)(
+    Effect.map(CoinbaseWallet, (wallet) => ({
+      ...wallet,
+      listed: wallet.listed && typeof window !== "undefined",
+    })),
+  ).pipe(Layer.provide(onPopup(options)), Layer.provide(Popup.browser));
+
+/**
+ * A list of one wallet, `{ id: "com.coinbase.keys", name: "Coinbase Wallet" }`, for
+ * `Wallets.all`. It is empty on a server, and in the browser of Coinbase's own app, where
+ * `Wallets.browser` has the wallet as the host of the page.
+ */
+export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Layer.unwrap(
+  CoinbaseWallet.useSync(({ disconnect, listed, provider }) =>
+    of(
+      listed
+        ? [
+            {
+              // `com.coinbase.wallet` is the extension: two wallets of one id are one in a list
+              id: "com.coinbase.keys",
+              name: "Coinbase Wallet",
+              provider: Effect.succeed(provider),
+              disconnect,
+            },
+          ]
+        : [],
+    ),
+  ),
+);
+
+/**
+ * The request that waits for a click now, `undefined` when none does. A browser refuses a popup
+ * that is not opened in a click: while somebody runs this stream, such a request waits for
+ * `open` or `cancel`. While nobody does, it fails at once.
+ */
+export const blocked: Stream.Stream<Blocked | undefined, never, CoinbaseWallet> = Stream.unwrap(
+  CoinbaseWallet.useSync((wallet) => wallet.blocked),
+);
+
+/** The provider alone, for a program without `Connection`: `Eip1193.layer(provider)`. */
+export const provider: Effect.Effect<Eip1193.Provider, never, CoinbaseWallet> =
+  CoinbaseWallet.useSync((wallet) => wallet.provider);

@@ -1,6 +1,7 @@
-/** The five entry points, and nothing else, as an application's resolver finds them. */
+/** The six entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
 import * as Chains from "@ethect/core/chains";
+import * as Coinbase from "@ethect/core/coinbase";
 import * as Names from "@ethect/core/ens";
 import * as Rpc from "@ethect/core/rpc";
 import * as Testing from "@ethect/core/testing";
@@ -33,10 +34,16 @@ expectType<Same<(typeof Chains)[keyof typeof Chains], Core.Chain.Chain>>();
 // the chains are an entry of their own: the main one has the module that makes one
 expectType<Same<Extract<keyof typeof Core, keyof typeof Chains>, never>>();
 
+// a wallet that is not of the browser is an entry of its own
+expectType<Same<keyof typeof Coinbase, "CoinbaseWallet" | "Popup">>();
+
 expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
 
 expectType<
-  Same<keyof typeof Testing, "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet">
+  Same<
+    keyof typeof Testing,
+    "AnvilNode" | "MockProvider" | "TestCoinbase" | "TestSigner" | "TestWallet"
+  >
 >();

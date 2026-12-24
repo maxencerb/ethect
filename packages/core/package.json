@@ -21,6 +21,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./chains": "./dist/chains.mjs",
+    "./coinbase": "./dist/coinbase.mjs",
     "./ens": "./dist/ens.mjs",
     "./rpc": "./dist/rpc.mjs",
     "./testing": "./dist/testing.mjs",
@@ -53,6 +54,8 @@
     "./CodecError": "./dist/errors/CodecError.mjs",
     "./RpcError": "./dist/errors/RpcError.mjs",
     "./TransportError": "./dist/errors/TransportError.mjs",
+    "./coinbase/CoinbaseWallet": "./dist/coinbase/CoinbaseWallet.mjs",
+    "./coinbase/Popup": "./dist/coinbase/Popup.mjs",
     "./ens/Ens": "./dist/ens/Ens.mjs",
     "./rpc/Method": "./dist/rpc/Method.mjs",
     "./rpc/Subscription": "./dist/rpc/Subscription.mjs",
@@ -104,6 +107,7 @@
     "./rpc/WatchAsset": "./dist/rpc/shapes/wallet/WatchAsset.mjs",
     "./testing/AnvilNode": "./dist/testing/AnvilNode.mjs",
     "./testing/MockProvider": "./dist/testing/MockProvider.mjs",
+    "./testing/TestCoinbase": "./dist/testing/TestCoinbase.mjs",
     "./testing/TestSigner": "./dist/testing/TestSigner.mjs",
     "./testing/TestWallet": "./dist/testing/TestWallet.mjs",
     "./package.json": "./package.json"

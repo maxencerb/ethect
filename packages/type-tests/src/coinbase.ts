@@ -1,0 +1,110 @@
+/** The passkey wallet of Coinbase, as an application puts it in its list of wallets. */
+import {
+  type Address,
+  Connection,
+  type Eip1193,
+  Signer,
+  Transport,
+  type Tx,
+  Wallets,
+} from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
+import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
+import { type Effect, Layer, type Scope, type Stream } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
+import { KeyValueStore } from "effect/persistence";
+import { expectType, type Same } from "./assert.js";
+
+const metadata = { name: "Test dapp", icons: ["https://example.com/icon.png"] };
+
+// --- the layers: what the wallet keeps is in a store, and its reads go over HTTP ---
+type Needs = KeyValueStore.KeyValueStore | HttpClient.HttpClient;
+expectType<
+  Same<
+    ReturnType<typeof CoinbaseWallet.layer>,
+    Layer.Layer<CoinbaseWallet.CoinbaseWallet, never, Needs>
+  >
+>();
+expectType<
+  Same<
+    ReturnType<typeof CoinbaseWallet.onPopup>,
+    Layer.Layer<CoinbaseWallet.CoinbaseWallet, never, Needs | Popup.Popup>
+  >
+>();
+expectType<
+  Same<
+    typeof CoinbaseWallet.wallets,
+    Layer.Layer<Wallets.Wallets, never, CoinbaseWallet.CoinbaseWallet>
+  >
+>();
+
+const Coinbase = CoinbaseWallet.layer({ metadata, chains: [base, mainnet] }).pipe(
+  Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
+);
+
+export const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
+  Layer.provideMerge(Coinbase),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
+);
+// nothing is left to give, and only the node can fail
+expectType<Same<Layer.Services<typeof App>, never>>();
+expectType<Same<Layer.Error<typeof App>, Transport.UnknownChain>>();
+
+export const everything = CoinbaseWallet.layer({
+  metadata,
+  chains: [base],
+  url: "https://keys.example.com/connect",
+  loadTimeout: "10 seconds",
+});
+
+export const renamed = CoinbaseWallet.wallets.pipe(
+  Wallets.map((wallet) => ({ ...wallet, name: "Passkey wallet" })),
+);
+
+// @ts-expect-error an account is on a chain: there is a first one
+CoinbaseWallet.layer({ metadata, chains: [] });
+// @ts-expect-error the wallet shows who asks
+CoinbaseWallet.layer({ chains: [base] });
+
+// --- what a page shows, and the provider alone ---
+expectType<
+  Same<
+    typeof CoinbaseWallet.blocked,
+    Stream.Stream<CoinbaseWallet.Blocked | undefined, never, CoinbaseWallet.CoinbaseWallet>
+  >
+>();
+expectType<Same<CoinbaseWallet.Blocked["open"], Effect.Effect<void>>>();
+expectType<
+  Same<
+    typeof CoinbaseWallet.provider,
+    Effect.Effect<Eip1193.Provider, never, CoinbaseWallet.CoinbaseWallet>
+  >
+>();
+expectType<Same<typeof Popup.browser, Layer.Layer<Popup.Popup>>>();
+expectType<Same<Popup.Blocked["_tag"], "PopupBlocked">>();
+
+// --- a test's wallet ---
+declare const alice: Address.Address;
+export const tested = TestCoinbase.make({
+  accounts: [alice],
+  chains: [base],
+  approve: ({ method }) => method !== "personal_sign",
+  silent: ["eth_requestAccounts"],
+});
+expectType<
+  Same<
+    typeof tested,
+    Effect.Effect<TestCoinbase.TestCoinbase, never, Transport.Transport | Scope.Scope>
+  >
+>();
+expectType<Same<TestCoinbase.TestCoinbase["wallet"], TestWallet.TestWallet>>();
+expectType<
+  Same<TestCoinbase.TestCoinbase["layer"], Layer.Layer<Popup.Popup | HttpClient.HttpClient>>
+>();
+
+// what the wallet cannot do has a reason of its own
+expectType<Same<Extract<Tx.Unsupported["reason"], "creation">, "creation">>();

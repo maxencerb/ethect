@@ -4,7 +4,8 @@
  * errors a call fails with.
  *
  * The JSON-RPC layer underneath, one typed definition per method, is
- * `@ethect/core/rpc`. ENS names are `@ethect/core/ens`.
+ * `@ethect/core/rpc`. ENS names are `@ethect/core/ens`, and the passkey wallet of
+ * Coinbase is `@ethect/core/coinbase`.
  */
 export * as Address from "./primitives/Address.ts";
 export * as Hash from "./primitives/Hash.ts";
