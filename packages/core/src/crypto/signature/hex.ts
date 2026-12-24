@@ -60,7 +60,7 @@ const parse = (signature: unknown): Result.Result<Parsed, SignatureError> => {
 const withParity = ({ r, s, v }: Parsed): Result.Result<Signature, SignatureError> => {
   if (v === undefined) {
     return fail(
-      "Expected 65 bytes, got 64: r and s alone do not say which of two accounts signed. A compact signature (EIP-2098) is read by Signature.fromCompact",
+      "A signature of 64 bytes is r and s, which two accounts can have signed: v says which. A compact one (EIP-2098) is read by Signature.fromCompact",
     );
   }
   const yParity = parities[v];
