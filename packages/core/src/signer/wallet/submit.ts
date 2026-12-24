@@ -38,6 +38,10 @@
  *
  * Whether it takes batches is what `wallet_getCapabilities` says. A wallet that does not say so
  * may have no `wallet_sendCalls` at all, and create contracts: that stays `"atomic"`.
+ *
+ * Transaction fields have no place in a batch, which is said before the wallet is asked. It is
+ * `"atomic"` when each call may go alone with them. It is `"signing"` when a call is a batch alone
+ * too: one of a contract account, or one that asks for a capability.
  */
 import { Effect, Predicate, Random } from "effect";
 import { set } from "../../internal/fields.ts";
@@ -172,8 +176,8 @@ export const make = (
   /** The calls as one batch: a handle. Nothing is asked of a wallet that could not take them. */
   const batch = Effect.fnUntraced(function* (
     request: Submission,
-  ): Effect.fn.Return<Tx.Handle, Failure> {
-    const { calls, capabilities, chainId, from } = request;
+  ): Effect.fn.Return<Tx.Handle, Failure, Transport> {
+    const { calls, capabilities = {}, chainId, from } = request;
     if (calls.length > 1 && !request.atomic) {
       return yield* unsupported(
         "atomic",
@@ -182,11 +186,16 @@ export const make = (
     }
     const stray = fieldsOf(request).flatMap((fields) => Object.keys(set(fields)))[0];
     if (stray !== undefined) {
+      const asks = Object.keys(capabilities).length > 0;
+      if (!asks && (yield* isSmart(request))) {
+        return yield* unsupported(
+          "signing",
+          `The account is a contract, whose wallet decides the fields of the transaction that runs a call: ${stray} is set, and has no place`,
+        );
+      }
       return yield* unsupported(
-        "atomic",
-        isPlain(request)
-          ? `The account is a contract, whose wallet decides the fields of the transaction that runs the call: ${stray} is set, and has no place`
-          : `A batch (EIP-5792) has no place for transaction fields, and ${stray} is set: the wallet decides them`,
+        asks ? "signing" : "atomic",
+        `A batch (EIP-5792) has no place for transaction fields, and ${stray} is set: the wallet decides them`,
       );
     }
     const id = request.id ?? (yield* randomId);
@@ -198,7 +207,7 @@ export const make = (
         chainId,
         atomicRequired: true,
         calls: calls.map(Request.call),
-        ...(capabilities === undefined ? {} : { capabilities }),
+        ...(request.capabilities === undefined ? {} : { capabilities }),
       }),
     ).pipe(
       Effect.map((answer) => answer.id),
@@ -216,6 +225,14 @@ export const make = (
     return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
   });
 
+  /** Whether the account is a contract, whose wallet takes each of its calls as a batch. */
+  const isSmart = Effect.fnUntraced(function* (request: Submission) {
+    return (
+      (yield* isContract(request.from, request.chainId)) &&
+      (yield* atomicOf(request)) === "supported"
+    );
+  });
+
   /**
    * One call: a transaction, or a batch of one for a contract account whose wallet runs calls as
    * one. That wallet then says what became of it.
@@ -223,10 +240,7 @@ export const make = (
   const single = Effect.fnUntraced(function* (
     request: Submission,
   ): Effect.fn.Return<Tx.Pending, Failure, Transport> {
-    const contract = yield* isContract(request.from, request.chainId);
-    return contract && (yield* atomicOf(request)) === "supported"
-      ? yield* batch(request)
-      : yield* one(request);
+    return (yield* isSmart(request)) ? yield* batch(request) : yield* one(request);
   });
 
   return (request) => {

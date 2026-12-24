@@ -309,7 +309,10 @@ or it has forgotten it, and the batch may still be mined. See
   handle of that id is returned, and nothing is sent again.
 - **A batch has no transaction fields.** EIP-5792 has no place for a nonce, a gas limit or
   fees. With one of them set, several calls fail with `TxUnsupported` `"atomic"` before the
-  wallet is asked. So does one call of a contract account.
+  wallet is asked: each may go alone, with its fields.
+- **A contract account takes no transaction fields at all.** Its wallet decides them. One call or
+  several fail with `TxUnsupported` `"signing"`, and so do calls that ask for a capability: each is a
+  batch, alone too.
 - **A contract stays one.** The code of an account is asked before each single call, until it is
   a contract: that answer is kept while the layer lives. A key is asked for again, since the
   first transaction of a smart account may deploy it. The node has 2 seconds. When it fails or
@@ -357,7 +360,7 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"creation"` | `-32602`, for a batch with a call that has no `to`: the wallet deploys nothing there |
-| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
+| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability |
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
 `capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no
