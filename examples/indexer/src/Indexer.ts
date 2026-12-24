@@ -14,15 +14,22 @@ export interface Status extends Source {
 /** After a failure: one second, then twice as long each time, and at most thirty. */
 const patiently = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")]);
 
+/** Deeper than any reorg of the chains that are followed. */
+const REORG = 64n;
+
 /**
- * Where to go on from: the block after the last one saved that is still on the chain. A reorg
- * that happened while nothing was indexing is found here, and what it replaced is read again.
+ * Where to go on from. A reorg that happened while nothing was indexing is found here: the last
+ * block saved that is still on the chain is before it. And `Ev.pages` never goes back before the
+ * block it starts at, so it starts lower than a reorg can reach: `save` replaces what was there.
  */
 const resume = Effect.fn("resume")(function* (source: Source) {
   const { savedBlocks } = yield* Store;
   for (const saved of yield* savedBlocks(source)) {
     const block = yield* Eth.getBlockByNumber(saved.number, false);
-    if (block?.hash === saved.hash) return saved.number + 1n;
+    if (block?.hash === saved.hash) {
+      const start = saved.number + 1n - REORG;
+      return start > source.fromBlock ? start : source.fromBlock;
+    }
   }
   return source.fromBlock;
 });

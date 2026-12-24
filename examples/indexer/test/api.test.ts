@@ -2,6 +2,7 @@ import { assert, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { HttpRouter } from "effect/http";
 import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
 import { deployToken, eventually } from "@ethect/examples-devnet";
 import { Api } from "../src/api.ts";
 import { Indexer } from "../src/Indexer.ts";
@@ -63,6 +64,7 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
             decimals: 6,
             units: "6000000",
             amount: "6",
+            savedBlock: Number(yield* Eth.blockNumber()),
           },
         ]);
 
@@ -72,14 +74,27 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
         for (const [path, culprit] of [
           ["/transfers", "chain"],
           ["/transfers?chain=abc", "chain"],
+          ["/transfers?chain=", "chain"],
+          ["/transfers?chain=-1", "chain"],
+          ["/transfers?chain=1.0", "chain"],
+          ["/transfers?chain=1e0", "chain"],
+          ["/transfers?chain=%201%20", "chain"],
           ["/transfers?chain=1&limit=1.5", "limit"],
           ["/transfers?chain=1&limit=501", "limit"],
           ["/transfers?chain=1&before=abc:1", "before"],
+          ["/transfers?chain=1&before=-1:0", "before"],
+          ["/transfers?chain=1&before=1:1e0", "before"],
           ["/balances/0x12", "0x12"],
         ] as const) {
           const { status, body } = yield* get(path);
           assert.strictEqual(status, 400, path);
           assert.include(body.error, culprit);
+        }
+
+        for (const list of ["/transfers", "/vault-events"]) {
+          const { status, body } = yield* get(`${list}?chain=99`);
+          assert.strictEqual(status, 404, list);
+          assert.include(body.error, "99");
         }
       }).pipe(Effect.provide(indexing([usdc, weth], yield* temporaryDatabase)));
     }).pipe(Transport.on(first)),

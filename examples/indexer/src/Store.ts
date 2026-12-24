@@ -51,10 +51,11 @@ export interface VaultEventRow {
   readonly shares: string;
 }
 
-/** What an account holds of a token, in the smallest unit of the token. */
+/** What an account held of a token at `savedBlock`, in the smallest unit of the token. */
 export interface Balance extends TokenInfo {
   readonly chainId: number;
   readonly token: string;
+  readonly savedBlock: number;
   readonly units: bigint;
 }
 
@@ -213,20 +214,23 @@ const make = Effect.gen(function* () {
 
   /** What an account holds of each contract that is followed: what it received less what it sent. */
   const balances = (account: Address.Address) =>
-    sql<TransferRow & TokenInfo>`
-      SELECT transfers.*, symbol, decimals FROM transfers
+    sql<TransferRow & TokenInfo & { savedBlock: number }>`
+      SELECT transfers.*, symbol, decimals, (
+        SELECT MAX(toBlock) FROM pages WHERE chainId = transfers.chainId AND contract = token
+      ) AS savedBlock
+      FROM transfers
       LEFT JOIN tokens ON tokens.chainId = transfers.chainId AND tokens.address = transfers.token
       WHERE sender = ${account} OR recipient = ${account}`.pipe(
       Effect.map((rows) =>
         Object.values(Array.groupBy(rows, (row) => `${row.chainId}:${row.token}`)).map(
           (moves): Balance => {
-            const [{ chainId, token, symbol, decimals }] = moves;
+            const [{ chainId, token, symbol, decimals, savedBlock }] = moves;
             let units = 0n;
             for (const { sender, recipient, amount } of moves) {
               if (recipient === account) units += BigInt(amount);
               if (sender === account) units -= BigInt(amount);
             }
-            return { chainId, token, symbol, decimals, units };
+            return { chainId, token, symbol, decimals, units, savedBlock };
           },
         ),
       ),

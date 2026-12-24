@@ -1,11 +1,14 @@
-import { Effect, Layer, Schema } from "effect";
+import { Data, Effect, Layer, Schema, SchemaTransformation } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Address } from "@ethect/core";
 import { Indexer } from "./Indexer.ts";
 import { Store } from "./Store.ts";
 
-// `NumberFromString` alone takes `1.5`, and makes NaN of `abc`.
-const Int = Schema.NumberFromString.pipe(Schema.check(Schema.isInt()));
+// Digits and nothing else: `NumberFromString` alone also takes `-1`, `1e0` and an empty text.
+const Int = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^\d+$/)),
+  Schema.decodeTo(Schema.Natural, SchemaTransformation.numberFromString),
+);
 
 /** `21000000:14`: the block and the log index of the last row of the page before. */
 const Place = Schema.TemplateLiteralParser([Int, ":", Int]);
@@ -21,14 +24,21 @@ const ListParams = Schema.Struct({
   ),
 });
 
-const listParams = Effect.map(
-  HttpRouter.schemaParams(ListParams),
-  ({ chain, before, ...params }) => ({
+class NotFollowed extends Data.TaggedError("NotFollowed")<{ readonly message: string }> {}
+
+const listParams = Effect.gen(function* () {
+  const { chain, before, ...params } = yield* HttpRouter.schemaParams(ListParams);
+  const indexer = yield* Indexer;
+  const sources = yield* indexer.status;
+  if (!sources.some(({ chainId }) => chainId === chain)) {
+    return yield* new NotFollowed({ message: `Nothing is followed on chain ${chain}` });
+  }
+  return {
     ...params,
     chainId: chain,
     before: before && { block: before[0], logIndex: before[2] },
-  }),
-);
+  };
+});
 
 // Until the library writes amounts: `BigDecimal.format` gives `1.5e+0` for one with 16 decimals.
 /** Units as text, every digit: `1500000n` with 6 decimals is `1.5`. */
@@ -49,18 +59,21 @@ const page = (
   return HttpServerResponse.json({ rows, next: last ? `${last.block}:${last.logIndex}` : null });
 };
 
-/** What the caller got wrong is a 400 in words. What we got wrong is logged, and is a 500. */
+/** What the caller can get wrong, told in words. What we got wrong is logged, and is a 500. */
+const wrong: Record<string, number | undefined> = { SchemaError: 400, NotFollowed: 404 };
+
 const answer = <E extends { readonly _tag: string; readonly message: string }, R>(
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ) =>
-  Effect.catch(handler, (error) =>
-    error._tag === "SchemaError"
-      ? Effect.succeed(HttpServerResponse.jsonUnsafe({ error: error.message }, { status: 400 }))
-      : Effect.as(
+  Effect.catch(handler, (error) => {
+    const status = wrong[error._tag];
+    return status === undefined
+      ? Effect.as(
           Effect.logError(error),
           HttpServerResponse.jsonUnsafe({ error: "Something failed on our side" }, { status: 500 }),
-        ),
-  );
+        )
+      : Effect.succeed(HttpServerResponse.jsonUnsafe({ error: error.message }, { status }));
+  });
 
 const get = <E extends { readonly _tag: string; readonly message: string }, R>(
   path: HttpRouter.PathInput,

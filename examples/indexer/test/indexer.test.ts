@@ -1,6 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { Erc20, Transport, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { deployToken, eventually } from "@ethect/examples-devnet";
 import { Indexer } from "../src/Indexer.ts";
@@ -32,7 +33,14 @@ layer(TwoChains, { buildPerTest: true, excludeTestServices: true })("the indexer
 
         const store = yield* Store;
         assert.deepStrictEqual(yield* store.balances(ALICE), [
-          { chainId: first.id, token: usdc.address, symbol: "USDC", decimals: 6, units: 115n },
+          {
+            chainId: first.id,
+            token: usdc.address,
+            symbol: "USDC",
+            decimals: 6,
+            units: 115n,
+            savedBlock: Number(yield* Eth.blockNumber()),
+          },
         ]);
         assert.strictEqual(yield* Erc20(usdc.address).balanceOf(ALICE), 115n);
       }).pipe(Effect.provide(indexing([usdc], yield* temporaryDatabase)));
@@ -69,6 +77,24 @@ layer(TwoChains, { buildPerTest: true, excludeTestServices: true })("the indexer
       yield* AnvilNode.reorg(1);
       yield* mint(usdc, ALICE, 3n);
       yield* amountsBecome(1, 3).pipe(run);
+    }).pipe(Transport.on(first)),
+  );
+
+  it.effect("follows a reorg below the block it started again from", () =>
+    Effect.gen(function* () {
+      const usdc = yield* token;
+      const run = Effect.provide(indexing([usdc], yield* temporaryDatabase));
+
+      yield* mint(usdc, ALICE, 1n);
+      yield* mint(usdc, ALICE, 2n);
+      yield* amountsBecome(1, 2).pipe(run);
+      yield* Effect.gen(function* () {
+        yield* mint(usdc, ALICE, 3n);
+        yield* amountsBecome(1, 2, 3);
+        // takes back a block of this run, and one of the run before it
+        yield* AnvilNode.reorg(2);
+        yield* amountsBecome(1);
+      }).pipe(run);
     }).pipe(Transport.on(first)),
   );
 
