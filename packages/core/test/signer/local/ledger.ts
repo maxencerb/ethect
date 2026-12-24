@@ -2,7 +2,7 @@
  * A node with a chain of whole blocks, for what a payment comes to in the end: it mines what waits,
  * takes blocks back, forgets, is late, and says which transactions the chain has.
  */
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Logger } from "effect";
 import { keccak256, parseTransaction } from "viem";
 import { Block, type Hash, type Hex, RpcError, Transport } from "../../../src/index.ts";
 import { refusal } from "../../harness/mockPool.ts";
@@ -76,12 +76,16 @@ export const make = () => {
   const arriving = new Set<bigint>();
   /** The nonces it said were too low. */
   const used = new Set<number>();
+  /** What was logged. */
+  const logs: Array<string> = [];
   let forks = 0;
   const state = {
     /** How long it takes to answer a transaction, in milliseconds. It has it at once. */
     answersIn: 0,
     /** How long a transaction is on its way to it, before that, whoever still waits for the answer. */
     arrivesIn: 0,
+    /** Whether a transaction is lost on its way: the node never has it, and nobody answers. */
+    loses: false,
     /** Whether it counts what waits: one node of several may have none of it. */
     counts: true,
     /** How many of its last blocks it does not know of yet. */
@@ -210,7 +214,7 @@ export const make = () => {
       case "eth_gasPrice":
         return hex(state.base + 1n);
       case "eth_estimateGas":
-        return "0x5208";
+        return "authorizationList" in (first as object) ? "0xb3b0" : "0x5208";
       case "eth_getBlockByNumber":
         return blockOf(first === "latest" ? seen.at(-1) : seen[Number(first)], second === true);
       case "eth_getBlockByHash":
@@ -260,6 +264,7 @@ export const make = () => {
         if (!isHeld && method !== "eth_sendRawTransaction") {
           return Effect.sync(() => answer(method, given));
         }
+        if (state.loses) return Effect.never;
         const raw = given[0] as Hex.Hex;
         const { value } = read(raw);
         arriving.add(value);
@@ -289,6 +294,9 @@ export const make = () => {
     isWaiting: () => pool.size > 0,
     /** What waits at a nonce, whatever is below it. */
     at: (nonce: number) => pool.get(nonce),
+    /** Whether a warning said which nonce the node waits for. */
+    isWarned: () =>
+      logs.some((line) => line.includes(` nonce ${countOf(known())} of ${alice.address}`)),
     /** Whether a nonce is missing below one: the node counts nothing that waits at it. */
     isAboveGap: (nonce: number) => {
       let next = countOf(known());
@@ -349,9 +357,10 @@ export const make = () => {
       return nonce;
     },
     provide: Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         Layer.succeed(Transport.Transport)(transport),
         Layer.succeed(Block.Interval)("2 seconds"),
+        Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
       ),
     ),
   };

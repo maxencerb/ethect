@@ -290,6 +290,17 @@ describe("a send that is cut", () => {
         assert.deepStrictEqual(node.paid(), [press === Tx.cancel ? 0n : 1n, 3n]);
       }),
     );
+
+    on(false, `came after a ${verb} that was cut, and neither arrived: the payment waits`, (node) =>
+      Effect.gen(function* () {
+        const first = yield* go(send(set, 1n));
+        yield* cut(node, press(first, { fees: more }), true);
+        yield* cut(node, send({ ...set, ...more, nonce: 0 }, 2n), true);
+        assert.strictEqual(yield* pays(3n, set), 1);
+        assert.deepStrictEqual(node.paid(), [1n, 3n]);
+        assert.notStrictEqual(yield* go(Tx.speedUp(first, { fees: more })), first);
+      }),
+    );
   }
 
   on(false, "and delegates: what is sent at its second nonce since stays there", (node) =>

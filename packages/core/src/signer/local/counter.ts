@@ -50,6 +50,13 @@ import { type Error, Transport } from "../../transport/service.ts";
 import * as Refusals from "../refusals.ts";
 import { isKnown } from "./deliver.ts";
 
+/** A transaction the node may have. */
+interface Known {
+  readonly hash: Hash.Hash;
+  /** What it does, when a press may replace it. Not what was cut: the program has no pending of it. */
+  readonly content: Hash.Hash | undefined;
+}
+
 /**
  * What was accepted at a nonce. Its signed bytes, to be sent again if the node forgets it, unless
  * it did not go to the node: they are not the node's to have. Nor has it a hash when a program sent
@@ -62,7 +69,7 @@ export type Kept = {
    * What was there before, when this one was cut short: the node may have refused this one, and
    * still have that.
    */
-  readonly before?: ReadonlyArray<Hash.Hash>;
+  readonly before?: ReadonlyArray<Known>;
 } & (
   | {
       readonly hash: Hash.Hash;
@@ -86,13 +93,10 @@ export type Kept = {
 );
 
 /** What left for a node and was cut before its answer, and what it was to replace. */
-interface Cut {
+interface Cut extends Known {
   readonly nonce: number;
   /** How many nonces it takes: its own, and those of its authorizations. */
   readonly count: number;
-  readonly hash: Hash.Hash;
-  /** What it does, when the program has its pending: what was cut was to replace it. */
-  readonly content?: Hash.Hash;
   /** When it was cut, in milliseconds. */
   readonly at: number;
 }
@@ -443,17 +447,22 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
 const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
   sent.get(nonce) ?? taken.get(nonce);
 
-/** The hashes of a transaction, and of what may be there in its place. */
-const hashesOf = (kept: Kept | undefined): ReadonlyArray<Hash.Hash> =>
-  kept === undefined
-    ? []
-    : [...(kept.hash === undefined ? [] : [kept.hash]), ...(kept.before ?? [])];
+/** A transaction, and what may be there in its place. */
+const knownOf = (kept: Kept | undefined): ReadonlyArray<Known> => {
+  if (kept === undefined) return [];
+  const { hash, content, before = [] } = kept;
+  return hash === undefined ? before : [{ hash, content }, ...before];
+};
 
-/** The hashes the node may have at a nonce, of what was sent there from here. */
-export const hashesAt = (counter: Counter, nonce: number): ReadonlyArray<Hash.Hash> => [
-  ...hashesOf(keptAt(counter, nonce)),
-  ...counter.cut.flatMap((cut) => (cut.nonce === nonce ? [cut.hash] : [])),
+/** What the node may have at a nonce, of what was sent there from here. */
+const knownAt = (counter: Counter, nonce: number): ReadonlyArray<Known> => [
+  ...knownOf(keptAt(counter, nonce)),
+  ...counter.cut.filter((cut) => cut.nonce === nonce),
 ];
+
+/** The hashes of what the node may have at a nonce. */
+export const hashesAt = (counter: Counter, nonce: number): ReadonlyArray<Hash.Hash> =>
+  knownAt(counter, nonce).map(({ hash }) => hash);
 
 /**
  * How long what the node said of a transaction is good for: two looks of a wait, in milliseconds.
@@ -636,7 +645,7 @@ const place = <A extends Kept, E, R>(
             if (isInstead) {
               const cut = {
                 ...signed,
-                before: [...hashesOf(before[0]![1]), ...hashesAt(counter, nonce)],
+                before: [...knownOf(before[0]![1]), ...knownAt(counter, nonce)],
               };
               return keep(counter, nonce, cut, count);
             }
@@ -644,17 +653,22 @@ const place = <A extends Kept, E, R>(
             // not: the program wanted this one in its place.
             for (const [at, kept] of before) if (kept !== undefined) counter.sent.set(at, kept);
             const old = nonces.flatMap((at): ReadonlyArray<Cut> => {
-              const { hash, content } = counter.sent.get(at) ?? {};
-              if (hash === undefined) return [];
+              const known = knownOf(counter.sent.get(at));
+              if (known.length === 0) return [];
               const authorized = authorizedIn(counter, at);
               for (const nonce of [at, ...authorized]) counter.sent.delete(nonce);
               const count = 1 + authorized.length;
-              return [
-                { nonce: at, count, hash, at: now, ...(content !== undefined && { content }) },
-              ];
+              return known.map(({ hash, content }) => ({
+                nonce: at,
+                count,
+                hash,
+                content,
+                at: now,
+              }));
             });
             const { hash } = signed;
-            const cut = hash === undefined ? [] : [{ nonce, count, hash, at: now }];
+            const cut =
+              hash === undefined ? [] : [{ nonce, count, hash, content: undefined, at: now }];
             counter.cut = [...counter.cut, ...old, ...cut];
             return;
           }
@@ -723,7 +737,7 @@ export const instead = <A extends Kept, E, R>(
     (kept, at) => {
       if (at < counter.closed || counter.taken.has(at)) return false;
       // a program that sent something itself said nothing of what it is, nor has it what was cut
-      const isIts = ({ content }: { readonly content?: Hash.Hash }) =>
+      const isIts = ({ content }: Pick<Kept, "content"> | Known) =>
         content !== undefined && replaces.includes(content);
       if (kept === undefined) return cutAt(counter, at).every(isIts);
       return at === nonce ? isIts(kept) : "of" in kept && kept.of === nonce;
