@@ -283,6 +283,7 @@ export const make = (
           Effect.sync(() => void added.add(chainId)),
         ),
       ),
+      serve(Wallet.watchAsset, (asked) => Effect.as(asked, true)),
       ...(atomic === "none"
         ? ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
             absent(-32601),

@@ -95,7 +95,7 @@ export const profiles: {
     sources: [
       // a method with no handler, other than eth_*: -32601
       `${RABBY}/src/background/controller/provider/rpcFlow.ts#L67-L92`,
-      // the wallet_* handlers: none of EIP-5792
+      // the wallet_* handlers: none of EIP-5792, and wallet_watchAsset answers nothing
       `${RABBY}/src/background/controller/provider/controller.ts#L1645-L1830`,
     ],
   },

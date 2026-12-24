@@ -369,6 +369,10 @@ anvil("TestWallet like Rabby", (it) => {
           message: `method [${method}] doesn't has corresponding handler`,
         });
       }
+      // a token its user took: no answer
+      const token = { type: "ERC20", options: { address: alice } };
+      const request = { method: "wallet_watchAsset", params: token };
+      assert.isUndefined(yield* Effect.promise(() => wallet.provider.request(request)));
       // what is not EIP-5792 is answered as before
       assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
     }),
