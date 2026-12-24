@@ -168,6 +168,20 @@ describe("RpcError", () => {
     assert.strictEqual(reason(3, "insufficient funds")._tag, "ExecutionReverted");
   });
 
+  it("finds the word in a sentence, and not in the address of an app", () => {
+    const rejected = "Request rejected for origin";
+    assert.strictEqual(reason(-32603, `${rejected} https://revert.finance`)._tag, "InternalError");
+    assert.strictEqual(
+      reason(-32000, `${rejected} https://app.revert.finance`)._tag,
+      "InvalidInput",
+    );
+    assert.strictEqual(
+      reason(-32000, `Transaction reverted, asked by https://revert.finance`)._tag,
+      "ExecutionReverted",
+    );
+    assert.strictEqual(reason(-32000, "Reverted")._tag, "ExecutionReverted");
+  });
+
   it("does not take every server error for a revert", () => {
     assert.strictEqual(reason(-32000, "nonce too low")._tag, "InvalidInput");
     assert.strictEqual(reason(-32015, "VM execution error.", "out of gas")._tag, "ExecutionError");

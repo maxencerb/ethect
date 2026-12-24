@@ -3,6 +3,7 @@
  * classified by what Ethereum knows about its code.
  */
 import { Data, type Duration, Predicate, Schema } from "effect";
+import { REVERT } from "../internal/revertWord.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import * as Hex from "../primitives/Hex.ts";
 
@@ -107,7 +108,6 @@ const saysInWords = (code: number): boolean =>
 // a code of their own, or in the data of a -32015 (Nethermind, OpenEthereum). A bundler answers
 // -32521 for the calls of an operation (ERC-7769).
 const OPERATION_REVERTED = -32521;
-const REVERT = /\brevert(?:ed)?\b/i;
 const isRevert = ({ code, message, data }: Wire): boolean =>
   code === 3 ||
   code === OPERATION_REVERTED ||
