@@ -98,14 +98,28 @@ still runs. The transaction may then be on its way.
 ### A send that is cut
 
 An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left. Your program has
-no hash of it, and the node may have it. The next send asks for it by its hash, beside the count of the
-account:
+no hash of it, and the node may have it. The next send asks for it by its hash
+(`eth_getTransactionByHash`), beside the count of the account:
 
 | The node | The nonce |
 | --- | --- |
-| has it | is used: the next send takes the one after it, and the transaction is kept as any other |
-| does not have it | is given back. The transaction is not sent again: your program may have signed the payment a second time |
-| does not answer | is kept, and the next send fails. It sent nothing |
+| has it | is used: the next send takes the one after it. It is asked for again each time the count is read, until the count is past it |
+| does not have it, three seconds after the cut | is free again: the next send takes it |
+| does not answer | is not given to anybody: the next send fails, and sent nothing |
+
+The signer never sends these bytes again: your program may have signed the payment a second time. The
+same goes for a transaction that the cut one was to replace.
+
+**Do not send the payment again yourself.** On most nodes both are paid: the first one is there, and the
+second one takes the next nonce. To stop waiting without losing the transaction, put the limit
+[on the wait](/reference/tx/sync/#stop-waiting).
+
+A node that never answers this request stops every send. The failure names the nonce. Send at it to go
+on, since only one of the two can be paid:
+
+```text wrap
+The node does not say whether it has 0x5e… (nonce 5), a send that was cut: the method eth_getTransactionByHash does not exist. Nothing else is sent until it does. To go on, send at that nonce with fields: { nonce: 5 }: only one of the two can be paid
+```
 
 ## What the node forgets
 
