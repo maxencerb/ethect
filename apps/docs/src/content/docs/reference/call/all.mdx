@@ -124,6 +124,25 @@ const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address)
 // Effect<ReadonlyArray<bigint>, …>
 ```
 
+### A list in a record
+
+A value of a record may be a list of calls: a price beside the balances of many accounts.
+
+```ts {5-6}
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const holdings = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
+  Call.all({
+    supply: Erc20(token).totalSupply(),
+    balances: users.map((user) => Erc20(token).balanceOf(user)),
+  });
+// Effect<{ readonly supply: bigint; readonly balances: ReadonlyArray<bigint> }, …>
+```
+
+The calls of the list are read with the others, at one block. `Effect.all` around several
+`Call.all` does not promise that. A list goes one level deep, and holds calls: another
+`Call.all`, or any other effect, does not compile there.
+
 ### Each call with its own outcome
 
 By default the first call that fails fails the whole. With `mode: "result"` each call has a
@@ -203,6 +222,7 @@ const same = (token: Address.Address, user: Address.Address) =>
 | --- | --- |
 | a tuple `[a, b]` | `readonly [A, B]` |
 | a record `{ a, b }` | `{ readonly a: A; readonly b: B }` |
+| a record with a list `{ a, list: [b, c] }` | `{ readonly a: A; readonly list: readonly [B, C] }` |
 | an array | `ReadonlyArray<A>` |
 
 Raw bytes give a `Hex.Hex`: the bytes that came back. It fails with the errors every call
@@ -217,7 +237,8 @@ With `mode: "result"`: `Effect<Results, Transport.Error, Call.Reader | Transport
 
 ### calls
 
-- **Type:** a tuple, an array or a record of `Call.View<A, E>` or `Call.Raw`
+- **Type:** a tuple, an array or a record of `Call.View<A, E>` or `Call.Raw`. A value of a
+  record may be an array of them
 
 Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/raw/),
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not

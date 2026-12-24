@@ -97,6 +97,7 @@ const outcomesOf = (
 /**
  * Reads several calls together: a tuple or a record of them. Each is a call that reads,
  * `Erc20(USDC).balanceOf(owner)`, raw bytes (`Call.raw`), or a state read (`Call.blockNumber`).
+ * A value of a record may be a list of them, which gives a list: one level, and no effect.
  * Its options are those of a read, as a second argument or piped (`Call.block(n)`); its key
  * wins.
  *
@@ -149,24 +150,49 @@ export const all: {
     | ReadError,
     Transport.Transport | Reader
   >;
-  <const C extends Readonly<Record<string, View<any, any, any> | Raw>>>(
+  <
+    const C extends Readonly<
+      Record<string, View<any, any, any> | Raw | ReadonlyArray<View<any, any, any> | Raw>>
+    >,
+  >(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [K in keyof C]: C[K] extends View<infer A, any, any> ? A : Hex.Hex },
-    | { readonly [K in keyof C]: C[K] extends View<any, infer E, infer F> ? E | F : never }[keyof C]
+    {
+      readonly [K in keyof C]: C[K] extends infer L extends ReadonlyArray<unknown>
+        ? { readonly [I in keyof L]: L[I] extends View<infer A, any, any> ? A : Hex.Hex }
+        : C[K] extends View<infer A, any, any>
+          ? A
+          : Hex.Hex;
+    },
+    | {
+        readonly [K in keyof C]: (C[K] extends ReadonlyArray<infer U> ? U : C[K]) extends infer V
+          ? V extends View<any, infer E, infer F>
+            ? E | F
+            : never
+          : never;
+      }[keyof C]
     | ReadError,
     Transport.Transport | Reader
   >;
 } = Effect.fnUntraced(function* (
-  calls: Reads | Readonly<Record<string, Internal.Any>>,
+  calls: Reads | Readonly<Record<string, Internal.Any | Reads>>,
   options?: ReadOptions & { readonly mode?: "result" },
 ): Effect.fn.Return<any, any, Transport.Transport | Reader> {
   const { mode, ...read } = options ?? {};
-  const outcomes = yield* outcomesOf(Object.values(calls), read);
+  // the values of a record, one level deep: a list among them is read with the rest
+  const flat = Array.isArray(calls) ? calls : Object.values(calls).flat();
+  const outcomes = yield* outcomesOf(flat, read);
   if (mode === "result") return outcomes;
   // in order: the first call that failed is the failure of the whole
   const values = yield* Effect.forEach(outcomes, Effect.fromResult);
   if (Array.isArray(calls)) return values;
-  return Object.fromEntries(Object.keys(calls).map((key, index) => [key, values[index]]));
+  let index = 0;
+  const next = () => values[index++];
+  return Object.fromEntries(
+    Object.entries(calls).map(([key, call]) => [
+      key,
+      Array.isArray(call) ? call.map(next) : next(),
+    ]),
+  );
 });
