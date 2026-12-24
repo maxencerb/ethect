@@ -26,15 +26,12 @@ const ofAKey: Tx.Transactions = {
   chainId: 1,
 };
 
-/** What is kept after a wallet: the hash it said, and what the node has of it. One deploys. */
-const readAfterAWallet: Tx.Transactions = {
+/** What a signer that signs in the program gives: what each transaction does, as one hash. */
+const withContents: Tx.Transactions = {
   _tag: "Transactions",
   hashes: [hashOf("aa"), hashOf("bb")],
   nonces: [7, 8],
-  calls: [
-    { to: alice, data: "0x", value: 1n },
-    { data: "0x6080", value: 0n },
-  ],
+  contents: [hashOf("dd"), hashOf("ee")],
   from: alice,
   chainId: 1,
 };
@@ -100,9 +97,9 @@ const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
     `{"_tag":"Transactions","hashes":["${AA}"],"nonces":[7],"from":"${ALICE}","chainId":1}`,
   ],
   [
-    "with what each transaction carries",
-    readAfterAWallet,
-    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"nonces":[7,8],"calls":[{"to":"${ALICE}","data":"0x","value":"0x1"},{"data":"0x6080","value":"0x0"}],"from":"${ALICE}","chainId":1}`,
+    "with what each transaction does",
+    withContents,
+    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"nonces":[7,8],"contents":["${hashOf("dd")}","${hashOf("ee")}"],"from":"${ALICE}","chainId":1}`,
   ],
   [
     "of a wallet, with neither",
@@ -120,7 +117,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
   for (const [name, pending] of [
     ["of a key, with what each transaction went out with", ofAKey],
     ["of a wallet, which says the hash alone", ofAWallet],
-    ["of a wallet, with what the node had of it", readAfterAWallet],
+    ["with what each transaction does", withContents],
     ["that is a handle", handle],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {

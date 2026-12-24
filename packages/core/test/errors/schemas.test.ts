@@ -111,8 +111,8 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [
     Tx.Dropped,
-    new Tx.Dropped({ reason: "abandoned", receipts: [] }),
-    { _tag: "TxDropped", reason: "abandoned", receipts: [] },
+    new Tx.Dropped({ reason: "cancelled", receipts: [] }),
+    { _tag: "TxDropped", reason: "cancelled", receipts: [] },
   ],
   [
     Tx.Lost,
@@ -349,7 +349,7 @@ describe("errors and their Schemas", () => {
     const lower = { ...wire, from: BOB.toLowerCase(), to: TOKEN.toLowerCase() };
     const read = Schema.decodeUnknownSync(Err.schema(Tx.Dropped))({
       _tag: "TxDropped",
-      reason: "abandoned",
+      reason: "cancelled",
       receipts: [lower],
     });
     assert.strictEqual(read.receipts[0]?.from, Address.makeUnsafe(BOB));
@@ -785,7 +785,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     ]);
     const failures = [
       new Tx.Reverted({ reason: exceeded, receipts: [] }),
-      new Tx.Dropped({ reason: "abandoned", receipts: [] }),
+      new Tx.Dropped({ reason: "cancelled", receipts: [] }),
       new Tx.Lost({ reason: "unknownBatch", receipts: [] }),
       new Signer.Rejected({ message: "No" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),

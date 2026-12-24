@@ -56,7 +56,7 @@ export const txReverted = once<typeof TxReverted>(() => txRevertedOf([]));
 
 export const txDropped = once<typeof TxDropped>(() =>
   ofClass(TxDropped, "TxDropped", {
-    reason: Schema.Literals(["replaced", "cancelled", "abandoned"]),
+    reason: Schema.Literals(["replaced", "cancelled"]),
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
     receipts: Schema.Array(Receipt.schema),

@@ -1,12 +1,14 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Option } from "effect";
-import { Err, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
+import { Err, Hash, Hex, Signer, Transport, Tx } from "../../src/index.ts";
+import { contentOf } from "../../src/internal/content.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { Alice } from "../signer/local/kit.ts";
 import {
   afterwards,
   aheadOfTime,
@@ -20,6 +22,7 @@ import {
   scripted,
   sendNow,
   setup,
+  TEN_SECONDS,
   TWO_MINUTES,
 } from "./kit.ts";
 
@@ -27,6 +30,19 @@ import {
 const beside = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.forkChild(wait.pipe(quickly));
 
 const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
+
+/** Starts a wait, lets two minutes go by at once, then as many heads as it takes. */
+const givenUp = <A, E>(wait: Effect.Effect<A, E, Transport.Transport>) =>
+  Effect.gen(function* () {
+    const requests = Counting.make();
+    const clock = aheadOfTime();
+    const waiting = yield* beside(wait.pipe(requests.provide, clock.provide));
+    // the two minutes count from when the wait began: it has, once it has looked
+    yield* eventually(() => requests.count("eth_getTransactionByHash") > 0);
+    yield* clock.skip(TWO_MINUTES);
+    yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
+    return yield* Effect.flip(Fiber.join(waiting));
+  });
 
 /** The first two accounts of the node. */
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
@@ -156,16 +172,21 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
     Effect.gen(function* () {
       const requests = Counting.make();
       const transfer = yield* pendingTransfer;
-      const waiting = yield* beside(wait(transfer).pipe(requests.provide));
+      const clock = aheadOfTime();
+      const waiting = yield* beside(wait(transfer).pipe(requests.provide, clock.provide));
       const looked = (times: number) =>
         eventually(() => requests.count("eth_getTransactionCount") === times);
       yield* looked(1);
-      return { ...transfer, requests, waiting, looked };
+      /** The next head, ten seconds after the nonce was first seen taken. */
+      const later = Effect.andThen(clock.skip(TEN_SECONDS), Chain.mine());
+      return { ...transfer, requests, waiting, looked, later };
     });
 
   it.effect("follows a fee bump: the same call under another hash", () =>
     Effect.gen(function* () {
-      const { hash, request, waiting, looked } = yield* waitingOn(({ hash }) => Tx.wait(hash));
+      const { hash, request, waiting, looked, later } = yield* waitingOn(({ hash }) =>
+        Tx.wait(hash),
+      );
       const bumped = yield* Eth.sendTransaction({ ...request, ...more });
       assert.notStrictEqual(bumped, hash);
       yield* Chain.mine();
@@ -173,7 +194,7 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       yield* looked(2);
       yield* aLook;
       assert.isFalse(isDone(waiting));
-      yield* Chain.mine();
+      yield* later;
       const receipt = yield* Fiber.join(waiting);
       assert.strictEqual(receipt.transactionHash, bumped);
       assert.strictEqual(receipt.status, "success");
@@ -182,7 +203,9 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
 
   it.effect("fails with TxDropped, cancelled, when what took its nonce does nothing", () =>
     Effect.gen(function* () {
-      const { alice, hash, nonce, waiting, looked } = yield* waitingOn(({ hash }) => Tx.wait(hash));
+      const { alice, hash, nonce, waiting, looked, later } = yield* waitingOn(({ hash }) =>
+        Tx.wait(hash),
+      );
       // a cancellation: nothing, to yourself, at the same nonce
       const cancel = yield* Eth.sendTransaction({
         from: alice,
@@ -193,7 +216,7 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       });
       yield* Chain.mine();
       yield* looked(2);
-      yield* Chain.mine();
+      yield* later;
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual(
@@ -209,20 +232,21 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
 
   it.effect("with its nonce given and not what it carried: lost, whatever replaced it", () =>
     Effect.gen(function* () {
-      const { request, requests, waiting, looked } = yield* waitingOn(({ alice, hash, nonce }) =>
-        Tx.wait({
-          _tag: "Transactions",
-          hashes: [hash],
-          nonces: [nonce],
-          from: alice,
-          chainId: ANVIL,
-        }),
+      const { request, requests, waiting, looked, later } = yield* waitingOn(
+        ({ alice, hash, nonce }) =>
+          Tx.wait({
+            _tag: "Transactions",
+            hashes: [hash],
+            nonces: [nonce],
+            from: alice,
+            chainId: ANVIL,
+          }),
       );
       // the same call with more fees: nothing says what the first one carried
       const bumped = yield* Eth.sendTransaction({ ...request, ...more });
       yield* Chain.mine();
       yield* looked(2);
-      yield* Chain.mine();
+      yield* later;
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Lost);
       assert.deepStrictEqual([error.reason, error.replacedBy], ["nonceTaken", bumped]);
@@ -240,7 +264,7 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
         _tag: "Transactions",
         hashes: [hash],
         nonces: [nonce],
-        calls: [{ to: bob, data: "0x", value: 1n }],
+        contents: [contentOf({ to: bob, data: "0x", value: 1n })],
         from: alice,
         chainId: ANVIL,
       };
@@ -248,8 +272,8 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       const [receipt] = yield* afterwards(Tx.wait(pending));
       assert.strictEqual(receipt?.transactionHash, bumped);
       // another one: dropped, and it is named
-      const calls = [{ to: bob, data: "0x", value: 2n } as const];
-      const error = yield* Effect.flip(afterwards(Tx.wait({ ...pending, calls })));
+      const contents = [contentOf({ to: bob, data: "0x", value: 2n })];
+      const error = yield* Effect.flip(afterwards(Tx.wait({ ...pending, contents })));
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", bumped]);
       // and with nothing kept but its hash, the node does not know it: nobody can say
@@ -274,26 +298,34 @@ anvil("Tx.wait: what a wallet sent, waited for after a reload", (it) => {
     return { alice, bob, pending: read, request: { from: alice, nonce, ...more } };
   });
 
-  it.effect("sped up in the wallet meanwhile: the receipt of the second one", () =>
-    Effect.gen(function* () {
-      const { bob, pending, request } = yield* stored;
-      const bumped = yield* Eth.sendTransaction({ ...request, to: bob, value: 1n });
-      yield* Chain.mine(5);
-      const [receipt] = yield* afterwards(Tx.wait(pending));
-      assert.notStrictEqual(bumped, pending.hashes[0]);
-      assert.strictEqual(receipt?.transactionHash, bumped);
-    }),
+  it.effect.each([
+    ["sped up", 1n],
+    ["replaced by another call", 2n],
+  ] as const)(
+    "%s in the wallet meanwhile: nobody knows, and the wallet is where to look",
+    ([, value]) =>
+      Effect.gen(function* () {
+        const { bob, pending, request } = yield* stored;
+        yield* Eth.sendTransaction({ ...request, to: bob, value });
+        yield* Chain.mine(5);
+        // the node forgot the hash, which is all a wallet said
+        const error = yield* givenUp(Tx.wait(pending));
+        assert.instanceOf(error, Tx.Lost);
+        assert.isFalse(Tx.isOutcome(error));
+        assert.deepStrictEqual(
+          [error.reason, error.transaction],
+          ["unknownTransaction", pending.hashes[0]],
+        );
+        assert.include(error.message, "look in the wallet before you sign again");
+      }),
   );
 
-  it.effect("cancelled in the wallet meanwhile: over, and it can be signed again", () =>
+  it.effect("mined meanwhile: its receipt", () =>
     Effect.gen(function* () {
-      const { alice, pending, request } = yield* stored;
-      const cancel = yield* Eth.sendTransaction({ ...request, to: alice, value: 0n });
+      const { pending } = yield* stored;
       yield* Chain.mine(5);
-      const error = yield* Effect.flip(afterwards(Tx.wait(pending)));
-      assert.isTrue(Tx.isOutcome(error));
-      assert(error._tag === "TxDropped");
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", cancel]);
+      const [receipt] = yield* Tx.wait(pending).pipe(quickly);
+      assert.strictEqual(receipt?.transactionHash, pending.hashes[0]);
     }),
   );
 });
@@ -349,19 +381,6 @@ anvil("Tx.wait: a hash nobody knows", (it) => {
       assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Tx.Lost);
     }),
   );
-
-  /** Starts a wait, lets two minutes go by at once, then as many heads as it takes. */
-  const givenUp = <A, E>(wait: Effect.Effect<A, E, Transport.Transport>) =>
-    Effect.gen(function* () {
-      const requests = Counting.make();
-      const clock = aheadOfTime();
-      const waiting = yield* beside(wait.pipe(requests.provide, clock.provide));
-      // the two minutes count from when the wait began: it has, once it has looked
-      yield* eventually(() => requests.count("eth_getTransactionByHash") > 0);
-      yield* clock.skip(TWO_MINUTES);
-      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
-      return yield* Effect.flip(Fiber.join(waiting));
-    });
 
   it.effect("so is a transaction that left the pool before the wait began", () =>
     Effect.gen(function* () {
@@ -536,5 +555,60 @@ anvil("Tx.wait: what was submitted", (it) => {
       assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
       assert.strictEqual(receipts[0]?.from, alice);
     }).pipe(Effect.provide(TestSigner.layer({ unattended: true }))),
+  );
+});
+
+anvil("Tx.wait: a transaction that went to a private relay", (it) => {
+  /** Sent where the node does not see it, two minutes and three heads ago. */
+  const unseen = Effect.gen(function* () {
+    const { bob } = yield* users;
+    const signed: Array<Hex.Hex> = [];
+    const hidden = Effect.provideService(Tx.Broadcast, {
+      send: (raw) => {
+        signed.push(raw);
+        return Effect.map(Effect.orDie(Hex.toBytes(raw)), Hash.keccak256);
+      },
+    });
+    const pending = yield* Tx.submit({ to: bob, value: 1n }).pipe(hidden, Effect.provide(Alice));
+    assert(pending._tag === "Transactions");
+    const requests = Counting.make();
+    const clock = aheadOfTime();
+    const waiting = yield* beside(Tx.wait(pending).pipe(requests.provide, clock.provide));
+    const looked = (times: number) =>
+      eventually(() => requests.count("eth_getTransactionCount") === times);
+    yield* looked(1);
+    yield* clock.skip(TWO_MINUTES);
+    for (const times of [2, 3, 4, 5]) {
+      yield* Chain.mine();
+      yield* looked(times);
+    }
+    yield* aLook;
+    assert.isFalse(isDone(waiting));
+    return { pending, raw: signed[0]!, waiting, clock, looked };
+  });
+
+  it.effect("is waited for while its nonce is free, and its block gives its receipt", () =>
+    Effect.gen(function* () {
+      const { pending, raw, waiting } = yield* unseen;
+      yield* Eth.sendRawTransaction(raw);
+      yield* Chain.mine();
+      const [receipt] = yield* Fiber.join(waiting);
+      assert.strictEqual(receipt?.transactionHash, pending.hashes[0]);
+    }),
+  );
+
+  it.effect("is over once another call takes its nonce", () =>
+    Effect.gen(function* () {
+      const { pending, waiting, clock, looked } = yield* unseen;
+      const { from } = pending;
+      const other = yield* Eth.sendTransaction({ from, to: from, value: 0n, nonce: 0 });
+      yield* Chain.mined(other);
+      yield* looked(6);
+      yield* clock.skip(TEN_SECONDS);
+      yield* Chain.mine();
+      const error = yield* Effect.flip(Fiber.join(waiting));
+      assert.instanceOf(error, Tx.Dropped);
+      assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", other]);
+    }),
   );
 });

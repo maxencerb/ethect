@@ -2,7 +2,7 @@
  * What the waits of a transport share. Every wait follows the same heads, so
  * what one asks at a head is the answer for all of them: it is asked once.
  */
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Exit } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { type Error, Transport } from "../../transport/service.ts";
@@ -49,7 +49,8 @@ const answersAt = ({ asked }: Shared, head: Hash.Hash) => {
 
 /**
  * Asks something at a head, once for every wait of the transport: the first to
- * ask sends the request, and the others get its answer.
+ * ask sends the request, and the others get its answer. A failure is no answer:
+ * those that wait for it get it, and whoever asks next sends the request again.
  */
 export const once = <A>(
   head: Block.Head,
@@ -65,7 +66,10 @@ export const once = <A>(
     // The request is no wait's own: one that ends does not take the answer from the others.
     return ask.pipe(
       Effect.provideService(Transport, transport),
-      Effect.onExit((exit) => Deferred.done(answer, exit)),
+      Effect.onExit((exit) => {
+        if (Exit.isFailure(exit)) answers.delete(name);
+        return Deferred.done(answer, exit);
+      }),
       Effect.forkDetach,
       Effect.andThen(Deferred.await(answer)),
     );

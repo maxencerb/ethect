@@ -69,26 +69,29 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
 }
 
 /**
- * What was sent will not be mined, and that is certain: signing again sends it once.
+ * What was sent will not be mined, and a chain proves it: another transaction took its nonce, in a
+ * block as deep as `confirmations` asks. What `receipts` does not show as a success can be signed
+ * again, and is then sent once.
  *
- * - `"replaced"`: another transaction took its nonce, and does something else.
+ * - `"replaced"`: what took its nonce does something else.
  * - `"cancelled"`: what took its nonce does nothing: no ether and no data, to the account itself.
- * - `"abandoned"`: the wallet says it gave up on the batch.
  *
  * It is no Schema: `Err.schema(Tx.Dropped)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
  */
 export class TxDropped extends Data.TaggedError("TxDropped")<{
-  readonly reason: "replaced" | "cancelled" | "abandoned";
-  /** Its hash. Absent for a batch, which has none. */
+  readonly reason: "replaced" | "cancelled";
+  /** Its hash. Absent for a handle, which has none. */
   readonly transaction?: Hash.Hash;
-  /** What took its nonce, and is in a block. Absent for a batch alone. */
+  /** What took its nonce, and is in a block. Absent for a handle. */
   readonly replacedBy?: Hash.Hash;
-  /** What was mined before it. */
+  /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
 }> {
   override get message(): string {
-    if (this.reason === "abandoned") return "The wallet gave up on the batch";
+    if (this.transaction === undefined) {
+      return "What was submitted was replaced: something else took its nonce";
+    }
     return this.reason === "cancelled"
       ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
       : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;
@@ -103,7 +106,7 @@ const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it`;
   }
   if (replacedBy !== undefined) {
-    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that is the same call`;
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that one does the same`;
   }
   return cause === undefined
     ? `The nonce of the transaction ${transaction} is taken, and what took it was not found`
@@ -115,9 +118,9 @@ const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string
  * another hash, sped up in the wallet. Signing again may send it twice: look in the wallet first.
  *
  * - `"unknownTransaction"`: the node never heard of the transaction, or forgot it.
- * - `"nonceTaken"`: another transaction took its nonce, and which one, or what that one does, is
- *   not known.
- * - `"unknownBatch"`: the signer does not know the batch, or cannot be asked for one.
+ * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
+ *   does the same.
+ * - `"unknownBatch"`: the signer does not know the batch, gave up on it, or cannot be asked for one.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -126,9 +129,9 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   readonly reason: "unknownTransaction" | "nonceTaken" | "unknownBatch";
   /** Its hash. Absent for a batch, which has none. */
   readonly transaction?: Hash.Hash;
-  /** What took its nonce, when that was found and nothing says whether it is the same call. */
+  /** What took its nonce, when that was found and nothing says whether it does the same. */
   readonly replacedBy?: Hash.Hash;
-  /** What was mined before it. */
+  /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /** What the node answered instead of looking, or what the signer said of the batch. */
   readonly cause?: RpcError | SignerError;
@@ -140,12 +143,13 @@ export class TxLost extends Data.TaggedError("TxLost")<{
 
 /**
  * Whether a failure of a wait says how it ended: reverted in a block (`TxReverted`), or never
- * to be in one (`TxDropped`). Then nothing is on its way, and it can be signed again.
+ * to be in one (`TxDropped`). Then nothing is on its way. Several transactions may have ended each
+ * in its own way: sign again only what `receipts` does not show as a success.
  *
  * Anything else is no end. After `TxLost` nobody knows, and the person looks in their wallet.
  * After any other failure nobody answered: waiting again can see it.
  */
-export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDropped =>
+export const isOutcome = <E>(error: E): error is E & (TxReverted<unknown> | TxDropped) =>
   Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
 
 /**

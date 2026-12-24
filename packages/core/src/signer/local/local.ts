@@ -10,6 +10,7 @@ import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
+import { contentOf } from "../../internal/content.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -202,9 +203,7 @@ export const sender = (
         nonces: [...used],
         // what each one went out with: enough to send another one in its place
         fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
-        calls: calls
-          .slice(0, used.length)
-          .map(({ to, data, value }) => ({ ...(to !== undefined && { to }), data, value })),
+        contents: calls.slice(0, used.length).map(contentOf),
         from,
         chainId,
       });

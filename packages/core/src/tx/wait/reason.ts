@@ -21,7 +21,7 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Transport } from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
-import { carriedBy } from "./carried.ts";
+import { carriedBy } from "./known.ts";
 
 /** The data of a revert nothing is known of. */
 const unknown = (): Hex.Hex => "0x";
@@ -32,7 +32,14 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
   const carried = sent === null ? undefined : carriedBy(sent);
   if (sent === null || carried === undefined) return unknown();
   const { from, gas } = sent;
-  const request = { from, ...carried, ...(gas !== undefined && { gas }) };
+  const { to, data, value } = carried;
+  const request = {
+    from,
+    ...(to !== undefined && { to }),
+    data,
+    value,
+    ...(gas !== undefined && { gas }),
+  };
   return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
 });
 
@@ -50,18 +57,20 @@ const dataOf = (receipt: Receipt.Receipt): Effect.Effect<Hex.Hex, never, Transpo
   );
 
 /**
- * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
- * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
- * transaction was, by its place among them, when that is known.
+ * The receipts when no transaction reverted. One that did is a failure, with why: a receipt that
+ * is given is always of a transaction that succeeded. `places` are those of the transactions, in
+ * order, with nothing for one that is in no block. `callOf` says which call a transaction was,
+ * by its place among them, when that is known.
  */
 export const succeeded: (
-  receipts: ReadonlyArray<Receipt.Receipt>,
+  places: ReadonlyArray<Receipt.Receipt | undefined>,
   source: Declared.Source,
   callOf: (transaction: number) => number | undefined,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
-  Effect.fnUntraced(function* (receipts, source, callOf) {
-    const index = receipts.findIndex((receipt) => receipt.status === "reverted");
-    const reverted = receipts[index];
+  Effect.fnUntraced(function* (places, source, callOf) {
+    const receipts = places.flatMap((receipt) => receipt ?? []);
+    const index = places.findIndex((receipt) => receipt?.status === "reverted");
+    const reverted = places[index];
     if (reverted === undefined) return receipts;
     const known = { call: callOf(index), data: yield* dataOf(reverted) };
     return yield* Declared.reverted(known, source, receipts);

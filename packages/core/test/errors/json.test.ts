@@ -189,7 +189,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Tx.Dropped empty",
     Err.schema(Tx.Dropped),
-    new Tx.Dropped({ reason: "abandoned", receipts: [] }),
+    new Tx.Dropped({ reason: "cancelled", receipts: [] }),
   ],
   [
     "Tx.Lost",
@@ -343,7 +343,7 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     '{"_tag":"TxDropped","reason":"replaced","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[{"type":"0x2","status":"0x1","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","cumulativeGasUsed":"0xb4a5","gasUsed":"0xb4a5","effectiveGasPrice":"0x3b9aca00","logs":[{"address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","topics":["0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"],"data":"0x01","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","logIndex":"0x0","removed":false}],"logsBloom":"0x00"}]}',
     "same",
   ],
-  "Tx.Dropped empty": ['{"_tag":"TxDropped","reason":"abandoned","receipts":[]}', "same"],
+  "Tx.Dropped empty": ['{"_tag":"TxDropped","reason":"cancelled","receipts":[]}', "same"],
   "Tx.Lost": [
     '{"_tag":"TxLost","reason":"nonceTaken","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[],"cause":{"_tag":"RpcError","code":-32000,"message":"missing trie node","reason":{"_tag":"InvalidInput"}}}',
     "same",

@@ -187,7 +187,13 @@ const service = (
           // Mined or dropped, the account that sent the calls has its own code back from here on.
           yield* batches.settle;
           const standing = yield* Batch.standing(handle.id as Hash.Hash);
-          if (typeof standing === "string") return { _tag: standing };
+          if (standing === "pending") return { _tag: standing };
+          if (standing === "dropped") {
+            return yield* new SignerError({
+              reason: "UnknownBatch",
+              message: `The node does not know the transaction ${handle.id}: it forgot it, or it was started again`,
+            });
+          }
           const hashes = [standing.transactionHash];
           return {
             _tag: standing.status === "reverted" ? "reverted" : "included",
