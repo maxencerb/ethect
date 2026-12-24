@@ -1,7 +1,8 @@
 import type { Route } from "playwright";
 import { describe } from "vite-plus/test";
-import { Eth } from "@ethect/core/rpc";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { Address } from "@ethect/core";
+import { Addresses, Devnet } from "@ethect/examples-devnet";
 import {
   addressOf,
   agree,
@@ -65,6 +66,23 @@ describe.concurrent("gasless", () => {
     const left = Number.parseFloat(await held(page, "Ready to deposit").innerText());
     expect(left).toBeLessThan(60);
     expect(left).toBeGreaterThanOrEqual(60 - most);
+  });
+
+  test("says that it was the gas, when the USDC for it left meanwhile", async ({ person }) => {
+    const { app, laptop, fund } = person;
+    const { page } = laptop;
+    await signUp(laptop, "Ada's laptop");
+    await fund(laptop, 100n);
+    await page.getByLabel("Me, in USDC").check();
+    await review(page, "Deposit", "40");
+    await expect(agreement(page)).toBeVisible();
+    // Another device of theirs spends all but what is deposited here.
+    const account = Address.makeUnsafe(await addressOf(page));
+    await app.run(Anvil.dealERC20(account, Addresses.USDC, 40n * Devnet.DOLLAR));
+    await agree(page);
+    await expect(status(laptop)).toContainText("There may not be enough USDC left for the gas");
+    await expect(held(page, "Ready to deposit")).toHaveText("40 USDC");
+    await expect(held(page, "In the vault")).toHaveText("0 USDC");
   });
 
   test("says so when the prompt is closed, and signs the same at the second click", async ({

@@ -60,6 +60,10 @@ export const inWords = (error: Failure): string => {
     case "EstimateReverted":
       return reverted(Err.decode(errors, error.data ?? "0x"));
     case "TxReverted":
+      // The vault did not refuse: what is left was not enough for the gas, which is taken last.
+      if (error.undone) {
+        return "Nothing was moved. There may not be enough USDC left for the gas: try a smaller amount";
+      }
       return reverted(error.reason);
     case "TxDropped":
       return "Something else left your account first. Nothing was moved: start again";
