@@ -21,18 +21,22 @@ metrics.
 
 ## Usage
 
-```ts {7-13,16}
+```ts {8-17,20}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-/** Logs each request that was answered: its chain, where it went and its method. */
+/**
+ * Logs each request that was answered: its chain, where it went and its method.
+ */
 const logged = Transport.wrap({
   request: (request, next, { chain, transport }) =>
     next(request).pipe(
-      Effect.tap(() => Effect.log(`${chain.name} ${transport} ${request.method}`)),
+      Effect.tap(() =>
+        Effect.log(`${chain.name} ${transport} ${request.method}`),
+      ),
     ),
 });
 
@@ -40,7 +44,10 @@ const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), logged),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Base), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(Base),
+  Effect.runPromise,
+);
 // Base base.example eth_chainId       which chain is it on: asked once
 // Base base.example eth_blockNumber
 ```
@@ -49,7 +56,7 @@ A wrap pipes after a transport. The program does not change: it reads a `Transpo
 
 ### Where a wrap goes
 
-```ts {11,14,17,20,23}
+```ts {11,14,17-20,23-26,29}
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -66,10 +73,16 @@ const one = base.pipe(Transport.http(main), logged);
 const open = mainnet.pipe(logged);
 
 // around several transports as one: each request of the program, once
-const whole = base.pipe(Transport.fallback([Transport.http(main), Transport.http(backup)]), logged);
+const whole = base.pipe(
+  Transport.fallback([Transport.http(main), Transport.http(backup)]),
+  logged,
+);
 
 // around one member: `flow` makes one transport of a transport and a wrap
-const member = Transport.fallback([flow(Transport.http(main), limited), Transport.http(backup)]);
+const member = Transport.fallback([
+  flow(Transport.http(main), limited),
+  Transport.http(backup),
+]);
 
 // one after another: the last one written is asked first
 const both = base.pipe(Transport.http(main), limited, logged);
@@ -82,7 +95,7 @@ or [`Transport.chains`](/reference/transport/chains/).
 
 `init` gives an effect. What the effect makes is the `model` that `request` is given.
 
-```ts {7-10,15-16}
+```ts {7-11,16-17}
 import { Semaphore } from "effect";
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
@@ -91,7 +104,8 @@ import { mainnet } from "@ethect/core/chains";
 /** At most 8 requests under way to each node. */
 const limited = Transport.wrap({
   init: () => Semaphore.make(8),
-  request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
+  request: (request, next, { model: permits }) =>
+    permits.withPermits(1)(next(request)),
 });
 
 const Mainnet = Transport.layer(
@@ -140,7 +154,9 @@ const reported = Transport.wrap({
       return count;
     }),
   request: (request, next, { model: count }) =>
-    Ref.update(count, (requests) => requests + 1).pipe(Effect.andThen(next(request))),
+    Ref.update(count, (requests) => requests + 1).pipe(
+      Effect.andThen(next(request)),
+    ),
 });
 ```
 
@@ -179,14 +195,17 @@ it after. See [the contract of a transport](/guides/custom-transports/#the-contr
 
 `next` takes the request to send: the one it was given, or another.
 
-```ts {5-9}
+```ts {5-12}
 import { Transport } from "@ethect/core";
 
 /** Transactions go to the private pool of the node. */
 const privately = Transport.wrap({
   request: (request, next) =>
     request.method === "eth_sendRawTransaction" && Array.isArray(request.params)
-      ? next({ method: "eth_sendPrivateTransaction", params: [{ tx: request.params[0] }] })
+      ? next({
+          method: "eth_sendPrivateTransaction",
+          params: [{ tx: request.params[0] }],
+        })
       : next(request),
 });
 ```
@@ -199,7 +218,7 @@ a wrap has one transport under it.
 A wrap is around the requests a subscription makes, on the transports of the library:
 `eth_subscribe` when the node is asked to take it, and `eth_unsubscribe` when its stream ends.
 
-```ts {5-10}
+```ts {5-12}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -207,7 +226,9 @@ import { Transport } from "@ethect/core";
 const subscribing = Transport.wrap({
   request: (request, next, { chain }) =>
     request.method === "eth_subscribe" && Array.isArray(request.params)
-      ? Effect.log(`${chain.name} ${String(request.params[0])}`).pipe(Effect.andThen(next(request)))
+      ? Effect.log(`${chain.name} ${String(request.params[0])}`).pipe(
+          Effect.andThen(next(request)),
+        )
       : next(request),
 });
 ```
@@ -221,7 +242,7 @@ to know each time a node takes it, use
 
 What `init` and `request` need is needed by the layer of the chain.
 
-```ts {11-14,16-17}
+```ts {11-16,18-21}
 import { Context, Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -234,10 +255,14 @@ class Audit extends Context.Service<
 /** Writes each method down before it is sent. */
 const audited = Transport.wrap({
   request: (request, next) =>
-    Audit.use((audit) => audit.note(request.method)).pipe(Effect.andThen(next(request))),
+    Audit.use((audit) => audit.note(request.method)).pipe(
+      Effect.andThen(next(request)),
+    ),
 });
 
-const Base = Transport.layer(base.pipe(Transport.http("https://base.example"), audited));
+const Base = Transport.layer(
+  base.pipe(Transport.http("https://base.example"), audited),
+);
 // Layer<Transport, Transport.UnknownChain, HttpClient | Audit>
 
 declare const AuditLive: Layer.Layer<Audit>;

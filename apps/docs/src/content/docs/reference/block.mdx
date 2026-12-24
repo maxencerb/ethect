@@ -10,15 +10,13 @@ when the transport can push, and polled otherwise: the line you write is the sam
 is the one of `@ethect/core`: the shape of a block on the wire is
 [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
 
-```ts {11-13}
+```ts {9-11}
 import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Block, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-const Http = Transport.layer(anvil).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Logs the latest block, then each new one, until the program is stopped.
 const watch = Block.watch.pipe(
@@ -44,7 +42,7 @@ The latest block at once, then every new one, in order. It needs a
 
 Read again at every block, and tell only when the value moved.
 
-```ts {7-10}
+```ts {7-12}
 import { Stream } from "effect";
 import { Address, Block } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -52,7 +50,9 @@ import { Eth } from "@ethect/core/rpc";
 /** The balance of an account, each time it changes. */
 const balanceOf = (account: Address.Address) =>
   Block.watch.pipe(
-    Stream.mapEffect((head) => Eth.getBalance(account, { blockHash: head.hash })),
+    Stream.mapEffect((head) =>
+      Eth.getBalance(account, { blockHash: head.hash }),
+    ),
     Stream.changes,
   );
 // Stream<bigint, Method.Error, Transport>
@@ -63,15 +63,12 @@ does next. `Stream.changes` drops a value equal to the one before it.
 
 ### Wait for the next block
 
-```ts {5-8}
+```ts {5}
 import { Effect, Stream } from "effect";
 import { Block } from "@ethect/core";
 
 // The latest block is given at once: the block after it is the second.
-const nextBlock = Block.watch.pipe(
-  Stream.drop(1),
-  Stream.runHead,
-);
+const nextBlock = Block.watch.pipe(Stream.drop(1), Stream.runHead);
 // Effect<Option<Block.Head>, Transport.Error, Transport>
 ```
 
@@ -189,11 +186,13 @@ Runs an effect at the latest block, then at each new one, and gives what each ru
 It is for what must stay fresh, such as a price on a page, and for what must act on the newest
 block, such as a bot.
 
-```ts {9,13-16}
+```ts {11,15-18}
 import { Effect, Result, Stream } from "effect";
 import { type Address, Block, Erc4626 } from "@ethect/core";
 
-/** What a share is worth, at each new block. `show` and `stale` draw the page. */
+/**
+ * What a share is worth, at each new block. `show` and `stale` draw the page.
+ */
 const price = (
   vault: Address.Address,
   page: { show: (assets: bigint) => void; stale: (why: string) => void },
@@ -247,11 +246,13 @@ interrupted. A run that hangs holds the next one: give it an `Effect.timeout`.
 
 At its core it is these lines. `Block.refresh` also watches again after the node failed.
 
-```ts {7-9}
+```ts {9-11}
 import { Effect, Result, Stream } from "effect";
 import { Block, type Transport } from "@ethect/core";
 
-const refresh = <A, E>(run: (head: Block.Head) => Effect.Effect<A, E, Transport.Transport>) =>
+const refresh = <A, E>(
+  run: (head: Block.Head) => Effect.Effect<A, E, Transport.Transport>,
+) =>
   Block.watch.pipe(
     // the newest block only, while a run is under way
     Stream.buffer({ capacity: 1, strategy: "sliding" }),
@@ -347,7 +348,7 @@ than 256 blocks, or with a head more than 256 blocks ahead of the last block giv
 process slept. The first block a watcher gets is of that kind too: nothing was given before
 it.
 
-```ts {8-15}
+```ts {8-19}
 import { Stream } from "effect";
 import { Block } from "@ethect/core";
 
@@ -356,19 +357,27 @@ const told = Block.watch.pipe(
   Stream.mapAccum(
     () => [] as ReadonlyArray<Block.Head>,
     (given, head) => {
-      const parent = given.findLastIndex((block) => block.hash === head.parentHash);
+      const parent = given.findLastIndex(
+        (block) => block.hash === head.parentHash,
+      );
       const is =
         parent === -1
-          ? ("start" as const) // its parent was never given: the first block, or a start over
+          ? // its parent was never given: the first block, or a start over
+            ("start" as const)
           : parent === given.length - 1
             ? ("next" as const) // it follows the block before it
-            : ("reorg" as const); // it replaces the blocks given after its parent
+            : // it replaces the blocks given after its parent
+              ("reorg" as const);
       // the blocks still on the chain: those up to its parent, then this one
-      return [[...given.slice(0, parent + 1), head].slice(-256), [{ head, is }]] as const;
+      return [
+        [...given.slice(0, parent + 1), head].slice(-256),
+        [{ head, is }],
+      ] as const;
     },
   ),
 );
-// Stream<{ head: Block.Head, is: "start" | "next" | "reorg" }, Transport.Error, Transport>
+// Stream<{ head: Block.Head, is: "start" |
+//   "next" | "reorg" }, Transport.Error, Transport>
 ```
 
 | The head of the node | The stream gives |

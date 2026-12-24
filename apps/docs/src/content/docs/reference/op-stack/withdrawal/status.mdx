@@ -10,7 +10,7 @@ step needs, or when to come back.
 
 ## Usage
 
-```ts {31}
+```ts {37}
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -23,12 +23,18 @@ const date = (at: DateTime.Utc) =>
 const sentence = (status: Withdrawal.Status): string => {
   switch (status._tag) {
     case "WaitingToProve":
-      return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
+      return status.until
+        ? `Ready to prove on ${date(status.until)}`
+        : "Not ready to prove yet";
     case "ReadyToProve":
       // the claim it was proved with fell
-      return status.refused ? "Prove your withdrawal again" : "Prove your withdrawal";
+      return status.refused
+        ? "Prove your withdrawal again"
+        : "Prove your withdrawal";
     case "ChallengePeriod":
-      return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
+      return status.until
+        ? `Ready to finish on ${date(status.until)}`
+        : "On hold: no date yet";
     case "ReadyToFinalize":
       return "Finish your withdrawal";
     case "Paused":
@@ -91,13 +97,14 @@ Each has `readAt`, the time of the block of Ethereum it was read in.
 `readAt` and `until` are on the clock of Ethereum. How long is left is the time between the two. The
 clock of the device can be wrong, and the one of a local chain can be days away:
 
-```ts {6}
+```ts {6-7}
 import { DateTime, Duration } from "effect";
 import type { Withdrawal } from "@ethect/core/op-stack";
 
 /** "4 days left" */
 export const left = ({ readAt, until }: Withdrawal.Status.ChallengePeriod) =>
-  until && `${Math.ceil(Duration.toDays(DateTime.distance(readAt, until)))} days left`;
+  until &&
+  `${Math.ceil(Duration.toDays(DateTime.distance(readAt, until)))} days left`;
 ```
 
 `refused` is the [proof](#proof) that was made already and fell with its claim: the user paid for it,
@@ -172,14 +179,17 @@ The status as a stream: the first one, then each that differs from the one befor
 `readAt` moves with the clock and, on OP Mainnet, so does the `finalizableAt` of a game. That alone
 is no new status: `ReadyToProve` comes once, and again when the games change.
 
-```ts {8}
+```ts {11}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { optimism } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
 // a page left open
-export const follow = (withdrawal: Withdrawal.Withdrawal, show: (tag: string) => void) =>
+export const follow = (
+  withdrawal: Withdrawal.Withdrawal,
+  show: (tag: string) => void,
+) =>
   Withdrawal.changes(withdrawal, { interval: "5 minutes" }).pipe(
     Transport.on(optimism.sourceId),
     Stream.runForEach((status) => Effect.sync(() => show(status._tag))),

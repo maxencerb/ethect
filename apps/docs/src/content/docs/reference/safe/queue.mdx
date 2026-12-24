@@ -9,7 +9,7 @@ Where the transactions of a Safe wait for its owners. A layer says which queue:
 [`Safe.signer`](/reference/safe/signer/), [`Safe.propose`](/reference/safe/propose/) and
 [`Safe.status`](/reference/safe/status/) use the one in context.
 
-```ts {8-11}
+```ts {8-12}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
@@ -19,7 +19,8 @@ const Queue = Layer.unwrap(
   Effect.map(Config.Redacted("SAFE_API_KEY"), (apiKey) =>
     SafeQueue.layer({
       apiKey,
-      origin: { name: "Payroll", url: "https://example.com" }, // your app, as the owners see it
+      // your app, as the owners see it
+      origin: { name: "Payroll", url: "https://example.com" },
     }),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -94,7 +95,8 @@ import { Safe, SafeQueue } from "@ethect/core/safe";
 const failed = ({ message }: { message: string }) =>
   new SafeQueue.Error({ reason: "Unavailable", message, mayHaveIt: true });
 
-// One row for each signature: two owners who sign at the same moment both keep theirs.
+// One row for each signature: two owners who
+// sign at the same moment both keep theirs.
 export const Stored = Layer.effect(SafeQueue.SafeQueue)(
   Effect.gen(function* () {
     const store = yield* KeyValueStore.KeyValueStore;
@@ -104,18 +106,27 @@ export const Stored = Layer.effect(SafeQueue.SafeQueue)(
       const rows = yield* Effect.forEach(keys, (key) =>
         Effect.flatMap(store.get(key), (text = "") => Safe.fromJson(text)),
       );
-      return Object.values(Array.groupBy(rows, (row) => row.safeTxHash)).map((signed) => ({
-        ...signed[0],
-        confirmations: signed.flatMap((row) => row.confirmations),
-      }));
+      return Object.values(Array.groupBy(rows, (row) => row.safeTxHash)).map(
+        (signed) => ({
+          ...signed[0],
+          confirmations: signed.flatMap((row) => row.confirmations),
+        }),
+      );
     }, Effect.mapError(failed));
 
     return {
       put: Effect.fnUntraced(function* (entry) {
         for (const one of entry.confirmations) {
-          // `toJson` writes a whole transaction, and an entry is one without `calls` and `since`:
-          // nothing is lost by leaving them empty. They are read again from the entry and the Safe.
-          const row = { ...entry, confirmations: [one], calls: [], since: { block: 0n, nonce: 0 } };
+          // `toJson` writes a whole transaction,
+          // and an entry is one without `calls` and `since`:
+          // nothing is lost by leaving them empty.
+          // They are read again from the entry and the Safe.
+          const row = {
+            ...entry,
+            confirmations: [one],
+            calls: [],
+            since: { block: 0n, nonce: 0 },
+          };
           const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
           yield* store.set(key, Safe.toJson(row));
         }
@@ -123,7 +134,13 @@ export const Stored = Layer.effect(SafeQueue.SafeQueue)(
       waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
       get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {
         const [found] = yield* under(`${chainId}/${safe}/${safeTxHash}/`);
-        return found ?? (yield* new SafeQueue.Error({ reason: "NotFound", message: safeTxHash }));
+        return (
+          found ??
+          (yield* new SafeQueue.Error({
+            reason: "NotFound",
+            message: safeTxHash,
+          }))
+        );
       }),
     };
   }),
@@ -164,13 +181,15 @@ looked for.
 Kept by this program, and gone with it. It is for a Safe with a threshold of one, for signatures you
 [pass by hand](/reference/safe/propose/#pass-it-by-hand), and for a test.
 
-```ts {6}
+```ts {6-8}
 import { Layer, type Redacted } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
 const alone = (safe: Address.Address, key: Redacted.Redacted<string>) =>
-  Safe.signer(safe).pipe(Layer.provide([Signer.privateKey(key), SafeQueue.memory]));
+  Safe.signer(safe).pipe(
+    Layer.provide([Signer.privateKey(key), SafeQueue.memory]),
+  );
 ```
 
 ## The service

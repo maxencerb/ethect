@@ -6,13 +6,17 @@ description: A JSON-RPC quantity, a non-negative integer sent as hex with no lea
 A JSON-RPC quantity: a non-negative integer sent as hex with no leading zeros, such as `"0x0"`
 or `"0x1b4"`. The module has two schemas: one decodes to `bigint`, the other to `number`.
 
-```ts {5-6}
+```ts {5-10}
 import { Effect, Schema } from "effect";
 import { Quantity } from "@ethect/core";
 
 const program = Effect.gen(function* () {
-  const wei = yield* Schema.decodeUnknownEffect(Quantity.schema)("0xde0b6b3a7640000");
-  const chainId = yield* Schema.decodeUnknownEffect(Quantity.numberSchema)("0x7a69");
+  const wei = yield* Schema.decodeUnknownEffect(Quantity.schema)(
+    "0xde0b6b3a7640000",
+  );
+  const chainId = yield* Schema.decodeUnknownEffect(Quantity.numberSchema)(
+    "0x7a69",
+  );
   return { wei, chainId }; // { wei: 1000000000000000000n, chainId: 31337 }
 });
 ```
@@ -29,12 +33,14 @@ You rarely call them yourself: every method decodes its quantities with one of t
 
 A quantity as a `bigint`.
 
-```ts {5-6}
+```ts {5-8}
 import { Effect, Schema } from "effect";
 import { Quantity } from "@ethect/core";
 
 const program = Effect.gen(function* () {
-  const value = yield* Schema.decodeUnknownEffect(Quantity.schema)("0x1b4"); // 436n
+  const value = yield* Schema.decodeUnknownEffect(Quantity.schema)("0x1b4");
+  // 436n
+
   const wire = yield* Schema.encodeEffect(Quantity.schema)(value); // "0x1b4"
   return { value, wire };
 });
@@ -72,7 +78,9 @@ import { Quantity } from "@ethect/core";
 const program = Effect.gen(function* () {
   const decode = Schema.decodeUnknownEffect(Quantity.numberSchema);
   const id = yield* decode("0x7a69"); // 31337
-  const wire = yield* Schema.encodeEffect(Quantity.numberSchema)(id); // "0x7a69"
+  const wire = yield* Schema.encodeEffect(Quantity.numberSchema)(id);
+  // "0x7a69"
+
   return { id, wire };
 });
 ```
@@ -110,7 +118,8 @@ import { Wallet } from "@ethect/core/rpc";
 
 // a chain id must be an integer
 const switching = Wallet.switchEthereumChain({ chainId: 1.5 }).pipe(
-  Effect.catchTag("CodecError", (error) => Effect.succeed(error.on)), // "params"
+  Effect.catchTag("CodecError", (error) => Effect.succeed(error.on)),
+  // "params"
 );
 ```
 

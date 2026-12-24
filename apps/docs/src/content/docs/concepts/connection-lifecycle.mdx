@@ -19,9 +19,9 @@ import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const WebSocket = Transport.layer(
+  anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const program = Effect.gen(function* () {
   // both travel on the same socket, at the same time
@@ -134,17 +134,26 @@ connection that is open, then on each one that replaces it.
 | events | use [`Ev.watch`](/reference/ev/watch/): on each connection it takes back the events a reorg replaced meanwhile, then reads the ones it missed |
 | anything else | read what you missed each time `opened` says the node took the subscription, as below |
 
-```ts {8-11}
+```ts {14-20}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
-/** What a subscription pushes, with `catchUp` read first each time the node takes it. */
-const withCatchUp = <A, E, R>(params: ReadonlyArray<unknown>, catchUp: Effect.Effect<A, E, R>) =>
+/**
+ * What a subscription pushes, with `catchUp`
+ * read first each time the node takes it.
+ */
+const withCatchUp = <A, E, R>(
+  params: ReadonlyArray<unknown>,
+  catchUp: Effect.Effect<A, E, R>,
+) =>
   Stream.unwrap(
     Effect.map(Transport.Subscriptions, ({ opened }) =>
       opened(params).pipe(
-        // the node has the subscription: nothing happens between this read and what it pushes
-        Stream.switchMap(({ items }) => Stream.concat(Stream.fromEffect(catchUp), items)),
+        // the node has the subscription: nothing
+        // happens between this read and what it pushes
+        Stream.switchMap(({ items }) =>
+          Stream.concat(Stream.fromEffect(catchUp), items),
+        ),
       ),
     ),
   );
@@ -158,7 +167,7 @@ answer of the node to `eth_subscribe` is when it starts pushing: read after it.
 With a raw `newHeads` subscription, the stream itself shows the gap: block numbers stop being
 consecutive.
 
-```ts {5-12}
+```ts {5-14}
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -167,7 +176,9 @@ const headsWithGaps = Eth.subscribe.newHeads().pipe(
     () => undefined as bigint | undefined,
     (last, head) => {
       const missed =
-        last === undefined || head.number === null ? 0n : head.number - last - 1n;
+        last === undefined || head.number === null
+          ? 0n
+          : head.number - last - 1n;
       return [head.number ?? last, [{ head, missed }]] as const;
     },
   ),
@@ -187,12 +198,14 @@ For logs, nothing in the stream tells you. Three ways to not miss any:
 | read the gap when the node takes the subscription again | each time `opened` emits, read with `Eth.getLogs` from the last block you handled. It is what [`Ev.subscription`](/reference/ev/source/#subscription) does. |
 | make the stream fail instead | give the transport a `reconnect` schedule that ends, catch the failure, read what you missed with `Eth.getLogs`, and start again |
 
-```ts {9-16}
+```ts {11-22}
 import { Effect, Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** Every log of a contract from block `from` on, whatever the connection does. */
+/**
+ * Every log of a contract from block `from` on, whatever the connection does.
+ */
 const logsSince = (contract: Address.Address, from: bigint) =>
   Eth.subscribe.newHeads().pipe(
     Stream.mapAccumEffect(
@@ -201,7 +214,11 @@ const logsSince = (contract: Address.Address, from: bigint) =>
         head.number === null || head.number < next
           ? Effect.succeed([next, []] as const)
           : Effect.map(
-              Eth.getLogs({ address: contract, fromBlock: next, toBlock: head.number }),
+              Eth.getLogs({
+                address: contract,
+                fromBlock: next,
+                toBlock: head.number,
+              }),
               (logs) => [head.number! + 1n, logs] as const,
             ),
     ),

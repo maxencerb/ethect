@@ -12,7 +12,7 @@ you get, what the package holds, and what it does not have.
 
 ## What it looks like
 
-```ts {4-5,9-10}
+```ts {4-5,9-12}
 import { Effect } from "effect";
 import { Address, Erc20, Signer, Tx } from "@ethect/core";
 
@@ -22,7 +22,9 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
   const balance = yield* Erc20(USDC).balanceOf(me); // bigint
-  return yield* Erc20(USDC).transfer(TO, balance / 2n).pipe(Tx.send); // the receipt
+  return yield* Erc20(USDC)
+    .transfer(TO, balance / 2n)
+    .pipe(Tx.send); // the receipt
 });
 // Effect<Receipt, …, Call.Reader | Sender | Transport>
 ```

@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 Send from the accounts of a seed phrase, the mnemonic a wallet asks you to write down. One
 phrase holds as many accounts as you want. A path, such as `m/44'/60'/0'/0/0`, says which one.
 
-```ts title="accounts.ts" {12,14,23,25}
+```ts title="accounts.ts" {13-16,18,27,29}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
@@ -16,11 +16,15 @@ import { mainnet } from "@ethect/core/chains";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
-// The phrase and the URL of the node are secrets: both are read from the environment.
+// The phrase and the URL of the node are secrets:
+// both are read from the environment.
 const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
-    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    const phrase = yield* Mnemonic.make(
+      yield* Config.Redacted("MNEMONIC"),
+      english,
+    );
     return Layer.merge(
       Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] }),
       Transport.layer(mainnet.pipe(Transport.http(url))),
@@ -76,8 +80,8 @@ import { english } from "@ethect/core/mnemonic/english";
 
 const create = Effect.gen(function* () {
   const phrase = yield* Mnemonic.generate(english); // or { words: 24 }
-  // A phrase is a secret: logged as it is, it prints `<redacted:mnemonic>`. It is taken out
-  // here, once, for the person who writes it down.
+  // A phrase is a secret: logged as it is, it prints `<redacted:mnemonic>`.
+  // It is taken out here, once, for the person who writes it down.
   yield* Console.log(Redacted.value(phrase));
   return phrase;
 });
@@ -98,18 +102,22 @@ never sees a key.
 In a wallet, set `autocomplete="off"` and `spellcheck="false"` on the field, and keep analytics
 and session replay off that page.
 
-```ts title="import.ts" {8,10-12}
+```ts title="import.ts" {10,13-16}
 import { Effect, Redacted } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
-/** The text of the field, checked: the phrase, or what to say under the field. */
+/**
+ * The text of the field, checked: the phrase, or what to say under the field.
+ */
 export const read = (field: string) =>
   Mnemonic.make(Redacted.make(field), english).pipe(
     Effect.mapError(({ reason, message }) => {
-      // "Word 3 of 12 is not in the English word list": it never repeats the word
+      // "Word 3 of 12 is not in the English word list":
+      // it never repeats the word
       if (reason === "UnknownWord") return message;
-      if (reason === "WordCount") return "A phrase has 12, 15, 18, 21 or 24 words.";
+      if (reason === "WordCount")
+        return "A phrase has 12, 15, 18, 21 or 24 words.";
       return "Not a phrase: a word is wrong, or two are swapped.";
     }),
   );

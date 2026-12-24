@@ -11,7 +11,7 @@ the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the tran
 
 ## Usage
 
-```ts {8-10}
+```ts {8-11}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport } from "@ethect/core";
@@ -20,14 +20,13 @@ import { base } from "@ethect/core/chains";
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
 // Base, at this URL: the transport, and the reader that batches
-const Base = Transport.layer(base.pipe(Transport.http("https://base.example"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Base = Transport.layer(
+  base.pipe(Transport.http("https://base.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const supply = await Erc20(USDC).totalSupply().pipe(
-  Effect.provide(Base),
-  Effect.runPromise,
-);
+const supply = await Erc20(USDC)
+  .totalSupply()
+  .pipe(Effect.provide(Base), Effect.runPromise);
 ```
 
 [`Transport.http(url)`](/reference/transport/http/) alone is no layer. It is the way to reach
@@ -49,13 +48,15 @@ const block = Call.blockNumber.pipe(
 
 A chain given without a transport is asked over HTTP, at its first public URL.
 
-```ts {6-7}
+```ts {6-9}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
+const Public = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 const Local = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
@@ -73,9 +74,9 @@ import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-const Live = Transport.layer(base.pipe(Transport.webSocket("wss://base.example"))).pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const Live = Transport.layer(
+  base.pipe(Transport.webSocket("wss://base.example")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 // Layer<Transport | Subscriptions | Call.Reader, Transport.UnknownChain>
 ```
 

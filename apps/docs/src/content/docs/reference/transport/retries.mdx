@@ -10,42 +10,45 @@ node has to answer. Set them for one call, or for a whole program.
 
 ## For one call
 
-```ts {7-8}
+```ts {9-10}
 import { Effect } from "effect";
 import { type Address, Erc20, Transport } from "@ethect/core";
 
 // a number on a page: shown within 2 seconds, or not at all
 const supply = (token: Address.Address) =>
-  Erc20(token).totalSupply().pipe(
-    Effect.provideService(Transport.Retries, { when: () => false }),
-    Effect.provideService(Transport.Timeout, "2 seconds"),
-  );
+  Erc20(token)
+    .totalSupply()
+    .pipe(
+      Effect.provideService(Transport.Retries, { when: () => false }),
+      Effect.provideService(Transport.Timeout, "2 seconds"),
+    );
 ```
 
 The settings are for what they are piped on, and for nothing beside it.
 
 ## For a whole program
 
-```ts {7-12,18}
+```ts {8-16,20}
 import { Layer, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// a job that runs at night: 8 more tries over two minutes, and slow answers are fine
+// a job that runs at night: 8 more tries
+// over two minutes, and slow answers are fine
 const Patient = Layer.mergeAll(
   Layer.succeed(Transport.Retries, {
-    schedule: Schedule.max([Schedule.exponential("500 millis"), Schedule.recurs(8)]),
+    schedule: Schedule.max([
+      Schedule.exponential("500 millis"),
+      Schedule.recurs(8),
+    ]),
   }),
   Layer.succeed(Transport.Timeout, "2 minutes"),
 );
 
 export const Mainnet = Transport.layer(
   mainnet.pipe(Transport.http("https://rpc.example.com")),
-).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.merge(Patient),
-);
+).pipe(Layer.provide(FetchHttpClient.layer), Layer.merge(Patient));
 ```
 
 :::caution[Merge it, do not provide it]

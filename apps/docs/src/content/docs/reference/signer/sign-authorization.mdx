@@ -10,16 +10,21 @@ sends. Nothing is sent.
 
 ## Usage
 
-```ts {7}
+```ts {7-9}
 import { Effect, Schema } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
 
 /** The body of the request to the server that pays. */
 const body = Effect.gen(function* () {
-  const authorization = yield* Signer.signAuthorization(Delegation.simple7702.address);
-  // { chainId: 1n, nonce: 7n, address: "0xe6ca…", yParity: 1, r: "0x…", s: "0x…" }
-  return yield* Schema.encodeEffect(Schema.fromJsonString(Authorization.schema))(authorization);
+  const authorization = yield* Signer.signAuthorization(
+    Delegation.simple7702.address,
+  );
+  // { chainId: 1n, nonce: 7n, address:
+  //   "0xe6ca…", yParity: 1, r: "0x…", s: "0x…" }
+  return yield* Schema.encodeEffect(
+    Schema.fromJsonString(Authorization.schema),
+  )(authorization);
 });
 ```
 
@@ -48,13 +53,13 @@ const received = (body: string) =>
 
 ### Every chain
 
-```ts {5}
+```ts {3-6}
 import { Delegation, Signer } from "@ethect/core";
 
-const everywhere = Signer.signAuthorization(
-  Delegation.simple7702.address,
-  { everyChain: true, nonce: 0 },
-);
+const everywhere = Signer.signAuthorization(Delegation.simple7702.address, {
+  everyChain: true,
+  nonce: 0,
+});
 ```
 
 It is good on each chain where the account is at that nonce, today or later. On a chain where

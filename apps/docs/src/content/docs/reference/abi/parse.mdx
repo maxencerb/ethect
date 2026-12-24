@@ -85,7 +85,7 @@ An event and an error are the classes [`Ev.make`](/reference/ev/make/) and
 [`Err.make`](/reference/err/make/) give, under their names, beside the functions. Every error
 of the list is a typed failure of every function.
 
-```ts {11,14,16}
+```ts {11-12,15-17,19-21}
 import { Effect, Option } from "effect";
 import { Abi, type Address, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
@@ -96,13 +96,18 @@ const Nft = Abi.parse([
   "error ERC721NonexistentToken(uint256 tokenId)",
 ]);
 
-const transfers = (logs: ReadonlyArray<Log.Log>) => Ev.decode(Nft.Transfer, logs);
+const transfers = (logs: ReadonlyArray<Log.Log>) =>
+  Ev.decode(Nft.Transfer, logs);
 
 const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft(nft).ownerOf(tokenId).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
-  );
+  Nft(nft)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(Option.none()),
+      ),
+    );
 ```
 
 A parameter of an event or of an error that has no name is named by its place: `arg0`,
@@ -114,7 +119,7 @@ Each definition is under its name. A name that several functions share, a name t
 function, an event or an error share, and a definition named `then` follow
 [the keys of a contract](/reference/contract/#the-keys-of-a-contract).
 
-```ts {12-14,18}
+```ts {12-14,19}
 import { Abi, type Address } from "@ethect/core";
 
 const Token = Abi.parse([
@@ -131,7 +136,8 @@ const calls = (token: Address.Address, to: Address.Address) => [
   Token(token)["transfer(address,uint256,bytes)"](to, 1n, "0x"),
 ];
 
-// a name an event and an error share is none of theirs: each is under its kind and signature
+// a name an event and an error share is none of theirs:
+// each is under its kind and signature
 const moved = [Token["event Moved(uint256)"], Token["error Moved()"]];
 ```
 
@@ -141,12 +147,13 @@ const moved = [Token["event Moved(uint256)"], Token["error Moved()"]];
 
 It does not compile. The message is the type the signature should have been.
 
-```ts {6,8,10}
+```ts {7,9,11}
 import { Abi } from "@ethect/core";
 
 const Broken = Abi.parse([
   "function decimals() view returns (uint8)",
-  // @ts-expect-error adress is not a type: it is no Solidity type, and no struct of that name is declared
+  // @ts-expect-error adress is not a type: it is no
+  // Solidity type, and no struct of that name is declared
   "function transfer(adress to, uint256 amount)",
   // @ts-expect-error A parenthesis is not closed
   "function approve(address spender, uint256 amount",

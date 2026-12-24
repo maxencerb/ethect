@@ -37,7 +37,7 @@ export const Feed = Contract.make({
   }),
 });
 ```
-```ts title="main.ts" {14,16-17,20}
+```ts title="main.ts" {16,18-19,22}
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -45,7 +45,9 @@ import { mainnet } from "@ethect/core/chains";
 import { page } from "./page";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const USDC_USD = Address.makeUnsafe("0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6");
+const USDC_USD = Address.makeUnsafe(
+  "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6",
+);
 const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const runtime = ManagedRuntime.make(
@@ -104,7 +106,7 @@ function.
 | any function, for the whole program | in [`Call.rule`](/reference/call/caching/#rule), given to [`Call.caching`](/reference/call/caching/) |
 
 <Files>
-```ts title="token.ts" {4-6,9}
+```ts title="token.ts" {4-6,9-11}
 import { Contract, Erc20, Fn } from "@ethect/core";
 
 // The same ERC-20, with `allowance` kept a minute.
@@ -113,15 +115,18 @@ export const Token = Contract.rules(Erc20, {
 });
 
 // One function alone, kept ten seconds: `totalSupply().at(token)`.
-export const totalSupply = Fn.rules(Erc20.totalSupply, { cache: { timeToLive: "10 seconds" } });
+export const totalSupply = Fn.rules(Erc20.totalSupply, {
+  cache: { timeToLive: "10 seconds" },
+});
 ```
-```ts title="app.ts" {9-11}
+```ts title="app.ts" {10-12}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// The program's own rule: every balance is kept 12 seconds, about a block on mainnet.
+// The program's own rule: every balance is
+// kept 12 seconds, about a block on mainnet.
 export const App = Layer.mergeAll(
   Transport.layer(mainnet),
   Call.caching({
@@ -143,20 +148,27 @@ export const App = Layer.mergeAll(
 
 ## Read fresh
 
-```ts {7,10,17}
+```ts {7-8,12-13,24}
 import { Effect } from "effect";
 import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 import { Feed } from "./contracts";
 import { Token } from "./token";
 
 // Before a trade: the price now, kept a minute from now for every reader.
-export const quote = (feed: Address.Address) => Feed(feed).latestAnswer().pipe(Call.fresh);
+export const quote = (feed: Address.Address) =>
+  Feed(feed).latestAnswer().pipe(Call.fresh);
 
-// A token behind a proxy may change its symbol: asked at each read, and kept nowhere.
-export const ticker = (token: Address.Address) => Erc20(token).symbol().pipe(Call.uncached);
+// A token behind a proxy may change its symbol:
+// asked at each read, and kept nowhere.
+export const ticker = (token: Address.Address) =>
+  Erc20(token).symbol().pipe(Call.uncached);
 
 // After a write of its own: the allowance kept from before is replaced.
-export const approve = (token: Address.Address, spender: Address.Address, amount: bigint) =>
+export const approve = (
+  token: Address.Address,
+  spender: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     yield* Token(token).approve(spender, amount).pipe(Tx.send);

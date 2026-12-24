@@ -19,7 +19,9 @@ const hasCode = Method.make<[address: unknown, block: unknown]>()(
   Schema.Boolean,
 );
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const isContract = hasCode(ADDRESS, "latest"); // false
 ```
@@ -111,12 +113,13 @@ const getAccountInfo = Method.make<[address: unknown, block: unknown]>()(
 The wire types are `Schema.Struct`s. Spread the fields of one into a new struct to add what
 your chain adds, then define the standard method with it.
 
-```ts {6-10,12-16}
+```ts {7-11,13-17}
 import { Schema } from "effect";
 import { Hash, Quantity } from "@ethect/core";
 import { Method, Receipt } from "@ethect/core/rpc";
 
-// A rollup whose receipts also report the cost of posting the transaction to L1.
+// A rollup whose receipts also report the
+// cost of posting the transaction to L1.
 const RollupReceipt = Schema.Struct({
   ...Receipt.schema.fields,
   l1Fee: Quantity.schema,

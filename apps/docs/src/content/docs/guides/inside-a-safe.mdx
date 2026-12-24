@@ -34,7 +34,8 @@ const App = Signer.connected().pipe(
 );
 
 const runtime = ManagedRuntime.make(App);
-runtime.runFork(Connection.reconnect); // when the page opens: the Safe is connected, with no click
+// when the page opens: the Safe is connected, with no click
+runtime.runFork(Connection.reconnect);
 ```
 
 `Tx.submit` and `Signer.signMessage` stay as they are. There is no transaction yet when `Tx.submit`
@@ -49,7 +50,7 @@ The transaction waits in the queue of the Safe, which Safe's service keeps.
 the same. This page pays salaries, one transaction for however many people.
 
 <Files>
-```tsx title="Payroll.tsx" {17,33,37-41}
+```tsx title="Payroll.tsx" {17-20,42,48-56}
 import { useMemo, useState } from "react";
 import { Effect, Result, type Stream } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -66,7 +67,10 @@ type Props = {
 // Shown when `connection.wallet` is "safe".
 export function Payroll({ safe, usdc, salaries }: Props) {
   // What the owners were asked for before this visit, by any of them.
-  const asked = useStream(useMemo(() => waiting(safe), [safe]), undefined);
+  const asked = useStream(
+    useMemo(() => waiting(safe), [safe]),
+    undefined,
+  );
   const [mine, setMine] = useState<Tx.Pending>();
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
@@ -74,10 +78,16 @@ export function Payroll({ safe, usdc, salaries }: Props) {
   const pay = async () => {
     setPaying(true);
     setError("");
-    const calls = salaries.map(({ to, amount }) => Erc20(usdc).transfer(to, amount));
-    // Safe{Wallet} shows it, and this owner signs. Or refuses: the message says so.
+    const calls = salaries.map(({ to, amount }) =>
+      Erc20(usdc).transfer(to, amount),
+    );
+    // Safe{Wallet} shows it, and this owner signs.
+    // Or refuses: the message says so.
     await run(
-      Effect.match(Tx.submit(calls), { onSuccess: setMine, onFailure: (e) => setError(e.message) }),
+      Effect.match(Tx.submit(calls), {
+        onSuccess: setMine,
+        onFailure: (e) => setError(e.message),
+      }),
     );
     setPaying(false);
   };
@@ -85,12 +95,18 @@ export function Payroll({ safe, usdc, salaries }: Props) {
   if (mine) return <Submitted pending={mine} />;
   if (!asked) return <p>Asking the Safe…</p>;
   if (Result.isSuccess(asked) && asked.success.length > 0) {
-    return asked.success.map((payment) => <Waiting key={payment.safeTxHash} payment={payment} />);
+    return asked.success.map((payment) => (
+      <Waiting key={payment.safeTxHash} payment={payment} />
+    ));
   }
   return (
     <>
-      {Result.isFailure(asked) && <p>Look in Safe first: {asked.failure.message}</p>}
-      <button disabled={paying} onClick={() => void pay()}>Pay {salaries.length} people</button>
+      {Result.isFailure(asked) && (
+        <p>Look in Safe first: {asked.failure.message}</p>
+      )}
+      <button disabled={paying} onClick={() => void pay()}>
+        Pay {salaries.length} people
+      </button>
       <p>{error}</p>
     </>
   );
@@ -102,17 +118,22 @@ const Submitted = ({ pending }: { pending: Tx.Pending }) => (
 
 const Waiting = ({ payment }: { payment: Safe.Transaction }) => (
   <section>
-    <h2>{payment.calls.length} payments, asked for on {payment.proposedAt?.toString()}</h2>
+    <h2>
+      {payment.calls.length} payments, asked for on{" "}
+      {payment.proposedAt?.toString()}
+    </h2>
     <Progress sentences={useMemo(() => followed(payment), [payment])} />
   </section>
 );
 
 // "1 of 2 signed. 1 more needed, from: 0x7099…, 0x3C44…", then "Paid"
-const Progress = ({ sentences }: { sentences: Stream.Stream<string, never, Services> }) => (
-  <p>{useStream(sentences, "…")}</p>
-);
+const Progress = ({
+  sentences,
+}: {
+  sentences: Stream.Stream<string, never, Services>;
+}) => <p>{useStream(sentences, "…")}</p>;
 ```
-```ts title="payments.ts" {11,20,23}
+```ts title="payments.ts" {12,21,25-26}
 import { Effect, Result, Schedule, Stream } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
@@ -121,7 +142,8 @@ import { Safe, SafeApp } from "@ethect/core/safe";
 const isOurs = ({ origin }: Safe.Transaction) =>
   URL.parse(origin?.url ?? "")?.origin === location.origin;
 
-// What waits for the owners, once the queue answers. Until then why it does not, asked every minute.
+// What waits for the owners, once the queue answers.
+// Until then why it does not, asked every minute.
 export const waiting = (safe: Address.Address) =>
   Safe.waiting(safe).pipe(
     Effect.map((transactions) => transactions.filter(isOurs)),
@@ -134,8 +156,10 @@ export const waiting = (safe: Address.Address) =>
 export const followed = (payment: Safe.Transaction) =>
   sentences(Safe.changes(payment, { interval: "1 minute" }));
 
-// What this page submitted: Safe{Wallet} says where it stands, when the queue is away as well.
-export const submitted = (pending: Tx.Pending) => sentences(SafeApp.changes(pending));
+// What this page submitted: Safe{Wallet} says
+// where it stands, when the queue is away as well.
+export const submitted = (pending: Tx.Pending) =>
+  sentences(SafeApp.changes(pending));
 
 const sentences = <E extends { readonly message: string }, R>(
   changes: Stream.Stream<Safe.Status | Safe.Missing, E, R>,
@@ -155,7 +179,8 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
     }
     case "Confirmed":
       return "Signed. An owner has to execute it";
-    case "Executed": // `status.hash` is the transaction: this one can be linked to
+    // `status.hash` is the transaction: this one can be linked to
+    case "Executed":
       return "Paid";
     case "Failed":
       return "The payment reverted, and nobody was paid";
@@ -166,7 +191,7 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
   }
 };
 ```
-```tsx title="ethect.tsx" {6,11-13,39-40}
+```tsx title="ethect.tsx" {6,11-13,46}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -188,11 +213,16 @@ export type Services = Layer.Success<typeof App>;
 // Built once, for the life of the page.
 export const runtime = ManagedRuntime.make(App);
 
-// Runs an effect from an event handler. A failure is in the Exit: nothing is thrown.
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+// Runs an effect from an event handler.
+// A failure is in the Exit: nothing is thrown.
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
 // The latest value of a stream, as React state.
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -204,7 +234,8 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 
 // When the page opens. In Safe{Wallet}, it connects the Safe.
 runtime.runFork(Connection.reconnect);
@@ -322,14 +353,20 @@ Safe\{Wallet} writes the short name of the chain before an address: `eth:0x5afe�
 address for [`Address.makeResult`](/reference/primitives/address/). Where people paste one, check the
 name and take it off:
 
-```ts {6-8}
+```ts {9-14}
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
-/** What a person pasted, for an app on Ethereum. A failure has a `message` to show. */
+/**
+ * What a person pasted, for an app on Ethereum.
+ * A failure has a `message` to show.
+ */
 export const pasted = (text: string) => {
   const [address = "", chain = "eth"] = text.trim().split(":").toReversed();
-  if (chain !== "eth") return Result.fail({ message: `This address is for the network "${chain}"` });
+  if (chain !== "eth")
+    return Result.fail({
+      message: `This address is for the network "${chain}"`,
+    });
   return Address.makeResult(address);
 };
 ```

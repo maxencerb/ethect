@@ -10,11 +10,13 @@ is sent.
 
 ## Usage
 
-```ts {6-11,18}
+```ts {8-13,22}
 import { Config, Effect, Layer } from "effect";
 import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
-const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Script = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
+);
 
 const Order = TypedData.make("Order", {
   maker: Abi.address,
@@ -23,21 +25,31 @@ const Order = TypedData.make("Order", {
   expiry: Abi.uint48,
 });
 
-const EXCHANGE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const EXCHANGE = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const sell = (amount: bigint, expiry: number) =>
   Effect.gen(function* () {
     return yield* Signer.signTypedData(
       Order({
-        domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: EXCHANGE },
+        domain: {
+          name: "Exchange",
+          version: "1",
+          chainId: 1,
+          verifyingContract: EXCHANGE,
+        },
         message: { maker: yield* Signer.address, sell: USDC, amount, expiry },
       }),
     );
   });
 
 const inAnHour = Math.floor(Date.now() / 1000) + 3600;
-const signature = await sell(1_000_000n, inAnHour).pipe(Effect.provide(Script), Effect.runPromise);
+const signature = await sell(1_000_000n, inAnHour).pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
 ```
 
 It needs a signer and no node. [`TypedData.make`](/reference/signer/typed-data/) declares the

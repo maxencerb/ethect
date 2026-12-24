@@ -21,7 +21,9 @@ const program = Eth.subscribe.newHeads().pipe(
 );
 
 const numbers = await program.pipe(
-  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
+  ),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
@@ -41,15 +43,17 @@ The examples below leave the transport out.
 
 `Stream.runForEach` runs an effect per header, for as long as the stream lives.
 
-```ts {5-7}
+```ts {7-9}
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const watch = Eth.subscribe.newHeads().pipe(
-  Stream.runForEach((head) =>
-    Effect.log(`block ${head.number}: ${head.gasUsed} gas`),
-  ),
-);
+const watch = Eth.subscribe
+  .newHeads()
+  .pipe(
+    Stream.runForEach((head) =>
+      Effect.log(`block ${head.number}: ${head.gasUsed} gas`),
+    ),
+  );
 ```
 
 ```txt
@@ -89,15 +93,19 @@ subscription is closed.
 
 A header has no transactions. Ask for the block when you need them.
 
-```ts {5-7}
+```ts {7-11}
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const blocks = Eth.subscribe.newHeads().pipe(
-  Stream.mapEffect((head) =>
-    head.hash === null ? Effect.succeed(null) : Eth.getBlockByHash(head.hash, true),
-  ),
-);
+const blocks = Eth.subscribe
+  .newHeads()
+  .pipe(
+    Stream.mapEffect((head) =>
+      head.hash === null
+        ? Effect.succeed(null)
+        : Eth.getBlockByHash(head.hash, true),
+    ),
+  );
 ```
 
 ## Returns

@@ -109,7 +109,7 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 
 A program that wants to say it, and not only fail, catches the reason.
 
-```ts {8-10}
+```ts {8-12}
 import { Console, Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -118,7 +118,9 @@ const checked = Eth.blockNumber().pipe(
   Effect.asVoid,
   // the reason holds both ids
   Effect.catchReason("TransportError", "WrongChain", ({ expected, actual }) =>
-    Console.error(`RPC_URL is a node of chain ${actual}. This app needs chain ${expected}`),
+    Console.error(
+      `RPC_URL is a node of chain ${actual}. This app needs chain ${expected}`,
+    ),
   ),
 );
 ```
@@ -129,14 +131,15 @@ The layer of a chain asks a read again after `Unreachable`, `ConnectionLost`, an
 and 5xx: see [`Transport.Retries`](/reference/transport/retries/). For anything
 beyond that, retry on the reasons that are safe for the call at hand.
 
-```ts {6-10}
+```ts {6-11}
 import { Effect, Schedule } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 // A node that is slow today: a read that ran out of time is asked again, twice.
 const head = Eth.blockNumber().pipe(
   Effect.retry({
-    while: (error) => error._tag === "TransportError" && error.reason._tag === "Timeout",
+    while: (error) =>
+      error._tag === "TransportError" && error.reason._tag === "Timeout",
     schedule: Schedule.spaced("5 seconds"),
     times: 2,
   }),

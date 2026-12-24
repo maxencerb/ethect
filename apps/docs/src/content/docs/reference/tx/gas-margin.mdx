@@ -15,11 +15,15 @@ and is paid for all the same.
 
 ## Usage
 
-```ts {9}
+```ts {13}
 import { Effect } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
 
-const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+const withdraw = (
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   Erc4626(vault).withdraw(amount, me, me).pipe(
     Tx.send,
     // half as much again as the node measured, and not a fifth.
@@ -34,25 +38,26 @@ const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =
 
 `0` sends the estimate as it is. Several calls keep the fourth for a refund.
 
-```ts {5}
+```ts {6}
 import { Effect } from "effect";
 import { type Signer, type Transport, Tx } from "@ethect/core";
 
-const exactly = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>) =>
-  program.pipe(Effect.provideService(Tx.GasMargin, 0));
+const exactly = <A, E>(
+  program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>,
+) => program.pipe(Effect.provideService(Tx.GasMargin, 0));
 ```
 
 ### For one transaction
 
 Set its [`gas`](/reference/tx/submit/#txfields): it is used as it is, and nothing is added.
 
-```ts {5}
+```ts {6}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1_000_000n).pipe(
-    Tx.send, Tx.fields({ gas: 80_000n }),
-  );
+  Erc20(usdc)
+    .transfer(to, 1_000_000n)
+    .pipe(Tx.send, Tx.fields({ gas: 80_000n }));
 ```
 
 ## The limit

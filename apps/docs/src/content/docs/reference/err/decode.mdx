@@ -51,7 +51,9 @@ const nothing = Err.decode([], "0x");
 // an error that is not among those given
 const unknown = Err.decode([], "0xdeadbeef");
 
-panic.message; // "Panic 0x11: an arithmetic operation overflowed or underflowed"
+panic.message;
+// "Panic 0x11: an arithmetic operation overflowed or underflowed"
+
 nothing.message; // "Reverted without data"
 unknown.message; // "Reverted with data no declared error matches: 0xdeadbeef"
 ```
@@ -61,11 +63,13 @@ unknown.message; // "Reverted with data no declared error matches: 0xdeadbeef"
 [`Err.of`](/reference/err/of/) gives the errors that calls declare, to decode a revert of one
 of them.
 
-```ts {4}
+```ts {6}
 import { Err, type Call, type Hex } from "@ethect/core";
 
-const reasonOf = <E>(calls: ReadonlyArray<Call.Call<unknown, E>>, data: Hex.Hex) =>
-  Err.decode(Err.of(calls), data);
+const reasonOf = <E>(
+  calls: ReadonlyArray<Call.Call<unknown, E>>,
+  data: Hex.Hex,
+) => Err.decode(Err.of(calls), data);
 ```
 
 ## Returns

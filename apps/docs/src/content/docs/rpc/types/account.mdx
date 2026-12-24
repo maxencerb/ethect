@@ -6,12 +6,14 @@ description: The state of an account as eth_getAccount returns it. The four fiel
 The state of an account as `eth_getAccount` returns it: the four fields an account has in the
 state trie.
 
-```ts {8-9}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const state = Effect.gen(function* () {
   const account = yield* Eth.getAccount(ADDRESS, "latest");

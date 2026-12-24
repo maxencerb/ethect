@@ -14,17 +14,23 @@ and the keys are derived as
 wallets. Which account comes first depends on
 [the path a wallet uses](/guides/seed-phrases/#which-account-is-at-which-path).
 
-```ts title="accounts.ts" {9-10}
+```ts title="accounts.ts" {10-16}
 import { Config, Effect, Layer } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
-// The phrase is read from the environment as a secret, checked, and made a signer.
+// The phrase is read from the environment
+// as a secret, checked, and made a signer.
 export const Accounts = Layer.unwrap(
   Effect.gen(function* () {
     // a phrase that is not one stops here, before any key is derived
-    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
-    return Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] });
+    const phrase = yield* Mnemonic.make(
+      yield* Config.Redacted("MNEMONIC"),
+      english,
+    );
+    return Mnemonic.signer(phrase, {
+      paths: [Mnemonic.path(0), Mnemonic.path(1)],
+    });
   }),
 );
 ```

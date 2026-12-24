@@ -50,11 +50,13 @@ The functions that sign are those of `Signer`:
 What sends needs [`Signer.Sender`](/reference/signer/#the-services), which no layer of
 `Signing` provides. The program says so in its type: nothing fails at run time for it.
 
-```ts {4,8}
+```ts {4-6,10}
 import { Config, Effect, Layer } from "effect";
 import { type Address, Signing, Tx } from "@ethect/core";
 
-const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey));
+const Key = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+);
 
 const pay = (to: Address.Address) =>
   Tx.send({ to, value: 1n }).pipe(Effect.provide(Key));

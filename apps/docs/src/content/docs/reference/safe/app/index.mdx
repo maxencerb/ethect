@@ -74,14 +74,15 @@ A page in a frame does not always know in whose. It asks each site it trusts for
 | `"safe"` | is Safe\{Wallet} |
 | `"other"` | is anything else, or there is none. Also one that said nothing for 2 seconds, in [a browser that does not name it](/reference/safe/app/layer/#optionstimeout-optional): a Safe that answers later makes it `"safe"` |
 
-```ts {5-7}
+```ts {6-8}
 import { Effect, Stream } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
-// Whether to hide the button that connects a wallet: now, and when Safe{Wallet} answers.
-const isSafe = Stream.unwrap(SafeApp.SafeApp.use((app) => Effect.succeed(app.changes))).pipe(
-  Stream.map((around) => around === "safe"),
-);
+// Whether to hide the button that connects a wallet:
+// now, and when Safe{Wallet} answers.
+const isSafe = Stream.unwrap(
+  SafeApp.SafeApp.use((app) => Effect.succeed(app.changes)),
+).pipe(Stream.map((around) => around === "safe"));
 ```
 
 ## Failures
@@ -97,13 +98,15 @@ const isSafe = Stream.unwrap(SafeApp.SafeApp.use((app) => Effect.succeed(app.cha
 
 What an app does with `"Outside"` is what it does in a browser:
 
-```ts {7}
+```ts {9}
 import { Effect, Option } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
 // The title of the page: "Safe, 2 of 3", or none outside of a Safe.
 const title = SafeApp.info.pipe(
-  Effect.map(({ owners, threshold }) => Option.some(`Safe, ${threshold} of ${owners.length}`)),
+  Effect.map(({ owners, threshold }) =>
+    Option.some(`Safe, ${threshold} of ${owners.length}`),
+  ),
   Effect.catchTag("SafeAppError", () => Effect.succeedNone),
 );
 ```

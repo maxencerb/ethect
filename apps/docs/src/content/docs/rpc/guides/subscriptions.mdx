@@ -13,14 +13,14 @@ import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))).pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const WebSocket = Transport.layer(
+  anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 // Log the number of each new block, forever.
-const watch = Eth.subscribe.newHeads().pipe(
-  Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
-);
+const watch = Eth.subscribe
+  .newHeads()
+  .pipe(Stream.runForEach((head) => Effect.log(`block ${head.number}`)));
 
 await watch.pipe(Effect.provide(WebSocket), Effect.runPromise);
 ```
@@ -54,19 +54,19 @@ const nextThreeNumbers = Eth.subscribe.newHeads().pipe(
 A subscription requires `Subscriptions`, which WebSocket, IPC and EIP-1193 provide. HTTP does
 not, so a program that subscribes over HTTP alone does not compile.
 
-```ts {12,15-16}
+```ts {10-12,15-16}
 import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.layer(anvil).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Effect<…, …, Subscriptions>: HTTP provided `Transport`, not `Subscriptions`
-const head = Eth.subscribe.newHeads().pipe(Stream.runHead, Effect.provide(Http));
+const head = Eth.subscribe
+  .newHeads()
+  .pipe(Stream.runHead, Effect.provide(Http));
 
 // A program with a requirement left cannot run.
 // @ts-expect-error
@@ -88,7 +88,7 @@ Each is a function of `Eth.subscribe`.
 | [`transactionReceipts(filter?)`](/rpc/eth/subscribe/transaction-receipts/) | `ReadonlyArray<Receipt>` | the receipts of each new block, all of them or those of the transactions you name |
 | [`syncing()`](/rpc/eth/subscribe/syncing/) | sync status | the status each time the node starts or stops syncing |
 
-```ts {9-12}
+```ts {9-14}
 import { Effect, Stream } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -99,7 +99,9 @@ const transfer = Hash.keccak256Utf8("Transfer(address,address,uint256)");
 const watchTransfers = (token: Address.Address) =>
   Eth.subscribe.logs({ address: token, topics: [transfer] }).pipe(
     Stream.filter((log) => log.removed !== true),
-    Stream.runForEach((log) => Effect.log(`transfer in ${log.transactionHash}`)),
+    Stream.runForEach((log) =>
+      Effect.log(`transfer in ${log.transactionHash}`),
+    ),
   );
 ```
 
@@ -150,17 +152,21 @@ The transport does: [`opened`](/reference/transport/#opened), on the `Subscripti
 says each time the node takes the subscription, on the first connection and on each one that
 replaces it. Read what you missed when it does, then take what the node pushes.
 
-```ts {9-12}
+```ts {12-16}
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-/** The height of the chain each time the node takes the subscription, then its raw headers. */
+/**
+ * The height of the chain each time the node
+ * takes the subscription, then its raw headers.
+ */
 const headsWithCatchUp = Stream.unwrap(
   Effect.map(Transport.Subscriptions, ({ opened }) =>
     opened(["newHeads"]).pipe(
       Stream.switchMap(({ items }) =>
-        // the node pushes from its answer on: no block falls between this read and the items
+        // the node pushes from its answer on:
+        // no block falls between this read and the items
         Stream.concat(Stream.fromEffect(Eth.blockNumber()), items),
       ),
     ),
@@ -187,12 +193,14 @@ A stream fails with the same three errors as a method.
 | `TransportError` | the transport gave up reconnecting, or an EIP-1193 provider has no events to listen to |
 | `CodecError` | an item does not have the shape of the kind |
 
-```ts {6-8}
+```ts {8-10}
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const pending = Eth.subscribe.newPendingTransactions(true).pipe(
-  Stream.runForEach((transaction) => Effect.log(`pending from ${transaction.from}`)),
+  Stream.runForEach((transaction) =>
+    Effect.log(`pending from ${transaction.from}`),
+  ),
   Effect.catchTag("RpcError", (error) =>
     Effect.log(`the node refused the subscription: ${error.message}`),
   ),

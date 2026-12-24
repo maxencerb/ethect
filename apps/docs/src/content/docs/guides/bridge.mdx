@@ -83,7 +83,7 @@ both calls at once.
 If the two addresses are not the same token, the deposit is lost: the bridge keeps the token on
 Ethereum, and gives nothing on Base. So the program asks before it sends.
 
-```ts title="deposit-token.ts" {15,18-24}
+```ts title="deposit-token.ts" {17-19,22-28}
 import { Data, Effect } from "effect";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -91,14 +91,18 @@ import { Deposit, MintableErc20 } from "@ethect/core/op-stack";
 
 // cbETH, on each chain
 const CBETH = Address.makeUnsafe("0xBe9895146f7AF43049ca1c1AE358B0541Ea49704");
-const CBETH_BASE = Address.makeUnsafe("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22");
+const CBETH_BASE = Address.makeUnsafe(
+  "0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22",
+);
 
 class WrongToken extends Data.TaggedError("WrongToken")<{}> {}
 
 export const deposit = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     // the token on Base says which one of Ethereum it stands for
-    const token = yield* MintableErc20(CBETH_BASE).remoteToken().pipe(Transport.on(base));
+    const token = yield* MintableErc20(CBETH_BASE)
+      .remoteToken()
+      .pipe(Transport.on(base));
     if (token !== CBETH) return yield* new WrongToken();
 
     const receipts = yield* Tx.send(
@@ -110,7 +114,9 @@ export const deposit = (to: Address.Address, amount: bigint) =>
     ).pipe(Transport.on(mainnet));
 
     // the deposit is in the last receipt
-    return yield* Deposit.wait(Deposit.of(base, receipts.at(-1)!)).pipe(Transport.on(base));
+    return yield* Deposit.wait(Deposit.of(base, receipts.at(-1)!)).pipe(
+      Transport.on(base),
+    );
   });
 ```
 
@@ -134,7 +140,7 @@ The first step gives a `Withdrawal`: plain data, all that the later steps need. 
 it back when the user returns.
 
 <Files>
-```ts title="withdraw.ts" {10,11,13}
+```ts title="withdraw.ts" {11-12,14}
 import { Effect } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -142,7 +148,8 @@ import { Withdrawal } from "@ethect/core/op-stack";
 
 export const start = (value: bigint) =>
   Effect.gen(function* () {
-    // a smart account may not be yours at this address on Ethereum: ask for one then
+    // a smart account may not be yours at this
+    // address on Ethereum: ask for one then
     const me = yield* Signer.address;
     const receipt = yield* Tx.send(Withdrawal.ether({ to: me, value }));
     const [withdrawal] = yield* Withdrawal.of(base, receipt);
@@ -150,11 +157,12 @@ export const start = (value: bigint) =>
     localStorage.setItem("withdrawal", Withdrawal.toJson(withdrawal!));
   }).pipe(Transport.on(base));
 ```
-```ts title="stored.ts" {4}
+```ts title="stored.ts" {4-5}
 import { Withdrawal } from "@ethect/core/op-stack";
 
 // none: nothing was stored
-export const stored = () => Withdrawal.fromJson(localStorage.getItem("withdrawal"));
+export const stored = () =>
+  Withdrawal.fromJson(localStorage.getItem("withdrawal"));
 ```
 </Files>
 
@@ -170,7 +178,7 @@ A token starts the same way, with
 step needs, or when to come back. `show` runs at each visit. `next` runs on a click.
 
 <Files>
-```ts title="show.ts" {30}
+```ts title="show.ts" {36}
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -183,12 +191,18 @@ const date = (at: DateTime.Utc) =>
 const sentence = (status: Withdrawal.Status): string => {
   switch (status._tag) {
     case "WaitingToProve":
-      return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
+      return status.until
+        ? `Ready to prove on ${date(status.until)}`
+        : "Not ready to prove yet";
     case "ReadyToProve":
       // the claim it was proved with fell
-      return status.refused ? "Prove your withdrawal again" : "Prove your withdrawal";
+      return status.refused
+        ? "Prove your withdrawal again"
+        : "Prove your withdrawal";
     case "ChallengePeriod":
-      return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
+      return status.until
+        ? `Ready to finish on ${date(status.until)}`
+        : "On hold: no date yet";
     case "ReadyToFinalize":
       return "Finish your withdrawal";
     case "Paused":
@@ -203,7 +217,7 @@ export const show = (withdrawal: Withdrawal.Withdrawal) =>
     return sentence(yield* Withdrawal.status(withdrawal));
   }).pipe(Transport.on(mainnet));
 ```
-```ts title="next.ts" {9,12,16}
+```ts title="next.ts" {9-11,14-16,20-22}
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -212,14 +226,20 @@ import { Withdrawal } from "@ethect/core/op-stack";
 /** The button: sends the step that is due, if one is. */
 export const next = (withdrawal: Withdrawal.Withdrawal) =>
   Effect.gen(function* () {
-    const status = yield* Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
+    const status = yield* Withdrawal.status(withdrawal).pipe(
+      Transport.on(mainnet),
+    );
     if (status._tag === "ReadyToProve") {
       // built from the node of Base, sent on Ethereum
-      const proof = yield* Withdrawal.prove(withdrawal, status.games).pipe(Transport.on(base));
+      const proof = yield* Withdrawal.prove(withdrawal, status.games).pipe(
+        Transport.on(base),
+      );
       yield* Tx.send(proof).pipe(Transport.on(mainnet));
     }
     if (status._tag === "ReadyToFinalize") {
-      yield* Tx.send(Withdrawal.finalize(withdrawal, status.proof)).pipe(Transport.on(mainnet));
+      yield* Tx.send(Withdrawal.finalize(withdrawal, status.proof)).pipe(
+        Transport.on(mainnet),
+      );
     }
   });
 ```
@@ -303,8 +323,11 @@ export const finish = (withdrawal: Withdrawal.Withdrawal) =>
     Transport.on(mainnet),
     Stream.runForEach(() =>
       next(withdrawal).pipe(
-        // every claim so far is false: the status changes when a newer one comes
-        Effect.catchTag("WithdrawalNoGame", (error) => Effect.logWarning(error.message)),
+        // every claim so far is false:
+        // the status changes when a newer one comes
+        Effect.catchTag("WithdrawalNoGame", (error) =>
+          Effect.logWarning(error.message),
+        ),
       ),
     ),
   );
@@ -319,17 +342,25 @@ starts over. Name your account to rely on nobody. Only its proof then counts:
 On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction
 on Ethereum. `Fee.estimate` gives each part before a send, and `Fee.paid` reads them in a receipt.
 
-```ts title="cost.ts" {9,12}
+```ts title="cost.ts" {13-15,20}
 import { Effect } from "effect";
 import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Fee } from "@ethect/core/op-stack";
 
-export const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
+export const pay = (
+  token: Address.Address,
+  to: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const transfer = Erc20(token).transfer(to, amount);
-    const expected = yield* Fee.estimate(transfer, { from: yield* Signer.address });
-    yield* Effect.log(`${expected.execution} wei of gas, ${expected.l1} wei for Ethereum`);
+    const expected = yield* Fee.estimate(transfer, {
+      from: yield* Signer.address,
+    });
+    yield* Effect.log(
+      `${expected.execution} wei of gas, ${expected.l1} wei for Ethereum`,
+    );
 
     return Fee.paid(yield* Tx.send(transfer)).fee;
   }).pipe(Transport.on(base));

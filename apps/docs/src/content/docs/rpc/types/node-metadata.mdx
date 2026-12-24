@@ -15,7 +15,9 @@ const snapshots = Effect.gen(function* () {
   const metadata = yield* Anvil.metadata();
   // metadata: NodeMetadata.NodeMetadata
   const taken = metadata.snapshots[id];
-  return taken === undefined ? "unknown snapshot" : `taken at block ${taken[0]}`;
+  return taken === undefined
+    ? "unknown snapshot"
+    : `taken at block ${taken[0]}`;
   // "taken at block 0"
 });
 ```

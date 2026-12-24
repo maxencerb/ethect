@@ -7,7 +7,7 @@ Gives the custom errors that a set of calls declares, each once.
 
 ## Usage
 
-```ts {27-30,32}
+```ts {27,29}
 import { Abi, Err, Fn, type Address, type Hex, type _ } from "@ethect/core";
 
 class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
@@ -34,10 +34,7 @@ declare const vault: Address.Address;
 declare const me: Address.Address;
 
 const reasonOf = (data: Hex.Hex) => {
-  const calls = [
-    approve(vault, 100n).at(usdc),
-    deposit(100n, me).at(vault),
-  ];
+  const calls = [approve(vault, 100n).at(usdc), deposit(100n, me).at(vault)];
   // [InsufficientAllowance, ExceededMaxDeposit]
   const errors = Err.of(calls);
   // InsufficientAllowance | ExceededMaxDeposit | Revert.Revert
@@ -61,7 +58,7 @@ The Schemas of the classes, [`Err.schema`](/reference/err/schema/) of each, are 
 [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes: the Schema of a revert
 of these calls, to declare in the failure of a command.
 
-```ts {15,17}
+```ts {15,18}
 import { Abi, Err, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
@@ -77,7 +74,8 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 declare const vault: Address.Address;
 declare const me: Address.Address;
 const errors = Err.of([deposit(100n, me).at(vault)]);
-// Tx.RevertedSchema<ExceededMaxDeposit>: its reason reads back as an ExceededMaxDeposit
+// Tx.RevertedSchema<ExceededMaxDeposit>:
+//   its reason reads back as an ExceededMaxDeposit
 const DepositReverted = Tx.Reverted.schema(errors.map(Err.schema));
 ```
 

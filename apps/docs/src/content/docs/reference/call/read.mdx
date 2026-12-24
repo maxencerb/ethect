@@ -11,7 +11,7 @@ the function returns, or fails with the error it reverts with. It is still `{ to
 
 ## Usage
 
-```ts {10,12}
+```ts {10,12-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -23,7 +23,9 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const program = Effect.gen(function* () {
   const now = yield* Erc20(USDC).balanceOf(USER);
   // the same read, at a past block
-  const before = yield* Erc20(USDC).balanceOf(USER).pipe(Call.block(19_000_000n));
+  const before = yield* Erc20(USDC)
+    .balanceOf(USER)
+    .pipe(Call.block(19_000_000n));
   return now - before;
 });
 
@@ -42,16 +44,18 @@ out.
 
 A read is retried, timed out and mapped as any effect is.
 
-```ts {5-9}
+```ts {5-11}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
 const dollars = (usdc: Address.Address, user: Address.Address) =>
-  Erc20(usdc).balanceOf(user).pipe(
-    Effect.map((units) => units / 1_000_000n),
-    Effect.retry({ times: 2 }),
-    Effect.timeout("5 seconds"),
-  );
+  Erc20(usdc)
+    .balanceOf(user)
+    .pipe(
+      Effect.map((units) => units / 1_000_000n),
+      Effect.retry({ times: 2 }),
+      Effect.timeout("5 seconds"),
+    );
 ```
 
 ### Its options, piped
@@ -59,14 +63,16 @@ const dollars = (usdc: Address.Address, user: Address.Address) =>
 A read has no argument for its options. Each is piped by its word, and holds for every read
 inside what it is piped on: see [read options](/reference/call/options/).
 
-```ts {6,13}
+```ts {8,15}
 import { Abi, Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // What would the balance be if this slot of the token held one million?
 const whatIf = (token: Address.Address, user: Address.Address, slot: Hex.Hex) =>
-  Erc20(token).balanceOf(user).pipe(
-    Call.stateOverride({ [token]: { stateDiff: { [slot]: "0xf4240" } } }),
-  );
+  Erc20(token)
+    .balanceOf(user)
+    .pipe(
+      Call.stateOverride({ [token]: { stateDiff: { [slot]: "0xf4240" } } }),
+    );
 
 const Gated = Abi.parse(["function myLimit() view returns (uint256)"]);
 
@@ -81,18 +87,25 @@ A function fails with the [errors it declares](/reference/fn/view/#errors), and 
 [its contract declares](/reference/contract/#errors-of-a-contract), as typed failures. Catch
 one by its tag.
 
-```ts {5,9-10}
+```ts {5-8,14-17}
 import { Effect, Option } from "effect";
 import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(
+  Erc721,
+  Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]),
+);
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  Nft(nft).ownerOf(tokenId).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
-  );
+  Nft(nft)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(Option.none()),
+      ),
+    );
 ```
 
 ### A function alone

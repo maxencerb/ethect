@@ -8,13 +8,17 @@ cannot fail.
 
 ## Usage
 
-```ts {8}
+```ts {12}
 import { Call, Erc20, type Address } from "@ethect/core";
 
 // One entry of a cache per call, whatever library holds the cache.
 const cache = new Map<string, bigint>();
 
-const remember = (token: Address.Address, user: Address.Address, balance: bigint) => {
+const remember = (
+  token: Address.Address,
+  user: Address.Address,
+  balance: bigint,
+) => {
   // under '["0xa0b8…eb48","balanceOf(address)",["0xf39f…2266"],"0"]'
   cache.set(Call.key(Erc20(token).balanceOf(user)), balance);
 };

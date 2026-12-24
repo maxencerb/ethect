@@ -11,11 +11,20 @@ checks the signature itself.
 
 ## Usage
 
-```ts {9}
+```ts {18}
 import { Effect } from "effect";
-import { Abi, Contract, Signature, Tx, type Address, type Hex } from "@ethect/core";
+import {
+  Abi,
+  Contract,
+  Signature,
+  Tx,
+  type Address,
+  type Hex,
+} from "@ethect/core";
 
-const Drop = Contract.make(Abi.parse(["function claim(bytes32 digest, bytes signature)"]));
+const Drop = Contract.make(
+  Abi.parse(["function claim(bytes32 digest, bytes signature)"]),
+);
 
 const claim = (drop: Address.Address, message: string, signature: Hex.Hex) =>
   Effect.gen(function* () {
@@ -47,11 +56,20 @@ The digest of typed data, as [`Signer.signTypedData`](/reference/signer/sign-typ
 `eth_signTypedData_v4` sign it (EIP-712): what a contract calls `_hashTypedDataV4(structHash)`. An
 owner of a Safe approves a transaction by its digest:
 
-```ts {8}
+```ts {17}
 import { Effect } from "effect";
-import { Abi, Contract, Signature, Tx, type Address, type Signer } from "@ethect/core";
+import {
+  Abi,
+  Contract,
+  Signature,
+  Tx,
+  type Address,
+  type Signer,
+} from "@ethect/core";
 
-const Safe = Contract.make(Abi.parse(["function approveHash(bytes32 hashToApprove)"]));
+const Safe = Contract.make(
+  Abi.parse(["function approveHash(bytes32 hashToApprove)"]),
+);
 
 const approve = (safe: Address.Address, transaction: Signer.TypedData) =>
   Effect.gen(function* () {

@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 Declare a struct of EIP-712 typed data once. The compiler checks each message you sign, and the
 same struct encodes the argument of the contract that checks the signature.
 
-```ts {4-9,16-19}
+```ts {4-9,18-26}
 import { Effect } from "effect";
 import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
@@ -19,13 +19,20 @@ const Order = TypedData.make("Order", {
   expiry: Abi.uint48,
 });
 
-const EXCHANGE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const EXCHANGE = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const sign = (sell: Address.Address, amount: bigint, expiry: number) =>
   Effect.gen(function* () {
     return yield* Signer.signTypedData(
       Order({
-        domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: EXCHANGE },
+        domain: {
+          name: "Exchange",
+          version: "1",
+          chainId: 1,
+          verifyingContract: EXCHANGE,
+        },
         message: { maker: yield* Signer.address, sell, amount, expiry },
       }),
     );
@@ -49,10 +56,13 @@ Typed data that comes as JSON, from a server or another app, goes to
 `name` is the name the contract has for the struct. `fields` are its fields, in the same order:
 the order is part of the hash. Each is a [type of `Abi`](/reference/abi/), or another struct.
 
-```ts {8-9}
+```ts {11-12}
 import { Abi, TypedData } from "@ethect/core";
 
-const Item = TypedData.make("Item", { token: Abi.address, amount: Abi.uint256 });
+const Item = TypedData.make("Item", {
+  token: Abi.address,
+  amount: Abi.uint256,
+});
 
 const Basket = TypedData.make("Basket", {
   owner: Abi.address,
@@ -70,19 +80,28 @@ to sign. `Order.name` is the name of the struct.
 It is a type of `Abi` too: the message you signed is what
 [`Abi.encode`](/reference/abi/encode/) and a function take.
 
-```ts {6,11-13}
+```ts {9,18-22}
 import { Effect } from "effect";
 import { Abi, Fn, Signer, TypedData, type Address } from "@ethect/core";
 
-const Order = TypedData.make("Order", { maker: Abi.address, amount: Abi.uint256 });
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  amount: Abi.uint256,
+});
 // function fill(Order order, bytes signature)
 const fill = Fn.nonpayable()("fill", { inputs: [Order, Abi.bytes] });
 
 const program = (exchange: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    const domain = { name: "Exchange", chainId: 1, verifyingContract: exchange };
+    const domain = {
+      name: "Exchange",
+      chainId: 1,
+      verifyingContract: exchange,
+    };
     const order = { maker: yield* Signer.address, amount };
-    const signature = yield* Signer.signTypedData(Order({ domain, message: order }));
+    const signature = yield* Signer.signTypedData(
+      Order({ domain, message: order }),
+    );
     return fill(order, signature).at(exchange); // a call to give to `Tx.send`
   });
 ```

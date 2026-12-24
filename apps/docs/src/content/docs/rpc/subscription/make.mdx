@@ -25,7 +25,9 @@ const newHeadIds = Subscription.make()(
 const nextTwo = await newHeadIds().pipe(
   Stream.take(2),
   Stream.runCollect,
-  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
+  ),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
@@ -42,12 +44,15 @@ then with the definition. This kind has no params, so there is nothing to name.
 
 A node that serves a kind of its own is one definition away.
 
-```ts {6-10}
+```ts {9-13}
 import { Schema } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Subscription } from "@ethect/core/rpc";
 
-/** Each time a rollup's sequencer confirms a transaction, before it is in a block. */
+/**
+ * Each time a rollup's sequencer confirms
+ * a transaction, before it is in a block.
+ */
 const confirmations = Subscription.make<[filter?: unknown]>()(
   "acme_confirmations",
   [Schema.optionalKey(Schema.Struct({ from: Address.wireSchema }))],
@@ -133,15 +138,11 @@ const logs = Subscription.make<[filter?: unknown]>()(
 
 The schema of each item pushed. Its decoded type is the item type of the stream.
 
-```ts {7}
+```ts {4}
 import { Schema } from "effect";
 import { Block, Subscription } from "@ethect/core/rpc";
 
-const newHeads = Subscription.make()(
-  "newHeads",
-  [],
-  Block.headerSchema,
-);
+const newHeads = Subscription.make()("newHeads", [], Block.headerSchema);
 
 newHeads(); // Stream<Block.Header, Method.Error, Subscriptions>
 ```

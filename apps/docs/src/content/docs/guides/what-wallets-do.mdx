@@ -47,11 +47,14 @@ reverts, and gives no proof of it: the wait ends with [`TxLost`](/reference/tx/f
 
 Simulate first: the reason is there before the wallet opens.
 
-```ts {7}
+```ts {10}
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
-const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, from: Address.Address) =>
+const send = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  from: Address.Address,
+) =>
   Effect.gen(function* () {
     // fails with `TxReverted`, and its reason, when a call would revert
     yield* Tx.simulate(calls, { from });

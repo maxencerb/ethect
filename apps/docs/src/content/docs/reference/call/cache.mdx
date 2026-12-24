@@ -13,7 +13,7 @@ answers in, drops them and counts them with the functions of Effect's `Cache` mo
 
 ## Usage
 
-```ts {13-14,18-19}
+```ts {13-14,18-27}
 import { Cache, Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -31,8 +31,16 @@ const seed = (list: ReadonlyArray<Listed>) =>
     yield* Effect.forEach(list, (listed) =>
       Effect.gen(function* () {
         const token = Erc20(listed.address);
-        yield* Cache.set(decimals, yield* Call.keyOf(token.decimals()), listed.decimals);
-        yield* Cache.set(symbols, yield* Call.keyOf(token.symbol()), listed.symbol);
+        yield* Cache.set(
+          decimals,
+          yield* Call.keyOf(token.decimals()),
+          listed.decimals,
+        );
+        yield* Cache.set(
+          symbols,
+          yield* Call.keyOf(token.symbol()),
+          listed.symbol,
+        );
       }),
     );
   });
@@ -48,21 +56,33 @@ answered from memory for every token of the list. `decimals` is a
 
 ### Dropped, or counted
 
-```ts {9-10,14}
+```ts {15-19,23-26}
 import { Cache, Effect } from "effect";
 import { Call, Contract, Erc20, type Address } from "@ethect/core";
 
-const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
 
 // Dropped: the next read of this allowance asks the node.
-const forget = (token: Address.Address, owner: Address.Address, spender: Address.Address) =>
+const forget = (
+  token: Address.Address,
+  owner: Address.Address,
+  spender: Address.Address,
+) =>
   Effect.gen(function* () {
     const allowances = yield* Call.cacheOf(Token.allowance);
-    yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(token).allowance(owner, spender)));
+    yield* Cache.invalidate(
+      allowances,
+      yield* Call.keyOf(Token(token).allowance(owner, spender)),
+    );
   });
 
 // Counted, for a metric: how many allowances are kept.
-const keptAllowances = Effect.flatMap(Call.cacheOf(Token.allowance), Cache.size);
+const keptAllowances = Effect.flatMap(
+  Call.cacheOf(Token.allowance),
+  Cache.size,
+);
 ```
 
 `Cache.set`, `invalidate`, `invalidateWhen`, `invalidateAll`, `refresh`, `has`, `size` and
@@ -84,7 +104,8 @@ import { Call, Erc20, type Address } from "@ethect/core";
 const decimalsOf = (token: Address.Address) =>
   Effect.gen(function* () {
     const memory = yield* Call.cacheOf(Erc20.decimals);
-    // Effect<number, Revert.Unknown | AbiError | Transport.Error, Transport | Call.Reader>
+    // Effect<number, Revert.Unknown | AbiError |
+    //   Transport.Error, Transport | Call.Reader>
     return yield* Cache.get(memory, yield* Call.keyOf(Erc20(token).decimals()));
   });
 ```
@@ -138,7 +159,7 @@ memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …
 
 `Call.keyOf(call, options?)` is the key of a call in the memory of its function.
 
-```ts {6,8,10}
+```ts {6,8-10,12}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -146,7 +167,9 @@ const keys = (token: Address.Address, owner: Address.Address) =>
   Effect.gen(function* () {
     const balance = yield* Call.keyOf(Erc20(token).balanceOf(owner));
     // "latest:0xa0b8…eb48:0x70a08231000…2266"
-    const past = yield* Call.keyOf(Erc20(token).balanceOf(owner), { block: 19_000_000n });
+    const past = yield* Call.keyOf(Erc20(token).balanceOf(owner), {
+      block: 19_000_000n,
+    });
     // "19000000:0xa0b8…eb48:0x70a08231000…2266"
     const decimals = yield* Call.keyOf(Erc20(token).decimals());
     // "0xa0b8…eb48:0x313ce567": kept for "Infinity", it has no block

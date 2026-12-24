@@ -18,9 +18,9 @@ import { Deposit } from "@ethect/core/op-stack";
 export const deposit = (to: Address.Address, value: bigint) =>
   Effect.gen(function* () {
     // on Ethereum
-    const sent = yield* Tx.send(Deposit.ether(base, { to, value }), { confirmations: 5 }).pipe(
-      Transport.on(mainnet),
-    );
+    const sent = yield* Tx.send(Deposit.ether(base, { to, value }), {
+      confirmations: 5,
+    }).pipe(Transport.on(mainnet));
     // on Base, one to three minutes later
     return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
   });
@@ -62,7 +62,7 @@ sent to the wrong one is lost.
 
 With `data`, the deposit is a call made on the L2. Its options are a `Deposit.Message`.
 
-```ts {8}
+```ts {8-10}
 import { type Address, type Hex, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Deposit } from "@ethect/core/op-stack";
@@ -70,9 +70,9 @@ import { Deposit } from "@ethect/core/op-stack";
 // calls a contract of Base, from Ethereum
 export const callOnBase = (to: Address.Address, data: Hex.Hex) =>
   // the gas is asked for: nothing on Ethereum can estimate it
-  Tx.send(Deposit.ether(base, { to, data, gas: 300_000n }), { confirmations: 5 }).pipe(
-    Transport.on(mainnet),
-  );
+  Tx.send(Deposit.ether(base, { to, data, gas: 300_000n }), {
+    confirmations: 5,
+  }).pipe(Transport.on(mainnet));
 ```
 
 `value` is optional there. The gas is at least 21,000, and 40 more for each byte of `data`.
@@ -137,7 +137,7 @@ A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) 
 What each deposit of a receipt moves, in the order of the hashes of [`of`](#of). No node is asked.
 With it a page shows a deposit that was started on another device, from its hash alone:
 
-```ts {9}
+```ts {9-12}
 import { Effect } from "effect";
 import { type Hash, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -146,7 +146,10 @@ import { Deposit } from "@ethect/core/op-stack";
 export const find = (hash: Hash.Hash) =>
   Effect.gen(function* () {
     const receipt = yield* Tx.wait(hash);
-    return { moved: Deposit.describe(base, receipt), deposits: Deposit.of(base, receipt) };
+    return {
+      moved: Deposit.describe(base, receipt),
+      deposits: Deposit.of(base, receipt),
+    };
   }).pipe(Transport.on(mainnet));
 ```
 
@@ -221,7 +224,7 @@ succeeded there. The bridge on Ethereum still holds the token, and the messenger
 for as long as it takes. `TransportUnknownChain` is of the program, which waits on another chain
 than the L2: no loop ends it.
 
-```ts {8-12}
+```ts {8-13}
 import { Effect, Schedule } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -230,7 +233,8 @@ import { Deposit } from "@ethect/core/op-stack";
 export const patiently = (deposits: Tx.Transactions) =>
   Deposit.wait(deposits).pipe(
     Effect.retry({
-      while: (error) => !Tx.isOutcome(error) && error._tag !== "TransportUnknownChain",
+      while: (error) =>
+        !Tx.isOutcome(error) && error._tag !== "TransportUnknownChain",
       schedule: Schedule.spaced("3 seconds"),
     }),
     Transport.on(base),

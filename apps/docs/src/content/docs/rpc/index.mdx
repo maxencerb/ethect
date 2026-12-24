@@ -6,12 +6,14 @@ description: The low-level layer of ethect. One typed definition per JSON-RPC me
 The low-level layer of ethect: one typed definition per JSON-RPC method and per subscription
 kind, in the namespaces nodes and wallets serve. It is the `@ethect/core/rpc` entry point.
 
-```ts {3,8-9}
+```ts {3,10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const account = Effect.gen(function* () {
   const balance = yield* Eth.getBalance(ADDRESS, "latest"); // bigint
@@ -55,7 +57,13 @@ decodes its answer. Nothing is added, combined or retried.
 That is 170 methods. `Wallet` shares 11 of its 29 with `Eth`.
 
 ```ts
-import { type Block, Eth, Method, type Receipt, Wallet } from "@ethect/core/rpc";
+import {
+  type Block,
+  Eth,
+  Method,
+  type Receipt,
+  Wallet,
+} from "@ethect/core/rpc";
 ```
 
 Everything on these pages is imported from `@ethect/core/rpc`. Rolldown keeps the methods a

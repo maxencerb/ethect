@@ -14,7 +14,9 @@ const fork = Effect.gen(function* () {
   const info = yield* Anvil.nodeInfo();
   // info: NodeInfo.NodeInfo
   const { forkUrl, forkBlockNumber } = info.forkConfig;
-  return forkUrl === null ? "not a fork" : `${forkUrl} at block ${forkBlockNumber}`;
+  return forkUrl === null
+    ? "not a fork"
+    : `${forkUrl} at block ${forkBlockNumber}`;
 });
 ```
 

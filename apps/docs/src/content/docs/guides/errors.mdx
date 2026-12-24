@@ -9,22 +9,34 @@ No effect throws. A failure is a value: it has a `_tag` to match on and a `messa
 what happened, and the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
 
-```ts title="nft.ts" {5,10,21-23}
+```ts title="nft.ts" {5-8,15-17,33-35}
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, Signer, Tx, type Address } from "@ethect/core";
 
 // ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+const Nft = Contract.extend(
+  Erc721,
+  Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]),
+);
 
 // In a read, the error of the contract is the failure itself.
 export const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft(nft).ownerOf(tokenId).pipe(
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)),
-  );
+  Nft(nft)
+    .ownerOf(tokenId)
+    .pipe(
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(undefined),
+      ),
+    );
 // Effect<Address | undefined, …>: the error is gone from the type
 
-// In a send, the failure is `TxReverted`, and the error of the contract is its `reason`.
-export const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+// In a send, the failure is `TxReverted`,
+// and the error of the contract is its `reason`.
+export const give = (
+  nft: Address.Address,
+  to: Address.Address,
+  tokenId: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     const receipt = yield* Nft(nft).transferFrom(me, to, tokenId).pipe(Tx.send);
@@ -58,14 +70,20 @@ the compiler tells you what is left.
 | `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure that has several. The handler gets the reason |
 | `Effect.catch(handler)` | everything that is left |
 
-```ts {7,9}
+```ts {11-13,15}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { give } from "./nft";
 
-const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
+const giveMessage = (
+  nft: Address.Address,
+  to: Address.Address,
+  tokenId: bigint,
+) =>
   give(nft, to, tokenId).pipe(
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
+    Effect.catchTag("SignerRejected", () =>
+      Effect.succeed("You refused to sign"),
+    ),
     // Every failure has a tag and a message: one line turns the rest into text.
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
   );
@@ -81,7 +99,7 @@ failure as a value.
 A list of tokens holds some that are paused, broken or no token at all. Leave those out, and
 still fail when the node does not answer: `Call.contractTags` is the list of tags to catch.
 
-```ts title="holdings.ts" {10}
+```ts title="holdings.ts" {11}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -90,25 +108,31 @@ const holding = (token: Address.Address, owner: Address.Address) =>
     symbol: Erc20(token).symbol(),
     units: Erc20(token).balanceOf(owner),
   }).pipe(
-    // the contract answered: it reverted, or what it returned is no symbol and no balance
+    // the contract answered: it reverted,
+    // or what it returned is no symbol and no balance
     Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)),
   );
-// Effect<{ symbol, units } | undefined, RpcError | TransportError, …>: the node is left to fail
+// Effect<{ symbol, units } | undefined, RpcError
+//   | TransportError, …>: the node is left to fail
 ```
 
 An error the contract declares keeps its own tag. Declare it, and add its name to the list to
 skip it too:
 
-```ts title="pausable.ts" {4,8}
+```ts title="pausable.ts" {4,10-12}
 import { Effect } from "effect";
 import { Abi, Call, Contract, Erc20, type Address } from "@ethect/core";
 
 const Token = Contract.extend(Erc20, Abi.parse(["error EnforcedPause()"]));
 
 const symbol = (token: Address.Address) =>
-  Token(token).symbol().pipe(
-    Effect.catchTag([...Call.contractTags, "EnforcedPause"], () => Effect.succeed(undefined)),
-  );
+  Token(token)
+    .symbol()
+    .pipe(
+      Effect.catchTag([...Call.contractTags, "EnforcedPause"], () =>
+        Effect.succeed(undefined),
+      ),
+    );
 ```
 
 ## Find the read that failed
@@ -116,11 +140,12 @@ const symbol = (token: Address.Address) =>
 Reads run together leave in one request, and each still fails on its own. The message says
 which one it was: the function, its arguments and the contract.
 
-```ts title="portfolio.ts" {5,11,13}
+```ts title="portfolio.ts" {6,12,15-16}
 import { Effect, Option } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-// `Effect.fn` with a name: a failure inside shows where this function was called, and this line
+// `Effect.fn` with a name: a failure inside shows
+// where this function was called, and this line
 const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
   return yield* Erc20(token).symbol();
 });
@@ -128,11 +153,14 @@ const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
 const report = (token: Address.Address) =>
   symbolOf(token).pipe(
     Effect.tapCause((cause) => Effect.logError(cause)),
-    // the call as data, for a service that groups errors. None when the node failed
-    Effect.tapError((error) => Option.match(Call.callOf(error), {
-      onNone: () => Effect.void,
-      onSome: (call) => Effect.logError("A read failed", call),
-    })),
+    // the call as data, for a service that
+    // groups errors. None when the node failed
+    Effect.tapError((error) =>
+      Option.match(Call.callOf(error), {
+        onNone: () => Effect.void,
+        onSome: (call) => Effect.logError("A read failed", call),
+      }),
+    ),
   );
 ```
 
@@ -165,7 +193,7 @@ log shows who called what.
 A router runs commands, and wraps what one of them reverted with in an error of its own, as
 bytes. `Err.decode` reads those bytes with the errors they may be.
 
-```ts title="swap.ts" {14}
+```ts title="swap.ts" {20}
 import { Effect } from "effect";
 import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
 
@@ -175,16 +203,24 @@ const Router = Abi.parse([
 ]);
 class TooLittleReceived extends Err.make("V3TooLittleReceived", {}) {}
 
-const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<Hex.Hex>) =>
-  Router(router).execute(commands, inputs).pipe(
-    Tx.send,
-    Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
-      const inner = Err.decode([TooLittleReceived], outer.message_);
-      return Effect.succeed(
-        inner._tag === "V3TooLittleReceived" ? "The price moved: try again" : inner.message,
-      );
-    }),
-  );
+const swap = (
+  router: Address.Address,
+  commands: Hex.Hex,
+  inputs: ReadonlyArray<Hex.Hex>,
+) =>
+  Router(router)
+    .execute(commands, inputs)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
+        const inner = Err.decode([TooLittleReceived], outer.message_);
+        return Effect.succeed(
+          inner._tag === "V3TooLittleReceived"
+            ? "The price moved: try again"
+            : inner.message,
+        );
+      }),
+    );
 ```
 
 The field is `message_`, with an underscore: `message` is the error in words, and these are
@@ -195,26 +231,48 @@ bytes. A field named `message` that is a `string` of Solidity is the message its
 The type of a revert's `reason` comes from the type of the calls. A function that takes any
 calls keeps their errors with a `const` type parameter.
 
-```ts title="action.ts" {5,9,25}
+```ts title="action.ts" {14-18,22-24,47}
 import { Effect } from "effect";
-import { Abi, Contract, Erc20, Erc4626, Err, Tx, type Address, type Call } from "@ethect/core";
+import {
+  Abi,
+  Contract,
+  Erc20,
+  Erc4626,
+  Err,
+  Tx,
+  type Address,
+  type Call,
+} from "@ethect/core";
 
 // `C` is the list as it was given: each call keeps the errors of its function.
-export const simulate = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(calls: C) =>
-  Tx.simulate(calls);
+export const simulate = <
+  const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
+>(
+  calls: C,
+) => Tx.simulate(calls);
 
-// `C` types the reason. `Err.of(calls)` is what the wait decodes the revert with.
-export const wait = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(
+// `C` types the reason. `Err.of(calls)` is
+// what the wait decodes the revert with.
+export const wait = <
+  const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
+>(
   pending: Tx.Pending,
   calls: C,
 ) => Tx.wait(pending, { errors: Err.of(calls) });
 
 const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
-export const check = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+export const check = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
   simulate([
     Erc20(usdc).approve(vault, amount),
     Vault(vault).deposit(amount, user),
@@ -225,11 +283,15 @@ export const check = (usdc: Address.Address, vault: Address.Address, user: Addre
     ),
   );
 
-// The same calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`: the reason is `unknown`.
+// The same calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`:
+// the reason is `unknown`.
 const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.simulate(calls).pipe(
-    // @ts-expect-error: no error of the calls is known, so none has a tag to catch
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", () => Effect.succeed("full")),
+    // @ts-expect-error: no error of the calls
+    // is known, so none has a tag to catch
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", () =>
+      Effect.succeed("full"),
+    ),
   );
 ```
 
@@ -348,7 +410,7 @@ a `reason` too: `Effect.catchReason("TransportError", "Unreachable", handler)` h
 that is not there. A read that met a busy or absent node was already
 [asked again](/guides/transports/#when-a-node-fails).
 
-```ts {8-9}
+```ts {8-11}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { ownerOf } from "./nft";
@@ -357,7 +419,9 @@ import { ownerOf } from "./nft";
 const ownerOrNone = (nft: Address.Address, tokenId: bigint) =>
   ownerOf(nft, tokenId).pipe(
     Effect.catchTag("TransportError", () => Effect.succeed(undefined)),
-    Effect.catchReason("RpcError", "RateLimited", () => Effect.succeed(undefined)),
+    Effect.catchReason("RpcError", "RateLimited", () =>
+      Effect.succeed(undefined),
+    ),
   );
 ```
 

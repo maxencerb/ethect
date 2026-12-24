@@ -30,9 +30,7 @@ export function PayButton({ shop, price, sponsor }: Props) {
     setText("Confirm in your wallet");
     yield* pay(shop, price, sponsor);
     setText("Paid, and the network fee is on us");
-  }).pipe(
-    Effect.catch((error) => Effect.sync(() => setText(error.message))),
-  );
+  }).pipe(Effect.catch((error) => Effect.sync(() => setText(error.message))));
 
   return (
     <>
@@ -42,12 +40,14 @@ export function PayButton({ shop, price, sponsor }: Props) {
   );
 }
 ```
-```ts title="pay.ts" {10}
+```ts title="pay.ts" {12}
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
-/** A payment in USDC. The wallet asks the service at `sponsor` to pay the gas. */
+/**
+ * A payment in USDC. The wallet asks the service at `sponsor` to pay the gas.
+ */
 export const pay = (shop: Address.Address, price: bigint, sponsor: string) =>
   Tx.send(Erc20(USDC).transfer(shop, price), {
     capabilities: {
@@ -56,7 +56,7 @@ export const pay = (shop: Address.Address, price: bigint, sponsor: string) =>
     },
   });
 ```
-```ts title="sponsor.ts" {32-36,39-40}
+```ts title="sponsor.ts" {34-38,41-42}
 // On your server, at /api/sponsor. The wallet asks it, and not your page.
 import { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -67,7 +67,9 @@ const policy = { sponsorshipPolicyId: "sp_example" };
 
 /** Yours: a random text you keep for one account, for a few minutes. */
 declare const newTicket: (account: Address.Address) => Promise<string>;
-/** Yours: the account it was made for. Nothing when it is unknown or too old. */
+/**
+ * Yours: the account it was made for. Nothing when it is unknown or too old.
+ */
 declare const accountOf: (
   ticket: string | null,
 ) => Promise<Address.Address | undefined>;

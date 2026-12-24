@@ -111,10 +111,11 @@ and of their bridge on the chain they settle on. That is what
 
 Write it with [`Chain.make`](/reference/chain/#make). It is used the same way.
 
-```ts {4-9}
+```ts {5-10}
 import { Chain, Transport } from "@ethect/core";
 
-// No `contracts`: reads are merged with the code of Multicall3 placed for each call.
+// No `contracts`: reads are merged with the
+// code of Multicall3 placed for each call.
 const mine = Chain.make({
   id: 99_999,
   name: "My chain",

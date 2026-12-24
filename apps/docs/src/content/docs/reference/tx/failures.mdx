@@ -200,7 +200,7 @@ withdraw(5, 0xf39f…2266, 0xf39f…2266) at 0x5fbd…0aa3 reverted: it ran out 
 Send it again: the estimate is made anew. If you set `gas`, raise it first: the same limit runs out
 again. When it happens often, raise [`Tx.GasMargin`](/reference/tx/gas-margin/).
 
-```ts {11-14}
+```ts {13-17}
 import { Effect } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
 
@@ -209,13 +209,16 @@ const withdraw = (
   amount: bigint,
   me: Address.Address,
 ) =>
-  Erc4626(vault).withdraw(amount, me, me).pipe(
-    Tx.send,
-    Effect.retry({
-      times: 1,
-      while: (error) => error._tag === "TxReverted" && error.outOfGas === true,
-    }),
-  );
+  Erc4626(vault)
+    .withdraw(amount, me, me)
+    .pipe(
+      Tx.send,
+      Effect.retry({
+        times: 1,
+        while: (error) =>
+          error._tag === "TxReverted" && error.outOfGas === true,
+      }),
+    );
 ```
 
 - **`reason` is then a revert with no data.** A transaction that runs out of gas gives none.

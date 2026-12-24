@@ -10,7 +10,7 @@ Encodes what a function returns, as a node would answer it. Use it in a test tha
 
 ## Usage
 
-```ts {11}
+```ts {11-13}
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -21,7 +21,9 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // a node whose every call answers 7
 const provider = MockProvider.make([
-  MockProvider.handler(Eth.call, () => Effect.orDie(Fn.encodeOutput(Erc20.balanceOf, 7n))),
+  MockProvider.handler(Eth.call, () =>
+    Effect.orDie(Fn.encodeOutput(Erc20.balanceOf, 7n)),
+  ),
 ]);
 
 const balance = await Erc20(USDC)
