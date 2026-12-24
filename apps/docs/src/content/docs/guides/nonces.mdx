@@ -78,6 +78,7 @@ What the node answers to a send decides what becomes of its nonce.
 | accepts the transaction | is used: the counter moves on | goes on to wait for its receipt |
 | refuses it: no funds, a fee too low | is given back: the next send takes it | fails with the node's `RpcError` |
 | says "nonce too low" | was used elsewhere | is tried once more, after the count is read again |
+| answers HTTP 401 or 403 | is given back | fails at once with a `TransportError`: nothing was sent |
 | does not answer | is kept | sends the same bytes again, for two minutes. Then it fails with a `TransportError` |
 
 - **A nonce is never used again on a guess.** A send that got no answer may have arrived. The

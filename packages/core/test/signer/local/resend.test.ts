@@ -146,6 +146,34 @@ describe("a node that does not answer", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  for (const status of [401, 403]) {
+    const closed = new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status, body: "" },
+      message: `The node answered with HTTP status ${status}`,
+    });
+
+    it.effect(`and one that lets nobody in, with HTTP ${status}, did nothing: it ends there`, () =>
+      Effect.gen(function* () {
+        const shut = node({ send: () => Effect.fail(closed) });
+        assert.strictEqual(yield* Effect.flip(send).pipe(shut.provide), closed);
+        assert.strictEqual(shut.sends.length, 1);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect(`unless an answer was lost before the HTTP ${status}: that one is the failure`, () =>
+      Effect.gen(function* () {
+        let answers = 0;
+        const shutting = node({
+          send: () => Effect.fail(answers++ === 0 ? unreachable : closed),
+        });
+        const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(shutting.provide));
+        yield* TestClock.adjust("200 millis");
+        assert.strictEqual(yield* Fiber.join(fiber), unreachable);
+        assert.strictEqual(shutting.sends.length, 2);
+      }).pipe(Effect.provide(Alice)),
+    );
+  }
+
   it.effect("a send that is cut short leaves a doubt too", () =>
     Effect.gen(function* () {
       let hangs = true;

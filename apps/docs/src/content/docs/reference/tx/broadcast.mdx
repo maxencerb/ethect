@@ -105,6 +105,8 @@ What `send` answers is what the signer acts on. The whole table is on
 - **A `TransportError` means no answer.** `send` is called again with the same bytes: 200 ms
   later, then twice as long each time up to 5 s, for 2 minutes. Make `send` safe to call twice
   with the same bytes: a node answers "already known", which is fine.
+- **One with HTTP status 401 or 403 means that nothing was sent.** The server let nobody in. The
+  send ends there, unless an answer was lost before: it then fails with that one.
 - **A `CodecError` is read as a `TransportError`.** An answer that is no hash is no answer:
   the same bytes are sent again. Bytes that could not be written never left, and are not.
 - **The account's count and its transactions are still read from the node of the program.** A

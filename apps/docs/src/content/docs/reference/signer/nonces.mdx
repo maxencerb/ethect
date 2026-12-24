@@ -49,6 +49,7 @@ becomes of that nonce.
 | said "nonce too low" | was used elsewhere | the count is read again, and the send is tried once more |
 | said "already known" | is used | the node had the transaction: it is accepted |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
+| answered HTTP 401 or 403 | is given back, and the count is read again | the node did nothing: the send fails at once with the `TransportError` |
 | still did not answer | is kept | the send fails with the `TransportError`, and the count is read again before the next nonce is handed out |
 
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.

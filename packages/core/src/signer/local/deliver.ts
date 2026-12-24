@@ -19,9 +19,17 @@ export const again = Schedule.exponential("200 millis").pipe(
   Schedule.upTo({ duration: "2 minutes" }),
 );
 
-/** No answer at all: the bytes may have arrived or not. A request that could not be written never left. */
+/** What a server says that lets nobody in, or not this program: it did nothing of the request. */
+const CLOSED: ReadonlySet<number> = new Set([401, 403]);
+
+/**
+ * No answer at all: the bytes may have arrived or not. A request that could not be written never
+ * left, and one that a server refused with HTTP 401 or 403 went no further.
+ */
 export const unanswered = (error: Transport.Error): boolean =>
-  error._tag === "TransportError" && error.reason._tag !== "Unserializable";
+  error._tag === "TransportError" &&
+  error.reason._tag !== "Unserializable" &&
+  !(error.reason._tag === "HttpStatus" && CLOSED.has(error.reason.status));
 
 /** Whether the same bytes may get another answer. */
 const passing = (error: Transport.Error): boolean =>
@@ -52,6 +60,8 @@ const known = (hash: Hash.Hash) =>
  * - "nonce too low": after an answer that was lost, this very transaction may
  *   be the one that used the nonce. The node is asked for it by its hash, and
  *   the refusal stands only when it does not know it.
+ * - HTTP 401 or 403: the server let nobody in, and the send ends at once. When an answer was lost
+ *   before, the send fails with that one: the transaction may have arrived then.
  * - Any other answer is the node's refusal.
  */
 export const deliver: (signed: {
@@ -60,8 +70,15 @@ export const deliver: (signed: {
 }) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (signed) {
     const { send } = yield* Broadcast;
+    let lost: Transport.Error | undefined;
     return yield* ask(send(signed.raw)).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (unanswered(error)) lost = error;
+        }),
+      ),
       Effect.retry({ while: passing, schedule: again }),
+      Effect.catchTag("TransportError", (error) => Effect.fail(lost ?? error)),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);
         if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);
