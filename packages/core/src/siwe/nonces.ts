@@ -41,42 +41,39 @@ export const nonce: Effect.Effect<string, SiweNoncesError, Nonces> = Nonces.use(
 /** How long a nonce is kept: what a user needs to read a prompt and answer it. */
 const LIFETIME = Duration.minutes(10);
 
-/** What both layers can be told. */
-interface Options {
-  /** How long a nonce can be used after it was given. Default 10 minutes. */
-  readonly lifetime?: Duration.Input;
-}
-
-const lifetimeOf = ({ lifetime = LIFETIME }: Options) =>
+const lifetimeOf = (lifetime: Duration.Input = LIFETIME) =>
   Duration.toMillis(Duration.fromInputUnsafe(lifetime));
 
+/** Nonces in a map, each with when it is over. */
+export const keptIn = (kept: Map<string, number>, lifetime: number): Nonces["Service"] => ({
+  keep: (nonce) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      // They are all kept as long, so the first given is the first over.
+      for (const [known, until] of kept) {
+        if (now < until) break;
+        kept.delete(known);
+      }
+      kept.set(nonce, now + lifetime);
+    }),
+  take: (nonce) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      const until = kept.get(nonce);
+      kept.delete(nonce);
+      return until !== undefined && now < until;
+    }),
+});
+
 /**
- * Nonces in the memory of the process: for one server. A restart forgets them,
- * and a user who was signing in asks for another. Those that are never used go
- * once their time is over.
+ * Nonces in the memory of the process: for one server, which builds this layer
+ * once. A restart forgets them, and a user who was signing in asks for another.
+ * Those that are never used go once their time is over.
  */
-export const noncesInMemory = (options: Options = {}): Layer.Layer<Nonces> =>
-  Layer.sync(Nonces)(() => {
-    const lifetime = lifetimeOf(options);
-    /** When each nonce is over. They are all kept as long, so the first given is the first over. */
-    const kept = new Map<string, number>();
-    return {
-      keep: (nonce) =>
-        Effect.map(Clock.currentTimeMillis, (now) => {
-          for (const [known, until] of kept) {
-            if (now < until) break;
-            kept.delete(known);
-          }
-          kept.set(nonce, now + lifetime);
-        }),
-      take: (nonce) =>
-        Effect.map(Clock.currentTimeMillis, (now) => {
-          const until = kept.get(nonce);
-          kept.delete(nonce);
-          return until !== undefined && now < until;
-        }),
-    };
-  });
+export const noncesInMemory = (
+  options: {
+    /** How long a nonce can be used after it was given. Default 10 minutes. */
+    readonly lifetime?: Duration.Input;
+  } = {},
+): Layer.Layer<Nonces> => Layer.sync(Nonces)(() => keptIn(new Map(), lifetimeOf(options.lifetime)));
 
 /** What the store did not do, as the failure of the nonces. */
 const unanswered = Effect.mapError(
@@ -88,11 +85,18 @@ const unanswered = Effect.mapError(
 );
 
 /**
+ * The nonces being taken from each store: whoever asks for one of them comes
+ * second. Kept by store, so that two layers built over one agree.
+ */
+const takingFrom = new WeakMap<object, Set<string>>();
+
+/**
  * Nonces in Effect's `KeyValueStore`: files, a SQL table. A restart keeps them.
  *
  * A `KeyValueStore` reads and removes in two steps, so a nonce is taken once
- * within one process. Several servers over one store need a `Nonces` of their
- * own, whose `take` is one step.
+ * among those who hold the same store: one process, which builds the store and
+ * this layer once. Several servers need a `Nonces` of their own, whose `take`
+ * is one step.
  *
  * ```text
  * keep    set "siwe-nonce:<nonce>" to when it is over, in milliseconds
@@ -101,12 +105,15 @@ const unanswered = Effect.mapError(
  * ```
  */
 export const noncesInKeyValueStore = (
-  options: Options = {},
+  options: {
+    /** How long a nonce can be used after it was given. Default 10 minutes. */
+    readonly lifetime?: Duration.Input;
+  } = {},
 ): Layer.Layer<Nonces, never, KeyValueStore.KeyValueStore> =>
   Layer.effect(Nonces)(
     Effect.map(KeyValueStore.KeyValueStore, (shared) => {
       const store = KeyValueStore.prefix(shared, "siwe-nonce:");
-      const lifetime = lifetimeOf(options);
+      const lifetime = lifetimeOf(options.lifetime);
       const isOver = (until: string, now: number) => !(now < Number(until));
 
       /** When the nonces nobody used are looked for next. */
@@ -120,8 +127,8 @@ export const noncesInKeyValueStore = (
         }
       });
 
-      /** The nonces being taken: whoever asks for one of them comes second. */
-      const taking = new Set<string>();
+      const taking = takingFrom.get(shared) ?? new Set<string>();
+      takingFrom.set(shared, taking);
       const takeAlone = Effect.fnUntraced(function* (nonce: string) {
         const until = yield* store.get(nonce);
         if (until === undefined) return false;

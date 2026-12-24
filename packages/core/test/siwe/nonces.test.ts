@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Siwe } from "../../src/siwe.ts";
+import { keptIn } from "../../src/siwe/nonces.ts";
 
 const take = (nonce: string) => Siwe.Nonces.use((nonces) => nonces.take(nonce));
 
@@ -97,7 +98,43 @@ describe.each(layers)("Siwe.Nonces %s", (_, layer) => {
   );
 });
 
+describe("Siwe.noncesInMemory", () => {
+  it.effect("forgets the nonces nobody used, as others are given", () => {
+    const kept = new Map<string, number>();
+    return Effect.gen(function* () {
+      for (let given = 0; given < 20; given++) yield* Siwe.nonce;
+      assert.strictEqual(kept.size, 20);
+      yield* TestClock.adjust("30 seconds");
+      const later = yield* Siwe.nonce;
+      yield* TestClock.adjust("30 seconds");
+      const last = yield* Siwe.nonce;
+      assert.deepStrictEqual([...kept.keys()], [later, last]);
+    }).pipe(Effect.provideService(Siwe.Nonces, keptIn(kept, 60_000)));
+  });
+});
+
 describe("Siwe.noncesInKeyValueStore", () => {
+  it.effect("takes a nonce once from one store, through a layer built for each request", () => {
+    const { layer } = store();
+    return Effect.gen(function* () {
+      const shared = yield* KeyValueStore.KeyValueStore;
+      const request = <A, E>(effect: Effect.Effect<A, E, Siwe.Nonces>) =>
+        Effect.provide(
+          effect,
+          Siwe.noncesInKeyValueStore().pipe(
+            Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(shared)),
+          ),
+          { local: true },
+        );
+      const nonce = yield* request(Siwe.nonce);
+      const taken = yield* Effect.all(
+        Array.from({ length: 10 }, () => request(take(nonce))),
+        { concurrency: "unbounded" },
+      );
+      assert.strictEqual(taken.filter(Boolean).length, 1);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("shares a store with others, and removes the nonces nobody used", () => {
     const { kept, layer } = store();
     return Effect.gen(function* () {
