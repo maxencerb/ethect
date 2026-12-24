@@ -32,14 +32,11 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 - A test says that the copies are the same: `devnet/test/copies.test.ts`.
 - A line that works around something the library lacks starts with `Until`, and says what ends it.
 
-| `Until`                                                                | In                                         | Ended by the branch     |
-| ---------------------------------------------------------------------- | ------------------------------------------ | ----------------------- |
-| `Erc20` reads the `approve` of USDT                                    | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`       |
-| the library tells a transaction that was sped up from one that is gone | `errors.ts`, `weth/src/main.ts`            | `fix/lost-transactions` |
-| a wallet that never heard of batches gives `UnknownBatch` too          | `pending.ts`                               | `fix/what-was-sent`     |
-| the library has a reason for a wallet without ether for the gas        | `errors.ts`, `weth/src/main.ts`            | `feat/send-errors`      |
-| a revert is read on the block it was mined in                          | `swap/src/swap.ts`                         | `fix/replay-block`      |
-| `TestWallet` gives gas a margin                                        | `devnet/src/wallets.ts`                    | none yet                |
+| `Until`                                                                | In                              | Ended by the branch     |
+| ---------------------------------------------------------------------- | ------------------------------- | ----------------------- |
+| the library tells a transaction that was sped up from one that is gone | `errors.ts`, `weth/src/main.ts` | `fix/lost-transactions` |
+| a wallet that never heard of batches gives `UnknownBatch` too          | `pending.ts`                    | `fix/lost-transactions` |
+| a revert is read on the block it was mined in                          | `swap/src/swap.ts`              | `fix/replay-block`      |
 
 ## `devnet`
 
