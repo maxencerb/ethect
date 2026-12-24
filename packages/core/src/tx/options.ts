@@ -74,6 +74,9 @@ export const Delegating: Context.Reference<
  * before its calls run (EIP-7702). It is piped after one send or one submit: of several
  * transactions, the first carries it. The delegation stays when the calls revert.
  *
+ * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
+ * does nothing else.
+ *
  * It needs a signer with a key: a wallet is no `Authorizer`, and signs no authorization a page
  * suggests.
  *
