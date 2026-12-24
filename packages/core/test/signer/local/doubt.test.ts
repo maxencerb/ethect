@@ -156,6 +156,35 @@ describe("the answer to a transaction is lost", () => {
         assert.include(lost.message, "refuses it: insufficient funds");
         assert.deepStrictEqual(lost.pending?._tag, "Transactions");
         assert.strictEqual(distinct(node.sends).length, 1);
+
+        // signed again, it takes the nonce of the lost one: the two can never both be paid
+        node.state.always = undefined;
+        const again = yield* over(node, submit);
+        assert(again._tag === "Success");
+        assert.deepStrictEqual(again.success.nonces, [0]);
+        assert.strictEqual((yield* over(node, Tx.wait(again.success)))._tag, "Success");
+        assert.strictEqual(node.sends.at(-1), distinct(node.sends).at(-1));
+      }),
+    ),
+  );
+});
+
+describe("the node refuses what it lost", () => {
+  it.effect("a send behind it fails for the same reason, names it, and signs nothing", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.fates = ["never"];
+        node.state.always = "transaction underpriced";
+        const first = yield* over(node, submit);
+        assert(first._tag === "Success");
+        const { length } = distinct(node.sends);
+        const second = yield* over(node, submit);
+        assert(second._tag === "Failure");
+        assert(second.failure._tag === "SignerError");
+        assert.strictEqual(second.failure.reason, "FeeTooLow");
+        assert.instanceOf(second.failure.cause, RpcError.RpcError);
+        assert.include(second.failure.message, `The node lost ${first.success.hashes[0]}`);
+        assert.strictEqual(distinct(node.sends).length, length);
       }),
     ),
   );

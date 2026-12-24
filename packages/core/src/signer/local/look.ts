@@ -1,167 +1,200 @@
 /**
- * The hole in the nonces of an account: a nonce the node has nothing at, below one it accepted.
- * No transaction above it is mined. A reorg makes one, and so does a node that forgets.
+ * A look at what the node has of an account: what it forgot is sent to it again, and the nonces it
+ * has nothing at are found. No transaction above one of them is mined. A reorg makes one, and so
+ * does a node that forgets.
  *
  * ```text
- * eth_getTransactionCount(account, "pending")   the nonce the node expects next
- *   never handed out, given back, on its way    no hole
+ * eth_getTransactionCount(account, "pending")   the nonce the node expects next. From there on, at
+ *                                               each nonce up to the last one of ours:
+ *   on its way                                  nothing
  *   accepted here                               the same bytes again: eth_sendRawTransaction
- *     accepted                                  the node had not got it: a warning, and the next nonce
- *     "already known", "nonce too low"          the node has it after all: no hole
- *     refused                                   a hole
- *   sent through a `Tx.Broadcast` of yours      the node was never given it: nothing is known
- *   anything else                               a hole: another program sent it, or a nonce above
- *                                               it was set by hand
+ *     accepted, "already known", "nonce too     the node has something there. The next nonce: a node
+ *     low", "replacement underpriced"           may count without its pool
+ *     refused in any other way                  a gap
+ *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
+ *   nothing of ours                             a gap: another program sent it, or a nonce above it
+ *                                               was set by hand
+ * above the first gap, nothing is sent again: it waits for that one
  *
- * a hole      read again for 3 seconds: a node behind the others may only be late
+ * a send     looks first, when it asks the node something anyway. Its bytes refused: that refusal.
+ *            Nothing there: again for 3 seconds, as a node may only be late, then "MissingNonce"
+ *            with nothing to ask, or a strategy of your own: beside the send, and a warning
+ * a wait     every 10 seconds at most. The same gap twice in a row: a warning
  * ```
  *
- * The same bytes twice are safe. Another transaction in their place is a guess, and is left to
- * whoever sends.
+ * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
-import { Clock, Deferred, Effect } from "effect";
+import { Clock, Effect } from "effect";
+import { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
-import { chainId as transportChainId } from "../../internal/chainId.ts";
+import { type Place, together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
-import { type Error, Transport } from "../../transport/service.ts";
+import type { Error, Transport } from "../../transport/service.ts";
 import { SignerError } from "../errors.ts";
 import * as Counter from "./counter.ts";
 import * as Refusals from "../refusals.ts";
 
-/** A nonce the node has nothing at, with what was there when it is known. */
-export interface Missing {
-  readonly nonce: number;
-  /** The transaction that was accepted at it, and why the node refuses it now. */
-  readonly was?: Counter.Refused;
-}
-
-/** How many times a hole is looked at again before it is one, and how long apart. */
+/** How many times a gap is looked at again before it is one, and how long apart. */
 const AGAIN = 6;
 const APART = "500 millis";
 
-/** How long an answer is good for where nothing waits for one, in milliseconds. */
+/** How long a look is good for where nothing waits for one, in milliseconds. */
 const GOOD_FOR = 10_000;
 
-const place = ({ account, chainId }: Counter.Counter, nonce: number) =>
-  `The nonce ${nonce} of ${account} on chain ${chainId}`;
+/** How long a warning is good for, in milliseconds. */
+const WARNED_FOR = 60_000;
 
-/** Sends again what the node forgot from `count` on, in order, and gives the first nonce nothing fills. */
-const refill = Effect.fnUntraced(function* (
-  counter: Counter.Counter,
-  count: number,
-  before: number,
-): Effect.fn.Return<Missing | undefined, Error, Transport> {
-  for (let nonce = count; ; nonce++) {
-    if (counter.taken.has(nonce)) return undefined;
-    const sent = counter.sent.get(nonce);
-    if (sent === undefined) return Counter.isFree(counter, nonce) ? undefined : { nonce };
-    // the node was never given it, or accepted it after it was asked for its count
-    if (sent.raw === undefined || sent.order > before) return undefined;
-    const refused = yield* ask(sendRawTransaction(sent.raw)).pipe(
-      Effect.as(undefined),
-      Effect.catchTag("RpcError", (error) =>
-        error.reason._tag === "LimitExceeded" ? Effect.fail(error) : Effect.succeed(error),
-      ),
-    );
-    if (refused !== undefined) {
-      const refusal = Refusals.of(refused);
-      return refusal === "alreadyKnown" || refusal === "nonceTooLow"
-        ? undefined
-        : { nonce, was: { hash: sent.hash, refused } };
-    }
-    yield* Effect.logWarning(
-      `${place(counter, nonce)} was free: the node did not have the transaction ${sent.hash}, and was sent it once more`,
-    );
-  }
-});
+/** Sends a transaction to the node again. The refusal, when the node has nothing at its nonce. */
+const again = (counter: Counter.Counter, nonce: number, raw: Hex.Hex) =>
+  ask(sendRawTransaction(raw)).pipe(
+    Effect.as(undefined),
+    Effect.catchTag("RpcError", (error) => {
+      // too many requests: the node said nothing of the transaction
+      if (error.reason._tag === "LimitExceeded") return Effect.fail(error);
+      const refusal = Refusals.of(error);
+      if (refusal === "nonceTooLow") {
+        Counter.mined(counter, nonce);
+        Counter.forget(counter, nonce);
+      }
+      const isThere =
+        refusal === "nonceTooLow" ||
+        refusal === "alreadyKnown" ||
+        refusal === "replacementUnderpriced";
+      return Effect.succeed(isThere ? undefined : error);
+    }),
+    // nobody says whether the node has it now: the next send looks before it leaves
+    Effect.tapError(() => Effect.sync(() => Counter.doubt(counter))),
+  );
 
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
-): Effect.fn.Return<Missing | undefined, Error, Transport> {
+): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
   counter.looked = yield* Clock.currentTimeMillis;
+  const count = yield* Counter.read(counter);
+  const end = counter.next;
+  const gaps: Array<Counter.Gap> = [];
+  const back: Array<Hash.Hash> = [];
+  for (let nonce = count; nonce < end; nonce++) {
+    if (counter.taken.has(nonce)) continue;
+    const kept = counter.sent.get(nonce);
+    if (kept === undefined) gaps.push({ nonce });
+    // what is above a gap waits for it, on the node or not: it is looked at once that is filled
+    if (kept?.raw === undefined || gaps.length > 0) continue;
+    const error = yield* again(counter, nonce, kept.raw);
+    if (error === undefined) back.push(kept.hash);
+    else gaps.push({ nonce, refused: { hash: kept.hash, error } });
+  }
+  if (back.length > 0) {
+    yield* Effect.logDebug(
+      `Not in the count of the node, and sent to it again: ${back.join(", ")}`,
+    );
+  }
+  const [first] = gaps;
+  const { missing } = counter;
+  const warned = first?.nonce === missing?.nonce ? missing?.warned : undefined;
+  counter.missing = first && { ...first, warned: warned ?? Number.NEGATIVE_INFINITY };
+  return gaps;
+});
+
+/** The gaps of an account, once what can be sent again was. Those who look at once share one look. */
+export const look = (
+  counter: Counter.Counter,
+): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> => {
+  const place: Place<ReadonlyArray<Counter.Gap>, Error> = {
+    get: () => counter.looking as ReturnType<Place<ReadonlyArray<Counter.Gap>, Error>["get"]>,
+    set: (looking) => {
+      counter.looking = looking;
+    },
+  };
+  return together(place, search(counter), () => false);
+};
+
+/** What a gap means, and what to do. */
+const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
+  if (refused !== undefined) {
+    const { code, data, message, reason } = refused.error;
+    return new RpcError({
+      code,
+      reason,
+      ...(data !== undefined && { data }),
+      message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${message}`,
+    });
+  }
+  return new SignerError({
+    reason: "MissingNonce",
+    nonce,
+    message:
+      nonce < floor
+        ? `The node expects nonce ${nonce} of ${account} on chain ${chainId}, and every nonce below ${floor} was used. It is behind, or the chain went back, and what is sent waits. If you took the chain back yourself, as Anvil.revert does, call Signer.Nonces.reset("${account}")`
+        : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer sent nothing there. What it sent above it waits. Send something at it, with fields: { nonce: ${nonce} }`,
+  });
+};
+
+/** The first gap that `matters`, once a node had time to hear of what another one has. */
+const lasting = Effect.fnUntraced(function* (
+  counter: Counter.Counter,
+  matters: (gap: Counter.Gap) => boolean,
+): Effect.fn.Return<Counter.Gap | undefined, Error, Transport> {
   for (let tries = 0; ; tries++) {
-    const before = counter.order;
-    const missing = yield* refill(counter, yield* Counter.read(counter), before);
-    counter.missing = missing?.nonce;
-    counter.refused = missing?.was;
-    if (missing === undefined || tries === AGAIN) return missing;
+    const gap = (yield* look(counter)).find(matters);
+    if (gap === undefined || gap.refused !== undefined || tries === AGAIN) return gap;
     yield* Effect.sleep(APART);
   }
 });
 
 /**
- * The hole of an account, once what can be sent again was. Those who look at once share one look.
+ * What a send looks at before it leaves: it fails when it would wait behind a gap for good. Not
+ * for a nonce it sends something at itself, in `set` or given back. Nor for one that is known to
+ * be used, when the node is only behind. A gap nothing was sent at is no failure when the nonces
+ * are `elsewhere`, a strategy of the program: it is said after the send.
  */
-export const look = (
+export const before = (
   counter: Counter.Counter,
-): Effect.Effect<Missing | undefined, Error, Transport> =>
-  Transport.use((transport) => {
-    if (counter.looking !== undefined) return counter.looking as ReturnType<typeof look>;
-    const answer = Deferred.makeUnsafe<Missing | undefined, Error>();
-    counter.looking = Deferred.await(answer);
-    // The look is no caller's own: one who gives up does not take the answer from the others.
-    return search(counter).pipe(
-      Effect.provideService(Transport, transport),
-      Effect.onExit((exit) => {
-        counter.looking = undefined;
-        return Deferred.done(answer, exit);
-      }),
-      Effect.forkDetach({ startImmediately: true }),
-      Effect.andThen(Deferred.await(answer)),
-    );
-  });
-
-/** A hole, as the failure of a send that would wait behind it: which nonce, and what to do. */
-export const failure = (counter: Counter.Counter, { nonce, was }: Missing): SignerError => {
-  const why =
-    was === undefined
-      ? "the node has no transaction there, and this signer sent none. Another program did, or a nonce above it was set"
-      : `the node does not have the transaction ${was.hash}, and refuses it now: ${was.refused.message}`;
-  return new SignerError({
-    reason: "MissingNonce",
-    nonce,
-    message: `${place(counter, nonce)} is missing: ${why}. No transaction above it is mined. Send one at it, with fields: { nonce: ${nonce} }, or have the next one take it, with Signer.Nonces.reset`,
-    ...(was !== undefined && { cause: was.refused }),
-  });
-};
-
-/** Whether the last look is too old to say anything, or found a hole. */
-export const isDue = (counter: Counter.Counter): Effect.Effect<boolean> =>
-  Effect.map(
-    Clock.currentTimeMillis,
-    (now) => counter.missing !== undefined || now - counter.looked >= GOOD_FOR,
+  set: ReadonlyArray<number>,
+  elsewhere: boolean,
+): Effect.Effect<void, SignerError | Error, Transport> =>
+  lasting(counter, ({ nonce, refused }) => {
+    if (set.includes(nonce)) return false;
+    if (refused !== undefined) return true;
+    return !elsewhere && nonce >= counter.floor && !counter.holes.includes(nonce);
+  }).pipe(
+    Effect.flatMap((gap) => (gap === undefined ? Effect.void : Effect.fail(failure(counter, gap)))),
   );
 
-/**
- * A look nobody waits for. A hole is a warning, once: what waits behind it went out already.
- * `below` is the nonce that waits, when only a hole below it matters.
- */
-export const aside = (
-  counter: Counter.Counter,
-  below = Number.POSITIVE_INFINITY,
-): Effect.Effect<void, never, Transport> =>
-  look(counter).pipe(
-    Effect.flatMap((missing) => {
-      if (missing === undefined || missing.nonce >= below || counter.warned === missing.nonce) {
-        return Effect.void;
-      }
-      counter.warned = missing.nonce;
-      return Effect.logWarning(failure(counter, missing).message);
-    }),
+const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Counter.Gap) {
+  const now = yield* Clock.currentTimeMillis;
+  const { missing } = counter;
+  if (missing === undefined || now - missing.warned < WARNED_FOR) return;
+  missing.warned = now;
+  yield* Effect.logWarning(failure(counter, gap).message);
+});
+
+/** A look beside a send that has left already. A gap that lasts is a warning. */
+export const beside = (counter: Counter.Counter): Effect.Effect<void, never, Transport> =>
+  lasting(counter, () => true).pipe(
+    Effect.flatMap((gap) => (gap === undefined ? Effect.void : warn(counter, gap))),
     // the node did not say: the next look asks again
     Effect.ignore,
   );
 
-/** What a wait runs while a transaction of the account is in no block: at most every 10 seconds. */
-export const forWaits = (counter: Counter.Counter) => ({
-  look: (moved: boolean): Effect.Effect<void, never, Transport> =>
-    Effect.all([isDue(counter), transportChainId]).pipe(
-      Effect.flatMap(([due, chainId]) =>
-        chainId === counter.chainId && (moved || due) ? aside(counter) : Effect.void,
-      ),
-      Effect.ignore,
-    ),
-  refusal: (hash: Hash.Hash) =>
-    counter.refused?.hash === hash ? counter.refused.refused : undefined,
-});
+/** Whether the last look is too old to say anything. */
+const isOld = (counter: Counter.Counter): Effect.Effect<boolean> =>
+  Effect.map(Clock.currentTimeMillis, (now) => now - counter.looked >= GOOD_FOR);
+
+/** Whether a send that did not look first has a look beside it. */
+export const isDue = (counter: Counter.Counter): Effect.Effect<boolean> =>
+  counter.missing === undefined ? isOld(counter) : Effect.succeed(true);
+
+/** What a wait runs while a transaction of the account is in no block. */
+export const ofWaits = Effect.fnUntraced(
+  function* (counter: Counter.Counter): Effect.fn.Return<void, Error, Transport> {
+    if (!(yield* isOld(counter))) return;
+    const before = counter.missing?.nonce;
+    const [gap] = yield* look(counter);
+    if (gap !== undefined && gap.nonce === before) yield* warn(counter, gap);
+  },
+  // the node did not say: the next look asks again
+  (looking) => Effect.ignore(looking),
+);

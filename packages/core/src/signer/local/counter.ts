@@ -1,68 +1,76 @@
 /**
- * The nonce counters of the signers that sign here: one per transport, chain
- * and account. The node is asked for the account's count once
- * (`eth_getTransactionCount`, `"pending"`), then the counter is the truth,
- * until something puts it in doubt. What the node forgets is found by `look.ts`.
+ * The nonce counters of the signers that sign here: one per transport, chain and account.
+ *
+ * ```text
+ * the next nonce       above all of these:
+ *   the count          eth_getTransactionCount(account, "pending"): read once, then when something
+ *                      puts the counter in doubt, and at each look of look.ts
+ *   what is kept       the last transaction a node accepted at each nonce, until it is over
+ *   what is on its way
+ *   the floor          a wait saw a transaction mined below it, or the node said so
+ *
+ * it may go back       to a nonce nothing of ours is at. What was sent there is over, or was
+ *                      another program's, and only one of the two can be mined
+ *
+ * what is kept is over
+ *   mined              it stays, 64 nonces deep: a reorg takes blocks back
+ *   its nonce taken    by another transaction: what was sent there is forgotten
+ *   lost               the same, and its nonce is given back: the next one sent takes it
+ *   replaced here      before the new one leaves. It comes back when the node refuses that one
+ * ```
  */
-import { Effect, Semaphore } from "effect";
+import { Effect, Exit, Option, Predicate, Semaphore } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import type { Over } from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { type Error, Transport } from "../../transport/service.ts";
+import * as Refusals from "../refusals.ts";
 
-/** A transaction that was accepted, kept to be sent again if the node forgets it. */
-export interface Kept {
-  readonly hash: Hash.Hash;
-  /** Its signed bytes. None when it did not go to the node: they are not the node's to have. */
-  readonly raw: Hex.Hex | undefined;
-  /** Its place among those that were accepted. */
-  readonly order: number;
-}
+/**
+ * What was accepted at a nonce. Its signed bytes, to be sent again if the node forgets it, unless it
+ * did not go to the node: they are not the node's to have. Nor has it a hash when a program sent
+ * it itself, at a nonce it had from `Nonces.use`.
+ */
+export type Kept =
+  | { readonly hash: Hash.Hash; readonly raw: Hex.Hex }
+  | { readonly hash: Hash.Hash | undefined; readonly raw: undefined };
 
-/** A transaction the node has not got, and refuses. */
-export interface Refused {
-  readonly hash: Hash.Hash;
-  readonly refused: RpcError;
+/** A nonce the node has nothing at, below one of ours, or below one that is known to be mined. */
+export interface Gap {
+  readonly nonce: number;
+  /** What was accepted at it, and why the node refuses it now. */
+  readonly refused?: { readonly hash: Hash.Hash; readonly error: RpcError };
 }
 
 /** Where an account stands on a chain, as its signers know it. */
 export interface Counter {
   readonly account: Address.Address;
   readonly chainId: number;
-  /** The lowest nonce never handed out. It never moves back. */
+  /** The lowest nonce never handed out. */
   next: number;
   /** The nonces handed out and given back, lowest first: the next ones handed out. */
   holes: ReadonlyArray<number>;
-  /** The highest nonce a node accepted, -1 before any. */
-  top: number;
-  /**
-   * The last transaction accepted at each nonce: after a replacement or a cancellation, never
-   * what it replaced.
-   */
+  /** The last transaction accepted at each nonce, until it is over. */
   readonly sent: Map<number, Kept>;
-  /** How many were accepted, replacements included. */
-  order: number;
-  /** The nonces on their way to the node: handed out, or set, and not answered yet. */
-  readonly taken: Set<number>;
-  /** The highest count the node gave. */
-  count: number;
-  /** When it was last looked at for a hole, in milliseconds, and the look that is running. */
-  looked: number;
-  looking: Effect.Effect<unknown, Error> | undefined;
-  /** The hole the last look found, and the last one a warning was logged for. */
-  missing: number | undefined;
-  warned: number | undefined;
-  /** The transaction that was sent at that hole, and why the node refuses it now. */
-  refused: Refused | undefined;
+  /** The nonces on their way to the node, with what was kept at each before. */
+  readonly taken: Map<number, Kept | undefined>;
+  /** The first nonce above all that is known to be mined. */
+  floor: number;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
   doubts: number;
   /** How many of those doubts the node's count has answered. */
   answered: number;
-  /** Held while the count is read and a nonce taken: one asks, the others wait for the answer. */
+  /** Held while the count is read for a nonce: one asks, the others wait for the answer. */
   readonly lock: Semaphore.Semaphore;
+  /** When the last look began, in milliseconds, and the one that is running: `look.ts`. */
+  looked: number;
+  looking: Effect.Effect<ReadonlyArray<unknown>, Error> | undefined;
+  /** The first gap of the last look, and when a warning said so. */
+  missing: (Gap & { warned: number }) | undefined;
 }
 
 /** The counters of each transport, by chain and account. Gone with the transport. */
@@ -83,19 +91,15 @@ export const of = (
         chainId,
         next: 0,
         holes: [],
-        top: -1,
         sent: new Map(),
-        order: 0,
-        taken: new Set(),
-        count: 0,
-        looked: Number.NEGATIVE_INFINITY,
-        looking: undefined,
-        missing: undefined,
-        warned: undefined,
-        refused: undefined,
+        taken: new Map(),
+        floor: 0,
         doubts: 1,
         answered: 0,
         lock: Semaphore.makeUnsafe(1),
+        looked: Number.NEGATIVE_INFINITY,
+        looking: undefined,
+        missing: undefined,
       };
       ofTransport.set(key, counter);
       return counter;
@@ -105,26 +109,45 @@ export const of = (
 /** The node's count of the account with what is pending: the nonce it expects next. */
 const count = (counter: Counter) => ask(getTransactionCount(counter.account, "pending"));
 
+/** Why the node refuses a transaction it has not got, by the last look. */
+export const refusal = ({ missing }: Counter, hash: Hash.Hash): RpcError | undefined =>
+  missing?.refused?.hash === hash ? missing.refused.error : undefined;
+
 /** Whether the node is to be asked before the next nonce is taken. */
 export const inDoubt = (counter: Counter) => counter.answered < counter.doubts;
+
+/** The counter may be wrong: the node's count is read again before the next nonce is taken. */
+export const doubt = (counter: Counter): void => {
+  counter.doubts++;
+};
+
+/** The first nonce above what was accepted, and is not over. */
+const top = ({ sent }: Counter): number => {
+  let top = 0;
+  for (const nonce of sent.keys()) top = Math.max(top, nonce + 1);
+  return top;
+};
+
+/** The next nonce of an account the node counts `count` transactions of. */
+const after = (counter: Counter, count: number): number => {
+  let next = Math.max(count, counter.floor, top(counter));
+  for (const nonce of counter.taken.keys()) next = Math.max(next, nonce + 1);
+  return next;
+};
 
 /** How many nonces below the node's count keep their transaction: a reorg may take that many back. */
 const KEPT = 64;
 
-/**
- * Reads the node's count. Nothing is handed out below it: the account used those nonces, here
- * or elsewhere.
- */
+/** Reads the node's count, and what the next nonce is by it. */
 export const read = (counter: Counter): Effect.Effect<number, Error, Transport> =>
   Effect.suspend(() => {
     const { doubts } = counter;
     return Effect.map(count(counter), (count) => {
-      counter.next = Math.max(counter.next, count);
-      counter.holes = counter.holes.filter((hole) => hole >= count);
-      counter.count = Math.max(counter.count, count);
       for (const nonce of counter.sent.keys()) {
-        if (nonce < counter.count - KEPT) counter.sent.delete(nonce);
+        if (nonce < count - KEPT) counter.sent.delete(nonce);
       }
+      counter.next = after(counter, count);
+      counter.holes = counter.holes.filter((hole) => hole >= count && hole < counter.next);
       // a doubt raised while the node was being asked is not answered by this count
       counter.answered = Math.max(counter.answered, doubts);
       return count;
@@ -132,72 +155,144 @@ export const read = (counter: Counter): Effect.Effect<number, Error, Transport> 
   });
 
 /** Reads the node's count when the counter is in doubt. */
-const settle = (counter: Counter): Effect.Effect<void, Error, Transport> =>
-  Effect.suspend(() => (inDoubt(counter) ? Effect.asVoid(read(counter)) : Effect.void));
-
-/** Takes the next nonce: the lowest one given back, or the first never handed out. */
-export const take = (counter: Counter): Effect.Effect<number, Error, Transport> =>
-  settle(counter).pipe(
-    Effect.map(() => {
-      const [hole, ...rest] = counter.holes;
-      counter.holes = hole === undefined ? counter.holes : rest;
-      const nonce = hole ?? counter.next++;
-      counter.taken.add(nonce);
-      return nonce;
-    }),
+export const settle = (counter: Counter): Effect.Effect<void, Error, Transport> =>
+  Effect.suspend(() => (inDoubt(counter) ? Effect.asVoid(read(counter)) : Effect.void)).pipe(
     Semaphore.withPermit(counter.lock),
   );
+
+/** Takes the next nonce: the lowest one given back, or the first never handed out. */
+export const take = (counter: Counter): number => {
+  const [hole, ...rest] = counter.holes;
+  if (hole !== undefined) counter.holes = rest;
+  const nonce = hole ?? counter.next++;
+  counter.taken.set(nonce, undefined);
+  return nonce;
+};
 
 /**
  * The nonce {@link take} would give, without taking it. A counter in doubt
  * asks the node and keeps nothing of the answer: looking changes nothing.
  */
 export const peek = (counter: Counter): Effect.Effect<number, Error, Transport> =>
-  Effect.suspend(() => (inDoubt(counter) ? count(counter) : Effect.succeed(0))).pipe(
-    Effect.map(
-      (count) => counter.holes.find((hole) => hole >= count) ?? Math.max(counter.next, count),
-    ),
+  Effect.suspend(() =>
+    inDoubt(counter)
+      ? Effect.map(count(counter), (count) => {
+          const next = after(counter, count);
+          return counter.holes.find((hole) => hole >= count && hole < next) ?? next;
+        })
+      : Effect.succeed(counter.holes[0] ?? counter.next),
   );
 
 /** Gives a nonce back: nothing was sent with it, so the next {@link take} gives it again. */
 export const release = (counter: Counter, nonce: number): void => {
+  counter.taken.delete(nonce);
+  if (nonce < counter.floor) return;
   counter.holes = [...new Set([...counter.holes, nonce])].sort((a, b) => a - b);
 };
 
-/** A node accepted a transaction at `nonce`: the counter is at least past it. */
-export const accepted = (counter: Counter, nonce: number): void => {
-  counter.top = Math.max(counter.top, nonce);
+/** The counter is at least past a nonce, which nothing else is to take. */
+const pass = (counter: Counter, nonce: number): void => {
   counter.next = Math.max(counter.next, nonce + 1);
   counter.holes = counter.holes.filter((hole) => hole !== nonce);
 };
 
-/** Keeps what was accepted at a nonce, in place of what was there. */
-export const keep = (counter: Counter, nonce: number, sent: Omit<Kept, "order">): void => {
-  counter.sent.set(nonce, { ...sent, order: ++counter.order });
+/** Something is mined at a nonce, so at every one below it. */
+export const mined = (counter: Counter, nonce: number): void => {
+  counter.floor = Math.max(counter.floor, nonce + 1);
+  counter.next = Math.max(counter.next, counter.floor);
+  counter.holes = counter.holes.filter((hole) => hole >= counter.floor);
 };
 
-/** Whether a nonce is still to be used: never handed out, or given back. */
-export const isFree = (counter: Counter, nonce: number): boolean =>
-  nonce >= counter.next || counter.holes.includes(nonce);
+/** Forgets what was sent at a nonce: something else is mined there, or nobody knows. */
+export const forget = (counter: Counter, nonce: number): void => {
+  counter.sent.delete(nonce);
+  if (counter.taken.has(nonce)) counter.taken.set(nonce, undefined);
+};
+
+/** The nonce at which a transaction is kept, or was before the one on its way. */
+const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined => {
+  for (const kept of [sent, taken]) {
+    for (const [nonce, before] of kept) if (before?.hash === hash) return nonce;
+  }
+  return undefined;
+};
+
+/** What a wait concluded of a transaction. Only the one that is kept is forgotten when it is lost. */
+export const over = (counter: Counter, { hash, nonce, became }: Over): void => {
+  const kept = nonceOf(counter, hash);
+  const at = nonce ?? kept;
+  if (became !== "lost" && at !== undefined) mined(counter, at);
+  if (became === "outrun" && at !== undefined) forget(counter, at);
+  if (became === "lost" && kept !== undefined) {
+    forget(counter, kept);
+    if (!counter.taken.has(kept)) release(counter, kept);
+  }
+};
 
 /**
- * Forgets what was sent. The next nonce is the node's count, even below what was handed out.
+ * Whether a send ended on a refusal that leaves no doubt: nothing went out, and the nonce is as
+ * free as before. No answer, a nonce the node says is used, a send cut short: only the node knows
+ * where the account stands then.
  */
-export const reset = (counter: Counter): void => {
-  counter.next = 0;
-  counter.holes = [];
-  counter.top = -1;
-  counter.count = 0;
-  counter.sent.clear();
-  counter.missing = undefined;
-  counter.warned = undefined;
-  counter.refused = undefined;
-  doubt(counter);
+export const isRefused = (exit: Exit.Exit<unknown, unknown>): boolean =>
+  Option.match(Exit.findErrorOption(exit), {
+    onNone: () => false,
+    onSome: (error) =>
+      !Predicate.isTagged(error, "TransportError") && Refusals.of(error) !== "nonceTooLow",
+  });
+
+/**
+ * Sends something at a nonce, and keeps what was accepted.
+ *
+ * What was kept there is forgotten first: from the moment something else may reach the node, the
+ * old bytes may be a second payment. They come back when the node refused the new ones.
+ */
+export const at = <A extends Kept, E, R>(
+  counter: Counter,
+  nonce: number,
+  sending: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      counter.taken.set(nonce, counter.sent.get(nonce));
+      counter.sent.delete(nonce);
+    }),
+    () => sending,
+    (_, exit) =>
+      Effect.sync(() => {
+        const before = counter.taken.get(nonce);
+        counter.taken.delete(nonce);
+        if (Exit.isSuccess(exit)) return keep(counter, nonce, exit.value);
+        if (!isRefused(exit)) return doubt(counter);
+        if (before !== undefined) counter.sent.set(nonce, before);
+      }),
+  );
+
+/** The send of a nonce went through. What it sent is kept already when the signer sent it. */
+export const used = (counter: Counter, nonce: number): void => {
+  counter.taken.delete(nonce);
+  if (!counter.sent.has(nonce)) keep(counter, nonce, { hash: undefined, raw: undefined });
 };
 
-/** The counter may be wrong: the node's count is read again before the next nonce is taken. */
-export const doubt = (counter: Counter): void => {
-  counter.doubts++;
+/** Keeps what was accepted, whoever chose its nonce. */
+const keep = (counter: Counter, nonce: number, sent: Kept): void => {
+  counter.sent.set(nonce, sent);
+  pass(counter, nonce);
+  // The count is never read for what goes elsewhere, so it is forgotten as it is written.
+  const old = nonce - KEPT;
+  if (sent.raw === undefined && counter.sent.get(old)?.raw === undefined) counter.sent.delete(old);
+};
+
+/**
+ * Forgets what was sent, and leaves a look that hangs. The next nonce is read of the node: its
+ * count, whatever it is, unless something is on its way there.
+ */
+export const reset = (counter: Counter): void => {
+  counter.sent.clear();
+  for (const nonce of counter.taken.keys()) counter.taken.set(nonce, undefined);
+  counter.floor = 0;
+  counter.looking = undefined;
+  doubt(counter);
 };
 
 /**
@@ -205,14 +300,12 @@ export const doubt = (counter: Counter): void => {
  * mines nothing above a nonce that was never sent.
  */
 export const gaps = (counter: Counter): Effect.Effect<ReadonlyArray<number>, Error, Transport> =>
-  settle(counter).pipe(
-    Effect.map(() => counter.holes.filter((hole) => hole < counter.top)),
-    Semaphore.withPermit(counter.lock),
-  );
+  Effect.map(settle(counter), () => counter.holes.filter((hole) => hole < top(counter)));
 
 /** Takes one nonce among those given back. `false` when a send took it first. */
 export const claim = (counter: Counter, nonce: number): boolean => {
-  const free = counter.holes.includes(nonce);
+  if (!counter.holes.includes(nonce)) return false;
   counter.holes = counter.holes.filter((hole) => hole !== nonce);
-  return free;
+  counter.taken.set(nonce, undefined);
+  return true;
 };

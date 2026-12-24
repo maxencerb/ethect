@@ -113,8 +113,9 @@ What `send` answers is what the signer acts on. The whole table is on
   has the transaction.
 - **What went through your `send` is never sent to the node.** The signer looks for
   [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) only with the default.
-  When a relay gave up on a transaction, [`Signer.Nonces.reset`](/reference/signer/nonces/#reset)
-  lets the next one take its nonce.
+- **When a relay gave up on a transaction**, send the next one at its nonce, with
+  [`fields: { nonce }`](/reference/tx/submit/#txfields). A [`Tx.wait`](/reference/tx/wait/) on its
+  hash ends in a `TxLost` after two minutes, and gives the nonce back to the signer too.
 - **It is not used by `Signer.signTransaction`,** which sends nothing.
 
 ## Errors

@@ -34,7 +34,7 @@ the node's count of the account.
 | --- | --- | --- |
 | [`Signer.Nonces.serial`](#serial) | strategy | One transaction of an account at a time. The default. |
 | [`Signer.Nonces.pipelined(options)`](#pipelined) | function | Up to `inFlight` at a time. |
-| [`Signer.Nonces.reset(account)`](#reset) | function | Forgets what was sent: the next nonce is the node's count. |
+| [`Signer.Nonces.reset(account)`](#reset) | function | For tests: forgets what was sent, after the chain was taken back. |
 | [`Signer.Nonces`](#use) | type | A strategy: one function, `use`. |
 | [`Signer.LocalOptions`](#localoptions) | type | The options of a signer that signs here: `nonces`. |
 
@@ -78,25 +78,33 @@ Any other answer is a refusal: the nonce is given back.
 
 ## What the node forgets
 
-A node can forget a transaction it accepted: a reorg takes its block back, or the pool drops
-it. Its nonce is free again, and no transaction above it is mined until something takes it.
-The signer reads the node's count of the account, and looks at the nonce the node expects
-next.
+A node can forget a transaction it accepted: a reorg takes its block back, or the pool drops it.
+Every later transaction of the key then waits. The signer keeps the signed bytes of what it sent
+until a wait of your program says that it is over. It reads the node's count of the account, and
+sends the same bytes again when the node has nothing at their nonce. The same bytes are never a
+second payment: one transaction is mined at a nonce.
 
-| At that nonce | The signer |
-| --- | --- |
-| nothing yet: it is the next one to hand out | goes on |
-| a transaction it sent | sends the same bytes again, and logs a warning |
-| a transaction it sent, which the node refuses now | fails the send with `Signer.Error` `"MissingNonce"`. `cause` is the refusal. A `Tx.wait` for that transaction fails with `TxLost` once this lasts two minutes |
-| nothing it sent: another program did, or you set a nonce above it | fails the send with `"MissingNonce"` |
-| a transaction that went through a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours | goes on: the node was never given it |
+| The node has nothing at the nonce of | The signer | Your program sees |
+| --- | --- | --- |
+| a transaction it sent | sends the same bytes again | nothing: one line in the log, at the debug level |
+| a transaction it sent, which the node refuses now | sends nothing behind it | the send fails with [the refusal](#refused-now) |
+| a transaction that ended in a [`Tx.Lost`](/reference/tx/failures/#txlost) | gives the nonce to the next send | nothing |
+| nothing it sent, and what it sent above waits | asks again for three seconds, then sends nothing | the send fails with [`"MissingNonce"`](#a-missing-nonce) |
+| nothing it sent, and nothing it sent is above | gives the nonce to the next send | nothing |
+| a transaction that is known to be mined: the node is behind, or the chain went back | goes on | a warning in the log, after three seconds |
+| what went through a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours | goes on: the node was never given it | nothing |
 
-- **The bytes are those of the last transaction accepted at the nonce.** After a replacement
-  or a cancellation, what was replaced is never sent again.
-- **A missing nonce is looked at for three seconds before the send fails.** A node behind the
-  others may only be late.
-- **The bytes are kept in memory**, down to 64 nonces below the node's count. A program that
-  restarted has none: it starts at the node's count, so its next send takes the missing nonce.
+- **After a `Tx.Lost` with the reason `"unknownTransaction"`, signing again takes the same
+  nonce.** So the two can never both be paid.
+- **What you replaced or cancelled is never sent again.** Its bytes are dropped before the new ones
+  leave, and come back only when the node refuses the new ones.
+- **What is mined is kept 64 nonces deep**, since a reorg may take it back.
+- **The bytes are in memory.** A program that restarted has none. Its next send takes the first
+  nonce the node has nothing at.
+- **Some nodes leave their pool out of the count.** There, what another program sent looks
+  missing until it is mined.
+- **One thing the signer cannot know:** a payment of this key that another program cancelled, and
+  that no wait of this program followed. After a reorg it may be sent again.
 
 ### When it looks
 
@@ -106,12 +114,31 @@ next.
 | a send with the fees and the gas set | is after the send, every ten seconds at most. The send stays one request |
 | the same, while a nonce is known to be missing | is before the send |
 | a send whose nonce you set, above the next one | is after the send. A missing nonce below it is a warning in the log |
-| a [`Tx.wait`](/reference/tx/wait/) on the same transport, for a transaction in no block | is beside the wait: after a reorg, and every ten seconds at most |
+| a send under [a strategy of your own](#use) | is as above, but a missing nonce is a warning after the send |
+| a [`Tx.wait`](/reference/tx/wait/) on the same transport, for a transaction in no block | is beside the wait, every ten seconds at most. A nonce missing at two looks in a row is a warning |
+
+### Refused now
+
+The account has no funds left, or the pool is full. The send fails as if the node had refused it: a
+[`Signer.Error`](/reference/signer/#failures) such as `"InsufficientFunds"`, or an `RpcError`. Its
+message names the transaction in front:
+
+```text
+The account cannot pay for the transaction: The node lost 0x5e… (nonce 5), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value
+```
+
+Add funds, or try again later: the transaction is sent once more before yours. To give it up, send
+something else at its nonce, with `fields: { nonce: 5 }`.
+
+A `Tx.wait` for the lost transaction ends too. Once the refusal lasts two minutes it fails with
+[`Tx.Lost`](/reference/tx/failures/#txlost), and the nonce goes to the next send.
 
 ### A missing nonce
 
 `Signer.Error` with the `reason` `"MissingNonce"` says which one, in `nonce`. Nothing was sent.
-Send a transaction at it: the one you want there, or an empty one to yourself.
+Another program sent a transaction there and the node lost it, or you set a nonce too high. Send
+something at it: the transaction you want there, or nothing, to yourself. It never cancels a
+payment this signer sent.
 
 ```ts {9-11}
 import { Effect } from "effect";
@@ -192,24 +219,29 @@ const Fast = Layer.unwrap(
 
 ## reset
 
-`Signer.Nonces.reset(account)` forgets what was sent for an account, on the chain of the
-transport in context. The next nonce is the node's count, even below what was handed out.
+`Signer.Nonces.reset(account)` is for a test that takes the chain back. It forgets all that was
+sent for an account, on the chain of the transport in context. The next nonce is the node's count,
+even below what was handed out.
 
 ```ts {8}
 import { Effect } from "effect";
-import { type Address, type Call, Signer, Tx } from "@ethect/core";
+import { type Address, type Hex, Signer } from "@ethect/core";
+import { Anvil } from "@ethect/core/rpc";
 
-/** The relay gave up on what it was given: the next transaction takes the first of its nonces. */
-const startOver = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
+/** Before each test: the chain as it was saved, and a signer that sent nothing yet. */
+const startOver = (id: Hex.Hex, me: Address.Address) =>
   Effect.gen(function* () {
-    // the node was never given those transactions, so its count is before them
+    yield* Anvil.revert(id);
     yield* Signer.Nonces.reset(me);
-    return yield* Tx.submit(call);
+    return yield* Anvil.snapshot(); // a revert spends its snapshot: the next test has this one
   });
 ```
 
-- **What was sent before may still be mined.** One transaction is mined at a nonce: the old one
-  or the new one, never both. Reset when either is fine.
+- **Without it the signer puts the chain back.** To a signer,
+  [`Anvil.revert`](/rpc/anvil/history/#revert) is a reorg: it sends again what the test before had
+  sent.
+- **Not on a chain that is used by others.** The next send may take the nonce of a payment that
+  still waits, and only one of the two is mined.
 - **A strategy of your own has its own count.** `reset` does nothing to it.
 
 ### Parameters
@@ -273,6 +305,9 @@ const Worker = Layer.unwrap(
 it did not answer for two minutes. A strategy of your own decides what to do with each. The
 two built-in ones do what [the table above](#what-the-node-answered) says.
 
+Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
+again all the same, and a missing nonce is a warning in the log, never a failure.
+
 ## LocalOptions
 
 - **Type:** `{ readonly nonces?: Signer.Nonces }`
@@ -326,6 +361,7 @@ const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
 | what `send` failed with | `use` | the send failed: the nonce is given back |
 | `RpcError`, `TransportError` | `use` | the account's count could not be read |
 | `Signer.Error` `"MissingNonce"` | a send | [a nonce below is missing](#a-missing-nonce): nothing was sent |
+| `RpcError` | a send | the node lost an earlier transaction, and [refuses it now](#refused-now): nothing was sent |
 | `Transport.Error` | `reset` | the transport was asked for its chain, and did not answer |
 
 ## Under the hood
@@ -345,7 +381,7 @@ Only the `Transport` in context is asked.
   <Phase when="a look for a missing nonce: beside the fees and the gas of a send, or every ten seconds">
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce the node expects next. Three seconds in all when it is missing</Request>
     <Case when="this signer sent a transaction at it">
-      <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, then at each nonce after it, until the node says it has one</Request>
+      <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops</Request>
     </Case>
   </Phase>
   <Phase when='after "nonce too low"'>
@@ -354,7 +390,7 @@ Only the `Transport` in context is asked.
     <Request to="program" method="send(nonce)">once more</Request>
   </Phase>
   <Phase when="pipelined, a hole nothing came to take">
-    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas, eth_estimateGas'>the fees, and the gas of a transfer to self</Request>
     <Request to="node" method="eth_sendRawTransaction(an empty transaction to self)">through `Tx.Broadcast`</Request>
   </Phase>
 </Requests>

@@ -13,6 +13,8 @@
  *     unknown to the node                at 3 heads in a row, and for 2 minutes           → lost
  *     known, with no nonce to follow     only its receipt settles it
  *   its nonce is free                    eth_getTransactionCount(sender, "latest")
+ *     at 2 heads, or after a reorg       the signer that sent it from this program sends again what
+ *                                        the node forgot                 signer/local/look.ts
  *     for 2 minutes                      eth_getTransactionByHash: the node still has it, or
  *                                        forgot it, at 3 heads in a row                   → lost
  *                                        not asked when its signer said the nonce: it may have
@@ -170,7 +172,7 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
   // Two heads with no block for it, or a reorg: the node may have forgotten it, or one below it.
   // The signer that sent it from this program looks, and sends again what is gone.
   if (tx.since !== undefined || look.moved) {
-    yield* once(head, `lookout:${sent.from}`, Lookout.look(sent.from, look.moved));
+    yield* once(head, `lookout:${sent.from}`, Lookout.look(sent.from));
   }
   // The node had it, and may have forgotten it since. It is asked now and then, or this wait
   // would have no end.

@@ -83,7 +83,8 @@ describe("a node that does not answer", () => {
         const times = down.sends.map(({ at }) => at - start);
         const waits = times.slice(1).map((at, index) => at - times[index]!);
         assert.deepStrictEqual(waits.slice(0, 6), [200, 400, 800, 1600, 3200, 5000]);
-        assert.isTrue(waits.slice(6).every((wait) => wait === 5000));
+        // the last one is the look beside the send, once it gave up
+        assert.isTrue(waits.slice(6, -1).every((wait) => wait === 5000));
         // it gave up after two minutes, not before and not long after
         assert.isAbove(times.at(-1)!, 110_000);
         assert.isAtMost(times.at(-1)!, 125_000);
@@ -103,7 +104,7 @@ describe("a node that does not answer", () => {
         const fiber = yield* Effect.forkChild(send);
         yield* TestClock.adjust("3 minutes");
         const [lost] = (yield* Fiber.join(fiber)).hashes;
-        assert.strictEqual(flaky.count("eth_getTransactionCount"), 1);
+        assert.strictEqual(new Set(flaky.sends.map(({ raw }) => raw)).size, 1);
         const { length } = flaky.sends;
 
         // the node is back, and never got it

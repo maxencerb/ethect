@@ -283,6 +283,10 @@ The nonce of the transaction 0xabab… is taken, and what took it was not found.
 mined, or have been sped up: look in the wallet before you sign again
 ```
 
+With a [local key](/reference/signer/private-key/) and the reason `"unknownTransaction"`, signing
+again in the same program takes the same nonce: the two can never both be paid. See
+[`Signer.Nonces`](/reference/signer/nonces/#what-the-node-forgets).
+
 It is written as a `Tx.Dropped` is, with its `cause` as its own class.
 [A button with steps](/guides/transaction-button/#a-reload) shows what an app does with it.
 

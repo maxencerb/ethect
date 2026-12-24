@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import { Context, Effect, Exit, Semaphore } from "effect";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -32,32 +32,26 @@ interface Flight {
   asked: number;
 }
 
-/**
- * Whether a send ended on a refusal that leaves no doubt: nothing went out,
- * and the nonce is as free as before. No answer, a nonce the node says is
- * used, a send cut short: only the node knows where the account stands then.
- */
-const refused = (exit: Exit.Exit<unknown, unknown>): boolean =>
-  Option.match(Exit.findErrorOption(exit), {
-    onNone: () => false,
-    onSome: (error) =>
-      !Predicate.isTagged(error, "TransportError") && Refusals.of(error) !== "nonceTooLow",
-  });
-
 /** What becomes of a nonce once its send is over. */
-const settle = (counter: Counter.Counter, nonce: number, exit: Exit.Exit<unknown, unknown>) => {
-  if (Exit.isSuccess(exit)) return Counter.accepted(counter, nonce);
-  Counter.release(counter, nonce);
-  if (!refused(exit)) Counter.doubt(counter);
-};
+const ended = (counter: Counter.Counter, nonce: number, exit: Exit.Exit<unknown, unknown>) =>
+  Effect.sync(() => {
+    if (Exit.isSuccess(exit)) return Counter.used(counter, nonce);
+    Counter.release(counter, nonce);
+    if (!Counter.isRefused(exit)) Counter.doubt(counter);
+  });
 
 /** One send, at the next nonce of the counter. */
 const attempt = <A, E, R>(
   counter: Counter.Counter,
   send: (nonce: number) => Effect.Effect<A, E, R>,
 ) =>
-  Effect.flatMap(Counter.take(counter), (nonce) =>
-    Effect.onExit(send(nonce), (exit) => Effect.sync(() => settle(counter, nonce, exit))),
+  Effect.andThen(
+    Counter.settle(counter),
+    Effect.acquireUseRelease(
+      Effect.sync(() => Counter.take(counter)),
+      send,
+      (nonce, exit) => ended(counter, nonce, exit),
+    ),
   );
 
 /**
@@ -70,12 +64,16 @@ const fill = Effect.fnUntraced(
     const filler = yield* Filler;
     if (filler === undefined) return;
     for (const nonce of yield* Counter.gaps(counter)) {
-      if (!Counter.claim(counter, nonce)) continue;
-      yield* Effect.logWarning(
-        `The nonce ${nonce} of ${counter.account} on chain ${chainId} was given back, and transactions above it were accepted: an empty transaction is sent in its place`,
+      const filling = Effect.andThen(
+        Effect.logWarning(
+          `The nonce ${nonce} of ${counter.account} on chain ${chainId} was given back, and transactions above it were accepted: an empty transaction is sent in its place`,
+        ),
+        filler(nonce),
       );
-      yield* Effect.onExit(filler(nonce), (exit) =>
-        Effect.sync(() => settle(counter, nonce, exit)),
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => Counter.claim(counter, nonce)),
+        (claimed) => (claimed ? filling : Effect.void),
+        (claimed, exit) => (claimed ? ended(counter, nonce, exit) : Effect.void),
       );
     }
   },
@@ -88,6 +86,12 @@ const fill = Effect.fnUntraced(
     ),
 );
 
+/** The strategies of this file: they take their nonces from the counter of the signer. */
+const ours = new WeakSet<Nonces>();
+
+/** Whether a strategy is one of a program, with a count of its own. */
+export const isElsewhere = (nonces: Nonces): boolean => !ours.has(nonces);
+
 /**
  * Up to `inFlight` sends of an account at once. A send takes its nonce when
  * its turn comes: the lowest one given back, then the next of the counter.
@@ -99,7 +103,7 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
     flights.set(counter, flight);
     return flight;
   };
-  return {
+  const nonces: Nonces = {
     use: Effect.fnUntraced(function* <A, E, R>(
       account: Address.Address,
       chainId: number,
@@ -127,6 +131,8 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
       return yield* exit;
     }),
   };
+  ours.add(nonces);
+  return nonces;
 };
 
 export const Nonces: {
@@ -142,10 +148,11 @@ export const Nonces: {
     readonly gap?: "fill" | "leave";
   }) => Nonces;
   /**
-   * Forgets what was sent for an account on the chain of the transport in context: the next nonce
-   * is the node's count, even below what was handed out. For what a private relay gave up on, or
-   * after a `Signer.Error` `"MissingNonce"`. A strategy of your own has its own count: it does
-   * nothing to it.
+   * Forgets all that was sent for an account on the chain of the transport in context: the next
+   * nonce is the node's count. For a chain that was taken back on purpose, by `Anvil.revert` in a
+   * test. The next send may take the nonce of a payment that still waits, so it is not the way out
+   * of a missing nonce: send something at that one. A strategy of your own has its own count,
+   * which stays as it is.
    *
    * ```text
    * RPC   eth_getTransactionCount(account, "pending"), at the next send

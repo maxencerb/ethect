@@ -125,7 +125,7 @@ const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 const cancel = (me: Address.Address, sent: Tx.Fields) =>
   Tx.submit({ to: me }, {
-    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    fields: { nonce: sent.nonce, ...raised(sent) },
   });
 
 const transfer = (usdc: Address.Address, to: Address.Address) =>
@@ -245,7 +245,8 @@ optional, and one left `undefined` is not set.
 - **What is not set is estimated as the node sees it.** Some nodes measure a call on their
   pending state, where a transaction that is stuck has already run. A replacement measured
   there can get less gas than it needs alone: set `gas` with the `nonce`. The `fields` of what
-  was submitted have both.
+  was submitted have both. A cancellation runs nothing, so its gas is left to the node: it is more
+  than 21,000 on Arbitrum.
 - **A local signer says what it sent each transaction with.** The `fields` of a
   `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
   set. A wallet decides them itself and says only the hash: its pending has no `fields`.
