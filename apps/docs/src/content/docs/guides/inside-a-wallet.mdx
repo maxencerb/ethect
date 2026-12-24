@@ -66,6 +66,7 @@ The wallet the page runs inside is its **host**. In the list of wallets, it has 
 | is in a wallet its user left | asks nothing: the state stays `disconnected` |
 | is in a wallet, and remembers another one | connects the wallet it is in |
 | is in a browser, and remembers a wallet | connects the remembered wallet, with no prompt |
+| is in a browser, and remembers the wallet it was in | waits for nothing: the state is `disconnected` |
 | is in a browser, and remembers none | does nothing: the state is `disconnected` |
 
 While the host is asked, the state is `connecting`, or still `reconnecting` when the host is also
@@ -192,6 +193,8 @@ it.effect("a user who refuses is not asked again", () =>
     <Request to="program">goes on with the remembered wallet, as in any browser</Request>
   </Phase>
 </Requests>
+
+A host that fails, or that does not answer, is one warning in the log, with why.
 
 Some apps announce their wallet after the page has loaded. It is connected when it does, unless the
 user connected or disconnected a wallet meanwhile. A host that did not answer, and gives another

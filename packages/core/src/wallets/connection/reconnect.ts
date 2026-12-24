@@ -13,9 +13,11 @@
  *                            none → connecting, eth_requestAccounts, for as long as the user takes
  *                              a refusal → disconnected, `left` names the host
  *                              accounts → eth_chainId, up to `patience` → connected
- *                            a failure, or too late → as without a host
+ *                            a failure, or too late → a warning, then as without a host
  *
  * a remembered wallet      waits for it to show up, up to `patience`. A host that does is taken first
+ *                          one that was the host is not waited for: it is there at once, or the
+ *                          page is open somewhere else
  *                          its provider, eth_accounts, eth_chainId: up to `patience` again
  *                            accounts → connected. None, a failure, or too late → disconnected
  *
@@ -25,8 +27,10 @@
  * ```
  */
 import {
+  Cause,
   type Duration,
   Effect,
+  Exit,
   Fiber,
   FiberHandle,
   Option,
@@ -34,6 +38,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { CodecError } from "../../errors/CodecError.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
@@ -86,6 +91,28 @@ const isLeft = (from: Disconnected | Reconnecting, host: Listed) =>
   from.left !== undefined &&
   (from.left === host.id || from.left === INJECTED || host.id === INJECTED);
 
+/** Why a wallet that was asked did not connect. */
+type Failure = SignerRejected | SignerError | Cause.TimeoutError;
+
+const broke = new SignerError({ reason: "Unknown", message: "The wallet broke" });
+
+/** A failure for the log. What an unreadable answer held stays out of it. */
+const why = (error: Exclude<Failure, SignerRejected>): string => {
+  if (error._tag === "TimeoutError") return "it did not answer in time";
+  return error.cause instanceof CodecError
+    ? `it answered ${error.cause.method} in a shape that cannot be read`
+    : error.message;
+};
+
+/**
+ * Says in the log that the host did not connect: the page only sees that no wallet is connected.
+ * A refusal is no failure, and one that broke is in the log already.
+ */
+const missed = (host: Listed, error: Failure) =>
+  error._tag === "SignerRejected" || error === broke
+    ? Effect.void
+    : Effect.logWarning(`${host.name}, the wallet around the page, did not connect: ${why(error)}`);
+
 export const make = Effect.fnUntraced(function* (connection: Connection) {
   const { wallets, kept, scope, patience, open, ask } = connection;
   const now = Effect.sync(() => SubscriptionRef.getUnsafe(kept));
@@ -122,7 +149,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       Effect.catchDefect((defect) =>
         Effect.andThen(
           Effect.logWarning(`The wallet ${wallet.id} broke when it was asked`, defect),
-          Effect.fail(new SignerError({ reason: "Unknown", message: "The wallet broke" })),
+          Effect.fail(broke),
         ),
       ),
     );
@@ -138,10 +165,16 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       );
 
   /** Done when the host has answered, or when the user did something else meanwhile. */
-  const asked = <E>(
+  const asked = (
     host: Listed,
-    given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
-  ) => Effect.asVoid(Effect.flatMap(ask(host, given), Fiber.await));
+    given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, Failure>,
+  ) =>
+    Effect.flatMap(Effect.flatMap(ask(host, given), Fiber.await), (exit) =>
+      Option.match(Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none(), {
+        onNone: () => Effect.void,
+        onSome: (failed) => missed(host, failed),
+      }),
+    );
 
   /** Connects a host, unless the user said otherwise: in this page, or in one before. */
   const enter = (from: Disconnected | Reconnecting, host: Listed) =>
@@ -175,7 +208,12 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
             )
           : settle(from, disconnected);
       }),
-      Effect.catch(() => settle(from, disconnected)),
+      Effect.catch((failed) =>
+        Effect.andThen(
+          wallet.host ? missed(wallet, failed) : Effect.void,
+          settle(from, disconnected),
+        ),
+      ),
     );
 
   // --- the order it does it in ----------------------------------------------------
@@ -183,13 +221,18 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** With a remembered wallet. Says whether a host was found. */
   const again = Effect.fnUntraced(function* (from: Reconnecting) {
     const remembered: Wanted = (list) => list.find((wallet) => wallet.id === from.wallet);
-    const found = yield* soon((list) => hostIn(list) ?? remembered(list));
+    // The host of the last visit is there from the start, or this page is open somewhere else.
+    const find = (wanted: Wanted) =>
+      from.host
+        ? Effect.map(wallets.get, (list) => Option.fromUndefinedOr(wanted(list)))
+        : soon(wanted);
+    const found = yield* find((list) => hostIn(list) ?? remembered(list));
     const host = Option.isSome(found) && found.value.host === true;
     const another = Option.filter(found, (wallet) => wallet.id !== from.wallet);
     if (Option.isSome(another)) yield* enter(from, another.value);
     if ((yield* now).settled !== from) return host;
     // The host gave nothing, or there is none.
-    const wallet = Option.isSome(another) ? yield* soon(remembered) : found;
+    const wallet = Option.isSome(another) ? yield* find(remembered) : found;
     yield* Option.match(wallet, {
       onNone: () => settle(from, disconnected),
       onSome: (known) => confirm(from, known),

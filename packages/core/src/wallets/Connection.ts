@@ -45,6 +45,8 @@ export interface Reconnecting {
   readonly wallet: string;
   readonly accounts: ReadonlyArray<Address.Address>;
   readonly chainId: number;
+  /** As in `Connected`, on the last visit. `reconnect` does not wait for such a wallet. */
+  readonly host?: true;
 }
 
 export interface Connected {
@@ -53,6 +55,8 @@ export interface Connected {
   /** The first is the one the wallet shows as active. */
   readonly accounts: readonly [Address.Address, ...Array<Address.Address>];
   readonly chainId: number;
+  /** The page runs inside this wallet: its `host` is `true` in the list. */
+  readonly host?: true;
 }
 
 /** The wallet an app is connected to, for as long as it is. */

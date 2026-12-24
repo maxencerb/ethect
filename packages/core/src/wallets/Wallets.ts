@@ -13,6 +13,7 @@ export { browser } from "./browser.ts";
 export { revoking } from "./revoking.ts";
 export { Wallets } from "./service.ts";
 export { all, map, of } from "./sources.ts";
+export { storage } from "./storage.ts";
 
 /** A wallet the page can talk to. */
 export interface Wallet {

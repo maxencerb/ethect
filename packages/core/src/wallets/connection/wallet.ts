@@ -78,6 +78,7 @@ export const answer = (
       wallet: wallet.id,
       accounts: given,
       chainId: yield* patience === undefined ? chainId : soonChainId(patience),
+      ...(wallet.host && { host: true }),
     };
     return { provider, connected };
   }).pipe(over(provider));

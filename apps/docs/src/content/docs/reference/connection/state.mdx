@@ -42,14 +42,15 @@ The state is plain data: it has no method and holds no provider. That is what le
 | --- | --- | --- | --- |
 | `"disconnected"` | `Connection.Disconnected` | `left`, if any | No wallet is connected. |
 | `"connecting"` | `Connection.Connecting` | `wallet`, and `left`, if any | That wallet is being asked for its accounts: its prompt is open, or about to be. |
-| `"reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId` | Read from storage. The wallet has not confirmed it yet. |
-| `"connected"` | `Connection.Connected` | `wallet`, `accounts`, `chainId` | The wallet gave these accounts, and is listened to. |
+| `"reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId`, and `host`, if any | Read from storage. The wallet has not confirmed it yet. |
+| `"connected"` | `Connection.Connected` | `wallet`, `accounts`, `chainId`, and `host`, if any | The wallet gave these accounts, and is listened to. |
 
 | Field | Type | Is |
 | --- | --- | --- |
 | `wallet` | `string` | The `id` of the [wallet](/reference/wallets/#wallet): `"io.metamask"`, `"injected"`. |
 | `accounts` | `ReadonlyArray<Address.Address>` | The accounts the wallet gave. The first is the one it shows as active. |
 | `chainId` | `number` | The chain the wallet is on. |
+| `host` | `true`, optional | The page runs [inside this wallet](/guides/inside-a-wallet/), or did on the last visit. |
 | `left` | `string`, optional | The `id` of the wallet the user disconnected, or refused when the page opened. [`reconnect`](/reference/connection/connect/#reconnect) does not ask it again. A `connect` that succeeds clears it. |
 
 - **A `connected` state has an account.** Its `accounts` is typed as a list with a first
