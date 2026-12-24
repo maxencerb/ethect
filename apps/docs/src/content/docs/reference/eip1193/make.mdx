@@ -72,8 +72,7 @@ const fromKey = (key: Redacted.Redacted<string>) =>
 
 ### The accounts of a local node
 
-`anvil` has its accounts unlocked, so the wallet passes each request on to the node. A failure of the
-transport goes to the app as it is.
+`anvil` has its accounts unlocked, so the wallet passes each request on to the node.
 
 ```ts {8-10}
 import { Effect, Layer } from "effect";

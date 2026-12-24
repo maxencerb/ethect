@@ -59,8 +59,9 @@ export interface Options {
   /**
    * What the user answers to a prompt. Default: yes to everything. It is run where a real wallet
    * opens its window, once for each window, and never for a request that opens none: a page that
-   * may read the accounts already is given them again without one. An effect is a user who takes
-   * their time: the request waits for it.
+   * may read the accounts already is given them again without one, and one that asks for the chain
+   * the wallet is on has nothing to wait for. An effect is a user who takes their time: the request
+   * waits for it.
    */
   readonly approve?: (request: Request) => boolean | Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -283,6 +284,16 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       picked = id;
       events.emit("chainChanged", `0x${id.toString(16)}`);
     };
+
+    /** The page goes to a chain the wallet knows, when its user agrees. There already, nobody is asked. */
+    const moving = (agreed: Effect.Effect<void, Failure>, id: number) =>
+      Effect.gen(function* () {
+        if (id === (yield* chain)) return;
+        yield* agreed;
+        // What the page asked for on the chain it leaves is refused, as MetaMask does.
+        if (id !== (yield* chain)) withdraw(rejected);
+        switchTo(id);
+      });
 
     /** The accounts the page may read. */
     const shown = () => (permitted ? accounts : []);
@@ -507,17 +518,16 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           if (!(yield* known).includes(chainId)) {
             return yield* refusal(4902, `The wallet does not know the chain ${chainId}`);
           }
-          yield* asked();
-          // What the page asked for on the chain it leaves is refused, as MetaMask does.
-          if (chainId !== (yield* chain)) withdraw(rejected);
-          switchTo(chainId);
+          yield* moving(asked(), chainId);
         }),
       ),
       serve(Wallet.addEthereumChain, (asked, { chainId }) =>
-        Effect.andThen(
-          asked(),
-          Effect.sync(() => void added.add(chainId)),
-        ),
+        Effect.gen(function* () {
+          // Nothing to add: what is left to ask is whether the page goes there.
+          if ((yield* known).includes(chainId)) return yield* moving(asked(), chainId);
+          yield* asked();
+          added.add(chainId);
+        }),
       ),
       serve(Wallet.watchAsset, (asked) => Effect.as(asked(), true)),
       ...(atomic === "none"

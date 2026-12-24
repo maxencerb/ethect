@@ -359,8 +359,8 @@ What the user answers to a prompt. It gets the request as the app sent it: a
 `false` refuses it with `4001`, and nothing reaches the node.
 
 It is run where a real wallet opens its window, once for each window. A request that opens none does
-not run it: `eth_accounts`, a method the wallet does not have, or a switch to a chain it does not
-know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt either. To
+not run it: `eth_accounts`, a method the wallet does not have, or a switch to the chain it is on or
+to one it does not know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt either. To
 refuse a connection, start from a first visit: [`permitted: false`](#optionspermitted-optional).
 
 ```ts {9-13}
@@ -527,8 +527,8 @@ What each answers, and the files it was read in: [Profiles](/reference/testing/p
 | `wallet_revokePermissions` | With `eth_accounts`: the page reads no account and signs nothing, until `eth_requestAccounts` or `wallet_requestPermissions` is approved. Emits `accountsChanged` with none. |
 | `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
-| `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. |
-| `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. |
+| `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. The chain it is on: answers without asking. |
+| `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. A chain it knows already: does what `wallet_switchEthereumChain` does. |
 | `wallet_watchAsset` | Asks `approve`, then answers `true`. |
 | `wallet_getCapabilities` | `atomic` as configured, for each chain it knows among those asked. |
 | `wallet_sendCalls` | Asks `approve`, then runs the calls as one transaction. Its id is the one given, or the hash of that transaction. |

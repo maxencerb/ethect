@@ -11,7 +11,7 @@
 
 From one up nothing changes, and `digits: 0` still keeps the whole part alone.
 
-**A transport says how long its node has to answer:** `Transport.http(url, { timeout: "10 seconds" })`, and the same for `Transport.webSocket` and `Transport.ipc`. It holds for every request to that node, the first `eth_chainId` included, and for each member of a `Transport.fallback` on its own. `Transport.Timeout`, provided to a call, comes before it.
+**A transport says how long its node has to answer:** `Transport.http(url, { timeout: "10 seconds" })`, and the same for `Transport.webSocket` and `Transport.ipc`. It holds for every request to that node, the first `eth_chainId` included, and for each member of a `Transport.fallback` on its own. `Transport.Timeout`, provided to a call, comes before it. The first request to a node also asks for its chain, and that question always has the `timeout` of the node.
 
 **`Amount.schema(decimals)` reads and writes an amount wherever Effect takes a Schema:** a `Config`, a form, an HTTP API. It fails with the sentence of `Amount.parse`.
 
@@ -30,7 +30,7 @@ const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
 
 `Tx.Cost` is still the cost of any calls. Its `fields` are `Tx.EstimatedFields`, which `Tx.send` takes as before.
 
-**The user of a `TestWallet` can take their time.** `approve` gives a `boolean` or an `Effect<boolean>`, and the request waits for it. It is run where a real wallet opens its window, once for each window. The same holds for `TestCoinbase`.
+**The user of a `TestWallet` can take their time.** `approve` gives a `boolean` or an `Effect<boolean>`, and the request waits for it. It is run where a real wallet opens its window, once for each window: a switch to the chain the wallet is on opens none. `wallet_addEthereumChain` for a chain it knows is a switch to it. The same holds for `TestCoinbase`.
 
 ```ts
 TestWallet.make({ accounts, approve: (request) => Effect.promise(() => ask(request)) });

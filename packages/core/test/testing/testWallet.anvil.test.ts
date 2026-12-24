@@ -248,6 +248,32 @@ anvil("TestWallet: accounts and chain", (it) => {
       assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 1);
     }),
   );
+
+  it.effect("opens no window for the chain it is on, and one to go to a chain it has", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const all = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 10],
+        approve: all.approve,
+      });
+      const moves: Array<string> = [];
+      wallet.provider.on("chainChanged", (id) => void moves.push(String(id)));
+      yield* Effect.gen(function* () {
+        yield* Wallet.switchEthereumChain({ chainId: ANVIL });
+        yield* Wallet.addEthereumChain({ chainId: ANVIL });
+        assert.deepStrictEqual([all.prompts, moves], [[], []]);
+        // it has nothing to add: its user is asked to go there
+        yield* Wallet.addEthereumChain({ chainId: 10 });
+        assert.deepStrictEqual(all.prompts, ["wallet_addEthereumChain"]);
+        assert.strictEqual(yield* Wallet.chainId(), 10);
+        yield* Wallet.switchEthereumChain({ chainId: 10 });
+        assert.deepStrictEqual(moves, ["0xa"]);
+        assert.lengthOf(all.prompts, 1);
+      }).pipe(through(wallet));
+    }),
+  );
 });
 
 anvil("TestWallet: permissions", (it) => {
@@ -924,6 +950,7 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
         through(wallet),
         Effect.flip,
       );
+      assert.propertyVal(error, "code", -32603);
       assert.include(error.message, "`approve` of the test wallet failed: Error: no window");
     }),
   );
