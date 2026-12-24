@@ -117,6 +117,51 @@ The reason is typed by the type of the calls. A function that takes any calls an
 `ReadonlyArray<Call.Call<unknown, unknown>>` gets a reason typed `unknown`: [Calls passed to a
 function](/guides/errors/#calls-passed-to-a-function) keeps the errors.
 
+## What the user gives and gets
+
+A result says what a function returned. What the user wants to read is what leaves their account
+and what arrives. [`Tx.preview`](/reference/tx/preview/) runs the calls the same way, and reads
+the balances before them and after them.
+
+```ts title="changes.ts" {13-14}
+import { BigDecimal, Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+// 100000000n of a token with 6 decimals: "+100". What is given starts with "-".
+const signed = (diff: bigint, decimals: number) => {
+  const amount = BigDecimal.format(BigDecimal.make(diff, decimals));
+  return diff > 0n ? `+${amount}` : amount;
+};
+
+/** A line per change: "-100 USDC", "+86.94 steakUSDC". */
+export const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
+  Effect.gen(function* () {
+    // `metadata`: the symbol and the decimals of each token too, in the same request.
+    const { changes, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
+    return [
+      ...changes.map((change) => {
+        switch (change._tag) {
+          case "Ether":
+            return `${signed(change.diff, 18)} ETH`;
+          case "Token":
+            return `${signed(change.diff, change.decimals ?? 0)} ${change.symbol ?? change.token}`;
+          case "Nft":
+            return `${signed(change.diff, 0)} ${change.symbol ?? change.token} #${change.id}`;
+        }
+      }),
+      ...unread.map((token) => `${token} moves, and its amount could not be read`),
+    ];
+  });
+```
+
+- **The amounts are balances, and not what events say.** A token that keeps a fee is right.
+- **The fees of the transactions are not in them.**
+- **A symbol is what the contract says.** Anyone can deploy a `USDC`: show the address of a token
+  you do not know.
+- **It needs `eth_simulateV1`.** A node without it fails with `TxUnsupported`.
+
+What it does not see is on [its page](/reference/tx/preview/#what-is-not-seen).
+
 ## The two methods
 
 Several calls run in one of two ways: `"override"` for a sender without code, and
@@ -195,6 +240,9 @@ One service is asked: the `Transport`. A simulation is never merged with other r
   </Phase>
   <Phase when='`method: "simulateV1"`'>
     <Request to="node" method="eth_simulateV1">alone</Request>
+  </Phase>
+  <Phase when="`Tx.preview`">
+    <Request to="node" method="eth_simulateV1">the calls between two reads of the balances. A second time when an event names a token that was not read</Request>
   </Phase>
 </Requests>
 

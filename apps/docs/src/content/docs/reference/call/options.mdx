@@ -247,8 +247,8 @@ that way. What the effect succeeds with, fails with and requires does not change
 
 | Piped | Reaches |
 | --- | --- |
-| `Call.block` | every read inside: a contract's, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [state reads](/reference/call/state/). [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it), whose argument wins. [`Signature.verify`](/reference/signature/verify/), `verifyMessage` and `verifyTypedData`, which ask the node at that block |
-| `Call.stateOverride` | every read inside, as `Call.block`. And `Tx.simulate`, whose argument wins |
+| `Call.block` | every read inside: a contract's, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [state reads](/reference/call/state/). [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and [`Tx.preview`](/reference/tx/preview/), whose argument wins. [`Signature.verify`](/reference/signature/verify/), `verifyMessage` and `verifyTypedData`, which ask the node at that block |
+| `Call.stateOverride` | every read inside, as `Call.block`. And `Tx.simulate` and `Tx.preview`, whose argument wins |
 | `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | every read inside. Not a simulation |
 | `Call.fresh`, `Call.uncached` | every read inside that goes through the memory of its function. Not a simulation, not `Call.raw`, not a read of the state |
 | any of them | not the lookups of [ENS](/reference/ens/): they are at `latest`, whatever is piped around them. Not a send, not a JSON-RPC method called yourself |

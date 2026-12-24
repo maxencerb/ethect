@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
-import { Effect } from "effect";
-import { Abi, type Address, Contract, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
+import { BigDecimal, Effect } from "effect";
+import { Abi, type Address, type Call, Contract, Erc20, Erc4626, Ev, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -83,6 +83,31 @@ const send = (
     });
   });
 
+// `changes.ts`. 100000000n of a token with 6 decimals: "+100". What is given starts with "-".
+const signed = (diff: bigint, decimals: number) => {
+  const amount = BigDecimal.format(BigDecimal.make(diff, decimals));
+  return diff > 0n ? `+${amount}` : amount;
+};
+
+/** A line per change: "-100 USDC", "+86.94 steakUSDC". */
+const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
+  Effect.gen(function* () {
+    const { changes, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
+    return [
+      ...changes.map((change) => {
+        switch (change._tag) {
+          case "Ether":
+            return `${signed(change.diff, 18)} ETH`;
+          case "Token":
+            return `${signed(change.diff, change.decimals ?? 0)} ${change.symbol ?? change.token}`;
+          case "Nft":
+            return `${signed(change.diff, 0)} ${change.symbol ?? change.token} #${change.id}`;
+        }
+      }),
+      ...unread.map((token) => `${token} moves, and its amount could not be read`),
+    ];
+  });
+
 const { Deposit } = Erc4626;
 
 anvil("guides/simulation", (it) => {
@@ -100,6 +125,21 @@ anvil("guides/simulation", (it) => {
       // the chain is as it was: the approval was never there
       assert.strictEqual(yield* Erc20(usdc).allowance(alice, vault), 0n);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 3);
+    }),
+  );
+
+  it.effect("what the user gives and gets, a line each, and why a deposit would fail", () =>
+    Effect.gen(function* () {
+      const { alice, token: usdc, vault } = yield* setup;
+      const requests = Counting.make();
+      const shown = yield* lines(depositCalls(usdc, vault, alice, 40n), alice).pipe(
+        requests.provide,
+      );
+      const name = yield* Erc20(vault).symbol();
+      assert.deepStrictEqual(shown, ["-4e-17 TEST", `+4e-17 ${name}`]);
+      assert.strictEqual(requests.count("eth_simulateV1"), 1);
+      const over = yield* Effect.flip(lines(depositCalls(usdc, vault, alice, CAP + 1n), alice));
+      assert.match(over.message, /^The call at index 1 reverted: ERC4626ExceededMaxDeposit/);
     }),
   );
 

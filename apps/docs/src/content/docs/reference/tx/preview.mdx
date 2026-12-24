@@ -1,0 +1,263 @@
+---
+title: Tx.preview
+description: Runs calls and says what they change for an account, its ether, its tokens and its NFTs, each read before the calls and after them. Nothing is sent, and no signer is needed.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Says what calls give an account and take from it, for a person to read before they sign: "you
+give 100 USDC, you get 86.9 shares". Nothing is sent, and no signer is needed.
+
+## Usage
+
+```ts {11-17}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Erc20, Erc4626, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Effect.gen(function* () {
+  const { changes } = yield* Tx.preview(
+    [
+      Erc20(USDC).approve(VAULT, 100_000_000n),
+      Erc4626(VAULT).deposit(100_000_000n, USER),
+    ],
+    { from: USER },
+  );
+  return changes;
+});
+
+const changes = await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+```
+
+```text title="changes, for a user with 250 USDC and no share"
+[
+  { _tag: "Token", token: USDC, before: 250_000_000n, after: 150_000_000n, diff: -100_000_000n },
+  { _tag: "Token", token: VAULT, before: 0n, after: 86_947_190_552_000_000_000n, diff: 86_947_190_552_000_000_000n },
+];
+```
+
+Each amount is a balance, read before the calls and after them in the same block. A token that
+keeps a fee, or whose balances grow, is right: nothing is summed from events.
+
+Give `from`. Without it the sender is the zero address. The examples below leave the transport
+out.
+
+### Symbols and decimals
+
+`metadata: true` also reads the `symbol` and the `decimals` of each token, in the same request.
+
+```ts {6}
+import { BigDecimal, Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+/** What the tokens of an account change by: "-100 USDC", "86.94 steakUSDC". */
+const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
+  Tx.preview(calls, { from: user, metadata: true }).pipe(
+    Effect.map(({ changes }) =>
+      changes
+        .filter((change) => change._tag === "Token")
+        .map(({ diff, decimals = 0, symbol, token }) => {
+          const amount = BigDecimal.format(BigDecimal.make(diff, decimals));
+          return `${amount} ${symbol ?? token}`;
+        }),
+    ),
+  );
+```
+
+Ether and NFTs are lines of their own: a whole list is in
+[Simulate before sending](/guides/simulation/#what-the-user-gives-and-gets).
+
+Both are what the contract says of itself, and `undefined` when it does not say. **Anyone can
+deploy a token whose symbol is `USDC`**: show the address too, or compare it with those you know.
+
+### Tokens you know
+
+The tokens are found in the events of the calls, which takes a second request when one was not
+read by the first. Name the ones you expect, and there is one request.
+
+```ts {5}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+const received = (swap: Call.Call<unknown, unknown>, weth: Address.Address, user: Address.Address) =>
+  Tx.preview(swap, { from: user, tokens: [weth] }).pipe(
+    Effect.map(({ changes }) => {
+      const change = changes.find((change) => change._tag === "Token" && change.token === weth);
+      return change?.diff ?? 0n;
+    }),
+  );
+```
+
+Name a token that moves with no event too: [what is not seen](#what-is-not-seen).
+
+### Another account
+
+`account` says whose balances are read, when it is not the sender: here, what a shop receives of
+a token that may keep a fee.
+
+```ts {5}
+import { type Address, Call, Erc20, Tx } from "@ethect/core";
+
+// What is piped around `Tx.simulate` holds here too.
+const received = (token: Address.Address, shop: Address.Address, user: Address.Address) =>
+  Tx.preview(Erc20(token).transfer(shop, 100n), { account: shop }).pipe(
+    Tx.from(user),
+    Call.block("finalized"),
+  );
+```
+
+## Returns
+
+`Effect<Tx.Preview<Calls>, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>`
+
+A `Tx.Preview`:
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `changes` | `ReadonlyArray<Tx.Change>` | what the account holds more or less of, ether first. What is the same before and after is left out |
+| `unread` | `ReadonlyArray<Address.Address>` | the tokens that moved, or that you named, and whose balance could not be read. Say so to the user: something moves, and nobody knows how much |
+| `results` | a tuple, one entry per call | what each call returned, as [`Tx.simulate`](/reference/tx/simulate/#returns) gives it |
+| `gas` | a tuple of `bigint`, one entry per call | a gas limit for each call as its own transaction, the same as [`Tx.simulate`](/reference/tx/simulate/#a-gas-limit-for-each-call) gives |
+
+### Tx.Change
+
+Told apart by `_tag`. Each has `before`, `after` and `diff`, which is `after - before`: below
+zero, the account gives it.
+
+| Type | `_tag` | Its other fields | One unit is |
+| --- | --- | --- | --- |
+| `Tx.Change.Ether` | `"Ether"` | | a wei |
+| `Tx.Change.Token` | `"Token"` | `token` | the smallest unit of an ERC-20 |
+| `Tx.Change.Nft` | `"Nft"` | `token`, `id` | one of that id. An ERC-721 is held 0 or 1 times, an ERC-1155 any number of times |
+
+With `metadata: true` the type of `changes` is `ReadonlyArray<Tx.Change.Described>`:
+
+| Type | Adds |
+| --- | --- |
+| `Tx.Change.DescribedToken` | `symbol: string \| undefined`, `decimals: number \| undefined` |
+| `Tx.Change.DescribedNft` | `symbol: string \| undefined` |
+
+## Parameters
+
+`options` is a `Tx.PreviewOptions`. Every field of it is optional.
+
+### calls
+
+- **Type:** `Call.Call<A, E>`, or an array of them
+
+The calls, as [`Tx.simulate`](/reference/tx/simulate/#calls) takes them.
+
+### options.account (optional)
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+- **Default:** the sender
+
+Whose balances are read.
+
+### options.tokens (optional)
+
+- **Type:** `ReadonlyArray<Address.Address>`
+- **Default:** none
+
+ERC-20 tokens to read, beside those the calls lead to. One that does not change is not in
+`changes`, and one that cannot be read is in `unread`.
+
+### options.metadata (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+Also reads `symbol()` and `decimals()` of each contract, in the same request.
+
+### options.from, options.block, options.stateOverride (optional)
+
+As for [`Tx.simulate`](/reference/tx/simulate/#parameters), with the same defaults:
+[`Tx.from`](/reference/tx/options/#from), [`Call.block`](/reference/call/options/#block) and
+[`Call.stateOverride`](/reference/call/options/#stateoverride) piped around it. There is no
+`method`: `eth_simulateV1` is the one that gives the events of the calls.
+
+## What is not seen
+
+| What | Why | Then |
+| --- | --- | --- |
+| a token that moves with no event that names the account, and that no call goes to | nothing says which token it is. WETH got through another contract is one: its `deposit` emits no `Transfer` | name it in `tokens` |
+| the fees of the transactions | they depend on the gas and on the block | multiply `gas` by the fees you set |
+| an allowance the calls leave behind | it is no balance | read `allowance`, and approve what is needed only |
+| what a contract does differently when it is simulated | it can tell: the block is made up, and its base fee is zero | nothing. A preview is what honest contracts do |
+
+## Behavior
+
+- **Both reads are in the block of the calls.** A balance that grows with time does not move
+  between them: every `diff` is the work of the calls.
+- **A token is read where nothing can be written.** A `balanceOf` that writes fails, and one that
+  burns its gas stops at a million: that token is in `unread`, and the others are read.
+- **Two requests at most.** When a contract names another token the second time, that token is in
+  `unread`.
+- **An ERC-721 is asked who owns each id that moved**, and an ERC-1155 how many of each id the
+  account has. The number of NFTs an account has in a contract is not listed.
+- **An NFT made and destroyed by the calls has no owner before nor after**: its contract is in
+  `unread`.
+- **A call that reverts fails the preview**, as it does [a simulation](/reference/tx/simulate/#a-call-that-reverts).
+  What the calls before it moved is not given.
+- **A contract the calls create can be read.** It held nothing before.
+- **The chain moves between a preview and the block of the transaction.** A price does too: a
+  preview says what would happen now. A limit in the call itself, such as a minimum received, is
+  what holds later.
+- **No call, no request.** Every list is empty.
+
+## Errors
+
+Those of [`Tx.simulate`](/reference/tx/simulate/#errors). One is worded for a preview:
+
+| Error | Reason | When |
+| --- | --- | --- |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"simulation"` | the node does not serve `eth_simulateV1`, as on Avalanche, Scroll or zkSync Era, or ignores the code placed to read the balances. The `message` holds what it answered. `Tx.simulate` can run the calls there, and says nothing of the balances |
+
+## Under the hood
+
+<Trace />
+
+One service is asked: the `Transport`.
+
+<Requests>
+  <Phase when="`Tx.preview(calls, { from, account, tokens, metadata })`">
+    <Request to="program">every call is encoded. No request</Request>
+  </Phase>
+  <Phase when="the first request">
+    <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides, calls: [READ, ...calls, READ] }] }, block)">`READ` reads the ether, `tokens`, and `balanceOf` of the target of each call</Request>
+    <Case when="a call reverted" fails="`Tx.Reverted`" />
+    <Case when="the events name nothing else for the account" gives="the changes" />
+  </Phase>
+  <Phase when="an event names a token or an NFT that was not read">
+    <Request to="node" method="eth_simulateV1">the same, with it in `READ`</Request>
+  </Phase>
+  <Phase when="`transfer`, `approve` or `transferFrom` of `Erc20` returned no data">
+    <Request to="node" method="eth_getCode(token, block)">as for [`Tx.simulate`](/reference/tx/simulate/#under-the-hood), once per address</Request>
+  </Phase>
+</Requests>
+
+`READ` is a call to a small contract that a state override places at an address nobody has. It
+runs a list of reads, each a `STATICCALL` with its own limit of gas:
+
+```text
+in    [contract (20 bytes) | the most gas (32) | length of the data (4) | data] for each read
+out   [success (1) | gas used (8) | length (4) | return data] for each read
+```
+
+It is sent from the zero address, so the nonce of the sender stays as it is.
+
+| An event of the calls | Read |
+| --- | --- |
+| `Transfer`, with the account in it | `balanceOf(account)` of its contract |
+| `Transfer` with a third topic, an id | `ownerOf(id)`: that of an ERC-721 |
+| `TransferSingle`, `TransferBatch` | `balanceOf(account, id)` for each id: those of an ERC-1155 |
+| any other | nothing |

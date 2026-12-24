@@ -165,6 +165,46 @@ for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx
 gives one step per signature and asks the user nothing: the steps are the rows. A click
 submits the first row that is not done, then waits for its block.
 
+## Say what moves
+
+Above the button, a line for each token the calls take and give: "-100 USDC", "+86.94 steakUSDC".
+`lines` is the function of [Simulate before sending](/guides/simulation/#what-the-user-gives-and-gets).
+It asks the node, and the wallet nothing.
+
+```tsx title="Changes.tsx" uses="guides/simulation/changes.ts, guides/wallet-selection/ethect.tsx"
+import { useEffect, useState } from "react";
+import { Effect, Fiber } from "effect";
+import type { Address } from "@ethect/core";
+import { lines } from "./changes";
+import { runtime } from "./ethect";
+import type { Calls } from "./settled";
+
+type Props = { calls: Calls; account: Address.Address };
+
+export function Changes({ calls, account }: Props) {
+  const [shown, setShown] = useState<ReadonlyArray<string>>([]);
+  useEffect(() => {
+    const previewed = lines(calls, account).pipe(
+      // A call that would revert says why. So does a node that cannot preview.
+      Effect.catch((error) => Effect.succeed([error.message])),
+      Effect.map(setShown),
+    );
+    const fiber = runtime.runFork(previewed);
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [calls, account]);
+  return (
+    <ul>
+      {shown.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+It is what the calls would do now. The price can move before the user signs: a minimum in the call
+itself is what holds.
+
 ## What the user can do
 
 | The user | The rows | The button |

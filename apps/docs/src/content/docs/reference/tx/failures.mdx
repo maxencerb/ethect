@@ -26,9 +26,9 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 | Failure | `_tag` | From | What was sent |
 | --- | --- | --- | --- |
-| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate` | nothing, or what its `receipts` show |
+| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | nothing, or what its `receipts` show |
 | [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | a transaction that will not be mined |
-| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
+| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview` | nothing |
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
 | [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | nothing: the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing from `plan` and `submit`. From a wait, [nobody could say](#after-a-failure) |
@@ -133,7 +133,7 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | `Tx.wait`, on a hash or a handle | the same | none | every receipt of the wait |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
 | `Tx.send` | either of the two | its index among the calls sent | those of the signatures before, then the above |
-| `Tx.simulate` | a call fails as the calls are run | its index | empty |
+| `Tx.simulate`, `Tx.preview` | a call fails as the calls are run | its index | empty |
 
 `call` counts among the calls given to the function that failed. `Tx.wait(pending)` is given
 the transactions of one signature: its `call` is an index among the calls of that step.
@@ -258,7 +258,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
-| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
+| `"simulation"` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 
 ## Tx.Partial
 

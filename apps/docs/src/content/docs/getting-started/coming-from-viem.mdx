@@ -129,6 +129,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
+| `simulateCalls` with `traceAssetChanges` | [`Tx.preview`](/reference/tx/preview/) | Both balances are read in the block of the calls. ERC-1155 is in it, and each NFT has its `id`. Symbols are read when you ask for them |
 
 See [Send transactions](/guides/transactions/).
 

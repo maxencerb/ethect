@@ -246,6 +246,7 @@ export const parts = [
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
               { label: "simulate", slug: "reference/tx/simulate" },
+              { label: "preview", slug: "reference/tx/preview" },
             ],
           },
           { label: "Blocks", badge: "Block", slug: "reference/block" },
