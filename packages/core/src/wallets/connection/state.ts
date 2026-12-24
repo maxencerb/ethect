@@ -16,6 +16,7 @@ export const remembered = (state: State): Disconnected | Reconnecting =>
         wallet: state.wallet,
         accounts: state.accounts,
         chainId: state.chainId,
+        ...(state.host && { host: true }),
       }
     : state.left === undefined
       ? disconnected
