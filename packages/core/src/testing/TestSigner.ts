@@ -3,7 +3,7 @@ import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
-import { blobbed, set, uncreatable } from "../internal/fields.ts";
+import { blobbed, listed, ofEach, set, uncreatable } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -66,10 +66,6 @@ export const accounts: readonly [
 
 /** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
 const KIND = "batch";
-
-const isList = (
-  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
-): fields is ReadonlyArray<Tx.Fields> => Array.isArray(fields);
 
 /**
  * The gas to send a transaction with: what was set, or the node's estimate and
@@ -135,13 +131,13 @@ const service = (
     from: Address.Address,
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
-    fields: (index: number) => Tx.Fields | undefined,
+    fields: ReadonlyArray<Tx.Fields>,
   ) =>
     Effect.gen(function* () {
       const hashes: Array<Hash.Hash> = [];
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
-        const hash = yield* one(from, call, fields(index), calls.length === 1).pipe(
+        const hash = yield* one(from, call, fields[index], calls.length === 1).pipe(
           Effect.mapError((error) => {
             // of one that nobody answered for, no `pending`: the calls before it are not the list
             if (index === 0 || error._tag === "TxLost") return error;
@@ -162,21 +158,24 @@ const service = (
     from: Address.Address,
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
-    fields?: Tx.Fields,
+    fields?: Tx.Fields | ReadonlyArray<Tx.Fields>,
   ) =>
     Effect.gen(function* () {
       if (atomic === "unsupported") {
         return yield* unsupported("atomic", "This TestSigner runs no several calls as one");
       }
+      const refused = listed(fields);
+      if (refused !== undefined) return yield* refused;
+      const shared = set(fields as Tx.Fields | undefined);
       const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
       if (batch.length < calls.length) return yield* creation();
-      const request = { ...Batch.request(from, batch), ...set(fields) };
+      const request = { ...Batch.request(from, batch), ...shared };
       const gas = yield* gasOf(
         request,
         (data) => new Reverted(Batch.failure(data)),
         Batch.override(from),
       );
-      const id = yield* batches.send(from, batch, { ...set(fields), gas }, sending);
+      const id = yield* batches.send(from, batch, { ...shared, gas }, sending);
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
     }).pipe(Effect.mapError(explained));
@@ -191,7 +190,7 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set, delegate }) =>
+      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: given, delegate }) =>
         Effect.gen(function* () {
           if (delegate !== undefined) {
             return yield* unsupported(
@@ -203,19 +202,19 @@ const service = (
           if (lacking !== undefined) {
             return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
           }
-          const fields = (index: number) => (isList(set) ? set[index] : set);
-          if (calls.some((_, index) => blobbed(fields(index)))) {
+          const fields = ofEach(calls, given);
+          if (fields.some(blobbed)) {
             return yield* unsupported(
               "signing",
               "TestSigner sends no blobs: send them with Signer.privateKey",
             );
           }
           const refused = calls
-            .map((call, index) => uncreatable(call, fields(index)))
+            .map((call, index) => uncreatable(call, fields[index]))
             .find(Predicate.isNotUndefined);
           if (refused !== undefined) return yield* refused;
           return calls.length > 1 && together
-            ? yield* asOne(from, chainId, calls, fields(0))
+            ? yield* asOne(from, chainId, calls, given)
             : yield* each(from, chainId, calls, fields);
         }),
       status: (handle) =>

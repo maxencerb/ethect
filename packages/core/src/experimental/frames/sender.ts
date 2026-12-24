@@ -20,7 +20,7 @@ import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { setIn } from "../../internal/fields.ts";
+import { ofEach, setIn } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -335,17 +335,12 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     return hash;
   });
 
-  const fieldsOf = (
-    calls: ReadonlyArray<Call.Encoded>,
-    given: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
-  ) => calls.map((_, index): Tx.Fields => (Array.isArray(given) ? given[index] : given) ?? {});
-
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
     submit: Effect.fnUntraced(function* ({ calls, from, chainId, ...request }) {
       yield* held(from);
-      const fields = fieldsOf(calls, request.fields);
+      const fields = ofEach(calls, request.fields);
       yield* refused(calls, fields);
       const lacking = required(request.capabilities);
       if (lacking !== undefined) {
