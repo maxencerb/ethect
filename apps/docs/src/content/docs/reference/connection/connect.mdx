@@ -64,7 +64,7 @@ none that was being asked, it stays `disconnected`.
 | has none to give yet, and its user approves the prompt | `connected` |
 | has none to give yet, and its user refuses | `disconnected`. The state has `left`, and the host is not asked again while that state is kept |
 | was left by the user: `left` names it | `disconnected`, and nothing is asked |
-| fails, or does not answer within `reconnectTimeout` | as with no host |
+| fails, or does not answer within `reconnectTimeout` | as with no host. If that is `disconnected`, a host that answers later is connected then |
 
 A wallet that was being asked when the page closed goes first, as
 [`asked`](/reference/connection/state/#the-four-states) in the state. It is asked without a prompt,
@@ -170,7 +170,9 @@ for now: a wallet that loads an SDK does it at this point.
 - **The state is `connecting` while the host is asked**, before it prompts too. When the host is
   also the remembered wallet, the state stays `reconnecting` until there is a prompt, so the
   account on screen does not go away.
-- **A host that announces itself late is connected when it does.** `reconnect` has ended by then.
+- **A host that is late is connected with no click**, whether it announces itself late or takes long
+  to answer. `reconnect` has ended by then, as `disconnected`, and the state stays so until the host
+  answers. If the remembered wallet was connected meanwhile, it stays connected.
 - **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
   warning.
 - **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this
@@ -256,6 +258,11 @@ Only the wallet is asked. The `Transport` of your program is never used.
     </Case>
     <Case when="accounts" gives="`connected`, with what the wallet says now, and listened to" />
     <Case when="none, no such wallet, or too late" gives="`disconnected`" />
+  </Phase>
+  <Phase when="it ended `disconnected`, and there is no host, or one that was too late">
+    <Request to="program">waits for a wallet with `host: true` in the list</Request>
+    <Request to="wallet" method="eth_accounts">one that was too late: no prompt, and no time limit</Request>
+    <Case when="it answers, and the user did nothing meanwhile">the host is asked as above</Case>
   </Phase>
   <Phase when="`cancel`">
     <Case when="a wallet is being asked" gives="the state it had">the wallet's own `cancel` runs</Case>
