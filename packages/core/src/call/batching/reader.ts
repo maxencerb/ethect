@@ -2,7 +2,7 @@
  * The reader that merges reads into multicalls.
  *
  * ```text
- * the key of a group    the transport of whoever reads, and the block
+ * the key of a group    the transport of whoever reads, its `Timeout` and `Retries`, and the block
  * where Multicall3 is   what the chain of that transport says, when it was given for one
  * what joins a group    a request with `batch: true` and an address to call
  * everything else       goes straight to the node, one request each, as the reader that
@@ -17,13 +17,12 @@ import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { Transport, type Error } from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
 import type { GroupFor, Keyed } from "./byChain.ts";
-import { collector } from "./collect.ts";
+import { collector, patienceOf } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
@@ -76,13 +75,13 @@ interface Waiting extends Request.Request<Hex.Hex, Revert.Unknown | Error, Trans
 const Waiting = Request.of<Waiting>();
 
 /**
- * Reads that wait `window` for others, then leave by block: a resolver whose delay is a sleep.
+ * Reads that wait `window` for others, then leave by group: a resolver whose delay is a sleep.
  * The group is asked of the node of whoever read first, which all of them read. Its requests
  * are children of the readers' span when they share one, else of none, linked to each.
  */
 const windowed = (group: Group, window: Duration.Duration) => {
-  const resolver = RequestResolver.makeGrouped<Waiting, BlockId.BlockId>({
-    key: ({ request }) => request.read.block,
+  const resolver = RequestResolver.makeGrouped<Waiting, unknown>({
+    key: ({ request, context }) => [request.read.block, ...patienceOf(context)],
     resolver: (entries) =>
       group(entries.map(({ request }) => request.read)).pipe(
         Effect.map((outcomes) =>

@@ -172,7 +172,7 @@ For a signer that signs here. Each line is skipped when `fields` sets what it is
 
 
 <Requests>
-  <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
+  <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain was asked with its first request</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method="eth_estimateGas(call)">the gas</Request>

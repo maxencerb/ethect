@@ -13,11 +13,13 @@ import {
 } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
+import { closed } from "./closed.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import * as Liveness from "./liveness.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
+import { limited } from "./timeout.ts";
 import type { SocketOptions as Options } from "./Transport.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -43,9 +45,10 @@ type State =
   | { readonly _tag: "Connected"; readonly connection: number; readonly since: number }
   | { readonly _tag: "Down" | "Abandoned"; readonly error: TransportError };
 
+/** There is no connection: a call that waited for one was not written. */
 const unreachable = (cause: unknown) =>
   new TransportError({
-    reason: { _tag: "Unreachable" },
+    reason: { _tag: "Unreachable", unsent: true },
     message: "The node cannot be reached",
     cause,
   });
@@ -63,11 +66,15 @@ const connectionLost = (cause?: unknown) =>
  *
  * - A call in flight when the connection ends fails with `ConnectionLost`.
  * - A call made while the node cannot be reached fails with `Unreachable`.
+ * - One the node does not answer in time fails with `Timeout`, and says `name`. The wait for a
+ *   connection counts.
+ * - One in flight when the layer is released fails with `Closed`.
  * - Subscriptions wait for a connection, and survive losing one: each is
  *   issued again on the next.
  */
 export const layer = (
   framing: Framing,
+  name: string,
   options: Options = {},
 ): Layer.Layer<Transport | Subscriptions, never, Socket.Socket> =>
   Layer.effectContext(
@@ -138,19 +145,28 @@ export const layer = (
           );
         });
 
+      /** Fails once the node leaves a call of its own unanswered for `period`. */
+      const kept = (period: Duration.Input) =>
+        Effect.suspend(() => {
+          const id = nextId;
+          // A server that answers in order answers a long call first: it is there for as long as
+          // one that was sent before is waited for.
+          const isBehind = () => Array.from(pending.keys()).some((sent) => Number(sent) < id);
+          return request("net_version", []).pipe(
+            // any answer shows the node is there, an error included
+            Effect.catchTag("RpcError", () => Effect.void),
+            Effect.raceFirst(
+              Effect.sleep(period).pipe(
+                Effect.repeat({ while: isBehind }),
+                Effect.andThen(Effect.fail(connectionLost("The keep-alive call was not answered"))),
+              ),
+            ),
+          );
+        }).pipe(Effect.delay(period), Effect.forever);
       const keepAlive =
         options.keepAlive === undefined || options.keepAlive === false
           ? Effect.never
-          : request("net_version", []).pipe(
-              // any answer shows the node is there, an error included
-              Effect.catchTag("RpcError", () => Effect.void),
-              Effect.timeoutOrElse({
-                duration: options.keepAlive,
-                orElse: () => Effect.fail(connectionLost("The keep-alive call was not answered")),
-              }),
-              Effect.delay(options.keepAlive),
-              Effect.forever,
-            );
+          : kept(options.keepAlive);
 
       // One connection, from open to close. It only ever fails: with why it
       // could not be opened, or why it ended. Text that is not JSON ends it,
@@ -222,12 +238,22 @@ export const layer = (
           Effect.asVoid,
         );
 
-      return Context.make(Transport, { request }).pipe(
+      // Nothing answers once the connection is closed for good: whoever waits is told.
+      yield* Effect.addFinalizer(() => {
+        const error = closed("The connection", "before the node answered");
+        return Effect.andThen(
+          SubscriptionRef.set(state, { _tag: "Abandoned", error }),
+          failPending(error),
+        );
+      });
+
+      const inTime = limited(name)(request);
+      return Context.make(Transport, { request: inTime }).pipe(
         Context.add(
           Subscriptions,
           Liveness.mark(
             SubscriptionsOver.make({
-              request,
+              request: inTime,
               items,
               scope,
               isLive: (connection) => {

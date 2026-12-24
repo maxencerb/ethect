@@ -79,6 +79,21 @@ const either = Transport.fallback([Transport.http(main), Transport.http(backup)]
 });
 ```
 
+### What is given to a second node
+
+A second node is asked only for what may be done twice.
+
+| The request | When the first member fails |
+| --- | --- |
+| a read, a filter, a subscription | goes to the next member |
+| `eth_sendRawTransaction`, `eth_sendRawTransactionSync` | goes to the next member. The bytes are signed: every node gets the same transaction, with the same hash |
+| `eth_sendTransaction`, `eth_sign…`, `wallet_…`, and a method the library does not know | goes on only when the member certainly did not take it: it is over its rate, answered HTTP 401 or 403, has no such method, or is a socket with no connection |
+
+**Why the last row stops.** The node or the wallet that gets `eth_sendTransaction` signs it. When
+its answer is lost, it may have sent it, and the next one would sign another transaction. After
+`Timeout`, `ConnectionLost`, or an `Unreachable` over HTTP, that failure is the result: look for
+the transaction before you send another.
+
 ## weighted
 
 Each member comes with its weight. A request goes to a member drawn at random: one of weight
@@ -274,11 +289,14 @@ Whether a failure is the node's, and not the answer to the call.
 
 | The failure | Moves on |
 | --- | --- |
-| `TransportError`: `Unreachable`, `ConnectionLost`, `HttpStatus`, `MalformedResponse` | yes: the node was not reached, or did not answer in JSON-RPC |
+| `TransportError`: `Unreachable`, `ConnectionLost`, `Timeout`, `HttpStatus`, `MalformedResponse` | yes: the node was not reached, or did not answer in time, or not in JSON-RPC |
+| `RpcError`: `RateLimited`, and any that came with HTTP 401 or 403 | yes: the server refuses, whatever is asked |
+| an `RpcError` with HTTP 5xx and a general code: `InternalError`, `InvalidInput`, `ResourceUnavailable` or `Unknown` | yes: the server is in trouble |
 | `RpcError`: `MethodNotFound`, `MethodNotSupported`, `LimitExceeded`, `ResourceUnavailable`, `InternalError`, `ExecutionTimeout` | yes: the node cannot serve the call, and another may |
 | `RpcError`: `ExecutionReverted`, `InvalidParams`, `InvalidInput`, `TransactionRejected` | no: another node gives the same answer |
 | `RpcError`: any other reason, the codes of wallets included | no |
-| `TransportError`: `Unserializable` | no: nothing was sent, and nothing can be |
+| `TransportError`: `Unserializable`, `Closed` | no: nothing was sent, and nothing can be |
+| `TransportError`: `WrongChain` | no, whatever `when` says: it is a mistake in the list |
 
 `InvalidInput` is the code `-32000`. Geth uses it for "header not found", where another node
 may have the block, and for "nonce too low", where none will help: it does not move on by
@@ -288,17 +306,22 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 
 - **Every member is built with the merged transport**, and closed with it. A socket member
   connects when the layer is built, whether a request goes to it or not.
-- **A member is asked which chain it is on before its first request.** One `eth_chainId`,
+- **A member is asked which chain it is on, with its first request.** One `eth_chainId`,
   once. A backup on another chain shows when it is first needed, and not when the app starts.
+  A member that pushes is asked before its first subscription.
 - **A member on another chain serves nothing.** Its requests fail, and no other member is
   asked: it is a mistake in the list, and no failure of a node. See [Errors](#errors).
-- **A member that cannot say its chain is used.** A relay that answers `eth_chainId` with an
-  error is not contradicted. A member that was not reached is asked again the next time.
+- **A member that does not serve `eth_chainId` is used unchecked**, as a relay that only takes
+  transactions. One that was not reached, or is in trouble, is asked again the next time.
 - **A member that failed cools down.** For `cooldown`, it is asked after the members that did
   not fail. It is still asked when no other answers, and an answer ends its cooldown.
-- **When every member failed, the result is the last failure.**
-- **A transaction is safe to send again.** `eth_sendRawTransaction` carries signed bytes: the
-  next node gets the same transaction, with the same hash.
+- **When every member failed, the last failure counts.** If it is one that
+  [may pass](/reference/transport/retries/#istransient), the layer starts over with the first
+  member, after a pause.
+- **When one of them said nothing, `Timeout` counts**, whatever the others said. It is not asked
+  again: each round would wait for that member as long.
+- **A silent member is left after [`Transport.Timeout`](/reference/transport/retries/#timeout).**
+  With a second node, a shorter one, such as `"5 seconds"`, reaches it sooner.
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)
   above the merged transport, and a JSON-RPC [batch](/rpc/guides/batching/) is made inside
   each HTTP member.
@@ -315,12 +338,8 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 | Error | When |
 | --- | --- |
 | the last failure, a `Transport.Error` | every member failed, or `when` said that the failure is the answer |
-| `TransportUnknownChain`, from the layer | the member the first request goes to is on another chain: [`Transport.layer`](/reference/transport/layer/#errors) finds it when it is built |
-| `TransportError`, reason `Unreachable`, whose `cause` is a `TransportUnknownChain` | a member used later is on another chain. The message names the member: `The transport backup.example given for chain 8453 is on chain 1` |
-
-A request has one failure type, `Transport.Error`. A member found on another chain in the
-middle of a program is therefore a `TransportError`, with the `TransportUnknownChain` as its
-`cause`.
+| `TransportError`, reason `Timeout` | every member failed, and one of them said nothing |
+| `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for chain 8453 is on chain 1` |
 
 ## Under the hood
 
@@ -331,21 +350,20 @@ Each member is asked through its own `Transport`.
 <Requests>
   <Phase when="the layer is built">
     <Request to="program">every member is built: a socket connects</Request>
-    <Request to="other" label="the member the strategy picks" method="eth_chainId">the check of `Transport.layer`, sent as any request</Request>
   </Phase>
   <Phase when="the first request that goes to a member">
-    <Request to="other" label="that member" method="eth_chainId">once, before the request</Request>
-    <Case when="the id of the chain">the request is sent</Case>
-    <Case when="another id" fails="`TransportError`, with a `TransportUnknownChain` as its cause" />
-    <Case when="an error of the node">it cannot say its chain: the request is sent</Case>
-    <Case when="no answer">the member failed. It is asked `eth_chainId` again the next time</Case>
+    <Request to="other" label="that member" method="eth_chainId">once: with the request when it reads, before it when it sends</Request>
+    <Case when="the id of the chain">the request is answered</Case>
+    <Case when="another id" fails="`TransportError`, reason `WrongChain`" />
+    <Case when="it has no such method">it cannot say its chain: it is used</Case>
+    <Case when="no answer, or trouble">the member failed. It is asked `eth_chainId` again the next time</Case>
   </Phase>
   <Phase when="`Transport.fallback`: a request">
     <Request to="other" label="the first member that is not cooling down">the request</Request>
     <Case when="it answers, or `when` says that the failure is the answer">that is the result</Case>
     <Case when="it fails, and `when` says so">
       <Request to="program">the member cools down</Request>
-      <Request to="other" label="the next member">the same request. Those cooling down are asked last. After the last one, the last failure</Request>
+      <Request to="other" label="the next member">the same request, when it [may be given twice](#what-is-given-to-a-second-node). Those cooling down are asked last. After the last one, the last failure</Request>
     </Case>
   </Phase>
   <Phase when="`Transport.weighted`: a request">

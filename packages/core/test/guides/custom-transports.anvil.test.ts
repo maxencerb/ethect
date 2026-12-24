@@ -7,6 +7,7 @@ import { Address, Call, RpcError, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 
 // The transports of `guides/custom-transports`, run as the page has them. Only the nodes
 // differ: the anvil of the harness, and a port where nothing listens.
@@ -75,18 +76,18 @@ const logs = () => {
 
 it.effect("guides/custom-transports: a layer of your own is given to a chain", () =>
   Effect.gen(function* () {
-    // on the chain it says it is on: checked once, and known from then on
+    // on the chain it says it is on: checked with the first request, and known from then on
     const chainId = yield* Eth.chainId().pipe(
       Effect.provide(Transport.layer(mainnet.pipe(Transport.fromLayer(Canned)))),
     );
     assert.strictEqual(chainId, 1);
-    // on another one: refused before anything is read
-    const refused = yield* Eth.chainId().pipe(
+    // on another one: what it is asked fails
+    const refused = yield* Eth.blockNumber().pipe(
       Effect.provide(Transport.layer(local.pipe(Transport.fromLayer(Canned)))),
       Effect.flip,
     );
-    assert.strictEqual(refused._tag, "TransportUnknownChain");
-    assert.strictEqual(refused.message, "The transport given for chain 31337 is on chain 1");
+    assert.strictEqual(refused._tag, "TransportError");
+    assert.strictEqual(refused.message, "The transport custom given for chain 31337 is on chain 1");
   }),
 );
 
@@ -103,9 +104,9 @@ anvil("guides/custom-transports", (it) => {
         provide,
       );
       assert.deepStrictEqual(read, [31337, yield* Eth.blockNumber(), 31337]);
-      // The chain was asked once, by the layer. Nothing asks it again: the wrap is the
-      // transport of the chain, and what reads through it knows which chain that is.
-      assert.deepStrictEqual(lines, ["eth_chainId ok", "eth_blockNumber ok"]);
+      // The chain was asked once, with the first request. Nothing asks it again: the wrap is
+      // the transport of the chain, and what reads through it knows which chain that is.
+      assert.sameMembers(lines, ["eth_chainId ok", "eth_blockNumber ok"]);
     }),
   );
 
@@ -115,10 +116,15 @@ anvil("guides/custom-transports", (it) => {
       const Away = Transport.layer(local.pipe(Transport.http(NOWHERE), logged)).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
-      const error = yield* Eth.blockNumber().pipe(Effect.provide(Away), provide, Effect.flip);
+      const error = yield* Eth.blockNumber().pipe(
+        askedOnce,
+        Effect.provide(Away),
+        provide,
+        Effect.flip,
+      );
       assert.strictEqual(error._tag, "TransportError");
-      assert.deepStrictEqual(lines, [
-        // the check of the layer: a node that cannot be asked is not refused
+      // the check of the chain, and the read that left with it
+      assert.sameMembers(lines, [
         "eth_chainId failed: TransportError",
         "eth_blockNumber failed: TransportError",
       ]);

@@ -108,7 +108,7 @@ What reads each field:
 
 | Field | Read by | For |
 | --- | --- | --- |
-| `id` | [`Transport.layer`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/) | the node is asked `eth_chainId` once, and refused when it answers another chain |
+| `id` | [`Transport.layer`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/) | the node is asked `eth_chainId` once, and one on another chain fails every request |
 | `rpc.http` | `Transport.layer`, `Transport.chains` | a chain given without a transport is asked over HTTP at the first URL |
 | `rpc.http`, `explorers`, `name`, `nativeCurrency` | [`Connection.switchChain`](/reference/connection/switch-chain/) | what a wallet that does not know the chain is offered |
 | `blockTime` | [`Block.watch`](/reference/block/) | how often a transport that cannot push is asked, before two blocks were seen |

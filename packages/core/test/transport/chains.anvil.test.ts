@@ -6,6 +6,7 @@ import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Block, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import { anvil } from "../harness/anvil.ts";
 
 /** The node of the test as two chains: the one it is on over HTTP, and one it is not on. */
@@ -33,8 +34,8 @@ anvil("Transport.chains", (it) => {
   it.effect("refuses a node given for a chain it is not on", () =>
     Effect.gen(function* () {
       const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
-      assert.strictEqual(error._tag, "TransportUnknownChain");
-      assert.strictEqual(error.message, "The transport given for chain 1 is on chain 31337");
+      assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 31337 });
+      assert.include(error.message, "given for chain 1 is on chain 31337");
     }).pipe(Effect.provide(Chains)),
   );
 });

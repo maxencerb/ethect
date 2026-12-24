@@ -669,7 +669,7 @@ export const guides = {
         },
         names: ["Chain", "Watch", "Read", "Nonce", "Sign", "Hash"],
         steps: [
-          ["Transport", "Check mainnet’s chain ID when the WebSocket layer starts.", "eth_chainId"],
+          ["Transport", "Check mainnet’s chain ID before the first subscription.", "eth_chainId"],
           [
             "Program",
             "`Block.watch` opens a `newHeads` subscription. The node acknowledges it with ID `0x7`.",
@@ -949,13 +949,13 @@ export const guides = {
         demo: {
           api: "Effect.all → balanceOf(me) × 2",
           moves: [
-            ["pack", ["USDC · ETH", "USDC · Base"], "Reads", "2"],
-            ["both", "eth_chainId", "Chain IDs", "1 · 8453"],
-            ["both", "balanceOf", "USDC", "3 · 7"],
+            ["pack", ["USDC · ETH", "USDC · Base"], "USDC", "2 reads"],
+            ["both", "balanceOf + chainId", "Replies", "3 · 7"],
+            ["test", ["1", "8453"], "Chain IDs", "Right"],
             ["pack", ["3 USDC", "7 USDC"], "USDC", "[3, 7]"],
           ],
         },
-        names: ["Group", "Chains", "Read", "Return"],
+        names: ["Group", "Read", "Chains", "Return"],
         steps: [
           [
             "Program",
@@ -963,11 +963,15 @@ export const guides = {
             "Two balanceOf reads",
           ],
           [
+            "Node",
+            "Mainnet and Base each run their own `eth_call`. The first request to each takes `eth_chainId` with it.",
+            "eth_call × 2",
+          ],
+          [
             "Transport",
-            "On first use, check each node’s `eth_chainId` and keep its transport.",
+            "Give each balance once its node said the right chain. It is not asked again.",
             "Check chain IDs",
           ],
-          ["Node", "Mainnet and Base each run their own `eth_call`.", "eth_call × 2"],
           [
             "Program",
             "`Effect.all` returns `[held, heldOnBase]` in input order.",

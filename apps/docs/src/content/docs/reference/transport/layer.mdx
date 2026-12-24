@@ -180,12 +180,20 @@ time, as the [diagram](#under-the-hood) shows.
 
 ## Behavior
 
-- **The node is asked which chain it is on, when the layer is built.** One request,
-  `eth_chainId`. A node on another chain fails the layer with
-  [`TransportUnknownChain`](/reference/transport/chains/#unknownchain), before anything is read
-  from it.
-- **A node that cannot be asked is not refused.** When that `eth_chainId` fails, the transport
-  is used unchecked: its calls fail by themselves while the node is away.
+- **Building the layer asks nothing.** A program starts while its node is away.
+- **The node is asked which chain it is on, once, with the first request.** A read leaves at the
+  same time as that `eth_chainId`, and its answer waits for the one of the check. What sends,
+  signs or asks a person leaves after it.
+- **A node on another chain answers nothing.** Every request fails with a `TransportError`, the
+  subscriptions too, and no transaction reaches it. Only `Eth.chainId()` is answered, with the
+  chain the node is on. The next request asks the node again.
+- **To find a wrong URL at the start**, run `Eth.blockNumber()` before anything else.
+- **A node that does not serve `eth_chainId` is used unchecked.** When there was no answer at
+  all, or the node is in trouble, the next request asks again.
+- **A read that fails is asked again**, and a node that says nothing is given up: see
+  [when a node fails](/guides/transports/#when-a-node-fails).
+- **Once the layer is released, a request fails** with the reason `Closed`. A fiber that outlives
+  the program the layer was provided to meets it.
 - **A chain with nothing to reach it fails the layer.** No transport, and no URL in
   `rpc.http`: `TransportUnknownChain` says to give it one.
 - **What the chain sets belongs to that transport.** A layer of your own that wraps the
@@ -201,10 +209,11 @@ time, as the [diagram](#under-the-hood) shows.
 
 | Error | When |
 | --- | --- |
-| `TransportUnknownChain` | the node answers `eth_chainId` with another chain, or the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
+| `TransportUnknownChain`, from the layer | the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
+| `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for chain 8453 is on chain 1` |
 
-The failure is in the type of the layer. A program that cannot go on without its node lets it
-fail there, and `Layer.orDie` removes it from the type.
+The first is a mistake in what the program was given, and is in the type of the layer:
+`Layer.orDie` removes it from there. The second is in the type of every request already.
 
 ## Under the hood
 
@@ -212,10 +221,14 @@ fail there, and `Layer.orDie` removes it from the type.
 
 <Requests>
   <Phase when="the layer is built">
-    <Request to="node" method="eth_chainId" />
-    <Case when="the id of the chain">kept: the chain of the transport is known</Case>
-    <Case when="another id" fails="`TransportUnknownChain`" />
-    <Case when="no answer">the transport is used unchecked</Case>
+    <Request to="program">nothing is sent</Request>
+  </Phase>
+  <Phase when="the first request">
+    <Request to="node" method="eth_chainId">with it when it reads, before it when it sends</Request>
+    <Case when="the id of the chain">kept: the node is not asked again</Case>
+    <Case when="another id" fails="`TransportError`, reason `WrongChain`" />
+    <Case when="a node that does not serve it">the node is used</Case>
+    <Case when="no answer">asked again as a read is, then the request fails. The next one asks again</Case>
   </Phase>
   <Phase when="the first merged read, on a chain that says where Multicall3 is">
     <Request to="node" method="eth_call(Multicall3.aggregate3)">at a block from `blockCreated` on. Earlier, the code is placed with the call</Request>

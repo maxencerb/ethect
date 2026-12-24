@@ -59,7 +59,7 @@ import { Eth } from "@ethect/core/rpc";
 declare const Canned: Layer.Layer<Transport.Transport>;
 
 const Mainnet = Transport.layer(mainnet.pipe(Transport.fromLayer(Canned)));
-// asked `eth_chainId` once, and refused if it is not on chain 1
+// asked `eth_chainId` once: every request fails if it is not on chain 1
 
 const chainId = Eth.chainId().pipe(Effect.provide(Mainnet));
 ```

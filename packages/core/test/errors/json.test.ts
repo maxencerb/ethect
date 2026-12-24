@@ -354,7 +354,7 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "RpcError limited": [
-    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"LimitExceeded"}}',
+    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"RateLimited"}}',
     "same",
   ],
   "RpcError revert": [
@@ -394,7 +394,7 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Call.Error rpc": [
-    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"LimitExceeded"}}',
+    '{"_tag":"RpcError","code":-32005,"message":"Too many requests","data":{"retryAfter":"0x3c"},"reason":{"_tag":"RateLimited"}}',
     "same",
   ],
   "Call.Error abi": ['{"_tag":"AbiError","message":"No"}', "same"],

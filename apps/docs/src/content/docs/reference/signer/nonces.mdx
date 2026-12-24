@@ -48,7 +48,7 @@ becomes of that nonce.
 | refused it | is given back: the next transaction takes it | the send fails with the node's `RpcError` |
 | said "nonce too low" | was used elsewhere | the count is read again, and the send is tried once more |
 | said "already known" | is used | the node had the transaction: it is accepted |
-| did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
+| did not answer, or is over its rate | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
 | still did not answer | is kept | the send fails with the `TransportError`, and the count is read again before the next nonce is handed out |
 
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.

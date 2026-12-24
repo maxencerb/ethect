@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Cause, Effect, Option, Schedule } from "effect";
+import { Cause, Effect, Option } from "effect";
 import { encodeErrorResult } from "viem";
 import {
   Abi,
@@ -11,6 +11,7 @@ import {
   Err,
   type Hex,
   Signer,
+  Transport,
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -88,16 +89,12 @@ const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<
     );
 
 // "The node, not the contract"
-const patient = (nft: Address.Address, tokenId: bigint) =>
+const quick = (nft: Address.Address, tokenId: bigint) =>
   ownerOf(nft, tokenId).pipe(
-    // A read can be repeated: it changes nothing.
-    Effect.retry({
-      while: (error) => error._tag === "TransportError",
-      schedule: Schedule.exponential("250 millis"),
-      times: 4,
-    }),
-    // No transport gives up by itself: the limit is yours.
-    Effect.timeout("10 seconds"),
+    // A read is asked again while its node is away: here it is not.
+    Effect.provideService(Transport.Retries, { when: () => false }),
+    // A node has 30 seconds to answer: here it has 2.
+    Effect.provideService(Transport.Timeout, "2 seconds"),
   );
 
 // --- what surrounds it ------------------------------------------------------------------------
@@ -174,9 +171,9 @@ anvil("guides/errors", (it) => {
       const { alice, nft } = yield* minted;
       assert.strictEqual(yield* ownerOf(nft, 1n), alice);
       assert.isUndefined(yield* ownerOf(nft, 42n));
-      // a contract that reverts is not retried: only a node that does not answer is
-      assert.strictEqual(yield* patient(nft, 1n), alice);
-      assert.isUndefined(yield* patient(nft, 42n));
+      // asked once, with two seconds for it
+      assert.strictEqual(yield* quick(nft, 1n), alice);
+      assert.isUndefined(yield* quick(nft, 42n));
     }),
   );
 

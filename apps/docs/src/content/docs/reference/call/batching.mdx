@@ -365,8 +365,11 @@ A page of fifty reads at `"latest"`, as requests:
 - **A piece that fails as a whole is halved**, and each half is tried, down to one call, which
   is sent alone. A gas cap, a response too large or a timeout fails fewer calls each time. At
   worst this is twice the requests of reading unbatched.
-- **A node that is not reached is not asked again.** Every read of the piece fails with that
-  one failure. So does a request the server refuses with a status of 401, 403 or 429.
+- **A node that does not answer is not asked for less.** Every read of the piece fails with that
+  one failure. So does a request the server refuses with a status of 401, 403, 429 or 5xx.
+- **Reads are merged with those that have the same settings.** One with a
+  [`Transport.Timeout`](/reference/transport/retries/#timeout) or a `Transport.Retries` of its
+  own leaves with the reads that have the same, or alone.
 - **One block, also when it goes wrong.** Halves, and the reads of tier 3, are read at one
   block number, asked first when the block is a tag. `"pending"` has no number: there, each
   request reads the pending block as it is.
