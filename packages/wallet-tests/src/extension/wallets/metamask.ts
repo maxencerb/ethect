@@ -33,7 +33,9 @@ const flags: Route = ({ host, path }) =>
     ? json([eip7702])
     : undefined;
 
-const YES = ["confirm-btn", "confirm-footer-button", "confirmation-submit-button"];
+/** The button of the window that connects, and of no other. */
+const CONNECT = "confirm-btn";
+const YES = [CONNECT, "confirm-footer-button", "confirmation-submit-button"];
 const NO = ["cancel-btn", "confirm-footer-cancel-button", "confirmation-cancel-button"];
 
 const account = (page: Page, index: 0 | 1) =>
@@ -168,15 +170,17 @@ export const metamask: Extension = {
           prompts = await context.newPage();
           await prompts.goto(url("notification.html"));
         }
-        // To connect, the user gives both accounts.
-        const connecting = byTestId(prompts, "account-selection-section");
-        if (answer === "yes" && !both && (await connecting.isVisible())) {
-          await connecting.click();
+        // To connect, the user gives both accounts. The button says that it is this window: its
+        // accounts may be drawn after it, and are waited for.
+        if (answer === "yes" && !both && (await byTestId(prompts, CONNECT).isVisible())) {
+          await byTestId(prompts, "account-selection-section").click();
           await account(prompts, 1).click();
           await byTestId(prompts, "connect-more-accounts-button").click();
           both = true;
         }
-        await clickAny(prompts, answer === "yes" ? YES : NO);
+        // The window that connects may come between the look above and this one: it is for the next.
+        const yes = both ? YES : YES.filter((id) => id !== CONNECT);
+        await clickAny(prompts, answer === "yes" ? yes : NO);
       },
     };
   },
