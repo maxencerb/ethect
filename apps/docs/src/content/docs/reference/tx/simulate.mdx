@@ -94,7 +94,8 @@ const sharesOrMax = (usdc: Address.Address, vault: Address.Address, user: Addres
 
 A call that depends on one that is not mined cannot be estimated on its own. `"simulateV1"`
 measures each call as its own transaction, after the ones before it. With that method named,
-`gas` is a list and never `undefined`: there is nothing to check before reading it.
+`gas` has one limit per call and is never `undefined`: `gas[0]` is a `bigint`, with nothing to
+check.
 
 ```ts {11-12}
 import { Effect } from "effect";
@@ -177,16 +178,18 @@ A `Tx.Simulation`:
 | Field | Type | Holds |
 | --- | --- | --- |
 | `results` | a tuple, one entry per call | what each call returned, typed by its function. [Raw bytes](/reference/call/raw/) give the bytes returned, as a `Hex.Hex` |
-| `gas` | `ReadonlyArray<bigint> \| undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
+| `gas` | a tuple of `bigint`, one entry per call, or `undefined` | a gas limit for each call as its own transaction. Only with `"simulateV1"`: `undefined` otherwise |
 
 `E` is the errors the calls declare, all of them. It comes from the type of `calls`: a list
 typed `ReadonlyArray<Call.Call<unknown, unknown>>` makes it `unknown`. A function that takes any
 calls keeps it with a `const` type parameter: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
 
-| Called with | `gas` is |
-| --- | --- |
-| `method: "simulateV1"`, written in the call | `ReadonlyArray<bigint>`: the success is a `Tx.Simulation<Calls> & { gas: ReadonlyArray<bigint> }` |
-| `method: "override"`, no method, or one known only when the program runs | `ReadonlyArray<bigint> \| undefined` |
+| Called with | Gives | `gas` of two calls |
+| --- | --- | --- |
+| `method: "simulateV1"`, written in the call | `Tx.Simulation<Calls, never>` | `readonly [bigint, bigint]` |
+| `method: "override"`, no method, or one known only when the program runs | `Tx.Simulation<Calls>` | `readonly [bigint, bigint] \| undefined` |
+
+For a list whose length is not known, `gas` is a `ReadonlyArray<bigint>`.
 
 ## Parameters
 
@@ -346,6 +349,11 @@ contracts take one from an account.
   [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
   `The call at index 1 reverted: Reverted without data (the node said: out of gas)`. The
   executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
+- **A token that returns nothing gives `true`.** USDT returns no data from `approve`, `transfer`
+  and `transferFrom`: [`Erc20`](/reference/standards/erc20/#a-token-that-returns-nothing) reads
+  it as success. An address with no code answers the same, so its code is asked, once per
+  address, for these calls alone. No code is an `AbiError`: a token that an earlier call of the
+  list creates, and that returns nothing, is one too.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.
 - **No call, no request.** `results` is empty.
@@ -361,7 +369,7 @@ contracts take one from an account.
 | `Tx.Unsupported` | `"simulation"` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `"simulation"` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
-| `AbiError` | | a call returned what its function does not: there may be no contract at that address |
+| `AbiError` | | a call returned what its function does not. When it returned no data, there may be no contract at that address, or the function returns nothing and its ABI says otherwise |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
@@ -393,6 +401,11 @@ a simulation is never batched with reads.
   <Phase when="a method named">
     <Request to="node">that request alone</Request>
     <Case when="not served" fails="`Tx.Unsupported`" />
+  </Phase>
+  <Phase when="`transfer`, `approve` or `transferFrom` of `Erc20` returned no data">
+    <Request to="node" method="eth_getCode(token, block)">once per address. Not asked when `stateOverride` gives its code</Request>
+    <Case when="some code" gives="`true`" />
+    <Case when="`0x`" fails="`AbiError`" />
   </Phase>
 </Requests>
 

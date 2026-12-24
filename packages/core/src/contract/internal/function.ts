@@ -29,6 +29,12 @@ export interface Outputs<out F = unknown> {
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
   /**
+   * What an answer of no bytes says, for a function that some contracts write with nothing to
+   * return: `true` for `transfer`, `approve` and `transferFrom` of ERC-20. An address with no
+   * code answers the same: who has the address asks (`Tx.simulate`).
+   */
+  readonly empty?: unknown;
+  /**
    * How the bytes a read keeps are decoded, when not by `types`: `Fn.optional` reads `0x` as
    * `None`, `Fn.firstOf` decodes with the function that answered.
    */
@@ -142,6 +148,10 @@ const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, F
       : failure,
   );
 
+/** What is said of a function that returned no bytes where it returns something. */
+export const noData = (fn: Fn.Any, cause: string): AbiError =>
+  new AbiError({ message: `${fn.name}: it returned no data: ${cause}` });
+
 /** The calldata of a call: the selector, then the arguments. */
 export const encodeInput = (
   fn: Fn.Any,
@@ -164,14 +174,15 @@ export const decodeOutput = (
   data: Hex.Hex,
   to?: Address.Address,
 ): Result.Result<unknown, Failed> => {
-  const { types, result, refused, decode } = fn[TypeId].outputs;
+  const { types, result, refused, decode, empty } = fn[TypeId].outputs;
   if (refused !== undefined) return of(fn, Result.fail(refused));
   if (decode !== undefined) return decode(data, to);
   if (types.length === 0) return Result.succeed(undefined);
   if (data === "0x") {
+    if (empty !== undefined) return Result.succeed(empty);
     const where = to ?? "the address called";
-    const message = `it returned no data: there may be no contract at ${where}`;
-    return of(fn, Result.fail(new AbiError({ message })));
+    const cause = `there may be no contract at ${where}, or the function returns nothing`;
+    return Result.fail(noData(fn, cause));
   }
   return of(
     fn,

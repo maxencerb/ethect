@@ -192,7 +192,7 @@ anvil("a read on a node", (it) => {
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
-        `balanceOf: it returned no data: there may be no contract at ${bob}`,
+        `balanceOf: it returned no data: there may be no contract at ${bob}, or the function returns nothing`,
       );
     }),
   );

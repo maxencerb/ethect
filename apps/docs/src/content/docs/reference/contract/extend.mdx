@@ -113,8 +113,9 @@ const calls = (token: Address.Address, to: Address.Address) => [
 - **A JSON ABI that declares a standard again extends it without doubles.**
   `Contract.extend(Erc4626, Abi.fromJson(vaultAbi))` holds each function once: the one of the
   ABI.
-- **That is also how a function is corrected.** A token whose `transfer` returns nothing is
-  `Contract.extend(Erc20, Abi.parse(["function transfer(address to, uint256 value)"]))`.
+- **That is also how a function is corrected.** A token whose `decimals` is a `uint256` is
+  `Contract.extend(Erc20, Abi.parse(["function decimals() view returns (uint256)"]))`. One whose
+  `transfer` returns nothing [needs no correction](/reference/standards/erc20/#a-token-that-returns-nothing).
 
 ### The errors of both
 

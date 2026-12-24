@@ -67,8 +67,11 @@ export const withRules = <F extends Fn.Any>(fn: F, rules: Rules): F => {
   // That the ABI says nonpayable stays in its rules, `sideEffects: false`
   const mutability =
     fn.mutability === "nonpayable" && merged.sideEffects === false ? "view" : fn.mutability;
+  // a read does not ask whether there is code: no bytes are then no answer
+  const { empty: _, ...outputs } = fn[TypeId].outputs;
   return define(mutability, fn.name, {
     ...fn[TypeId],
+    ...(mutability !== fn.mutability && { outputs }),
     rules: Object.freeze({
       ...merged,
       ...(cache !== undefined && { cache }),

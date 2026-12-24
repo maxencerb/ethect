@@ -297,7 +297,7 @@ describe("Fn.decode", () => {
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
-        "balanceOf: it returned no data: there may be no contract at the address called",
+        "balanceOf: it returned no data: there may be no contract at the address called, or the function returns nothing",
       );
     }),
   );

@@ -9,7 +9,8 @@
  * and `Contract.extend(Erc20, …)` adds them.
  *
  * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
- * bytes, as MKR and SAI answer. A program reads any token one way.
+ * bytes, as MKR and SAI answer. A program reads any token one way. `transfer`, `approve` and
+ * `transferFrom` give `true` for a token that returns nothing, as USDT does.
  */
 import { bool, string } from "../abi/types/elementary.ts";
 import { address } from "../abi/types/hex.ts";
@@ -20,6 +21,7 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 import { oneOf } from "../abi/types/oneOf.ts";
+import { orNothing } from "./internal/success.ts";
 import { text32 } from "./internal/text32.ts";
 
 // A string, else text in 32 bytes, as DSToken (MKR, SAI) answers: a program reads any token one
@@ -59,20 +61,27 @@ export const allowance = Fn.view<[owner: _, spender: _]>()("allowance", {
   output: uint256,
 });
 
-export const transfer = Fn.nonpayable<[to: _, value: _]>()("transfer", {
-  inputs: [address, uint256],
-  output: bool,
-});
+// USDT and others return nothing where the EIP says `bool`: a program sends any token one way.
+export const transfer = orNothing(
+  Fn.nonpayable<[to: _, value: _]>()("transfer", {
+    inputs: [address, uint256],
+    output: bool,
+  }),
+);
 
-export const approve = Fn.nonpayable<[spender: _, value: _]>()("approve", {
-  inputs: [address, uint256],
-  output: bool,
-});
+export const approve = orNothing(
+  Fn.nonpayable<[spender: _, value: _]>()("approve", {
+    inputs: [address, uint256],
+    output: bool,
+  }),
+);
 
-export const transferFrom = Fn.nonpayable<[from: _, to: _, value: _]>()("transferFrom", {
-  inputs: [address, address, uint256],
-  output: bool,
-});
+export const transferFrom = orNothing(
+  Fn.nonpayable<[from: _, to: _, value: _]>()("transferFrom", {
+    inputs: [address, address, uint256],
+    output: bool,
+  }),
+);
 
 export const Transfer = Ev.make("Transfer", {
   from: indexed(address),

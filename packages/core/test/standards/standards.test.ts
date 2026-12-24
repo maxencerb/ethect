@@ -551,9 +551,15 @@ describe("Contract.extend, of a standard", () => {
       );
       assert.strictEqual(Usdt.transfer.signature, Erc20.transfer.signature);
       assert.isUndefined(yield* Fn.decode(Usdt.transfer, "0x"));
-      // which the standard's cannot read: it waits for a `bool`
-      const unread = yield* Effect.flip(Fn.decode(Erc20.transfer, "0x"));
-      assert.instanceOf(unread, AbiError.AbiError);
+      // which the standard's reads too, as `true`: the token reverts when it did not move them
+      for (const fn of [Erc20.transfer, Erc20.approve, Erc20.transferFrom])
+        assert.isTrue(yield* Fn.decode(fn, "0x"));
+      // where a wrong reading would be a wrong amount, or a read of an address with no code
+      const reads = Fn.rules(Erc20.transfer, { sideEffects: false });
+      for (const fn of [Erc20.balanceOf, Erc4626.deposit, reads]) {
+        const unread = yield* Effect.flip(Fn.decode<unknown, never>(fn, "0x"));
+        assert.instanceOf(unread, AbiError.AbiError);
+      }
       const { data } = yield* Call.encode({ to: TOKEN, data: Usdt.transfer(bob, 1n) });
       assert.strictEqual(data, yield* Fn.encode(Erc20.transfer(bob, 1n)));
     }),

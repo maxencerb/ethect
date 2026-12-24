@@ -71,7 +71,7 @@ const supply = totalSupply().at(USDC);
 | `Erc20.totalSupply()` | `view` | `bigint` |
 | `Erc20.balanceOf(owner)` | `view` | `bigint` |
 | `Erc20.allowance(owner, spender)` | `view` | `bigint` |
-| `Erc20.transfer(to, value)` | `nonpayable` | `boolean` |
+| `Erc20.transfer(to, value)` | `nonpayable` | `boolean`: `true` for [a token that returns nothing](#a-token-that-returns-nothing), as the two below |
 | `Erc20.approve(spender, value)` | `nonpayable` | `boolean` |
 | `Erc20.transferFrom(from, to, value)` | `nonpayable` | `boolean` |
 | [`Erc20.Transfer`](#events) | event | `from`, `to`, `value` |
@@ -162,6 +162,38 @@ export const label = (token: Address.Address) =>
 | --- | --- | --- |
 | `Erc20(MKR).symbol()`, `name()` | an `AbiError`: 32 bytes are no string | `"MKR"`, `"Maker"` |
 | `symbol()` or `name()` of a token that answers neither a string nor text in 32 bytes | an `AbiError` of a string | an `AbiError` that says the 32 bytes are no text either: "No text in 32 bytes", and the word |
+
+## A token that returns nothing
+
+USDT and others return nothing from `transfer`, `approve` and `transferFrom`, where the EIP
+says `bool`. They revert when they refuse. `Erc20` reads no data as `true` for these three, as
+OpenZeppelin's `SafeERC20` does, so a program simulates any token one way.
+
+```ts {8-11,14}
+import { Address, Erc20, Tx } from "@ethect/core";
+
+const USDT = Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7");
+const SPENDER = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const approval = (me: Address.Address, amount: bigint) =>
+  Tx.simulate(
+    [
+      Erc20(USDT).approve(SPENDER, 0n), // USDT takes a new amount only from 0
+      Erc20(USDT).approve(SPENDER, amount),
+    ],
+    { from: me },
+  );
+// results: [true, true]
+```
+
+- **An address with no code answers the same.** So [`Tx.simulate`](/reference/tx/simulate/)
+  asks `eth_getCode` when one of the three returned nothing, once per address, and fails with an
+  `AbiError` where there is no contract. A token that returns a `bool` costs no request.
+- **`false` stays `false`.** A token that returns `false` and does not revert gives `false`.
+- **No other function is read this way.** `balanceOf` gives an amount, and so do the functions of
+  [`Erc4626`](/reference/standards/erc4626/): no data is an `AbiError` there.
+- **An ERC-20 you parse from an ABI is read as its ABI says.** No data is an `AbiError` when it
+  says `bool`. Use `Erc20`, or [extend it](#extend).
 
 ## At an address
 
@@ -350,17 +382,16 @@ What `Contract.extend` returns is a contract, extended again the same way.
 ### A function the token declares another way
 
 A function of the same name takes the place of the standard's. That is how a token that
-does not follow the EIP is described, such as one whose `transfer` returns nothing.
+does not follow the EIP is described, such as one whose `decimals` is a `uint256`. One whose
+`transfer` returns nothing needs none of it: [`Erc20` reads it](#a-token-that-returns-nothing).
 
-```ts {6,7,8}
+```ts {6}
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
 const Token = Contract.extend(
   Erc20,
   Abi.parse([
-    "function transfer(address to, uint256 value)",
-    "function approve(address spender, uint256 value)",
-    "function transferFrom(address from, address to, uint256 value)",
+    "function decimals() view returns (uint256)",
   ]),
 );
 ```
