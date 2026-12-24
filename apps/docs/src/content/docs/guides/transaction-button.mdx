@@ -274,6 +274,50 @@ gives one step per signature and asks the user nothing: the steps are the rows. 
 the first row that is not done, and does one of two things. `sign` asks for a signature and
 waits for its block. `check` waits for what was already sent.
 
+## Say what moves
+
+Above the button, a line for each token the calls take and give, and for each approval they leave.
+`lines` is the function of [Simulate before sending](/guides/simulation/#what-the-user-gives-and-gets).
+It asks the node, and the wallet nothing. No line does not mean the calls are safe: see [what is not
+seen](/reference/tx/preview/#what-is-not-seen).
+
+```tsx title="Changes.tsx" uses="guides/simulation/changes.ts, guides/wallet-selection/ethect.tsx"
+import { useEffect, useState } from "react";
+import { Effect, Fiber } from "effect";
+import type { Address } from "@ethect/core";
+import { lines } from "./changes";
+import { runtime } from "./ethect";
+import type { Calls } from "./settled";
+
+type Props = { calls: Calls; account: Address.Address };
+
+export function Changes({ calls, account }: Props) {
+  const [shown, setShown] = useState<ReadonlyArray<string>>(); // undefined: not known yet
+  useEffect(() => {
+    setShown(undefined); // never the amounts of other calls
+    const previewed = lines(calls, account).pipe(
+      // A call that would revert says why. So does a node that cannot preview.
+      Effect.catch((error) => Effect.succeed([error.message])),
+      Effect.map(setShown),
+    );
+    const fiber = runtime.runFork(previewed);
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [calls, account]);
+  if (!shown) return <p>Reading what moves…</p>;
+  if (shown.length === 0) return <p>Nothing found that changes.</p>;
+  return (
+    <ul>
+      {shown.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+It is what the calls would do now. The price can move before the user signs: a minimum in the call
+itself is what holds.
+
 ## What the user can do
 
 | The user | The rows | The button |

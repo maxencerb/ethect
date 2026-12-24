@@ -27,10 +27,10 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 | Failure | `_tag` | From | What was sent |
 | --- | --- | --- | --- |
-| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate` | nothing, or what its `receipts` show |
+| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | nothing, or what its `receipts` show |
 | [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | a transaction that will not be mined |
 | [`Tx.Lost`](#txlost) | `"TxLost"` | `wait`, `send` | what may still be mined: [nobody knows](#after-a-failure) |
-| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
+| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview` | nothing |
 | [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
 | [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | nothing: the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing from `plan`. From `submit`, a wallet [may have sent it](#after-a-failure): look in the wallet. From a wait, nobody answered |
@@ -147,7 +147,7 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | `Tx.wait`, on a hash | the transaction is in a block, reverted | none | its receipt |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
 | `Tx.send` | `Tx.submit` or `Tx.wait` fails so, for one of the signatures | its index among the calls sent, when it is known | those of the signatures before, then the above |
-| `Tx.simulate` | a call fails as the calls are run | its index | empty |
+| `Tx.simulate`, `Tx.preview` | a call fails as the calls are run | its index | empty |
 
 `call` counts among the calls given to the function that failed. `Tx.wait(pending)` is given
 the transactions of one signature: its `call` is an index among the calls of that step.
@@ -456,7 +456,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or gives the limit as what was used, on Monad, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | set `fields.gas`, or plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
 | `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, an authorization the chain would pass over, or transaction fields that the wallet decides itself, as one of a smart account does | read the message. Leave the fields out, use another signer, or sign the authorization again |
-| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
+| `"simulation"` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `"creation"` | a deployment, a call with no `to`, is asked to go in a batch, with a capability or with an authorization, or of a signer that creates no contract, such as a smart account | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 
 ## Tx.Partial

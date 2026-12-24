@@ -160,6 +160,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
 | `blockOverrides` of `call` and `simulateContract` | [`Call.blockOverride`](/reference/call/options/#blockoverride), and the `blockOverride` of [`Tx.simulate`](/reference/tx/simulate/#optionsblockoverride-optional) | `simulateCalls` takes none in viem |
+| `simulateCalls` with `traceAssetChanges` | [`Tx.preview`](/reference/tx/preview/) | Both balances are read in the block of the calls. ERC-1155 is in it, and each NFT has its `id`. So is what others may take afterwards. Symbols are read when you ask for them |
 
 viem derives from the text of a seed phrase as it is given: a line break at the end, a capital
 letter or a wrong checksum each opens another account there. `Mnemonic.make` puts the first two

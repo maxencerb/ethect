@@ -199,8 +199,8 @@ it had: a `Call.Write<A, E, "payable">`, or a `Call.Creation<E, "payable">`.
 
 ## Behavior
 
-- **Sends follow them.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) takes
-  `Tx.from`, [`Tx.estimate`](/reference/tx/estimate/) takes `Tx.from` and `Tx.fields`. Reads have [their own options](/reference/call/options/),
+- **Sends follow them.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
+  [`Tx.preview`](/reference/tx/preview/) take `Tx.from`, [`Tx.estimate`](/reference/tx/estimate/) takes `Tx.from` and `Tx.fields`. Reads have [their own options](/reference/call/options/),
   and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.

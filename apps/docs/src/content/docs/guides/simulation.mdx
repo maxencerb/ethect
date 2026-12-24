@@ -119,6 +119,89 @@ The reason is typed by the type of the calls. A function that takes any calls an
 `ReadonlyArray<Call.Call<unknown, unknown>>` gets a reason typed `unknown`: [Calls passed to a
 function](/guides/errors/#calls-passed-to-a-function) keeps the errors.
 
+## What the user gives and gets
+
+A result says what a function returned. What the user wants to read is what leaves their account
+and what arrives, and who may take more later. [`Tx.preview`](/reference/tx/preview/) runs the
+calls the same way, and reads both before them and after them.
+
+No line does not mean the calls are safe: a signature can give a right too. See [what is not
+seen](/reference/tx/preview/#what-is-not-seen).
+
+```ts title="changes.ts" {32-35}
+import { BigDecimal, Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// 1234567000000n of a token with 6 decimals: "1,234,567". Six digits after the point are enough.
+const written = new Intl.NumberFormat("en", { maximumFractionDigits: 6 });
+const amountOf = (value: bigint, decimals: number, mode: "floor" | "ceil") => {
+  const amount = BigDecimal.round(BigDecimal.make(value, decimals), { scale: 6, mode });
+  return written.format(BigDecimal.format(amount) as `${number}`);
+};
+
+// What is received is rounded down, and what is given, or may be taken, is rounded up.
+const signed = (diff: bigint, decimals: number) =>
+  `${diff > 0n ? "+" : ""}${amountOf(diff, decimals, "floor")}`;
+const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
+  amount > 2n ** 255n ? "any amount of" : `up to ${amountOf(amount, decimals, "ceil")}`;
+
+// Anyone can deploy a token whose symbol is "USDC": its address is always there.
+const named = ({ symbol, token }: { symbol: string | undefined; token: Address.Address }) =>
+  `${symbol ?? "unknown token"} (${token})`;
+
+// The coin of the chain: "ETH", "POL".
+const coin = mainnet.nativeCurrency.symbol;
+
+/**
+ * A line for all that changes: "-100 USDC (0xa0b8…)", "+86.947 steakUSDC (0xbeef…)",
+ * "0x1111… may take up to 50 USDC (0xa0b8…)".
+ */
+export const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
+  Effect.gen(function* () {
+    // `metadata`: the symbol and the decimals of each token too, in the same request.
+    const { changes, approvals, unread } = yield* Tx.preview(calls, {
+      from: user,
+      metadata: true,
+    });
+    return [
+      ...changes.map((change) => {
+        switch (change._tag) {
+          case "Ether":
+            return `${signed(change.diff, 18)} ${coin}`;
+          case "Token":
+            return `${signed(change.diff, change.decimals ?? 0)} ${named(change)}`;
+          case "Nft":
+            return `${signed(change.diff, 0)} ${named(change)} #${change.id}`;
+        }
+      }),
+      ...approvals.map((approval) => {
+        switch (approval._tag) {
+          case "Token":
+            return `${approval.spender} may take ${allowed(approval)} ${named(approval)}`;
+          case "Nft":
+            return `${approval.spender} may take ${named(approval)} #${approval.id}`;
+          case "All":
+            return `${approval.spender} may take all your ${named(approval)}`;
+        }
+      }),
+      ...unread.map(({ token, id, spender }) => {
+        const what = id === undefined ? token : `${token} #${id}`;
+        return spender
+          ? `What ${spender} may take of ${what} could not be read`
+          : `${what} may move, and how much could not be read`;
+      }),
+    ];
+  });
+```
+
+- **The amounts are balances, and not what events say.** A token that keeps a fee is right.
+- **An approval the deposit uses up is not in the list.** One that is left is: somebody can still
+  take that much once the calls are done.
+- **The fees of the transactions are not in them.**
+- **Show `unread`.** It is what the calls lead to and nobody could read.
+- **It needs `eth_simulateV1`.** A node without it fails with `TxUnsupported`.
+
 ## The two methods
 
 Several calls run in one of two ways: `"override"` for a sender without code, and
@@ -197,6 +280,9 @@ One service is asked: the `Transport`. A simulation is never merged with other r
   </Phase>
   <Phase when='`method: "simulateV1"`'>
     <Request to="node" method="eth_simulateV1">alone</Request>
+  </Phase>
+  <Phase when="`Tx.preview`">
+    <Request to="node" method="eth_simulateV1">the calls between two reads of the balances and of the approvals. A second time when an event names one that was not read</Request>
   </Phase>
 </Requests>
 

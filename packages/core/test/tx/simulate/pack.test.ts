@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { type Address, Hex } from "../../../src/index.ts";
-import { pack, unpack, type Unpacked } from "../../../src/tx/simulate/pack.ts";
+import { pack, unpack, unpackAll, type Unpacked } from "../../../src/tx/simulate/pack.ts";
 
 const sender = `0x${"a1".repeat(20)}` as Address.Address;
 const target = `0x${"b0".repeat(20)}` as Address.Address;
@@ -65,6 +65,13 @@ describe("what the executor reads and writes", () => {
       ["it is one word", `0x${"01".padStart(64, "0")}`, 1],
     ];
     for (const [why, data, count] of refusedOnes) assert.isUndefined(unpack(data, count), why);
+  });
+
+  it("reads every outcome of the reader, also those that follow a failure", () => {
+    const all = [failed, returned, failed, nothing];
+    assert.deepStrictEqual(unpackAll(bytes(...all)), all);
+    assert.deepStrictEqual(unpackAll("0x"), []);
+    assert.isUndefined(unpackAll(`0x${"01".padStart(64, "0")}`));
   });
 
   const Outcome = Schema.Struct({
