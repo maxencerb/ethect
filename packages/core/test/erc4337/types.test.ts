@@ -85,7 +85,6 @@ describe("types of smart accounts", () => {
     type Prepared =
       | UserOperation.Refused
       | Signer.Estimate.Reverted
-      | Signer.Rejected
       | Signer.Error
       | AbiError.AbiError
       | Tx.Unsupported

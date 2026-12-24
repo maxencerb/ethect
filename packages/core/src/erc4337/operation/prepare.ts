@@ -4,7 +4,8 @@
  * ```text
  * together        the nonce            node: eth_call getNonce(sender, key)
  *                 how it gets there    node: eth_getCode, for an account that says how. One that
- *                                      delegates is asked to authorize it (EIP-7702)
+ *                                      delegates (EIP-7702) has a stand-in for its authorization,
+ *                                      which its key signs with the operation
  *                 the fees             Bundler.fees
  *                 the calls            encoded by the account
  * with a paymaster                     Paymaster.stub
@@ -23,7 +24,7 @@ import { ask } from "../../internal/ask.ts";
 import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts";
-import type { SignerError, SignerRejected } from "../../signer/errors.ts";
+import type { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -38,13 +39,7 @@ import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
 
 /** What preparing an operation fails with. */
-export type Failure =
-  | UserOperationRefused
-  | Reverted
-  | SignerRejected
-  | SignerError
-  | AbiError
-  | Transport.Error;
+export type Failure = UserOperationRefused | Reverted | SignerError | AbiError | Transport.Error;
 
 /** What an account runs. It deploys no contract: a call with no address is refused. */
 export const executions = (
@@ -69,24 +64,32 @@ export type Arrival = Pick<Unsigned, "factory" | "factoryData" | "eip7702Auth">;
 export const arrivalOf = (
   { address, deployment, delegation }: SmartAccount,
   chainId: number,
-): Effect.Effect<
-  Arrival,
-  UserOperationRefused | SignerRejected | SignerError | Transport.Error,
-  Transport.Transport
-> => {
+): Effect.Effect<Arrival, UserOperationRefused | Transport.Error, Transport.Transport> => {
   if (delegation !== undefined) return delegated(address, delegation, chainId);
   return deployment === undefined
     ? Effect.succeed({})
     : Effect.map(isDeployed(address), (deployed) => (deployed ? {} : deployment));
 };
 
+/** A signature as long as a real one, by nobody. */
+const STAND_IN = {
+  r: "0xfffffffffffffffffffffffffffffff000000000000000000000000000000000",
+  s: "0x7aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  yParity: 1,
+} as const;
+
 /**
- * What delegates an account that runs no code yet. Another transaction carries the authorization,
- * so it is signed for the nonce the account has now, and not for the one after.
+ * What delegates an account that runs no code yet, with a stand-in for the signature of its key:
+ * who has a signed authorization can use it alone, and the bundler and the paymaster are shown the
+ * operation before anybody agreed to it. `sign` puts the real one in. The hash of the operation
+ * covers the address of the contract alone, so it is the same with both.
+ *
+ * Another transaction carries the authorization, so it is for the nonce the account has now, and
+ * not for the one after.
  */
 const delegated = Effect.fnUntraced(function* (
   account: Address.Address,
-  { address, authorize }: NonNullable<SmartAccount["delegation"]>,
+  { address }: NonNullable<SmartAccount["delegation"]>,
   chainId: number,
 ) {
   const code = yield* ask(getCode(account));
@@ -102,8 +105,10 @@ const delegated = Effect.fnUntraced(function* (
     });
   }
   const nonce = yield* ask(getTransactionCount(account));
-  const eip7702Auth = yield* authorize({ chainId, address, nonce });
-  return { factory: "0x7702", eip7702Auth } as const;
+  return {
+    factory: "0x7702",
+    eip7702Auth: { ...STAND_IN, chainId: BigInt(chainId), address, nonce: BigInt(nonce) },
+  } as const;
 });
 
 const none: Gas = { callGasLimit: 0n, verificationGasLimit: 0n, preVerificationGas: 0n };
@@ -224,7 +229,10 @@ export const prepared: <E = never, R = never>(
     const operation: Unsigned = { ...draft, ...estimated, ...limits };
     return paymaster === undefined || isFinal
       ? operation
-      : { ...operation, ...(yield* paymaster.data({ operation, ...on })) };
+      : {
+          ...operation,
+          ...(yield* paymaster.data({ operation, ...on })),
+        };
   },
 );
 
@@ -244,13 +252,13 @@ const partsOf = Effect.fnUntraced(function* (
   { nonceKey, fees, gas }: PrepareOptions,
 ) {
   const { address, entryPoint } = account;
-  const { chainId } = yield* Bundler;
+  const bundler = yield* Bundler;
   const key = nonceKey ?? account.nonceKey?.(0n) ?? 0n;
   return {
     account,
     calls: yield* executions(yield* Effect.forEach(calls, (call) => Call.encode(call))),
     nonce: nonceOf(entryPoint, address, key),
-    arrival: arrivalOf(account, chainId),
+    arrival: arrivalOf(account, bundler.chainId),
     fees: fees && Effect.succeed(fees),
     gas,
   };
@@ -258,8 +266,8 @@ const partsOf = Effect.fnUntraced(function* (
 
 /**
  * An operation of an account that pays for its own gas: with ether it holds, or that it left in
- * the entry point. Nobody has signed it yet, and nothing is sent. The key of an account that has
- * to delegate is asked for its authorization here (EIP-7702): the hash of the operation covers it.
+ * the entry point. Nobody has signed anything yet, and nothing is sent. An operation that delegates
+ * its account (EIP-7702) has an authorization that only looks like one: `sign` puts the real one in.
  *
  * It fails with `UserOperation.Refused` for an operation the entry point would not run, and with
  * `UserOperation.Reverted` when its calls revert.

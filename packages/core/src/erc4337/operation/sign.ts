@@ -8,7 +8,8 @@ import { hash } from "./hash.ts";
 
 /**
  * Has an account sign an operation. It is hashed here, for the chain of the bundler, and shown to
- * what owns the account: a key, a passkey, a wallet.
+ * what owns the account: a key, a passkey, a wallet. The key of an account that this operation
+ * delegates (EIP-7702) signs its authorization too, once the operation is signed.
  *
  * ```text
  * service   Bundler, for its chain
@@ -27,5 +28,15 @@ export const sign: (
       operation,
       hash: yield* hash(operation, on),
     });
-    return { ...operation, signature };
+    const { eip7702Auth } = operation;
+    if (eip7702Auth === undefined || account.delegation === undefined) {
+      return { ...operation, signature };
+    }
+    const { address, nonce } = eip7702Auth;
+    const authorized = yield* account.delegation.authorize({
+      chainId,
+      address,
+      nonce: Number(nonce),
+    });
+    return { ...operation, eip7702Auth: authorized, signature };
   });

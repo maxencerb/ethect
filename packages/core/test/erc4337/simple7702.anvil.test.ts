@@ -1,19 +1,21 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { createPublicClient, http } from "viem";
 import { toSimple7702SmartAccount } from "viem/account-abstraction";
 import { privateKeyToAccount } from "viem/accounts";
 import { anvil as viemAnvil } from "viem/chains";
-import { EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { recover } from "../../src/crypto/authorization.ts";
+import { EntryPoint, Paymaster, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import { Delegation, type Hex, Signature, Signer, Signing, Tx } from "../../src/index.ts";
 import { Anvil } from "../../src/rpc.ts";
+import type { Authorization } from "../../src/rpc/shapes/chain/Authorization.ts";
 import { AnvilNode, TestBundler } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { basic } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { chain, usual } from "./delegated.ts";
-import { bob, giving, key, recorded } from "./kit.ts";
+import { between, bob, giving, key, recorded } from "./kit.ts";
 
 const CHAIN = 31337;
 const alice = accounts[0]!;
@@ -150,6 +152,55 @@ anvil("The account of a key that runs a contract", (it) => {
     );
   }
 
+  it.effect(
+    "gives its authorization with the operation it signs, and shows it to nobody before",
+    () =>
+      Effect.gen(function* () {
+        const { token, delegate } = yield* chain("0.9");
+        const seen: Array<readonly [string, Authorization | undefined]> = [];
+        /** What a paymaster is shown. It pays nothing: the account does. */
+        const Shown = Layer.succeed(Paymaster.Paymaster)({
+          stub: ({ operation }) => {
+            seen.push(["the paymaster", operation.eip7702Auth]);
+            return Effect.fail(new UserOperation.Refused({ reason: "Paymaster", message: "No" }));
+          },
+          data: () => Effect.die("never asked"),
+        });
+        const shown = between((request) => (method, params) => {
+          const [operation] = params as readonly [{ readonly eip7702Auth?: unknown }];
+          if (method.endsWith("UserOperationGas") || method === "eth_sendUserOperation") {
+            seen.push([method, operation.eip7702Auth as never]);
+          }
+          return request(method, params);
+        });
+        const calls = giving(token, alice.address);
+        yield* Effect.gen(function* () {
+          const account = yield* SmartAccount.simple7702({ version: "0.9" });
+          yield* Effect.flip(Effect.provide(UserOperation.prepareSponsored(account, calls), Shown));
+          yield* Tx.send(calls).pipe(Effect.provide(Mine({ version: "0.9" })));
+        }).pipe(shown, Effect.provide([Signer.privateKey(key(0)), TestBundler.layer()]));
+        // the numbers are hex on the wire
+        const isHers = ({ chainId, nonce, yParity, ...rest }: Authorization) =>
+          Result.getOrUndefined(
+            recover({
+              ...rest,
+              chainId: BigInt(chainId),
+              nonce: BigInt(nonce),
+              yParity: Number(yParity) as 0 | 1,
+            }),
+          ) === alice.address;
+        assert.deepStrictEqual(
+          seen.map(([who, authorization]) => [who, isHers(authorization!)]),
+          [
+            ["the paymaster", false],
+            ["eth_estimateUserOperationGas", false],
+            ["eth_sendUserOperation", true],
+          ],
+        );
+        assert.deepStrictEqual(yield* Delegation.of(alice.address), Option.some(delegate));
+      }),
+  );
+
   it.effect("delegates again when somebody revoked it", () =>
     Effect.gen(function* () {
       const { token, delegate } = yield* chain();
@@ -274,7 +325,7 @@ anvil("The account of a key that runs a contract", (it) => {
           beneficiary,
         }).pipe(
           Tx.send,
-          Tx.fields({ authorizationList: [operation.eip7702Auth!] }),
+          Tx.fields({ authorizationList: [signed.eip7702Auth!] }),
           Effect.provide(Signer.privateKey(key(1))),
         );
         assert.deepStrictEqual(yield* Delegation.of(account.address), Option.some(delegate));

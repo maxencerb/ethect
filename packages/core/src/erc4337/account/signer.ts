@@ -20,7 +20,7 @@ import { beyond, set } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
-import { SignerError } from "../../signer/errors.ts";
+import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
@@ -182,7 +182,7 @@ const make = Effect.fnUntraced(function* (
     calls: ReadonlyArray<Execution>,
     given: Given,
     passing?: Lanes.Lane,
-  ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
+  ): Effect.Effect<Hash.Hash, Failure | SignerRejected, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
     return inTurn((arrival) =>
       lanes.on(
