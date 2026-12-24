@@ -1,9 +1,17 @@
 /** What the tests of delegation share: the contracts an account delegates to, and what a node says. */
 import { Effect, type Option } from "effect";
-import { type Address, Delegation, type Hex, type Transport, type Tx } from "../../src/index.ts";
+import {
+  type Address,
+  Delegation,
+  type Hash,
+  type Hex,
+  Transport,
+  type Tx,
+} from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Token, Vault } from "../contract/definitions.ts";
 import { basic, simple7702 } from "../fixtures/delegates.ts";
+import * as Chain from "../harness/chain.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { setup } from "../tx/kit.ts";
 
@@ -61,3 +69,21 @@ export const delegateOf = (account: Address.Address) =>
   Effect.map(Delegation.of(account), (delegate: Option.Option<Address.Address>) =>
     delegate._tag === "Some" ? delegate.value : undefined,
   );
+
+/**
+ * A node that has each transaction in its block before it answers. Anvil keeps the one after a
+ * transaction that delegates in its queue for ever, when it comes before that block.
+ */
+export const oneByOne = Effect.updateService(Transport.Transport, (inner) =>
+  Transport.Transport.of({
+    request: (method, params) =>
+      method === "eth_sendRawTransaction"
+        ? Effect.tap(inner.request(method, params), (hash) =>
+            Chain.mined(hash as Hash.Hash).pipe(
+              Effect.provideService(Transport.Transport, inner),
+              Effect.orDie,
+            ),
+          )
+        : inner.request(method, params),
+  }),
+);

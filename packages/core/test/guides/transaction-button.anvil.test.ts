@@ -907,7 +907,11 @@ anvil("guide: a button with steps", (it) => {
         const wrong = (wallet: TestWallet.TestWallet) =>
           answering(wallet, (args) =>
             args.method === "wallet_getCallsStatus"
-              ? wallet.provider.request(args).then((said) => ({ ...(said as object), status }))
+              ? wallet.provider.request(args).then((said) => {
+                  // the batch is on its way until its block is there
+                  const { receipts } = said as { readonly receipts?: ReadonlyArray<unknown> };
+                  return receipts?.length ? { ...(said as object), status } : said;
+                })
               : undefined,
           );
         const { alice, vault, wallet, stored, flow } = yield* depositing({}, 40n, wrong);
@@ -943,8 +947,11 @@ anvil("guide: a button with steps", (it) => {
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve: unsure", "deposit: todo"]);
       assert.strictEqual(flow.rows![0]!.error?._tag, "TxLost");
-      // it was sent, and there is no hash to ask about
-      assert.strictEqual(yield* Erc20(usdc).allowance(alice, vault), 40n);
+      // it was sent, and there is no hash to ask about: nobody waited for its block
+      yield* Effect.repeat(Erc20(usdc).allowance(alice, vault), {
+        until: (allowed) => allowed === 40n,
+        schedule: Schedule.spaced("10 millis"),
+      });
       assert.isUndefined(stored(alice));
       assert.isTrue(flow.unsure);
       assert.strictEqual(flow.button, "Check again, disabled");
