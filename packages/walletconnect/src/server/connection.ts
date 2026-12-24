@@ -31,6 +31,8 @@ const BATCH = 500;
 const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
 /** How often a quiet client hears something. The official SDK leaves after 35 seconds of silence. */
 const BEAT = "30 seconds";
+/** The characters of a frame that count for a request more: a long one takes longer to read. */
+const EACH = 20_000;
 /** How much may wait in the memory of a socket for a client to read it, in bytes. */
 const UNREAD = 8_000_000;
 
@@ -208,14 +210,16 @@ export const serve = ({
       }
     };
 
-    /** Reads a frame, and says how much it asked for: one, and more for a list of topics. */
+    /**
+     * Reads a frame, and says what it counts for: one, and more for a list of topics. To say that a
+     * message was read is free.
+     */
     const hear = (text: string): number => {
       const parsed = Read.fields(text.length > LONGEST ? undefined : Read.json(text));
       const { id: given, method, result } = parsed;
       const id = idOf(given, text);
       if (id !== undefined && method === undefined) {
-        if (result !== undefined) exchange.read(peer, Number(id), now());
-        return 0;
+        return result !== undefined && exchange.read(peer, Number(id), now()) ? 0 : 1;
       }
       const params = Read.fields(parsed["params"]);
       const names = namesOf(topicsOf(method, params));
@@ -256,7 +260,7 @@ export const serve = ({
       let at = now();
       while (true) {
         for (const text of yield* pull) {
-          left -= hear(text);
+          left -= hear(text) + text.length / EACH;
           if (behind() > UNREAD) yield* Deferred.succeed(ending, "This client does not read");
           left = Math.min(
             limits.requestsPerSecond,

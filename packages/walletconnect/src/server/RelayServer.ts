@@ -25,12 +25,15 @@ export interface Limits {
   readonly messagesPerTopic?: number;
   /**
    * How much waits here in all, in characters. Default 200 million. One client may leave a twentieth
-   * of it for others.
+   * of it for others, and each message counts for 1,000 more than its length.
    */
   readonly size?: number;
   /** How many topics one socket follows. Default 1,000. */
   readonly topicsPerSocket?: number;
-  /** How many requests a second one socket may send: above, it is read more slowly. Default 50. */
+  /**
+   * How many requests a second one socket may send: above, it is read more slowly. Default 50. A list
+   * of topics counts for more than one, and so does a long message.
+   */
   readonly requestsPerSecond?: number;
 }
 
