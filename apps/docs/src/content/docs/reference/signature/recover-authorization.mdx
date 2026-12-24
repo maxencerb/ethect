@@ -9,11 +9,10 @@ Gives the account that signed an EIP-7702 authorization. An authorization does n
 
 ## Usage
 
-```ts {9-10}
+```ts {8-9}
 import { Effect } from "effect";
-import { Signature } from "@ethect/core";
+import { type Hash, Signature } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-import type { Hash } from "@ethect/core";
 
 /** The accounts a transaction delegates. */
 const delegated = (hash: Hash.Hash) =>

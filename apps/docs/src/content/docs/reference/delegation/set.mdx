@@ -1,13 +1,21 @@
 ---
-title: Delegation.set
+title: Delegation.set, revoke
 description: The account that sends delegates to a contract, or to nothing, in a transaction that does nothing else.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
 
-The account that sends delegates to a contract, in a transaction that does nothing else.
+The account that sends delegates to a contract, or to nothing, in a transaction that does
+nothing else.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Delegation.set(delegate)`](#set) | function | The account delegates to a contract. |
+| [`Delegation.revoke`](#revoke) | effect | The account delegates to nothing: its code goes away. |
 
 ## Usage
+
+### set
 
 ```ts {5}
 import { Effect } from "effect";
@@ -19,9 +27,28 @@ const program = Effect.gen(function* () {
 });
 ```
 
-You rarely need it. [`Delegation.batching`](/reference/delegation/batching/) delegates in the
+You rarely need `set`. [`Delegation.batching`](/reference/delegation/batching/) delegates in the
 first batch, and [`Tx.delegate`](/reference/tx/options/#delegate) in the transaction of a call.
 Use `set` to replace a contract, or to delegate ahead of time.
+
+### revoke
+
+```ts {5}
+import { Effect } from "effect";
+import { Delegation } from "@ethect/core";
+
+const stop = Effect.gen(function* () {
+  const receipt = yield* Delegation.revoke;
+  return receipt.transactionHash;
+});
+```
+
+`Delegation.revoke` delegates to nothing: the account has no code any more. It is an effect, and
+takes no argument. It is for one chain: run it on each chain where the account delegates.
+
+**What the contract wrote in the storage of the account stays**, and the next contract reads it
+as its own. An owner the last one added may be an owner for the next. Before you replace a
+contract, read what it stores. `simple7702` stores nothing.
 
 ### From another account
 
@@ -49,24 +76,7 @@ The receipt of the transaction.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The contract. It gets [every right the key has](/guides/batch-from-a-key/#choose-the-contract).
-
-## revoke
-
-`Delegation.revoke` delegates to nothing: the account has no code any more. It is an effect,
-and takes no argument.
-
-```ts {6}
-import { Effect, Option } from "effect";
-import { type Address, Delegation } from "@ethect/core";
-
-const clear = (account: Address.Address) =>
-  Effect.gen(function* () {
-    if (Option.isSome(yield* Delegation.of(account))) yield* Delegation.revoke;
-  });
-```
-
-What the contract wrote in the storage of the account stays, for the next one to read.
+The contract. Its code can [move everything the account holds](/guides/batch-from-a-key/#choose-the-contract).
 
 ## Behavior
 
@@ -87,9 +97,9 @@ estimate gives `Tx.Unsupported` `"gas"`: set the gas with `Tx.fields({ gas: 60_0
 
 <Requests>
   <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
-  <Request to="program">the authorization is signed for the nonce `n + 1`. `revoke` signs for the zero address</Request>
-  <Request to="node" method="eth_estimateGas">twice: with the authorization, and without it</Request>
+  <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it</Request>
   <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+  <Request to="program">the authorization is signed for the nonce `n + 1`. `revoke` signs for the zero address</Request>
   <Request to="node" method="eth_sendRawTransaction(raw)">the transaction, of type `eip7702`</Request>
   <Request to="node" method="eth_getTransactionReceipt(hash)">the receipt</Request>
 </Requests>

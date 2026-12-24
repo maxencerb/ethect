@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted, Result, Schema } from "effect";
 import { hashAuthorization, recoverAuthorizationAddress } from "viem/utils";
 import { signAuthorization } from "viem/accounts";
-import { type Address, Delegation, type Hex, Signature, Signer, Signing } from "../../src/index.ts";
+import { Address, Delegation, type Hex, Signature, Signer, Signing } from "../../src/index.ts";
 import { Authorization } from "../../src/rpc.ts";
 import { onChain } from "../tx/kit.ts";
 import { Account, accounts, Digest, mirrored, ok } from "./keys.ts";
@@ -64,6 +64,10 @@ describe("an authorization", () => {
             r: BigInt(theirs.r),
             s: BigInt(theirs.s),
           },
+        );
+        assert.deepStrictEqual(
+          [ours.r, ours.s],
+          [BigInt(theirs.r), BigInt(theirs.s)].map((value) => `0x${value.toString(16)}`),
         );
         assert.strictEqual(yield* Signature.recoverAuthorization(ours), account.address);
         const read = yield* Effect.promise(() =>
@@ -264,6 +268,19 @@ describe("Signer.signAuthorization", () => {
   );
 });
 
+describe("the chain an authorization is signed for", () => {
+  it.effect("is one a node names: a node that says 0 gets no signature good on every chain", () =>
+    Effect.gen(function* () {
+      const signing = Signer.signAuthorization(delegate, { nonce: 0 });
+      const error = yield* Effect.flip(signing);
+      assert.strictEqual(error._tag === "TransportError" && error.reason._tag, "MalformedResponse");
+      // on every chain, when the program says so
+      const everywhere = yield* Signer.signAuthorization(delegate, { nonce: 0, everyChain: true });
+      assert.strictEqual(everywhere.chainId, 0n);
+    }).pipe(Effect.provide(Signing.privateKey(Redacted.make(bob.hex))), onChain(0)),
+  );
+});
+
 describe("the code of an account that delegates", () => {
   it("names the contract, and nothing else does", () => {
     const code = Delegation.toCode(delegate);
@@ -274,6 +291,11 @@ describe("the code of an account that delegates", () => {
       read(code.toUpperCase().replace("0X", "0x") as Hex.Hex),
       Result.succeed(delegate),
     );
+    // an address as people write it, capitals and all, is the same contract
+    const written = `0x${delegate.slice(2).toUpperCase()}` as Address.Address;
+    assert.strictEqual(Delegation.toCode(written), code);
+    // the zero address is how an account delegates to nothing: it has no code then
+    assert.strictEqual(Delegation.toCode(Address.zero), "0x");
     for (const other of ["0x", "0xef0100", `${code}00`, `0xef0101${delegate.slice(2)}`, "0x6001"]) {
       assert.deepStrictEqual(read(other as Hex.Hex), Result.fail("none"));
     }

@@ -10,18 +10,25 @@ the transaction that carries it.
 
 ## Usage
 
-```ts {9}
-import { Effect } from "effect";
+```ts {15}
+import { Data, Effect } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import type { Authorization } from "@ethect/core/rpc";
+
+class NotOurContract extends Data.TaggedError("NotOurContract")<{}> {}
 
 /** Pays for the delegation of an account that signed it. */
 const sponsor = (authorization: Authorization.Authorization) =>
   Effect.gen(function* () {
+    // whoever signs chooses the contract: pay for the one you know
+    if (authorization.address !== Delegation.simple7702.address) {
+      return yield* new NotOurContract();
+    }
     // the account that signed
     const account = yield* Delegation.check(authorization);
     yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } });
-    return account;
+    // the account may have sent something in between: this says whether it worked
+    return yield* Delegation.of(account);
   });
 ```
 
@@ -63,7 +70,7 @@ What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives.
 
 | `reason` | The chain would pass over it because |
 | --- | --- |
-| `"signature"` | nobody signed it: a parity that is none, an `s` in the upper half of the order |
+| `"signature"` | the signature is not valid |
 | `"chain"` | it is for another chain |
 | `"code"` | the account is a contract |
 | `"nonce"` | the account is not at that nonce: it has sent something since, or not enough yet |
@@ -71,6 +78,22 @@ What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives.
 `authority` is the account that signed, left out for `"signature"`. `message` says the whole.
 [`Err.schema(Delegation.Skipped)`](/reference/err/schema/) is its Schema, to send it from a
 server.
+
+## Behavior
+
+- **It is right for now.** A transaction of the account changes its nonce, and the
+  authorization is then good for nothing.
+- **An account that delegates already passes.** The chain replaces the contract.
+- **For the account that sends the transaction, use [`Tx.delegate`](/reference/tx/options/#delegate).**
+  It signs for one nonce further, and `check` would call its nonce wrong.
+- **It looks at the block of [`Call.block`](/reference/call/options/)** when it is piped.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`Delegation.Skipped`](#skipped) | the chain would pass over it |
+| `RpcError`, `TransportError` | the node refused, or did not answer |
 
 ## digest
 
@@ -99,22 +122,6 @@ import { Delegation, type Signer } from "@ethect/core";
 
 const digestOf = (unsigned: Signer.UnsignedAuthorization) => Result.getOrThrow(Delegation.digestResult(unsigned));
 ```
-
-## Behavior
-
-- **It is right for now.** A transaction of the account changes its nonce, and the
-  authorization is then good for nothing.
-- **An account that delegates already passes.** The chain replaces the contract.
-- **For the account that sends the transaction, use [`Tx.delegate`](/reference/tx/options/#delegate).**
-  It signs for one nonce further, which `check` reads as the wrong one.
-- **It looks at the block of [`Call.block`](/reference/call/options/)** when it is piped.
-
-## Errors
-
-| Error | When |
-| --- | --- |
-| [`Delegation.Skipped`](#skipped) | the chain would pass over it |
-| `RpcError`, `TransportError` | the node refused, or did not answer |
 
 ## Under the hood
 

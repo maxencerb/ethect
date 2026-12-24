@@ -1819,21 +1819,16 @@ export const guides = {
           api: "Tx.send([approve, deposit])",
           moves: [
             ["Node", "code of account", "Account", "0x"],
-            ["sign", ["simple7702", "nonce 8"], "Batch", "Authorized"],
             ["pack", ["approve", "deposit"], "Batch", "executeBatch"],
-            ["Node", "gas × 2", "Batch", "130064 gas"],
+            ["Node", "gas × 2", "Batch", "Both pass"],
+            ["sign", ["simple7702", "nonce 8"], "Batch", "Authorized"],
             ["Node", "0x04…, nonce 7", "Account", "0xef0100e6ca…"],
             ["Node", "receipt", "Receipts", "1"],
           ],
         },
-        names: ["Code", "Sign", "Encode", "Estimate", "Send", "Receipt"],
+        names: ["Code", "Encode", "Estimate", "Sign", "Send", "Receipt"],
         steps: [
           ["Node", "Say that the account runs no code: it has to delegate.", "eth_getCode"],
-          [
-            "Signer",
-            "Sign the authorization for the nonce after the transaction’s.",
-            "Authorization",
-          ],
           [
             "Program",
             "Write both calls as the data of one call of the account to itself.",
@@ -1841,8 +1836,13 @@ export const guides = {
           ],
           [
             "Node",
-            "Estimate with the authorization and without it: a node that ignores it gives the same twice.",
+            "Run the calls as the account will, with an authorization and without: a node that ignores it gives the same gas twice.",
             "Two estimates",
+          ],
+          [
+            "Signer",
+            "Sign the authorization for the nonce after the transaction’s, then the transaction.",
+            "2 signatures",
           ],
           [
             "Node",

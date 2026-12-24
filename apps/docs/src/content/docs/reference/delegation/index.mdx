@@ -9,7 +9,7 @@ An account with a key can take the code of a contract as its own (EIP-7702). It 
 that contract does, such as several calls in one transaction.
 
 ```ts {6}
-import { Effect, Layer, Config } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 
 const Script = Layer.unwrap(
@@ -19,9 +19,11 @@ const Script = Layer.unwrap(
 );
 ```
 
-[`Tx.send`](/reference/tx/send/) of a list is now one signature and one transaction. The guide
-[Batch from a key](/guides/batch-from-a-key/) has the whole program, and what to know before
-you choose a contract.
+[`Tx.send`](/reference/tx/send/) of a list is now one transaction. Add `batch: "atomic"` to
+refuse anything else. The guide [Batch from a key](/guides/batch-from-a-key/) has the whole
+program, and what to know before you choose a contract.
+
+With a browser wallet you need none of this: `Tx.send` batches through the wallet.
 
 ```ts
 import { Delegation } from "@ethect/core";
@@ -35,7 +37,7 @@ import { Delegation } from "@ethect/core";
 | [`Delegation.calibur`](/reference/delegation/batching/#the-contracts) | delegate | The contract Uniswap's wallet upgrades an account to. |
 | [`Delegation.erc7821(address)`](/reference/delegation/batching/#erc7821) | function | A contract of your own, with the batch function of ERC-7821. |
 | [`Delegation.Delegate`](/reference/delegation/batching/#delegate) | type | A contract, and how it is told to run several calls. |
-| [`Delegation.set(delegate)`](/reference/delegation/set/) | function | The account delegates, and does nothing else. |
+| [`Delegation.set(delegate)`](/reference/delegation/set/#set) | function | The account delegates, and does nothing else. |
 | [`Delegation.revoke`](/reference/delegation/set/#revoke) | effect | The account delegates to nothing. |
 | [`Delegation.of(account)`](/reference/delegation/of/) | function | The contract an account delegates to, if it does. |
 | [`Delegation.fromCode(code)`](/reference/delegation/of/#fromcode) | function | The same, from the code of the account. |
@@ -61,19 +63,19 @@ from anyone, and its calls run after it.
 | --- | --- |
 | The code of the account | 23 bytes: `0xef0100`, then the address of the contract |
 | A call to the account | runs the code of the contract, on the storage and the ether of the account |
-| The key, the address, the tokens | as before. The account still sends transactions |
+| The key, the address, the tokens | as before. The account still sends transactions, one pending at a time on most nodes |
 | How long | until the account signs for another contract, or for none |
 
-**The contract can do all that the key can.** The guide says [how to choose one](/guides/batch-from-a-key/#choose-the-contract)
-and [what can go wrong](/guides/batch-from-a-key/#know-the-dangers).
+**Its code can move everything the account holds.** The guide says
+[how to choose one](/guides/batch-from-a-key/#choose-the-contract) and
+[what changes for the account](/guides/batch-from-a-key/#before-you-use-a-key-that-holds-money).
 
 ## Which signer
 
 An authorization is signed by [`Signer.Authorizer`](/reference/signer/#the-services), which
 only signers with a key provide: `Signer.privateKey`, `Signer.fromSign`, and `Signer.make` for
 an account that can. **A wallet provides none**: with `Signer.wallet`, a program that delegates
-does not compile. A wallet chooses the contract of its accounts itself, and
-[batches](/reference/tx/plan/#the-table) through it.
+does not compile. A wallet chooses the contract of its accounts itself.
 
 ## Under the hood
 

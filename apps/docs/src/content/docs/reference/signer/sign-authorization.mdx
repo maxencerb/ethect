@@ -10,22 +10,23 @@ sends. Nothing is sent.
 
 ## Usage
 
-```ts {5}
-import { Effect } from "effect";
+```ts {7}
+import { Effect, Schema } from "effect";
 import { Delegation, Signer } from "@ethect/core";
+import { Authorization } from "@ethect/core/rpc";
 
-const program = Effect.gen(function* () {
+/** The body of the request to the server that pays. */
+const body = Effect.gen(function* () {
   const authorization = yield* Signer.signAuthorization(Delegation.simple7702.address);
   // { chainId: 1n, nonce: 7n, address: "0xe6ca…", yParity: 1, r: "0x…", s: "0x…" }
-  return authorization;
+  return yield* Schema.encodeEffect(Schema.fromJsonString(Authorization.schema))(authorization);
 });
 ```
 
-Whoever has it can put it in a transaction and pay the gas, once: it is signed for the next
-nonce of the account. [Pay for another account](/guides/batch-from-a-key/#pay-for-another-account)
-shows the other side.
+Anyone who has it can send it, once, until the account sends something else.
+[Pay for another account](/guides/batch-from-a-key/#pay-for-another-account) shows the server.
 
-**The contract gets every right the key has**, and it stays. Read
+**The code of the contract can move everything the account holds**, and it stays. Read
 [how to choose one](/guides/batch-from-a-key/#choose-the-contract) before you sign.
 
 To delegate in a transaction the account sends itself, use
@@ -35,24 +36,14 @@ To delegate in a transaction the account sends itself, use
 ### As JSON
 
 An authorization holds `bigint`, which `JSON.stringify` refuses. Its schema writes it as a node
-reads it.
+reads it, as above, and reads it on the server:
 
-```ts {6,11}
-import { Effect, Schema } from "effect";
-import { Delegation, Signer } from "@ethect/core";
+```ts {5}
+import { Schema } from "effect";
 import { Authorization } from "@ethect/core/rpc";
 
-// text, in both directions
-const Json = Schema.fromJsonString(Authorization.schema);
-
-const request = Effect.gen(function* () {
-  const authorization = yield* Signer.signAuthorization(Delegation.simple7702.address);
-  // the body of a request to the server that pays
-  return yield* Schema.encodeEffect(Json)(authorization);
-});
-
-// on the server
-const received = Schema.decodeEffect(Json);
+const received = (body: string) =>
+  Schema.decodeEffect(Schema.fromJsonString(Authorization.schema))(body);
 ```
 
 ### Every chain
@@ -67,8 +58,9 @@ const everywhere = Signer.signAuthorization(
 ```
 
 It is good on each chain where the account is at that nonce, today or later. On a chain where
-other code is at that address, the account runs that code. Sign for one chain unless you know
-the contract to be [the same everywhere](/guides/batch-from-a-key/#every-chain-at-once).
+other code is at that address, the account runs that code. Anyone can send the signature there.
+
+Sign for one chain, unless you know the contract to be the same everywhere.
 
 ## Returns
 
@@ -136,7 +128,7 @@ given one.
 | `Signer.Rejected` | | the account refused, such as a device whose button says no |
 | `Signer.Error` | `"Unauthorized"` | the signer does not hold `from` |
 | `Signer.Error` | `"InvalidKey"` | the signature is not one of the account |
-| `Signer.Error` | `"Unknown"` | a nonce that is none |
+| `Signer.Error` | `"Unknown"` | `nonce` is not a valid nonce |
 | `RpcError`, `TransportError` | | the node refused, or did not answer |
 
 ## Under the hood

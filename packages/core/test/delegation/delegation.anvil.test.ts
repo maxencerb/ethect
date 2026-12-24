@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 import { signAuthorization } from "viem/accounts";
 import {
-  type Address,
+  Address,
   Call,
   Delegation,
   type Hex,
@@ -14,15 +14,18 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Anvil, type Authorization, Eth } from "../../src/rpc.ts";
+import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import { Failed, Probe } from "../contract/definitions.ts";
+import { ok } from "../crypto/keys.ts";
 import { basic, simple7702 } from "../fixtures/delegates.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
+import * as Refusing from "../harness/refusing.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly } from "../tx/kit.ts";
-import { chain, delegateOf, deposit, found } from "./kit.ts";
+import { Batching, chain, delegateOf, deposit, found, paramsOf } from "./kit.ts";
 
 const nonceOf = (account: Address.Address) => Eth.getTransactionCount(account, "latest");
 const pay = { to: carol.address, value: 1n };
@@ -101,12 +104,64 @@ anvil("an account that delegates", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("signs nothing before that, and the node that measures is given no signature", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const asked: Array<string> = [];
+      const signs = (what: string, digest: Effect.Effect<Hex.Hex, unknown>) =>
+        Effect.map(Effect.orDie(digest), (digest) => {
+          asked.push(what);
+          return Signature.toHex(ok(Secp256k1.sign(digest, alice.key)));
+        });
+      const Device = Signer.make({
+        address: alice.address,
+        signMessage: () => Effect.die("not asked"),
+        signTypedData: () => Effect.die("not asked"),
+        signTransaction: (transaction) => signs("transaction", Transaction.digest(transaction)),
+        signAuthorization: (unsigned) => signs("authorization", Delegation.digest(unsigned)),
+      });
+      yield* Effect.gen(function* () {
+        const reverts = { to: alice.address, data: Probe.fail() };
+        const works = { to: alice.address, data: Probe.set(1n) };
+        for (const calls of [reverts, [works, reverts]] as const) {
+          const error = yield* Effect.flip(
+            Tx.submit(calls as ReadonlyArray<Call.Call<any, any, any>>).pipe(Tx.delegate(probe)),
+          );
+          assert.strictEqual(error._tag, "TxReverted");
+          assert.deepStrictEqual(asked, []);
+        }
+        const counter = Counting.make();
+        const nonce = yield* nonceOf(alice.address);
+        yield* Tx.submit(works).pipe(Tx.delegate(probe), counter.provide);
+        assert.deepStrictEqual(asked, ["authorization", "transaction"]);
+        const from = Address.checksum(alice.address);
+        for (const [request, , overrides] of paramsOf(counter.requests, "eth_estimateGas")) {
+          const { authorizationList: [listed] = [] } = request as {
+            readonly authorizationList?: ReadonlyArray<{ readonly r: string; readonly s: string }>;
+          };
+          // the account runs the code, as it will: a list nobody signed gives it to no account
+          assert.deepStrictEqual(overrides, {
+            [from]: { nonce: `0x${nonce.toString(16)}`, code: Delegation.toCode(probe) },
+          });
+          if (listed !== undefined) assert.deepStrictEqual([listed.r, listed.s], ["0x1", "0x1"]);
+        }
+      }).pipe(Effect.provide(Device));
+    }).pipe(quickly),
+  );
+
   it.effect("and one that is mined says why: it is run again with its authorizations", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(ProbeCode);
+      const nonce = yield* nonceOf(alice.address);
+      const counter = Counting.make();
       const call = { to: alice.address, data: Probe.fail() };
       const send = Tx.send(call, { fields: { gas: 200_000n } }).pipe(Tx.delegate(probe));
-      const error = yield* Effect.flip(send);
+      const error = yield* Effect.flip(send).pipe(counter.provide);
+      // at the nonce the account had: its authorization is good after that one, and nowhere else
+      const [again] = paramsOf(counter.requests, "eth_call");
+      assert.deepStrictEqual(again![2], {
+        [Address.checksum(alice.address)]: { nonce: `0x${nonce.toString(16)}` },
+      });
       assert.strictEqual(error._tag, "TxReverted");
       if (error._tag !== "TxReverted") return;
       assert.isTrue(error.reason instanceof Failed);
@@ -352,6 +407,37 @@ anvil("what an authorization cannot be sent with", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("nor what the chain takes once, or never", () =>
+    Effect.gen(function* () {
+      const signed = yield* signedByBob(simple7702.address);
+      const twice = [signed, yield* signedByBob(basic.address)];
+      const [repeated, why] = yield* refusal({ authorizationList: twice });
+      assert.strictEqual(repeated, "signing");
+      assert.match(why, /^authorizationList\[1\] is the second of 0x[0-9a-f]{40} at the nonce 0/);
+      // one set of fields for two calls: the list would go out in both transactions
+      const both = Tx.submit([pay, pay], { fields: { authorizationList: [signed] } });
+      const error = yield* Effect.flip(both);
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      assert.match(error.message, /give fields as a list, with one set for each call$/);
+
+      const last = yield* Effect.promise(() =>
+        signAuthorization({
+          address: simple7702.address,
+          chainId: ANVIL,
+          // viem writes a number as it is given: this one is past those a number holds
+          nonce: (2n ** 64n - 1n) as unknown as number,
+          privateKey: bob.hex,
+        }),
+      );
+      const { r, s, yParity } = last;
+      const [never, message] = yield* refusal({
+        authorizationList: [{ ...signed, nonce: 2n ** 64n - 1n, r, s, yParity: yParity! }],
+      });
+      assert.strictEqual(never, "signing");
+      assert.match(message, /at the nonce 18446744073709551615, the last there is/);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("nor a deployment with an account that delegates in it", () =>
     Effect.gen(function* () {
       const counter = Counting.make();
@@ -398,13 +484,19 @@ anvil("what an authorization cannot be sent with", (it) => {
 const dropping = Effect.updateService(Transport.Transport, (inner) =>
   Transport.Transport.of({
     request: (method, params) => {
-      if (method !== "eth_estimateGas") return inner.request(method, params);
-      const [request, ...rest] = params as ReadonlyArray<Record<string, unknown>>;
-      const { authorizationList: _list, ...known } = request!;
-      return inner.request(method, [known, ...rest]);
+      // eth_estimateGas and eth_simulateV1 alike, however deep the call is
+      const known: unknown = JSON.parse(
+        JSON.stringify(params ?? [], (name, value: unknown) =>
+          name === "authorizationList" ? undefined : value,
+        ),
+      );
+      return inner.request(method, known as Transport.Params);
     },
   }),
 );
+
+/** The authorization bob signs next. */
+const again = Effect.map(signedByBob(basic.address), (signed) => ({ authorizationList: [signed] }));
 
 anvil("the gas of a transaction that authorizes", (it) => {
   it.effect("is not that of a node that passes over the list", () =>
@@ -412,8 +504,14 @@ anvil("the gas of a transaction that authorizes", (it) => {
       yield* chain;
       const nonce = yield* nonceOf(alice.address);
       const send = Tx.send(pay).pipe(Tx.delegate(simple7702.address));
-      const error = yield* Effect.flip(send.pipe(dropping));
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      const several = Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address));
+      // several calls are tried one by one, and the first is refused as it was
+      for (const error of [
+        yield* Effect.flip(send.pipe(dropping)),
+        yield* Effect.flip(several.pipe(dropping)),
+      ]) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      }
       assert.strictEqual(yield* nonceOf(alice.address), nonce);
       // the nonce is free, and with the gas set nothing is asked of that node
       const receipt = yield* Tx.send(pay, { fields: { gas: 100_000n } }).pipe(
@@ -422,6 +520,54 @@ anvil("the gas of a transaction that authorizes", (it) => {
       );
       assert.strictEqual(receipt.type, "eip7702");
     }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("nor of one that cannot measure several: a list after another call is not split", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const authorization = yield* signedByBob(simple7702.address);
+      const nonce = yield* nonceOf(alice.address);
+      const list = { authorizationList: [authorization] };
+      // the second call may be refused alone too: the first would then be paid for nothing
+      const later = Tx.send([pay, pay], { fields: [{}, list] });
+      const priced = Tx.send([pay, pay], { fields: [{ gas: 30_000n }, list] });
+      const old = Refusing.over({ methods: ["eth_simulateV1"] });
+      for (const refused of [later.pipe(old), later.pipe(dropping), priced.pipe(old)]) {
+        const error = yield* Effect.flip(refused);
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      }
+      assert.strictEqual(yield* nonceOf(alice.address), nonce);
+      // in the first call it is found before anything is sent: such a node may measure it alone
+      const receipts = yield* Tx.send([pay, pay], { fields: [list, {}] }).pipe(old);
+      const types = receipts.map(({ type }) => type);
+      assert.deepStrictEqual(types, ["eip7702", "eip1559"]);
+      const delegated = yield* Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address), old);
+      assert.strictEqual(delegated.length, 2);
+      assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
+      // and nothing is asked of it when the gas of the second is set
+      const set = yield* Tx.send([pay, pay], {
+        fields: [{ gas: 30_000n }, { ...(yield* again), gas: 100_000n }],
+      }).pipe(old);
+      assert.strictEqual(set.length, 2);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("and a batch is not sent on such a node: its calls may go one by one", () =>
+    Effect.gen(function* () {
+      const kit = yield* chain;
+      const counter = Counting.make();
+      const none = Tx.send(deposit(kit, 10n), { batch: "atomic" }).pipe(dropping);
+      const error = yield* Effect.flip(none).pipe(counter.provide);
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+      assert.match(error.message, /left them out/);
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      const receipts = yield* Tx.send(deposit(kit, 10n)).pipe(dropping);
+      assert.deepStrictEqual(
+        receipts.map(({ type }) => type),
+        ["eip1559", "eip1559"],
+      );
+      assert.strictEqual(yield* delegateOf(alice.address), undefined);
+    }).pipe(Effect.provide(Batching), quickly),
   );
 });
 

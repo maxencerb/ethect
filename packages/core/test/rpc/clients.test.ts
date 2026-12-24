@@ -150,7 +150,7 @@ describe("answers of other clients", () => {
         (yield* read(Eth.getTransactionByHash, { ...legacy, value: "0x" }))!.value,
         0n,
       );
-      assert.strictEqual(yield* read(Eth.chainId, "0x"), 0);
+      assert.strictEqual(yield* read(Eth.getTransactionCount, "0x"), 0);
     }),
   );
 

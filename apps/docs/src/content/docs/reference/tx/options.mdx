@@ -143,16 +143,18 @@ const upgraded = (usdc: Address.Address, to: Address.Address) =>
   );
 ```
 
-It is no key of a send, since it changes what the send needs: a
-[`Signer.Authorizer`](/reference/signer/#the-services), which a key provides and a wallet does
-not. Of several transactions, the first one delegates.
+It can only be piped, because it needs a key: a
+[`Signer.Authorizer`](/reference/signer/#the-services), which a wallet does not provide. Of
+several transactions, the first one delegates.
 
-- **The contract gets every right the key has.** Read
+- **The code of the contract can move everything the account holds.** Read
   [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
 - **It replaces what the account delegates to**, and stays, also when the call reverts.
 - **The transaction takes [two nonces](/reference/signer/nonces/#an-account-that-delegates)**,
   and its gas is asked twice: with the authorization, and without it.
 - **A deployment cannot carry one.** It fails with `Tx.Unsupported` `"creation"`.
+- **No call, no transaction.** To delegate and do nothing else, use
+  [`Delegation.set`](/reference/delegation/set/#set).
 
 To send several calls as one, use [`Delegation.batching`](/reference/delegation/batching/): it
 delegates when it has to.

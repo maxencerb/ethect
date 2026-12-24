@@ -141,8 +141,12 @@ A transaction in which its own sender [delegates](/reference/delegation/) takes 
 for the transaction, and `n + 1` for the authorization. Both built-in strategies hand out
 `n + 2` next. When the transaction is refused, both are given back.
 
-A node may refuse what comes right behind such a transaction, until it is mined. The signer
-waits and sends the same bytes again, as after a lost answer.
+From then on, most nodes hold one pending transaction of the account. The signer sends the same
+bytes again, for two minutes, until the node takes them. Leave such an account on `serial`, and
+use another key to send many at once.
+
+An authorization that went out is good until the account sends again, also after its transaction
+was cancelled: the cancel takes `n`, and the authorization is for `n + 1`.
 
 ## use
 

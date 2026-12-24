@@ -20,6 +20,12 @@ import type * as Hex from "../primitives/Hex.ts";
 const EXECUTE_BATCH = "0x34fcd5be";
 /** `execute(bytes32 mode, bytes executionData)`, of ERC-7821. */
 const EXECUTE = "0xe9ae5c53";
+/** The mode of ERC-7821 for calls that all succeed or all fail. */
+const TOGETHER = "01".padEnd(64, "0");
+/** What a contract of ERC-7821 is asked before it is sent a batch: `supportsExecutionMode(bytes32)`. */
+export const SUPPORTS = { function: EXECUTE, data: `0xd03c7914${TOGETHER}` } as const;
+/** `true`, as a contract answers it. */
+export const YES = `0x${"1".padStart(64, "0")}`;
 /** `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur. */
 const EXECUTE_CALIBUR = "0x99e1d016";
 /** `ExecuteError(uint256 index, bytes error)`. */
@@ -56,10 +62,10 @@ const list = (calls: ReadonlyArray<Call.Encoded>): string => {
 export const executeBatch = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex =>
   `${EXECUTE_BATCH}${list(calls)}`;
 
-/** A batch for an account of ERC-7821, all or nothing: mode `0x01`, then zeros. */
+/** A batch for an account of ERC-7821, all or nothing. */
 export const execute = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex => {
   const data = list(calls);
-  return `${EXECUTE}${"01".padEnd(WORD, "0")}${word(64)}${word(data.length / 2)}${data}`;
+  return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}`;
 };
 
 /** The word at `index` of what follows a selector, as a number. `undefined` for one too large to be an index. */
