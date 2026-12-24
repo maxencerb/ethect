@@ -1,3 +1,6 @@
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Context, Effect, Layer, ManagedRuntime, Scope } from "effect";
 import {
   type Browser,
@@ -8,7 +11,7 @@ import {
   type Route,
 } from "playwright";
 import { expect as baseExpect } from "playwright/test";
-import { createServer } from "vite-plus";
+import { createServer, type InlineConfig, type Plugin, type ViteDevServer } from "vite-plus";
 import { test as base } from "vite-plus/test";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
@@ -16,20 +19,15 @@ import * as Devnet from "./devnet.ts";
 import * as Wallets from "./wallets.ts";
 
 /**
- * Playwright's own `expect`: `await expect(page.getByRole("alert")).toHaveText("…")` waits. Longer on
- * a fork, whose first reads fetch the state of mainnet slot by slot.
+ * Playwright's own `expect`: `await expect(page.getByRole("alert")).toHaveText("…")` waits, for as
+ * long as a slow machine may need. A test that passes does not take longer for it.
  */
-export const expect = baseExpect.configure({
-  timeout: process.env["MAINNET_RPC_URL"] ? 60_000 : 15_000,
-});
+export const expect = baseExpect.configure({ timeout: 60_000 });
 
 /** The node of a page under test. */
 const NODE = "http://127.0.0.1:8545/";
 
-/**
- * A browser profile of its own, as another device has. The first page of a Vite that just started is
- * the slowest thing a test waits for, on a machine that runs other apps beside it: it has a minute.
- */
+/** A browser profile of its own, as another device has. Its pages have a minute to open. */
 export const newContext = async (
   browser: Browser,
   options?: BrowserContextOptions,
@@ -37,6 +35,70 @@ export const newContext = async (
   const context = await browser.newContext(options);
   context.setDefaultNavigationTimeout(60_000);
   return context;
+};
+
+/** What a page imports of the packages of this repository. */
+const ENTRIES = [
+  "@ethect/core",
+  "@ethect/core/chains",
+  "@ethect/core/coinbase",
+  "@ethect/core/ens",
+  "@ethect/core/erc4337",
+  "@ethect/core/mnemonic",
+  "@ethect/core/mnemonic/english",
+  "@ethect/core/op-stack",
+  "@ethect/core/op-stack/OptimismPortal",
+  "@ethect/core/rpc",
+  "@ethect/core/safe",
+  "@ethect/core/siwe",
+  "@ethect/walletconnect",
+  "@ethect/walletconnect/relay",
+  "@ethect/walletconnect/wallet",
+];
+
+/** Source maps are two thirds of what a page would load, and no test reads them. */
+const noSourceMaps: Plugin = {
+  name: "no-source-maps",
+  enforce: "post",
+  transform(code, id) {
+    if (this.environment.name !== "client") return;
+    if (/\/packages\/\w+\/dist\//.test(id)) {
+      this.error(`${id} is not bundled for the tests: add its entry to \`ENTRIES\` in browser.ts`);
+    }
+    return { code, map: { mappings: "" } };
+  },
+};
+
+/**
+ * The server of one test file: `vp dev`, with less to load. Vite bundles what comes from npm, and
+ * serves a linked package file by file. That is 600 requests for a page, and a test opens a new
+ * browser each time. Here the packages of this repository are bundled as those of npm are.
+ *
+ * The bundles go to a folder of this server: test files that run at the same time share nothing.
+ * Gives the address.
+ */
+export const serve = async (
+  config: InlineConfig,
+  onCleanup: (stop: () => Promise<void>) => void,
+): Promise<string> => {
+  const cacheDir = await mkdtemp(join(await realpath(tmpdir()), "ethect-page-"));
+  let server: ViteDevServer | undefined;
+  onCleanup(async () => {
+    await server?.close();
+    await rm(cacheDir, { recursive: true, force: true });
+  });
+  server = await createServer({
+    ...config,
+    cacheDir,
+    mode: "test",
+    logLevel: "error", // an app has not all of `ENTRIES`: Vite warns, and leaves them out
+    define: { "import.meta.env.VITE_RPC_URL": JSON.stringify(NODE) }, // the test says where it goes
+    server: { port: 0, host: "127.0.0.1", hmr: false },
+    optimizeDeps: { include: ENTRIES },
+    plugins: [noSourceMaps],
+  });
+  await server.listen();
+  return server.resolvedUrls!.local[0]!;
 };
 
 /**
@@ -48,18 +110,7 @@ export const pageTest = (root: string) =>
   base
     // Vitest reads the names a fixture needs from its first parameter: `{}` is none.
     // oxlint-disable-next-line no-empty-pattern
-    .extend("server", { scope: "file" }, async ({}, { onCleanup }) => {
-      const server = await createServer({
-        root,
-        mode: "test",
-        logLevel: "error",
-        define: { "import.meta.env.VITE_RPC_URL": JSON.stringify(NODE) }, // the test says where it goes
-        server: { port: 0, host: "127.0.0.1", hmr: false },
-      });
-      await server.listen();
-      onCleanup(() => server.close());
-      return server.resolvedUrls!.local[0]!;
-    })
+    .extend("server", { scope: "file" }, ({}, { onCleanup }) => serve({ root }, onCleanup))
     // oxlint-disable-next-line no-empty-pattern
     .extend("browser", { scope: "file" }, async ({}, { onCleanup }): Promise<Browser> => {
       const browser = await chromium.launch();

@@ -112,8 +112,7 @@ A file of geth or of ethers opens the same way. A wrong password fails the layer
 
 With a local key, the script makes ten requests on the path shown here, including the
 chain check, which goes with the first of them. That assumes both receipts are already available
-when the script first asks for them. On a chain that runs the Glamsterdam fork, the two calls are
-simulated once more: eleven requests.
+when the script first asks for them.
 
 <Trace />
 
@@ -126,7 +125,6 @@ simulated once more: eleven requests.
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
   <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, and whether an earlier one is missing</Request>
-  <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork: [why](/reference/tx/simulate/#under-the-hood)</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="node" method="eth_sendRawTransaction">the approval</Request>
   <Request to="node" method="eth_sendRawTransaction">the deposit</Request>

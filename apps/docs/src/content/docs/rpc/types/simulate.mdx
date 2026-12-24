@@ -46,7 +46,7 @@ const outcome = Effect.gen(function* () {
 | Field | Type | Notes |
 | --- | --- | --- |
 | `blockStateCalls` | `ReadonlyArray` of blocks | the blocks to simulate, in order |
-| `traceTransfers` | `boolean` (optional) | report transfers of ether as ERC-20 `Transfer` logs. Since the Glamsterdam fork they are there without it |
+| `traceTransfers` | `boolean` (optional) | report transfers of ether as ERC-20 `Transfer` logs |
 | `validation` | `boolean` (optional) | check nonces, balances and fees as a real block would |
 | `returnFullTransactions` | `false` (optional) in `Simulate.Payload` | |
 | `returnFullTransactions` | `true` in `Simulate.FullPayload` | return the transactions of each block in full |

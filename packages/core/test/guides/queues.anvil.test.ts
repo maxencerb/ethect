@@ -50,6 +50,8 @@ const Stored = Layer.effect(SafeQueue.SafeQueue)(
     return {
       put: Effect.fnUntraced(function* (entry) {
         for (const one of entry.confirmations) {
+          // `toJson` writes a whole transaction, and an entry is one without `calls` and `since`:
+          // nothing is lost by leaving them empty. They are read again from the entry and the Safe.
           const row = { ...entry, confirmations: [one], calls: [], since: { block: 0n, nonce: 0 } };
           const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
           yield* store.set(key, Safe.toJson(row));

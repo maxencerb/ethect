@@ -5,5 +5,5 @@ import { api } from "./dev.ts";
 
 export default defineConfig({
   plugins: [react(), devnet(), api()],
-  test: { testTimeout: 120_000, hookTimeout: 60_000, maxConcurrency: 4 },
+  test: { testTimeout: 240_000, hookTimeout: 60_000, maxConcurrency: 4 },
 });

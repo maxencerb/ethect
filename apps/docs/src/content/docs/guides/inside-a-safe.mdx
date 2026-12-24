@@ -271,20 +271,20 @@ for now.
 ## Pay a long list
 
 The transaction that pays everybody has to fit in 16,777,216 gas, the most Ethereum lets one have.
-An account that receives something for the first time costs more, and will cost much more from the
-Glamsterdam fork on, on 26 January 2027.
+An account that receives something for the first time costs more.
 
-| One transaction pays at most | today | from Glamsterdam on |
-| --- | --- | --- |
-| USDC, to people who have some | 1,342 | 842 |
-| USDC, to people who have none | 557 | 138 |
-| ether, to accounts that exist | 1,578 | 1,251 |
-| ether, to new accounts | 460 | 82 |
+| One transaction pays at most | payments |
+| --- | --- |
+| USDC, to people who have some | 1,342 |
+| USDC, to people who have none | 557 |
+| ether, to accounts that exist | 1,578 |
+| ether, to new accounts | 460 |
 
 Measured on anvil 1.9.0 with a Safe 1.4.1 of one owner. Each further owner takes a little more.
 
-**Cut a list that is longer.** 80 payments fit in every case above. Submit the parts one after the
-other: each is a transaction with a window of its own, and the owners sign and execute them in order.
+**Cut a list that is longer.** 80 payments fit in every case above, and leave each 200,000 gas: room
+for a token that does more than USDC. Submit the parts one after the other: each is a transaction with
+a window of its own, and the owners sign and execute them in order.
 
 ```ts {7}
 import { Array, Effect } from "effect";

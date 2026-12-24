@@ -10,9 +10,9 @@ import { unserved } from "../../internal/unserved.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
+import { GasMargin, ofUsed } from "../../signer/local/gasMargin.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
-import { room } from "./room.ts";
 
 /**
  * What a simulated call did. One that failed says why in its `error`: some
@@ -45,11 +45,11 @@ export const run: (
     transaction(from, encoded, index === 0 ? authorizationList : undefined),
   );
   const beside = around ? [around] : [];
-  const on = {
+  const asked = {
     ...(blockOverride && { blockOverrides: blockOverride }),
     ...(stateOverride && { stateOverrides: stateOverride }),
+    calls: [...beside, ...requests, ...beside],
   };
-  const asked = { ...on, calls: [...beside, ...requests, ...beside] };
   const blocks = yield* ask(simulateV1({ blockStateCalls: [asked] }, block)).pipe(
     Effect.catchIf(unserved, (error) =>
       Effect.fail(
@@ -70,8 +70,10 @@ export const run: (
   }
   const first = beside.length;
   const own = simulated.calls.slice(first, first + calls.length);
-  // as a signer with a key sends several
-  const found = yield* room({ ...on, calls: requests }, { ...simulated, calls: own });
-  const ran = around ? [simulated.calls[0]!, ...found.calls, simulated.calls.at(-1)!] : found.calls;
-  return { outcomes: ran.map(outcome), gas: found.limits };
+  const margin = yield* GasMargin;
+  return {
+    outcomes: simulated.calls.map(outcome),
+    // as a signer with a key sends several: each from what it used, which is less than it needs
+    gas: own.map((call) => ofUsed(call, margin, simulated.gasLimit)),
+  };
 });

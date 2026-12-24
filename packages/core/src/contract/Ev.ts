@@ -24,20 +24,6 @@ export { filter, polling, subscription } from "../events/sources.ts";
 export { watch } from "../events/watch.ts";
 
 /**
- * The address the logs of ether come from. Since Glamsterdam (EIP-7708), ether that moves from
- * an account to another leaves a log: an ERC-20 `Transfer`, from this address, with an amount in
- * wei.
- *
- * ```ts
- * // the ether an account received
- * Ev.logs(Erc20.Transfer, { address: Ev.ether, args: { to: me }, fromBlock });
- * ```
- *
- * It is no token and no recipient: it answers no call, and ether sent to it is lost.
- */
-export const ether = "0xfffffffffffffffffffffffffffffffffffffffe" as Address.Address;
-
-/**
  * A log that is in a block: its place in the chain is known, where the log a
  * node sends may still be pending.
  */

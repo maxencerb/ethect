@@ -26,8 +26,7 @@ const payload = {
  * What to simulate: blocks, each with its overrides and its calls, where every
  * call sees the state the ones before it left.
  *
- * - `traceTransfers`: report ETH transfers as ERC-20 `Transfer` logs. Since Glamsterdam they are
- *   there without it, from `Ev.ether`.
+ * - `traceTransfers`: report ETH transfers as ERC-20 `Transfer` logs.
  * - `validation`: check nonces, balances and fees as a real block would.
  */
 export const payloadSchema = Schema.Struct({

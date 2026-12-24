@@ -28,7 +28,7 @@ const gas = await program.pipe(
 // 21000n
 ```
 
-A transfer of ether to an account that exists costs `21000` gas. The examples below leave the
+A transfer of ether between two accounts costs `21000` gas. The examples below leave the
 transport out.
 
 ### A contract call
@@ -170,9 +170,6 @@ const gas = Eth.estimateGas(
 
 ## Behavior
 
-- **Ether to a new account costs more since the Glamsterdam fork.** The transfer makes the
-  account, and that is paid for: `204600` gas, where it was `21000`. geth and reth estimate a
-  little more. To an account that exists, it is still `21000`.
 - **An estimate for one block.** The state can change before the transaction is mined, and the
   gas it uses with it.
 - **A revert fails the estimate.** The error is the one [`Eth.call`](/rpc/eth/call/) gives:
