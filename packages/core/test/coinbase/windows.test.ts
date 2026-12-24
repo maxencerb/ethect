@@ -427,4 +427,57 @@ describe("CoinbaseWallet: its secrets", () => {
         }
       }),
   );
+
+  it.live("a store that cannot be read is logged once, and is left alone from then on", () =>
+    Effect.gen(function* () {
+      const written: Array<string> = [];
+      const done: Array<string> = [];
+      const Unreadable = Layer.succeed(KeyValueStore.KeyValueStore)(
+        KeyValueStore.makeStringOnly({
+          get: (key) =>
+            Effect.suspend(() => {
+              done.push("get");
+              return Effect.fail(
+                new KeyValueStore.KeyValueStoreError({ message: marker, method: "get", key }),
+              );
+            }),
+          set: () => Effect.sync(() => void done.push("set")),
+          remove: () => Effect.sync(() => void done.push("remove")),
+          clear: Effect.void,
+          clearPrefix: () => Effect.void,
+          size: Effect.succeed(0),
+          keys: Effect.succeed([]),
+        }),
+      );
+      const logger = Logger.make((log) => void written.push(String(log.message)));
+      yield* Effect.gen(function* () {
+        const app = yield* page(yield* wallet(), Unreadable);
+        yield* app.ask("eth_requestAccounts");
+        for (let times = 0; times < 3; times++) {
+          assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+        }
+        yield* app.disconnect;
+        assert.deepStrictEqual(yield* app.ask("eth_accounts"), []);
+      }).pipe(Effect.provide(Logger.layer([logger])));
+      assert.strictEqual(written.length, 1);
+      assert.include(written[0], "The store cannot be read: the session with the wallet");
+      assert.notInclude(written[0], marker);
+      // a session it does not know is not written over: only forgetting still goes there
+      assert.deepStrictEqual(done, ["get", "remove"]);
+    }),
+  );
+
+  it.live("what is no session is logged once", () =>
+    Effect.gen(function* () {
+      const written: Array<string> = [];
+      const kept = store();
+      kept.values.set("coinbase/keys.coinbase.com", "broken");
+      const logger = Logger.make((log) => void written.push(String(log.message)));
+      yield* Effect.gen(function* () {
+        const app = yield* page(yield* wallet(), kept.layer);
+        for (let times = 0; times < 3; times++) yield* app.ask("eth_accounts");
+      }).pipe(Effect.provide(Logger.layer([logger])));
+      assert.strictEqual(written.length, 1);
+    }),
+  );
 });

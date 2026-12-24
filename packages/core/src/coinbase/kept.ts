@@ -5,7 +5,8 @@
  * coinbase/<host of the wallet>   { keys, wallet, accounts, chain, chains, capabilities }, as JSON
  * a request                       reads it first: another tab may have changed it
  * an answer                       reads it again, and is kept only if it still belongs to what is there
- * the store refuses               it is logged, and kept in memory from then on: until the page reloads
+ * the store refuses               it is logged once, and kept in memory from then on: until the page
+ *                                 reloads. Only forgetting it still goes to the store
  * ```
  */
 import { Effect, Equal, Option, Redacted, Schema, Semaphore } from "effect";
@@ -65,8 +66,10 @@ export const make = Effect.fnUntraced(function* (
   const store = yield* KeyValueStore.KeyValueStore;
   const alone = Semaphore.makeUnsafe(1).withPermits(1);
   let session = first;
-  /** Whether the store has what this page knows. */
-  let stored = true;
+  /** Whether the store refused: what it has may be another session than that of this page. */
+  let refused = false;
+  /** Whether it was said that what the store has is no session. */
+  let said = false;
 
   const become = (next: Session) =>
     Effect.sync(() => {
@@ -78,49 +81,52 @@ export const make = Effect.fnUntraced(function* (
 
   // Neither the failure nor what was read is logged: a store may repeat what it was given.
   const inMemory = (what: string) =>
-    Effect.logWarning(`${what}: the session with the wallet lasts until the page reloads`);
+    Effect.suspend(() => {
+      refused = true;
+      return Effect.logWarning(`${what}: the session with the wallet lasts until the page reloads`);
+    });
 
   const read = Effect.suspend(() =>
-    stored
-      ? store.get(key).pipe(
+    refused
+      ? Effect.succeed(session)
+      : store.get(key).pipe(
           Effect.matchEffect({
             onFailure: () => Effect.as(inMemory("The store cannot be read"), session),
             onSuccess: (text) => {
               if (text === undefined) return Effect.succeed(first);
               return Option.match(decode(text), {
                 onSome: Effect.succeed,
-                onNone: () =>
-                  Effect.as(
+                onNone: () => {
+                  if (said) return Effect.succeed(first);
+                  said = true;
+                  return Effect.as(
                     Effect.logWarning("What the store has of the wallet is no session"),
                     first,
-                  ),
+                  );
+                },
               });
             },
           }),
           Effect.flatMap((next) =>
             Equal.equals(next, session) ? Effect.succeed(session) : become(next),
           ),
-        )
-      : Effect.succeed(session),
+        ),
   );
 
   const write = Effect.suspend(() => {
-    const forgotten = session.keys === undefined && Equal.equals(session, first);
-    const written = forgotten
-      ? store.remove(key)
-      : Effect.flatMap(Effect.orDie(encode(session)), (text) => store.set(key, text));
-    return Effect.matchEffect(written, {
-      onSuccess: () => Effect.sync(() => void (stored = true)),
-      onFailure: () =>
-        Effect.andThen(
-          Effect.sync(() => void (stored = false)),
-          forgotten
-            ? Effect.logWarning(
-                "The store cannot forget the session with the wallet: it is still there, and the page has it again once it reloads",
-              )
-            : inMemory("The store cannot be written"),
-        ),
-    });
+    if (session.keys === undefined && Equal.equals(session, first)) {
+      return Effect.catch(store.remove(key), () => {
+        refused = true;
+        return Effect.logWarning(
+          "The store cannot forget the session with the wallet: it is still there, and the page has it again once it reloads",
+        );
+      });
+    }
+    if (refused) return Effect.void;
+    return Effect.orDie(encode(session)).pipe(
+      Effect.flatMap((text) => store.set(key, text)),
+      Effect.catch(() => inMemory("The store cannot be written")),
+    );
   });
 
   yield* read;
