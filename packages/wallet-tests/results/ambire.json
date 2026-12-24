@@ -1,0 +1,113 @@
+{
+  "name": "Ambire",
+  "version": "7.3.2",
+  "facts": {
+    "discovery": {
+      "name": true,
+      "icon": true,
+      "listed": 2
+    },
+    "connect": {
+      "refused": "SignerRejected",
+      "after": "disconnected",
+      "account": "the first"
+    },
+    "reconnect": {
+      "before": "reconnecting",
+      "after": "connected",
+      "account": "the first",
+      "sameChain": true
+    },
+    "account": {
+      "told": true,
+      "signs": true
+    },
+    "chains": {
+      "known": "switched",
+      "unknown": "SignerError UnknownChain",
+      "refused": "SignerRejected",
+      "added": "switched",
+      "there": true
+    },
+    "permissions": {
+      "held": "none",
+      "revoked": "revoked",
+      "told": true
+    },
+    "signatures": {
+      "refused": "SignerRejected",
+      "refusedData": "SignerRejected",
+      "message": true,
+      "typedData": true
+    },
+    "transaction": {
+      "refused": "SignerRejected",
+      "sent": "sent",
+      "received": 5,
+      "left": 995,
+      "reverts": "SignerRejected"
+    },
+    "capabilities": {
+      "atomic": "supported",
+      "names": ["atomic", "atomicBatch", "auxiliaryFunds", "paymasterService"],
+      "everyChain": true
+    },
+    "batch": {
+      "refused": "SignerRejected",
+      "signatures": 1,
+      "ended": "included",
+      "again": "included",
+      "deposited": 80
+    },
+    "atomic": {
+      "ended": "included in one"
+    },
+    "batchReverts": {
+      "ended": "SignerRejected",
+      "approvalKept": false
+    },
+    "batchReload": {
+      "kept": "Handle",
+      "ended": "included",
+      "deposited": 40
+    },
+    "unknownBatch": {
+      "ended": "SignerError Unknown"
+    },
+    "elsewhere": {
+      "signatures": 2,
+      "ended": "included"
+    },
+    "locked": {
+      "state": "disconnected",
+      "planned": "SignerError Disconnected",
+      "whileLocked": "SignerError Disconnected",
+      "unlocked": "SignerError Disconnected"
+    },
+    "lockedReturn": {
+      "comesBack": "disconnected"
+    },
+    "answers": {
+      "refusedSignature": "refused: 4001",
+      "refusedTransaction": "refused: 4001",
+      "anotherAccount": "refused: 4100",
+      "unknownChain": "refused: 4902",
+      "unknownMethod": "refused: -32601",
+      "sendCalls": "{ id: string }",
+      "callsStatus": "{ atomic: true, id: { bundler: undefined, identifier: 32 bytes, type: string }, receipts: [{ blockHash: 32 bytes, blockNumber: number, chainId: hex, gasUsed: hex, logs: [], status: hex, transactionHash: 32 bytes }], status: number, version: string }",
+      "unknownBatch": "refused: -32602",
+      "batchElsewhere": "refused: 4901",
+      "unknownCapability": "refused: 4001"
+    }
+  },
+  "because": {
+    "discovery": "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
+    "permissions": "It names no permission before the app asked for one with `wallet_requestPermissions`.",
+    "transaction": "It runs a transaction first, and does not let the user sign one that would revert.",
+    "capabilities": "It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.",
+    "batchReverts": "It runs a batch first, and does not let the user sign one that would revert.",
+    "unknownBatch": "It answers -32602 for an id it does not know, where EIP-5792 has 5730.",
+    "elsewhere": "On a chain it was just given it has no batch: each call is a transaction.",
+    "answers": "The id of a batch is a string of its own, `Transaction:0x…`, and its status gives that id in parts, no chain at the top, and block numbers that are not hex. An unknown capability is not refused by the wallet: the user sees the batch."
+  }
+}

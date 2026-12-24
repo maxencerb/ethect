@@ -38,3 +38,6 @@ packages/core/contracts/cache
 !.vscode/
 !.vscode/settings.json
 !.vscode/extensions.json
+
+# What a failed run of the wallet tests leaves: traces, screenshots, logs
+packages/wallet-tests/artifacts
