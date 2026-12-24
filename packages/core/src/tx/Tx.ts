@@ -164,9 +164,10 @@ export declare namespace Handle {
   /**
    * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give.
    *
-   * A signer that knows more of a revert than its receipts tell says it. `call` is the call that
-   * reverted, by its place among those submitted, and `data` what it reverted with: `"0x"` for a
-   * revert with no data. What is not known is absent.
+   * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
+   * the call that reverted, among those submitted, from 0. `data` is what that call alone
+   * reverted with, without what the code that ran the batch puts around it: `"0x"` for a revert
+   * with no data. What is not known is absent.
    */
   type Status =
     | { readonly _tag: "pending" }
