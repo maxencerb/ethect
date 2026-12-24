@@ -7,6 +7,7 @@
  */
 import { DateTime, Effect, Option, Result } from "effect";
 import { quoted as shown } from "../internal/quoted.ts";
+import { readChainId } from "../internal/readChainId.ts";
 import * as Address from "../primitives/Address.ts";
 import { SiweMalformed } from "./errors.ts";
 import * as Grammar from "./grammar.ts";
@@ -123,7 +124,7 @@ export const parseResult = (text: string): Result.Result<Message, SiweMalformed>
 
     const uri = yield* checked("uri", Grammar.isUri, yield* required("URI: "));
     yield* checked("version", (value) => value === "1", yield* required("Version: "));
-    const chainId = yield* read("chainId", yield* required("Chain ID: "), Grammar.readChainId);
+    const chainId = yield* read("chainId", yield* required("Chain ID: "), readChainId);
     const nonce = yield* checked("nonce", Grammar.isNonce, yield* required("Nonce: "));
     const issuedAt = yield* read("issuedAt", yield* required("Issued At: "), Grammar.readDateTime);
     const expires = next("Expiration Time: ");

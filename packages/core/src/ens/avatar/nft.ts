@@ -8,6 +8,7 @@ import * as Abi from "../../abi/Abi.ts";
 import * as Fn from "../../contract/Fn.ts";
 import { word } from "../../internal/integer.ts";
 import type { _ } from "../../internal/names.ts";
+import { readChainId } from "../../internal/readChainId.ts";
 import * as Address from "../../primitives/Address.ts";
 import { type Http, jsonOf, send } from "../../internal/http.ts";
 import type { Resolving } from "../resolving.ts";
@@ -46,12 +47,15 @@ export const parse = (record: string): Option.Option<Nft> => {
   if (namespace.toLowerCase() !== "eip155" || !isStandard(erc) || !/^\d+$/.test(tokenId)) {
     return Option.none();
   }
-  return Option.map(Result.getSuccess(Address.makeResult(contract)), (address) => ({
-    chainId: Number.parseInt(chainId, 10),
-    standard: erc,
-    contract: address,
-    tokenId: BigInt(tokenId),
-  }));
+  const address = Address.makeResult(contract);
+  return Result.isFailure(address)
+    ? Option.none()
+    : Option.map(readChainId(chainId), (chainId) => ({
+        chainId,
+        standard: erc,
+        contract: address.success,
+        tokenId: BigInt(tokenId),
+      }));
 };
 
 /**
