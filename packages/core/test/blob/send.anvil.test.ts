@@ -15,7 +15,7 @@ import {
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { json, make } from "../ens/fakeHttp.ts";
 import { blobOf, bytesOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
-import { Batching, deployed } from "../delegation/kit.ts";
+import { Batching, deployed, oneByOne } from "../delegation/kit.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -251,6 +251,7 @@ anvil("a transaction that carries blobs", (it) => {
       const sidecar = yield* sidecarOf(first);
       const receipts = yield* Tx.send([pay, pay], { fields: [{}, { sidecar }] }).pipe(
         Tx.delegate(simple7702.address),
+        oneByOne,
       );
       assert.deepStrictEqual(
         receipts.map(({ type }) => type),
