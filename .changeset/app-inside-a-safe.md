@@ -10,7 +10,7 @@ An app opened inside Safe{Wallet} is connected to the Safe around it, with `Safe
 
 ```ts
 const pending = yield* Tx.submit(call);
-pending.hashes[0]; // before
+if (pending._tag === "Transactions") pending.hashes[0]; // before
 const [receipt] = yield* Tx.wait(pending); // after: `receipt.transactionHash`
 ```
 

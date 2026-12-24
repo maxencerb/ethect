@@ -13,7 +13,7 @@ const replace: Signer.Sender["Service"]["replace"] = () =>
   Effect.fail(new Tx.Unsupported({ reason: "replacement", message: "Do it in the service" }));
 ```
 
-- `submit` may be given a `delegate`, and a `sidecar` in its `fields`. Refuse with `Tx.Unsupported` `"signing"` what you do not send: ignored, the calls go out without it. `submit` may fail with `Tx.Lost`.
+- `submit` may be given a `delegate`, and an `authorizationList` or a `sidecar` in its `fields`. Refuse with `Tx.Unsupported` `"signing"` what you do not send: ignored, the calls go out without it. `submit` may fail with `Tx.Lost`.
 - `status` says `"dropped"` only when a chain proves that the calls will never be made, since the user is told to sign again. When you gave up, fail:
 
 ```ts
