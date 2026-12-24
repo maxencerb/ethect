@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { RpcError } from "../../src/index.ts";
-import { Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { Hex, RpcError } from "../../src/index.ts";
+import { BlockAccessList, Eth, type Method, Wallet } from "../../src/rpc.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 
 const exchanges = Fixtures.exchanges("eth_");
@@ -315,6 +315,36 @@ describe("answers recorded from the nodes themselves", () => {
         assert.match(key, /^0x[0-9a-f]{64}$/);
         for (const { value } of changes) assert.match(value, /^0x[0-9a-f]{64}$/);
       }
+    }),
+  );
+
+  it.effect("geth's names in an access list are read as those of the specification", () =>
+    Effect.gen(function* () {
+      const list = (yield* read(
+        Eth.getBlockAccessList,
+        recordedFrom("geth/eth_getBlockAccessList.io"),
+      ))!;
+      const [history, requests, sender, created] = list;
+      assert.deepStrictEqual(history!.storageChanges, [
+        {
+          key: `0x${"2".padStart(64, "0")}`,
+          changes: [
+            {
+              index: 0,
+              value: "0x5f0b21d4a3697ea04a7292bdab6ba1616ea8b9a9d9aa2c1fe23e25dc85af2923",
+            },
+          ],
+        },
+      ]);
+      assert.lengthOf(requests!.storageReads, 4);
+      assert.deepStrictEqual(sender!.balanceChanges, [{ index: 1, value: 0x3635c8e2049344c364n }]);
+      assert.deepStrictEqual(sender!.nonceChanges, [{ index: 1, value: 1 }]);
+      const [{ index, code }] = created!.codeChanges as [{ index: number; code: Hex.Hex }];
+      assert.strictEqual(index, 1);
+      assert.isAbove(Hex.size(code), 0);
+      // written again, the names are those of the specification
+      const written = yield* Schema.encodeEffect(BlockAccessList.schema)(list);
+      assert.deepStrictEqual(written[2]!.nonceChanges, [{ index: "0x1", value: "0x1" }]);
     }),
   );
 
