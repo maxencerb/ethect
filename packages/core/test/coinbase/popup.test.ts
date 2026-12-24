@@ -141,6 +141,26 @@ describe("CoinbaseWallet.wallets", () => {
     }),
   );
 
+  it.effect("over a popup of your own, is empty where that one opens nothing", () =>
+    Effect.gen(function* () {
+      for (const available of [false, true]) {
+        const popup = Layer.succeed(Popup.Popup)({ available, open: () => Effect.never });
+        const context = yield* Layer.build(
+          CoinbaseWallet.wallets.pipe(
+            Layer.provideMerge(CoinbaseWallet.onPopup(options)),
+            Layer.provide([popup, Http.none.layer, KeyValueStore.layerMemory]),
+          ),
+        );
+        const { get } = Context.get(context, Wallets.Wallets);
+        assert.strictEqual((yield* get).length, available ? 1 : 0);
+        assert.strictEqual(Context.get(context, CoinbaseWallet.CoinbaseWallet).listed, available);
+      }
+      // the browser's own, on a server
+      const { available } = yield* Effect.provide(Popup.Popup, Popup.browser);
+      assert.isFalse(available);
+    }),
+  );
+
   it.effect("is empty in the browser of Coinbase's own app, which is the host of the page", () =>
     Effect.gen(function* () {
       const { page } = yield* browser();

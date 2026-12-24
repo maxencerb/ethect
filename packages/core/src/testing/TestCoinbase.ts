@@ -168,6 +168,7 @@ export const make = (
     };
 
     const popup = Popup.of({
+      available: true,
       open: (_url, tell) =>
         Effect.gen(function* () {
           if (blocked) return yield* new PopupRefused({ message: "The test blocks popups" });

@@ -36,6 +36,7 @@ const replayed = () => {
   const opened: Array<URL> = [];
   const left = entries.filter(({ open, page, popup }) => open ?? page ?? popup);
   const popup = Popup.Popup.of({
+    available: true,
     open: (url, receive) =>
       Effect.sync(() => {
         opened.push(url);

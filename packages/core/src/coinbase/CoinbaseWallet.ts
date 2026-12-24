@@ -37,7 +37,10 @@ export interface Options {
   };
   /** The chains of the app. The account starts on the first one. */
   readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
-  /** Where the wallet is. Default: `https://keys.coinbase.com/connect`. */
+  /**
+   * Where the wallet is, over https: whoever is between could answer in its place. Only one on
+   * localhost may do without. Default: `https://keys.coinbase.com/connect`.
+   */
   readonly url?: string;
   /** How long the popup may take to load before the request fails. Default: 30 seconds. */
   readonly loadTimeout?: Duration.Input;
@@ -68,8 +71,8 @@ export class CoinbaseWallet extends Context.Service<
      */
     readonly cancel: Effect.Effect<void>;
     /**
-     * Whether `wallets` lists it. Not on a server, and not in the browser of Coinbase's own app:
-     * `Wallets.browser` has that wallet, as the host of the page.
+     * Whether `wallets` lists it. Not where the `Popup` opens nothing, on a server, and not in the
+     * browser of Coinbase's own app: `Wallets.browser` has that wallet, as the host of the page.
      */
     readonly listed: boolean;
   }
@@ -93,6 +96,7 @@ export const onPopup = (
       const { url = "https://keys.coinbase.com/connect" } = options;
       const ids = chains.map((chain) => chain.id);
       const events = Emitter.make();
+      const { available } = yield* Popup.Popup;
       const windows = yield* Windows.make({
         url,
         loadTimeout,
@@ -112,7 +116,13 @@ export const onPopup = (
       yield* Effect.addFinalizer(() =>
         windows.end({ code: codes.Disconnected, message: "The app let go of the wallet" }),
       );
-      return { provider, blocked: windows.blocked, disconnect, cancel, listed: !inApp() };
+      return {
+        provider,
+        blocked: windows.blocked,
+        disconnect,
+        cancel,
+        listed: available && !inApp(),
+      };
     }),
   );
 
@@ -123,18 +133,13 @@ export const onPopup = (
 export const layer = (
   options: Options,
 ): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient> =>
-  Layer.effect(CoinbaseWallet)(
-    Effect.map(CoinbaseWallet, (wallet) => ({
-      ...wallet,
-      listed: wallet.listed && typeof window !== "undefined",
-    })),
-  ).pipe(Layer.provide(onPopup(options)), Layer.provide(Popup.browser));
+  Layer.provide(onPopup(options), Popup.browser);
 
 /**
  * A list of one wallet, `{ id: "com.coinbase.keys", name: "Coinbase Wallet" }`, for
  * `Wallets.all`. It is empty in the browser of Coinbase's own app, where `Wallets.browser` has the
- * wallet as the host of the page, and where there is no `window`. A server has no `localStorage`
- * either: give it another store, or layers without this wallet.
+ * wallet as the host of the page, and where the `Popup` opens nothing: on a server. A server has
+ * no `localStorage` either: give it another store, or layers without this wallet.
  */
 export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Layer.unwrap(
   CoinbaseWallet.useSync(({ cancel, disconnect, listed, provider }) =>

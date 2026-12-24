@@ -47,6 +47,7 @@ export const watched = (coinbase: TestCoinbase.TestCoinbase, answered: () => voi
   const windows: Array<Seen> = [];
   const layer = Layer.effect(Popup.Popup)(
     Effect.map(Popup.Popup, (popup) => ({
+      ...popup,
       open: (url, receive) =>
         Effect.gen(function* () {
           const page = yield* popup.open(url, (message) => {

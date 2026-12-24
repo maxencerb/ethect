@@ -19,6 +19,7 @@ const played = () => {
     tell: (_message: unknown) => {},
   };
   const layer = Layer.succeed(Popup.Popup)({
+    available: true,
     open: (url, receive) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -165,6 +166,7 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
     Effect.gen(function* () {
       let left = 0;
       const broken = Layer.succeed(Popup.Popup)({
+        available: true,
         open: () =>
           Effect.andThen(
             Effect.addFinalizer(() => Effect.sync(() => void left++)),

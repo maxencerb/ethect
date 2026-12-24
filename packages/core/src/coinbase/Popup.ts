@@ -24,6 +24,8 @@ export interface Page {
 export class Popup extends Context.Service<
   Popup,
   {
+    /** Whether windows open here. Where they do not, on a server, the wallet is not listed. */
+    readonly available: boolean;
     /**
      * Opens `url` before it does anything else, so that it is still in the click. `receive` is
      * given each message that comes from the window it opened, at the origin of `url`, and none
@@ -40,7 +42,8 @@ const WIDTH = 420;
 const HEIGHT = 700;
 
 /** `window.open`, 420 by 700, in the middle of the page. */
-export const browser: Layer.Layer<Popup> = Layer.succeed(Popup)({
+export const browser: Layer.Layer<Popup> = Layer.sync(Popup)(() => ({
+  available: typeof window !== "undefined",
   open: (url, receive) =>
     Effect.gen(function* () {
       const page = globalThis.window as Window | undefined;
@@ -80,4 +83,4 @@ export const browser: Layer.Layer<Popup> = Layer.succeed(Popup)({
         closed: Effect.sync(() => popup.closed),
       };
     }),
-});
+}));
