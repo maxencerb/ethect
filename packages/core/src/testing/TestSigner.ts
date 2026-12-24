@@ -8,6 +8,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
+import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { SignerError } from "../signer/errors.ts";
@@ -18,7 +19,7 @@ import { isRefusal } from "../signer/refusals.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { reverted } from "../tx/declared.ts";
-import { creation, TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
+import { changed, creation, TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 
@@ -99,6 +100,15 @@ const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
       : new TxLost({ reason: "unanswered", receipts: [], cause }),
   );
 
+/** The receipts of those that are in a block, as far as the node says. */
+const minedOf = (hashes: ReadonlyArray<Hash.Hash>) =>
+  Effect.map(
+    Effect.forEach(hashes, (hash) =>
+      Effect.orElseSucceed(ask(getTransactionReceipt(hash)), () => null),
+    ),
+    (receipts) => receipts.flatMap((receipt) => receipt ?? []),
+  );
+
 /** A node that did not answer is a signer that cannot be reached. */
 const unreachable = (error: Error) =>
   error._tag === "RpcError"
@@ -143,8 +153,11 @@ const service = (
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
         const hash = yield* one(from, call, fields(index), calls.length === 1).pipe(
+          // nobody has the hash of this one, so it is no `TxPartial`: that says which calls are left
+          Effect.catchTag("TxLost", (lost) =>
+            Effect.flatMap(minedOf(hashes), (receipts) => Effect.fail(changed(lost, { receipts }))),
+          ),
           Effect.mapError((error) => {
-            // of one that nobody answered for, no `pending`: the calls before it are not the list
             if (index === 0 || error._tag === "TxLost") return error;
             const cause =
               error._tag === "EstimateReverted"
@@ -215,9 +228,14 @@ const service = (
             .map((call, index) => uncreatable(call, fields(index)))
             .find(Predicate.isNotUndefined);
           if (refused !== undefined) return yield* refused;
-          return calls.length > 1 && together
-            ? yield* asOne(from, chainId, calls, fields(0))
-            : yield* each(from, chainId, calls, fields);
+          if (calls.length < 2 || !together) return yield* each(from, chainId, calls, fields);
+          if (isList(set)) {
+            return yield* unsupported(
+              "atomic",
+              "Several calls run as one are one transaction: it has one set of fields, and not one per call",
+            );
+          }
+          return yield* asOne(from, chainId, calls, set);
         }),
       replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),
       status: (handle) =>

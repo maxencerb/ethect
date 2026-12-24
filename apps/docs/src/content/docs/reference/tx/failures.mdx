@@ -475,7 +475,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 
 | `reason` | Means | Then |
 | --- | --- | --- |
-| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | plan with `batch: "never"`, as [`Tx.send`](/reference/tx/send/#behavior) does under `"auto"` |
+| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | submit each call of the step alone, as [`Tx.send`](/reference/tx/send/#behavior) does under `"auto"` |
 | `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or gives the limit as what was used, on Monad, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | the same as `"atomic"`. Or set `fields.gas` |

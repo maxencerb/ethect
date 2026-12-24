@@ -226,6 +226,7 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 | Code | When | `Signer` fails with |
 | --- | --- | --- |
 | `4001` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` | `SignerRejected` |
+| `-32603` | the same, once the wallet was asked for a payment: `eth_sendTransaction`, `wallet_sendCalls`. The user may have approved it just before | [`TxLost`](/reference/tx/failures/#txlost) `"unanswered"`, with its `pending` for a batch |
 | `4100` | no account is connected | `SignerError` `"Unauthorized"` |
 | `4100` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` | `SignerError` `"Unauthorized"` |
 | `4100` | another tab disconnected the wallet, or connected it again, meanwhile | `SignerError` `"Unauthorized"` |
@@ -270,6 +271,10 @@ named with their nodes, and what the wallet can do.
       <Request to="wallet" label="popup" method="handshake">two P-256 public keys. The secret they share gives one AES-GCM key</Request>
     </Case>
     <Request to="wallet" label="popup" method="{ encrypted }">the request, with a new `iv`. Its answer is matched by id</Request>
+    <Case when="the popup closes before its answer">
+      <Case when="the request is a payment" fails="`-32603`">it may be sent</Case>
+      <Case when="any other" fails="`4001`" />
+    </Case>
   </Phase>
   <Phase when="while the popup is open">
     <Request to="program">looks every 500 ms whether it is still there</Request>

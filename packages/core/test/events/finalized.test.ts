@@ -30,33 +30,39 @@ const finalizing = (node: MockNode.MockNode, last: () => bigint | null | RpcErro
 
 const options = { address: MockNode.token, fromBlock: 0n, confirmations: "finalized" } as const;
 
+const refusal = new RpcError.RpcError({
+  code: -39001,
+  message: "Unknown block",
+  reason: { _tag: "Unknown" },
+});
+
 describe('confirmations: "safe" and "finalized"', () => {
   it.effect("gives the blocks up to the one of the tag, and no reorg after it", () =>
     Effect.gen(function* () {
-      const node = MockNode.make({ length: 10 });
+      const node = MockNode.make({ length: 18 });
       node.emit();
       node.emit();
-      let last = 10n;
+      let last = 18n;
       const { state, run } = finalizing(node, () => last);
       yield* Effect.gen(function* () {
         const { seen, has } = yield* noting(Ev.pages(Transfer, options));
         yield* has(2);
-        // block 11 has an event, and is not final. A page has caught up at the head it names
-        assert.deepStrictEqual(seen.map(shown), ["0..3", "4..10 +1@10"]);
+        // block 19 has an event, and is not final. A page has caught up at the head it names
+        assert.deepStrictEqual(seen.map(shown), ["0..3", "4..18 +1@18"]);
         assert.deepStrictEqual(
           seen.map(({ head }) => head),
-          [10n, 10n],
+          [18n, 18n],
         );
         node.reorg(1, 0);
         node.emit(0);
         node.emit();
         yield* poll;
         assert.strictEqual(seen.length, 2);
-        last = 12n;
+        last = 20n;
         node.emit(0);
         yield* poll;
         yield* has(3);
-        assert.deepStrictEqual(seen.slice(2).map(shown), ["11..12 +3@12"]);
+        assert.deepStrictEqual(seen.slice(2).map(shown), ["19..20 +3@20"]);
         // once at the start, and once for what each poll found
         assert.strictEqual(state.asked, 3);
       }).pipe(run);
@@ -86,6 +92,29 @@ describe('confirmations: "safe" and "finalized"', () => {
     }),
   );
 
+  it.effect("keeps the last one when a node that just started has none", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 6 });
+      let last: bigint | null | RpcError.RpcError = 3n;
+      const { state, run } = finalizing(node, () => last);
+      yield* Effect.gen(function* () {
+        const { seen, has, fiber } = yield* noting(Ev.pages(Transfer, options));
+        yield* has(1);
+        for (const none of [null, refusal]) {
+          last = none;
+          node.emit(0);
+          yield* poll;
+        }
+        assert.deepStrictEqual([state.asked, fiber.pollUnsafe()], [3, undefined]);
+        last = 5n;
+        node.emit(0);
+        yield* poll;
+        yield* has(2);
+        assert.deepStrictEqual(seen.map(shown), ["0..3", "4..5"]);
+      }).pipe(run);
+    }),
+  );
+
   it.effect("Ev.watch gives an event once its block has the tag", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });
@@ -109,11 +138,6 @@ describe('confirmations: "safe" and "finalized"', () => {
     }),
   );
 
-  const refusal = new RpcError.RpcError({
-    code: -39001,
-    message: "Unknown block",
-    reason: { _tag: "Unknown" },
-  });
   it.effect.each([
     { why: "refuses the tag", answer: refusal, words: ` (${refusal.message})` },
     { why: "has no such block", answer: null, words: "" },

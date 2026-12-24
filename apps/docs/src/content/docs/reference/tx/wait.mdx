@@ -328,6 +328,9 @@ ends the wait, so a wallet on a closed phone does not hold it up.
 | a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours that took it | goes on until the nonce is used. **It has no other end: give it a timeout** |
 | nobody | fails with `TxLost` after two minutes |
 
+The same holds for a [frame transaction](/reference/experimental/frame-signer/), which its signer
+sends again when the node lost it.
+
 The two minutes start when the node first says that it does not have it. The key and the broadcast
 count in the program that sent, on the transport it sent through. After a reload, or on another
 transport, only the node can say.

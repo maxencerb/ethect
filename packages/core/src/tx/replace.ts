@@ -90,7 +90,8 @@ const withBlobs = ({ fields }: Placed): TxUnsupported | undefined =>
 
 /**
  * A transaction in which its account delegates (EIP-7702) takes two nonces. An empty one takes the
- * first, and what was sent after both of them would wait for the second.
+ * first: what was sent after both would wait for the second, and whoever saw the authorization could
+ * still use it there.
  */
 const withDelegation = (
   { fields }: Placed,

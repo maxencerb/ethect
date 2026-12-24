@@ -127,7 +127,11 @@ describe("a payment", () => {
       }
       const error = yield* Fiber.join(failing);
       assert.strictEqual(error.code, 4900);
-      assert.deepStrictEqual(error.data, { _tag: "RelayError", reason: "Unreachable" });
+      assert.deepStrictEqual(error.data, {
+        _tag: "RelayError",
+        reason: "Unreachable",
+        sent: false,
+      });
       assert.include(error.message, "Nothing was sent");
       live.unreachable = false;
       yield* TestClock.adjust("1 minute");

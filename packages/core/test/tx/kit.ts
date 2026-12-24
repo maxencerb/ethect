@@ -71,7 +71,7 @@ export const scripted = (answers: Partial<Service> & { readonly account?: Addres
         return answers.submit?.(request) ?? unscripted("submit");
       }),
   };
-  return { asked, account, provide: Effect.provideService(Signer.Sender, service) };
+  return { asked, account, service, provide: Effect.provideService(Signer.Sender, service) };
 };
 
 /**
