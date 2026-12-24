@@ -29,6 +29,9 @@ export const start = Withdrawal.ether({ to: user, value: 1n });
 export const startToken = Withdrawal.erc20({ token: user, to: user, amount: 1n });
 export const status = (withdrawal: Withdrawal.Withdrawal) => Withdrawal.status(withdrawal);
 export const watch = (withdrawal: Withdrawal.Withdrawal) => Withdrawal.watch(withdrawal);
+export const statusFor = (withdrawal: Withdrawal.Withdrawal) =>
+  Withdrawal.status(withdrawal, { submitter: user });
+export const started = (receipt: Parameters<typeof Deposit.of>[1]) => Withdrawal.of(base, receipt);
 export const prove = (withdrawal: Withdrawal.Withdrawal, game: Withdrawal.Game) =>
   Withdrawal.prove(withdrawal, [game]);
 export const finalize = (withdrawal: Withdrawal.Withdrawal) =>

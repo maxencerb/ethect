@@ -21,6 +21,12 @@ export const deposited = Effect.gen(function* () {
   return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
 });
 expectType<Same<Needs<typeof deposited>, Signer.Signer | Signer.Sender | Transport.Chains>>();
+expectType<
+  Same<
+    Extract<Effect.Error<typeof deposited>, { readonly _tag: `Deposit${string}` }>,
+    Deposit.Missing | Deposit.Undelivered
+  >
+>();
 
 // @ts-expect-error Ethereum settles on no other chain
 Deposit.ether(mainnet, { to: user, value: 1n });
@@ -62,6 +68,11 @@ expectType<
     Withdrawal.NoGame | Withdrawal.Unsupported
   >
 >();
+
+// the proof of one account
+export const own = Withdrawal.status(withdrawal, { submitter: user });
+expectType<Same<Effect.Success<typeof own>, Withdrawal.Status>>();
+export const followed = Withdrawal.watch(withdrawal, { interval: "5 minutes", submitter: user });
 
 // a withdrawal is data: a field of a row
 export const Row = Schema.Struct({ user: Schema.String, withdrawal: Withdrawal.schema });
