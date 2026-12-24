@@ -247,9 +247,9 @@ processes that share a key, see [Two processes on one key](/guides/nonces/#when-
 
 ## A contract that refuses the second one
 
-All of the above is on your side. A contract can refuse a double payment itself: an order that it
-marks as paid, or an approval by signature, whose [nonce works once](/guides/signed-approvals/). The
-second transaction then reverts, and costs only its gas. When you write the contract, do this first.
+All of the above is on your side. A contract can refuse a double payment itself: it marks the order
+as paid, and the second transaction reverts. It costs only its gas. When you write the contract, do
+this first.
 
 ## Under the hood
 

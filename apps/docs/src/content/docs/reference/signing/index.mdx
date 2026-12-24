@@ -6,7 +6,7 @@ description: The signers of Signer, for a program that signs and sends nothing. 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 The [signers](/reference/signer/) of `Signer`, for a program that signs and sends nothing: a
-login, a permit, an order signed off-chain. Each is a `Layer` that provides `Signer.Signer`,
+login, an order signed off-chain. Each is a `Layer` that provides `Signer.Signer`,
 and no `Signer.Sender`. The program ships no nonce, gas, fee or submission.
 
 ```ts

@@ -64,8 +64,8 @@ and which signer is decided where the program runs: see the
   [Coinbase's passkey wallet](/guides/coinbase-wallet/) join the same list.
 - **Users sign in.** [`Siwe`](/guides/sign-in/) has the wallet sign a message, and your server
   checks it: the site, the times, the signature, and a nonce that works once.
-- **More than one signature.** [`Permit`](/reference/standards/permit/) is an approval by
-  signature, and [`Safe`](/guides/send-from-a-safe/) sends from a multisig.
+- **An account can be a contract.** [`Safe`](/guides/send-from-a-safe/) sends from a multisig, and a
+  [smart account](/guides/smart-accounts/) opens with a passkey, with its gas paid by you.
 
 ### Nothing hidden underneath
 
@@ -104,15 +104,18 @@ else is installed with it.
 | Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
 | Experimental | `@ethect/core/experimental` | [frame transactions](/guides/frame-transactions/), which no mainnet runs yet |
 
-Three things run in the tests:
+Four things run in the tests:
 
 - **A local node.** Every feature is tested against anvil.
 - **Other nodes.** The reads of the JSON-RPC layer have also been run against Geth, reth, Erigon,
   Nethermind and the clients of several other chains: see
   [the list](/rpc/#clients-it-has-been-run-against).
 - **Real wallets.** MetaMask, Rabby, Rainbow and Ambire run every night as extensions of a
-  browser: they connect, change chain, sign, send and batch. Hardware wallets, and extensions in
-  Firefox, are not part of it.
+  browser: they connect, change chain, sign, send and batch. What they do differently is on
+  [a page of its own](/guides/what-wallets-do/). Hardware wallets, and extensions in Firefox, are
+  not part of it.
+- **Whole apps.** The [example apps](/getting-started/examples/) run on local chains, those with a
+  page in Chromium.
 
 ## What it does not have
 

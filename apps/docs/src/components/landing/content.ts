@@ -98,6 +98,11 @@ export const starts = [
     href: "/guides/send-from-a-safe/",
   },
   {
+    title: "Pay the gas of your users",
+    detail: "Open an account with a finger or a face, and let a person with no ETH pay.",
+    href: "/guides/smart-accounts/",
+  },
+  {
     title: "Bridge to an L2",
     detail: "Deposit to Base, OP Mainnet or Unichain, and withdraw to Ethereum.",
     href: "/guides/bridge/",
@@ -120,14 +125,6 @@ export const limits = [
   {
     what: "Every chain",
     so: "[`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
-  },
-  {
-    what: "Blob transactions sent with a key",
-    so: 'They fail with `TxUnsupported`, reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes.',
-  },
-  {
-    what: "ERC-4337 accounts",
-    so: "A wallet that has one still works. [Frame transactions](/guides/frame-transactions/) (EIP-8141) are experimental.",
   },
   {
     what: "ZKsync transactions, and messages between two OP Stack chains",
@@ -156,7 +153,7 @@ export const entries = [
     path: `${pkg.name}/rpc`,
     title: "JSON-RPC",
     detail: "Call a node or wallet method directly with typed inputs and results.",
-    names: "161 methods · 5 subscriptions",
+    names: "170 methods · 5 subscriptions",
     href: "/rpc/",
   },
   {
@@ -180,6 +177,13 @@ export const entries = [
       "Resolve a name, look up an address or fetch an avatar. A missing record gives an empty Option.",
     names: "Ens",
     href: "/reference/ens/",
+  },
+  {
+    path: `${pkg.name}/erc4337`,
+    title: "Smart accounts",
+    detail: "Open an account with a passkey, and pay the gas of your users.",
+    names: "SmartAccount · Bundler · Paymaster · Passkey",
+    href: "/reference/erc4337/",
   },
   {
     path: `${pkg.name}/mnemonic`,
@@ -230,7 +234,7 @@ export const entries = [
     title: "WalletConnect",
     detail:
       "Let a wallet on a phone connect to your page. A package of its own, installed beside core.",
-    names: "WalletConnect · Relay",
+    names: "WalletConnect · Wallet · Relay",
     href: "/walletconnect/",
   },
 ] as const;

@@ -35,6 +35,9 @@ signer is decided where the program runs.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
   calls are one prompt on a wallet that batches, and one transaction from a key that delegates.
+- **Every wallet in one list.** `Wallets.all` puts the extensions of a browser, a phone
+  (WalletConnect), a passkey (Coinbase) and the Safe around the page side by side. The user picks one,
+  and the program is the same.
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
