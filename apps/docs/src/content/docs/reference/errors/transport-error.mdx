@@ -63,10 +63,10 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 | The error | Written as |
 | --- | --- |
 | an error page | `{ "_tag": "TransportError", "reason": { "_tag": "HttpStatus", "status": 502, "body": "Bad gateway" }, "message": "rpc.example.com answered with HTTP status 502" }` |
-| a node that is down | `{ "_tag": "TransportError", "reason": { "_tag": "Unreachable" }, "message": "The HTTP request to <redacted> failed" }` |
+| a node that is down | `{ "_tag": "TransportError", "reason": { "_tag": "Unreachable" }, "message": "The HTTP request to rpc.example.com failed" }` |
 
-- **`cause` is never written, and is absent once read.** It says what the HTTP client, the
-  socket and the system said, which can hold an internal address, such as
+- **`cause` is never written, and is absent once read.** It holds the messages of the HTTP
+  client, the socket and the system, which can contain an internal address, such as
   `connect ECONNREFUSED 10.0.0.7:8545`.
 - **The `body` of a `MalformedResponse` is written as JSON.** It is what the server sent.
 - **The message holds no secret when the URL is `Redacted`.** The host of a plain string URL is
