@@ -20,7 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import { quoted } from "../internal/quoted.ts";
+import { LONGEST, typed } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -118,9 +118,6 @@ const named = (character: string): string => {
  */
 const DISGUISED = /^.{0,3}?([^ -~]).{0,2}[0-9a-fA-F]{8}/u;
 
-/** The characters of an address. A longer text can be a private key: a message quotes none of it. */
-const LENGTH = 42;
-
 /** Why a value {@link read} refused is no address. */
 const refusal = (value: unknown): InvalidAddressError => {
   const because = (reason: InvalidAddressError["reason"], message: string) =>
@@ -132,8 +129,7 @@ const refusal = (value: unknown): InvalidAddressError => {
   if (value === "") {
     return because("Length", "An address is 0x and 40 characters, and this is empty");
   }
-  const isLong = value.length > LENGTH;
-  const shown = isLong ? `this text of ${value.length} characters` : quoted(value);
+  const shown = typed(value, LONGEST, "this");
   if (!value.startsWith("0x")) {
     const [, other] = DISGUISED.exec(value) ?? [];
     const why = other === undefined ? "" : `: it has ${named(other)}`;
@@ -154,7 +150,7 @@ const refusal = (value: unknown): InvalidAddressError => {
       )
     : because(
         "Length",
-        `An address has 40 characters after 0x, and ${isLong ? "this text" : shown} has ${digits.length}`,
+        `An address has 40 characters after 0x, and ${value.length > LONGEST ? "this text" : shown} has ${digits.length}`,
       );
 };
 
@@ -214,7 +210,7 @@ const wordOf = (name: string, value: Hex.Hex): Effect.Effect<Uint8Array, Hex.Inv
     ? Effect.fail(
         new Hex.InvalidHexError({
           value,
-          message: `Expected 32 bytes in ${name}, got ${quoted(value)}`,
+          message: `Expected 32 bytes in ${name}, got ${typed(value)}`,
         }),
       )
     : Effect.succeed(word);
