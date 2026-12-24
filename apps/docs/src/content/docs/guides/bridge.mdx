@@ -336,6 +336,21 @@ export const pay = (token: Address.Address, to: Address.Address, amount: bigint)
 To send all the ether of an account, leave its `maxFee` behind. See
 [`Fee`](/reference/op-stack/fee/).
 
+## Show a transfer from its hash
+
+A person opens the page on another device, with the hash of the first transaction.
+[`Deposit.describe`](/reference/op-stack/deposit/#describe) and
+[`Withdrawal.describe`](/reference/op-stack/withdrawal/#describe) say what it moved: ether, a token
+with its address on both chains, or a message. Neither asks a node.
+
+## Try it on your machine
+
+A week and two chains fit on a laptop. The
+[`bridge` example](https://github.com/maxencerb/ethect/tree/main/examples/bridge) runs on two local
+chains with the real contracts, and five buttons that move the clock, refuse a claim or pause the
+bridge. [`dev/`](https://github.com/maxencerb/ethect/tree/main/examples/bridge/dev) is what carries
+things between the two: take it for the tests of your own bridge.
+
 ## When something goes wrong
 
 | What happens | You get | Then |
