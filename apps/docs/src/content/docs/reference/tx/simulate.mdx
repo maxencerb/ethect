@@ -349,11 +349,11 @@ contracts take one from an account.
   [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
   `The call at index 1 reverted: Reverted without data (the node said: out of gas)`. The
   executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
-- **A token that returns nothing gives `true`.** USDT returns no data from `approve`, `transfer`
-  and `transferFrom`: [`Erc20`](/reference/standards/erc20/#a-token-that-returns-nothing) reads
-  it as success. An address with no code answers the same, so its code is asked, once per
-  address, for these calls alone. No code is an `AbiError`: a token that an earlier call of the
-  list creates, and that returns nothing, is one too.
+- **A token that returns nothing gives `true`.** `Tx.simulate` then asks for its code, once per
+  address, and fails with an `AbiError` where there is none. See [a token that returns
+  nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
+- **Such a token cannot be created in the same list.** It has no code before the calls, so the
+  simulation fails with an `AbiError`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.
 - **No call, no request.** `results` is empty.
@@ -369,7 +369,7 @@ contracts take one from an account.
 | `Tx.Unsupported` | `"simulation"` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `"simulation"` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
-| `AbiError` | | a call returned what its function does not. When it returned no data, there may be no contract at that address, or the function returns nothing and its ABI says otherwise |
+| `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 

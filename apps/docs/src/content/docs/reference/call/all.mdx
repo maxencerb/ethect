@@ -126,7 +126,8 @@ const balances = (tokens: ReadonlyArray<Address.Address>, user: Address.Address)
 
 ### A list in a record
 
-A value of a record may be a list of calls: a price beside the balances of many accounts.
+A value of a record may be a list of calls: the supply of a token beside the balances of its
+holders.
 
 ```ts {5-6}
 import { Call, Erc20, type Address } from "@ethect/core";
@@ -139,9 +140,8 @@ const holdings = (token: Address.Address, users: ReadonlyArray<Address.Address>)
 // Effect<{ readonly supply: bigint; readonly balances: ReadonlyArray<bigint> }, …>
 ```
 
-The calls of the list are read with the others, at one block. `Effect.all` around several
-`Call.all` does not promise that. A list goes one level deep, and holds calls: another
-`Call.all`, or any other effect, does not compile there.
+The list is read with the other calls, as if each had its own key. It holds calls only: a list,
+a `Call.all` or another effect inside it does not compile.
 
 ### Each call with its own outcome
 

@@ -60,6 +60,8 @@ export const depositCalls = (usdc: Address.Address, vault: Address.Address, user
   `yield*` is `await`.
 - **Give `from`.** Every contract sees it as `msg.sender`. Without it the sender is the zero
   address.
+- **USDT works too.** Its `approve` returns nothing, and the simulation gives `true`. See [a token
+  that returns nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
 
 With viem, `simulateContract` runs one call: a deposit that needs an approval reverts there.
 `simulateCalls` runs several, and only on a node that serves `eth_simulateV1`.
@@ -172,8 +174,6 @@ export const send = (usdc: Address.Address, vault: Address.Address, user: Addres
 ```
 
 - **The gas is optional.** Without `fields`, `Tx.send` estimates it.
-- **Any token works.** USDT returns nothing from `approve`, and `Erc20` reads that as `true`:
-  see [a token that returns nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
 - **The chain moves between the two.** A simulation is about the block it ran on. In a vault
   that accrues interest, the same deposit gives a little less one block later.
 

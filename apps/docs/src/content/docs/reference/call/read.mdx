@@ -200,7 +200,7 @@ or one under `Call.rule(fn, false)`, is read past the cache at every block. A re
 | [`Revert.Panic`](/reference/revert/#panic-codes) | an assertion, an overflow, a division by zero |
 | [`Revert.Unknown`](/reference/revert/#what-is-unknown) | the call reverted with data the function does not declare, or with none |
 | [`AbiError`](/reference/errors/abi-error/) | an argument is not a value its type takes: nothing was sent |
-| `AbiError` | nothing came back and the function returns a value: there may be no contract at that address, or the function returns nothing |
+| `AbiError` | nothing came back and the function returns a value: there may be no contract at that address, or the one there does not return what the ABI says |
 | `AbiError` | what came back is not the encoding of what the function returns |
 | the error of a [type of your own](/reference/abi/#abimaporfail) | it refuses an argument, and nothing was sent, or what came back |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered with an error that is not a revert |
