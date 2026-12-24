@@ -25,6 +25,11 @@ export const waitWith = <const Errors extends ReadonlyArray<new (value: any) => 
   errors: Errors,
 ) => Deposit.wait(deposits, { errors });
 
+export const moved = (receipt: Parameters<typeof Deposit.of>[1]) => Deposit.describe(base, receipt);
+export const transactions = (receipt: Parameters<typeof Deposit.of>[1]) =>
+  Deposit.transactions(base, receipt);
+export const askAgain = (error: Deposit.Undelivered) => Deposit.retry(error);
+
 export const start = Withdrawal.ether({ to: user, value: 1n });
 export const startToken = Withdrawal.erc20({ token: user, to: user, amount: 1n });
 export const status = (withdrawal: Withdrawal.Withdrawal) => Withdrawal.status(withdrawal);
@@ -32,6 +37,10 @@ export const changes = (withdrawal: Withdrawal.Withdrawal) => Withdrawal.changes
 export const statusFor = (withdrawal: Withdrawal.Withdrawal) =>
   Withdrawal.status(withdrawal, { submitter: user });
 export const started = (receipt: Parameters<typeof Deposit.of>[1]) => Withdrawal.of(base, receipt);
+export const delays = Withdrawal.delays(base);
+export const movedBack = (withdrawal: Withdrawal.Withdrawal) => Withdrawal.describe(withdrawal);
+export const askEthereumAgain = (undelivered: Withdrawal.Undelivered) =>
+  Withdrawal.retry(undelivered);
 export const prove = (withdrawal: Withdrawal.Withdrawal, game: Withdrawal.Game) =>
   Withdrawal.prove(withdrawal, [game]);
 export const finalize = (withdrawal: Withdrawal.Withdrawal) =>
@@ -41,8 +50,9 @@ export const withFields = <const Fields extends Schema.Struct.Fields>(fields: Fi
   Schema.Struct({ ...fields, withdrawal: Withdrawal.schema });
 
 export const estimate = Fee.estimate(ether, { from: user });
-export const estimateOf = <A, E, F>(call: Parameters<typeof Fee.estimate<A, E, F>>[0]) =>
-  Fee.estimate(call, { from: user });
+export const estimateAll = Fee.estimate([token, ether], { from: user });
+export const estimateOf = <const Calls extends Parameters<typeof Fee.estimate>[0]>(calls: Calls) =>
+  Fee.estimate(calls, { from: user });
 export const paid = Fee.paid;
 
 export const portal = OptimismPortal(base.opStack.portal);

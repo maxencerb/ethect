@@ -15,15 +15,17 @@ export const depositsOf = (
   receipt: Parameters<typeof Deposit.of>[1],
 ) => Deposit.of(chain, receipt);
 export const arrived = (deposits: ReturnType<typeof depositsOf>) => Deposit.wait(deposits);
+export const movedBy = (...args: Parameters<typeof Deposit.describe>) => Deposit.describe(...args);
+export const askAgain = (error: Deposit.Undelivered) => Deposit.retry(error);
 export const status = (withdrawal: Withdrawal.Withdrawal) => Withdrawal.status(withdrawal);
 export const prove = (withdrawal: Withdrawal.Withdrawal, game: Withdrawal.Game) =>
   Withdrawal.prove(withdrawal, [game]);
 export const finalize = (withdrawal: Withdrawal.Withdrawal, proof: Withdrawal.Proof) =>
   Withdrawal.finalize(withdrawal, proof);
 export const Row = Schema.Struct({ id: Schema.String, withdrawal: Withdrawal.schema });
-export const estimateOf = <A, E, F>(
-  call: Parameters<typeof Fee.estimate<A, E, F>>[0],
+export const estimateOf = <const Calls extends Parameters<typeof Fee.estimate>[0]>(
+  calls: Calls,
   from: Parameters<typeof MintableErc20>[0],
-) => Fee.estimate(call, { from });
+) => Fee.estimate(calls, { from });
 export const portalAt = (address: Parameters<typeof OptimismPortal>[0]) => OptimismPortal(address);
 export const l1Fee = GasPriceOracle.getL1Fee("0x12");
