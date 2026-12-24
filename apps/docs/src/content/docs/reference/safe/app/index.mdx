@@ -28,6 +28,7 @@ const App = Signer.connected().pipe(
 | --- | --- | --- |
 | [`SafeApp.layer(options?)`](/reference/safe/app/layer/) | layer | Connects your page to the Safe\{Wallet} page that shows it in a frame. |
 | [`SafeApp.wallets`](/reference/safe/app/wallets/) | layer | The Safe around the page, as a wallet of the list. |
+| [`SafeApp.id`](/reference/safe/app/wallets/#its-id) | constant | `"safe"`, the `id` of that wallet. |
 | [`SafeApp.info`](/reference/safe/app/info/) | effect | The Safe: its owners, its threshold, whether whoever looks can sign. |
 | [`SafeApp.balances(options?)`](/reference/safe/app/info/#balances) | function | What the Safe holds, and what it is worth. |
 | [`SafeApp.status(pending)`](/reference/safe/app/status/) | function | Where what was submitted stands, and who has signed. |

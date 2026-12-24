@@ -52,7 +52,7 @@ anvil("CoinbaseWallet", (it) => {
       yield* Effect.gen(function* () {
         assert.deepStrictEqual(yield* connect, {
           status: "connected",
-          wallet: "com.coinbase.keys",
+          wallet: CoinbaseWallet.id,
           accounts: [alice],
           chainId: local.id,
         });

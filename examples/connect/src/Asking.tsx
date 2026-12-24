@@ -40,6 +40,6 @@ export function Asking({ wallet, connecting }: Props) {
   }
   if (blocked) return <button onClick={() => run(blocked.open)}>Open Coinbase Wallet</button>;
   // The code takes a moment to be made.
-  if (connecting && wallet.id === "walletConnect") return <p role="status">One moment…</p>;
+  if (connecting && wallet.id === WalletConnect.id) return <p role="status">One moment…</p>;
   return <p role="status">Confirm in {wallet.name}</p>;
 }

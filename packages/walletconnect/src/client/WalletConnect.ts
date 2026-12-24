@@ -23,7 +23,7 @@ export type { Account } from "../protocol/namespaces.ts";
 export { link } from "./link.ts";
 export { reasonOf } from "./provider.ts";
 export { WalletConnect } from "./service.ts";
-export { wallets } from "./wallets.ts";
+export { id, wallets } from "./wallets.ts";
 
 /** What a session allows, as it stands now: the wallet can change it. */
 export interface Approved {

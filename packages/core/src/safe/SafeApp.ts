@@ -38,7 +38,7 @@ import type * as Safe from "./Safe.ts";
 
 export { SafeAppError as Error } from "../internal/safeAppError.ts";
 export { type Around, SafeApp } from "./app/service.ts";
-export { wallets } from "./app/wallets.ts";
+export { id, wallets } from "./app/wallets.ts";
 
 /** Who may be the page around, and how long it has to say that it is a Safe. */
 export interface Options {

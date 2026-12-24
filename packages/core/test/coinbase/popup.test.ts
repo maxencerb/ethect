@@ -129,7 +129,7 @@ describe("CoinbaseWallet.wallets", () => {
     Effect.gen(function* () {
       yield* browser();
       const [wallet, ...others] = yield* listed;
-      assert.deepInclude(wallet, { id: "com.coinbase.keys", name: "Coinbase Wallet" });
+      assert.deepInclude(wallet, { id: CoinbaseWallet.id, name: "Coinbase Wallet" });
       assert.isUndefined(wallet!.host);
       assert.deepStrictEqual(others, []);
     }),

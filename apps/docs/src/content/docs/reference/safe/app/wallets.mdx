@@ -49,6 +49,18 @@ const Safe = SafeApp.wallets.pipe(
 | is a Safe, or has not said yet | `[{ id: "safe", name: "Safe", host: true, provider }]` |
 | is anything else, or there is none | `[]` |
 
+### Its id
+
+`SafeApp.id` is `"safe"`: to know the Safe in a list, or in the state of a connection.
+
+```ts {5}
+import type { Connection } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+const sent = (connection: Connection.Connected) =>
+  connection.wallet === SafeApp.id ? "Waiting for the owners…" : "Sent";
+```
+
 ## What it answers
 
 The wallet says what [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) says, so the rest of the

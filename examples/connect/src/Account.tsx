@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { type FormEvent, useState } from "react";
 import { Address, Amount, Connection, Signer, Tx, type Wallets } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
 import { Asking } from "./Asking.tsx";
 import { type Failure, inWords } from "./errors.ts";
 import { chain, run, type Services } from "./ethect.ts";
@@ -36,7 +37,7 @@ export function Account({ connection, wallets, onChange }: Props) {
         value: yield* Amount.parse(amount, 18),
       });
       setAsking(false);
-      setStatus(id === "safe" ? "Waiting for the owners of the Safe…" : "Sent…");
+      setStatus(id === SafeApp.id ? "Waiting for the owners of the Safe…" : "Sent…");
       yield* Tx.wait(pending);
       return `Paid ${amount} ether`;
     });

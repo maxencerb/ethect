@@ -16,6 +16,7 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
 ```
 
 - `CoinbaseWallet.blocked` gives the request whose popup the browser refused, for a button that opens it.
+- `CoinbaseWallet.id` is the `id` of this wallet in a list.
 - `CoinbaseWallet.provider` is the EIP-1193 provider alone.
 - A connection the user gives up, by picking another wallet, closes the popup. So does a sign-in given up at its signature. A transaction that waits in the same popup keeps it open.
 - Its tests run against a popup of ours, not against the real wallet: try it with a real account before you ship.

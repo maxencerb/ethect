@@ -315,7 +315,7 @@ export function Asking({ wallet, connecting }: { wallet: Wallets.Wallet; connect
   // The browser blocked the popup: it lets one through from a click.
   if (blocked) return <button onClick={() => void run(blocked.open)}>Open Coinbase Wallet</button>;
   // The code takes a moment to be made.
-  if (connecting && wallet.id === "walletConnect") return <p>One moment…</p>;
+  if (connecting && wallet.id === WalletConnect.id) return <p>One moment…</p>;
   return <p>Confirm in {wallet.name}</p>;
 }
 ```
