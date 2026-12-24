@@ -6,7 +6,7 @@
  *                         its own `disconnect`, `forget` or `cancel` that still runs, from an
  *                         earlier click, is waited for
  *                         the wallet's provider, eth_requestAccounts or the `accounts` request
- *                         it is given, eth_chainId
+ *                         it is given, eth_chainId. An account change meanwhile is heard
  *                           accounts → connected. Its events are listened to. The wallet before is
  *                             let go, and its own `disconnect` runs, and not its `forget`: nobody
  *                             waits for it
@@ -65,10 +65,17 @@ import {
   restored,
   type State,
 } from "./state.ts";
-import { type Answer, answer, type Asks, over, soonChainId, switchTo } from "./wallet.ts";
+import {
+  accountsOf,
+  type Answer,
+  answer,
+  type Asks,
+  over,
+  soonChainId,
+  switchTo,
+} from "./wallet.ts";
 
-// An event carries what the request of the same name answers.
-const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
+// `chainChanged` carries what the request of the chain answers.
 const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
 
 /**
@@ -233,7 +240,7 @@ export const layer = (
        */
       const open = Effect.fnUntraced(function* (
         wallet: Listed,
-        { provider, connected }: Answer,
+        { provider, connected, last }: Answer,
         from: (now: Kept) => Kept | undefined,
       ) {
         const session: Open = {
@@ -261,6 +268,9 @@ export const layer = (
         yield* Effect.forEach(others, ([id, found]) => end("replaced", id, found), {
           discard: true,
         });
+        // Said since it answered, and before this session listened.
+        const accounts = last();
+        if (accounts !== connected.accounts) yield* holds(session)(accounts);
         return true;
       }, Effect.uninterruptible);
 
@@ -344,7 +354,7 @@ export const layer = (
        */
       const ask = <E>(
         wallet: Listed,
-        given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
+        given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E, Scope.Scope>,
         over?: { readonly from: Reconnecting; readonly settled: Disconnected },
       ) => {
         let asking: Asking | undefined;
@@ -381,7 +391,7 @@ export const layer = (
                     // Overtaken by another wallet: as interrupted, which it is about to be.
                     (opened) => (opened ? Effect.succeed(answer.connected) : Effect.interrupt),
                   ),
-              ),
+              ).pipe(Effect.scoped),
             ),
           // It answered, or was given up: the state it had, unless another wallet is asked by now.
           () => change((now) => (now.asking === asking ? { ...now, asking: undefined } : now)),

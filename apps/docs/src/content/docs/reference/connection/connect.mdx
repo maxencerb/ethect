@@ -165,6 +165,9 @@ for now: a wallet that loads an SDK does it at this point.
 - **One wallet at a time.** When a wallet is connected, the one before is no longer listened to, and
   its own `disconnect` runs. Nobody waits for it. An extension keeps the permission it gave. A session
   with a phone is over: going back to it takes a new code.
+- **An account changed meanwhile is the one connected.** The user may pick another account after the
+  wallet gave its accounts and before it said its chain. The state has the accounts the wallet said
+  last. If they take every account away, the wallet gave no account.
 - **`reconnect` is one for all who ask.** Several calls at once share one reconnection, and
   get the same state. A caller that gives up does not stop it: a component that mounts twice
   reconnects once.
@@ -218,9 +221,10 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
     <Case when="no account" gives="the state it had" fails='`SignerError` `"Unauthorized"`' />
     <Case when="interrupted, or another wallet is picked, before that answer" gives="the state it had">the wallet's own `cancel` runs</Case>
+    <Request to="program">listens to `accountsChanged`: what it says replaces that answer</Request>
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
-    <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
+    <Request to="program">listens to `chainChanged` and `disconnect` on that provider too</Request>
     <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs. Its `forget` does not</Request>
   </Phase>
   <Phase when="`reconnect`">

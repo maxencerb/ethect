@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type Address,
@@ -274,6 +274,102 @@ describe("Connection.connect", () => {
       const state = yield* Connection.connect(wallet.wallet);
       assert.deepStrictEqual(state, connectedTo("test.wallet", [bob, alice]));
       assert.deepStrictEqual(yield* listening(wallet), [1, 1, 1]);
+    }).pipe(app(), node()),
+  );
+});
+
+describe("Connection: a user who changes account before the wallet said its chain", () => {
+  const attempts = { connect: Connection.connect, reconnect: () => Connection.reconnect };
+
+  it.effect.each(["connect", "reconnect"] as const)("is followed, by %s", (name) =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ accounts: [alice, bob], silent: ["eth_chainId"] });
+      yield* Effect.gen(function* () {
+        const states = yield* watched;
+        const connecting = yield* Effect.forkChild(attempts[name](wallet.wallet));
+        yield* turn;
+        yield* wallet.setAccounts([carol]);
+        yield* wallet.setAccounts([bob, alice]);
+        yield* wallet.unlock;
+        const state = connectedTo("test.wallet", [bob, alice]);
+        assert.deepStrictEqual(yield* Fiber.join(connecting), state);
+        assert.deepStrictEqual(yield* Connection.get, state);
+        yield* turn;
+        // the page is never told of the accounts before
+        assert.deepStrictEqual(states.slice(1), name === "connect" ? [states[1], state] : [state]);
+        assert.deepStrictEqual(yield* listening(wallet), [1, 1, 1]);
+        const accounts = name === "connect" ? "eth_requestAccounts" : "eth_accounts";
+        assert.deepStrictEqual(yield* requests(wallet), [accounts, "eth_chainId"]);
+      }).pipe(
+        app(name === "reconnect" ? { initial: stored } : undefined, Wallets.of([wallet.wallet])),
+      );
+    }).pipe(node()),
+  );
+
+  it.effect("has no connection when they take every account away", () =>
+    Effect.gen(function* () {
+      for (const name of ["connect", "reconnect"] as const) {
+        const wallet = yield* testWallet({ silent: ["eth_chainId"] });
+        yield* Effect.gen(function* () {
+          const connecting = yield* Effect.forkChild(Effect.result(attempts[name](wallet.wallet)));
+          yield* turn;
+          yield* wallet.setAccounts([]);
+          yield* wallet.unlock;
+          const ended = yield* Fiber.join(connecting);
+          if (name === "connect") {
+            assert.isTrue(Result.isFailure(ended));
+            assert.deepInclude(Result.isFailure(ended) && ended.failure, {
+              reason: "Unauthorized",
+              message: "The wallet gave no account",
+            });
+          } else {
+            assert.deepStrictEqual(ended, Result.succeed(disconnected));
+          }
+          assert.deepStrictEqual(yield* Connection.get, disconnected);
+          assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
+        }).pipe(
+          app(name === "reconnect" ? { initial: stored } : undefined, Wallets.of([wallet.wallet])),
+        );
+      }
+    }).pipe(node()),
+  );
+
+  it.effect("is followed up to the moment the connection listens itself", () =>
+    Effect.gen(function* () {
+      for (const accounts of [[bob], []]) {
+        const provider = scripted({
+          eth_requestAccounts: gives([alice]),
+          eth_chainId: gives("0x1"),
+        });
+        let listeners = 0;
+        const late: Eip1193.Provider = {
+          request: (args) => provider.request(args),
+          on: (event, listener) => {
+            // the last event before the listener of the connection is there
+            if (event === "accountsChanged" && ++listeners === 2) provider.emit(event, accounts);
+            provider.on(event, listener);
+          },
+          removeListener: (event, listener) => provider.removeListener(event, listener),
+        };
+        yield* Connection.connect(listed("late.wallet", late));
+        const state = yield* Connection.get;
+        assert.deepStrictEqual(
+          state,
+          accounts.length === 0 ? disconnected : connectedTo("late.wallet", [bob]),
+        );
+        assert.strictEqual(provider.listenerCount("accountsChanged"), accounts.length);
+      }
+    }).pipe(app()),
+  );
+
+  it.effect("is listened to no more once the attempt is given up", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ silent: ["eth_chainId"] });
+      const connecting = yield* Effect.forkChild(Connection.connect(wallet.wallet));
+      yield* turn;
+      assert.deepStrictEqual(yield* listening(wallet), [1, 0, 0]);
+      yield* Fiber.interrupt(connecting);
+      assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
     }).pipe(app(), node()),
   );
 });
