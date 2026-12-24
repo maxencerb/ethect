@@ -207,6 +207,7 @@ await program(VAULT).pipe(Effect.provide(Pushed), Effect.runPromise);
 | `fromBlock` | The events since that block come first, then the new ones. None comes twice |
 | `maxRange: 10_000` | No request for past events asks for more blocks |
 | `confirmations: 5` | An event is given once five blocks follow its own. A shallower reorg is never seen |
+| `confirmations: "finalized"` | An event is given once its block is final. No reorg is ever seen |
 | `args` | As for `Ev.logs`: values of the indexed fields |
 
 Without `confirmations`, a reorg can take back an event you were given. It then comes again

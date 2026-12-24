@@ -135,6 +135,8 @@ is ever taken back**. The code above is the whole indexer.
 
 The price is to be that many blocks behind the chain: about thirteen minutes on Ethereum.
 
+`confirmations: "finalized"` leaves the number to the node, on a chain that has final blocks.
+
 ## Reorgs, the fast way
 
 Without `confirmations`, a deposit is saved as soon as its block exists. A reorg can then
