@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Address } from "@ethect/core";
-import { exact, parse, percent, show } from "./amounts.ts";
 import type { useActivity } from "./activity.ts";
+import { exact, parse, percent, show } from "./amounts.ts";
 import { deposit, withdraw } from "./deposit.ts";
 import type { Position, VaultInfo } from "./vaults.ts";
 

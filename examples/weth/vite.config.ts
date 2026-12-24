@@ -1,5 +1,5 @@
-import { devnet } from "@ethect/examples-devnet/vite";
 import { defineConfig } from "vite-plus";
+import { devnet } from "@ethect/examples-devnet/vite";
 
 export default defineConfig({
   plugins: [devnet()],

@@ -2,7 +2,7 @@ import { Effect, Stream } from "effect";
 import { Address, type Call, Connection, type Tx, Wallets } from "@ethect/core";
 import { parse, show } from "./amounts.ts";
 import { run } from "./ethect.ts";
-import { balances, unwrap, wrap } from "./weth.ts";
+import { balances, DECIMALS, unwrap, wrap } from "./weth.ts";
 
 const element = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const form = element<HTMLFormElement>("form");
@@ -18,7 +18,7 @@ const inWords = (error: Tx.Failure<never> | Call.Error): string => {
     case "TransportError":
       return "The network does not answer. Try again in a moment";
     default:
-      // Each wallet has its own code for it, and most have these words.
+      // Until the library has a reason for it: each wallet has its own code, and most these words.
       return /insufficient funds/i.test(error.message)
         ? "Keep some ether to pay for the gas"
         : error.message;
@@ -63,8 +63,8 @@ run(
 run(
   Stream.runForEach(balances, (held) =>
     Effect.sync(() => {
-      element("ether").textContent = held === "offline" ? "…" : show(held.ether);
-      element("weth").textContent = held === "offline" ? "…" : show(held.weth);
+      element("ether").textContent = held === "offline" ? "…" : show(held.ether, DECIMALS);
+      element("weth").textContent = held === "offline" ? "…" : show(held.weth, DECIMALS);
       element("network").hidden = held !== "offline";
     }),
   ),
@@ -72,7 +72,7 @@ run(
 
 form.onsubmit = (event) => {
   event.preventDefault();
-  const typed = parse(amount.value);
+  const typed = parse(amount.value, DECIMALS);
   if (typed === undefined) return say(`"${amount.value}" is not an amount of ether`);
   const action = event.submitter?.getAttribute("value") === "unwrap" ? unwrap(typed) : wrap(typed);
   run(

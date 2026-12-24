@@ -1,6 +1,6 @@
-import { devnet } from "@ethect/examples-devnet/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { devnet } from "@ethect/examples-devnet/vite";
 
 export default defineConfig({
   plugins: [react(), devnet()],

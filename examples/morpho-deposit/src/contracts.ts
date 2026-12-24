@@ -10,8 +10,8 @@ export const VAULTS = [
 /** Takes a permit and a deposit in one transaction. */
 export const VAULT_BUNDLES = Address.makeUnsafe("0x02912516d49dE997db75B9D7858faAE59209650B");
 
-/** An ERC-20 whose `approve` may answer nothing, as the one of USDT does. */
-export const Token = Contract.extend(
+// Until `Erc20` reads the `approve` of USDT, which answers nothing.
+export const AnyToken = Contract.extend(
   Erc20,
   Abi.parse(["function approve(address spender, uint256 value)"]),
 );

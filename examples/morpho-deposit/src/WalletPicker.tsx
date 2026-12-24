@@ -27,7 +27,7 @@ export function WalletPicker({ connection }: { readonly connection: Connection.S
     );
   return (
     <div className="wallets">
-      {wallets.length === 0 && <p>Install a wallet to deposit.</p>}
+      {wallets.length === 0 && <p>Install a wallet to begin.</p>}
       {wallets.map((wallet) => (
         <button key={wallet.id} onClick={() => connect(wallet)}>
           {wallet.icon && <img src={wallet.icon} alt="" />}

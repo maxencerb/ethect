@@ -15,6 +15,9 @@ import { show } from "./amounts.ts";
 
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 
+/** Of ether, and of wrapped ether. */
+export const DECIMALS = 18;
+
 // An ERC-20 with two functions more.
 const Weth = Contract.extend(
   Erc20,
@@ -40,6 +43,8 @@ const follow = (
   account: Address.Address,
 ): Stream.Stream<Balances | "offline", never, Transport.Transport | Call.Reader> =>
   Block.watch.pipe(
+    // A page that slept finds every block it missed: the last one is enough.
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
     Stream.mapEffect(() => balancesOf(account)),
     Stream.catch(() =>
       Stream.concat(
@@ -57,15 +62,15 @@ const follow = (
 export const wrap = (amount: bigint) =>
   Effect.gen(function* () {
     const { ether } = yield* balancesOf(yield* Signer.address);
-    if (amount > ether) return `You hold ${show(ether)} ether only`;
+    if (amount > ether) return `You hold ${show(ether, DECIMALS)} ether only`;
     yield* Weth(WETH).deposit().pipe(Tx.value(amount), Tx.send);
-    return `Wrapped ${show(amount)} ether`;
+    return `Wrapped ${show(amount, DECIMALS)} ether`;
   });
 
 export const unwrap = (amount: bigint) =>
   Effect.gen(function* () {
     const { weth } = yield* balancesOf(yield* Signer.address);
-    if (amount > weth) return `You hold ${show(weth)} wrapped ether only`;
+    if (amount > weth) return `You hold ${show(weth, DECIMALS)} wrapped ether only`;
     yield* Weth(WETH).withdraw(amount).pipe(Tx.send);
-    return `Unwrapped ${show(amount)} ether`;
+    return `Unwrapped ${show(amount, DECIMALS)} ether`;
   });

@@ -10,6 +10,12 @@ const Sent = Schema.Struct({
 });
 export type Sent = typeof Sent.Type;
 
+/** What the page is doing: `signing` waits for the user, `pending` for a block. */
+export type Progress =
+  | { readonly status: "signing"; readonly doing: string }
+  | ({ readonly status: "pending" } & Sent);
+export type Tell = (progress: Progress) => void;
+
 const Text = Schema.fromJsonString(Schema.toCodecJson(Sent));
 
 // One per account: a batch is only known to the wallet of the account that sent it.
@@ -29,8 +35,9 @@ export const kept = (account: Address.Address) =>
 export const isOf = (account: Address.Address, changed: string | null) => changed === key(account);
 
 /**
- * Another wallet than the one that took the batch: it cannot say, and the batch may be mined. One
- * that never heard of batches says so in its own way.
+ * Another wallet than the one that took the batch: it cannot say, and the batch may be mined.
+ * Until the library says `UnknownBatch` for it too: one that never heard of batches refuses the
+ * method.
  */
 export const isUnknown = (error: unknown) => {
   if (!(error instanceof Signer.Error)) return false;
@@ -41,7 +48,7 @@ export const isUnknown = (error: unknown) => {
   );
 };
 
-/** What a deposit or a withdrawal may revert with: known here, so that a reload knows them too. */
+/** What it may revert with: known here, so that a reload knows them too. */
 const errors = [
   Vault.AllCapsReached,
   Vault.NotEnoughLiquidity,
@@ -59,10 +66,4 @@ export const settle = ({ pending }: Sent) =>
       while: (error) => !Tx.isOutcome(error) && !isUnknown(error),
       schedule: Schedule.spaced("3 seconds"),
     }),
-    Effect.tap(() => Effect.sync(() => forget(pending.from))),
-    Effect.tapError((error) =>
-      Effect.sync(() => {
-        if (Tx.isOutcome(error)) forget(pending.from);
-      }),
-    ),
   );

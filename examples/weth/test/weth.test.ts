@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
+import { describe } from "vite-plus/test";
 import { Erc20 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
-import { describe } from "vite-plus/test";
 
 const fork = process.env["MAINNET_RPC_URL"];
 const test = appTest(fileURLToPath(new URL("..", import.meta.url)), fork ? { fork } : {});
@@ -25,7 +25,7 @@ const submit = async ({ page }: App, amount: string, button: "Wrap" | "Unwrap") 
 describe.concurrent("weth", () => {
   test("wraps, unwraps, and shows both balances", async ({ app }) => {
     await connect(app);
-    await expect(app.page.locator("#ether")).toHaveText("10000");
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
     await expect(app.page.locator("#weth")).toHaveText("0");
 
     await submit(app, "1.5", "Wrap");
@@ -53,12 +53,12 @@ describe.concurrent("weth", () => {
 
   test("refuses what is no amount, and more than the account holds", async ({ app }) => {
     await connect(app);
-    for (const typed of ["", "abc", "0", "-1", "1,5", "0.0000000000000000001"]) {
+    for (const typed of ["", "abc", "0", "-1", "1,5", "1e3", "0.0000000000000000001"]) {
       await submit(app, typed, "Wrap");
       await expect(status(app)).toHaveText(`"${typed}" is not an amount of ether`);
     }
     await submit(app, "10001", "Wrap");
-    await expect(status(app)).toHaveText("You hold 10000 ether only");
+    await expect(status(app)).toHaveText("You hold 10,000 ether only");
     await submit(app, "1", "Unwrap");
     await expect(status(app)).toHaveText("You hold 0 wrapped ether only");
   });
@@ -85,7 +85,7 @@ describe.concurrent("weth", () => {
     await app.run(app.wallets.plain.setAccounts([carol!]));
     await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
     await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: 10n ** 18n }));
-    await expect(app.page.locator("#ether")).toHaveText("10001");
+    await expect(app.page.locator("#ether")).toHaveText("10,001");
   });
 
   test("waits for a node that is down, and goes on when it is back", async ({ app }) => {
@@ -93,7 +93,7 @@ describe.concurrent("weth", () => {
     await connect(app);
     await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
     app.node("up");
-    await expect(app.page.locator("#ether")).toHaveText("10000");
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
     await expect(app.page.getByRole("alert")).toBeHidden();
   });
 
@@ -103,12 +103,12 @@ describe.concurrent("weth", () => {
     await connect(app);
     await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
     app.node("up");
-    await expect(app.page.locator("#ether")).toHaveText("10000");
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
   });
 
   test("says that a node asks for less, when it answers 429", async ({ app }) => {
     await connect(app);
-    await expect(app.page.locator("#ether")).toHaveText("10000");
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
     app.node("busy");
     await submit(app, "1", "Wrap");
     await expect(status(app)).toHaveText(/The network does not answer/);

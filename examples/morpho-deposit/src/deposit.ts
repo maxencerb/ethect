@@ -1,16 +1,9 @@
 import { Effect, Option } from "effect";
 import { Abi, type Address, Call, Fn, Signature, Signer, Tx } from "@ethect/core";
 import { show } from "./amounts.ts";
-import { Permit, Token, Vault, VAULT_BUNDLES, VaultBundles } from "./contracts.ts";
-import { keep, settle } from "./pending.ts";
+import { AnyToken, Permit, Vault, VAULT_BUNDLES, VaultBundles } from "./contracts.ts";
+import { settle, type Tell } from "./pending.ts";
 import type { Position, VaultInfo } from "./vaults.ts";
-
-/** What the page is doing: `signing` waits for the user, `pending` for a block. */
-export interface Progress {
-  readonly status: "signing" | "pending";
-  readonly doing: string;
-}
-type Tell = (progress: Progress) => void;
 
 /** One signature, then its block. */
 const sign = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(
@@ -23,8 +16,7 @@ const sign = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(
     tell({ status: "signing", doing });
     const pending = yield* Tx.submit(calls, { from });
     const sent = { doing, done, pending };
-    keep(sent);
-    tell({ status: "pending", doing });
+    tell({ status: "pending", ...sent });
     yield* settle(sent);
     return done;
   });
@@ -32,7 +24,7 @@ const sign = <const C extends ReadonlyArray<Call.Call<unknown, unknown>>>(
 /** Deposits, in as few signatures as the wallet and the token allow. Gives what to tell the user. */
 export const deposit = (vault: VaultInfo, amount: bigint, from: Address.Address, tell: Tell) =>
   Effect.gen(function* () {
-    const token = Token(vault.asset);
+    const token = AnyToken(vault.asset);
     const amountText = `${show(amount, vault.decimals)} ${vault.symbol}`;
     const options = {
       from,
@@ -66,10 +58,8 @@ export const deposit = (vault: VaultInfo, amount: bigint, from: Address.Address,
       return yield* sign([put], options, tell);
     });
 
-    const plan = yield* Tx.plan([...approvals, put], { from });
-    if (plan.length > 1) return yield* oneByOne;
     return yield* sign([...approvals, put], options, tell).pipe(
-      // It could have batched, and will not: the user declined the upgrade of their account.
+      // The wallet runs one call at a time, or its user declined the upgrade of their account.
       Effect.catchTag("TxUnsupported", () => oneByOne),
     );
   });
@@ -80,7 +70,7 @@ const permitOf = (asset: Address.Address, owner: Address.Address) =>
     const { nonce, version, name, chainId, now } = yield* Call.all({
       nonce: Fn.optional(Permit.nonces)(owner).at(asset),
       version: Fn.optional(Permit.version)().at(asset),
-      name: Token(asset).name(),
+      name: AnyToken(asset).name(),
       chainId: Call.chainId,
       now: Call.timestamp,
     });
@@ -123,6 +113,7 @@ const withPermit = (
       },
       { from: options.from },
     );
+    // Until the library has the permits of tokens (EIP-2612): the signature in three parts.
     const { r, s, yParity } = yield* Signature.fromHex(signature);
     const data = yield* Abi.encode(
       [Abi.uint256, Abi.uint8, Abi.uint256, Abi.uint256],

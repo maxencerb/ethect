@@ -39,6 +39,7 @@ export const inWords = (error: Failure): string => {
     case "TxReverted":
       return reverted(error.reason) ?? "The transaction failed, and nothing was moved";
     case "TxDropped":
+      // Until the library tells a transaction that was sped up from one that is gone.
       return error.replacedBy === undefined
         ? "The transaction is gone: replaced, or never included. Look at your wallet before you try again"
         : "You replaced the transaction in your wallet. Nothing was moved";
@@ -52,7 +53,7 @@ export const inWords = (error: Failure): string => {
         case "Unauthorized":
           return "Your wallet is on another account now. Try again";
         default:
-          // Each wallet has its own code for it, and most have these words.
+          // Until the library has a reason for it: each wallet has its own code, and most these words.
           return /insufficient funds/i.test(error.message)
             ? "You need some ether to pay for the gas"
             : `Your wallet could not do it: ${error.message}`;

@@ -1,15 +1,28 @@
-import { BigDecimal, Option } from "effect";
+/** The most digits that `show` gives after the point. */
+const DIGITS = 4;
 
-const DECIMALS = 18; // ether, and wrapped ether
+// Until the library writes amounts: `BigDecimal.format` gives `1.5e+0` for one with 16 decimals.
+/** Units as text, every digit: `1500000n` with 6 decimals is `1.5`. */
+export const exact = (units: bigint, decimals: number): string => {
+  const text = units.toString().padStart(decimals + 1, "0");
+  const point = text.length - decimals;
+  const fraction = text.slice(point).replace(/0+$/, "");
+  return fraction ? `${text.slice(0, point)}.${fraction}` : text.slice(0, point);
+};
 
-/** Wei as text: four digits at most, never rounded up. */
-export const show = (wei: bigint): string =>
-  BigDecimal.format(BigDecimal.round(BigDecimal.make(wei, DECIMALS), { scale: 4, mode: "floor" }));
+/** Units as a person reads them: `52,000,000.5`, never rounded up. */
+export const show = (units: bigint, decimals: number): string => {
+  const [whole = "0", fraction = ""] = exact(units, decimals).split(".");
+  const kept = fraction.slice(0, DIGITS).replace(/0+$/, "");
+  if (units > 0n && whole === "0" && kept === "") return `<0.${"1".padStart(DIGITS, "0")}`;
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ",");
+  return kept ? `${grouped}.${kept}` : grouped;
+};
 
-/** What was typed, in wei. Nothing when it is no amount of ether. */
-export const parse = (text: string): bigint | undefined => {
-  const amount = Option.getOrUndefined(BigDecimal.fromString(text.trim()));
-  if (amount === undefined || !BigDecimal.isPositive(amount)) return undefined;
-  if (BigDecimal.normalize(amount).scale > DECIMALS) return undefined;
-  return BigDecimal.scale(amount, DECIMALS).value;
+/** What was typed, in units. Nothing when it is no amount of the token: `0`, `1,5`, `1e3`. */
+export const parse = (text: string, decimals: number): bigint | undefined => {
+  const typed = /^(\d*)\.?(\d*?)0*$/.exec(text.trim());
+  const [, whole = "", fraction = ""] = typed ?? [];
+  if (fraction.length > decimals) return undefined;
+  return BigInt(whole + fraction.padEnd(decimals, "0")) || undefined;
 };

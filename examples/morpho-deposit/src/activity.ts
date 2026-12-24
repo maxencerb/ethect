@@ -1,10 +1,18 @@
 import { Effect, Option } from "effect";
 import { useCallback, useEffect, useState } from "react";
 import type { Address } from "@ethect/core";
-import type { Progress } from "./deposit.ts";
 import { inWords } from "./errors.ts";
 import { run, type Services } from "./ethect.ts";
-import { forget, isOf, isUnknown, kept, settle } from "./pending.ts";
+import {
+  forget,
+  isOf,
+  isUnknown,
+  keep,
+  kept,
+  type Progress,
+  settle,
+  type Tell,
+} from "./pending.ts";
 
 /** What the page does for the account, or how the last thing it did ended. */
 export type Activity =
@@ -22,10 +30,17 @@ export function useActivity(account: Address.Address | undefined) {
 
   const start = useCallback(
     <E extends Parameters<typeof inWords>[0]>(
-      action: (tell: (progress: Progress) => void) => Effect.Effect<string, E, Services>,
-    ) =>
+      action: (tell: Tell) => Effect.Effect<string, E, Services>,
+    ) => {
+      if (account === undefined) return;
+      const tell: Tell = (progress) => {
+        // When the next signature is asked for, what came before it is over.
+        if (progress.status === "pending") keep(progress);
+        else forget(account);
+        setActivity(progress);
+      };
       run(
-        action(setActivity).pipe(
+        action(tell).pipe(
           Effect.map((text): Activity => ({ status: "done", text })),
           Effect.catch((error) =>
             Effect.succeed<Activity>({
@@ -34,21 +49,25 @@ export function useActivity(account: Address.Address | undefined) {
               stuck: isUnknown(error),
             }),
           ),
-          Effect.map(setActivity),
+          Effect.map((ended) => {
+            if (ended.status !== "failed" || !ended.stuck) forget(account);
+            setActivity(ended);
+          }),
         ),
-      ),
-    [],
+      );
+    },
+    [account],
   );
 
   useEffect(() => {
     if (account === undefined) return;
     const resume = () => {
-      const sent = kept(account);
-      if (Option.isNone(sent)) return;
-      const { doing, done } = sent.value;
+      const left = kept(account);
+      if (Option.isNone(left)) return;
+      const sent = left.value;
       start((tell) => {
-        tell({ status: "pending", doing });
-        return Effect.as(settle(sent.value), done);
+        tell({ status: "pending", ...sent });
+        return Effect.as(settle(sent), sent.done);
       });
     };
     resume();

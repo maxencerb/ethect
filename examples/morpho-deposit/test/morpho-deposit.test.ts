@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
+import { describe } from "vite-plus/test";
 import { Call, Erc20, Tx } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { TestSigner } from "@ethect/core/testing";
 import { Addresses, Devnet } from "@ethect/examples-devnet";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
-import { describe } from "vite-plus/test";
 
 const fork = process.env["MAINNET_RPC_URL"];
 const test = appTest(fileURLToPath(new URL("..", import.meta.url)), fork ? { fork } : {});
@@ -136,7 +136,7 @@ describe.concurrent("morpho-deposit", () => {
     await connect(app, "Plain Wallet");
     const input = card(app, STEAKHOUSE).getByLabel("Amount");
     const problem = card(app, STEAKHOUSE).getByRole("alert");
-    for (const typed of ["abc", "0", "-1", "1,5", "0.0000001"]) {
+    for (const typed of ["abc", "0", "-1", "1,5", "1e3", "0.0000001"]) {
       await input.fill(typed);
       await expect(problem).toHaveText("This is not an amount of USDC");
     }
@@ -248,8 +248,7 @@ describe.concurrent("morpho-deposit", () => {
           },
         ],
       });
-      await app.run(Anvil.setIntervalMining(1));
-      await expect(status(app)).toHaveText(says);
+      while ((await status(app).textContent()) !== says) await app.mine();
     });
   }
 
@@ -265,9 +264,11 @@ describe.concurrent("morpho-deposit", () => {
     await app.page.getByRole("button", { name: "Disconnect" }).click();
     await app.page.getByRole("button", { name: "Plain Wallet" }).click();
     await app.approve();
-    await app.run(Anvil.setIntervalMining(1)); // a wallet that cannot say is asked for three blocks
+    // A wallet that cannot say is asked for a few blocks.
+    const forget = app.page.getByRole("button", { name: "Forget it" });
+    while (!(await forget.isVisible())) await app.mine();
     await expect(status(app)).toContainText("This wallet does not know the transaction");
-    await app.page.getByRole("button", { name: "Forget it" }).click();
+    await forget.click();
     await expect(status(app)).toHaveCount(0);
   });
 
