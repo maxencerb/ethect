@@ -108,7 +108,7 @@ import { Address, Tx } from "@ethect/core";
 import { type Safe, SafeApp } from "@ethect/core/safe";
 import { type Calls, key, settled } from "./settled"; // from "A button with steps"
 
-// One per Safe: the page around has not heard of the transactions of another one.
+// One per Safe: an owner opens the app from several.
 export const stored = (safe: Address.Address) => Tx.fromJson(localStorage.getItem(key(safe)));
 
 export const submit = (calls: Calls) =>

@@ -61,8 +61,8 @@ Both are optional. Together they are `SafeApp.Options`.
 - **Type:** `ReadonlyArray<string>`
 - **Default:** `["https://app.safe.global"]`
 
-The sites that may be the page around. A path is ignored: the origin is what counts. `"*"` is no
-site, and matches none.
+The sites that may be the page around, as URLs. A path is ignored: the origin is what counts. What
+is no URL of a site is left out: `"*"` trusts nobody.
 
 ### options.timeout (optional)
 
