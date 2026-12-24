@@ -1,0 +1,258 @@
+/**
+ * A node with a chain of whole blocks, for what a payment comes to in the end: it mines what waits,
+ * takes blocks back, forgets, is late, and says which transactions the chain has.
+ */
+import { Effect, Layer } from "effect";
+import { keccak256, parseTransaction } from "viem";
+import { Block, type Hash, type Hex, Transport } from "../../../src/index.ts";
+import { refusal } from "../../harness/mockPool.ts";
+import { alice, ANVIL, bob } from "./kit.ts";
+
+const hex = (value: number | bigint) => `0x${value.toString(16)}`;
+const zeros = (bytes: number) => `0x${"00".repeat(bytes)}`;
+
+/** A transaction of alice's, as the node has it. */
+export interface Entry {
+  readonly hash: Hash.Hash;
+  readonly nonce: number;
+  readonly to: string;
+  readonly value: bigint;
+  readonly cap: bigint;
+  readonly tip: bigint;
+}
+
+interface Mined {
+  readonly number: number;
+  readonly hash: string;
+  readonly parentHash: string;
+  readonly entries: ReadonlyArray<Entry>;
+}
+
+const read = (raw: Hex.Hex): Entry => {
+  const {
+    nonce = 0,
+    to,
+    value = 0n,
+    maxFeePerGas = 0n,
+    maxPriorityFeePerGas = 0n,
+  } = parseTransaction(raw);
+  const fees = { cap: maxFeePerGas, tip: maxPriorityFeePerGas };
+  return { hash: keccak256(raw), nonce, to: (to ?? "").toLowerCase(), value, ...fees };
+};
+
+/** What Geth asks of a replacement: a tenth more of both fees. */
+const isEnough = (old: Entry, next: Entry) =>
+  next.cap * 10n >= old.cap * 11n && next.tip * 10n >= old.tip * 11n;
+
+export const make = () => {
+  const blocks: Array<Mined> = [];
+  const pool = new Map<number, Entry>();
+  /** Every transaction the node took, in order. */
+  const taken: Array<Entry> = [];
+  let forks = 0;
+  const state = {
+    /** How long it takes to answer a transaction, in milliseconds. It has it at once. */
+    answersIn: 0,
+    /** How many of its last blocks it does not know of yet. */
+    late: 0,
+    /** Whether it refuses whatever it is sent. */
+    refuses: false,
+  };
+
+  const add = (entries: ReadonlyArray<Entry>) => {
+    const number = blocks.length;
+    const hash = `0x${hex(forks).slice(2).padStart(8, "0")}${hex(number).slice(2).padStart(56, "0")}`;
+    blocks.push({ number, hash, parentHash: blocks.at(-1)?.hash ?? zeros(32), entries });
+  };
+  for (let number = 0; number < 8; number++) add([]);
+
+  const countOf = (blocks: ReadonlyArray<Mined>) =>
+    blocks.reduce((count, { entries }) => count + entries.length, 0);
+  const known = () => blocks.slice(0, blocks.length - state.late);
+  /** What it takes to be waiting: a block it does not know of leaves its pool as it was. */
+  const waiting = (nonce: number) => {
+    if (nonce < countOf(known())) return undefined;
+    const unseen = blocks.slice(blocks.length - state.late).flatMap(({ entries }) => entries);
+    return pool.get(nonce) ?? unseen.find((entry) => entry.nonce === nonce);
+  };
+
+  const take = (raw: Hex.Hex) => {
+    const entry = read(raw);
+    const old = waiting(entry.nonce);
+    if (state.refuses) return Effect.fail(refusal("insufficient funds for gas * price + value"));
+    if (entry.nonce < countOf(known())) return Effect.fail(refusal("nonce too low"));
+    if (old?.hash === entry.hash) return Effect.fail(refusal("already known"));
+    if (old !== undefined && !isEnough(old, entry)) {
+      return Effect.fail(refusal("replacement transaction underpriced"));
+    }
+    pool.set(entry.nonce, entry);
+    taken.push(entry);
+    return Effect.succeed(entry.hash);
+  };
+
+  const wireOf = (entry: Entry, block?: Mined) => ({
+    hash: entry.hash,
+    type: "0x2",
+    from: alice.address,
+    to: entry.to,
+    nonce: hex(entry.nonce),
+    value: hex(entry.value),
+    input: "0x",
+    gas: "0x5208",
+    gasPrice: hex(entry.cap),
+    maxFeePerGas: hex(entry.cap),
+    maxPriorityFeePerGas: hex(entry.tip),
+    chainId: hex(ANVIL),
+    accessList: [],
+    blockHash: block?.hash ?? null,
+    blockNumber: block === undefined ? null : hex(block.number),
+    transactionIndex: block === undefined ? null : hex(block.entries.indexOf(entry)),
+    yParity: "0x0",
+    v: "0x0",
+    r: "0x1",
+    s: "0x1",
+  });
+  const blockOf = (block: Mined | undefined, isWhole: boolean) =>
+    block === undefined
+      ? null
+      : {
+          hash: block.hash,
+          parentHash: block.parentHash,
+          number: hex(block.number),
+          sha3Uncles: zeros(32),
+          miner: zeros(20),
+          stateRoot: zeros(32),
+          transactionsRoot: zeros(32),
+          receiptsRoot: zeros(32),
+          logsBloom: null,
+          gasLimit: "0x1c9c380",
+          gasUsed: "0x0",
+          timestamp: hex(block.number * 12),
+          extraData: "0x",
+          size: "0x0",
+          uncles: [],
+          baseFeePerGas: "0x1",
+          transactions: block.entries.map((entry) => (isWhole ? wireOf(entry, block) : entry.hash)),
+        };
+  const receiptOf = (entry: Entry, block: Mined) => ({
+    transactionHash: entry.hash,
+    transactionIndex: hex(block.entries.indexOf(entry)),
+    blockHash: block.hash,
+    blockNumber: hex(block.number),
+    from: alice.address,
+    to: entry.to,
+    cumulativeGasUsed: "0x5208",
+    gasUsed: "0x5208",
+    effectiveGasPrice: "0x1",
+    type: "0x2",
+    contractAddress: null,
+    logs: [],
+    logsBloom: "0x",
+    status: "0x1",
+  });
+  const find = (hash: unknown) => {
+    for (const block of known()) {
+      const entry = block.entries.find((entry) => entry.hash === hash);
+      if (entry !== undefined) return { entry, block };
+    }
+    let entry: Entry | undefined;
+    for (const { nonce } of taken) if (waiting(nonce)?.hash === hash) entry = waiting(nonce);
+    return entry === undefined ? undefined : { entry };
+  };
+
+  const answer = (method: string, [first, second]: ReadonlyArray<unknown>) => {
+    const seen = known();
+    switch (method) {
+      case "eth_chainId":
+        return hex(ANVIL);
+      case "eth_blockNumber":
+        return hex(seen.length - 1);
+      case "eth_maxPriorityFeePerGas":
+        return "0x1";
+      case "eth_estimateGas":
+        return "0x5208";
+      case "eth_getBlockByNumber":
+        return blockOf(first === "latest" ? seen.at(-1) : seen[Number(first)], second === true);
+      case "eth_getBlockByHash":
+        return blockOf(
+          blocks.find(({ hash }) => hash === first),
+          second === true,
+        );
+      case "eth_getTransactionByHash": {
+        const found = find(first);
+        return found === undefined ? null : wireOf(found.entry, found.block);
+      }
+      case "eth_getTransactionReceipt": {
+        const found = find(first);
+        return found?.block === undefined ? null : receiptOf(found.entry, found.block);
+      }
+      case "eth_getTransactionCount": {
+        const isHead = second === "latest" || second === "pending";
+        let next = countOf(isHead ? seen : seen.slice(0, Number(second) + 1));
+        while (second === "pending" && waiting(next) !== undefined) next++;
+        return hex(next);
+      }
+      default:
+        return null;
+    }
+  };
+
+  const transport = Transport.Transport.of({
+    request: (method, params) =>
+      Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
+        const given = params as ReadonlyArray<unknown>;
+        if (method !== "eth_sendRawTransaction") return Effect.sync(() => answer(method, given));
+        const answered = Effect.exit(take(given[0] as Hex.Hex));
+        return Effect.flatMap(answered, (exit) =>
+          state.answersIn === 0 ? exit : Effect.delay(exit, state.answersIn),
+        );
+      }),
+  });
+
+  return {
+    state,
+    /** Whether something waits for a block, whatever is below it. */
+    isWaiting: () => pool.size > 0,
+    /** Loses what waits at one nonce, the `index`th of those. */
+    forget: (index: number) => {
+      const nonces = [...pool.keys()];
+      if (nonces.length > 0) pool.delete(nonces[index % nonces.length]!);
+    },
+    taken,
+    /** What the chain has of alice's, in order. */
+    chain: () => blocks.flatMap(({ entries }) => entries),
+    /** A block with all of the pool that can be in it. */
+    mine: () => {
+      const next = countOf(blocks);
+      const entries: Array<Entry> = [];
+      for (let entry = pool.get(next); entry !== undefined;) {
+        entries.push(entry);
+        entry = pool.get(next + entries.length);
+      }
+      add(entries);
+      for (const nonce of pool.keys()) if (nonce < countOf(blocks)) pool.delete(nonce);
+    },
+    /** Takes the last blocks back, for as many empty ones. The pool may have what was in them again. */
+    reorg: (depth: number, isKept: boolean) => {
+      const gone = blocks.splice(blocks.length - depth).flatMap(({ entries }) => entries);
+      forks++;
+      for (let number = 0; number < depth; number++) add([]);
+      if (!isKept) return;
+      for (const entry of gone) if (!pool.has(entry.nonce)) pool.set(entry.nonce, entry);
+    },
+    /** Another program of alice's uses the next nonce of the chain, in a block at once. Gives that nonce. */
+    elsewhere: (value: bigint) => {
+      const nonce = countOf(blocks);
+      const hash = `0x${hex(forks).slice(2).padStart(8, "0")}${value.toString(16).padStart(56, "f")}`;
+      pool.delete(nonce);
+      add([{ hash: hash as Hash.Hash, nonce, to: bob.address, value, cap: 1n, tip: 1n }]);
+      return nonce;
+    },
+    provide: Effect.provide(
+      Layer.merge(
+        Layer.succeed(Transport.Transport)(transport),
+        Layer.succeed(Block.Interval)("2 seconds"),
+      ),
+    ),
+  };
+};

@@ -291,16 +291,18 @@ describe("a nonce has one send at a time", () => {
   it.effect("the next send takes the one after a nonce another send is taking", () =>
     on((node) =>
       Effect.gen(function* () {
+        // the count was read: what comes next is known here
+        yield* send(set, 1n);
         node.state.answersIn = 100;
         const sending = yield* Effect.forkChild(
-          Effect.all([send({ ...set, nonce: 0 }, 1n), send(set, 2n)], { concurrency: 2 }),
+          Effect.all([send({ ...set, nonce: 1 }, 2n), send(set, 3n)], { concurrency: 2 }),
         );
         yield* TestClock.adjust("1 second");
         assert.deepStrictEqual(
           (yield* Fiber.join(sending)).map(({ nonces }) => nonces),
-          [[0], [1]],
+          [[1], [2]],
         );
-        assert.deepStrictEqual(node.paid(), [1n, 2n]);
+        assert.deepStrictEqual(node.paid(), [1n, 2n, 3n]);
       }),
     ),
   );
@@ -351,6 +353,67 @@ describe("a nonce has one send at a time", () => {
         assert.isFalse(node.sends.some(isEmpty));
       }),
     ),
+  );
+
+  it.effect("a hole that cannot be filled, and a send that took it: it is not given again", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const pipelined = Signer.privateKey(keyOf(alice), {
+          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+        });
+        node.state.price = "0x1";
+        node.state.gas = "no number";
+        node.state.answersIn = 100;
+        node.state.measuresIn = 200;
+        node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
+        const sending = yield* Effect.forkChild(
+          Effect.all(
+            [
+              Effect.exit(send(set, 1n)),
+              send(set, 2n),
+              Effect.delay(send({ ...set, nonce: 0 }, 3n), 100),
+            ],
+            { concurrency: 3 },
+          ).pipe(Effect.provide(pipelined)),
+        );
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(sending);
+        node.state.answersIn = 0;
+        // a node that is late: only the signer knows what is there
+        node.state.count = 0;
+        assert.deepStrictEqual((yield* send(set, 4n)).nonces, [2]);
+        assert.deepStrictEqual(node.paid(), [3n, 2n, 4n]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "the count is read, and one before it is answered: a cancellation waits, and goes",
+    () =>
+      on((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          node.state.answersIn = 1000;
+          const gwei = 10n ** 9n;
+          const raise = (times: bigint) => ({
+            fees: { maxFeePerGas: times * 1000n * gwei, maxPriorityFeePerGas: times * 100n * gwei },
+          });
+          const raising = yield* Effect.forkChild(
+            Effect.all([Tx.speedUp(first, raise(1n)), Tx.speedUp(first, raise(2n))], {
+              concurrency: 2,
+            }),
+          );
+          // the first raise is answered at 1 second, and the second one leaves then
+          const sending = yield* Effect.forkChild(Effect.delay(send(open, 3n), 1200));
+          yield* TestClock.adjust(1500);
+          const cancelling = yield* Effect.forkChild(Tx.cancel(first, raise(4n)));
+          yield* TestClock.adjust("15 seconds");
+          yield* Fiber.join(raising);
+          yield* Fiber.join(sending);
+          assert.notStrictEqual(yield* Fiber.join(cancelling), first);
+          assert.isTrue(isEmpty(node.has.get(0)!));
+        }),
+      ),
   );
 
   it.effect(

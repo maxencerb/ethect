@@ -412,8 +412,7 @@ const place = <A extends Kept, E, R>(
         const before = counter.sent.get(nonce);
         if (!mayFollow(before)) return undefined;
         // one that was given back, or never handed out, is no other send's from here on
-        const isFree = nonce >= counter.next || counter.holes.includes(nonce);
-        counter.holes = counter.holes.filter((hole) => hole !== nonce);
+        const isFree = claimed(counter, nonce) || nonce >= counter.next;
         counter.taken.set(nonce, before);
         counter.sent.delete(nonce);
         return { isFree, signed: undefined as Kept | undefined };
