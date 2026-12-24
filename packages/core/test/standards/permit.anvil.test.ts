@@ -9,10 +9,11 @@ import {
   type Hex,
   Permit,
   Signer,
+  Transport,
   Tx,
 } from "../../src/index.ts";
 import { Anvil } from "../../src/rpc.ts";
-import { AnvilNode } from "../../src/testing.ts";
+import { AnvilNode, TestWallet } from "../../src/testing.ts";
 import * as PermitTokenCode from "../fixtures/contracts/PermitToken.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -34,13 +35,21 @@ const DOMAIN = 16n;
 const STETH_DOMAIN = 32n;
 const DAI_TYPEHASH = 64n;
 const EXTENDED = 128n;
+const OTHER_CONTRACT = 256n;
+const OTHER_CHAIN = 512n;
+const SALT_GETTER = 1024n;
+const ASKS_CODE = 2048n;
 const USUAL = NONCES | SEPARATOR | TYPEHASH;
 
 /** The fields of its domain, as ERC-5267 writes them. */
 const NAME = 1n;
 const ALL = 15n;
 const NO_VERSION = 13n;
+const NAME_AND_CONTRACT = 9n;
+const VERSION_AND_CONTRACT = 10n;
+const NO_CONTRACT = 7n;
 const SALTED = 31n;
+const SALT = "0xa05e334153147e75f3f416139b5109d1179cb56fef6a4ecb4c4cbc92a7c37b70";
 
 const token = (has: bigint, { fields = ALL, version = 1n } = {}) =>
   deploy(PermitTokenCode, has, fields, version);
@@ -91,14 +100,12 @@ anvil("Permit", (it) => {
     ["no version, which is 2", USUAL, { version: 2n }, { version: "2" }],
     ["no version, and has none", USUAL, { fields: NO_VERSION }, {}],
     ["its domain (ERC-5267)", USUAL | DOMAIN, { version: 7n }, { version: "7" }],
+    ["a domain with a salt", USUAL | DOMAIN, { fields: SALTED }, { version: "1", salt: SALT }],
     [
-      "a domain with a salt",
-      USUAL | DOMAIN,
-      { fields: SALTED },
-      {
-        version: "1",
-        salt: "0xa05e334153147e75f3f416139b5109d1179cb56fef6a4ecb4c4cbc92a7c37b70",
-      },
+      "its version and its salt, as crvUSD",
+      USUAL | VERSION | SALT_GETTER,
+      { fields: SALTED, version: 6n },
+      { version: "6", salt: SALT },
     ],
     [
       "a domain with an extension, and is one of the usual",
@@ -132,10 +139,61 @@ anvil("Permit", (it) => {
 
   it.effect("a token with no separator is signed for with the domain it publishes", () =>
     Effect.gen(function* () {
-      const address = yield* token(NONCES | DOMAIN, { version: 4n });
+      const address = yield* token(NONCES | TYPEHASH | DOMAIN, { version: 4n });
       const permit = yield* prepared(address);
       assert.strictEqual(permit.domain.version, "4");
       yield* given(permit);
+      // the word of the program comes before the token's
+      const domain = { name: "Permit Token", chainId: ANVIL, verifyingContract: address };
+      const said = yield* Permit.prepare({ ...(yield* allowance(address)), domain });
+      assert.deepStrictEqual(said.domain, domain);
+    }),
+  );
+
+  it.effect("a domain it publishes has the fields it says, and no other", () =>
+    Effect.gen(function* () {
+      const has = NONCES | TYPEHASH | DOMAIN;
+      const named = yield* token(has, { fields: NAME_AND_CONTRACT });
+      const versioned = yield* token(has, { fields: VERSION_AND_CONTRACT });
+      const first = yield* prepared(named);
+      assert.deepStrictEqual(first.domain, { name: "Permit Token", verifyingContract: named });
+      const second = yield* prepared(versioned);
+      assert.deepStrictEqual(second.domain, { version: "1", verifyingContract: versioned });
+      yield* Effect.forEach([first, second], given);
+    }),
+  );
+
+  it.effect("a domain with an extension is not taken for one without", () =>
+    Effect.gen(function* () {
+      // the salt is in what it publishes, and nowhere else
+      const address = yield* token(USUAL | DOMAIN | EXTENDED, { fields: SALTED });
+      assert.strictEqual((yield* refusal(address)).reason, "domain");
+    }),
+  );
+
+  it.effect.each([
+    ["the domain of another token", OTHER_CONTRACT, {}],
+    ["the domain of another chain", OTHER_CHAIN, {}],
+    ["a domain that names no contract", 0n, { fields: NO_CONTRACT }],
+  ] as const)("a token that publishes %s reaches no wallet", ([, lie, options]) =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({
+        accounts: [alice.address],
+        chains: [ANVIL, 8453],
+      });
+      // its own separator agrees with the lie, or it has none
+      for (const separator of [SEPARATOR, 0n]) {
+        const address = yield* token(NONCES | TYPEHASH | DOMAIN | separator | lie, options);
+        const failure = yield* prepared(address).pipe(
+          Effect.flatMap(Permit.sign),
+          Effect.provide(Signer.wallet(wallet.provider)),
+          Effect.flip,
+        );
+        assert.strictEqual(failure._tag, "PermitUnsupported");
+        if (failure._tag !== "PermitUnsupported") return;
+        assert.strictEqual(failure.reason, "domain");
+      }
+      assert.deepStrictEqual(yield* wallet.requests, []);
     }),
   );
 
@@ -180,9 +238,19 @@ anvil("Permit", (it) => {
       assert.strictEqual(refused.token, none);
       // the fallback of WETH takes any call and answers nothing: so does an address with no code
       assert.strictEqual((yield* refusal(carol.address)).reason, "none");
-      // DAI has the names, and a permit of its own
-      const dai = yield* token(NONCES | SEPARATOR | DAI_TYPEHASH);
-      assert.strictEqual((yield* refusal(dai)).reason, "other");
+      // DAI has the names, and a permit of its own; on Polygon its nonces have another name
+      for (const nonces of [NONCES, 0n]) {
+        const dai = yield* token(nonces | SEPARATOR | DAI_TYPEHASH);
+        assert.strictEqual((yield* refusal(dai)).reason, "other");
+      }
+      // AAVE has the permit, and its nonces under a name of its own
+      const { reason, message } = yield* refusal(yield* token(SEPARATOR | TYPEHASH));
+      assert.strictEqual(reason, "none");
+      assert.include(message, "has no `nonces`, which is what `Permit` reads");
+      // a token of votes has nonces and a domain, and no permit
+      const votes = yield* refusal(yield* token(NONCES | DOMAIN));
+      assert.strictEqual(votes.reason, "none");
+      assert.include(votes.message, "no `DOMAIN_SEPARATOR`, and no `PERMIT_TYPEHASH`");
     }),
   );
 
@@ -220,6 +288,19 @@ anvil("Permit", (it) => {
       if (refused._tag !== "PermitUnsupported") return;
       assert.strictEqual(refused.reason, "signature");
       assert.include(refused.message, `The account ${owner} is a contract`);
+      // code that begins as a delegation, and is longer, is that of a contract
+      const longer = yield* Permit.prepare({ ...asked, owner: alice.address }).pipe(
+        Effect.updateService(Transport.Transport, (node) =>
+          Transport.Transport.of({
+            request: (method, params) =>
+              method === "eth_getCode"
+                ? Effect.succeed(`0xef0100${"11".repeat(21)}`)
+                : node.request(method, params),
+          }),
+        ),
+        Effect.flip,
+      );
+      assert.include(longer.message, `The account ${alice.address} is a contract`);
     }),
   );
 
@@ -232,26 +313,87 @@ anvil("Permit", (it) => {
     }),
   );
 
-  it.effect("a signature that is not of 65 bytes is refused by `sign`, not on chain", () =>
+  it.effect("a token that asks the code of such a key, as USDC, is asked before `sign` ends", () =>
+    Effect.gen(function* () {
+      const address = yield* token(USUAL | ASKS_CODE);
+      const delegate = yield* deploy(SmartAccountCode, alice.address);
+      yield* Anvil.setCode(alice.address, `0xef0100${delegate.slice(2)}`);
+      const permit = yield* prepared(address);
+      // the account has the code, and nobody set it up: it knows no key
+      const refused = yield* Permit.sign(permit).pipe(Effect.provide(Alice), Effect.flip);
+      assert.strictEqual(refused._tag, "PermitUnsupported");
+      if (refused._tag !== "PermitUnsupported") return;
+      assert.strictEqual(refused.reason, "signature");
+      assert.strictEqual(
+        refused.message,
+        `The token ${address} refuses the signature of ${alice.address}: EIP2612: invalid signature. Give the allowance with an approval, in a transaction`,
+      );
+      // once it knows its key, the same signature is good
+      yield* Anvil.setStorageAt(
+        alice.address,
+        "0x0",
+        `0x${alice.address.slice(2).padStart(64, "0")}`,
+      );
+      yield* given(permit);
+    }),
+  );
+
+  it.effect("signing asks the token once, and sends nothing", () =>
     Effect.gen(function* () {
       const permit = yield* prepared(yield* token(USUAL));
-      // what an account that is not deployed yet gives (ERC-6492), and a contract with two owners
-      for (const signature of [`0x${"64926492".repeat(30)}`, `0x${"11".repeat(130)}`] as const) {
-        const wallet = Effect.provideService(
-          Signer.Signer,
-          Signer.Signer.of({
-            accounts: Effect.succeed([alice.address]),
-            signMessage: () => Effect.succeed(signature),
-            signTypedData: () => Effect.succeed(signature),
-          }),
-        );
-        const refused = yield* Permit.sign(permit).pipe(wallet, Effect.flip);
-        assert.strictEqual(refused._tag, "PermitUnsupported");
-        if (refused._tag !== "PermitUnsupported") return;
-        assert.strictEqual(refused.reason, "signature");
-        assert.include(refused.message, "not the one of a key");
-      }
+      const counting = Counting.make();
+      yield* Permit.sign(permit).pipe(Effect.provide(Alice), counting.provide);
+      assert.deepStrictEqual(
+        counting.requests.map(({ method }) => method),
+        ["eth_call"],
+      );
     }),
+  );
+
+  it.effect("a signature is given back when the node does not answer", () =>
+    Effect.gen(function* () {
+      const permit = yield* prepared(yield* token(USUAL));
+      const signed = yield* Permit.sign(permit).pipe(
+        Effect.provide(Alice),
+        Refusing.over({ methods: ["eth_call"] }),
+      );
+      assert.deepStrictEqual(signed, yield* Permit.sign(permit).pipe(Effect.provide(Alice)));
+    }),
+  );
+
+  it.effect(
+    "a signature that is not the one of the permit is refused by `sign`, not on chain",
+    () =>
+      Effect.gen(function* () {
+        const permit = yield* prepared(yield* token(USUAL));
+        // what an account that is not deployed yet gives (ERC-6492), and a contract with two owners
+        const other = yield* Signer.signTypedData(Permit.typedData({ ...permit, value: 1n })).pipe(
+          Effect.provide(Alice),
+        );
+        for (const [signature, why] of [
+          [`0x${"64926492".repeat(30)}`, "a signature of 120 bytes"],
+          [`0x${"11".repeat(130)}`, "a signature of 130 bytes"],
+          // 65 bytes, with a `v` no key gives
+          [`0x${"11".repeat(65)}`, "a signature that is not the one of a key"],
+          // 65 bytes nobody signed, and the signature of another permit: the token says so
+          [`0x${"11".repeat(64)}1b`, "refuses the signature"],
+          [other, "refuses the signature"],
+        ] as const) {
+          const wallet = Effect.provideService(
+            Signer.Signer,
+            Signer.Signer.of({
+              accounts: Effect.succeed([alice.address]),
+              signMessage: () => Effect.succeed(signature),
+              signTypedData: () => Effect.succeed(signature),
+            }),
+          );
+          const refused = yield* Permit.sign(permit).pipe(wallet, Effect.flip);
+          assert.strictEqual(refused._tag, "PermitUnsupported");
+          if (refused._tag !== "PermitUnsupported") return;
+          assert.strictEqual(refused.reason, "signature");
+          assert.include(refused.message, why);
+        }
+      }),
   );
 
   it.effect("a `v` of 0 or 1, as some devices give, is written as a token takes it", () =>

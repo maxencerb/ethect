@@ -8,10 +8,10 @@ import type * as Address from "../../primitives/Address.ts";
  */
 export class PermitUnsupported extends Data.TaggedError("PermitUnsupported")<{
   /**
-   * - `"none"`: the token has no permit, as USDT and WETH
+   * - `"none"`: the token has no permit, as USDT and WETH, or none that can be read
    * - `"other"`: it has one of its own, as DAI on mainnet
    * - `"domain"`: nobody knows which domain it checks a signature with, as UNI
-   * - `"signature"`: the account is a contract, and a permit takes the signature of a key
+   * - `"signature"`: the account is a contract, or the token refuses what it signed
    */
   readonly reason: "none" | "other" | "domain" | "signature";
   readonly token: Address.Address;
