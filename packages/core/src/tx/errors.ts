@@ -222,7 +222,11 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
  */
 export const changed = <E extends TxReverted | TxDropped | TxLost>(
   failure: E,
-  fields: { readonly [Name in "receipts" | "pending"]?: TxLost[Name] },
+  fields: {
+    readonly receipts?: ReadonlyArray<Receipt.Receipt>;
+    readonly call?: number;
+    readonly pending?: Pending | undefined;
+  },
 ): E => {
   const { cause } = failure as { readonly cause?: unknown };
   const Class = failure.constructor as new (fields: object) => E;
