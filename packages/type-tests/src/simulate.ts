@@ -134,13 +134,16 @@ const preview = Tx.preview(calls, { from: user, tokens: [USDC] });
 expectType<Same<Effect.Success<typeof preview>["results"], readonly [boolean, bigint]>>();
 expectType<Same<Effect.Success<typeof preview>["gas"], readonly [bigint, bigint]>>();
 expectType<Same<Effect.Success<typeof preview>["changes"], ReadonlyArray<Tx.Change>>>();
+expectType<Same<Effect.Success<typeof preview>["approvals"], ReadonlyArray<Tx.Approval>>>();
+expectType<Same<Effect.Success<typeof preview>["unread"], ReadonlyArray<Tx.Unread>>>();
 expectType<Same<Effect.Error<typeof preview>, Tx.Reverted<Declared> | Failure>>();
 expectType<Same<Effect.Services<typeof preview>, Transport.Transport>>();
 
 /** A line per change, as a page shows it before the user confirms. */
 export const lines = Effect.gen(function* () {
-  const { changes, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
+  const { changes, approvals, unread } = yield* Tx.preview(calls, { from: user, metadata: true });
   expectType<Same<typeof changes, ReadonlyArray<Tx.Change.Described>>>();
+  expectType<Same<typeof approvals, ReadonlyArray<Tx.Approval.Described>>>();
   return [
     ...changes.map((change) => {
       switch (change._tag) {
@@ -152,7 +155,17 @@ export const lines = Effect.gen(function* () {
           return `${change.symbol ?? change.token} #${change.id}: ${change.diff}`;
       }
     }),
-    ...unread.map((token) => `not read: ${token}`),
+    ...approvals.map((approval) => {
+      switch (approval._tag) {
+        case "Token":
+          return `${approval.spender}: ${approval.amount} ${approval.symbol ?? approval.token}`;
+        case "Nft":
+          return `${approval.spender}: ${approval.symbol ?? approval.token} #${approval.id}`;
+        case "Nfts":
+          return `${approval.spender}: all of ${approval.symbol ?? approval.token}`;
+      }
+    }),
+    ...unread.map(({ token, id, spender }) => `not read: ${token} ${id ?? ""} ${spender ?? ""}`),
   ];
 });
 export const undescribed = Effect.map(preview, ({ changes }) =>

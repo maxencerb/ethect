@@ -25,6 +25,8 @@ export const resultsOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(ca
 export const preview = Tx.preview([write, paid], { from: user });
 export const described = Tx.preview(write, { from: user, metadata: true });
 export const changes = Effect.map(preview, (given) => given.changes);
+export const approvals = Effect.map(described, (given) => given.approvals);
+export const unread = Effect.map(described, (given) => given.unread);
 export const symbols = Effect.map(described, (given) =>
   given.changes.map((change) => ("symbol" in change ? change.symbol : undefined)),
 );
