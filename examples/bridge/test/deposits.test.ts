@@ -67,6 +67,8 @@ describe.concurrent("deposits", () => {
     await app.approve();
     await app.approve();
     await expect(card(app)).toContainText(`It is on ${l2.name} now`);
+    await app.page.reload();
+    await expect(card(app).locator("li[data-state=done]")).toHaveCount(3);
   });
 
   test("refuses a token that exists on one side only", async ({ app }) => {
