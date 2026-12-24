@@ -86,6 +86,11 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
   // viem gives neither testnet a block time. Their slots are those of Ethereum.
   sepolia: { blockTime: Duration.seconds(12) },
   hoodi: { blockTime: Duration.seconds(12) },
+  // viem names no parent chain. ethereum-lists does, as for the rollups below
+  arbitrum: { sourceId: 1 },
+  arbitrumSepolia: { sourceId: 11_155_111 },
+  // measured: viem says 2 seconds
+  polygon: { blockTime: Duration.millis(1500) },
   polygonAmoy: {
     // the node viem names alone times out on most `eth_getLogs`
     rpc: {
