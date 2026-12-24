@@ -53,7 +53,7 @@ export interface Options {
   readonly timeout?: Duration.Input;
 }
 
-/** Speaks to the page around, when it is Safe{Wallet}. On a server or in a page of its own, it does nothing. */
+/** Connects the page to the Safe{Wallet} page that shows it in a frame. On a server or in a page of its own, it does nothing. */
 export const layer = (options?: Options): Layer.Layer<SafeApp> =>
   Layer.effect(SafeApp)(Effect.suspend(() => make(around(), options)));
 
@@ -119,15 +119,19 @@ export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppE
  * Where what was submitted stands now, then each time it changes: an owner signs, someone
  * executes it. Asked again every 5 seconds, or as often as `every` says. It ends with the last
  * state: executed, failed or replaced.
+ *
+ * It goes on when Safe{Wallet} cannot say, and asks less and less often, down to once a minute: an
+ * outage of its service passes. It says the same of a transaction an owner deleted, which has no
+ * last state. So it fails when the page is in no Safe, or when an answer cannot be read.
  */
 export const changes = (
   pending: Tx.Pending,
   options?: { readonly every?: Duration.Input },
 ): Stream.Stream<Safe.Status, SafeAppError, SafeApp> =>
-  Stream.fromEffectSchedule(status(pending), Schedule.spaced(options?.every ?? "5 seconds")).pipe(
-    Stream.changes,
-    Stream.takeUntil(Status.isOver),
-  );
+  Stream.fromEffectSchedule(
+    Status.persistently(idOf(pending)),
+    Schedule.spaced(options?.every ?? "5 seconds"),
+  ).pipe(Stream.changes, Stream.takeUntil(Status.isOver));
 
 /** The signature of a digest, which the Safe knows by a hash of its own. */
 const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }>) =>

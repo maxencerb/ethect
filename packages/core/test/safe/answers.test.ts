@@ -215,6 +215,55 @@ describe("where a transaction stands", () => {
       ]);
     }),
   );
+
+  it.effect("is followed through an outage of Safe's service, asked less and less often", () =>
+    Effect.gen(function* () {
+      let service: "up" | "down" = "up";
+      let state = details("AWAITING_CONFIRMATIONS", [bob]);
+      const page = saying({
+        getTxBySafeTxHash: () => {
+          if (service === "down") throw new Refusal("Request failed");
+          return state;
+        },
+      });
+      const seen: Array<string> = [];
+      const following = yield* SafeApp.changes(pending).pipe(
+        Stream.runForEach((status) => Effect.sync(() => void seen.push(status._tag))),
+        inside(page),
+        Effect.forkChild,
+      );
+      yield* turn;
+      service = "down";
+      state = details("CANCELLED", [bob]);
+      const minutes = Effect.fnUntraced(function* (count: number) {
+        for (let i = 0; i < count * 30; i++) {
+          yield* TestClock.adjust("2 seconds");
+          yield* turn;
+        }
+      });
+      yield* minutes(5);
+      const asked = page.sent.length;
+      yield* minutes(5);
+      // once a minute by then
+      assert.strictEqual(page.sent.length, asked + 5);
+      assert.isUndefined(following.pollUnsafe());
+      assert.deepStrictEqual(seen, ["Confirming"]);
+      service = "up";
+      yield* minutes(1);
+      yield* Fiber.join(following);
+      assert.deepStrictEqual(seen, ["Confirming", "Replaced"]);
+    }),
+  );
+
+  it.effect("is not followed in no Safe, nor when nothing it hears can be read", () =>
+    Effect.gen(function* () {
+      const follow = (page: Around) =>
+        Effect.flip(inside(page)(Stream.runDrain(SafeApp.changes(pending))));
+      assert.strictEqual((yield* follow(around("https://other.example"))).reason, "Outside");
+      const odd = saying({ getTxBySafeTxHash: () => ({ txStatus: "LOST" }) });
+      assert.strictEqual((yield* follow(odd)).reason, "Unreadable");
+    }),
+  );
 });
 
 describe("a signature that was asked for before", () => {
