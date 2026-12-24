@@ -25,64 +25,7 @@
 import { Duration } from "effect";
 import type { Chain, Deployment } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
-
-/** What a node answered, or why there is no answer. */
-type Answer<A> =
-  | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly why: string };
-
-let requests = 0;
-
-const ask = async (
-  url: string,
-  method: string,
-  params: ReadonlyArray<unknown>,
-): Promise<Answer<unknown>> => {
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++requests, method, params }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) return { ok: false, why: `HTTP ${response.status}` };
-    const body = (await response.json()) as {
-      readonly result?: unknown;
-      readonly error?: { readonly code: number; readonly message: string };
-    };
-    if (body.error !== undefined)
-      return { ok: false, why: `${body.error.code} ${body.error.message}`.slice(0, 120) };
-    return { ok: true, value: body.result };
-  } catch (cause) {
-    return { ok: false, why: cause instanceof Error ? cause.message : String(cause) };
-  }
-};
-
-const hex = (value: bigint): string => `0x${value.toString(16)}`;
-
-const hostOf = (url: string): string => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return "a node";
-  }
-};
-
-/**
- * Public nodes that keep old state, for the chains whose own public URL keeps none. On
- * Arbitrum One, Multicall3 was deployed before Nitro: a Nitro node alone has no state there.
- */
-const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
-  [chains.arbitrum.id]: ["https://arbitrum-one.public.blastapi.io"],
-  [chains.arbitrumSepolia.id]: ["https://arbitrum-sepolia.drpc.org"],
-};
-
-/** The nodes asked for a chain: the ones of the environment, its public URLs, the archives. */
-const nodesOf = (chain: Chain): ReadonlyArray<string> => [
-  ...(process.env[`ETHECT_RPC_${chain.id}`]?.split(",").filter((url) => url !== "") ?? []),
-  ...chain.rpc.http,
-  ...(ARCHIVES[chain.id] ?? []),
-];
+import { type Answer, ask, hex, hostOf, nodeOf, nodesOf } from "./nodes.ts";
 
 /** One line of the report: `failed` says that the check does not pass. */
 interface Line {
@@ -160,17 +103,6 @@ const blocks = async (chain: Chain, url: string): Promise<Line> => {
   return near(measured.value, said)
     ? { text: `${label}${every}, the chain says ${said} s`, failed: false }
     : { text: `${label}WRONG: ${every}, the chain says ${said} s`, failed: true };
-};
-
-/** The first node of a chain that says it is on it. */
-const nodeOf = async (chain: Chain, nodes: ReadonlyArray<string>): Promise<Answer<string>> => {
-  const why: Array<string> = [];
-  for (const url of nodes) {
-    const answer = await ask(url, "eth_chainId", []);
-    if (answer.ok && Number(answer.value) === chain.id) return { ok: true, value: url };
-    why.push(`${hostOf(url)}: ${answer.ok ? `on chain ${Number(answer.value)}` : answer.why}`);
-  }
-  return { ok: false, why: why.join("; ") };
 };
 
 const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {

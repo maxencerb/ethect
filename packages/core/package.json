@@ -119,6 +119,7 @@
     "test": "vp test",
     "check": "vp check",
     "verify:chains": "node scripts/verify-chains.ts",
+    "verify:delegates": "node scripts/verify-delegates.ts",
     "prepublishOnly": "vp run build"
   },
   "dependencies": {
