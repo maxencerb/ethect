@@ -6,7 +6,7 @@
  * "other"                                 []
  *
  * its provider    waits for the handshake   SignerError "Disconnected" when no Safe answered it
- *                 getSafeInfo               the Safe it is, once for the page
+ *                 getSafeInfo               the Safe it is, asked once: the accounts and the chain
  * ```
  */
 import { Effect, Exit, Layer, type Scope, Stream } from "effect";

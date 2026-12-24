@@ -21,19 +21,34 @@
  * a prompt               waits for as long as the owner takes
  *   "Transaction was rejected"   4001. Also when the owner signed a message, and closed the window
  *                                before the others did
- * a status               100 until it is executed, 200 executed, 400 replaced, 500 failed. Asked at most
- *                        every 2 seconds for one id: a question that comes sooner waits its turn
+ *   another one is open          -32002, and nothing is posted: see `prompt`
+ * a status               100 until it is executed, 200 executed, 400 replaced, 500 failed or reverted.
+ *                        Asked at most every 2 seconds for one id: a question that comes sooner waits
+ *                        its turn. Asked again for ten minutes while Safe{Wallet} cannot say
  * a message              refused before anyone is asked, when Safe{Wallet} would sign another one:
  *                        bytes that are no text, and a text that is itself the hex of a text
  *   { messageHash, signature }   given when the hash is the one of the message asked for
  *   { messageHash }              getOffChainSignature every 5 seconds, until it is complete
- *   { safeTxHash }               signed by a transaction: "0x", once that one is executed
+ *   { safeTxHash }               signed by a transaction: "0x", once that one is executed and the
+ *                                Safe says that it signed this message (ERC-1271)
+ * the page closes        4900, for what was still asked
  * ```
  *
  * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own, with
  * which calls that fail are in a transaction that succeeds.
  */
-import { Clock, Effect, FiberSet, Option, Result, Schedule, Schema, type Scope } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  FiberSet,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  type Scope,
+} from "effect";
+import { ask as isSigned } from "../../crypto/signature/validator.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import { TransportError } from "../../errors/TransportError.ts";
@@ -53,13 +68,18 @@ import { hash as messageHash } from "../message.ts";
 import type * as Safe from "../Safe.ts";
 import { asking, signed } from "./answers.ts";
 import { SafeApp } from "./service.ts";
-import { isOver, status } from "./status.ts";
+import { isOver, patiently, persistently } from "./status.ts";
 
 /** What a request is refused with, as a wallet rejects one. */
 interface Refusal {
   readonly code: number;
   readonly message: string;
 }
+
+/** Rejects a promise as a wallet does: with an Error that has the code. */
+const rejected = ({ code, message }: Refusal, cause?: unknown): never => {
+  throw Object.assign(new Error(message, { cause }), { code });
+};
 
 const refuse = (code: number, message: string): Effect.Effect<never, Refusal> =>
   Effect.fail({ code, message });
@@ -108,7 +128,8 @@ interface Call {
   readonly value?: bigint | undefined;
 }
 
-const decoder = new TextDecoder("utf-8", { fatal: true });
+// A mark at the start of a text (U+FEFF) is a part of it: left out, the owners would sign another one.
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The text that bytes in hex are, when they are one. */
 const textOf = (bytes: Hex.Hex) =>
@@ -117,6 +138,23 @@ const textOf = (bytes: Hex.Hex) =>
 /** Whether Safe{Wallet} reads a text as the hex of another one, and signs that one. */
 const isHexOfText = (text: string) =>
   Hex.isHex(text) && text.length % 2 === 0 && Result.isSuccess(textOf(text));
+
+/** How long a prompt with no answer keeps the next one from being shown, in milliseconds. */
+const HELD = 60_000;
+
+/** What a prompt is refused with once Safe{Wallet} shows a later one: it answers the last alone. */
+const forgotten: Refusal = {
+  code: codes.InternalError,
+  message:
+    "Safe{Wallet} was asked for something else before it answered this, and does not say whether it was signed: look there before you ask again",
+};
+
+/** Said of a prompt after one with no answer: Safe{Wallet} says "rejected" for it when that one is closed. */
+const unsure: Refusal = {
+  code: codes.InternalError,
+  message:
+    "Safe{Wallet} closed one of two requests, and does not say which: this one may have been signed. Look there before you ask again",
+};
 
 /** A wallet over the Safe, until the scope closes. */
 export const make: (
@@ -153,6 +191,50 @@ export const make: (
         ? Effect.void
         : refuse(codes.Unauthorized, `The Safe around the page is ${safe.address}, not ${account}`);
 
+    // --- one prompt at a time -----------------------------------------------------
+
+    /** The prompt with no answer yet. */
+    let open:
+      | { readonly since: number; readonly later: Deferred.Deferred<never, Refusal> }
+      | undefined;
+
+    /**
+     * Has Safe{Wallet} show a prompt, unless it shows one: it has a single window, and answers for
+     * the last request alone. Of two, it would say "rejected" for one its owner signed, or nothing
+     * for either, and an app that hears "rejected" has its user pay again.
+     *
+     * Two windows close with no answer: the one of a message signed on chain, and any whose owner
+     * chose "Add to batch". So one with no answer after a minute holds nothing back any more. A later
+     * prompt ends it, and is not said refused when what Safe{Wallet} closed may be the other one.
+     */
+    const prompt = Effect.fnUntraced(function* <A>(
+      question: Effect.Effect<A, SafeAppError, SafeApp>,
+    ): Effect.fn.Return<A, Refusal, SafeApp> {
+      yield* ready;
+      const since = yield* Clock.currentTimeMillis;
+      const before = open;
+      if (before !== undefined && since - before.since < HELD) {
+        return yield* refuse(
+          codes.ResourceUnavailable,
+          "Safe{Wallet} is already asking for a signature: finish or close it first. If nothing is open there, try again in a minute",
+        );
+      }
+      const own = { since, later: Deferred.makeUnsafe<never, Refusal>() };
+      open = own;
+      if (before !== undefined) yield* Deferred.fail(before.later, forgotten);
+      return yield* question.pipe(
+        Effect.mapError((error) =>
+          before !== undefined && error.answer === REJECTED ? unsure : refusalOf(error),
+        ),
+        Effect.raceFirst(Deferred.await(own.later)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (open === own) open = undefined;
+          }),
+        ),
+      );
+    });
+
     // --- sending ------------------------------------------------------------------
 
     /** Gives the calls to the owners. What it answers is no transaction hash. */
@@ -163,12 +245,11 @@ export const make: (
       if (txs.length < calls.length) {
         return yield* refuse(codes.InvalidParams, "A Safe deploys nothing: a call needs a `to`");
       }
-      yield* ready;
-      const sent = sendTransactions({ txs }, { timeout: "Infinity" });
-      return (yield* Effect.mapError(sent, refusalOf)).safeTxHash;
+      const { safeTxHash } = yield* prompt(sendTransactions({ txs }, { timeout: "Infinity" }));
+      return safeTxHash;
     });
 
-    /** When each id may be asked about again. */
+    /** When each id may be asked about again. One whose time has come is forgotten. */
     const turns = new Map<string, number>();
     /**
      * A wait asks at each block, and Safe's service counts the questions: they are 2 seconds apart.
@@ -178,9 +259,10 @@ export const make: (
     const paced = (id: string) =>
       Clock.clockWith((clock) => {
         const now = clock.currentTimeMillisUnsafe();
-        const turn = Math.max(now, turns.get(id) ?? now);
+        turns.forEach((turn, asked) => turn > now || turns.delete(asked));
+        const turn = turns.get(id) ?? now;
         turns.set(id, turn + 2_000);
-        return Effect.andThen(Effect.sleep(turn - now), status(id));
+        return Effect.andThen(Effect.sleep(turn - now), patiently(id));
       });
 
     const statusCodes = {
@@ -205,8 +287,11 @@ export const make: (
       );
       // The node may be behind the service: it is in a block when the node has its receipt.
       if (receipt === null) return { ...known, status: 100, receipts: [] };
-      const outcome: "success" | "reverted" = now._tag === "Executed" ? "success" : "reverted";
-      return { ...known, status: code, receipts: [{ ...receipt, status: outcome }] };
+      // The calls may fail in a transaction that did not. One that reverted after all, in another
+      // block than the service saw it in, is what the node says it is.
+      const failed = now._tag === "Failed" || receipt.status === "reverted";
+      const status: "success" | "reverted" = failed ? "reverted" : "success";
+      return { ...known, status: failed ? 500 : code, receipts: [{ ...receipt, status }] };
     });
 
     // --- signing ------------------------------------------------------------------
@@ -219,26 +304,41 @@ export const make: (
         Effect.mapError(refusalOf),
       );
 
-    /** The empty signature, which a Safe says is good once it has executed the transaction that signs. */
-    const executed = (safeTxHash: Hash.Hash) =>
-      status(safeTxHash).pipe(
+    /**
+     * The empty signature, which is good once the Safe has executed the transaction that signs. The
+     * Safe itself says of which message. Its node may be behind Safe's service: it has a minute.
+     */
+    const executed = Effect.fnUntraced(function* (safeTxHash: Hash.Hash, digest: Hash.Hash) {
+      const last = yield* persistently(safeTxHash).pipe(
         Effect.repeat({ schedule: again, until: isOver }),
         Effect.mapError(refusalOf),
-        Effect.flatMap(({ _tag }) =>
-          _tag === "Executed"
-            ? Effect.succeed("0x" as const)
-            : refuse(codes.TransactionRejected, "The owners did not sign the message in the end"),
-        ),
       );
+      if (last._tag !== "Executed") {
+        return yield* refuse(
+          codes.TransactionRejected,
+          "The owners did not sign the message in the end",
+        );
+      }
+      const good = yield* isSigned(safe.address, digest, "0x").pipe(
+        Effect.provideService(Transport, page),
+        Effect.orElseSucceed(() => false),
+        Effect.repeat({ schedule: again, times: 12, until: (is) => is }),
+      );
+      return good
+        ? ("0x" as const)
+        : yield* refuse(
+            codes.InternalError,
+            "The owners executed a transaction, and the Safe does not say that it signed this message",
+          );
+    });
 
     /** Has the owners sign, and checks that what they signed is what was asked for. */
     const sign = Effect.fnUntraced(function* (
-      prompt: Effect.Effect<typeof signature.Type, SafeAppError, SafeApp>,
+      question: Effect.Effect<typeof signature.Type, SafeAppError, SafeApp>,
       digest: Hash.Hash,
     ): Effect.fn.Return<Hex.Hex, Refusal, SafeApp> {
-      yield* ready;
-      const answer = yield* Effect.mapError(prompt, refusalOf);
-      if ("safeTxHash" in answer) return yield* executed(answer.safeTxHash);
+      const answer = yield* prompt(question);
+      if ("safeTxHash" in answer) return yield* executed(answer.safeTxHash, digest);
       if (answer.messageHash !== messageHash(safe, digest)) {
         return yield* refuse(
           codes.InternalError,
@@ -361,15 +461,14 @@ export const make: (
         const answer =
           methods.get(method)?.(params) ??
           refuse(codes.UnsupportedMethod, `Safe{Wallet} does not serve ${method} to a page`);
-        // A promise that rejects with an Error whose `code` is the wallet's, as EIP-1193 has it.
         return run(Effect.result(answer)).then(
           Result.match({
             // a wallet that has nothing to say says `null`
             onSuccess: (result) => result ?? null,
-            onFailure: ({ code, message }) => {
-              throw Object.assign(new Error(message), { code });
-            },
+            onFailure: rejected,
           }),
+          // interrupted: the layer the wallet came from is closed
+          (cause) => rejected({ code: codes.Disconnected, message: "The Safe is closed" }, cause),
         );
       },
       // The Safe and its chain are the same for as long as the page is open: another one reloads it.

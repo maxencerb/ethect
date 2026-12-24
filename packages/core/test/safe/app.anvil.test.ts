@@ -1,6 +1,6 @@
 /** An app opened in Safe{Wallet}, from its connection to its receipts, over a node. */
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
 import { Address, Connection, Erc20, Signature, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { SafeApp } from "../../src/safe.ts";
@@ -196,6 +196,33 @@ anvil("An app in a Safe", (it) => {
           assert.isTrue((yield* SafeApp.info).readOnly);
           const error = yield* Effect.flip(Tx.submit({ to: bob }));
           assert.strictEqual(error._tag, "SignerRejected");
+        }),
+      );
+    }),
+  );
+
+  it.effect("shows one prompt at a time, and says so to the next one", () =>
+    Effect.gen(function* () {
+      const page = yield* TestSafe.make();
+      yield* opened(page)(
+        Effect.gen(function* () {
+          yield* page.leaveNext;
+          const asked = [
+            yield* Effect.forkChild(Effect.asVoid(Tx.submit({ to: bob }))),
+            yield* Effect.forkChild(Effect.asVoid(Signer.signMessage(MESSAGE))),
+          ].map((prompt) => Fiber.await(prompt));
+          // the user has signed nothing yet: the first to end is the one that is refused
+          const refused = yield* Effect.raceAllFirst(asked);
+          assert.isTrue(Exit.isFailure(refused));
+          assert.include(String(refused), "Safe{Wallet} is already asking for a signature");
+          yield* page.sign;
+          const ended = yield* Effect.all(asked);
+          assert.strictEqual(ended.filter(Exit.isSuccess).length, 1);
+
+          yield* page.leaveNext;
+          const closed = yield* Effect.forkChild(Effect.flip(Tx.submit({ to: bob })));
+          yield* page.close;
+          assert.strictEqual((yield* Fiber.join(closed))._tag, "SignerRejected");
         }),
       );
     }),

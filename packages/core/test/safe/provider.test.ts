@@ -1,6 +1,6 @@
 /** The Safe around the page as an EIP-1193 provider: what it asks for each method, and what it answers. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Result } from "effect";
+import { Effect, Exit, Fiber, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Message from "../../src/crypto/Message.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
@@ -46,6 +46,15 @@ const receipt = {
   status: "0x1",
 };
 
+/** Lets minutes pass, and what waits for them be done. */
+const minutes = Effect.fnUntraced(function* (count: number) {
+  for (let i = 0; i < count * 30; i++) {
+    yield* turn;
+    yield* TestClock.adjust("2 seconds");
+  }
+  yield* turn;
+});
+
 /** The hash the owners sign for a digest. */
 const signedAs = (digest: Result.Result<Hash.Hash, unknown>) =>
   messageHash(safe, Result.getOrThrow(digest));
@@ -70,7 +79,9 @@ const node =
     if (!(call in answers)) throw new Refusal("Request failed");
     return answers[call];
   };
-const deployed = node({ eth_getCode: "0x6001", eth_getTransactionReceipt: receipt });
+const YES = `0x1626ba7e${"00".repeat(28)}`;
+const chain = { eth_getCode: "0x6001", eth_getTransactionReceipt: receipt, eth_call: YES };
+const deployed = node(chain);
 
 /** The provider, over a page that answers as the script says. A request gives what it rejects with. */
 const opened = Effect.fnUntraced(function* (script: Script = {}) {
@@ -220,6 +231,67 @@ describe("the provider of a Safe", () => {
     );
   });
 
+  describe("shows one prompt at a time", () => {
+    type Asked = readonly [method: string, ...params: ReadonlyArray<unknown>];
+    const prompt: Asked = ["eth_sendTransaction", { to }];
+    const message: Asked = ["personal_sign", Hex.fromUtf8("Hello"), account];
+    const calls: Asked = ["wallet_sendCalls", batch()];
+
+    it.effect("and refuses the next one before it is posted", () =>
+      Effect.gen(function* () {
+        const { page, request } = yield* opened();
+        for (const [open, method] of [
+          [prompt, "sendTransactions"],
+          [message, "signMessage"],
+        ] as const) {
+          const first = yield* Effect.forkChild(Effect.flip(request(...open)));
+          yield* turn;
+          const asked = page.asked().length;
+          for (const second of [prompt, message, calls]) {
+            const busy = yield* Effect.flip(request(...second));
+            assert.strictEqual(busy.code, -32002);
+            assert.include(busy.message, "already asking for a signature: finish or close it");
+          }
+          assert.strictEqual(page.asked().length, asked);
+          // the answer frees it: what is refused is what the owner refused
+          page.refuse(method, REJECTED);
+          assert.strictEqual((yield* Fiber.join(first)).code, 4001);
+        }
+        const last = yield* Effect.forkChild(request(...prompt));
+        yield* turn;
+        page.answer("sendTransactions", { safeTxHash: ID });
+        assert.strictEqual(yield* Fiber.join(last), ID);
+      }),
+    );
+
+    it.effect("for a minute: a window may close with no answer", () =>
+      Effect.gen(function* () {
+        const { page, request } = yield* opened();
+        const first = yield* Effect.forkChild(Effect.flip(request(...message)));
+        yield* turn;
+        yield* TestClock.adjust("59999 millis");
+        assert.strictEqual((yield* Effect.flip(request(...prompt))).code, -32002);
+        yield* TestClock.adjust("1 millis");
+        const second = yield* Effect.forkChild(Effect.flip(request(...prompt)));
+        yield* turn;
+        // the page answers for the last request alone: nothing will be heard of the first
+        const lost = yield* Fiber.join(first);
+        assert.strictEqual(lost.code, -32603);
+        assert.include(lost.message, "does not say whether it was signed");
+        // "rejected" may be said of the window that was open before, and the owner signs this one
+        page.refuse("sendTransactions", REJECTED);
+        const unsure = yield* Fiber.join(second);
+        assert.strictEqual(unsure.code, -32603);
+        assert.include(unsure.message, "this one may have been signed");
+        // from here on there is one window again
+        const third = yield* Effect.forkChild(Effect.flip(request(...prompt)));
+        yield* turn;
+        page.refuse("sendTransactions", REJECTED);
+        assert.strictEqual((yield* Fiber.join(third)).code, 4001);
+      }),
+    );
+  });
+
   it.effect("refuses to have a Safe that is not deployed sign", () =>
     Effect.gen(function* () {
       const { page, request } = yield* opened({ rpcCall: node({ eth_getCode: "0x" }) });
@@ -282,6 +354,19 @@ describe("the provider of a Safe", () => {
       }),
     );
 
+    it.effect("as reverted when the node says so, whatever Safe's service saw", () =>
+      Effect.gen(function* () {
+        const { request } = yield* opened({
+          rpcCall: node({ eth_getTransactionReceipt: { ...receipt, status: "0x0" } }),
+          getTxBySafeTxHash: () => details("SUCCESS", HASH),
+        });
+        const answer = yield* request("wallet_getCallsStatus", ID);
+        assert.deepInclude(answer as object, { status: 500 });
+        const { receipts } = answer as { readonly receipts: ReadonlyArray<object> };
+        assert.deepInclude(receipts[0], { status: "0x0" });
+      }),
+    );
+
     it.effect("as pending while its node has no receipt", () =>
       Effect.gen(function* () {
         const { request } = yield* opened({
@@ -328,30 +413,31 @@ describe("the provider of a Safe", () => {
       }),
     );
 
-    it.effect("after asking a service that fails again, for 7.5 seconds", () =>
+    it.effect("after asking a service that fails again, for ten minutes", () =>
       Effect.gen(function* () {
-        let failures = 4;
+        let up = false;
         const { asked, request } = yield* opened({
           getTxBySafeTxHash: () => {
-            if (failures-- > 0) throw new Refusal("Request failed");
+            if (!up) throw new Refusal("Request failed");
             return details("CANCELLED");
           },
         });
         const waited = yield* Effect.forkChild(request("wallet_getCallsStatus", ID));
-        for (const pause of [0, 500, 1_000, 2_000, 4_000]) {
-          yield* turn;
-          yield* TestClock.adjust(pause);
-        }
+        yield* minutes(5);
+        assert.isUndefined(waited.pollUnsafe());
+        up = true;
+        yield* minutes(1);
         assert.deepInclude((yield* Fiber.join(waited)) as object, { status: 400 });
-        assert.strictEqual(asked("getTxBySafeTxHash").length, 5);
 
-        failures = 5;
+        up = false;
+        const before = asked("getTxBySafeTxHash").length;
         const failed = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
-        for (const pause of [0, 500, 1_000, 2_000, 4_000]) {
-          yield* turn;
-          yield* TestClock.adjust(pause);
-        }
+        yield* minutes(9);
+        assert.isUndefined(failed.pollUnsafe());
+        yield* minutes(2);
         assert.strictEqual((yield* Fiber.join(failed)).code, -32603);
+        // 0.5 s after the first one, then after twice as long, up to a minute
+        assert.isBelow(asked("getTxBySafeTxHash").length - before, 20);
       }),
     );
   });
@@ -438,38 +524,104 @@ describe("the provider of a Safe", () => {
       }),
     );
 
+    it.effect("a text with the mark that starts one, as it is", () =>
+      Effect.gen(function* () {
+        const marked = "\ufeffHello";
+        const { asked, request } = yield* opened({
+          signMessage: ({ message }) => ({
+            messageHash: signedAs(Message.digest(message)),
+            signature: SIGNATURE,
+          }),
+        });
+        const signature = yield* request("personal_sign", Hex.fromUtf8(marked), account);
+        assert.strictEqual(signature, SIGNATURE);
+        assert.deepStrictEqual(asked("signMessage"), [{ message: marked }]);
+      }),
+    );
+
     it.effect("on chain, with an empty signature once it is executed", () =>
       Effect.gen(function* () {
-        let state = details("AWAITING_CONFIRMATIONS");
-        const { request } = yield* opened({
+        let state: object | undefined = details("AWAITING_CONFIRMATIONS");
+        const { asked, request } = yield* opened({
           signMessage: () => ({ safeTxHash: ID }),
-          getTxBySafeTxHash: () => state,
+          getTxBySafeTxHash: () => {
+            if (state === undefined) throw new Refusal("Request failed");
+            return state;
+          },
         });
         const signing = yield* Effect.forkChild(request(...personalSign));
         yield* turn;
         yield* TestClock.adjust("1 day");
+        // an outage of Safe's service
+        state = undefined;
+        yield* minutes(15);
         assert.isUndefined(signing.pollUnsafe());
         state = details("SUCCESS", HASH);
-        yield* TestClock.adjust("5 seconds");
+        yield* minutes(1);
         assert.strictEqual(yield* Fiber.join(signing), "0x");
+        // the Safe was asked about this message, with that signature
+        const [call] = asked("rpcCall").slice(-1) as ReadonlyArray<any>;
+        assert.strictEqual(call.call, "eth_call");
+        assert.strictEqual(call.params[0].to, account);
+        const digest = Result.getOrThrow(Message.digest(text)).slice(2);
+        assert.isTrue(call.params[0].data.startsWith(`0x1626ba7e${digest}`));
 
         state = details("CANCELLED");
         const error = yield* Effect.flip(request(...personalSign));
         assert.strictEqual(error.code, -32003);
       }),
     );
+
+    it.effect("on chain, and refuses a transaction the Safe says signs something else", () =>
+      Effect.gen(function* () {
+        let said = `0x${"00".repeat(32)}`;
+        const { request } = yield* opened({
+          signMessage: () => ({ safeTxHash: ID }),
+          getTxBySafeTxHash: () => details("SUCCESS", HASH),
+          rpcCall: (params) => node({ ...chain, eth_call: said })(params),
+        });
+        const wrong = yield* Effect.forkChild(Effect.flip(request(...personalSign)));
+        yield* minutes(2);
+        const error = yield* Fiber.join(wrong);
+        assert.strictEqual(error.code, -32603);
+        assert.include(error.message, "does not say that it signed this message");
+        // a node that is behind Safe's service has a minute
+        const late = yield* Effect.forkChild(request(...personalSign));
+        yield* turn;
+        yield* TestClock.adjust("30 seconds");
+        yield* turn;
+        assert.isUndefined(late.pollUnsafe());
+        said = YES;
+        yield* minutes(1);
+        assert.strictEqual(yield* Fiber.join(late), "0x");
+      }),
+    );
   });
 
-  it.effect("is disconnected once the page around does not answer", () =>
+  it.effect("is disconnected once the page around does not answer for ten minutes", () =>
     Effect.gen(function* () {
       const { request } = yield* opened({ rpcCall: () => receipt, getTxBySafeTxHash: undefined! });
       const waited = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
-      // five questions of 10 seconds each, and the pauses between them
-      for (let i = 0; i < 12; i++) {
-        yield* turn;
-        yield* TestClock.adjust("5 seconds");
-      }
+      yield* minutes(9);
+      assert.isUndefined(waited.pollUnsafe());
+      yield* minutes(3);
       assert.strictEqual((yield* Fiber.join(waited)).code, 4900);
+    }),
+  );
+
+  it.effect("rejects what was asked, and what is asked after, once it is closed", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const { page, request } = yield* Scope.provide(opened(), scope);
+      const open = yield* Effect.forkChild(Effect.flip(request("eth_sendTransaction", { to })));
+      yield* turn;
+      assert.include(page.asked(), "sendTransactions");
+      yield* Scope.close(scope, Exit.void);
+      const after = yield* Effect.flip(request("eth_sendTransaction", { to }));
+      for (const error of [yield* Fiber.join(open), after]) {
+        assert.strictEqual(error.code, 4900);
+        assert.instanceOf(error, Error);
+      }
     }),
   );
 });
