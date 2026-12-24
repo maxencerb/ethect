@@ -147,11 +147,28 @@ const wrapped = (weth: Address.Address, user: Address.Address) =>
   });
 ```
 
+### In a block that does not exist
+
+`blockOverride` changes the block the calls see: its `time`, its `number`. Here a deposit is
+run as it would be in ten minutes, when a limit in time may have passed.
+
+```ts {7}
+import { Tx, type Address } from "@ethect/core";
+import { Vault } from "./vault";
+
+const inTenMinutes = (vault: Address.Address, user: Address.Address, now: bigint) =>
+  Tx.simulate(Vault(vault).deposit(100_000_000n, user), {
+    from: user,
+    blockOverride: { time: now + 600n },
+  });
+```
+
 ### Options piped around it
 
 What is piped around a simulation holds, and its argument wins. [`Tx.from`](/reference/tx/options/#from)
-gives the sender, [`Call.block`](/reference/call/options/#block) the block and
-[`Call.stateOverride`](/reference/call/options/#stateoverride) the state.
+gives the sender, [`Call.block`](/reference/call/options/#block) the block,
+[`Call.stateOverride`](/reference/call/options/#stateoverride) the state and
+[`Call.blockOverride`](/reference/call/options/#blockoverride) the fields of the block.
 
 ```ts {7-8}
 import { Call, Tx, type Address } from "@ethect/core";
@@ -168,8 +185,8 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 | Piped | Reaches a simulation |
 | --- | --- |
 | `Tx.from` | yes: its sender. `options.from` wins |
-| `Call.block`, `Call.stateOverride` | yes: `options.block` and `options.stateOverride` win |
-| `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | no: they speak of reads |
+| `Call.block`, `Call.stateOverride`, `Call.blockOverride` | yes: `options.block`, `options.stateOverride` and `options.blockOverride` win |
+| `Call.from`, `Call.gas`, `Call.unbatched` | no: they speak of reads |
 | `method` | never piped: a key only |
 
 ## Returns
@@ -235,6 +252,26 @@ else given for it is kept.
 
 With no method named, the `code` given for the sender is the one it has for the calls, and not
 the node's: code runs them with `"simulateV1"`, and `"0x"` makes it an account.
+
+### options.blockOverride (optional)
+
+- **Type:** [`BlockOverride.BlockOverride`](/rpc/types/block-override/)
+- **Default:** the fields of [`Call.blockOverride`](/reference/call/options/#blockoverride)
+  piped around it, else those the node gives
+
+Fields of the block the calls see: `time`, `number`, `feeRecipient` and others. The two methods
+take them in different ways.
+
+| | One call, or `"override"` | `"simulateV1"` |
+| --- | --- | --- |
+| `time`, in seconds | any | after the block it starts from. An earlier one is an `RpcError` |
+| `number` | any | after the block it starts from, by 256 at most on Geth, reth and Nethermind |
+| `baseFeePerGas` | no effect on most nodes: an `eth_call` that pays nothing runs with a base fee of 0 | what the calls see |
+
+Not every node can pretend a block. Scroll refuses with `-32602`: one call fails with that
+`RpcError`, several are tried with `eth_simulateV1`. zkSync Era ignores the fields and answers for
+the current block, with no error. On Arbitrum, `number` changes nothing: contracts there see
+Ethereum's block number.
 
 ### options.authorizationList (optional)
 
@@ -393,20 +430,20 @@ One service is asked: the `Transport`. No [`Call.Reader`](/reference/call/reader
 a simulation is never batched with reads.
 
 <Requests>
-  <Phase when="`Tx.simulate(calls, { from, block, stateOverride, method })`">
+  <Phase when="`Tx.simulate(calls, { from, block, stateOverride, blockOverride, method })`">
     <Request to="program">every call is encoded. No request</Request>
   </Phase>
   <Phase when="one call, no method named">
-    <Request to="node" method="eth_call({ from, to, data, value }, block, stateOverride?)" />
+    <Request to="node" method="eth_call({ from, to, data, value }, block, stateOverride?, blockOverride?)" />
   </Phase>
   <Phase when="several calls, no method named">
     <Case when='1. together, one HTTP batch when batching is on. The code is not asked when `stateOverride` gives it, and neither is sent when a call creates a contract or the transport refused the override before'>
       <Request to="node" method="eth_getCode(from, block)">the sender's code</Request>
-      <Request to="node" method="eth_call({ from, to: from, data: packed }, block, { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } })" />
+      <Request to="node" method="eth_call({ from, to: from, data: packed }, block, { ...stateOverride, [from]: { ...stateOverride[from], code: EXECUTOR } }, blockOverride?)" />
     </Case>
     <Case when="2. the sender has no code" gives="the executor's answer" />
     <Case when='3. `"simulateV1"`: the sender has code, or the node refused the override or ignored it'>
-      <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, calls }] }, block)" />
+      <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, blockOverrides: blockOverride, calls }] }, block)" />
       <Request to="node" method="eth_simulateV1">again with the gas found, on the same block, on a chain that runs the Glamsterdam fork: see below</Request>
     </Case>
     <Case when="4. not served" fails="`Tx.Unsupported`" />
@@ -432,7 +469,7 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | The node answers | Read as |
 | --- | --- |
 | `eth_getCode` with code, any code | the sender runs its own: `eth_simulateV1`, whatever `eth_call` answered |
-| `eth_call` with error `-32602`, `-32601`, `-32004` or `4200` | it refuses state overrides: `eth_simulateV1` is tried |
+| `eth_call` with error `-32602`, `-32601`, `-32004` or `4200` | it refuses the overrides: `eth_simulateV1` is tried |
 | `eth_call` with bytes that are not outcomes | it ignored the override: `eth_simulateV1` is tried |
 | `eth_simulateV1` with error `-32601`, `-32004` or `4200` | it does not serve the method |
 | a failed call in the outcomes | `Tx.Reverted`, with its data read as an error |

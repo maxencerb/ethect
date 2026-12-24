@@ -5,29 +5,34 @@
  */
 import * as Err from "../contract/Err.ts";
 import { about } from "../contract/internal/error.ts";
-import type { RpcError } from "../errors/RpcError.ts";
 import { lone } from "../internal/beside.ts";
 import type { Calls, Constructors } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { TxReverted } from "./errors.ts";
+import type { Error } from "../transport/service.ts";
+import { TxReverted, unexplained, type Unsure } from "./errors.ts";
 
 /** What a revert is read with: the calls of one signature, or the errors `Tx.wait` is given. */
 export type Source = { readonly calls: Calls } | { readonly errors: Constructors };
 
-/** What is known of a revert: the index of its call, whether it was the only one, and its data. */
+/** What is known of a revert. */
 export interface Known {
+  /** The index of its call, and whether it was the only one. */
   readonly call?: number | undefined;
   readonly alone?: boolean;
   readonly data?: Hex.Hex | undefined;
+  /** Why its data is likely and not certain, or why there is none. */
+  readonly unsure?: Unsure;
+  /** What the node said of a run that failed and did not revert, or why it could not be run. */
+  readonly cause?: Error;
 }
 
 /** Why a call reverted, as `Tx.Reverted` says it. */
 export interface Why {
-  /** One of the errors declared, or a plain revert. */
+  /** One of the errors declared, a plain revert, or that it is not sure. */
   readonly reason: unknown;
-  /** What the node said of a contract behind that failed and did not revert. */
-  readonly cause?: RpcError;
+  /** What the node said of what failed and did not revert, or why it could not be run. */
+  readonly cause?: Error;
   /** It was mined, and ran out of gas. */
   readonly outOfGas?: true;
 }
@@ -48,6 +53,18 @@ export const errorsOf = (known: Known, source: Source): Constructors => {
   return Err.of(at === undefined ? source.calls : [source.calls[at]!, ...source.calls]);
 };
 
+/** Why it reverted, by what is known of it. What is not sure is read too, and said to be likely. */
+export const read = (
+  errors: Constructors,
+  { data, unsure, cause }: Pick<Known, "data" | "unsure" | "cause">,
+): Why => ({
+  reason:
+    unsure === undefined
+      ? Err.decode(errors, data ?? "0x")
+      : unexplained(unsure, data === undefined ? undefined : Err.decode(errors, data)),
+  ...(cause && { cause }),
+});
+
 /**
  * The failure of what reverted. Alone in its signature, a call is the one that reverted, whether
  * it is named or not. An index of no call, which a signer may have read from the revert data of
@@ -57,9 +74,7 @@ export const reverted = (
   known: Known,
   source: Source,
   receipts: ReadonlyArray<Receipt.Receipt>,
-  { reason, cause, outOfGas }: Why = {
-    reason: Err.decode(errorsOf(known, source), known.data ?? "0x"),
-  },
+  { reason, cause, outOfGas }: Why = read(errorsOf(known, source), known),
 ): TxReverted<unknown> => {
   const calls = "calls" in source ? source.calls : undefined;
   const call = placeOf(known, source);

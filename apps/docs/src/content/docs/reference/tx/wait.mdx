@@ -322,8 +322,9 @@ Its signer says where it stands, as a
   block of each receipt again, by its number. When a reorg took that block, or the node that gave
   the receipt is behind, the wait goes on. After a minute of that, it fails with a `TransportError`.
   A success asks for nothing more.
-- **The reason of a revert is found by running the transaction again**, on the block before its
-  own. A run that does not revert again, or a node without that state, leaves a `Revert.Unknown`.
+- **The reason of a revert is found by running the transaction again**, with `eth_call`, on the
+  state before its block and on the state after it. When the two do not revert alike, the reason is
+  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained), with what is likely.
 - **`call` is an index among the hashes of this pending**: among the calls of one step, and not
   of a whole plan.
 
@@ -359,7 +360,7 @@ block the others do not ask again. With more than eight transactions waited for,
 
 | Error | When |
 | --- | --- |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | the node does not know the transaction, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
@@ -445,8 +446,10 @@ For transaction hashes, only the `Transport` is asked.
       <Request to="node" method="eth_getBlockByNumber(number)">another block, or none: the wait goes on</Request>
     </Case>
     <Case when="one reverted" fails="`TxReverted`">
-      <Request to="node" method="eth_getTransactionByHash(hash)" />
-      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1)" />
+      <Request to="node" method="eth_getTransactionByHash(hash)">with the next, together</Request>
+      <Request to="node" method="eth_getBlockByHash(blockHash)">the time of its block</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1, {}, { number, time })">with the next, together. Asked again without the fields of the block when the node refuses them</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas, gasPrice }, block)">asked again with no price when the sender can no longer pay it</Request>
     </Case>
     <Case when="one was dropped" fails="`TxDropped`" />
     <Case when="otherwise" gives="the receipts" />

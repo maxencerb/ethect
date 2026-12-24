@@ -11,8 +11,15 @@ import { runtime } from "../internal/bytecode/Batch.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
+import {
+  getAutomine,
+  getIntervalMining,
+  getMiningPaused,
+  mine,
+} from "../rpc/namespaces/anvil/mining.ts";
 import { setCode } from "../rpc/namespaces/anvil/state.ts";
 import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
+import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import { estimateGas } from "../rpc/namespaces/eth/execution.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
@@ -114,7 +121,11 @@ export interface Batches {
     calls: ReadonlyArray<Packed>,
     fields?: Partial<TransactionRequest.TransactionRequest>,
   ) => Effect.Effect<Hash.Hash, Error, Transport>;
-  /** Puts back the code of every account whose batches are all mined or dropped. */
+  /**
+   * Puts back the code of every account whose batches are all mined or dropped. One that reverted
+   * in the last block is followed by an empty block first. When blocks are mined by hand, the code
+   * stays until another one is.
+   */
   readonly settle: Effect.Effect<void, Error>;
   /** Makes an account of the transport in context a contract, which runs batches, until the scope closes. */
   readonly hold: (account: Address.Address) => Effect.Effect<void, Error, Transport>;
@@ -144,13 +155,14 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
       return entry;
     });
 
+  const there = (transport: Transport["Service"], account: Address.Address) =>
+    [...placed].find((entry) => entry.transport === transport && entry.account === account);
+
   /** The account with the code of a batch, put there when it is not. */
   const placedAt = (transport: Transport["Service"], account: Address.Address) =>
     Effect.suspend(() => {
-      const there = [...placed].find(
-        (entry) => entry.transport === transport && entry.account === account,
-      );
-      return there === undefined ? place(transport, account) : Effect.succeed(there);
+      const entry = there(transport, account);
+      return entry === undefined ? place(transport, account) : Effect.succeed(entry);
     });
 
   const hold: Batches["hold"] = (account) =>
@@ -160,9 +172,46 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
       }),
     ).pipe(Semaphore.withPermit(lock));
 
+  /** Whether the node mines a block when a transaction arrives, or on a timer. */
+  const minesItself = Effect.gen(function* () {
+    if (yield* ask(getMiningPaused())) return false;
+    return (yield* ask(getAutomine())) || (yield* ask(getIntervalMining())) !== null;
+  });
+
+  /**
+   * Whether the code can go back without a trace. A batch that reverted is run again after its
+   * block to say why, and anvil changes the state of its last block when a code is put back:
+   * another block has to follow.
+   */
+  const isPast = (reverted: ReadonlyArray<bigint>) =>
+    Effect.gen(function* () {
+      if (reverted.length === 0) return true;
+      const head = yield* ask(blockNumber());
+      if (reverted.every((number) => number < head)) return true;
+      if (!(yield* minesItself)) return false;
+      yield* ask(mine());
+      return true;
+    });
+
+  const settleOne = (entry: Placed) =>
+    Effect.gen(function* () {
+      const reverted: Array<bigint> = [];
+      for (const hash of entry.pending) {
+        const stands = yield* standing(hash);
+        if (stands === "pending") return;
+        if (stands !== "dropped" && stands.status === "reverted") reverted.push(stands.blockNumber);
+        else entry.pending.delete(hash);
+      }
+      if (!entry.held && (yield* isPast(reverted))) yield* restore(entry);
+    }).pipe(Effect.provideService(Transport, entry.transport));
+
   const send: Batches["send"] = (from, calls, fields) =>
     Transport.use((transport) =>
       Effect.gen(function* () {
+        // The batches before may be over, or gone with the blocks they were in (`evm_revert`): the
+        // account has its own code then, and not the one that runs the calls.
+        const before = there(transport, from);
+        if (before !== undefined) yield* settleOne(before);
         const entry = yield* placedAt(transport, from);
         const hash = yield* ask(sendTransaction({ ...fields, ...request(from, calls) })).pipe(
           // Nothing left to run: the code has no reason to stay.
@@ -174,14 +223,6 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
         return hash;
       }),
     ).pipe(Semaphore.withPermit(lock));
-
-  const settleOne = (entry: Placed) =>
-    Effect.gen(function* () {
-      for (const hash of entry.pending) {
-        if ((yield* standing(hash)) !== "pending") entry.pending.delete(hash);
-      }
-      if (entry.pending.size === 0 && !entry.held) yield* restore(entry);
-    }).pipe(Effect.provideService(Transport, entry.transport));
 
   const settle = Effect.suspend(() =>
     Effect.forEach([...placed], settleOne, { discard: true }),

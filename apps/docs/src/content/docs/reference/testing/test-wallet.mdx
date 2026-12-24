@@ -446,6 +446,10 @@ Read in [`safe-wallet-provider/index.ts`](https://github.com/safe-global/safe-wa
   the transaction is mined or dropped, and at the latest when the scope closes. With that code the account takes tokens (ERC-721, ERC-1155) and validates its
   own signatures (ERC-1271), as a wallet that batches does. A contract that refuses callers
   with code refuses a call of a batch.
+- **A batch that reverts is followed by an empty block**, and the account has its own code back
+  after it. The batch is [run again](/reference/tx/failures/#txunexplained) after its own block to
+  say why, and the code has to be there still. On a chain mined by hand no block is added: the
+  account keeps the code until you mine one.
 - **A reorg does not run a batch again.** Once the batch is mined, the account has its own
   code back. The same transaction mined again in another block finds no code to run the calls:
   it succeeds and does nothing. A test of a reorg uses a plain transaction.
@@ -537,7 +541,14 @@ Every request is answered by the wallet or passed to the node of its transport.
   </Phase>
   <Phase when="before any request, a batch being out">
     <Request to="node">the same two requests</Request>
-    <Case when="mined or dropped">
+    <Case when="it reverted">
+      <Request to="node" method="eth_blockNumber">whether another block was mined since</Request>
+    </Case>
+    <Case when="it reverted in the last block">
+      <Request to="node" method="anvil_getMiningPaused, anvil_getAutomine, anvil_getIntervalMining">whether the node mines by itself</Request>
+      <Request to="node" method="anvil_mine">if it does</Request>
+    </Case>
+    <Case when="mined or dropped, and another block after it if it reverted">
       <Request to="node" method="anvil_setCode(account, its own code)" />
     </Case>
   </Phase>

@@ -590,7 +590,8 @@ anvil("Tx.wait: what a signer says of a revert", (it) => {
       assert.strictEqual(error.call, 0);
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.strictEqual(error.reason.max, CAP);
-      assert.strictEqual(ranAgain, 1);
+      // before its block, and after it
+      assert.strictEqual(ranAgain, 2);
     }),
   );
 

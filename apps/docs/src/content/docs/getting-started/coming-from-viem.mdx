@@ -123,7 +123,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
-| `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`. viem gives a receipt with `status: "reverted"` |
+| `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |
 | `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
@@ -154,6 +154,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `hashAuthorization` | [`Delegation.digest`](/reference/delegation/check/#digest) | |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
+| `blockOverrides` of `call` and `simulateContract` | [`Call.blockOverride`](/reference/call/options/#blockoverride), and the `blockOverride` of [`Tx.simulate`](/reference/tx/simulate/#optionsblockoverride-optional) | `simulateCalls` takes none in viem |
 
 viem derives from the text of a seed phrase as it is given: a line break at the end, a capital
 letter or a wrong checksum each opens another account there. `Mnemonic.make` puts the first two

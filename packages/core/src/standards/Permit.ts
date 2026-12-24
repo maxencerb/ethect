@@ -350,6 +350,7 @@ const refusedBy = (signed: Signed) =>
       from: signed.owner,
       block: "latest",
       stateOverride: undefined,
+      blockOverride: undefined,
     });
     const refusal = outcomes.find(({ success }) => !success);
     return refusal && Err.decode(Err.of([permit]), refusal.data).message;

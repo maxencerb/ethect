@@ -162,6 +162,8 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
         RevertPanic: ({ code }) => `The vault failed (panic ${code})`,
         // an error that `Tx.Reverted.schema` did not list crosses as this, with its data
         RevertUnknown: ({ selector }) => `The vault reverted with ${selector}`,
+        // it reverted in its block, and it is not sure why
+        TxUnexplained: ({ likely }) => (likely ? `Most likely: ${likely.message}` : "The vault refused. Try again"),
       }),
     TxDropped: ({ reason }) => (reason === "cancelled" ? "You cancelled it" : "It will not be mined"),
     TxLost: () => "Look in your wallet before you deposit again",
@@ -215,6 +217,7 @@ Schema.decodeUnknownSync(Reverted)(written).reason instanceof EnforcedPause; // 
 | --- | --- |
 | an error the list names | an instance of its class, its fields read by their [Solidity types](/reference/err/schema/#how-a-field-is-written) |
 | `RevertReason`, `RevertPanic`, `RevertUnknown` | the same |
+| `TxUnexplained` | the same, and its `likely` as a reason is |
 | a custom error the list does not name | a `RevertUnknown`, with the revert data it was read from: [`Err.decode`](/reference/err/decode/) reads it as the error later |
 
 `Err.schema(Tx.Reverted)` lists no error: every custom error crosses as a

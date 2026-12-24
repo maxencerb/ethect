@@ -29,9 +29,13 @@ import {
 
 /** What the executor did of each call, without the gas it measured. */
 const outcomesOf = (calls: ReadonlyArray<Packed>, stateOverride?: StateOverride.StateOverride) =>
-  Executor.run({ from: alice, calls, block: "latest", stateOverride }).pipe(
-    Effect.map(({ outcomes }) => outcomes.map(({ success, data }) => ({ success, data }))),
-  );
+  Executor.run({
+    from: alice,
+    calls,
+    block: "latest",
+    stateOverride,
+    blockOverride: undefined,
+  }).pipe(Effect.map(({ outcomes }) => outcomes.map(({ success, data }) => ({ success, data }))));
 
 const Generated = Schema.Struct({
   target: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 })),

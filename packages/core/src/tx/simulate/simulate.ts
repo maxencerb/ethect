@@ -227,8 +227,9 @@ const settle = <E>(
           : Effect.fail(noData(fn, absent));
       }
       const hidden = { ...on, call: encoded[index]!, before: encoded.slice(0, index) };
-      return Effect.flatMap(why(Err.of([call, ...calls]), data, hidden), (known) => {
-        const fields = { call: index, receipts: [], ...(cause && { cause }), ...known };
+      const known = { data, ...(cause && { cause }) };
+      return Effect.flatMap(why(Err.of([call, ...calls]), known, hidden), (found) => {
+        const fields = { call: index, receipts: [], ...found };
         const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
         return Effect.fail(about(failure, call));
       });
@@ -244,8 +245,9 @@ const settle = <E>(
  * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
- * the zero address, for which a call may do what it does not for your user; the block and the state are those of `Call.block` and `Call.stateOverride`,
- * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
+ * the zero address, for which a call may do what it does not for your user; the block and the state
+ * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block and
+ * the state of the chain. `Call.from`, `Call.gas`
  * and `Call.unbatched` speak of reads: they do not reach a simulation.
  *
  * ```text
@@ -317,6 +319,7 @@ export const simulate: {
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
+    blockOverride: options?.blockOverride ?? reading.blockOverride,
     authorizationList: options?.authorizationList,
   };
   const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);

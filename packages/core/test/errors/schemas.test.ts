@@ -143,6 +143,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] },
   ],
   [
+    Tx.Unexplained,
+    new Tx.Unexplained({ replay: "unanswered", message: "Nobody can say" }),
+    { _tag: "TxUnexplained", replay: "unanswered", message: "Nobody can say" },
+  ],
+  [
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },
@@ -856,6 +861,41 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });
     const back = acrossJson(Err.schema(Tx.Reverted), odd) as Tx.Reverted;
     assert.deepInclude(back.reason, { selector: "0x", data: "0x" });
+  });
+
+  it("a revert nobody can say for sure is read back as one, what is likely with it", () => {
+    const paused = new EnforcedPause({});
+    const reverted = (likely?: NonNullable<Tx.Unexplained["likely"]>) =>
+      new Tx.Reverted({
+        reason: new Tx.Unexplained({
+          replay: "inconclusive",
+          message: "Not sure",
+          ...(likely && { likely }),
+        }),
+        call: 0,
+        receipts: [receipt],
+      });
+    const listed = Tx.Reverted.schema([Err.schema(EnforcedPause)]);
+    for (const [schema, error] of [
+      [Err.schema(Tx.Reverted), reverted()],
+      [listed, reverted()],
+      [listed, reverted(paused)],
+      [listed, reverted(new Revert.Reason({ message: "Too late" }))],
+    ] as const) {
+      const back = acrossJson(schema, error) as Tx.Reverted;
+      assert.strictEqual(back.message, error.message);
+      assert.instanceOf(back.reason, Tx.Unexplained);
+      const { replay, likely } = error.reason as Tx.Unexplained;
+      assert.strictEqual(back.reason.replay, replay);
+      // errors are compared by their messages: the class is looked at on its own
+      assert.deepStrictEqual(back.reason.likely, likely);
+      assert.strictEqual(back.reason.likely?.constructor, likely?.constructor);
+    }
+    // an error the list does not name keeps its data, as a reason does
+    const back = acrossJson(Err.schema(Tx.Reverted), reverted(paused)) as Tx.Reverted;
+    assert.instanceOf(back.reason, Tx.Unexplained);
+    assert.instanceOf(back.reason.likely, Revert.Unknown);
+    assert.strictEqual(back.reason.likely.selector, EnforcedPause.selector);
   });
 
   it("a plain revert, the node's cause and the call cross with the revert", () => {

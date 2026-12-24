@@ -20,6 +20,7 @@ import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type * as Authorizations from "../rpc/shapes/chain/Authorization.ts";
 import type * as Shape from "../rpc/shapes/chain/Receipt.ts";
+import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
@@ -35,6 +36,7 @@ export {
   TxLost as Lost,
   TxPartial as Partial,
   TxReverted as Reverted,
+  TxUnexplained as Unexplained,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
@@ -317,7 +319,7 @@ export interface RevertedEncoded {
   readonly call?: number;
   readonly receipts: ReadonlyArray<(typeof Shape.schema)["Encoded"]>;
   readonly outOfGas?: true;
-  readonly cause?: RpcError.Encoded;
+  readonly cause?: RpcError.Encoded | { readonly _tag: "TransportError"; readonly message: string };
 }
 
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
@@ -377,6 +379,8 @@ export interface SimulateOptions {
   readonly from?: Address.Address;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
+  /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
+  readonly blockOverride?: BlockOverride.BlockOverride;
   /**
    * Accounts that take the code of a contract before the calls run, as a transaction that
    * carries this list does (EIP-7702). Several calls are then run with `"simulateV1"`.

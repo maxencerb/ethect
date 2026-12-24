@@ -166,7 +166,7 @@ describe("types of Tx.send", () => {
   it("the reason of a revert is one of the errors of the calls, or a plain revert", () => {
     const handled = Tx.send([approve, deposit]).pipe(
       Effect.catchTag("TxReverted", (error) => {
-        expectTypeOf(error.reason).toEqualTypeOf<OfVault | Revert.Revert>();
+        expectTypeOf(error.reason).toEqualTypeOf<OfVault | Revert.Revert | Tx.Unexplained>();
         if (error.reason._tag === "ERC4626ExceededMaxDeposit") {
           expectTypeOf(error.reason.max).toEqualTypeOf<bigint>();
         }
@@ -419,7 +419,7 @@ describe("Tx.isOutcome", () => {
       Effect.catchIf(Tx.isOutcome, (error) => {
         expectTypeOf(error._tag).toEqualTypeOf<"TxReverted" | "TxDropped">();
         if (error._tag === "TxReverted") {
-          expectTypeOf(error.reason).toEqualTypeOf<TooMuch | Revert.Revert>();
+          expectTypeOf(error.reason).toEqualTypeOf<TooMuch | Revert.Revert | Tx.Unexplained>();
         }
         return Effect.void;
       }),

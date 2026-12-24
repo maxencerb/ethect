@@ -209,7 +209,7 @@ describe("failures", () => {
       );
       expectTypeOf(handled).toEqualTypeOf<
         Effect.Effect<
-          number | "RevertReason" | "RevertPanic" | "RevertUnknown" | "refused",
+          number | "RevertReason" | "RevertPanic" | "RevertUnknown" | "TxUnexplained" | "refused",
           | Tx.Dropped
           | Tx.Lost
           | Tx.Unsupported
@@ -234,8 +234,10 @@ describe("failures", () => {
     class Paused {
       readonly _tag = "Paused";
     }
-    expectTypeOf<Tx.Reverted<Paused>["reason"]>().toEqualTypeOf<Paused | Revert.Revert>();
-    expectTypeOf<Tx.Reverted<never>["reason"]>().toEqualTypeOf<Revert.Revert>();
+    expectTypeOf<Tx.Reverted<Paused>["reason"]>().toEqualTypeOf<
+      Paused | Revert.Revert | Tx.Unexplained
+    >();
+    expectTypeOf<Tx.Reverted<never>["reason"]>().toEqualTypeOf<Revert.Revert | Tx.Unexplained>();
     expectTypeOf<Revert.Revert>().toEqualTypeOf<Revert.Reason | Revert.Panic | Revert.Unknown>();
     // covariant: what fails with fewer errors is used where more are expected
     expectTypeOf<Tx.Reverted<never>>().toExtend<Tx.Reverted<Paused>>();

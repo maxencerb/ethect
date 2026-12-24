@@ -246,7 +246,8 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `RevertReason` | a read | It reverted with a message: `require(…, "paused")` |
 | `RevertPanic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
 | `RevertUnknown` | a read | It reverted with data no declared error matches |
-| `TxReverted` | a send | A call reverted. `reason` is one of the four above |
+| `TxReverted` | a send | A call reverted. `reason` is one of the four above, or the next |
+| `TxUnexplained` | the `reason` of a `TxReverted` | The transaction reverted in its block, and [it is not sure why](/reference/tx/failures/#txunexplained). `likely` holds what it most likely was |
 | `TxDropped` | a send | It will never be mined: another transaction took its nonce |
 | `TxLost` | a send | Nobody knows how it ended. It may still be mined: look in the wallet before you sign again |
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
@@ -299,8 +300,8 @@ What a function can fail with is in its type, and in the **Errors** table of its
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
 Every failure in the table is a plain class. Those above `InvalidAddressError` have a Schema,
-which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
-four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
+which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts,
+`TxUnexplained`, the four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
 `PermitUnsupported`, `PermitDeadlineError`, `SafeAppError`, `DelegationSkipped`, `AbiError`, `RpcError`,
 `TransportError` and `CodecError`. Declared in the failure of a query
 or of a command, each crosses a wire as its tag and its fields, and is read back as an instance
@@ -389,8 +390,8 @@ A custom error is the revert data of a call: four bytes that name the error, the
   </Phase>
   <Phase when="a send, with a wallet">
     <Request to="wallet">the wallet sends. The receipt says "reverted", and not why</Request>
-    <Request to="node" method="eth_call">the call is run again, at the block before its own</Request>
-    <Request to="program">`TxReverted`, with the reason</Request>
+    <Request to="node" method="eth_call">the transaction is run again, on the state before its block and on the state after it</Request>
+    <Request to="program">both revert alike: `TxReverted`, with the reason. Otherwise `TxUnexplained`, with what is likely</Request>
   </Phase>
 </Requests>
 

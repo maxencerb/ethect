@@ -1,4 +1,4 @@
-import type { Call, Revert, Signer, Transport, Tx } from "@ethect/core";
+import type { Call, Signer, Transport, Tx } from "@ethect/core";
 import type { ContractError } from "./contracts.ts";
 import { isUnknown } from "./pending.ts";
 
@@ -16,12 +16,15 @@ export type Failure =
   | ContractError;
 
 /** Why the contracts refused, as something the user can act on. */
-const reverted = (reason: ContractError | Revert.Revert): string => {
+const reverted = (reason: Tx.Reverted<ContractError>["reason"]): string => {
   switch (reason._tag) {
     case "AllCapsReached":
       return "This vault is full. Try a smaller amount, or another vault";
     case "NotEnoughLiquidity":
       return "The vault has lent too much to pay this back now. Try a smaller amount";
+    case "TxUnexplained":
+      // The chain was another when its block was made: running it again does not say why for sure.
+      return "Something changed just before your transaction, and nothing was moved. Try again";
     case "RevertUnknown":
       return "The vault refuses this, and does not say why. Check your balance";
     default:

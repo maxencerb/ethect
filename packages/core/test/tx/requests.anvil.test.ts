@@ -121,6 +121,8 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
         // the block that holds it is one of the chain: what is over is signed again
         "eth_getBlockByNumber",
         "eth_getTransactionByHash",
+        "eth_getBlockByHash",
+        "eth_call",
         "eth_call",
       ]);
     }).pipe(once),
@@ -233,6 +235,8 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
         // the block that holds it is one of the chain: what is over is signed again
         "eth_getBlockByNumber",
         "eth_getTransactionByHash",
+        "eth_getBlockByHash",
+        "eth_call",
         "eth_call",
       ]);
       assert.deepStrictEqual(subscriptions.opened, []);

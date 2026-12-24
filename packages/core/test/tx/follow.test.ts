@@ -5,7 +5,6 @@ import {
   type Address,
   Block,
   type Hash,
-  Revert,
   RpcError,
   Signer,
   Transport,
@@ -640,7 +639,7 @@ describe("Tx.wait: a transaction of a type with no name", () => {
     }),
   );
 
-  it.effect("that reverted and does not say what it carries is not run again: no reason", () =>
+  it.effect("that reverted and does not say what it carries is not run again: unanswered", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
       const block = node.chain.wireAt();
@@ -652,11 +651,14 @@ describe("Tx.wait: a transaction of a type with no name", () => {
       }).pipe(node.provide);
       node.state.receipts.set(A, { ...receipt(A, block), status: "0x0" });
       node.state.transactions.set(A, strange(A, calls, block));
-      assert.instanceOf(yield* reason, Revert.Unknown);
+      const unexplained = yield* reason;
+      assert.instanceOf(unexplained, Tx.Unexplained);
+      assert.strictEqual(unexplained.replay, "unanswered");
       assert.deepStrictEqual(node.asked, [
         "eth_getTransactionReceipt",
         "eth_getBlockByNumber",
         "eth_getTransactionByHash",
+        "eth_getBlockByHash",
       ]);
       // one that leaves out its gas alone says enough to be run again
       node.state.transactions.set(A, strange(A, ["gas"], block));

@@ -48,6 +48,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.GasMargin`](/reference/tx/gas-margin/) | reference | How much more gas a transaction asks for than was measured. A fifth by default. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
+| [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) | error | The `reason` of a revert that is not sure, with what is `likely`: run again before its block and after it, the transaction did not revert alike. |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | What was sent will never be mined: another transaction took its nonce. |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | error | Nobody knows how it ended. It may still be mined: look in the wallet before you sign again. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
@@ -68,7 +69,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, and the `errors` a revert may be. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
-| [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `authorizationList` and `method`. |
+| [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
 | [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |
@@ -78,6 +79,7 @@ const atOnce = Tx.send(calls);
 | Failure | `_tag` | Its `message` |
 | --- | --- | --- |
 | `Tx.Reverted` | `"TxReverted"` | which call, and why: `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: paused`. What the node said follows, when there is a `cause` |
+| `Tx.Unexplained` | `"TxUnexplained"` | what is likely, then what to do. It is a `reason` of `Tx.Reverted`, never a failure by itself |
 | `Tx.Dropped` | `"TxDropped"` | built from `reason`, `transaction` and `replacedBy`, or from the `handle` |
 | `Tx.Lost` | `"TxLost"` | built from `reason`, the hashes and the `cause`. It ends with what to do |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |

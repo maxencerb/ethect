@@ -3,12 +3,14 @@ import { type Effect, Predicate, Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
-import type { RpcError } from "../../errors/RpcError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as BlockOverride from "../../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
-import type { Transport } from "../../transport/service.ts";
+import type { Error, Transport } from "../../transport/service.ts";
+import type { Known } from "../../tx/declared.ts";
+import type { Unsure } from "../../tx/errors.ts";
 import * as Revert from "../Revert.ts";
 import { hold } from "./asked.ts";
 import type { Any } from "./call.ts";
@@ -32,9 +34,16 @@ export interface Hidden {
   /** The calls run before it, which the block does not have. */
   readonly before: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
-  /** The block it is mined in, when it does not revert on `block`: what changed since is there. */
-  readonly mined?: bigint;
   readonly stateOverride: StateOverride.StateOverride | undefined;
+  readonly blockOverride: BlockOverride.BlockOverride | undefined;
+  /** For a transaction: the block it is mined in, which is the one after `block`. */
+  readonly mined?: {
+    readonly number: bigint;
+    /** Runs it again as it was run, before its block and after it, with this state on top. */
+    readonly again: (
+      state: StateOverride.StateOverride,
+    ) => Effect.Effect<Pick<Known, "data" | "unsure" | "cause">, never, Transport>;
+  };
 }
 
 /** What was hidden of a revert with no data. Nothing when it is not known. */
@@ -43,8 +52,10 @@ export interface Found {
   readonly reason?: object;
   /** The revert data of the contract behind. */
   readonly data?: Hex.Hex | undefined;
+  /** Why that data is likely and not certain, or why there is none. */
+  readonly unsure?: Unsure;
   /** What the node said, when the contract behind failed and did not revert. */
-  readonly cause?: RpcError;
+  readonly cause?: Error;
 }
 
 /** Finds what a call that reverted with no data hides. */
