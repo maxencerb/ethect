@@ -58,6 +58,7 @@ export { metrics } from "./metrics.ts";
 export { isNodeFailure } from "./nodeFailure.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
+export { Timeout } from "./timeout.ts";
 export { webSocket } from "./webSocket.ts";
 export { weighted } from "./weighted.ts";
 export { wrap } from "./wrap.ts";

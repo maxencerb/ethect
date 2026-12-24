@@ -13,11 +13,13 @@ import {
 } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
+import { closed } from "./closed.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import * as Liveness from "./liveness.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
+import { limited } from "./timeout.ts";
 import type { SocketOptions as Options } from "./Transport.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -63,11 +65,15 @@ const connectionLost = (cause?: unknown) =>
  *
  * - A call in flight when the connection ends fails with `ConnectionLost`.
  * - A call made while the node cannot be reached fails with `Unreachable`.
+ * - One the node does not answer in time fails with `Timeout`, and says `name`. The wait for a
+ *   connection counts.
+ * - One in flight when the layer is released fails with `Closed`.
  * - Subscriptions wait for a connection, and survive losing one: each is
  *   issued again on the next.
  */
 export const layer = (
   framing: Framing,
+  name: string,
   options: Options = {},
 ): Layer.Layer<Transport | Subscriptions, never, Socket.Socket> =>
   Layer.effectContext(
@@ -222,12 +228,22 @@ export const layer = (
           Effect.asVoid,
         );
 
-      return Context.make(Transport, { request }).pipe(
+      // Nothing answers once the connection is closed for good: whoever waits is told.
+      yield* Effect.addFinalizer(() => {
+        const error = closed("The connection", "before the node answered");
+        return Effect.andThen(
+          SubscriptionRef.set(state, { _tag: "Abandoned", error }),
+          failPending(error),
+        );
+      });
+
+      const inTime = limited(name)(request);
+      return Context.make(Transport, { request: inTime }).pipe(
         Context.add(
           Subscriptions,
           Liveness.mark(
             SubscriptionsOver.make({
-              request,
+              request: inTime,
               items,
               scope,
               isLive: (connection) => {

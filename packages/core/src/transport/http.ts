@@ -18,6 +18,7 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { type Connector, located } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
+import { limited } from "./timeout.ts";
 import { attributesOf, named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -185,7 +186,8 @@ export const layer = (
               : Effect.fail(unanswered());
           }),
         );
-      if (options.batch === undefined) return Transport.of({ request: single });
+      const within = limited(name);
+      if (options.batch === undefined) return Transport.of({ request: within(single) });
 
       // The outcome of each call of a batch, by its id as text.
       const outcomes = ({ read, json, unanswered }: Answer) => {
@@ -240,7 +242,7 @@ export const layer = (
         }),
       });
       return Transport.of({
-        request: (method, params) => Effect.request(Call({ method, params }), resolver),
+        request: within((method, params) => Effect.request(Call({ method, params }), resolver)),
       });
     }),
   );
