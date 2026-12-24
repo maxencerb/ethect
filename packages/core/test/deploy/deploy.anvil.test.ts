@@ -233,19 +233,27 @@ anvil("Deploy.deterministic", (it) => {
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );
 
-  it.effect("on a chain without the factory, it goes through and `find` tells", () =>
-    Effect.gen(function* () {
-      yield* Anvil.setCode(Deploy.factory, "0x");
-      const deployment = treasury(1n).pipe(Deploy.deterministic(salt));
-      const simulated = yield* Effect.flip(Tx.simulate(deployment));
-      assert.strictEqual(simulated._tag, "AbiError");
-      assert.include(simulated.message, "may not have it");
-      const receipt = yield* Tx.send(deployment);
-      assert.strictEqual(receipt.status, "success");
-      const error = yield* Effect.flip(Deploy.find(deployment));
-      assert.strictEqual(error._tag, "NotDeployed");
-      assert.include(error.message, Deploy.factory);
-    }).pipe(Effect.provide(Alice), quickly),
+  it.effect(
+    "on a chain without the factory, nothing is sent, and `find` tells of one further down a list",
+    () =>
+      Effect.gen(function* () {
+        yield* Anvil.setCode(Deploy.factory, "0x");
+        const deployment = treasury(1n).pipe(Deploy.deterministic(salt));
+        const simulated = yield* Effect.flip(Tx.simulate(deployment));
+        assert.strictEqual(simulated._tag, "AbiError");
+        assert.include(simulated.message, "may not have it");
+        const refused = yield* Effect.flip(Tx.send(deployment));
+        assert.strictEqual(refused._tag, "TxNoContract");
+        // the first call of a list is the one that is looked at
+        const receipts = yield* Tx.send([{ to: Address.zero, value: 1n }, deployment]);
+        assert.deepStrictEqual(
+          receipts.map(({ status }) => status),
+          ["success", "success"],
+        );
+        const error = yield* Effect.flip(Deploy.find(deployment));
+        assert.strictEqual(error._tag, "NotDeployed");
+        assert.include(error.message, Deploy.factory);
+      }).pipe(Effect.provide(Alice), quickly),
   );
 
   it.effect("the requests: none for the address, one to find it, and more only on a revert", () =>

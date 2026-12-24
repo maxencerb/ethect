@@ -231,7 +231,7 @@ anvil("guides/inside-a-safe", (it) => {
       const page = yield* TestSafe.make();
       const { app, connection } = yield* loaded(page.layer);
       yield* connected(connection.renders);
-      const calls = [Erc20(bob).transfer(carol, 100n)];
+      const calls = [Erc20(yield* deploy(TokenCode)).transfer(carol, 100n)];
       const component = payroll(app, storage(), { safe: page.address, calls });
       yield* page.leaveNext;
       const paying = yield* Effect.forkChild(component.pay, { startImmediately: true });

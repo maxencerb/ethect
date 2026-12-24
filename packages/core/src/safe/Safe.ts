@@ -347,6 +347,7 @@ export const execute: (
   | SafeError
   | Tx.Reverted<never>
   | Tx.Unsupported
+  | Tx.NoContract
   | Tx.Partial
   | Tx.Lost
   | Signer.Rejected

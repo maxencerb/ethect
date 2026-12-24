@@ -20,6 +20,7 @@ import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import {
   TxDropped,
   TxLost,
+  TxNoContract,
   TxPartial,
   TxReverted,
   TxUnexplained,
@@ -50,6 +51,7 @@ export type Schemable =
   | typeof TxDropped
   | typeof TxLost
   | typeof TxUnsupported
+  | typeof TxNoContract
   | typeof TxPartial
   | typeof TransportUnknownChain
   | typeof EnsError
@@ -80,6 +82,7 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [TxDropped, Tx.txDropped],
     [TxLost, Tx.txLost],
     [TxUnsupported, Tx.txUnsupported],
+    [TxNoContract, Tx.txNoContract],
     [TxPartial, Tx.txPartial],
     [TransportUnknownChain, Known.unknownChain],
     [EnsError, Known.ensError],

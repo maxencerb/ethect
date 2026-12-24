@@ -84,6 +84,7 @@ export const DepositFailure = Schema.Union([
   ]),
   Err.schema(Tx.Dropped),
   Err.schema(Tx.Unsupported),
+  Err.schema(Tx.NoContract),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
   Err.schema(Signer.Error),

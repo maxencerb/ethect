@@ -44,8 +44,8 @@ const deployment = deploySavings("Main", 1_000n).pipe(Deploy.deterministic(salt)
 
 const ensure = Deploy.find(deployment).pipe(
   Effect.catchTag("NotDeployed", () =>
-    // `find` again: a chain without the factory takes the transaction, and deploys nothing
-    Tx.send(deployment).pipe(Effect.andThen(Deploy.find(deployment))),
+    // on a chain without the factory: TxNoContract, and nothing is sent
+    Tx.send(deployment).pipe(Effect.andThen(Deploy.address(deployment))),
   ),
   // someone else was faster
   Effect.catchReason("TxReverted", "AlreadyDeployed", ({ at }) => Effect.succeed(at)),
@@ -97,15 +97,18 @@ anvil("guides/deploy", (it) => {
   it.effect("deployed once, however often it is run, and not on a chain without the factory", () =>
     Effect.gen(function* () {
       const [me] = yield* Eth.accounts();
+      const factory = yield* Eth.getCode(Deploy.factory);
+      yield* Anvil.setCode(Deploy.factory, "0x");
+      const before = yield* Eth.getTransactionCount(me!);
+      const error = yield* Effect.flip(ensure);
+      assert.strictEqual(error._tag, "TxNoContract");
+      assert.strictEqual(yield* Eth.getTransactionCount(me!), before);
+
+      yield* Anvil.setCode(Deploy.factory, factory);
       const at = yield* ensure;
       const sent = yield* Eth.getTransactionCount(me!);
       assert.strictEqual(yield* ensure, at);
       assert.strictEqual(yield* Eth.getTransactionCount(me!), sent);
-
-      yield* Anvil.setCode(at, "0x");
-      yield* Anvil.setCode(Deploy.factory, "0x");
-      const error = yield* Effect.flip(ensure);
-      assert.strictEqual(error._tag, "NotDeployed");
     }).pipe(Effect.provide(Alice), quickly),
   );
 
