@@ -108,7 +108,7 @@ export const sender = (
    * node's suggestion for the rest.
    *
    * What the fields make impossible to sign is found first, before the node is
-   * asked anything: a type this library does not serialise, a tip above its
+   * asked anything: a type that is not sent from here, a tip above its
    * cap. Each transaction is tried with nothing for what is still to be asked.
    */
   const prepare = Effect.fnUntraced(function* <E, R>(

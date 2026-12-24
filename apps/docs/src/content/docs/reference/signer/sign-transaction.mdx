@@ -154,7 +154,7 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Tx.Unsupported` | `"signing"` | the signer signs nothing it does not send, or the type is one this library does not serialise |
+| `Tx.Unsupported` | `"signing"` | the signer signs nothing it does not send, or the type is one a local signer does not send |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `"Unauthorized"` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap |

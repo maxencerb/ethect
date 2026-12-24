@@ -301,6 +301,19 @@ export const parts = [
               { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
             ],
           },
+          {
+            label: "Transaction bytes",
+            badge: "Transaction",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/transaction" },
+              { label: "parse", slug: "reference/transaction/parse" },
+              { label: "sender", slug: "reference/transaction/sender" },
+              { label: "serialize", slug: "reference/transaction/serialize" },
+              { label: "digest", slug: "reference/transaction/digest" },
+              { label: "hash", slug: "reference/transaction/hash" },
+            ],
+          },
           { label: "Installed wallets", badge: "Wallets", slug: "reference/wallets" },
           {
             label: "Wallet connection",

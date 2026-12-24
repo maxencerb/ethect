@@ -93,7 +93,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | Import from            | Holds                                                                                               |
 | ---------------------- | --------------------------------------------------------------------------------------------------- |
 | `@ethect/core`         | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`        |
-|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
+|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Block`                        |
 |                        | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
 |                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                             |
 | `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
