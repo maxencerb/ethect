@@ -13,6 +13,8 @@
  *                       gave up on it: → TxLost, at once
  *   included, reverted  its transactions are waited for on the node, for the receipts and the depth
  *     none named        asked again. 3 heads in a row, and for 10 seconds → SignerError
+ *     reverted, and     → TxLost, unless the signer says which call reverted, or with what: it has
+ *     none did          read that on the chain
  *     one is gone       asked again: what took it may have sent it in another transaction. The same
  *                       ones at 3 heads in a row, and for 10 seconds → TxLost
  *   dropped             → TxDropped: a signer says so when it proved it on the chain
@@ -206,6 +208,7 @@ const bySigner = Effect.fnUntraced(function* (
     heard(handle, undefined, {}, answer),
   );
   let status = first ?? (yield* atHeads(before));
+  let mined: ReadonlyArray<Receipt.Receipt> = [];
   while (status._tag !== "dropped") {
     const { hashes } = status;
     yield* onNamed(hashes);
@@ -215,10 +218,23 @@ const bySigner = Effect.fnUntraced(function* (
     );
     const gone = goneOf(hashes, ended);
     if (gone === undefined) return yield* settledAs(status, ended, source);
+    mined = gone.lost.receipts;
     status = yield* atHeads({}, gone);
   }
-  return yield* new TxDropped({ reason: "replaced", receipts: [] });
+  return yield* new TxDropped({ reason: "replaced", receipts: mined });
 }, Effect.scoped);
+
+/** A signer's word against the chain's. Whoever signed again on it could pay twice. */
+const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {
+  const [first, ...others] = receipts.map((receipt) => receipt.transactionHash);
+  const named =
+    others.length === 0
+      ? `the transaction ${first} it names is a success`
+      : `the transactions ${[first, ...others].join(", ")} it names are successes`;
+  const message = `it says that the calls reverted, and ${named}`;
+  const cause = new SignerError({ reason: "Unknown", message });
+  return new TxLost({ reason: "unknownBatch", receipts, cause });
+};
 
 /** The receipts of a handle whose transactions are all in a block, or its revert. */
 const settledAs = Effect.fnUntraced(function* (
@@ -232,7 +248,8 @@ const settledAs = Effect.fnUntraced(function* (
   if (data === undefined) yield* judged(ended, source, () => call);
   const receipts = ended.receipts.flatMap((receipt) => receipt ?? []);
   if (status._tag === "included") return receipts;
-  // Here with no data when the signer says it reverted and no receipt does: nothing says why.
+  // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
+  if (call === undefined && data === undefined) return yield* contradicted(receipts);
   return yield* reverted({ call, data }, source, receipts);
 });
 

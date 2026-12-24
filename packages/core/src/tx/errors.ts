@@ -124,6 +124,7 @@ const lostBecause = ({ reason, transaction, replacedBy, sameCalls, cause }: TxLo
  * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
  *   does the same.
  * - `"unknownBatch"`: the signer does not know the batch, gave up on it, or cannot be asked for one.
+ *   Or it says that the calls reverted, and the transactions it names are successes.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -146,9 +147,12 @@ export class TxLost extends Data.TaggedError("TxLost")<{
 }> {
   override get message(): string {
     const why = lostBecause(this);
-    return this.sameCalls === false
-      ? `${why}. Look in the wallet before you sign again`
-      : `${why}. It may still be mined, or have been sped up: look in the wallet before you sign again`;
+    if (this.sameCalls === false) return `${why}. Look in the wallet before you sign again`;
+    const maybe =
+      this.reason === "unknownBatch"
+        ? "It may have gone through, or still do"
+        : "It may still be mined, or have been sped up";
+    return `${why}. ${maybe}: look in the wallet before you sign again`;
   }
 }
 

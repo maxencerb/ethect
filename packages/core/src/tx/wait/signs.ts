@@ -28,7 +28,7 @@ export const TAKEN: Enough = { times: 2, lasting: 10_000 };
 
 /**
  * What would settle a transaction could not be read: the receipt of one that is in a block, the
- * block that took its nonce.
+ * block that took its nonce, the block of its receipt.
  */
 export const UNREAD: Enough = { times: 3, lasting: 60_000 };
 
@@ -38,9 +38,9 @@ export const UNSAID: Enough = { times: 3, lasting: 60_000 };
 /** A signer says that a handle is in a block, and names no transaction that is in one. */
 export const UNNAMED: Enough = { times: 3, lasting: 10_000 };
 
-/** A sign that is seen once more, or for the first time: since now, unless it is known since when. */
-export const seen = (sign: Sign | undefined, now: number, since = now): Sign =>
-  sign === undefined ? { times: 1, since } : { ...sign, times: sign.times + 1 };
+/** A sign that is seen once more, or for the first time. */
+export const seen = (sign: Sign | undefined, now: number): Sign =>
+  sign === undefined ? { times: 1, since: now } : { ...sign, times: sign.times + 1 };
 
 /** Whether a sign was seen often enough, for long enough. */
 export const isSure = (sign: Sign, now: number, { times, lasting }: Enough): boolean =>

@@ -247,15 +247,22 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("reverted, with receipts that all succeeded: still a revert, with the receipts", () =>
+  it.effect("reverted, and its transaction is a success: lost, with both sides of it", () =>
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
       const signer = scripted({
         status: () => Effect.succeed({ _tag: "reverted", hashes: [mined.transactionHash] }),
       });
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
-      assert.instanceOf(error, Tx.Reverted);
+      assert.instanceOf(error, Tx.Lost);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.strictEqual(error.reason, "unknownBatch");
       assert.deepStrictEqual(error.receipts, [mined]);
+      assert.include(error.message, "it says that the calls reverted");
+      assert.include(
+        error.message,
+        `the transaction ${mined.transactionHash} it names is a success`,
+      );
     }).pipe(quickly),
   );
 
