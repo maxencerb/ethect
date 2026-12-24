@@ -136,6 +136,10 @@
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "entry-point-0.6": "catalog:",
+    "entry-point-0.7": "catalog:",
+    "entry-point-0.8": "catalog:",
+    "entry-point-0.9": "catalog:",
     "typescript": "catalog:",
     "viem": "catalog:",
     "vite-plus": "catalog:"

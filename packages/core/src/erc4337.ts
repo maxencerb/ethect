@@ -1,0 +1,7 @@
+/**
+ * `@ethect/core/erc4337`: smart accounts. A program that sends with `Tx.send` runs unchanged on
+ * one: its calls go in a user operation, that a bundler sends and that somebody else may pay
+ * for. An entry point of its own, so that an application without one ships none of it.
+ */
+export * as EntryPoint from "./erc4337/EntryPoint.ts";
+export * as UserOperation from "./erc4337/UserOperation.ts";
