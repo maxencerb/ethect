@@ -6,14 +6,14 @@
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
  * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields })
- *   a call would revert            → TxReverted, read with the errors of that call first, then
- *                                    with those of the other calls. Nothing was sent
+ *   a call would revert            → TxReverted, read with the errors of that call first, when
+ *                                    the signer says which, then with those of the others.
+ *                                    Nothing was sent
  * ```
  */
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
-import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -21,8 +21,9 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
+import { reverted } from "./declared.ts";
 import { Options } from "./options.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
@@ -126,12 +127,6 @@ export const submit: <
       ...(fields !== undefined && { fields }),
     })
     .pipe(
-      Effect.catchTag("EstimateReverted", ({ call, data }) => {
-        // Read with the errors of the call that failed, then with those of the others: a
-        // call may revert with an error of a contract it calls, which another call declares.
-        const errors = Err.of([...calls.slice(call, call + 1), ...calls]);
-        const reason = Err.decode(errors, data ?? "0x");
-        return Effect.fail(new TxReverted({ call, reason, receipts: [] }));
-      }),
+      Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(found, { calls }, []))),
     );
 }) as never;

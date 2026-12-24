@@ -5,7 +5,8 @@
  * steps = Tx.plan(calls, options)
  * for each step
  *   pending  = Tx.submit(step, options)
- *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) })
+ *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
+ *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport
  *
  * One rule on top. Under batch "auto", a step of several calls that the signer refuses
@@ -14,7 +15,6 @@
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
-import * as Err from "../contract/Err.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -83,10 +83,9 @@ const sign = Effect.fnUntraced(
     const { confirmations, fields: set } = options;
     const fields = fieldsOf(set, first, step);
     const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
-    const errors = Err.of(step.calls);
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
-    receipts.push(...(yield* settled(pending, { ...depth, errors })));
+    receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
   },
   // the receipts of the signatures before it, as they are when this one is asked for
   (signed, _options, receipts, _step, first) =>

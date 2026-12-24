@@ -317,6 +317,9 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 - **A send does not fail with `TransportUnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
   refuses what was submitted on another chain than the transport's. A send waits on the
   transport it has just submitted on, so it does not compare them again.
+- **A revert is read with the errors of its own call first.** Then with those of the other
+  calls. `Tx.wait` tries `errors` in the order you give them. The two differ only when two
+  contracts each have a class for an error of one signature.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
   call, whichever signature it was in. Its `receipts`, and those of a `TxDropped`, start with
   the receipts of the signatures before.
