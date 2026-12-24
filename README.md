@@ -183,7 +183,10 @@ layer(Fork)("deposit", (it) =>
   it.effect("is cancelled when the user refuses", () =>
     Effect.gen(function* () {
       const [alice] = yield* Eth.accounts();
-      const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice!],
+        approve: () => Effect.succeed(false),
+      });
       const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));
       assert.strictEqual(outcome, "cancelled");
     }),
