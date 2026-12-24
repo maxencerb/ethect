@@ -20,7 +20,6 @@ import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { declaredBy } from "./declared.ts";
 import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
@@ -86,7 +85,7 @@ const sign = Effect.fnUntraced(
     const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
-    receipts.push(...(yield* settled(pending, declaredBy(step.calls), depth)));
+    receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
   },
   // the receipts of the signatures before it, as they are when this one is asked for
   (signed, _options, receipts, _step, first) =>

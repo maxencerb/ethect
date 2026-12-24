@@ -128,12 +128,12 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 
 | From | When | `call` | `receipts` |
 | --- | --- | --- | --- |
-| `Tx.submit` | a signer estimates, and a call would revert | its index, when the signer says it: a local key does | empty |
+| `Tx.submit` | a signer estimates, and a call would revert | its index, when the signer says it, as a local key does, or when there is one call | empty |
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
 | `Tx.wait`, on a handle | its signer says that it reverted | the index its signer gives. A wallet gives none | every receipt of the wait |
 | `Tx.wait`, on a hash | the transaction is in a block, reverted | none | its receipt |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
-| `Tx.send` | what `Tx.submit` or `Tx.wait` fails with | its index among the calls sent, when it is known | those of the signatures before, then the above |
+| `Tx.send` | `Tx.submit` or `Tx.wait` fails so, for one of the signatures | its index among the calls sent, when it is known | those of the signatures before, then the above |
 | `Tx.simulate` | a call fails as the calls are run | its index | empty |
 
 `call` counts among the calls given to the function that failed. `Tx.wait(pending)` is given
