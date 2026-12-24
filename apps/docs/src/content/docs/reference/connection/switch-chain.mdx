@@ -73,6 +73,34 @@ The transport of your program is never given to the wallet. A chain piped into
 `Transport.http(url)` is offered with its public URLs, and not with `url`, which may hold a
 key.
 
+### A chain just added to MetaMask
+
+MetaMask asks its user to add the chain, then switches. From then on it refuses every signature on
+that chain, with `4100` and no window, until the app asks for the accounts again. It is a
+[bug of MetaMask](https://github.com/MetaMask/metamask-extension/issues/47773), there since 13.55.0
+and still in 13.61.1. A chain it already knew is not affected.
+
+`switchChain` cannot see it: MetaMask answers `eth_accounts` and `wallet_getPermissions` as if the
+account was allowed. The signature is what fails, with `SignerError` `"Unauthorized"`. Offer a
+button then:
+
+```ts {8}
+import { Effect } from "effect";
+import { Connection, Eip1193 } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+// MetaMask shows its connection window again, with the accounts to allow.
+const allow = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  yield* Wallet.requestPermissions({ eth_accounts: {} }).pipe(
+    Effect.provide(Eip1193.layer(provider)),
+  );
+});
+```
+
+Once the user accepts, the same signature goes through. If they refuse, the connection stays as it
+was.
+
 ### What it is for
 
 A send does not need it. With [`Signer.connected`](/reference/signer/connected/), a

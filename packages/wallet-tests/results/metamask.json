@@ -106,7 +106,7 @@
   "because": {
     "capabilities": "The first batch asks the user to upgrade their account, so it says `ready` until then. It names only the chains it batches on.",
     "batchReverts": "It says a batch that reverted failed with status 500, and gives no receipt: there is no error to read.",
-    "elsewhere": "It batches only on the chains of its own list. On a chain it was just given, it refuses the account it is connected with (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`.",
+    "elsewhere": "It batches only on the chains of its own list. On a chain it was just given, it refuses to sign (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) it has since 13.55.0.",
     "locked": "It says nothing to the app: the connection stays, and a request waits for the password.",
     "lockedReturn": "It gives its accounts to a page it knows, locked or not.",
     "answers": "A method it does not have is -32601, as in JSON-RPC, and a batch for another chain than its own is -32602."

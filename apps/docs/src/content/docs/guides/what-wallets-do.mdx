@@ -65,7 +65,7 @@ are the ones that ran.
 
 - **The app asks what the wallet can do.** The first batch asks the user to upgrade their account, so it says `ready` until then. It names only the chains it batches on.
 - **An approval, and a deposit over the cap of the vault.** It says a batch that reverted failed with status 500, and gives no receipt: there is no error to read.
-- **Two payments on a chain the wallet was given by the app.** It batches only on the chains of its own list. On a chain it was just given, it refuses the account it is connected with (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`.
+- **Two payments on a chain the wallet was given by the app.** It batches only on the chains of its own list. On a chain it was just given, it refuses to sign (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) it has since 13.55.0.
 - **The wallet locks while the app is open.** It says nothing to the app: the connection stays, and a request waits for the password.
 - **The page is loaded again with the wallet locked.** It gives its accounts to a page it knows, locked or not.
 - **What the wallet answers, word for word.** A method it does not have is -32601, as in JSON-RPC, and a batch for another chain than its own is -32602.

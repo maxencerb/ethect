@@ -79,7 +79,7 @@ export const metamask: Extension = {
     },
     elsewhere: {
       because:
-        "It batches only on the chains of its own list. On a chain it was just given, it refuses the account it is connected with (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`.",
+        "It batches only on the chains of its own list. On a chain it was just given, it refuses to sign (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) it has since 13.55.0.",
       facts: { signatures: 2, ended: "SignerError Unauthorized" },
     },
     locked: {
