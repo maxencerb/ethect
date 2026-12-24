@@ -46,6 +46,8 @@ interface Lookout {
   readonly look: Effect.Effect<void, never, Transport>;
   /** What it knows of a transaction now, in milliseconds. Nothing of one that is not its own. */
   readonly word: (asked: Asked, now: number) => Word | undefined;
+  /** The hashes the node may have at a nonce, as far as it knows: of a raise, when it sent one. */
+  readonly at: (nonce: number) => ReadonlyArray<Hash.Hash>;
   /** Ends when no look runs. */
   readonly quiet: Effect.Effect<void>;
   /** Gives the nonce of the transaction, when it is one of the account. */
@@ -104,6 +106,17 @@ export const word = (
   ).pipe(
     // the node did not say its chain
     Effect.orElseSucceed(() => undefined),
+  );
+
+/** What the node may have at a nonce of an account, as the signers of this transport know it. */
+export const keptAt = (
+  account: Address.Address,
+  nonce: number,
+): Effect.Effect<ReadonlyArray<Hash.Hash>, never, Transport> =>
+  of(account).pipe(
+    Effect.map((known) => known.flatMap((one) => one.at(nonce))),
+    // the node did not say its chain
+    Effect.orElseSucceed(() => []),
   );
 
 /** Ends when no look runs for an account: what one sent has reached the node. */

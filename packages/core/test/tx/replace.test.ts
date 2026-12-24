@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber } from "effect";
+import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { TestSigner } from "../../src/testing.ts";
+import { simple7702 } from "../fixtures/delegates.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import type { Market } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
@@ -523,6 +524,186 @@ describe("a wait that does not know of a raise", () => {
         yield* pass(node, 60, 12);
         assert.deepStrictEqual((yield* Fiber.join(again)).nonces, [0]);
         assert.deepStrictEqual(paid(node), [7n]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "a nonce is missing below: the wait of a payment whose raise the node has goes on",
+    () =>
+      onLedger((node) =>
+        Effect.gen(function* () {
+          const before = yield* send(set, 1n);
+          const first = yield* send(set, 7n);
+          yield* Tx.speedUp(first);
+          node.forget(0);
+          node.state.refuses = true;
+          const lost = yield* Effect.forkChild(Effect.flip(Tx.wait(before)));
+          const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(first)));
+          yield* pass(node, 600, 12);
+          assert.instanceOf(yield* Fiber.join(lost), Tx.Lost);
+          assert.isUndefined(waiting.pollUnsafe());
+          // the one below is signed again: both are in the next block
+          node.state.refuses = false;
+          yield* send(set, 1n);
+          yield* pass(node, 60, 12);
+          assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
+          assert.deepStrictEqual(paid(node), [1n, 7n]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a raise of an older pending is cut short, and refused: the wait knows the one that waits",
+    () =>
+      onLedger((node) =>
+        Effect.gen(function* () {
+          const before = yield* send(set, 1n);
+          const first = yield* send(set, 7n);
+          const raised = yield* Tx.speedUp(yield* Tx.speedUp(first));
+          node.forget(0);
+          // the same bytes as the first raise, and nobody hears that the node has better
+          node.state.answersIn = 1000;
+          const cut = yield* Tx.speedUp(first).pipe(Effect.timeoutOption(500), Effect.forkChild);
+          yield* pass(node, 2);
+          assert.isTrue(Option.isNone(yield* Fiber.join(cut)));
+          Object.assign(node.state, { answersIn: 0, refuses: true });
+          assert.strictEqual(node.at(1)?.hash, raised.hashes[0]);
+          const lost = yield* Effect.forkChild(Effect.flip(Tx.wait(before)));
+          const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(first)));
+          yield* pass(node, 600, 12);
+          assert.instanceOf(yield* Fiber.join(lost), Tx.Lost);
+          const isOver = waiting.pollUnsafe() !== undefined;
+          node.state.refuses = false;
+          if (isOver) yield* send(set, 7n);
+          yield* send(set, 1n);
+          yield* pass(node, 60, 12);
+          assert.deepStrictEqual(paid(node), [1n, 7n]);
+          assert.isFalse(isOver);
+        }),
+      ),
+  );
+
+  it.effect(
+    "the node that counts has nothing of the account, another has the raise: it goes on",
+    () =>
+      onLedger((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          yield* Tx.speedUp(first);
+          node.state.counts = false;
+          const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(first)));
+          yield* pass(node, 600);
+          assert.isUndefined(waiting.pollUnsafe());
+          node.mine();
+          yield* pass(node, 60, 12);
+          assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
+          assert.deepStrictEqual(paid(node), [7n]);
+        }),
+      ),
+  );
+
+  it.effect("a raise is still on its way: nothing is lost before it has its answer", () =>
+    // the wait would end after two minutes and a few heads: the press comes just before that
+    Effect.forEach(
+      Array.from({ length: 20 }, (_, index) => 120 + index),
+      (press) =>
+        onLedger((node) =>
+          Effect.gen(function* () {
+            const first = yield* send(set, 7n);
+            node.forget(0);
+            node.state.refuses = true;
+            const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(first)));
+            yield* pass(node, press, 12);
+            assert.isUndefined(waiting.pollUnsafe());
+            // the node has it 37 seconds later, and says so then
+            Object.assign(node.state, { refuses: false, arrivesIn: 37_000 });
+            const raising = yield* Effect.forkChild(Tx.speedUp(first));
+            yield* pass(node, 36, 12);
+            assert.isUndefined(waiting.pollUnsafe(), `pressed after ${press} seconds`);
+            yield* pass(node, 60, 12);
+            yield* Fiber.join(raising);
+            assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
+            assert.deepStrictEqual(paid(node), [7n]);
+          }),
+        ),
+      { discard: true },
+    ),
+  );
+
+  it.effect("pressed again around the time the first is lost, and refused: paid once", () =>
+    // the wait ends after two minutes and a few heads: the press comes at each second around that
+    Effect.forEach(
+      Array.from({ length: 60 }, (_, index) => 120 + index),
+      (press) =>
+        onLedger((node) =>
+          Effect.gen(function* () {
+            const first = yield* send(set, 7n);
+            yield* Tx.speedUp(first);
+            node.forget(0);
+            Object.assign(node.state, { refuses: true, answersIn: 3000 });
+            const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(first)));
+            const raising = yield* Tx.speedUp(first).pipe(
+              Effect.exit,
+              Effect.delay(`${press} seconds`),
+              Effect.forkChild,
+            );
+            yield* pass(node, 400, 12);
+            assert.instanceOf(waiting.pollUnsafe() && (yield* Fiber.join(waiting)), Tx.Lost);
+            assert.isTrue(Exit.isFailure(yield* Fiber.join(raising)));
+            Object.assign(node.state, { refuses: false, answersIn: 0 });
+            const again = yield* Effect.forkChild(send(open, 7n));
+            yield* pass(node, 60, 12);
+            yield* Fiber.join(again);
+            assert.deepStrictEqual(paid(node), [7n], `pressed after ${press} seconds`);
+          }),
+        ),
+      { discard: true },
+    ),
+  );
+
+  it.effect(
+    "lost while a raise is on its way, that is refused: its nonce is free, and no byte left",
+    () =>
+      onLedger((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          const raised = yield* Tx.speedUp(first);
+          node.forget(0);
+          Object.assign(node.state, { refuses: true, arrivesIn: 3000 });
+          const raising = yield* Effect.forkChild(Effect.exit(Tx.speedUp(raised)));
+          yield* pass(node, 1);
+          // as a wait on the first one says that had asked everything just before the press
+          yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+          yield* pass(node, 3);
+          assert.isTrue(Exit.isFailure(yield* Fiber.join(raising)));
+          Object.assign(node.state, { refuses: false, arrivesIn: 0 });
+          // with every fee set, nothing is asked of the node first: the counter alone says the nonce
+          assert.deepStrictEqual((yield* send(set, 7n)).nonces, [0]);
+          yield* pass(node, 60, 12);
+          assert.deepStrictEqual(paid(node), [7n]);
+        }),
+      ),
+  );
+
+  it.effect("one that authorized is lost while its raise is on its way: both nonces are free", () =>
+    onLedger((node) =>
+      Effect.gen(function* () {
+        const first = (yield* Tx.submit(pay(bob.address, 7n), { fields: set }).pipe(
+          Tx.delegate(simple7702.address),
+        )) as Tx.Transactions;
+        node.forget(0);
+        Object.assign(node.state, { refuses: true, arrivesIn: 3000 });
+        const raising = yield* Effect.forkChild(Effect.exit(Tx.speedUp(first)));
+        yield* pass(node, 1);
+        yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+        yield* pass(node, 3);
+        assert.isTrue(Exit.isFailure(yield* Fiber.join(raising)));
+        Object.assign(node.state, { refuses: false, arrivesIn: 0 });
+        assert.deepStrictEqual((yield* send(set, 7n)).nonces, [0]);
+        assert.deepStrictEqual((yield* send(set, 8n)).nonces, [1]);
+        yield* pass(node, 60, 12);
+        assert.deepStrictEqual(paid(node), [7n, 8n]);
       }),
     ),
   );
