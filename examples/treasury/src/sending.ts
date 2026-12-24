@@ -100,8 +100,11 @@ const goOn = (account: Address.Address, maySign: boolean) =>
         yield* settle(asked.pending).pipe(
           Effect.tapError((error) =>
             Effect.sync(() => {
-              // It is over, and these payments were not made.
-              if (Tx.isOutcome(error)) keep(account, rest);
+              if (!Tx.isOutcome(error)) return;
+              // Until the library tells a transaction that was sped up from one that is gone: what
+              // took its place while the page was closed may be the same payment.
+              const isUnclear = error._tag === "TxDropped" && error.replacedBy === undefined;
+              keep(account, isUnclear ? { ...rest, asked: { count: asked.count } } : rest);
             }),
           ),
         );

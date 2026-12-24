@@ -1,5 +1,5 @@
 import { describe } from "vite-plus/test";
-import { Anvil } from "@ethect/core/rpc";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { type App, expect } from "@ethect/examples-devnet/browser";
 import { test } from "./safe.ts";
 
@@ -91,6 +91,44 @@ describe.concurrent("in a tab", () => {
     await app.mine();
     await expect(status(app)).toContainText("Paid: 3 payments");
     expect(await sent(app, "batching")).toEqual(["wallet_sendCalls"]);
+  });
+
+  test("does not pay twice what was sped up while nobody looked", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await app.run(Anvil.setAutomine(false));
+    await pay(app, "ada.eth, 1 ETH\nada.eth, 2 ETH");
+    await app.approve();
+    await expect(status(app)).toContainText("Waiting for the network");
+    await app.page.goto("about:blank");
+    // The user has the wallet send the same payment again, for a better fee.
+    const [, bob, , , , , , ada] = await app.run(Eth.accounts());
+    await app.run(
+      Eth.sendTransaction({
+        from: bob!,
+        to: ada!,
+        value: 10n ** 18n,
+        nonce: 0,
+        maxFeePerGas: 10n ** 12n,
+        maxPriorityFeePerGas: 10n ** 11n,
+      }),
+    );
+    await app.run(Anvil.mine());
+    // The page gives a payment that the node does not know two minutes: its clocks run faster here.
+    await app.page.addInitScript(() => {
+      for (const clock of [Date, performance]) {
+        const now = clock.now.bind(clock);
+        const start = now();
+        clock.now = () => start + (now() - start) * 60;
+      }
+    });
+    await app.page.goto("/");
+    await expect(async () => {
+      await app.mine();
+      await expect(status(app)).not.toContainText("Waiting", { timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(status(app)).toContainText("this page does not know what it did");
+    await app.page.getByRole("button", { name: "They are there" }).click();
+    await expect(status(app)).toContainText("1 of 2 payments made, 1 left");
   });
 
   test("does not pay twice from two tabs", async ({ app }) => {
