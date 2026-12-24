@@ -81,7 +81,7 @@ anvil("a batch a wallet ran through the account's code", (it) => {
     Effect.gen(function* () {
       const { alice, calls, encoded, batch } = yield* upgraded;
       // as Rainbow calls the account, and as ERC-7821 says to
-      for (const data of [batch, Delegation.calibur.encode(encoded)]) {
+      for (const data of [batch, yield* Delegation.calibur.encode(encoded)]) {
         const error = yield* waitFor(yield* mined(alice, alice, data), alice, Err.of(calls));
         assert.instanceOf(error, Tx.Reverted);
         assert.instanceOf(error.reason, ExceededMaxDeposit);

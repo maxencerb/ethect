@@ -2,7 +2,17 @@
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { Bundler, EntryPoint, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { Delegation, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
+import {
+  type _,
+  Abi,
+  Contract,
+  Delegation,
+  Fn,
+  RpcError,
+  Signer,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -69,6 +79,24 @@ anvil("The first operation of an account", (it) => {
         assert.strictEqual(yield* Token(token).balanceOf(me), 40n);
       }).pipe(Effect.provide(Mine()), provide);
       assert.deepStrictEqual(deploying(operations), [true, false, false, false]);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("may call the account itself: it has its contract in the same operation", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const Owners = Contract.make({
+        addOwnerAddress: Fn.nonpayable<[owner: _]>()("addOwnerAddress", { inputs: [Abi.address] }),
+        isOwnerAddress: Fn.view<[account: _]>()("isOwnerAddress", {
+          inputs: [Abi.address],
+          output: Abi.bool,
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const mine = Owners(yield* funded);
+        yield* Tx.send(mine.addOwnerAddress(bob));
+        assert.isTrue(yield* mine.isOwnerAddress(bob));
+      }).pipe(Effect.provide(Mine()));
     }).pipe(Effect.provide(TestBundler.layer())),
   );
 

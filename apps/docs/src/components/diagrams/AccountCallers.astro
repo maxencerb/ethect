@@ -1,0 +1,101 @@
+---
+// Who may call which function of an account that runs a contract of its own: its key, a second
+// key, and anybody. The account is one region: its address, what it holds and the code it runs.
+import DiagramFrame from './DiagramFrame.astro';
+---
+
+<DiagramFrame name="AccountCallers">
+  <div class="ethect-callers">
+    <p class="ethect-dg-said ethect-dg-title ethect-callers-who">who calls</p>
+    <div class="ethect-dg-region ethect-callers-account"></div>
+    <p class="ethect-dg-said ethect-dg-title ethect-callers-head">your account</p>
+
+    <span class="ethect-dg-node ethect-callers-from is-first">your key</span>
+    <span class="ethect-dg-wire ethect-callers-wire is-first"></span>
+    <span class="ethect-callers-to is-first">
+      <span class="ethect-dg-node ethect-dg-is-node">execute</span>
+      <span class="ethect-dg-node ethect-dg-is-node">limit</span>
+    </span>
+
+    <span class="ethect-dg-node ethect-callers-from is-second">the bot’s key</span>
+    <span class="ethect-dg-wire ethect-callers-wire is-second"></span>
+    <span class="ethect-callers-to is-second">
+      <span class="ethect-dg-node ethect-dg-is-node">spend</span>
+      <span class="ethect-dg-note ethect-dg-said">up to its limit</span>
+    </span>
+
+    <span class="ethect-dg-node ethect-callers-from is-third">anyone else</span>
+    <span class="ethect-dg-wire ethect-callers-wire is-third"></span>
+    <span class="ethect-callers-to is-third">
+      <span class="ethect-dg-note ethect-dg-said">refused. They can send it ether and tokens</span>
+    </span>
+
+    <p class="ethect-dg-note ethect-dg-said ethect-callers-foot">
+      Its address, its tokens and its limits stay here. The code is that of your contract
+    </p>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-callers {
+    display: grid;
+    grid-template-columns: max-content minmax(18px, 48px) minmax(0, 1fr);
+    align-items: center;
+    row-gap: 10px;
+  }
+
+  .ethect-callers-who {
+    grid-area: 1 / 1;
+  }
+
+  /* The box of the account, behind everything of its column. */
+  .ethect-callers-account {
+    grid-area: 1 / 3 / 6 / 4;
+    align-self: stretch;
+  }
+
+  .ethect-callers-head {
+    grid-area: 1 / 3;
+    padding: 12px 12px 0;
+  }
+
+  .ethect-callers-from {
+    grid-column: 1;
+  }
+
+  .ethect-callers-wire {
+    grid-column: 2;
+    margin-inline: 3px;
+  }
+
+  .ethect-callers-to {
+    grid-column: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+
+  .ethect-callers .is-first {
+    grid-row: 2;
+  }
+
+  .ethect-callers .is-second {
+    grid-row: 3;
+  }
+
+  .ethect-callers .is-third {
+    grid-row: 4;
+  }
+
+  .ethect-callers-foot {
+    grid-area: 5 / 3;
+    padding: 0 12px 12px;
+  }
+
+  .ethect-callers .ethect-dg-node {
+    padding-inline: 8px;
+  }
+</style>

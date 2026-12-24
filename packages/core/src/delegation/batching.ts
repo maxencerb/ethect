@@ -5,6 +5,9 @@
  * ```text
  * one call, calls that need not go as one, or an account whose key it does not hold
  *                                                the signer it is given, as it is
+ * one call of the account to itself, with data   as it is too, by an account that runs the delegate:
+ *                                                one without code delegates in it, and one that runs
+ *                                                another contract is refused as for several calls
  * several calls as one
  *   the code of the account                      eth_getCode(from, "latest")
  *     that of the delegate                       a transaction to itself
@@ -29,12 +32,12 @@ import { call } from "../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import * as Counter from "../signer/local/counter.ts";
-import { hashed } from "../signer/local/signs.ts";
+import { failed, hashed } from "../signer/local/signs.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
-import { opened, SUPPORTS, YES } from "./batch.ts";
+import { encoded, opened, SUPPORTS, YES } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
-import type { Delegate } from "./Delegation.ts";
+import type { Delegate, Execution } from "./Delegation.ts";
 import { delegating } from "./request.ts";
 
 type Request = Parameters<Sender["Service"]["submit"]>[0];
@@ -45,9 +48,6 @@ const refused = (message: string) => new TxUnsupported({ reason: "atomic", messa
  * Why calls cannot be one transaction of the account to itself, before the chain is asked anything.
  */
 const problemOf = ({ calls, delegate }: Request, to: Delegate): string | undefined => {
-  if (calls.some((call) => call.to === undefined)) {
-    return "A deployment cannot be one of several calls run as one: an account calls, and creates no contract";
-  }
   if (calls.some((call) => call.to === Address.zero)) {
     return "A call to the zero address cannot be one of several calls run as one: many accounts read it as a call to themselves";
   }
@@ -76,6 +76,9 @@ const encodable = (calls: ReadonlyArray<Call.Encoded>, chainId: number) =>
       ),
     { discard: true },
   );
+
+/** Whether an account can run a call: a deployment has no `to`. */
+const isExecution = (call: Call.Encoded): call is Execution => call.to !== undefined;
 
 /** What an account that has code of its own, and not that of the delegate, says. */
 const taken = (from: Address.Address, code: `0x${string}`, { address }: Delegate) =>
@@ -144,16 +147,36 @@ const through = (
     found.add(chainId);
   });
 
+  /** The call of the account to itself that runs these calls. */
+  const asOne = (calls: ReadonlyArray<Execution>) =>
+    Effect.mapError(encoded(delegate, calls), ({ message }) => failed("Unknown", message));
+
+  /**
+   * One call of the account to itself, sent as it is. An account that runs another contract is
+   * refused: many take a function they do not have, and do nothing.
+   */
+  const itself = Effect.fnUntraced(function* (request: Request, call: Execution) {
+    const asked = yield* delegation(request);
+    if (asked === undefined) return yield* sender.submit(request);
+    yield* able(request.chainId, yield* asOne([call]));
+    return yield* sender.submit({ ...request, delegate: asked });
+  });
+
   const batch = Effect.fnUntraced(function* (request: Request) {
     const listing = listed(request.fields);
     if (listing !== undefined) return yield* listing;
+    const { calls, chainId } = request;
+    if (!calls.every(isExecution)) {
+      return yield* refused(
+        "A deployment cannot be one of several calls run as one: an account calls, and creates no contract",
+      );
+    }
     const problem = problemOf(request, delegate);
     if (problem !== undefined) return yield* refused(problem);
-    const { calls } = request;
-    yield* encodable(calls, request.chainId);
-    const data = delegate.encode(calls);
+    yield* encodable(calls, chainId);
+    const data = yield* asOne(calls);
     const asked = yield* delegation(request);
-    yield* able(request.chainId, data);
+    yield* able(chainId, data);
     const itself: Call.Encoded = { to: request.from, data, value: 0n };
     const pending = yield* sender
       .submit({ ...request, calls: [itself], ...(asked !== undefined && { delegate: asked }) })
@@ -177,12 +200,19 @@ const through = (
       Effect.zipWith(sender.capabilities(account, chainId), holds(account), (can, holds) =>
         holds ? { ...can, atomic: "supported" as const } : can,
       ),
-    submit: (request) =>
-      request.atomic && request.calls.length > 1
-        ? Effect.flatMap(holds(request.from), (holds) =>
-            holds ? batch(request) : sender.submit(request),
-          )
-        : sender.submit(request),
+    submit: (request) => {
+      const { atomic, calls, from } = request;
+      const [first] = calls;
+      const isItself = first?.to === from && first.data !== "0x";
+      // `Tx.delegate` around one call says what the account runs
+      if (calls.length > 1 ? !atomic : !isItself || request.delegate !== undefined) {
+        return sender.submit(request);
+      }
+      return Effect.flatMap(holds(from), (holds) => {
+        if (!holds) return sender.submit(request);
+        return calls.length > 1 ? batch(request) : itself(request, { ...first!, to: from });
+      });
+    },
   };
 };
 

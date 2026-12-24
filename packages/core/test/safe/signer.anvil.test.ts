@@ -14,6 +14,7 @@ import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
+import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
@@ -585,11 +586,12 @@ anvil("Safe.signer", (it) => {
   it.effect("refuses Tx.delegate: neither the Safe nor its owner takes the code", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Anvil.setCode(simple7702.address, simple7702.code);
       const owner = counted(alice);
       // the key of the owner is the one that would sign the authorization
       for (const make of [Safe.signer, Safe.proposer]) {
         const refused = yield* Tx.submit([pay(1n)]).pipe(
-          Tx.delegate(Delegation.simple7702.address),
+          Tx.delegate(simple7702.address),
           Effect.provide(make(safe).pipe(Layer.provideMerge(owner.layer))),
           Effect.flip,
         );
@@ -603,11 +605,14 @@ anvil("Safe.signer", (it) => {
 
   it.effect("says what is wrong with an address that is no Safe, as a signer does", () =>
     Effect.gen(function* () {
-      const refused = yield* Effect.flip(
-        Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(dan.address, alice))),
-      );
-      expect(refused).toMatchObject({ _tag: "SignerError" });
-      expect((refused as Error).message).toContain("is no Safe");
+      // a function of the Safe itself too: it may be deployed later
+      for (const call of [pay(1n), Safe.Contract(dan.address).changeThreshold(1n)]) {
+        const refused = yield* Effect.flip(
+          Tx.submit([call]).pipe(Effect.provide(safeOf(dan.address, alice))),
+        );
+        expect(refused).toMatchObject({ _tag: "SignerError" });
+        expect((refused as Error).message).toContain("is no Safe");
+      }
       expect(yield* Effect.flip(Safe.status(yield* other))).toMatchObject({
         _tag: "SafeError",
         reason: "Unreadable",

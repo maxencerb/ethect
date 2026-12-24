@@ -190,10 +190,12 @@ anvil("an account that delegates", (it) => {
 /** Two payments in one call of the account to itself, through the code it takes. */
 const batch: Call.Call<unknown> = {
   to: alice.address,
-  data: Delegation.simple7702.encode([
-    { to: carol.address, data: "0x", value: 3n },
-    { to: bob.address, data: "0x", value: 4n },
-  ]),
+  data: Effect.runSync(
+    Delegation.simple7702.encode([
+      { to: carol.address, data: "0x", value: 3n },
+      { to: bob.address, data: "0x", value: 4n },
+    ]),
+  ),
 };
 
 anvil("a transaction that is signed and not sent", (it) => {
@@ -603,7 +605,7 @@ anvil("an estimate with Tx.delegate around it", (it) => {
         { to: bob.address, value: 3n },
         { to: carol.address, value: 4n },
       ];
-      const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+      const data = yield* Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
       const cost = Tx.estimate({ to: alice.address, data }, options).pipe(
         Tx.delegate(simple7702.address),
       );

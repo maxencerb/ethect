@@ -5,10 +5,20 @@
 import { Effect, Layer } from "effect";
 import { encodeAbiParameters } from "viem";
 import { EntryPoint, Paymaster, type UserOperation } from "../../src/erc4337.ts";
-import { type _, Abi, type Call, Fn, Hex, type Transport, Tx } from "../../src/index.ts";
+import {
+  type _,
+  Abi,
+  type Address,
+  type Call,
+  Fn,
+  Hex,
+  type Transport,
+  Tx,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { packedStruct, v06Struct } from "../../src/erc4337/operation/structs.ts";
 import { accounts } from "../crypto/keys.ts";
+import * as ChargingCode from "../fixtures/contracts/Charging.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
 import { sendNow } from "../tx/kit.ts";
@@ -63,4 +73,25 @@ export const sponsor = Effect.fnUntraced(function* (
     data: ({ operation }) => pay(operation),
   });
   return { paymaster, stub, pay, layer };
+});
+
+/** A paymaster that takes one unit of a token from the account after its calls. */
+export const charging = Effect.fnUntraced(function* (
+  entryPoint: EntryPoint.EntryPoint,
+  token: Address.Address,
+) {
+  const paymaster = yield* deploy(ChargingCode, token);
+  const [from] = yield* Eth.accounts();
+  yield* sendNow(
+    from!,
+    EntryPoint.Contract(entryPoint.address).depositTo(paymaster).pipe(Tx.value(ether)),
+  );
+  const paid = Effect.succeed({
+    paymaster,
+    paymasterData: "0x",
+    paymasterVerificationGasLimit: 100_000n,
+    paymasterPostOpGasLimit: 100_000n,
+  } as const);
+  const layer = Layer.succeed(Paymaster.Paymaster)({ stub: () => paid, data: () => paid });
+  return { paymaster, layer };
 });

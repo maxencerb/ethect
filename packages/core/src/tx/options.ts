@@ -87,6 +87,9 @@ export const Delegating: Context.Reference<
  * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
  * calls run on an account that has the code.
  *
+ * With no contract at `address`, a send fails with `Tx.NoContract` before anything is signed: the
+ * account would run nothing. The zero address is how it stops, `Delegation.revoke`.
+ *
  * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
  * does nothing else.
  *
@@ -95,7 +98,8 @@ export const Delegating: Context.Reference<
  *
  * ```text
  * service   Authorizer, with what the send needs
- * RPC       what the send asks, its gas asked twice: with the authorization and without it
+ * RPC       what the send asks, its gas asked twice: with the authorization and without it.
+ *           eth_getCode of the contract, the first time
  * ```
  */
 export const delegate =

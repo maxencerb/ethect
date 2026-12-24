@@ -180,6 +180,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@gnosis.pm/safe-contracts": "catalog:",
+    "@openzeppelin/contracts": "catalog:",
     "@paulmillr/trusted-setups": "catalog:",
     "@safe-global/safe-apps-sdk": "catalog:",
     "@safe-global/safe-contracts": "catalog:",

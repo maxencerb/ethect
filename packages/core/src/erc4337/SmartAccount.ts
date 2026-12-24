@@ -4,6 +4,7 @@
  * `Tx` function works as it does with a key.
  */
 import type { Effect } from "effect";
+import type { Execution } from "../delegation/Delegation.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -20,6 +21,8 @@ export {
   type CoinbaseOwner,
   coinbasePasskey,
 } from "./account/coinbase.ts";
+export type { Execution } from "../delegation/Delegation.ts";
+export { eip7702, type Eip7702Options } from "./account/eip7702.ts";
 export { signer, sponsored } from "./account/signer.ts";
 export { simple7702, simple7702Delegated, type Simple7702Options } from "./account/simple7702.ts";
 
@@ -32,13 +35,6 @@ export interface Options {
   readonly firstNonceKey?: bigint;
 }
 
-/** A call an account runs. It is never a deployment: an account has no way to run one. */
-export interface Execution {
-  readonly to: Address.Address;
-  readonly value: bigint;
-  readonly data: Hex.Hex;
-}
-
 /** What an account is asked to sign: an operation, its hash, and where it runs. */
 export interface Signing extends UserOperation.On {
   readonly operation: UserOperation.Unsigned;
@@ -47,7 +43,8 @@ export interface Signing extends UserOperation.On {
 
 /**
  * A smart account: a value, that says how one contract takes calls and signatures. `coinbase` and
- * `simple7702` make one, and one of your own is written by hand.
+ * `simple7702` make one, `eip7702` makes the one of a key that runs a contract of your own, and any
+ * other is written by hand.
  */
 export interface SmartAccount {
   readonly address: Address.Address;

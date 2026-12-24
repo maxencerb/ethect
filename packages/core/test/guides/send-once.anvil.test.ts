@@ -285,6 +285,8 @@ anvil("guide: send once, never twice", (it) => {
       assert.isTrue(started());
       assert.strictEqual(yield* pay, "Unsure");
       assert.strictEqual(yield* prompts, 1);
+      // nothing waited for the block of what the wallet sent
+      yield* Chain.mine();
       assert.strictEqual(yield* received, 40n);
     }),
   );
