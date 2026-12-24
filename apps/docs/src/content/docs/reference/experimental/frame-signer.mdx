@@ -8,9 +8,9 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 Experimental: a signer whose transactions are [frame transactions](/guides/frame-transactions/),
 which only the test builds of geth, reth and ethrex run today. Put it where
 [`Signer.privateKey`](/reference/signer/private-key/) is, and `Tx.send` sends several calls as
-one transaction, all or nothing.
+one transaction, all or nothing. What it exports can change in any release.
 
-```ts {13,21-24}
+```ts {14,23-26}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Chain, Transport, Tx } from "@ethect/core";
@@ -23,7 +23,9 @@ const devnet = Chain.make({
   rpc: { http: ["http://localhost:8545"] },
 });
 
-const Me = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)));
+const Me = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)),
+);
 
 const Node = Transport.layer(devnet).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -139,11 +141,17 @@ contract.
 - **It gives a [handle](/reference/tx/wait/#txhandle)**, of the kind `"eip8141"`. Its `id` is the
   hash of the transaction. `Tx.wait` needs a `FrameSigner` in context for it, also after a reload.
 - **The next transaction waits for the block of the one before.** A node takes no second one of an
-  account. Only what this signer sent is waited for. To replace a transaction that waits, set its
-  `nonce` and higher fees in `fields`: nothing is waited for then.
+  account. Only what this signer sent is waited for.
+- **A transaction that waits can be replaced.** Set its `nonce` and higher fees in `fields`: it is
+  sent at once, also while another send waits. That one then waits for the replacement.
+- **What the node loses is sent to it again**, with the same bytes, by the next send and by
+  `Tx.wait`. Once you were told that a transaction is dropped, its bytes never go out again.
 - **`fields` sets four things.** `nonce`, `maxFeePerGas` and `maxPriorityFeePerGas` are those of the
-  transaction: the first call that sets one is read. `gas` is per call, and is used for both of its
-  [limits](/reference/experimental/frame/#framegas). With it, the call is not run first.
+  transaction. When two calls set different ones, `Tx.send` sends the calls one by one, each with
+  its own.
+- **`gas` is per call**, and is used for both of its
+  [limits](/reference/experimental/frame/#framegas). With it, the call is not run first. A call that
+  creates an account or fills new slots needs a `gas` that covers those too.
 - **A revert says which call failed.** `call` is its index among yours. The reason is found by
   running the calls again on the block before, when the node has `eth_simulateV1`.
 - **A transaction is dropped** once another one took its nonce, or its time is over.
@@ -154,9 +162,9 @@ contract.
 | --- | --- | --- |
 | `Tx.Reverted` | | a call would revert: nothing was sent |
 | `Tx.Unsupported` | `"creation"` | a call without `to`: a frame creates no contract. Call a factory |
-| `Tx.Unsupported` | `"atomic"` | more calls than one transaction takes. With one key that is 62, or 61 with `expiresIn` |
-| `Tx.Unsupported` | `"gas"` | the node cannot run the calls together. Set `gas` in the `fields` of each |
-| `Tx.Unsupported` | `"signing"` | a field with no place in a frame transaction: `gasPrice`, `accessList`, `type` |
+| `Tx.Unsupported` | `"atomic"` | more calls than one transaction takes: with one key that is 62, or 61 with `expiresIn`. Or more gas, or two different nonces or prices |
+| `Tx.Unsupported` | `"gas"` | one call, and the node cannot measure it: it has no `eth_simulateV1`. Set its `gas` in `fields` |
+| `Tx.Unsupported` | `"signing"` | the same, for several calls. Or a field with no place in a frame transaction: `gasPrice`, `accessList`, `type` |
 | `Tx.Unsupported` | `"capability"` | a wallet capability that is not `optional`, such as a paymaster |
 | `Signer.Error` | `"InvalidKey"` | the value is no key, or `sign` gave the signature of another account |
 | `Signer.Error` | `"Unauthorized"` | `from` is another account |
@@ -171,7 +179,7 @@ contract.
 <Requests>
   <Phase when="`submit({ calls, fields })`">
     <Case when="this signer sent one that waits">
-      <Request to="node" method="eth_getTransactionByHash, eth_getTransactionReceipt" repeat="at each new block">until it is in one, or never will be</Request>
+      <Request to="node" method="eth_getTransactionByHash, eth_getTransactionReceipt" repeat="at each new block">until it is in one, or never will be. A node that lost it is sent it again</Request>
     </Case>
     <Request to="node" method='eth_getTransactionCount(address, "pending")'>the nonce, unless set</Request>
     <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees, unless set</Request>
@@ -187,6 +195,7 @@ contract.
     <Case when="the node does not have it, and this signer sent it">
       <Request to="node" method='eth_getTransactionCount(address, "latest")'>whether another one took its nonce</Request>
       <Request to="node" method='eth_getBlockByNumber("latest")'>with `expiresIn`: whether its time is over</Request>
+      <Request to="node" method="eth_sendRawTransaction(raw)">neither: the same bytes again</Request>
     </Case>
   </Phase>
 </Requests>

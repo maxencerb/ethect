@@ -17,6 +17,7 @@ import * as CoreReceipt from "../../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { Outcome, Receipt, Signed } from "../FrameTx.ts";
 import { FrameTxInvalid } from "./errors.ts";
+import { spec, TYPE } from "./protocol.ts";
 import { isAtomic, proofsOf, separated } from "./read.ts";
 
 /** Anything else a node knows by a hash: a transaction of another type, and its receipt. */
@@ -69,9 +70,15 @@ const getReceipt = Method.make<[hash: _]>()(
   Schema.NullOr(Schema.Union([receiptSchema, otherSchema])),
 );
 
+/** What has none of the fields a frame transaction has here. */
 const another = (hash: Hash.Hash, { type = "0x0" }: typeof otherSchema.Type) =>
   Result.fail(
-    new FrameTxInvalid({ message: `${hash} is of type ${type}: it is no frame transaction` }),
+    new FrameTxInvalid({
+      message:
+        Number(type) === TYPE
+          ? `${hash} is a frame transaction, and the node writes it in a shape that is not understood: it follows another text than the one of ${spec.date}`
+          : `${hash} is of type ${type}: it is no frame transaction`,
+    }),
   );
 
 const read = (
@@ -96,6 +103,12 @@ const read = (
     ...(blobVersionedHashes.length > 0 && { blobVersionedHashes }),
   }));
 };
+
+/** Whether the node has a transaction, whatever its shape. */
+export const has = (
+  hash: Hash.Hash,
+): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
+  Effect.map(ask(getTransaction(hash)), (found) => found !== null);
 
 /** The transaction of a hash. `null` when the node does not know it. */
 export const transaction = (

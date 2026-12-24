@@ -90,9 +90,9 @@ const peakOf = (used: bigint, max: bigint | undefined, { state }: Gas): bigint =
   return held + held / 32n;
 };
 
-const unsupported = (why: string) =>
+const unsupported = (why: string, reason: "gas" | "atomic" = "gas") =>
   new TxUnsupported({
-    reason: "gas",
+    reason,
     message: `The limits of a frame are measured with eth_simulateV1: ${why}. Set the gas of each call`,
   });
 
@@ -172,7 +172,10 @@ export const limits: (
         const used = yield* usedBy(call, place);
         // a node out of gas for the simulation gives the last calls what is left, and says nothing
         if (burned?.gasUsed !== BURNED) {
-          return yield* unsupported("the node has too little gas for so many calls at once");
+          return yield* unsupported(
+            "the node has too little gas for so many calls at once",
+            run.length > 1 ? "atomic" : "gas",
+          );
         }
         const gas = split(used, block.gasUsed);
         return { gas, peak: peakOf(used, call.maxUsedGas, gas) };

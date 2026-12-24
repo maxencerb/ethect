@@ -74,6 +74,23 @@ describe.each(Object.entries(clients))("what %s gives", (_, { raw, transaction, 
 });
 
 describe("what a node does not have, or has of another type", () => {
+  it.effect("one of this type in another shape says so", () =>
+    Effect.gen(function* () {
+      const { maxFee, ...rest } = geth.transaction as Record<string, unknown>;
+      const later = { ...rest, maxCost: maxFee };
+      const failure = <A, E>(read: Effect.Effect<A, E, Transport.Transport>) =>
+        read.pipe(knows(later, geth.receipt), Effect.flip);
+      for (const error of [
+        yield* failure(FrameTx.get(hash)),
+        yield* failure(FrameTx.receipt(hash)),
+      ]) {
+        assert.instanceOf(error, FrameTx.Invalid);
+        assert.include(error.message, "is a frame transaction, and the node writes it in a shape");
+        assert.notInclude(error.message, "is no frame transaction");
+      }
+    }),
+  );
+
   it.effect("is null", () =>
     Effect.gen(function* () {
       assert.isNull(yield* FrameTx.get(hash).pipe(knows(null, null)));

@@ -3,7 +3,8 @@
  * commit `3c628d52` on 2026-12-22): a layer to put where the one of `Signer` is. `Tx.send` then
  * sends several calls as one transaction, all or nothing, from an account without code.
  *
- * Its chain has to run EIP-8141. None in production does.
+ * Its chain has to run EIP-8141. None in production does. What this module exports can change in
+ * any release.
  */
 import { type Duration, Effect, Layer, type Redacted } from "effect";
 import type * as Address from "../primitives/Address.ts";

@@ -6,13 +6,27 @@
 import { Effect, Redacted } from "effect";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import { FrameTx } from "../../src/experimental.ts";
-import { Address, Block, type Hash, Hex, RpcError, Transport } from "../../src/index.ts";
+import {
+  Address,
+  Block,
+  type Hash,
+  Hex,
+  RpcError,
+  Transport,
+  TransportError,
+} from "../../src/index.ts";
 import { accounts, ok } from "../crypto/keys.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 export const CHAIN = 1337;
 export const [alice, bob] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
 export const key = Redacted.make(alice.hex);
+
+/** What a request ends with when the node does not answer it. */
+export const silence = new TransportError.TransportError({
+  reason: { _tag: "Unreachable" },
+  message: "The node could not be reached",
+});
 
 /** An address of one repeated byte. */
 export const at = (byte: string) => Address.makeUnsafe(`0x${byte.repeat(20)}`);
@@ -143,7 +157,10 @@ export const make = ({
   const chain = MockChain.make({ length: 10, chainId });
   const pool = new Map<string, Hex.Hex>();
   const mined = new Map<string, { raw: Hex.Hex; block: Block.Head }>();
-  const refusals: Array<{ code: number; message: string }> = [];
+  type Answer = Effect.Effect<unknown, Transport.Error>;
+  const scripted: Array<readonly [method: string, (answer: Answer) => Answer]> = [];
+  let later = false;
+  let silent = false;
   const requests: Array<readonly [method: string, params: ReadonlyArray<any>]> = [];
   let count = nonce;
 
@@ -210,7 +227,8 @@ export const make = ({
       case "eth_getTransactionByHash": {
         const raw = pool.get(params[0]) ?? mined.get(params[0])?.raw;
         if (raw === undefined) return null;
-        return wireTransaction(params[0], raw);
+        const { maxFee, ...rest } = wireTransaction(params[0], raw);
+        return { ...rest, [later ? "maxCost" : "maxFee"]: maxFee };
       }
       case "eth_getTransactionReceipt": {
         const found = mined.get(params[0]);
@@ -218,7 +236,12 @@ export const make = ({
       }
       case "eth_sendRawTransaction": {
         const raw = params[0] as Hex.Hex;
+        const { nonce } = ok(FrameTx.decode(raw));
         const hash = ok(FrameTx.hash(ok(FrameTx.decode(raw))));
+        // one at a nonce: the last one takes the place of the one before it
+        for (const [other, each] of pool) {
+          if (ok(FrameTx.decode(each)).nonce === nonce) pool.delete(other);
+        }
         pool.set(hash, raw);
         return hash;
       }
@@ -235,9 +258,19 @@ export const make = ({
     /** The transactions the node took, in order. */
     taken: () =>
       node.asked("eth_sendRawTransaction").map(([raw]) => ok(FrameTx.decode(raw as Hex.Hex))),
+    /** What becomes of the next request of a method, of its answer: one for each. */
+    next: (method: string, becomes: (answer: Answer) => Answer) =>
+      void scripted.push([method, becomes]),
     /** The next transactions are refused, one for each. */
     refuse: (refusal: { readonly code: number; readonly message: string }) =>
-      void refusals.push(refusal),
+      node.next("eth_sendRawTransaction", () => Effect.fail(RpcError.fromWire(refusal))),
+    /** The next transaction is taken, and its answer is lost. */
+    lose: () =>
+      node.next("eth_sendRawTransaction", (answer) => Effect.andThen(answer, Effect.fail(silence))),
+    /** Whether what it is asked is answered. What arrives in between is taken all the same. */
+    answers: (does: boolean) => void (silent = !does),
+    /** From now on, a field of a transaction has the name of a later text. */
+    rename: () => void (later = true),
     /** One more block, with every transaction that waits. */
     mine: () => {
       chain.mine();
@@ -251,6 +284,10 @@ export const make = ({
       count += pool.size;
       pool.clear();
     },
+    /** The last transaction that was mined is in no block again, and the node forgot it. */
+    reorganize: () => void (count -= 1),
+    /** The node has these bytes again. */
+    restore: (raw: Hex.Hex) => void pool.set(ok(FrameTx.hash(ok(FrameTx.decode(raw)))), raw),
     /** The node forgets what waits. */
     forget: () => pool.clear(),
     chain,
@@ -259,15 +296,18 @@ export const make = ({
       request: (method, params) =>
         Effect.suspend(() => {
           requests.push([method, params as ReadonlyArray<unknown>]);
-          const refusal =
+          const answered: Answer =
             method === "eth_simulateV1" && simulates === "nothing"
-              ? { code: -32601, message: "the method eth_simulateV1 does not exist" }
-              : method === "eth_sendRawTransaction"
-                ? refusals.shift()
-                : undefined;
-          return refusal === undefined
-            ? Effect.sync(() => answer(method, params as ReadonlyArray<unknown>))
-            : Effect.fail(RpcError.fromWire(refusal));
+              ? Effect.fail(
+                  RpcError.fromWire({
+                    code: -32601,
+                    message: "the method eth_simulateV1 does not exist",
+                  }),
+                )
+              : Effect.sync(() => answer(method, params as ReadonlyArray<unknown>));
+          if (silent) return Effect.andThen(answered, Effect.fail(silence));
+          const at = scripted.findIndex(([name]) => name === method);
+          return at === -1 ? answered : scripted.splice(at, 1)[0]![1](answered);
         }),
     }),
     /** Runs a program over the node, whose blocks are looked for every few milliseconds. */

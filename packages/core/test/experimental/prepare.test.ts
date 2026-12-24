@@ -94,6 +94,21 @@ describe("FrameTx.prepare", () => {
     }),
   );
 
+  it.effect("what adds less state than was burned is told apart, and what adds more is not", () =>
+    Effect.gen(function* () {
+      const gasOf = (state: bigint) =>
+        Effect.gen(function* () {
+          const node = Node.make({ does: () => ({ execution: 3_000n, state }) });
+          return (yield* prepare(yield* calls("a1")).pipe(node.provide)).frames[1]!.gas;
+        });
+      assert.deepStrictEqual(yield* gasOf(450_000n), { execution: 4_500n, state: 675_000n });
+      // the block says 550,000: of the state, or 50,000 of the execution beside the 500,000
+      assert.deepStrictEqual(yield* gasOf(550_000n), { execution: 75_000n, state: 825_000n });
+      // read the other way, it would execute more than a transaction can
+      assert.deepStrictEqual(yield* gasOf(12_000_000n), { execution: 4_500n, state: 18_000_000n });
+    }),
+  );
+
   it.effect("a call that takes back the state it adds: its limit holds what it needs at once", () =>
     Effect.gen(function* () {
       const back = 8n * 97_920n;
