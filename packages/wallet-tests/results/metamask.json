@@ -49,7 +49,10 @@
     },
     "capabilities": {
       "atomic": "ready",
-      "names": ["atomic", "auxiliaryFunds"],
+      "names": [
+        "atomic",
+        "auxiliaryFunds"
+      ],
       "everyChain": false
     },
     "batch": {

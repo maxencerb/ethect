@@ -49,7 +49,9 @@
     },
     "capabilities": {
       "atomic": "ready",
-      "names": ["atomic"],
+      "names": [
+        "atomic"
+      ],
       "everyChain": true
     },
     "batch": {

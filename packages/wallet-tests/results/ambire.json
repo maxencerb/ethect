@@ -49,7 +49,12 @@
     },
     "capabilities": {
       "atomic": "supported",
-      "names": ["atomic", "atomicBatch", "auxiliaryFunds", "paymasterService"],
+      "names": [
+        "atomic",
+        "atomicBatch",
+        "auxiliaryFunds",
+        "paymasterService"
+      ],
       "everyChain": true
     },
     "batch": {
