@@ -41,7 +41,7 @@ import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import type * as Sessions from "../protocol/sessions.ts";
-import { answering, codes, failure, listeners, ProviderError } from "./provider.ts";
+import { codes, failure, make as provided, type Rejection } from "./provider.ts";
 import * as Record from "./record.ts";
 import type { Session } from "./service.ts";
 
@@ -55,8 +55,11 @@ export interface Live {
 
 const quantity = (value: number) => `0x${value.toString(16)}`;
 
+/** What the listeners of `disconnect` are given: an `Error`, as EIP-1193 has it. */
 const over = () =>
-  new ProviderError(codes.disconnected, "This WalletConnect session is over: connect again");
+  Object.assign(new Error("This WalletConnect session is over: connect again"), {
+    code: codes.disconnected,
+  });
 
 /** The code of the ecosystem that each code of WalletConnect stands for. */
 const meaning = (code: number | undefined): number => {
@@ -67,12 +70,13 @@ const meaning = (code: number | undefined): number => {
   return code === 6000 ? codes.disconnected : code;
 };
 
-const refused = (method: string) => (error: Messages.Refusal) =>
-  new ProviderError(
-    meaning(error.code),
-    error.message === "" ? `The wallet refused ${method}, and did not say why` : error.message,
-    { data: error.data },
-  );
+const refused =
+  (method: string) =>
+  ({ code, data, message }: Messages.Refusal): Rejection => ({
+    code: meaning(code),
+    message: message === "" ? `The wallet refused ${method}, and did not say why` : message,
+    data,
+  });
 
 /**
  * What only reads the wallet: nobody is asked, so the phone is not woken, and the relay keeps the
@@ -97,8 +101,6 @@ export const make = (
   peer: Session["peer"],
   context: Context.Context<never>,
 ): Live => {
-  const { emit, on, removeListener } = listeners();
-
   const current = Effect.mapError(sessions.current(live), (error) => failure(error));
 
   /** The answer of a request that went out cannot come any more, or did not come in time. */
@@ -149,24 +151,22 @@ export const make = (
     Effect.gen(function* () {
       const { chainId, grants } = yield* current;
       if (!Namespaces.allows(grants, chainId, method)) {
-        return yield* Effect.fail(
-          new ProviderError(
-            codes.unsupported,
-            `The wallet did not approve ${method} on chain ${chainId}. An app asks for its methods in \`methods\` when it connects, and a node is asked through a transport`,
-          ),
-        );
+        return yield* Effect.fail({
+          code: codes.unsupported,
+          message: `The wallet did not approve ${method} on chain ${chainId}. An app asks for its methods in \`methods\` when it connects, and a node is asked through a transport`,
+        });
       }
       return yield* ask(method, params, chainId);
     });
 
   /** The questions that read, by what they ask: several who ask the same wait for one answer. */
-  const questions = new Map<string, Effect.Effect<unknown, ProviderError>>();
+  const questions = new Map<string, Effect.Effect<unknown, Rejection>>();
 
   /** Asks once for all who ask the same, and again once `lasts` is over. */
   const once = Effect.fnUntraced(function* (
     method: string,
     params: unknown,
-    lasts: (exit: Exit.Exit<unknown, ProviderError>) => Duration.Input,
+    lasts: (exit: Exit.Exit<unknown, Rejection>) => Duration.Input,
   ) {
     const key = JSON.stringify([method, params]);
     const asking = yield* Effect.cachedWithTTL(forward(method, params), lasts);
@@ -179,22 +179,18 @@ export const make = (
     const [asked] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
     const chainId = Namespaces.chainOf(Read.fields(asked)["chainId"]);
     if (chainId === undefined) {
-      return yield* Effect.fail(
-        new ProviderError(
-          codes.invalidParams,
-          "wallet_switchEthereumChain needs a chainId, in hex",
-        ),
-      );
+      return yield* Effect.fail({
+        code: codes.invalidParams,
+        message: "wallet_switchEthereumChain needs a chainId, in hex",
+      });
     }
     // The wallet is not asked: many take it, show nothing, and approve no account there. Core reads
     // 4902 as a chain to offer to the wallet, and says so in place of these words: this is 4901.
     if (!Namespaces.chainsOf((yield* current).grants).includes(chainId)) {
-      return yield* Effect.fail(
-        new ProviderError(
-          codes.chainDisconnected,
-          `The wallet approved no account on chain ${chainId}. Connect again with this chain in \`chains\``,
-        ),
-      );
+      return yield* Effect.fail({
+        code: codes.chainDisconnected,
+        message: `The wallet approved no account on chain ${chainId}. Connect again with this chain in \`chains\``,
+      });
     }
     yield* sessions.change(live, Record.movedTo(chainId));
     return null;
@@ -216,7 +212,7 @@ export const make = (
       : Object.fromEntries(known);
   });
 
-  const answer = (method: string, params: unknown): Effect.Effect<unknown, ProviderError> => {
+  const answer = (method: string, params: unknown): Effect.Effect<unknown, Rejection> => {
     switch (method) {
       case "eth_accounts":
       case "eth_requestAccounts":
@@ -234,7 +230,7 @@ export const make = (
     }
   };
 
-  const provider = { request: answering(context, answer), on, removeListener };
+  const { emit, provider } = provided(context, answer);
 
   return {
     session: {

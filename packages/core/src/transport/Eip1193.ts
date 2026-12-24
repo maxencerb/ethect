@@ -3,9 +3,9 @@
  * wallet SDK hands out. `layer` is one as a transport, on whichever chain the
  * wallet is on, with the reader that batches; `bare` is the transport alone, and
  * `Transport.eip1193` gives it to a chain. The streams here
- * are the events it emits.
+ * are the events it emits. `make` is one of your own.
  */
-import { Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Effect, Layer, Queue, Schema, type Scope, Stream } from "effect";
 import { byChain } from "../call/batching/byChain.ts";
 import { make as batching } from "../call/batching/reader.ts";
 import { complete } from "../call/complete.ts";
@@ -18,6 +18,7 @@ import * as Quantity from "../primitives/Quantity.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 
+import * as Made from "./made.ts";
 import { layer as transport } from "./provider.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 
@@ -27,6 +28,32 @@ export interface Provider {
   on(event: string, listener: (payload: any) => void): unknown;
   removeListener(event: string, listener: (payload: any) => void): unknown;
 }
+
+/**
+ * A provider of your own, which answers each request with an effect: for `Wallets.of`,
+ * `Signer.wallet` and `Transport.eip1193`, as the one of any wallet.
+ *
+ * - The effect succeeds with the answer as JSON-RPC writes it: a chain id is `"0x1"`. Nothing is
+ *   `null`. `params` is what the app sent, not checked, and `[]` when it sent none.
+ * - It fails with the error of a wallet, `{ code, message, data? }`, and the app gets an `Error` that
+ *   has them. An `RpcError` is one. A defect is code -32603, and says its kind alone, since its
+ *   message may hold a secret.
+ * - What it needs comes from where `make` runs.
+ * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener that
+ *   throws keeps nothing from the others.
+ * - Once the scope closes, the requests that wait are interrupted. They and all that come after are
+ *   refused with 4900, and no effect runs.
+ */
+export const make: <R = never>(
+  answer: (method: string, params: unknown) => Effect.Effect<unknown, typeof RpcError.Wire.Type, R>,
+) => Effect.Effect<
+  {
+    readonly provider: Provider;
+    readonly emit: (event: string, payload: unknown) => void;
+  },
+  never,
+  R | Scope.Scope
+> = Made.make;
 
 /**
  * What an event stream can fail with: the provider cannot be listened to, or

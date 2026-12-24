@@ -87,14 +87,12 @@ describe("the wallet of the guide", () => {
       const first = open(answering(() => says));
 
       const app = yield* Layer.build(
-        WalletConnect.onRelay({ metadata }).pipe(
+        WalletConnect.onRelay({ metadata, chains: [mainnet, base] }).pipe(
           Layer.provide(Layer.succeed(Relay.Relay)(relay)),
           Layer.provide(KeyValueStore.layerMemory),
         ),
       );
-      const { approval, uri } = yield* WalletConnect.connect({ chains: [mainnet, base] }).pipe(
-        Effect.provide(app),
-      );
+      const { approval, uri } = yield* WalletConnect.connect().pipe(Effect.provide(app));
       yield* Effect.promise(() => first.scanned(uri));
       const session = yield* approval;
       const sign = (text: string) =>

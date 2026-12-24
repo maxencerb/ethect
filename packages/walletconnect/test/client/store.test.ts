@@ -6,7 +6,7 @@ import * as Channel from "../../src/protocol/channel.ts";
 import * as Envelope from "../../src/protocol/envelope.ts";
 import * as Messages from "../../src/protocol/messages.ts";
 import type { Relay } from "../../src/relay.ts";
-import { chains, connected, start, store } from "../harness/app.ts";
+import { connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
 import { opened, tap } from "../harness/tap.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
@@ -24,7 +24,7 @@ const visited = Effect.gen(function* () {
   const relay = yield* memory;
   const kept = yield* store;
   const first = yield* page(relay, kept);
-  const { approval, uri } = yield* first.service.connect({ chains });
+  const { approval, uri } = yield* first.service.connect();
   const proposal = yield* scan(relay, uri);
   const wallet = yield* proposal.approve({ namespaces: approving([1, 8453]) });
   const session = yield* approval;
@@ -132,7 +132,7 @@ describe("a page that is closed while the person is in the wallet", () => {
       const relay = yield* memory;
       const kept = yield* store;
       const first = yield* page(relay, kept);
-      const { approval, uri } = yield* first.service.connect({ chains });
+      const { approval, uri } = yield* first.service.connect();
       const waiting = yield* Effect.forkChild(Effect.flip(approval));
       const proposal = yield* scan(relay, uri);
       yield* first.close;
@@ -157,7 +157,7 @@ describe("a page that is closed while the person is in the wallet", () => {
       const relay = yield* memory;
       const kept = yield* store;
       const first = yield* page(relay, kept);
-      const { approval, uri } = yield* first.service.connect({ chains });
+      const { approval, uri } = yield* first.service.connect();
       const { service } = yield* page(relay, kept);
       const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
       const session = yield* approval;
@@ -176,7 +176,7 @@ describe("a page that is closed while the person is in the wallet", () => {
       const relay = yield* memory;
       const kept = yield* store;
       const first = yield* page(relay, kept);
-      yield* first.service.connect({ chains });
+      yield* first.service.connect();
       yield* first.close;
       assert.strictEqual((yield* Effect.orDie(kept.keys)).length, 1);
       yield* TestClock.adjust("5 minutes");
@@ -206,7 +206,7 @@ describe("a layer that is closed", () => {
         );
         assert.include(late.message, "keep the layer open with a ManagedRuntime");
       }
-      const connecting = yield* Effect.flip(first.service.connect({ chains }));
+      const connecting = yield* Effect.flip(first.service.connect());
       assert.strictEqual(connecting.reason, "Closed");
       assert.strictEqual((yield* Effect.flip(first.service.sessions)).reason, "Closed");
       // the session is there for the next start
@@ -287,7 +287,7 @@ describe("a message", () => {
     Effect.gen(function* () {
       const tapped = tap(yield* memory);
       const service = yield* start(tapped.relay, yield* store);
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const proposal = yield* scan(tapped.relay, uri);
       const wallet = yield* proposal.approve({ namespaces: approving([1, 8453]) });
       const session = yield* approval;
@@ -444,7 +444,7 @@ describe("a store", () => {
         relay,
         KeyValueStore.make({ ...kept, set: () => refused("set") }),
       );
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const proposal = yield* scan(relay, uri);
       const wallet = yield* proposal.approve({ namespaces: approving([1]) });
       const error = yield* Effect.flip(approval);

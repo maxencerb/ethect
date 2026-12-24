@@ -36,18 +36,26 @@ export interface Approved {
 }
 
 /**
- * What an app asks a wallet for. The wallet has to approve none of it, and may approve more: other
- * chains, other methods, and it may add to them later. `Session.get` is what it approved.
+ * What an app asks a wallet for, when it is not what the layer says. The wallet has to approve none
+ * of it, and may approve more: other chains, other methods, and it may add to them later.
+ * `Session.get` is what it approved.
  */
 export interface ConnectOptions {
   /** The session starts on the first one the wallet approves. */
-  readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
+  readonly chains?: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
   readonly methods?: ReadonlyArray<string>;
   /** Told to the wallet as they are (CAIP-25). */
   readonly sessionProperties?: Readonly<Record<string, string>>;
   /** The same, by chain: `{ "eip155:8453": { … } }`. */
   readonly scopedProperties?: Readonly<Record<string, unknown>>;
+}
+
+/** What a wallet is told of the app, and what it is asked for each time the app connects. */
+export interface Options extends ConnectOptions {
+  readonly metadata: Metadata;
+  /** The chains of the app. A session starts on the first one the wallet approves. */
+  readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
 }
 
 /** A code to show, and the wallet's answer to it. */
@@ -64,7 +72,10 @@ export interface Pairing {
 /** The code to show now. */
 export interface Code {
   readonly uri: string;
-  /** The person closed it: whoever waits for the wallet gets `Signer.Rejected`. */
+  /**
+   * The person closed it. It is no refusal, and nothing fails: what waits for the wallet is
+   * interrupted, and the `Connection` that asked is as it was before.
+   */
   readonly cancel: Effect.Effect<void>;
 }
 
@@ -84,9 +95,12 @@ export interface Session extends Eip1193.Provider {
   readonly disconnect: Effect.Effect<void>;
 }
 
-/** Makes a code for a wallet to scan, and gives what waits for its answer. */
+/**
+ * Makes a code for a wallet to scan, and gives what waits for its answer. The wallet is asked for
+ * what the layer says, and for what `options` says in its place, this once.
+ */
 export const connect = (
-  options: ConnectOptions,
+  options?: ConnectOptions,
 ): Effect.Effect<Pairing, WalletConnectError | RelayError, WalletConnect> =>
   WalletConnect.use((service) => service.connect(options));
 
@@ -114,9 +128,9 @@ export const code: Stream.Stream<Code | undefined, never, WalletConnect> = Strea
 );
 
 /** WalletConnect on the relay in context, with the sessions in the `KeyValueStore` in context. */
-export const onRelay = (options: {
-  readonly metadata: Metadata;
-}): Layer.Layer<WalletConnect, never, KeyValueStore | Relay> =>
+export const onRelay = (
+  options: Options,
+): Layer.Layer<WalletConnect, never, KeyValueStore | Relay> =>
   Layer.effect(WalletConnect)(make(options));
 
 /**
@@ -124,8 +138,7 @@ export const onRelay = (options: {
  * https://dashboard.reown.com. The tabs of an app have one socket between them:
  * see `Relay.acrossTabs`.
  */
-export const layer = (options: {
-  readonly projectId: string;
-  readonly metadata: Metadata;
-}): Layer.Layer<WalletConnect, never, KeyValueStore | WebSocketConstructor> =>
+export const layer = (
+  options: Options & { readonly projectId: string },
+): Layer.Layer<WalletConnect, never, KeyValueStore | WebSocketConstructor> =>
   Layer.provide(onRelay(options), Relays.acrossTabs(Relays.reown(options)));

@@ -28,7 +28,7 @@ export const start = (
 ): Effect.Effect<WalletConnect.WalletConnect["Service"], never, Scope.Scope> =>
   Effect.map(
     Layer.build(
-      WalletConnect.onRelay({ metadata }).pipe(
+      WalletConnect.onRelay({ metadata, chains }).pipe(
         Layer.provide(Layer.succeed(Relay.Relay)(relay)),
         Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(store)),
       ),
@@ -48,11 +48,11 @@ export const connected = (
   settle: Parameters<TestWallet.Proposal["approve"]>[0] = {
     namespaces: TestWallet.approving([1, 8453]),
   },
-  options: Partial<WalletConnect.ConnectOptions> = {},
+  options: WalletConnect.ConnectOptions = {},
 ) =>
   Effect.gen(function* () {
     const { relay, service, store } = yield* app;
-    const { approval, uri } = yield* service.connect({ chains, ...options });
+    const { approval, uri } = yield* service.connect(options);
     const proposal = yield* TestWallet.scan(relay, uri);
     const wallet = yield* proposal.approve(settle);
     const session = yield* approval;

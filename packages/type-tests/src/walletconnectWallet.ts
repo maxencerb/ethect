@@ -31,7 +31,7 @@ expectType<
 Wallet.layer({ projectId: "abc" });
 
 export const Both = Layer.mergeAll(
-  WalletConnect.onRelay({ metadata }),
+  WalletConnect.onRelay({ metadata, chains: [mainnet] }),
   Wallet.onRelay({ metadata }),
 ).pipe(Layer.provide(Relay.memory));
 expectType<

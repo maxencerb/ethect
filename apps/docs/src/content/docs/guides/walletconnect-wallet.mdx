@@ -15,7 +15,8 @@ You need four things:
 - **A project id**, made on [dashboard.reown.com](https://dashboard.reown.com). It lets your wallet use
   Reown's relay, the server that carries messages between apps and wallets. It cannot read them.
 - **A signer**: what holds the key of the account. Here, a [private key](/reference/signer/private-key/).
-- **A place to keep the sessions**. A session is the connection to one app. Here, `localStorage`.
+- **A place to keep the sessions**. A session is the connection to one app. Here,
+  [`Wallets.storage`](/reference/wallets/#storage): the `localStorage` of the page.
 
 <Tabs syncKey="pm">
   <TabItem label="npm">
@@ -40,12 +41,11 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {19,27,31,55}
+```ts title="wallet.ts" {18,26,30,54}
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
-import { Signer, Transport } from "@ethect/core";
+import { Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
@@ -85,7 +85,7 @@ const App = Layer.effectDiscard(
     }),
   ),
   Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
-  Layer.provide(KeyValueStore.layerStorage(() => localStorage)), // where sessions are kept
+  Layer.provide(Wallets.storage), // where sessions are kept
   Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
   Layer.provide(FetchHttpClient.layer),
 );
@@ -296,13 +296,13 @@ import { Wallet } from "@ethect/walletconnect/wallet";
 const metadata = { name: "Test", description: "", url: "https://example.com", icons: [] };
 
 const BothSides = Layer.mergeAll(
-  WalletConnect.onRelay({ metadata }),
+  WalletConnect.onRelay({ metadata, chains: [anvil] }),
   Wallet.onRelay({ metadata }),
 ).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
 
 const test = Effect.gen(function* () {
   yield* Effect.forkScoped(Wallet.unattended({ chains: [anvil] }));
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [anvil] });
+  const { uri, approval } = yield* WalletConnect.connect();
   yield* Wallet.pair(uri);
   const session = yield* approval;
   return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
