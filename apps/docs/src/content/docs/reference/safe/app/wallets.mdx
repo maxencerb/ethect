@@ -95,8 +95,9 @@ library works with it unchanged.
   [`SafeApp.changes`](/reference/safe/app/status/#changes): `Tx.wait` asks the wallet connected now,
   which does not know it.
 - **A user who leaves takes the window along.** The tab they close or reload holds Safe\{Wallet} too:
-  what they had not signed is gone. What they had signed is in the queue. Keep its handle to find it
-  again, as [the guide](/guides/inside-a-safe/) does.
+  what they had not signed is gone. What they had signed is in the queue, where
+  [`Safe.waiting`](/reference/safe/waiting/) finds it: see
+  [the guide](/guides/inside-a-safe/#show-who-has-signed).
 - **A short outage of Safe's service ends no wait.** Where a transaction stands is asked again for
   ten minutes. `Tx.wait` fails with `SignerError` when that gave nothing three times in a row, after
   about half an hour. The transaction still waits for its owners: wait again. One that an owner
