@@ -65,10 +65,12 @@ export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error
  * The transaction that took a nonce, among those of the blocks from `since` to the head. None
  * when no block of these has it: the nonce was taken before.
  *
- * One that `sentBy` can read took this very nonce. One that it cannot may have used another
- * nonce of the same number: it is the answer only when it is alone.
+ * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
+ * very nonce. One that it cannot may have used another nonce of the same number: it is the
+ * answer only when it is alone.
  */
 export const takerOf = (
+  hash: Hash.Hash,
   { from, nonce }: Sent,
   since: bigint,
   head: Block.Head,
@@ -86,7 +88,8 @@ export const takerOf = (
       const takers = blocks
         .flatMap((block) => block?.transactions ?? [])
         .filter((transaction) => transaction.from === from && transaction.nonce === nonce);
-      const sure = takers.find((transaction) => sentBy(transaction) !== undefined);
+      const own = takers.find((transaction) => transaction.hash === hash);
+      const sure = own ?? takers.find((transaction) => sentBy(transaction) !== undefined);
       return sure ?? (takers.length === 1 ? takers[0] : undefined);
     },
   );
