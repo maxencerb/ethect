@@ -34,6 +34,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly reason: unknown;
   readonly call?: number;
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  readonly outOfGas?: true;
   readonly cause?: RpcError;
 }> {
   /** Why, as one of the errors given, or as a plain revert. */
@@ -42,6 +43,11 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   declare readonly call?: number;
   /** Empty when nothing was sent. */
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  /**
+   * Set when it was mined and ran out of gas: run again, it fails with the gas it had, and
+   * passes with more. `reason` is then a revert with no data.
+   */
+  declare readonly outOfGas?: true;
   /**
    * What the node said of a call that failed and did not revert, such as one
    * that ran out of gas. Only a simulation with `eth_simulateV1` has it, and a
@@ -53,6 +59,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     readonly reason: E | Revert.Revert;
     readonly call?: number;
     readonly receipts: ReadonlyArray<Receipt.Receipt>;
+    readonly outOfGas?: true;
     readonly cause?: RpcError;
   }) {
     super(fields);
@@ -66,6 +73,9 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
         : this.call === undefined || Beside.isLone(this)
           ? inWords(call)
           : `${callAt(this.call)}, ${inWords(call)},`;
+    if (this.outOfGas) {
+      return `${which} reverted: it ran out of gas. Send it with more: its \`gas\`, or \`Tx.GasMargin\``;
+    }
     const said = this.cause === undefined ? "" : ` (the node said: ${inLine(this.cause.message)})`;
     const from = Beside.isNobody(this) ? " (simulated from the zero address: give `from`)" : "";
     return `${which} reverted${named(this.reason)}${said}${from}`;

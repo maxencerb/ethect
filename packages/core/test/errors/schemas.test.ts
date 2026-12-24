@@ -814,6 +814,19 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.strictEqual(back.message, reverted.message);
   });
 
+  it("a transaction that ran out of gas is read back as one", () => {
+    const reverted = new Tx.Reverted({
+      reason: new Revert.Unknown({ selector: "0x", data: "0x" }),
+      receipts: [],
+      outOfGas: true,
+    });
+    const written = writtenJson(Err.schema(Tx.Reverted), reverted);
+    assert.deepInclude(written, { _tag: "TxReverted", outOfGas: true });
+    const back = acrossJson(Err.schema(Tx.Reverted), reverted) as Tx.Reverted;
+    assert.isTrue(Equal.equals(back, reverted));
+    assert.strictEqual(back.message, reverted.message);
+  });
+
   it("the errors of calls are listed with Err.of", () => {
     const calls = [{ to: Address.makeUnsafe(TOKEN), data: deposit(1n, Address.makeUnsafe(BOB)) }];
     const schema = Tx.Reverted.schema(Err.of(calls).map(Err.schema));

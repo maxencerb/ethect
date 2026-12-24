@@ -23,6 +23,7 @@ import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
+import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { schema as pending } from "./json.ts";
@@ -52,6 +53,10 @@ export { wait } from "./wait.ts";
  */
 export interface Fields {
   readonly nonce?: number | undefined;
+  /**
+   * The gas limit, sent as it is. Left out, a signer with a key asks for what the node
+   * estimates and the margin of {@link GasMargin}, and a wallet for what it decides.
+   */
   readonly gas?: bigint | undefined;
   readonly maxFeePerGas?: bigint | undefined;
   readonly maxPriorityFeePerGas?: bigint | undefined;
@@ -274,6 +279,7 @@ export interface RevertedEncoded {
   readonly reason: ReasonEncoded;
   readonly call?: number;
   readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
+  readonly outOfGas?: true;
   readonly cause?: RpcError.Encoded;
 }
 
@@ -310,6 +316,18 @@ export interface Broadcast {
 // Read when this module loads: the file that makes it imports nothing that leads back here.
 /** Reference: how signed bytes go out. Its default sends them with `eth_sendRawTransaction`. */
 export const Broadcast: Context.Reference<Broadcast> = broadcast;
+
+/**
+ * Reference: how much more gas a transaction asks for than was measured, as a share of it,
+ * `0.2` by default, and `0` for none. What is measured holds for the last block, and the
+ * transaction runs in a later one.
+ *
+ * It is for the signers that sign here, and for {@link estimate} and {@link simulate}, which
+ * say what those would send. A plain transfer to an account that exists keeps the 21,000 it is
+ * estimated at. The limit is never above that of a block, nor above 2^24, the most a transaction
+ * may have on Ethereum, unless what was measured is. A `gas` that is set is used as it is.
+ */
+export const GasMargin: Context.Reference<number> = gasMargin;
 
 /** How calls are simulated. */
 export interface SimulateOptions {

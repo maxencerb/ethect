@@ -307,6 +307,8 @@ or it has forgotten it, and the batch may still be mined. See
   batch can be asked about later. The id of the handle is the one the wallet answers.
 - **The same id twice is the same batch.** A wallet that answers 5720 already has it: the
   handle of that id is returned, and nothing is sent again.
+- **The wallet chooses its own gas.** [`Tx.GasMargin`](/reference/tx/gas-margin/) is for signers
+  that sign here, and changes nothing of it.
 - **A batch has no transaction fields.** EIP-5792 has no place for a nonce, a gas limit or
   fees. With one of them set, several calls fail with `TxUnsupported` `"atomic"` before the
   wallet is asked: each may go alone, with its fields.

@@ -263,6 +263,7 @@ export const parts = [
               { label: "receipt", slug: "reference/tx/receipt" },
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
+              { label: "GasMargin", slug: "reference/tx/gas-margin" },
               { label: "simulate", slug: "reference/tx/simulate" },
               { label: "estimate", slug: "reference/tx/estimate" },
             ],

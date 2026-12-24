@@ -432,4 +432,8 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | any other error | passed on as it is |
 
 The `gas` of `"simulateV1"` is what the node says each call used, and half as much again: a
-refund lowers what is used below what had to be there.
+fourth, since a refund lowers what is used below what had to be there, then the fifth of
+[`Tx.GasMargin`](/reference/tx/gas-margin/#the-limit). The simulation knows what a call used, and
+not what had to be there: for one call, [`Tx.estimate`](/reference/tx/estimate/) asks the node for
+that, and its limit is lower. On Monad, `gas` is no measure: its nodes give the limit of a block as
+what each call used.

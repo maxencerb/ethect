@@ -253,7 +253,7 @@ optional, and one left `undefined` is not set.
 | Field | Type | Sets |
 | --- | --- | --- |
 | `nonce` | `number` | the nonce. A local signer's [counter](/reference/signer/nonces/) is not asked |
-| `gas` | `bigint` | the gas limit. The call is then not estimated: a revert is found in its block |
+| `gas` | `bigint` | the gas limit, used as it is. The call is then not estimated: a revert is found in its block. Left out, a local signer asks for the estimate and [a fifth more](/reference/tx/gas-margin/), and a wallet for what it decides |
 | `maxFeePerGas` | `bigint` | the most paid per gas, base fee included |
 | `maxPriorityFeePerGas` | `bigint` | the tip |
 | `gasPrice` | `bigint` | the price of a legacy transaction |
@@ -311,7 +311,7 @@ anything is asked. So does a transaction read from bytes that holds blobs or aut
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | calls that take more than one signature. Or what [the signer](/reference/signer/wallet/#errors) refuses as one |
 | `Tx.Unsupported` | `"upgradeRejected"` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `"capability"` | the signer lacks a capability that is not `optional` |
-| `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1` |
+| `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1`, or Monad |
 | `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign, or `fields` on a smart account |
 | `Tx.Unsupported` | `"creation"` | a deployment in a wallet's batch, among calls that take several signatures, or with a capability |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |

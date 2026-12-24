@@ -28,6 +28,8 @@ export interface Why {
   readonly reason: unknown;
   /** What the node said of a contract behind that failed and did not revert. */
   readonly cause?: RpcError;
+  /** It was mined, and ran out of gas. */
+  readonly outOfGas?: true;
 }
 
 /** The place of the call that reverted, among those of its signature, when it is known. */
@@ -55,7 +57,9 @@ export const reverted = (
   known: Known,
   source: Source,
   receipts: ReadonlyArray<Receipt.Receipt>,
-  { reason, cause }: Why = { reason: Err.decode(errorsOf(known, source), known.data ?? "0x") },
+  { reason, cause, outOfGas }: Why = {
+    reason: Err.decode(errorsOf(known, source), known.data ?? "0x"),
+  },
 ): TxReverted<unknown> => {
   const calls = "calls" in source ? source.calls : undefined;
   const call = placeOf(known, source);
@@ -64,6 +68,7 @@ export const reverted = (
     receipts,
     ...(call !== undefined && { call }),
     ...(cause && { cause }),
+    ...(outOfGas && { outOfGas }),
   });
   return about(
     lone(failure, calls === undefined ? (known.alone ?? false) : calls.length === 1),

@@ -239,6 +239,9 @@ export const sendAll = (to: Address.Address) =>
 
 - **With a key, on Ethereum, it always goes through.** The key signs `fields` as they are. A
   little stays behind: the fee is most often below its cap.
+- **`maxFee` counts all the gas the transaction asks for.** A contract that receives ether runs
+  code, and the transaction then asks for [a fifth more](/reference/tx/gas-margin/) than was
+  measured. The account has to hold it, even though what is not used is not paid.
 - **On Optimism, Base and similar rollups, leave more.** They add a fee that `maxFee` does not
   have.
 - **A wallet picks its own fees.** They may be above `maxFee`, and the wallet then says that the

@@ -1,6 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { type Address, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+import { Effect, Redacted } from "effect";
+import {
+  type Address,
+  Chain,
+  RpcError,
+  Signer,
+  Transport,
+  TransportError,
+  Tx,
+} from "../../src/index.ts";
+import { mainnet } from "../../src/chains.ts";
+import { register } from "../../src/internal/chain.ts";
+import { accounts } from "../crypto/keys.ts";
 
 const poor = `0x${"9d".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
@@ -98,16 +109,18 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
 
   it.effect("a node that takes no override: the failure says the account cannot pay", () =>
     Effect.gen(function* () {
-      const scroll = node({
-        eth_estimateGas: (params) =>
-          params.length > 2
-            ? refuses(-32602, "too many arguments, want at most 2")
-            : refuses(-32000, "insufficient funds for gas * price + value: address 0x9d have 0"),
-      });
-      const error = yield* Effect.flip(scroll.provide(Tx.estimate(pay, { from: poor })));
-      assert(error._tag === "SignerError");
-      assert.strictEqual(error.reason, "InsufficientFunds");
-      assert.include(error.message, "have 0");
+      const words = "insufficient funds for gas * price + value: address 0x9d have 0";
+      // the second has the code of a revert, and is none
+      for (const refusal of [refuses(-32000, words), refuses(3, words, "0x")]) {
+        const scroll = node({
+          eth_estimateGas: (params) =>
+            params.length > 2 ? refuses(-32602, "too many arguments, want at most 2") : refusal,
+        });
+        const error = yield* Effect.flip(scroll.provide(Tx.estimate(pay, { from: poor })));
+        assert(error._tag === "SignerError", error._tag);
+        assert.strictEqual(error.reason, "InsufficientFunds");
+        assert.include(error.message, "have 0");
+      }
     }),
   );
 
@@ -156,6 +169,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
         });
         const cost = yield* answering.provide(Tx.estimate([pay, pay], { from: poor }));
         assert.strictEqual(cost.fee, 2n * 21_000n * 110n);
+        // what is simulated gets its margin, a plain transfer too
         assert.strictEqual(cost.maxFee, 2n * 31_500n * 210n);
       }
     }),
@@ -205,6 +219,78 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
         Tx.estimate(pay, { from: poor, fields: { maxFeePerGas: 9n } }),
       );
       assert.deepStrictEqual([capped.fee, capped.maxFee], [189_000n, 189_000n]);
+    }),
+  );
+
+  it.effect("the cost of a call: what is measured now, and the limit at most", () =>
+    Effect.gen(function* () {
+      const answering = node({ eth_estimateGas: () => Effect.succeed("0x186a0") });
+      const cost = yield* answering.provide(Tx.estimate(pay, { from: poor }));
+      assert.deepStrictEqual(cost, {
+        fee: 100_000n * 110n,
+        maxFee: 120_000n * 210n,
+        fields: [{ gas: 120_000n, maxFeePerGas: 210n, maxPriorityFeePerGas: 10n }],
+      });
+      // the block is read once, for the base fee and for its limit
+      assert.strictEqual(
+        answering.asked.filter((method) => method === "eth_getBlockByNumber").length,
+        1,
+      );
+    }),
+  );
+
+  it.effect("on Monad the limit is what is paid: the likely cost is counted with it", () =>
+    Effect.gen(function* () {
+      const answering = node({
+        eth_chainId: () => Effect.succeed("0x8f"),
+        eth_estimateGas: () => Effect.succeed("0x186a0"),
+      });
+      const estimate = Effect.gen(function* () {
+        register(yield* Transport.Transport, Chain.make({ ...mainnet, id: 143, name: "Monad" }));
+        return yield* Tx.estimate(pay, { from: poor });
+      });
+      const cost = yield* answering.provide(estimate);
+      assert.deepStrictEqual([cost.fee, cost.maxFee], [120_000n * 110n, 120_000n * 210n]);
+
+      // its eth_simulateV1 gives the limit of a call as what it used: several are not measured
+      const several = Effect.gen(function* () {
+        register(yield* Transport.Transport, Chain.make({ ...mainnet, id: 143, name: "Monad" }));
+        return yield* Effect.flip(Tx.estimate([pay, pay], { from: poor }));
+      });
+      const asked = node({});
+      const error = yield* asked.provide(several);
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.deepStrictEqual(asked.asked, []);
+    }),
+  );
+
+  it.effect("a signer on Monad refuses several once it knows its chain, and asks no more", () =>
+    Effect.gen(function* () {
+      const answering = node({ eth_chainId: () => Effect.succeed("0x8f") });
+      const submit = (fields: Tx.Fields) =>
+        Effect.flatMap(Tx.plan([pay, pay]), ([step]) => Tx.submit(step!, { fields }));
+      const error = yield* answering.provide(Effect.flip(submit({})));
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.deepStrictEqual(answering.asked, ["eth_chainId"]);
+
+      // with the gas of each, nothing is to be measured: it goes on to what is left to ask
+      const set = yield* answering.provide(Effect.flip(submit({ gas: 21_000n })));
+      assert.notStrictEqual(set._tag, "TxUnsupported");
+      assert.notInclude(answering.asked, "eth_simulateV1");
+      assert.include(answering.asked, "eth_getBlockByNumber");
+    }).pipe(Effect.provide(Signer.privateKey(Redacted.make(accounts[0]!.hex)))),
+  );
+
+  it.effect("an account that cannot pay is told a limit within a small block too", () =>
+    Effect.gen(function* () {
+      const answering = node({
+        eth_getBlockByNumber: () =>
+          Effect.succeed({ ...block, gasLimit: "0x1adb0", baseFeePerGas: "0x64" }),
+        eth_estimateGas: ([, , overrides]) =>
+          isFunded(overrides) ? Effect.succeed("0x186a0") : refuses(-32000, "no"),
+      });
+      const { fields } = yield* answering.provide(Tx.estimate(pay, { from: poor }));
+      assert.strictEqual(fields[0]?.gas, 110_000n);
     }),
   );
 });

@@ -229,6 +229,8 @@ a picker with the ethect side of this table.
   is `Hash.keccak256Utf8`, and `zeroPadValue` is `Hex.padStart`.
 - **[Amounts and decimals](/guides/amounts/)** has fields, prices and thousands separators.
 - **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
+- **A key asks for a fifth more gas than the estimate.** viem sends the estimate as it is.
+  [`Tx.GasMargin`](/reference/tx/gas-margin/) changes it, and `0` is what viem does.
 - **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and
   nonces are `number`. A receipt has `status: "success"`, a transaction `type: "eip1559"`.
 - **An ethect address is accepted wherever viem wants a `` `0x${string}` ``.** The other way,
