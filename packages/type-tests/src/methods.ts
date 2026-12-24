@@ -16,7 +16,7 @@ import {
   Eth,
   type Log,
   Method,
-  type Proof,
+  Proof,
   type Receipt,
   Subscription,
   type Transaction,

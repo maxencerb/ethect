@@ -66,6 +66,8 @@ describe("Trie.walk", () => {
     const empty = { value: undefined, nodes: [] };
     assert.deepStrictEqual(Trie.walk(Trie.EMPTY, bytes, []), Result.succeed(empty));
     assert.strictEqual(trie([]).root, Trie.EMPTY);
+    const upper = `0x${Trie.EMPTY.slice(2).toUpperCase()}` as Hash.Hash;
+    assert.deepStrictEqual(Trie.walk(upper, bytes, []), Result.succeed(empty));
     assert.deepStrictEqual(
       Trie.walk(Trie.EMPTY, bytes, ["0x80"]),
       Result.succeed({ value: undefined, nodes: ["0x80"] }),
@@ -88,6 +90,14 @@ describe("Trie.walk", () => {
     node,
   ];
   const upper = branch(0, hashed(far));
+  const last = branch(63, hashed(branch(0, hashed(far))));
+  const nothing = Bytes.fromDigits(Trie.EMPTY, 2);
+  /** Exactly 32 bytes once written, which is what a hash is for. */
+  const exact: Rlp.Item = [Uint8Array.of(0x20), new Uint8Array(29).fill(1)];
+
+  it("writes a node of 32 bytes for the next test", () => {
+    assert.strictEqual(Rlp.encode(exact).length, 32);
+  });
 
   // the hashes are right in each: only the shape is wrong
   it.each<[string, ReadonlyArray<Hex.Hex>, string]>([
@@ -142,6 +152,18 @@ describe("Trie.walk", () => {
     ["bytes for a node", written(long), "1 is no list"],
     ["a mark that is none", written(marked("40")), "1 is no branch"],
     ["a filler that is no zero", written(marked("21")), "1 is no branch"],
+    ["a filler of an extension that is no zero", written(marked("01")), "1 is no branch"],
+    [
+      "a node of 32 bytes inside of another",
+      written(branch(0, exact)),
+      "2 is too long to be inside",
+    ],
+    ["an empty trie inside of another", [...written(branch(0, nothing)), "0x80"], "2 is no list"],
+    [
+      "a branch after the last digit",
+      written(over(0, 63, hashed(last)), last, branch(0, hashed(far))),
+      "3 is past the end of the path",
+    ],
     ["a list for a path", written([[one], one]), "1 is no branch"],
     ["an empty path", written([none, one]), "1 is no branch"],
     ["bytes after a node", [`${written(leaf(0))[0]!}00`], "1 is not RLP"],

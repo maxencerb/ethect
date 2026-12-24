@@ -180,6 +180,8 @@ describe("Proof.verify", () => {
     assert.strictEqual(absent.balance, 0n);
     const hashes = { codeHash: NO_CODE, storageHash: storage(new Map()).root };
     assert.isTrue(Exit.isSuccess(outcome({ ...absent, ...hashes })));
+    const upper = `0x${NO_CODE.slice(2).toUpperCase()}` as Hash.Hash;
+    assert.isTrue(Exit.isSuccess(outcome({ ...absent, codeHash: upper })));
     const { codeHash: _, ...scroll } = proofs[1]!;
     assert.isTrue(Exit.isSuccess(outcome(scroll)));
     const [slot] = proofs[1]!.storageProof;
