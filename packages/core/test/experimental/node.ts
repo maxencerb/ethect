@@ -165,7 +165,7 @@ export const make = ({
   let count = nonce;
 
   const receiptOf = (hash: string, { raw, block }: { raw: Hex.Hex; block: Block.Head }) => {
-    const { proofs, frames, sender } = ok(FrameTx.decode(raw));
+    const { proofs, frames, sender } = ok(FrameTx.parseResult(raw));
     let broken = false;
     const statuses = frames.map((frame, index) => {
       const joined = frame.atomic || frames[index - 1]?.atomic === true;
@@ -236,11 +236,11 @@ export const make = ({
       }
       case "eth_sendRawTransaction": {
         const raw = params[0] as Hex.Hex;
-        const { nonce } = ok(FrameTx.decode(raw));
-        const hash = ok(FrameTx.hash(ok(FrameTx.decode(raw))));
+        const { nonce } = ok(FrameTx.parseResult(raw));
+        const hash = ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw))));
         // one at a nonce: the last one takes the place of the one before it
         for (const [other, each] of pool) {
-          if (ok(FrameTx.decode(each)).nonce === nonce) pool.delete(other);
+          if (ok(FrameTx.parseResult(each)).nonce === nonce) pool.delete(other);
         }
         pool.set(hash, raw);
         return hash;
@@ -257,7 +257,7 @@ export const make = ({
       requests.filter(([name]) => name === method).map(([, params]) => params),
     /** The transactions the node took, in order. */
     taken: () =>
-      node.asked("eth_sendRawTransaction").map(([raw]) => ok(FrameTx.decode(raw as Hex.Hex))),
+      node.asked("eth_sendRawTransaction").map(([raw]) => ok(FrameTx.parseResult(raw as Hex.Hex))),
     /** What becomes of the next request of a method, of its answer: one for each. */
     next: (method: string, becomes: (answer: Answer) => Answer) =>
       void scripted.push([method, becomes]),
@@ -287,7 +287,8 @@ export const make = ({
     /** The last transaction that was mined is in no block again, and the node forgot it. */
     reorganize: () => void (count -= 1),
     /** The node has these bytes again. */
-    restore: (raw: Hex.Hex) => void pool.set(ok(FrameTx.hash(ok(FrameTx.decode(raw)))), raw),
+    restore: (raw: Hex.Hex) =>
+      void pool.set(ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw)))), raw),
     /** The node forgets what waits. */
     forget: () => pool.clear(),
     chain,

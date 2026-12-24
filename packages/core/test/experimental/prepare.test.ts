@@ -44,7 +44,7 @@ describe("FrameTx.prepare", () => {
       assert.deepStrictEqual(node.asked("eth_getTransactionCount"), [
         [alice.viem.address, "pending"],
       ]);
-      assert.strictEqual(ok(FrameTx.check(transaction)), transaction);
+      assert.strictEqual(ok(FrameTx.checkResult(transaction)), transaction);
     }),
   );
 
@@ -207,9 +207,9 @@ describe("FrameTx.submit", () => {
       const node = Node.make();
       const transaction = yield* signed.pipe(node.provide);
       const hash = yield* FrameTx.submit(transaction).pipe(node.provide);
-      assert.strictEqual(hash, ok(FrameTx.hash(transaction)));
+      assert.strictEqual(hash, ok(FrameTx.hashResult(transaction)));
       assert.deepStrictEqual(node.asked("eth_sendRawTransaction"), [
-        [ok(FrameTx.encode(transaction))],
+        [ok(FrameTx.serializeResult(transaction))],
       ]);
     }),
   );
@@ -267,7 +267,7 @@ describe("Prover", () => {
       }).pipe(node.provide);
       const { proofs } = yield* FrameTx.sign(transaction);
       assert.lengthOf(asked[0]!, 2 + 80);
-      assert.isTrue(asked[0]!.startsWith(ok(FrameTx.hash(transaction))));
+      assert.isTrue(asked[0]!.startsWith(ok(FrameTx.hashResult(transaction))));
       assert.deepInclude(proofs[1], { message: 40, proof: "0x112233" });
     }),
   );

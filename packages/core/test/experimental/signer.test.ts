@@ -58,7 +58,7 @@ describe("a signer of frame transactions: sending", () => {
       );
       assert.deepStrictEqual(
         receipts.map(({ transactionHash }) => transactionHash),
-        [ok(FrameTx.hash(transaction!))],
+        [ok(FrameTx.hashResult(transaction!))],
       );
     }),
   );
@@ -240,7 +240,7 @@ describe("a signer of frame transactions: sending", () => {
         sender.signTransaction(alice.address, { ...pay("a1"), data: "0x" }, {}),
       ).pipe(on(node));
       assert.deepInclude(signed, { nonce: 3, from: alice.address, chainId: CHAIN });
-      assert.strictEqual(signed.hash, ok(FrameTx.hash(ok(FrameTx.decode(signed.raw)))));
+      assert.strictEqual(signed.hash, ok(FrameTx.hashResult(ok(FrameTx.parseResult(signed.raw)))));
       assert.deepStrictEqual(node.taken(), []);
     }),
   );

@@ -22,7 +22,11 @@ export const sent = (transaction: FrameTx.Unsigned) =>
   FrameTx.sign(transaction).pipe(Effect.flatMap(FrameTx.submit));
 export const checked = <T extends FrameTx.Unsigned | FrameTx.Signed>(transaction: T) =>
   FrameTx.check(transaction);
-export const read = FrameTx.decode("0x06");
+export const checkedNow = <T extends FrameTx.Unsigned | FrameTx.Signed>(transaction: T) =>
+  FrameTx.checkResult(transaction);
+export const read = FrameTx.parse("0x06");
+export const written = (transaction: FrameTx.Signed) =>
+  Effect.all([FrameTx.serialize(transaction), FrameTx.hash(transaction)]);
 export const mined = (hash: Parameters<typeof FrameTx.get>[0]) =>
   Effect.all([FrameTx.get(hash), FrameTx.receipt(hash)]);
 

@@ -140,19 +140,19 @@ describe("FrameTx.check", () => {
       // what is left of the greatest execution once the rest is paid
       frames({ ...call, gas: { execution: 16_760_000n, state: 4_278_000_000n } }),
     ]) {
-      assert.strictEqual(ok(FrameTx.check(each)), each);
+      assert.strictEqual(ok(FrameTx.checkResult(each)), each);
     }
   });
 
   it.each(broken)("refuses %s", (_, refused, message, frame) => {
-    const checked = FrameTx.check(refused);
+    const checked = FrameTx.checkResult(refused);
     assert.isTrue(Result.isFailure(checked));
     if (Result.isSuccess(checked)) return;
     assert.strictEqual(checked.failure._tag, "FrameTxInvalid");
     assert.match(checked.failure.message, message);
     assert.strictEqual(checked.failure.frame, frame);
     // and nothing that is refused is hashed
-    assert.isTrue(Result.isFailure(FrameTx.hash(refused)));
+    assert.isTrue(Result.isFailure(FrameTx.hashResult(refused)));
   });
 
   it("refuses a message of zeros, which would stand for the hash, and a proof that is no hex", () => {
@@ -161,8 +161,10 @@ describe("FrameTx.check", () => {
       ...transaction(),
       proofs: [{ ...made, ...other }],
     });
-    assert.isTrue(Result.isSuccess(FrameTx.encode(signed({}))));
-    assert.isTrue(Result.isSuccess(FrameTx.encode(signed({ message: `0x${"22".repeat(33)}` }))));
+    assert.isTrue(Result.isSuccess(FrameTx.serializeResult(signed({}))));
+    assert.isTrue(
+      Result.isSuccess(FrameTx.serializeResult(signed({ message: `0x${"22".repeat(33)}` }))),
+    );
     for (const refused of [
       signed({ message: zeros(32) }),
       signed({ message: zeros(40) }),
@@ -170,7 +172,7 @@ describe("FrameTx.check", () => {
       signed({ message: zeros(16) }),
       signed({ proof: "0x1" }),
     ]) {
-      assert.isTrue(Result.isFailure(FrameTx.encode(refused)));
+      assert.isTrue(Result.isFailure(FrameTx.serializeResult(refused)));
     }
   });
 });

@@ -23,37 +23,39 @@ describe("the published transactions of EIP-8141", () => {
   it.each(published.filter(({ name }) => !refused.includes(name)))(
     "$name: read, written to the same bytes, and hashed",
     ({ rawTransaction, txHash }) => {
-      const transaction = ok(FrameTx.decode(rawTransaction));
-      assert.strictEqual(ok(FrameTx.encode(transaction)), rawTransaction);
-      assert.strictEqual(ok(FrameTx.hash(transaction)), txHash);
+      const transaction = ok(FrameTx.parseResult(rawTransaction));
+      assert.strictEqual(ok(FrameTx.serializeResult(transaction)), rawTransaction);
+      assert.strictEqual(ok(FrameTx.hashResult(transaction)), txHash);
     },
   );
 
   it.each(published.filter(({ name }) => refused.includes(name)))(
     "$name, which is no transaction, is refused",
     ({ rawTransaction }) => {
-      const read = FrameTx.decode(rawTransaction);
+      const read = FrameTx.parseResult(rawTransaction);
       assert.isTrue(Result.isFailure(read));
     },
   );
 
   it("a proof of the hash says how much of it is signed, and one of other bytes says which", () => {
     const { proofs } = ok(
-      FrameTx.decode(published.find(({ name }) => name === "mixed-signatures")!.rawTransaction),
+      FrameTx.parseResult(
+        published.find(({ name }) => name === "mixed-signatures")!.rawTransaction,
+      ),
     );
     assert.deepStrictEqual(
       proofs.map(({ message }) => message),
       [32, 40],
     );
     const mixed = ok(
-      FrameTx.decode(published.find(({ name }) => name === "mixed")!.rawTransaction),
+      FrameTx.parseResult(published.find(({ name }) => name === "mixed")!.rawTransaction),
     );
     assert.strictEqual(mixed.proofs[0]!.message, 32);
     assert.isString(mixed.proofs[1]!.message);
   });
 });
 
-describe("FrameTx.decode", () => {
+describe("FrameTx.parse", () => {
   const raw = geth.raw as Hex.Hex;
 
   it.each([
@@ -65,7 +67,7 @@ describe("FrameTx.decode", () => {
     [raw.slice(0, -2), "a byte too few"],
     ["0x06zz", "no hex"],
   ])("%s is refused: %s", (bytes) => {
-    const read = FrameTx.decode(bytes as Hex.Hex);
+    const read = FrameTx.parseResult(bytes as Hex.Hex);
     assert.isTrue(Result.isFailure(read) && read.failure._tag === "FrameTxInvalid");
   });
 
@@ -74,8 +76,9 @@ describe("FrameTx.decode", () => {
     for (let index = 0; index < digits.length; index += 2) {
       for (const byte of ["00", "7f", "80", "b8", "c0", "ff"]) {
         const changed = `0x${digits.slice(0, index)}${byte}${digits.slice(index + 2)}` as Hex.Hex;
-        const read = FrameTx.decode(changed);
-        if (Result.isSuccess(read)) assert.strictEqual(ok(FrameTx.encode(read.success)), changed);
+        const read = FrameTx.parseResult(changed);
+        if (Result.isSuccess(read))
+          assert.strictEqual(ok(FrameTx.serializeResult(read.success)), changed);
       }
     }
   });
@@ -109,17 +112,17 @@ describe("a transaction made here", () => {
     Effect.gen(function* () {
       const transaction = yield* made;
       const signed = yield* FrameTx.sign(transaction);
-      const raw = ok(FrameTx.encode(signed));
+      const raw = ok(FrameTx.serializeResult(signed));
       assert.isTrue(raw.startsWith("0x06"));
-      assert.deepStrictEqual(ok(FrameTx.decode(raw)), signed);
-      assert.strictEqual(ok(FrameTx.hash(transaction)), ok(FrameTx.hash(signed)));
+      assert.deepStrictEqual(ok(FrameTx.parseResult(raw)), signed);
+      assert.strictEqual(ok(FrameTx.hashResult(transaction)), ok(FrameTx.hashResult(signed)));
       assert.strictEqual(FrameTx.maxGas(transaction), FrameTx.maxGas(signed));
     }),
   );
 
   it.effect("the flag of a proof that is left out is one no frame may have", () =>
     Effect.gen(function* () {
-      const raw = ok(FrameTx.encode(yield* FrameTx.sign(yield* made)));
+      const raw = ok(FrameTx.serializeResult(yield* FrameTx.sign(yield* made)));
       const fields = ok(Rlp.decode(ok(Hex.toBytesResult(raw)).slice(1))) as Array<any>;
       // the proof, the expiry, the check, the two calls, and the call of the entry point
       const frames = fields[4] as ReadonlyArray<[mode: Uint8Array, flags: Uint8Array]>;
@@ -127,7 +130,7 @@ describe("a transaction made here", () => {
       for (const [index, frame] of frames.entries()) {
         const [, flags] = frame;
         frame[1] = Uint8Array.of((flags[0] ?? 0) | 0x40);
-        const read = FrameTx.decode(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06))));
+        const read = FrameTx.parseResult(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06))));
         assert.isTrue(Result.isFailure(read), `the frame at ${index}`);
         frame[1] = flags;
       }
@@ -137,7 +140,7 @@ describe("a transaction made here", () => {
 
   it.effect("a message of 33 zeros is a message: the sizes of a hash alone stand for it", () =>
     Effect.gen(function* () {
-      const raw = ok(FrameTx.encode(yield* FrameTx.sign(yield* made)));
+      const raw = ok(FrameTx.serializeResult(yield* FrameTx.sign(yield* made)));
       const fields = ok(Rlp.decode(ok(Hex.toBytesResult(raw)).slice(1))) as Array<any>;
       const proof = fields[4][0] as Array<Uint8Array>;
       const data = proof[5]!;
@@ -150,7 +153,7 @@ describe("a transaction made here", () => {
       ] as const) {
         proof[5] = Uint8Array.of(key.length, size, ...key, ...new Uint8Array(size), ...rest);
         const read = ok(
-          FrameTx.decode(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06)))),
+          FrameTx.parseResult(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06)))),
         ) as FrameTx.Signed;
         assert.strictEqual(read.proofs[0]!.message, message);
       }
@@ -162,11 +165,11 @@ describe("a transaction made here", () => {
       const signed = yield* FrameTx.sign(yield* made);
       const [{ verifier, ...proof }] = signed.proofs as readonly [FrameTx.Proof];
       const own: FrameTx.Signed = { ...signed, proofs: [proof] };
-      const raw = ok(FrameTx.encode(own));
-      assert.deepStrictEqual(ok(FrameTx.decode(raw)), own);
+      const raw = ok(FrameTx.serializeResult(own));
+      assert.deepStrictEqual(ok(FrameTx.parseResult(raw)), own);
       assert.isDefined(verifier);
-      assert.lengthOf(raw, ok(FrameTx.encode(signed)).length - 2 * 20);
-      assert.notStrictEqual(ok(FrameTx.hash(own)), ok(FrameTx.hash(signed)));
+      assert.lengthOf(raw, ok(FrameTx.serializeResult(signed)).length - 2 * 20);
+      assert.notStrictEqual(ok(FrameTx.hashResult(own)), ok(FrameTx.hashResult(signed)));
     }),
   );
 
@@ -202,10 +205,40 @@ describe("a transaction made here", () => {
     }),
   );
 
+  it.effect("each effect gives what its `Result` holds", () =>
+    Effect.gen(function* () {
+      const signed = yield* FrameTx.sign(yield* made);
+      const raw = yield* FrameTx.serialize(signed);
+      assert.strictEqual(raw, ok(FrameTx.serializeResult(signed)));
+      assert.deepStrictEqual(yield* FrameTx.parse(raw), signed);
+      assert.strictEqual(yield* FrameTx.hash(signed), ok(FrameTx.hashResult(signed)));
+      assert.strictEqual(yield* FrameTx.check(signed), signed);
+    }),
+  );
+
+  it.effect("and fails with what it holds", () =>
+    Effect.gen(function* () {
+      const signed = yield* FrameTx.sign(yield* made);
+      const wrong = { ...signed, nonce: 2n ** 64n };
+      for (const failed of [
+        FrameTx.serialize(wrong),
+        FrameTx.hash(wrong),
+        FrameTx.check(wrong),
+        FrameTx.parse("0x02"),
+        FrameTx.parse("0x6"),
+      ]) {
+        assert.instanceOf(
+          yield* Effect.flip<unknown, FrameTx.Invalid, never>(failed),
+          FrameTx.Invalid,
+        );
+      }
+    }),
+  );
+
   it.effect("the hash changes with every field but the proof", () =>
     Effect.gen(function* () {
       const signed = yield* FrameTx.sign(yield* made);
-      const hash = (transaction: FrameTx.Signed) => ok(FrameTx.hash(transaction));
+      const hash = (transaction: FrameTx.Signed) => ok(FrameTx.hashResult(transaction));
       const [proof] = signed.proofs;
       const others: ReadonlyArray<FrameTx.Signed> = [
         { ...signed, chainId: 1 },
@@ -231,7 +264,7 @@ describe("a transaction made here", () => {
         const transaction = yield* made;
         const { proofs } = yield* FrameTx.sign(transaction);
         const { r, s, yParity } = yield* Effect.promise(() =>
-          alice.viem.sign({ hash: ok(FrameTx.hash(transaction)) }),
+          alice.viem.sign({ hash: ok(FrameTx.hashResult(transaction)) }),
         ).pipe(
           Effect.map((raw) => ({
             r: raw.slice(2, 66),
@@ -310,7 +343,7 @@ describe("FrameTx.maxGas", () => {
     const { gas } = geth.transaction as unknown as { readonly gas: string };
     // 12,000 on the network of the image, and 9,000 in the text
     assert.strictEqual(
-      FrameTx.maxGas(ok(FrameTx.decode(geth.raw as Hex.Hex))) + 3_000n,
+      FrameTx.maxGas(ok(FrameTx.parseResult(geth.raw as Hex.Hex))) + 3_000n,
       BigInt(gas),
     );
   });

@@ -1,5 +1,5 @@
 import { assert, describe, layer } from "@effect/vitest";
-import { DateTime, Effect, Layer, Redacted } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { inject } from "vite-plus/test";
 import { Frame, FrameSigner, FrameTx, Prover } from "../../src/experimental.ts";
@@ -61,7 +61,9 @@ describe.each(names)("frame transactions on %s", (name) => {
         assert.lengthOf(receipts, 1);
         assert.strictEqual(yield* Eth.getBalance(someone, "latest"), 7n);
         assert.strictEqual(BigInt(yield* Eth.getStorageAt(writes, slot(3), "latest")), 1n);
-        const { frames, proofs } = (yield* FrameTx.receipt(receipts[0]!.transactionHash))!;
+        const { frames, proofs } = Option.getOrThrow(
+          yield* FrameTx.receipt(receipts[0]!.transactionHash),
+        );
         assert.deepStrictEqual(
           [...proofs, ...frames].map(({ outcome }) => outcome),
           Array.from({ length: 5 }, () => "succeeded"),
@@ -92,7 +94,9 @@ describe.each(names)("frame transactions on %s", (name) => {
         assert.strictEqual(error.call, 1);
         assert.include(JSON.stringify(error.reason), "deadbeef");
         assert.strictEqual(yield* Eth.getBalance(someone, "latest"), 0n);
-        const { frames } = (yield* FrameTx.receipt(error.receipts[0]!.transactionHash))!;
+        const { frames } = Option.getOrThrow(
+          yield* FrameTx.receipt(error.receipts[0]!.transactionHash),
+        );
         assert.deepStrictEqual(
           frames.map(({ outcome }) => outcome),
           ["succeeded", "succeeded", "rolledBack", "failed", "skipped"],
@@ -167,9 +171,9 @@ describe.each(names)("frame transactions on %s", (name) => {
         // the receipt says one frame failed, and the wait is over: nothing else was undone
         const error = yield* Effect.flip(Tx.wait(hash));
         assert.instanceOf(error, Tx.Reverted);
-        const read = (yield* FrameTx.get(hash))!;
-        assert.strictEqual(ok(FrameTx.encode(read)), ok(FrameTx.encode(signed)));
-        const receipt = (yield* FrameTx.receipt(hash))!;
+        const read = Option.getOrThrow(yield* FrameTx.get(hash));
+        assert.strictEqual(ok(FrameTx.serializeResult(read)), ok(FrameTx.serializeResult(signed)));
+        const receipt = Option.getOrThrow(yield* FrameTx.receipt(hash));
         assert.strictEqual(receipt.payer, me.address);
         assert.deepStrictEqual(
           receipt.frames.map(({ outcome }) => outcome),

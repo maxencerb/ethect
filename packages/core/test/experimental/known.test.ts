@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import { FrameTx } from "../../src/experimental.ts";
 import { type Hash, type Hex, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -40,15 +40,15 @@ describe.each(Object.entries(clients))("what %s gives", (_, { raw, transaction, 
   it.effect("of a transaction is the one that was sent, to the byte", () =>
     Effect.gen(function* () {
       const found = yield* FrameTx.get(hash);
-      assert.deepStrictEqual(found, ok(FrameTx.decode(raw as Hex.Hex)));
-      assert.strictEqual(ok(FrameTx.encode(found!)), raw);
+      assert.deepStrictEqual(found, Option.some(ok(FrameTx.parseResult(raw as Hex.Hex))));
+      assert.strictEqual(yield* FrameTx.serialize(Option.getOrThrow(found)), raw);
     }).pipe(knows(transaction, receipt)),
   );
 
   it.effect("of its receipt says what became of each frame, at the place it was written at", () =>
     Effect.gen(function* () {
-      const { frames } = (yield* FrameTx.get(hash))!;
-      const read = (yield* FrameTx.receipt(hash))!;
+      const { frames } = Option.getOrThrow(yield* FrameTx.get(hash));
+      const read = Option.getOrThrow(yield* FrameTx.receipt(hash));
       assert.strictEqual(read.status, "reverted");
       assert.strictEqual(read.payer, read.from);
       assert.deepStrictEqual(
@@ -91,12 +91,15 @@ describe("what a node does not have, or has of another type", () => {
     }),
   );
 
-  it.effect("is null", () =>
+  it.effect("is none", () =>
     Effect.gen(function* () {
-      assert.isNull(yield* FrameTx.get(hash).pipe(knows(null, null)));
-      assert.isNull(yield* FrameTx.receipt(hash).pipe(knows(null, null)));
+      assert.deepStrictEqual(yield* FrameTx.get(hash).pipe(knows(null, null)), Option.none());
+      assert.deepStrictEqual(yield* FrameTx.receipt(hash).pipe(knows(null, null)), Option.none());
       // in the pool, and in no block
-      assert.isNull(yield* FrameTx.receipt(hash).pipe(knows(geth.transaction, null)));
+      assert.deepStrictEqual(
+        yield* FrameTx.receipt(hash).pipe(knows(geth.transaction, null)),
+        Option.none(),
+      );
     }),
   );
 
@@ -139,8 +142,8 @@ describe("what nobody uses yet is read", () => {
       block: Eth.getBlockByNumber("latest", true),
     }).pipe(
       Effect.map(({ transaction, receipt, block }) => ({
-        transaction: transaction!,
-        receipt: receipt!,
+        transaction: Option.getOrThrow(transaction),
+        receipt: Option.getOrThrow(receipt),
         inBlock: block!.transactions[0]!,
       })),
       knows({ ...geth.transaction, ...other }, receipt),
@@ -159,7 +162,7 @@ describe("what nobody uses yet is read", () => {
       assert.deepStrictEqual(transaction.nonceKeys, [u256, 0n]);
       assert.strictEqual(receipt.frames.length, 7);
       // read, and not to be sent
-      assert.isTrue(Result.isFailure(FrameTx.check(transaction)));
+      assert.isTrue(Result.isFailure(FrameTx.checkResult(transaction)));
     }),
   );
 
@@ -229,7 +232,7 @@ describe("what nobody uses yet is read", () => {
       assert.strictEqual(once.transaction.nonce, 2n ** 64n - 1n);
       // a block gives a nonce as a number: the nearest one
       assert.strictEqual(once.inBlock.nonce, 2 ** 64);
-      assert.isTrue(Result.isFailure(FrameTx.check(once.transaction)));
+      assert.isTrue(Result.isFailure(FrameTx.checkResult(once.transaction)));
     }),
   );
 });
