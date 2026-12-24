@@ -866,21 +866,46 @@ describe("Connection.reconnect: a host that takes long to answer", () => {
     Effect.gen(function* () {
       const failing = [refusal, Effect.fail({ code: -32603, message: "It broke" })];
       for (const answer of failing) {
-        const { fresh, wake } = yield* slow;
-        const provider = fresh(answer);
-        yield* Effect.gen(function* () {
-          const opening = yield* Effect.forkChild(Connection.reconnect);
-          yield* TestClock.adjust("2 seconds");
-          yield* Fiber.join(opening);
-          yield* wake;
-          yield* TestClock.adjust("1 hour");
-          assert.strictEqual((yield* Connection.get).status, "disconnected");
-          assert.strictEqual(
-            asked(provider).filter((method) => method === "eth_requestAccounts").length,
-            1,
-          );
-        }).pipe(app(undefined, Wallets.of([host(provider)])));
+        for (const isLate of [true, false]) {
+          const { fresh, wake } = yield* slow;
+          const provider = fresh(answer);
+          yield* Effect.gen(function* () {
+            const opening = yield* Effect.forkChild(Connection.reconnect);
+            yield* TestClock.adjust(isLate ? "2 seconds" : "1 second");
+            yield* wake;
+            yield* Fiber.join(opening);
+            yield* TestClock.adjust("1 hour");
+            assert.strictEqual((yield* Connection.get).status, "disconnected");
+            assert.strictEqual(
+              asked(provider).filter((method) => method === "eth_requestAccounts").length,
+              1,
+            );
+          }).pipe(app(undefined, Wallets.of([host(provider)])));
+        }
       }
+    }),
+  );
+
+  it.effect("prompts once when it answers during another reconnection", () =>
+    Effect.gen(function* () {
+      const { fresh, wake } = yield* slow;
+      const provider = fresh(Effect.succeed([alice]));
+      yield* Effect.gen(function* () {
+        const before = yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(before);
+        const states = yield* watched;
+        const again = yield* Effect.forkChild(Connection.reconnect);
+        yield* TestClock.adjust("1 second");
+        yield* wake;
+        assert.deepStrictEqual(yield* Fiber.join(again), connectedTo("host.wallet"));
+        yield* TestClock.adjust("1 hour");
+        assert.deepStrictEqual(states, [disconnected, connecting, connectedTo("host.wallet")]);
+        assert.strictEqual(
+          asked(provider).filter((method) => method === "eth_requestAccounts").length,
+          1,
+        );
+      }).pipe(app(undefined, Wallets.of([host(provider)])));
     }),
   );
 

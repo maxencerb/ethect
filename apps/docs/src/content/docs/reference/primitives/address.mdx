@@ -446,7 +446,7 @@ The messages of ethect:
 
 - **What does not show is named by its number.** A page or a file can add a character that has no
   width to what is copied. The message has `<U+200B>` in its place.
-- **Spaces are not taken off.** `typed.trim()` does it, before `make`.
+- **Spaces around it are not taken off.** Trim what a person typed before you give it to `make`.
 - **An address copied from Safe\{Wallet}** has its chain before it, `eth:0x…`:
   [An app inside Safe\{Wallet}](/guides/inside-a-safe/#an-address-copied-from-safewallet) reads it.
 - [`Address.schema`](#schema) refuses the same texts with a `SchemaError`, whose message has these

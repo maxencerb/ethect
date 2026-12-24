@@ -186,6 +186,8 @@ anvil("TestSafe, read as a Safe", (it) => {
       const refused = yield* opened(page)(Effect.flip(Tx.submit({ to: carol })));
       assert.strictEqual(refused._tag, "SignerRejected");
       assert.strictEqual((yield* bobs.waiting).length, 1);
+      const [asked] = yield* Effect.provide(Safe.waiting(page.address), page.queue);
+      assert.strictEqual(asked!.proposedBy, bob);
 
       yield* Effect.gen(function* () {
         assert.isTrue((yield* SafeApp.info).readOnly);
