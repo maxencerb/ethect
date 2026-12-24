@@ -122,6 +122,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     },
   ],
   [
+    Permit.DeadlineError,
+    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
+    { _tag: "PermitDeadlineError", reason: "past", message: "The deadline is past" },
+  ],
+  [
     Transport.UnknownChain,
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
     {

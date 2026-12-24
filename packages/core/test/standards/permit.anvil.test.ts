@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Result } from "effect";
+import { Duration, Effect, Result } from "effect";
 import {
   type Address,
   Call,
@@ -8,6 +8,7 @@ import {
   Erc2612,
   type Hex,
   Permit,
+  Revert,
   Signer,
   Transport,
   Tx,
@@ -57,21 +58,20 @@ const token = (has: bigint, { fields = ALL, version = 1n } = {}) =>
 const Token = Contract.extend(Erc20, Erc2612);
 
 /** An allowance alice gives to carol, for an hour. */
-const allowance = (token: Address.Address, value = 25n) =>
-  Effect.map(Call.timestamp, (now) => ({
-    token,
-    owner: alice.address,
-    spender: carol.address,
-    value,
-    deadline: now + 3600n,
-  }));
+const allowance = (token: Address.Address) => ({
+  token,
+  owner: alice.address,
+  spender: carol.address,
+  value: 25n,
+  expiresIn: "1 hour" as const,
+});
 
-const prepared = (token: Address.Address) => Effect.flatMap(allowance(token), Permit.prepare);
+const prepared = (token: Address.Address) => Permit.prepare(allowance(token));
 
 /** Why no permit can be prepared for a token. */
 const refusal = (token: Address.Address) =>
   Effect.gen(function* () {
-    const failure = yield* Effect.flip(Permit.prepare(yield* allowance(token)));
+    const failure = yield* Effect.flip(Permit.prepare(allowance(token)));
     if (failure._tag !== "PermitUnsupported") return yield* Effect.die(failure);
     return failure;
   });
@@ -145,7 +145,7 @@ anvil("Permit", (it) => {
       yield* given(permit);
       // the word of the program comes before the token's
       const domain = { name: "Permit Token", chainId: ANVIL, verifyingContract: address };
-      const said = yield* Permit.prepare({ ...(yield* allowance(address)), domain });
+      const said = yield* Permit.prepare({ ...allowance(address), domain });
       assert.deepStrictEqual(said.domain, domain);
     }),
   );
@@ -209,7 +209,7 @@ anvil("Permit", (it) => {
           `The token ${address} does not say which domain it checks signatures with, and none that is known fits: give it as domain. Give the allowance with an approval, in a transaction`,
         );
         const domain = { name: "Permit Token", chainId: ANVIL, verifyingContract: address };
-        const permit = yield* Permit.prepare({ ...(yield* allowance(address)), domain });
+        const permit = yield* Permit.prepare({ ...allowance(address), domain });
         assert.deepStrictEqual(permit.domain, domain);
         yield* given(permit);
       }),
@@ -220,8 +220,9 @@ anvil("Permit", (it) => {
       const address = yield* token(USUAL, { fields: NAME });
       // none of those that are tried has the name alone
       assert.strictEqual((yield* refusal(address)).reason, "domain");
-      const asked = yield* allowance(address);
+      const asked = allowance(address);
       const wrong = yield* Effect.flip(Permit.prepare({ ...asked, domain: { name: "Other" } }));
+      assert.instanceOf(wrong, Permit.Unsupported);
       assert.strictEqual(wrong.reason, "domain");
       assert.include(wrong.message, "another domain than the one given");
       yield* given(yield* Permit.prepare({ ...asked, domain: { name: "Permit Token" } }));
@@ -257,7 +258,7 @@ anvil("Permit", (it) => {
   it.effect("a node that does not answer is no token without a permit", () =>
     Effect.gen(function* () {
       const address = yield* token(USUAL);
-      const asked = yield* allowance(address);
+      const asked = allowance(address);
       const failure = yield* Effect.flip(Permit.prepare(asked)).pipe(
         Refusing.over({ methods: ["eth_call"] }),
       );
@@ -267,7 +268,7 @@ anvil("Permit", (it) => {
 
   it.effect("preparing is one eth_call, and the code of the owner beside it", () =>
     Effect.gen(function* () {
-      const asked = yield* allowance(yield* token(USUAL));
+      const asked = allowance(yield* token(USUAL));
       yield* AnvilNode.placeMulticall3();
       const counting = Counting.make();
       yield* Permit.prepare(asked).pipe(counting.provide);
@@ -282,7 +283,7 @@ anvil("Permit", (it) => {
     Effect.gen(function* () {
       const address = yield* token(USUAL);
       const owner = yield* deploy(SmartAccountCode, alice.address);
-      const asked = { ...(yield* allowance(address)), owner };
+      const asked = { ...allowance(address), owner };
       const refused = yield* Effect.flip(Permit.prepare(asked));
       assert.strictEqual(refused._tag, "PermitUnsupported");
       if (refused._tag !== "PermitUnsupported") return;
@@ -412,6 +413,137 @@ anvil("Permit", (it) => {
       );
       const { v } = yield* Permit.sign(permit).pipe(wallet, Effect.provide(Alice));
       assert.include([27, 28], v);
+    }),
+  );
+
+  it.effect("`expiresIn` counts on the clock of the chain, in the same request", () =>
+    Effect.gen(function* () {
+      const address = yield* token(USUAL);
+      yield* AnvilNode.placeMulticall3();
+      // ten years ahead of this machine, whose clock says 1970 in a test
+      yield* Anvil.increaseTime(10n * 365n * 86_400n);
+      yield* Anvil.mine(1);
+      const now = yield* Call.timestamp;
+      const asked = allowance(address);
+      const counting = Counting.make();
+      const permit = yield* Permit.prepare(asked).pipe(counting.provide);
+      assert.strictEqual(permit.deadline, now + 3600n);
+      assert.sameMembers(
+        counting.requests.map(({ method }) => method),
+        ["eth_call", "eth_getCode"],
+      );
+      // what it gives is plain data: the end, and not how it was asked for
+      assert.sameMembers(Object.keys(permit), [
+        "token",
+        "owner",
+        "spender",
+        "value",
+        "deadline",
+        "nonce",
+        "domain",
+      ]);
+      const until = (expiresIn: Duration.Input) =>
+        Effect.map(Permit.prepare({ ...asked, expiresIn }), ({ deadline }) => deadline);
+      assert.strictEqual(yield* until("30 minutes"), now + 1800n);
+      // a second that is begun counts, and a permit with no end has the last one there is
+      assert.strictEqual(yield* until("1500 millis"), now + 2n);
+      assert.strictEqual(yield* until(Duration.infinity), 2n ** 256n - 1n);
+      yield* given(permit);
+    }),
+  );
+
+  it.effect("an end that is over is refused before the user is asked, and says both times", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({ accounts: [alice.address], chains: [ANVIL] });
+      const { expiresIn: _, ...asked } = allowance(yield* token(USUAL));
+      yield* Anvil.setNextBlockTimestamp(2_000_000_000n);
+      yield* Anvil.mine(1);
+      const why = (until: Permit.Until) =>
+        Permit.prepare({ ...asked, ...until }).pipe(
+          Effect.flatMap(Permit.sign),
+          Effect.provide(Signer.wallet(wallet.provider)),
+          Effect.flip,
+          Effect.map((failure) => {
+            assert.instanceOf(failure, Permit.DeadlineError);
+            assert.strictEqual(failure.reason, "past");
+            return failure.message;
+          }),
+        );
+      const now = "the time of the chain is 2000000000 (2033-05-18T03:33:20.000Z)";
+      assert.strictEqual(
+        yield* why({ deadline: 1_999_999_999n }),
+        `The deadline 1999999999 (2033-05-18T03:33:19.000Z) is past: ${now}`,
+      );
+      // the transaction is in a later block than the one that was read
+      assert.include(yield* why({ deadline: 2_000_000_000n }), "is past");
+      // a duration, given as a time
+      assert.strictEqual(
+        yield* why({ deadline: 1800n }),
+        `The deadline 1800 (1970-01-01T00:30:00.000Z) is past: ${now}. A deadline is a time, in seconds since 1970. For how long the permit is good, give expiresIn`,
+      );
+      // no date is that far from 1970
+      assert.include(
+        yield* why({ deadline: -(10n ** 30n) }),
+        `The deadline -${10n ** 30n} is past`,
+      );
+      for (const expiresIn of ["0 seconds", "-1 minutes"] as const) {
+        assert.include(yield* why({ expiresIn }), "is over before it is signed");
+      }
+      assert.deepStrictEqual(yield* wallet.requests, []);
+      assert.strictEqual(
+        (yield* Permit.prepare({ ...asked, deadline: 2_000_000_001n })).deadline,
+        2_000_000_001n,
+      );
+    }),
+  );
+
+  it.effect(
+    "a deadline in milliseconds is refused before the node is asked, a far one is not",
+    () =>
+      Effect.gen(function* () {
+        const { expiresIn: _, ...asked } = allowance(yield* token(USUAL));
+        const counting = Counting.make();
+        const inMillis = 1_766_555_555_000n;
+        const refused = yield* Permit.prepare({ ...asked, deadline: inMillis }).pipe(
+          Effect.flip,
+          counting.provide,
+        );
+        assert.instanceOf(refused, Permit.DeadlineError);
+        assert.strictEqual(refused.reason, "milliseconds");
+        assert.strictEqual(
+          refused.message,
+          `The deadline ${inMillis} is in milliseconds, and a token counts in seconds: this one would be good for thousands of years. Give expiresIn: "30 minutes", or divide it by 1000`,
+        );
+        assert.deepStrictEqual(counting.requests, []);
+        // what is used for "no end": ten nines, and the largest uint40, uint48 and uint256
+        const far = [9_999_999_999n, 2n ** 40n - 1n, 2n ** 48n - 1n, 2n ** 256n - 1n];
+        for (const deadline of far) {
+          assert.strictEqual((yield* Permit.prepare({ ...asked, deadline })).deadline, deadline);
+        }
+      }),
+  );
+
+  it.effect("with no time of the chain, `expiresIn` fails, and a deadline is taken as it is", () =>
+    Effect.gen(function* () {
+      const { expiresIn, ...asked } = allowance(yield* token(USUAL));
+      const noClock = Effect.updateService(Call.Reader, ({ read, call }) =>
+        Call.Reader.of({
+          read,
+          call: (request) =>
+            request.state?._tag === "timestamp"
+              ? Effect.fail(new Revert.Unknown({ selector: "0x", data: "0x" }))
+              : call(request),
+        }),
+      );
+      const failure = yield* Permit.prepare({ ...asked, expiresIn }).pipe(noClock, Effect.flip);
+      assert.instanceOf(failure, Permit.DeadlineError);
+      assert.strictEqual(failure.reason, "clock");
+      assert.strictEqual(
+        failure.message,
+        "The time of the chain could not be read, and expiresIn counts from it. Try again, or give a deadline",
+      );
+      const { deadline } = yield* Permit.prepare({ ...asked, deadline: 5n }).pipe(noClock);
+      assert.strictEqual(deadline, 5n);
     }),
   );
 

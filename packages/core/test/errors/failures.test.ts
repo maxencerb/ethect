@@ -94,6 +94,11 @@ const failures = [
     "The token has no permit",
   ],
   [
+    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
+    "PermitDeadlineError",
+    "The deadline is past",
+  ],
+  [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
     "TransportUnknownChain",
     "No transport was given for chain 10",

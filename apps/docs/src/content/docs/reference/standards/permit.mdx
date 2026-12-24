@@ -10,7 +10,7 @@ the token what it wants signed, asks the user, and gives the `v`, `r` and `s` a 
 
 ```ts {10-16,17}
 import { Effect } from "effect";
-import { Address, Call, Permit, Signer } from "@ethect/core";
+import { Address, Permit, Signer } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
@@ -23,7 +23,7 @@ const allow = (spender: Address.Address, value: bigint) =>
       owner,
       spender,
       value,
-      deadline: (yield* Call.timestamp) + 1800n,
+      expiresIn: "30 minutes",
     });
     return yield* Permit.sign(permit); // { …, v, r, s }
   });
@@ -39,16 +39,18 @@ tokens that have no permit.
 | [`Permit.call(signed)`](#call) | function | The call that gives the allowance. |
 | [`Permit.typedData(permit)`](#typeddata) | function | What `sign` signs, as data. |
 | [`Permit.Unsupported`](#permitunsupported) | error | The token, or the account, has no permit that would work. |
-| [`Permit.Allowance`](#the-three-types) | type | What you ask for. |
-| [`Permit.Permit`](#the-three-types) | type | An allowance, with the nonce and the domain. |
-| [`Permit.Signed`](#the-three-types) | type | A permit, with `v`, `r` and `s`. |
+| [`Permit.DeadlineError`](#permitdeadlineerror) | error | The end that was asked for is a mistake. |
+| [`Permit.Allowance`](#the-types) | type | What you ask for. |
+| [`Permit.Until`](#the-types) | type | Until when the signature is good: `expiresIn`, or `deadline`. |
+| [`Permit.Permit`](#the-types) | type | An allowance, with the nonce and the domain. |
+| [`Permit.Signed`](#the-types) | type | A permit, with `v`, `r` and `s`. |
 
 ## prepare
 
 Asks the token what it wants signed, and whether the owner is a key. The user is asked nothing
 yet.
 
-- **Returns:** `Effect<Permit.Permit, Permit.Unsupported | Transport.Error, Call.Reader | Transport.Transport>`
+- **Returns:** `Effect<Permit.Permit, Permit.Unsupported | Permit.DeadlineError | Transport.Error, Call.Reader | Transport.Transport>`
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -56,8 +58,21 @@ yet.
 | `owner` | `Address.Address` | the account that signs |
 | `spender` | `Address.Address` | who may move the tokens |
 | `value` | `bigint` | how much, in the smallest unit |
-| `deadline` | `bigint` | the last second the signature can be sent, in seconds and in the time of the chain. The allowance itself does not end |
+| `expiresIn` | `Duration.Input` | how long the signature can be sent: `"30 minutes"` |
+| `deadline` | `bigint` | in place of `expiresIn`: the last second it can be sent |
 | `domain` (optional) | [`TypedData.Domain`](/reference/signer/typed-data/#domain) | for a token whose domain cannot be found |
+
+### Until when
+
+Give `expiresIn` or `deadline`: with none, or with both, it does not compile. Both end the
+signature. The allowance itself does not end.
+
+- **`expiresIn` counts on the clock of the chain.** The time is read with the rest, in the same
+  request. The clock of the user is never used.
+- **A `deadline` is in seconds.** One in milliseconds, as `Date.now()` gives, would be good for
+  55,000 years: it is refused, and so is one that is past.
+- **One that is far is taken.** `2n ** 256n - 1n` is a signature with no end, and so is
+  `expiresIn: "Infinity"`. Whoever holds it can send it years later.
 
 ### How the domain is found
 
@@ -99,7 +114,7 @@ const domain: TypedData.Domain = {
 };
 
 const prepare = (allowance: Omit<Permit.Allowance, "token">) =>
-  Permit.prepare({ ...allowance, token: UNI, domain });
+  Permit.prepare({ ...allowance, expiresIn: "30 minutes", token: UNI, domain });
 ```
 
 ## sign
@@ -159,14 +174,27 @@ the `token` and a `message`.
 | `"domain"` | `prepare` | nothing says which domain it checks signatures with, or the one you gave is not it |
 | `"signature"` | `prepare`, `sign` | the account is a contract, or the token refuses what it signed |
 
-## The three types
+## Permit.DeadlineError
 
-Each one holds the one above it. They are plain data.
+The end that was asked for is a mistake of the program. The user was asked nothing. Its `_tag`
+is `"PermitDeadlineError"`, and it holds a `message`. It is an error of its own: a program that
+answers `PermitUnsupported` with an approval would hide the mistake.
+
+| `reason` | When |
+| --- | --- |
+| `"past"` | the end is over. The `message` has both times: the deadline, and that of the chain |
+| `"milliseconds"` | the `deadline` is a time in milliseconds. The node is asked nothing |
+| `"clock"` | the time of the chain could not be read, and `expiresIn` counts from it |
+
+## The types
+
+They are plain data. `Permit.Permit` holds an allowance, and `Permit.Signed` a permit.
 
 | Type | Holds |
 | --- | --- |
-| `Permit.Allowance` | `token`, `owner`, `spender`, `value`, `deadline` |
-| `Permit.Permit` | the allowance, `nonce` and `domain` |
+| `Permit.Allowance` | `token`, `owner`, `spender`, `value` |
+| `Permit.Until` | `expiresIn` or `deadline` |
+| `Permit.Permit` | the allowance, `deadline`, `nonce` and `domain`. `deadline` is a `bigint`, in seconds, as a contract takes it |
 | `Permit.Signed` | the permit, `v`, `r` and `s` |
 
 ## Behavior
@@ -192,6 +220,7 @@ Each one holds the one above it. They are plain data.
 | Error | From | When |
 | --- | --- | --- |
 | [`Permit.Unsupported`](#permitunsupported) | `prepare`, `sign` | the token or the account has no permit that would work |
+| [`Permit.DeadlineError`](#permitdeadlineerror) | `prepare` | the end is past, or in milliseconds |
 | [`Transport.Error`](/reference/transport/) | `prepare` | the node did not answer, or refused |
 | [`Signer.Rejected`](/reference/signer/#failures) | `sign` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `sign` | the signer does not hold `owner`, or cannot sign |
@@ -202,7 +231,7 @@ Each one holds the one above it. They are plain data.
 
 <Requests>
   <Phase when="`Permit.prepare(allowance)`">
-    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([…]) })">`nonces`, `DOMAIN_SEPARATOR`, `PERMIT_TYPEHASH`, `eip712Domain`, `name`, `version`, `salt` and the chain id, in one request. A token may lack any but the first</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([…]) })">`nonces`, `DOMAIN_SEPARATOR`, `PERMIT_TYPEHASH`, `eip712Domain`, `name`, `version`, `salt`, the chain id and the time, in one request. A token may lack any but the first</Request>
     <Request to="node" method="eth_getCode(owner)">beside it: is the owner a contract?</Request>
     <Request to="program">hash each domain it may have, and keep the one of the token</Request>
   </Phase>
