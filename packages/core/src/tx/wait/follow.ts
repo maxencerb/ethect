@@ -20,9 +20,9 @@
  *   lost, or waits behind one that is
  *   lost
  *
- * one reverted, or was dropped           the blocks that say so are looked at once more: proof.ts
+ * one reverted, was dropped or is lost   what says so is looked at once more: proof.ts
  * in the end                             the signers of this program are told what became of each:
- *                                        what is not mined is not theirs to send again
+ *                                        what may be signed again is not theirs to send again
  *                                                                     signer/local/counter.ts
  * ```
  */
@@ -52,14 +52,18 @@ export interface Ended {
 
 const receiptOf = ({ receipt, instead }: Followed) => (instead === undefined ? receipt : undefined);
 
-const ended = (txs: ReadonlyArray<Followed>): Ended => {
+/** What a wait ends with. `nonces` are those of the transactions a signer of this program sent. */
+const ended = (txs: ReadonlyArray<Followed>, nonces: ReadonlyArray<number | undefined>): Ended => {
   const places = txs.map(receiptOf);
   const receipts = places.flatMap((receipt) => receipt ?? []);
-  const lost = txs.find((tx) => tx.lost !== undefined)?.lost;
+  const at = txs.findIndex((tx) => tx.lost !== undefined);
+  const lost = txs[at]?.lost;
+  // a nonce that is taken is of no use to send it again
+  const nonce = lost?.reason === "unknownTransaction" ? nonces[at] : undefined;
   const dropped = txs.find((tx) => tx.instead !== undefined)?.instead?.dropped;
   return {
     receipts: places,
-    lost: lost && new TxLost({ ...lost, receipts }),
+    lost: lost && new TxLost({ ...lost, ...(nonce !== undefined && { nonce }), receipts }),
     dropped: dropped && new TxDropped({ ...dropped, receipts }),
   };
 };
@@ -74,15 +78,17 @@ const isOver = (txs: ReadonlyArray<Followed>): boolean => {
 };
 
 /**
- * What a signer is told of a transaction. One that waits behind a lost one is lost too: whoever
- * waits is told to look, then to sign all of them again.
+ * What a signer is told of a transaction. One that reverted is over as one that was dropped is:
+ * whoever waits may sign it again. One that waits behind a lost one is lost too: whoever waits is
+ * told to look, then to sign all of them again.
  */
-const became = ({ settled, instead, lost }: Followed): Lookout.Over["became"] => {
+const became = ({ receipt, settled, instead, lost }: Followed): Lookout.Over["became"] => {
   if (instead !== undefined || lost?.reason === "nonceTaken") return "outrun";
+  if (receipt?.status === "reverted") return "outrun";
   return settled ? "mined" : "lost";
 };
 
-/** Tells its signer what became of a transaction. */
+/** Tells its signer what became of a transaction, which gives its nonce. */
 const tell = (tx: Followed) => {
   const { hash, sent } = tx.instead?.of ?? tx;
   return Lookout.tell({ hash, nonce: sent?.nonce, became: became(tx) }, sent?.from);
@@ -183,6 +189,5 @@ export const follow = (
   transactions.length === 0
     ? Effect.succeed({ receipts: [] })
     : followed(transactions, confirmations).pipe(
-        Effect.tap((txs) => Effect.forEach(txs, tell, { discard: true })),
-        Effect.map(ended),
+        Effect.flatMap((txs) => Effect.map(Effect.forEach(txs, tell), (at) => ended(txs, at))),
       );

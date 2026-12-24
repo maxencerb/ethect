@@ -5,7 +5,7 @@
  * they differ in how the account signs and whether its signatures are recovered, and in
  * nothing else.
  */
-import { Effect, type Result } from "effect";
+import { Clock, Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
@@ -156,17 +156,17 @@ export const sender = (
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
         const hash = yield* deliver(signed);
-        return shown ? { hash, raw: signed.raw } : { hash, raw: undefined };
+        const at = yield* Clock.currentTimeMillis;
+        return shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined };
       });
       const { hash } = yield* Counter.at(counter, nonce, sending);
-      if (shown) {
-        yield* Lookout.leave({
-          account: address,
-          chainId: transaction.chainId,
-          look: Look.ofWaits(counter),
-          over: (over) => Counter.over(counter, over),
-        });
-      }
+      yield* Lookout.leave({
+        account: address,
+        chainId: transaction.chainId,
+        look: Look.ofWaits(counter),
+        quiet: Look.quiet(counter),
+        over: (over) => Counter.over(counter, over),
+      });
       return { hash, nonce };
     });
 

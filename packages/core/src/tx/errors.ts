@@ -116,6 +116,8 @@ const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string
 /**
  * Nobody knows how it ended. What was sent may still be mined, or be in a block already under
  * another hash, sped up in the wallet. Signing again may send it twice: look in the wallet first.
+ * With a key of this program, send it again at its `nonce`: two transactions at one nonce are never
+ * both mined.
  *
  * - `"unknownTransaction"`: the node never heard of the transaction, or forgot it.
  * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
@@ -132,12 +134,20 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   readonly transaction?: Hash.Hash;
   /** What took its nonce, when that was found and nothing says whether it does the same. */
   readonly replacedBy?: Hash.Hash;
+  /**
+   * Its nonce, when a local signer sent it through the same transport and the node forgot it.
+   * Sending again at it, with `fields: { nonce }`, never pays twice.
+   */
+  readonly nonce?: number;
   /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /** What the node answered instead of looking, or what the signer said of the batch. */
   readonly cause?: RpcError | SignerError;
 }> {
   override get message(): string {
+    if (this.nonce !== undefined) {
+      return `${lostBecause(this)}. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: ${this.nonce} }`;
+    }
     const maybe =
       this.reason === "unknownBatch"
         ? "It may have gone through, or still do"

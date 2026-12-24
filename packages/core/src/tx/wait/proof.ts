@@ -1,7 +1,13 @@
 /**
- * What a failure that says "it is over" rests on, looked at once more before it is said.
+ * What a failure of a wait rests on, looked at once more before it is said.
  *
  * ```text
+ * the node forgot one, and nobody can say more
+ *   a look of its signer that runs       ends first: it may send that one again just now
+ *   the node is asked for it again       eth_getTransactionByHash
+ *     not known                          → it is lost
+ *     known                              the wait goes on
+ *
  * one reverted, or its nonce was taken, and none is lost
  *   the block of each receipt            eth_getBlockByNumber(number)
  *     the block of the receipt           → it is over
@@ -10,22 +16,31 @@
  *                                        At 3 looks in a row, and for a minute → a TransportError
  * ```
  *
- * Whoever is told that a transaction is over signs it again, and pays twice when it is mined after
- * all. Receipts that all say a success ask for nothing.
+ * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
+ * mined after all. Receipts that all say a success ask for nothing.
  */
 import { Effect } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import * as Lookout from "../../internal/lookout.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { knownOf } from "./known.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
 import type { Followed } from "./standing.ts";
 
+/** A lost transaction, or the same one on its way when the node has it after all. */
+const again = Effect.fnUntraced(function* (tx: Followed, waited: number) {
+  const { hash, sent, lost } = tx;
+  if (lost?.reason !== "unknownTransaction") return tx;
+  yield* Lookout.quiet(sent?.from);
+  return (yield* knownOf(hash)) === undefined ? tx : { hash, sent, heard: waited };
+});
+
 /** Whether these transactions make a failure that says that they are over. */
 const isFailure = (txs: ReadonlyArray<Followed>): boolean =>
-  txs.every(({ lost }) => lost === undefined) &&
   txs.some(({ instead, receipt }) => instead !== undefined || receipt?.status === "reverted");
 
 const elsewhere = ({ transactionHash, blockNumber, blockHash }: Receipt.Receipt) =>
@@ -43,6 +58,12 @@ export const proven: (
   waited: number,
 ) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(
   function* (txs, waited) {
+    if (txs.some(({ lost }) => lost !== undefined)) {
+      const looked = yield* Effect.forEach(txs, (tx) => again(tx, waited), {
+        concurrency: "unbounded",
+      });
+      return looked.every((tx, index) => tx === txs[index]) ? txs : looked;
+    }
     if (!isFailure(txs)) return txs;
     const numbers = new Set(txs.flatMap(({ receipt }) => receipt?.blockNumber ?? []));
     const hashes = new Map<bigint, Hash.Hash | null | undefined>();

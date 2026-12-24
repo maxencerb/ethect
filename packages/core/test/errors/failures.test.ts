@@ -90,6 +90,11 @@ const failures = [
     `The node does not know the transaction ${hash}: it never heard of it, or it forgot it${look}`,
   ],
   [
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
+    "TxLost",
+    `The node does not know the transaction ${hash}: it never heard of it, or it forgot it. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: 7 }`,
+  ],
+  [
     new Tx.Lost({ reason: "nonceTaken", transaction: hash, receipts: [] }),
     "TxLost",
     `The nonce of the transaction ${hash} is taken, and what took it was not found${look}`,

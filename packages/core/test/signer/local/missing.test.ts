@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
-import { type Hash, type Hex, RpcError, Signer, Tx } from "../../../src/index.ts";
+import { type Hash, type Hex, RpcError, Signer, TransportError, Tx } from "../../../src/index.ts";
 import * as Lookout from "../../../src/internal/lookout.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import * as Look from "../../../src/signer/local/look.ts";
@@ -86,7 +86,7 @@ describe("what a send asks about the nonces", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send();
-      node.forget(0);
+      yield* node.forget(0);
       node.state.countsIn = 100;
       const sending = yield* Effect.forkChild(
         node.asks(Effect.all([send(open), send(open), send(open)], { concurrency: "unbounded" })),
@@ -123,7 +123,7 @@ describe("a transaction the node lost", () => {
         fields: set,
       });
       const [a, b] = node.sends;
-      node.forget(0, 1);
+      yield* node.forget(0, 1);
       assert.deepStrictEqual((yield* send(open)).nonces, [2]);
       assert.deepStrictEqual(node.sends.slice(0, 4), [a!, b!, a!, b!]);
       assert.strictEqual(nonceOf(node.sends[4]!), 2);
@@ -142,8 +142,7 @@ describe("a transaction the node lost", () => {
     return Effect.gen(function* () {
       yield* send();
       const [first] = node.sends;
-      node.forget(0);
-      yield* TestClock.adjust("10 seconds");
+      yield* node.forget(0);
       yield* send();
       yield* TestClock.adjust(1);
       assert.deepStrictEqual(node.sends.slice(0, 3).map(nonceOf), [0, 1, 0]);
@@ -160,7 +159,7 @@ describe("a transaction the node lost", () => {
         yield* send();
         // it counts without its pool, and nonce 1 is gone from it
         node.state.count = 0;
-        node.forget(1);
+        yield* node.forget(1);
         node.state.refuses = (raw) => (nonceOf(raw) === 0 ? words : undefined);
         assert.deepStrictEqual((yield* send(open)).nonces, [2]);
         assert.deepStrictEqual(node.sends.map(nonceOf), [0, 1, 0, 1, 2]);
@@ -169,11 +168,29 @@ describe("a transaction the node lost", () => {
     });
   }
 
+  it.effect("something else was mined at its nonce: no line says that it was sent again", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      node.state.count = 0;
+      yield* TestClock.adjust("10 seconds");
+      node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "nonce too low" : undefined);
+      yield* send(open);
+      assert.deepStrictEqual(node.sends.map(nonceOf), [0, 0, 1]);
+      assert.deepStrictEqual(node.logs, []);
+    }).pipe(
+      node.provide,
+      Effect.provideService(References.MinimumLogLevel, "Debug"),
+      Effect.provide(Alice),
+    );
+  });
+
   it.effect("is over once the node says its nonce is used: it is not sent a third time", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send();
       node.state.count = 0;
+      yield* TestClock.adjust("10 seconds");
       node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "nonce too low" : undefined);
       yield* send(open);
       yield* send(open);
@@ -186,7 +203,7 @@ describe("a transaction the node lost", () => {
     const busy = RpcError.fromWire({ code: -32005, message: "too many requests" });
     return Effect.gen(function* () {
       yield* send();
-      node.forget(0);
+      yield* node.forget(0);
       node.state.refuses = () => busy;
       assert.strictEqual(yield* refused(), busy);
       node.state.refuses = () => undefined;
@@ -200,7 +217,7 @@ describe("a transaction the node lost", () => {
     return Effect.gen(function* () {
       yield* send().pipe(Effect.provideService(Tx.Broadcast, relay));
       yield* send();
-      node.forget(1);
+      yield* node.forget(1);
       assert.deepStrictEqual((yield* send(open)).nonces, [2]);
       assert.deepStrictEqual(node.sends.map(nonceOf), [1, 1, 2]);
       assert.deepStrictEqual(node.warnings(), []);
@@ -232,28 +249,61 @@ describe("a transaction the node lost", () => {
     return Effect.gen(function* () {
       yield* send();
       Counter.doubt(yield* Counter.of(alice.address, ANVIL));
-      node.forget(0);
+      yield* node.forget(0);
       // with nothing to ask of the node but that
       assert.deepStrictEqual((yield* send()).nonces, [1]);
       assert.deepStrictEqual(node.sends.map(nonceOf), [0, 0, 1]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
-  it.effect("sixty-four nonces below the count are kept, and none before them", () => {
+  it.effect("sixty-four nonces below what is mined are kept, and none before them", () => {
     const node = pool();
     return Effect.gen(function* () {
       for (let nonce = 0; nonce < 80; nonce++) yield* send();
       // it reads the count, 80, and what is below 16 is forgotten
+      node.state.mined = 80;
       yield* send(open);
-      node.forget(...Array.from({ length: 81 }, (_, nonce) => nonce).slice(16));
+      yield* node.forget(...Array.from({ length: 81 }, (_, nonce) => nonce).slice(16));
       const from = node.sends.length;
       yield* send(open);
       assert.deepStrictEqual(
         node.sends.slice(from).map(nonceOf),
         Array.from({ length: 66 }, (_, index) => 16 + index),
       );
-      node.forget(15);
-      assert.strictEqual((yield* missing(send(open))).nonce, 15);
+      yield* node.forget(15);
+      yield* send(open);
+      // known to be used, and nothing is left to send there
+      yield* TestClock.adjust("3 seconds");
+      assert.include(node.warnings().join(), "The node expects nonce 15");
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("the first of seventy that wait is still kept: it is sent again", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      for (let nonce = 0; nonce < 70; nonce++) yield* send(set, 1000n);
+      yield* send(open);
+      yield* node.forget(0);
+      yield* send(open);
+      assert.strictEqual(node.paid().length, 72);
+      assert.deepStrictEqual(node.logs, []);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("what a node that counts without its pool has is not sent again at each send", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      for (let nonce = 0; nonce < 5; nonce++) yield* send();
+      node.state.count = 0;
+      yield* TestClock.adjust("9999 millis");
+      yield* send(open);
+      assert.strictEqual(node.sends.length, 6);
+      yield* TestClock.adjust(1);
+      yield* send(open);
+      // the five it has had for ten seconds, once each
+      assert.deepStrictEqual(node.sends.slice(6).map(nonceOf), [0, 1, 2, 3, 4, 6]);
+      yield* send(open);
+      assert.strictEqual(node.sends.length, 13);
     }).pipe(node.provide, Effect.provide(Alice));
   });
 });
@@ -264,7 +314,7 @@ describe("a payment that is over", () => {
     return Effect.gen(function* () {
       yield* send(set, 1000n);
       yield* send(instead(0), 0n);
-      node.forget(0);
+      yield* node.forget(0);
       yield* send(open, 1n);
       assert.deepStrictEqual(node.paid(), [0n, 1n]);
     }).pipe(node.provide, Effect.provide(Alice));
@@ -279,7 +329,7 @@ describe("a payment that is over", () => {
       yield* TestClock.adjust(1);
       yield* Fiber.interrupt(cancelling);
       node.state.answersIn = 0;
-      node.forget(0);
+      yield* node.forget(0);
       yield* send(open, 1n);
       assert.deepStrictEqual(node.paid(), [1n]);
       assert.isFalse(node.sends.slice(2).some((raw) => valueOf(raw) === 1000n));
@@ -293,7 +343,7 @@ describe("a payment that is over", () => {
       node.state.refuses = () => "transaction underpriced";
       assert.isTrue(Exit.isFailure(yield* Effect.exit(send(instead(0), 0n))));
       node.state.refuses = () => undefined;
-      node.forget(0);
+      yield* node.forget(0);
       yield* send(open, 1n);
       assert.deepStrictEqual(node.paid(), [1000n, 1n]);
     }).pipe(node.provide, Effect.provide(Alice));
@@ -306,7 +356,7 @@ describe("a payment that is over", () => {
       yield* told(hashes[0]!, "outrun", 0);
       // signed again, as the wait said, then a reorg loses both blocks
       yield* send(open, 1000n);
-      node.forget(0, 1);
+      yield* node.forget(0, 1);
       const third = yield* send(open, 1n);
       assert.deepStrictEqual(third.nonces, [2]);
       assert.isFalse(node.has.has(0));
@@ -321,7 +371,7 @@ describe("a payment that is over", () => {
     const node = pool();
     return Effect.gen(function* () {
       const [first, second] = [yield* send(set, 1000n), yield* send(set, 5n)];
-      node.forget(0, 1);
+      yield* node.forget(0, 1);
       yield* told(first.hashes[0]!, "lost");
       // with every field set and something of ours above it too
       const again = yield* send(set, 1000n);
@@ -338,7 +388,7 @@ describe("a payment that is over", () => {
       const { hashes } = yield* send(set, 1000n);
       yield* send(instead(0), 1000n);
       yield* told(hashes[0]!, "lost");
-      node.forget(0);
+      yield* node.forget(0);
       assert.deepStrictEqual((yield* send(open, 1n)).nonces, [1]);
       assert.deepStrictEqual(node.paid(), [1000n, 1n]);
     }).pipe(node.provide, Effect.provide(Alice));
@@ -356,7 +406,7 @@ describe("a payment that is over", () => {
         const counter = yield* Counter.of(alice.address, ANVIL);
         const refusing = Effect.andThen(forgets(hashes[0]!), Effect.fail("not signed"));
         yield* Effect.exit(Counter.at(counter, 0, refusing));
-        node.forget(0);
+        yield* node.forget(0);
         yield* send(open, 1n);
         assert.deepStrictEqual(node.paid(), [1n]);
       }).pipe(node.provide, Effect.provide(Alice));
@@ -396,7 +446,7 @@ describe("a payment that is over", () => {
       return Effect.gen(function* () {
         const { hashes } = yield* send(set, 1000n);
         yield* told(hashes[0]!, "mined", 0);
-        node.forget(0);
+        yield* node.forget(0);
         yield* send(open, 1n);
         assert.deepStrictEqual(node.paid(), [1000n, 1n]);
       }).pipe(node.provide, Effect.provide(Alice));
@@ -411,6 +461,7 @@ describe("a payment that is over", () => {
       const first = sent(carol.address, [pay(bob.address, 2n)], { fields: set });
       node.has.clear();
       yield* Effect.provide(first, Carol);
+      yield* TestClock.adjust("10 seconds");
       // alice's nonce 0 is used, and carol has one too
       yield* told(hashes[0]!, "outrun", 0);
       node.has.clear();
@@ -421,12 +472,269 @@ describe("a payment that is over", () => {
   });
 });
 
+describe("what a wait says of a nonce, and what is kept there", () => {
+  it.effect("the payment is mined, not its cancellation: that one is never sent again", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const { hashes } = yield* send(set, 1000n);
+      yield* send(instead(0), 0n);
+      yield* told(hashes[0]!, "mined", 0);
+      yield* node.forget(0);
+      yield* send(open, 1n);
+      assert.deepStrictEqual(node.sends.map(valueOf), [1000n, 0n, 1n]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("replaced here, and a wait on the first: the replacement comes back", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const { hashes } = yield* send(set, 1000n);
+      yield* send(instead(0), 2000n);
+      yield* told(hashes[0]!, "outrun", 0);
+      yield* node.forget(0);
+      yield* send(open, 1n);
+      assert.deepStrictEqual(node.paid(), [2000n, 1n]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("mined for a first wait, lost for a second: its nonce is free again", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const { hashes } = yield* send(set, 1000n);
+      yield* told(hashes[0]!, "mined", 0);
+      yield* node.forget(0);
+      yield* told(hashes[0]!, "lost", 0);
+      assert.deepStrictEqual((yield* send(set, 1000n)).nonces, [0]);
+      assert.deepStrictEqual((yield* send(open, 1n)).nonces, [1]);
+      assert.deepStrictEqual(node.logs, []);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect(
+    "what is mined at a nonce fills those below it, and nothing is given back there",
+    () => {
+      const node = pool();
+      const Fast = Signer.privateKey(keyOf(alice), {
+        nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "leave" }),
+      });
+      return Effect.gen(function* () {
+        node.state.answersIn = 100;
+        node.state.refuses = (raw) => (valueOf(raw) === 7n ? "transaction underpriced" : undefined);
+        // the first is refused: its nonce is given back. The third is refused later than a wait ends
+        const first = yield* Effect.forkChild(Effect.exit(send(set, 7n)));
+        yield* TestClock.adjust(1);
+        const second = yield* Effect.forkChild(send(set, 1n));
+        yield* TestClock.adjust(99);
+        yield* Fiber.join(first);
+        const third = yield* Effect.forkChild(Effect.exit(send(set, 7n)));
+        yield* TestClock.adjust(1);
+        const { hashes } = yield* Fiber.join(second);
+        // another program filled them, and all are mined
+        yield* told(hashes[0]!, "mined", 1);
+        yield* TestClock.adjust(100);
+        yield* Fiber.join(third);
+        const counter = yield* Counter.of(alice.address, ANVIL);
+        assert.deepStrictEqual(counter.holes, []);
+        assert.deepStrictEqual(
+          (yield* Effect.forkChild(send(set, 2n)).pipe(
+            Effect.tap(() => TestClock.adjust(100)),
+            Effect.flatMap(Fiber.join),
+          )).nonces,
+          [2],
+        );
+      }).pipe(node.provide, Effect.provide(Fast));
+    },
+  );
+});
+
+describe("a payment that is lost, sent again at its nonce", () => {
+  const strategies: Record<string, Signer.Nonces> = {
+    serial: Signer.Nonces.serial,
+    pipelined: Signer.Nonces.pipelined({ inFlight: 4 }),
+    "a strategy of the program": (() => {
+      let next = 0;
+      return { use: (_account, _chainId, send) => Effect.suspend(() => send(next++)) };
+    })(),
+  };
+  /** What the node says of the one that is sent again, when the lost one is there after all. */
+  const answers = {
+    "is in the pool again": "replacement transaction underpriced",
+    "was mined after all": "nonce too low",
+    "never comes back": undefined,
+  };
+  for (const [name, nonces] of Object.entries(strategies)) {
+    it.effect(`${name}: paid once, wherever the lost one is`, () =>
+      Effect.gen(function* () {
+        for (const [where, words] of Object.entries(answers)) {
+          const node = pool();
+          const mine = Signer.privateKey(keyOf(alice), { nonces });
+          yield* Effect.gen(function* () {
+            const first = yield* send(set, 1000n);
+            const [nonce] = first.nonces!;
+            const [raw] = node.sends;
+            yield* node.forget(nonce!);
+            const at = yield* told(first.hashes[0]!, "lost");
+            assert.strictEqual(at, nonce, where);
+            if (words !== undefined) node.has.set(nonce!, raw!);
+            node.state.refuses = (raw) => (nonceOf(raw) === nonce ? words : undefined);
+            const again = yield* Effect.exit(send({ ...open, nonce: nonce! }, 1000n));
+            assert.strictEqual(Exit.isSuccess(again), words === undefined, where);
+            // no other nonce was tried, and one payment is there
+            assert.deepStrictEqual(node.sends.map(nonceOf), [nonce, nonce], where);
+            assert.deepStrictEqual([...node.has.values()].map(valueOf), [1000n], where);
+          }).pipe(node.provide, Effect.provide(mine));
+        }
+      }),
+    );
+  }
+});
+
+describe("a counter", () => {
+  it.effect("a send at a set nonce that got no answer: the count is read before the next", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      node.state.refuses = () =>
+        RpcError.fromWire({ code: -32603, message: "execution aborted (timeout = 5s)" });
+      node.state.answersIn = 300_000;
+      const cut = yield* Effect.forkChild(send({ ...set, nonce: 1 }));
+      yield* TestClock.adjust(1);
+      yield* Fiber.interrupt(cut);
+      node.state.answersIn = 0;
+      node.state.refuses = () => undefined;
+      // it had arrived
+      node.has.set(1, "0x02");
+      assert.deepStrictEqual((yield* send()).nonces, [2]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("the same for one whose nonce was handed out", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      node.state.answersIn = 300_000;
+      const cut = yield* Effect.forkChild(send());
+      yield* TestClock.adjust(1);
+      yield* Fiber.interrupt(cut);
+      node.state.answersIn = 0;
+      assert.deepStrictEqual((yield* send(set, 5n)).nonces, [2]);
+      assert.strictEqual(node.count("eth_getTransactionCount"), 2);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("and for what a program sends itself with `use`, which got no answer", () => {
+    const node = pool();
+    const silence = new TransportError.TransportError({
+      reason: { _tag: "ConnectionLost" },
+      message: "Lost",
+    });
+    return Effect.gen(function* () {
+      yield* send();
+      const sending = (nonce: number) => {
+        // it arrives, and the answer does not
+        node.has.set(nonce, "0x02");
+        return Effect.fail(silence);
+      };
+      yield* Effect.exit(Signer.Nonces.serial.use(alice.address, ANVIL, sending));
+      assert.deepStrictEqual((yield* send()).nonces, [2]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a doubt raised while the node counts is not answered by that count", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      node.state.countsIn = 100;
+      const reading = yield* Effect.forkChild(Counter.read(counter));
+      yield* TestClock.adjust(1);
+      Counter.doubt(counter);
+      yield* TestClock.adjust(100);
+      yield* Fiber.join(reading);
+      assert.isTrue(Counter.inDoubt(counter));
+      const settling = yield* Effect.forkChild(Counter.settle(counter));
+      yield* TestClock.adjust(100);
+      yield* Fiber.join(settling);
+      assert.isFalse(Counter.inDoubt(counter));
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a nonce given back is what the next signature has, and is filled once", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send({ ...set, nonce: 1 });
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      yield* Counter.settle(counter);
+      Counter.release(counter, 0);
+      const signs = Signer.Sender.use((signer) =>
+        signer.signTransaction(alice.address, pay(bob.address), set),
+      );
+      assert.strictEqual((yield* signs).nonce, 0);
+      Counter.doubt(counter);
+      assert.strictEqual((yield* signs).nonce, 0);
+      // sent by hand at it
+      yield* send({ ...set, nonce: 0 });
+      assert.strictEqual((yield* signs).nonce, 2);
+      assert.deepStrictEqual((yield* send(set)).nonces, [2]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a nonce given back twice, with a count in between, is handed out once", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      yield* Counter.settle(counter);
+      const nonce = Counter.take(counter);
+      Counter.release(counter, nonce);
+      yield* Counter.read(counter);
+      Counter.release(counter, nonce);
+      assert.deepStrictEqual([Counter.take(counter), Counter.take(counter)], [0, 1]);
+    }).pipe(node.provide);
+  });
+});
+
+describe("a look that gets no answer", () => {
+  it.effect("is over after ten seconds: the send leaves, and the next one looks anew", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      node.state.countsIn = 24 * 3_600_000;
+      const waiting = yield* Effect.forkChild(send(open));
+      yield* TestClock.adjust("9999 millis");
+      assert.isUndefined(waiting.pollUnsafe());
+      node.state.countsIn = 0;
+      yield* TestClock.adjust(1);
+      assert.deepStrictEqual((yield* Fiber.join(waiting)).nonces, [1]);
+      assert.deepStrictEqual((yield* send(open)).nonces, [2]);
+      assert.deepStrictEqual(node.logs, []);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a wait that is about to say that a payment is lost lets it end", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      yield* node.forget(0);
+      node.state.answersIn = 100;
+      yield* Lookout.look(alice.address);
+      const quiet = yield* Effect.forkChild(Lookout.quiet(undefined));
+      yield* TestClock.adjust(99);
+      assert.isUndefined(quiet.pollUnsafe());
+      yield* TestClock.adjust(1);
+      yield* Fiber.join(quiet);
+      assert.isTrue(node.has.has(0));
+      // none runs
+      yield* Lookout.quiet(alice.address);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+});
+
 describe("one the node lost, and refuses now", () => {
   it.effect("the next send fails with that refusal, and leaves the payment alone", () => {
     const node = pool();
     return Effect.gen(function* () {
       const { hashes } = yield* send(set, 1000n);
-      node.forget(0);
+      yield* node.forget(0);
       node.state.refuses = () => "insufficient funds for gas * price + value";
       for (const fields of [open, set]) {
         if (fields === set) yield* TestClock.adjust("10 seconds");
@@ -455,7 +763,7 @@ describe("one the node lost, and refuses now", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send(set, 1000n);
-      node.forget(0);
+      yield* node.forget(0);
       node.state.refuses = (raw) => (valueOf(raw) === 1000n ? "txpool is full" : undefined);
       yield* refused();
       yield* sent(alice.address, [pay(bob.address, 7n), pay(bob.address, 8n)], {
@@ -475,7 +783,7 @@ describe("a nonce nothing of ours is at", () => {
       node.state.refuses = () => "insufficient funds";
       yield* refused();
       node.state.refuses = () => undefined;
-      node.forget(0);
+      yield* node.forget(0);
       assert.deepStrictEqual((yield* send(open)).nonces, [0]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
@@ -489,7 +797,7 @@ describe("a nonce nothing of ours is at", () => {
       yield* TestClock.adjust(1);
       assert.strictEqual(node.logs.length, 1);
       assert.include(node.logs[0], "level=WARN");
-      const message = `Nothing is at nonce 0 of ${alice.address} on chain 31337, and this signer sent nothing there. What it sent above it waits. Send something at it, with fields: { nonce: 0 }`;
+      const message = `Nothing is at nonce 0 of ${alice.address} on chain 31337, and this signer has nothing to send there again. What it sent above it waits: send something at it, with fields: { nonce: 0 }`;
       assert.include(node.logs[0], message);
 
       // with every field set too: it is known, so it is looked at before the send
@@ -515,7 +823,7 @@ describe("a nonce nothing of ours is at", () => {
       // another program sends at 1, and the node that counts has not heard of it yet
       node.has.set(1, "0x02");
       yield* send(open);
-      node.forget(1);
+      yield* node.forget(1);
       const fiber = yield* Effect.forkChild(send(open));
       yield* TestClock.adjust("1 second");
       assert.strictEqual(node.sends.length, 2);
@@ -567,6 +875,7 @@ describe("a nonce nothing of ours is at", () => {
         node.logs[0],
         `The node expects nonce 1 of ${alice.address} on chain 31337, and every nonce below 3 was used.`,
       );
+      assert.include(node.logs[0], "If it lasts, send something at it, with fields: { nonce: 1 }.");
       assert.include(node.logs[0], "Signer.Nonces.reset(");
     }).pipe(node.provide, Effect.provide(Alice));
   });
@@ -602,7 +911,7 @@ describe("a nonce nothing of ours is at", () => {
       assert.include(node.logs[0], "Nothing is at nonce 1");
 
       // what it sent is kept all the same, and a refusal of it now is one
-      node.forget(0);
+      yield* node.forget(0);
       node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "txpool is full" : undefined);
       assert.include((yield* refused()).message, "(nonce 0), and refuses it now");
     }).pipe(node.provide, Effect.provide(Signer.privateKey(keyOf(alice), { nonces: shared })));
@@ -671,10 +980,8 @@ describe("what a wait has looked at", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send();
-      node.forget(0);
-      const early = yield* node.asks(waits);
-      assert.deepStrictEqual(early, []);
-      yield* TestClock.adjust("10 seconds");
+      assert.deepStrictEqual(yield* node.asks(waits), []);
+      yield* node.forget(0);
       assert.deepStrictEqual(yield* node.asks(waits), [
         "eth_getTransactionCount",
         "eth_sendRawTransaction",
@@ -692,7 +999,7 @@ describe("what a wait has looked at", () => {
       yield* send();
       node.has.set(1, "0x02");
       yield* send(open);
-      node.forget(1);
+      yield* node.forget(1);
       const asked = yield* node.asks(looks(1));
       assert.deepStrictEqual(asked, ["eth_getTransactionCount"]);
       assert.strictEqual(node.warnings().length, 0);
@@ -743,6 +1050,25 @@ describe("Signer.Nonces.reset", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("what the node had mined before is not known to be, though it answers late", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      for (let nonce = 0; nonce < 70; nonce++) yield* send();
+      node.state.mined = 70;
+      node.state.countsIn = 100;
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      const reading = yield* Effect.forkChild(Counter.read(counter));
+      yield* TestClock.adjust(1);
+      node.has.clear();
+      yield* Signer.Nonces.reset(alice.address);
+      yield* TestClock.adjust(100);
+      yield* Fiber.join(reading);
+      assert.strictEqual(counter.floor, 0);
+      node.state.countsIn = 0;
+      assert.deepStrictEqual((yield* send()).nonces, [0]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("clears a look that hangs", () => {
     const node = pool();
     return Effect.gen(function* () {
@@ -777,6 +1103,19 @@ describe("Signer.Nonces.reset", () => {
 });
 
 describe("a broadcast of the program", () => {
+  it.effect("of every send: a wait lost one, and its nonce is the next one", () => {
+    const node = pool();
+    const relay = Tx.Broadcast.of({ send: (raw) => Effect.sync(() => keccak256(raw)) });
+    return Effect.gen(function* () {
+      const { hashes } = yield* send(open, 1000n);
+      assert.strictEqual(yield* told(hashes[0]!, "lost"), 0);
+      assert.deepStrictEqual((yield* send(open, 1000n)).nonces, [0]);
+      // a wait does not ask the node about what it was never given
+      yield* TestClock.adjust("10 seconds");
+      assert.deepStrictEqual(yield* node.asks(waits), []);
+    }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Alice));
+  });
+
   it.effect("the node is asked nothing, and never sees the bytes", () => {
     const node = pool();
     const relayed: Array<Hex.Hex> = [];
@@ -806,10 +1145,14 @@ describe("a broadcast of the program", () => {
     const node = pool();
     const relay = Tx.Broadcast.of({ send: (raw) => Effect.sync(() => keccak256(raw)) });
     return Effect.gen(function* () {
-      yield* Effect.repeat(send(), { times: 199 });
-      const { sent, next } = yield* Counter.of(alice.address, ANVIL);
-      assert.strictEqual(next, 200);
-      assert.isAtMost(sent.size, 64);
+      const { sent } = yield* Counter.of(alice.address, ANVIL);
+      for (let nonce = 0; nonce < 1000; nonce++) {
+        node.state.mined = nonce;
+        assert.deepStrictEqual((yield* send()).nonces, [nonce]);
+        assert.isAtMost(sent.size, 192);
+      }
+      // the count, with what is pending and what is mined, once in a hundred sends
+      assert.isAtMost(node.count("eth_getTransactionCount"), 32);
     }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Alice));
   });
 });
@@ -858,7 +1201,7 @@ it.effect("a signer from a key that is redacted logs neither the key nor the byt
   const node = pool();
   return Effect.gen(function* () {
     yield* send();
-    node.forget(0);
+    yield* node.forget(0);
     yield* send(open);
     assert.isAbove(node.logs.length, 0);
     const logged = node.logs.join("\n");

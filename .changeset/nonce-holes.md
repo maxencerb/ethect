@@ -2,16 +2,18 @@
 "@ethect/core": minor
 ---
 
-A local signer sends again what the node forgot. After a reorg or a drop from the pool, the nonce was free again, and every later transaction of the key was accepted and never mined. The signer keeps the signed bytes of what it sent until a wait of the program says that it is over.
+A local signer sends again what the node forgot. After a reorg or a drop from the pool, the nonce was free again, and every later transaction of the key was accepted and never mined. The signer keeps the signed bytes of what it sent until a wait on the same transport says that it is over: mined, reverted, replaced or lost.
 
 | The node has nothing at the nonce of | The signer |
 | --- | --- |
 | a transaction it sent | sends the same bytes again. After a replacement or a cancellation, those of the last one |
 | a transaction it sent, which the node refuses now | fails the send with that `RpcError`, which names the transaction |
-| a transaction that ended in a `Tx.Lost` with `"unknownTransaction"` | gives the nonce to the next send: signed again, the two can never both be paid |
+| a transaction that ended in a `Tx.Lost` | never sends it again. The program does, at its nonce |
 | nothing it sent, with something it sent above | fails the send with `Signer.Error` `"MissingNonce"`. `nonce` says which one, and `message` what to do |
 
-- The look is beside the fees and the gas of a send. With both set, a send stays one request, and the look is after it, every ten seconds at most. `Tx.wait` looks too, as often, while a transaction is in no block.
+- `Tx.Lost` has the `nonce` of what a local key sent and the node forgot, and its message says it. Only two transactions at the same nonce can never both be paid: `Tx.send(call, { fields: { nonce } })`.
+- Before it fails with that `Tx.Lost`, a wait lets the signer finish sending, and asks for the transaction once more: one more `eth_getTransactionByHash`.
+- The look is beside the fees and the gas of a send. With both set, a send stays one request, and the look is after it, every ten seconds at most. `Tx.wait` looks too, as often, while a transaction is in no block. A look has ten seconds, and does not send again what went out in the last ten.
 - A send that asks for its fees goes on after what another program sent with the same key. It was refused with "nonce too low" first.
 - A missing nonce is a warning in the log, and no failure, below a nonce that is set, and under a strategy of your own.
 - `Signer.Nonces.reset(account)` forgets what was sent. It is for a test that takes the chain back: call it after `Anvil.revert` or `Anvil.reset`.
