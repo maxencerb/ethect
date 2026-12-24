@@ -224,7 +224,11 @@ anvil("guide: when a send fails", (it) => {
         const { texts, click, shares } = yield* page({ respond });
         yield* click;
         assert.strictEqual(last(texts), LOOK);
-        assert.strictEqual(yield* shares, 40n);
+        // nobody waited for its block: it may still be on its way
+        yield* Effect.repeat(shares, {
+          until: (held) => held === 40n,
+          schedule: Schedule.spaced("10 millis"),
+        });
       }),
     );
   }

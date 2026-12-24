@@ -12,7 +12,7 @@ import { deploy } from "../harness/deploy.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, fees, more, quickly, setup } from "../tx/kit.ts";
-import { Basic, Batching, chain, delegateOf, deposit, found, paramsOf } from "./kit.ts";
+import { Basic, Batching, chain, delegateOf, deposit, found, oneByOne, paramsOf } from "./kit.ts";
 
 /** What a submit gives when it gives hashes: a signer with a key gives nothing else. */
 const submitted = <E, R>(submit: Effect.Effect<Tx.Pending, E, R>) =>
@@ -211,7 +211,7 @@ anvil("a signer that batches", (it) => {
       const pending = yield* Effect.all(
         [submitted(Tx.submit(pay(1n))), submitted(Tx.submit(pay(2n)))],
         { concurrency: "unbounded" },
-      );
+      ).pipe(oneByOne);
       yield* Effect.forEach(pending, (pending) => Tx.wait(pending));
       const sent = (yield* Effect.forEach(pending, found)).flat();
       // whether the second found the delegation of the first is a matter of time: its nonces hold

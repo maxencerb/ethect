@@ -263,6 +263,8 @@ export const Treasury = Layer.unwrap(
 account of the server.
 
 - **The first send creates the account.** Sends made beside it wait for it, then go at once.
+- **Two sends started at once go in any order.** When the order matters, start the second one once
+  `Tx.submit` gave the first.
 - **Two servers on one account** each need their own
   [`firstNonceKey`](/reference/erc4337/smart-account/signer/#optionsfirstnoncekey-optional). Send
   once from one of them before the other starts.

@@ -9,8 +9,8 @@ itself, which an application that already uses Effect pays once.
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 131.6 kB | 43.6 kB |
-| ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 163.2 kB | 55.0 kB |
-| ethect, the same request on `Transport.layer` | 207.8 kB | 71.3 kB |
+| ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 183.6 kB | 62.3 kB |
+| ethect, the same request on `Transport.layer` | 228.5 kB | 78.7 kB |
 
 Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
 for the browser and minified with rolldown, on `effect` 4.2.1.
@@ -22,21 +22,20 @@ import per module.
 
 [`Transport.layer`](/reference/transport/layer/) gives a transport, and the reader that merges
 contract reads into one `eth_call`. A program that reads no contract takes `Transport.bare`:
-the transport alone. The chain, and the check of the node against it, are 3.4 kB of it, 1.3 kB
-gzipped.
+the transport alone. The check of the node against its chain is 4.3 kB of it, 1.3 kB gzipped.
 
 A program ships what it names around its transport:
 
 | Added to `Transport.http` | Minified | Gzipped |
 | --- | --- | --- |
-| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | 14.0 kB | 4.9 kB |
-| a [`Transport.wrap`](/reference/transport/wrap/) | 1.1 kB | 0.4 kB |
-| [`Transport.measured`](/reference/transport/measured/) | 6.3 kB | 2.2 kB |
-| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 11.2 kB | 3.9 kB |
-| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 15.5 kB | 5.3 kB |
+| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | 19.3 kB | 6.8 kB |
+| a [`Transport.wrap`](/reference/transport/wrap/) | 0.9 kB | 0.3 kB |
+| [`Transport.measured`](/reference/transport/measured/) | 6.3 kB | 2.3 kB |
+| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 10.5 kB | 3.7 kB |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 15.0 kB | 5.3 kB |
 
 The last two follow what a transport pushes, which a program over HTTP does not ship
-otherwise. Around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
+otherwise. Around `Transport.webSocket` they add 1.1 kB and 4.3 kB.
 
 ## A program that only signs
 
@@ -46,8 +45,8 @@ ships the nonces, the gas, the fees and the submission.
 
 | One `Signer.signMessage` with a local key | Minified | Gzipped |
 | --- | --- | --- |
-| `Signing.privateKey(key)` | 95.3 kB | 34.4 kB |
-| `Signer.privateKey(key)` | 201.5 kB | 70.4 kB |
+| `Signing.privateKey(key)` | 103.5 kB | 36.3 kB |
+| `Signer.privateKey(key)` | 232.3 kB | 80.9 kB |
 
 ## What a feature adds
 
@@ -55,13 +54,13 @@ A program that does not import a feature ships none of it.
 
 | Added | To a program that already | Minified | Gzipped |
 | --- | --- | --- | --- |
-| [`Mnemonic.make` and `Mnemonic.signer`](/guides/seed-phrases/) | sends with a key | 12.2 kB | 5.3 kB |
-| the word list, `english` | does so | 13.2 kB | 6.7 kB |
-| [`@ethect/walletconnect`](/guides/walletconnect/) | connects browser wallets and sends | 115.2 kB | 43.7 kB |
-| `@ethect/walletconnect` | only connects browser wallets | 144.5 kB | 53.8 kB |
+| [`Mnemonic.make` and `Mnemonic.signer`](/guides/seed-phrases/) | sends with a key | 10.3 kB | 4.0 kB |
+| the word list, `english` | does so | 13.2 kB | 6.8 kB |
+| [`@ethect/walletconnect`](/guides/walletconnect/) | connects browser wallets and sends | 114.1 kB | 42.6 kB |
+| `@ethect/walletconnect` | only connects browser wallets | 156.2 kB | 57.1 kB |
 
-[A wallet](/guides/walletconnect-wallet/) that sends with a local key is 131.8 kB gzipped, and 183.7 kB once
-apps can connect to it: 51.9 kB more.
+[A wallet](/guides/walletconnect-wallet/) that sends with a local key is 132.9 kB gzipped, and 183.3 kB once
+apps can connect to it: 50.4 kB more.
 
 ## A whole page
 
@@ -69,12 +68,12 @@ A page that lists the wallets, connects one, follows a balance at each block and
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, written on the DOM | 293.6 kB | 101.3 kB |
+| the page, written on the DOM | 354.1 kB | 123.3 kB |
 | React and `react-dom` alone: a button that counts | 218.6 kB | 67.3 kB |
-| the page in React | 513.0 kB | 168.4 kB |
+| the page in React | 573.5 kB | 190.3 kB |
 
 - **Vite warns past 500 kB.** It counts one file, minified and not gzipped. The page in React is
-  just over, and nothing is wrong with it. Raise the limit with `build.chunkSizeWarningLimit`,
+  over, and nothing is wrong with it. Raise the limit with `build.chunkSizeWarningLimit`,
   or load what a visitor needs after a click with `import()`: it is then a file of its own.
 - **Effect's HTTP client brings modules a page does not name**, such as `NetAddress`, `Cookies`
   and `Dns`. They are in the row of Effect alone, in the first table, too.
@@ -100,8 +99,8 @@ const balance = Eth.getBalance(ADDRESS, "latest").pipe(
 | The first two programs, with esbuild 0.28.2 | Minified |
 | --- | --- |
 | Effect alone, imported from the entry points | 413.9 kB |
-| ethect on `Transport.bare`, imported from the entry points | 303.5 kB |
-| ethect on `Transport.bare`, each module from its own path | 170.2 kB, 58.4 kB gzipped |
+| ethect on `Transport.bare`, imported from the entry points | 329.7 kB |
+| ethect on `Transport.bare`, each module from its own path | 191.4 kB, 66.2 kB gzipped |
 
 The options are `--bundle --minify --format=esm --platform=browser`. The modules of
 `@ethect/core` import each module of Effect from its own path already.

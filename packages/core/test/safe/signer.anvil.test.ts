@@ -213,6 +213,7 @@ anvil("Safe.signer", (it) => {
       );
       expect(said(later).execution).toBeUndefined();
       expect(yield* Safe.status(later)).toMatchObject({ _tag: "Confirmed", nonce: 5 });
+      yield* Tx.wait(pending).pipe(Effect.provide(safeOf(safe, alice)));
       const used = yield* Effect.flip(
         Tx.submit([pay(1n)]).pipe(Tx.fields({ nonce: 0 }), Effect.provide(safeOf(safe, alice))),
       );

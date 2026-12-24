@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Array, Effect, Fiber, Layer, Option, Redacted, Stream } from "effect";
+import { Array, Effect, Fiber, Layer, Option, Redacted, Schedule, Stream } from "effect";
 import {
   Address,
   type Call,
@@ -224,7 +224,11 @@ anvil("guides/send-from-a-safe", (it) => {
           const { safeTxHash } = Option.getOrThrow(Safe.submitted(pending));
           assert.deepStrictEqual(yield* find(safe, safeTxHash), Option.some(found!.transaction));
           yield* approve(found!.transaction);
-          assert.isTrue(Option.isNone(yield* find(safe, safeTxHash)));
+          // it leaves the queue with its block
+          yield* Effect.repeat(find(safe, safeTxHash), {
+            until: Option.isNone,
+            schedule: Schedule.spaced("10 millis"),
+          });
         }).pipe(as(bob));
 
         const [receipt] = yield* Fiber.join(waited);

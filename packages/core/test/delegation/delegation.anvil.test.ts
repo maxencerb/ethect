@@ -25,7 +25,7 @@ import * as Refusing from "../harness/refusing.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly } from "../tx/kit.ts";
-import { Batching, chain, delegateOf, deposit, found, paramsOf } from "./kit.ts";
+import { Batching, chain, delegateOf, deposit, found, oneByOne, paramsOf } from "./kit.ts";
 
 const nonceOf = (account: Address.Address) => Eth.getTransactionCount(account, "latest");
 const pay = { to: carol.address, value: 1n };
@@ -66,7 +66,7 @@ anvil("an account that delegates", (it) => {
     Effect.gen(function* () {
       yield* chain;
       const nonce = yield* nonceOf(alice.address);
-      const receipts = yield* Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address));
+      const receipts = yield* Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address), oneByOne);
       assert.deepStrictEqual(
         receipts.map(({ type }) => type),
         ["eip7702", "eip1559"],

@@ -35,7 +35,11 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
           let waiting: unknown;
           const remembering = betweenNode((request) => (method, params) => {
             const [asked] = (params ?? []) as ReadonlyArray<unknown>;
-            if (method === "eth_getTransactionReceipt" && asked === followed) looks += 1;
+            // counted once answered: the wait has it before the clock moves
+            if (method === "eth_getTransactionReceipt" && asked === followed)
+              return Effect.tap(request(method, params), () =>
+                Effect.sync(() => void (looks += 1)),
+              );
             return method === "eth_getTransactionByHash" &&
               asked === followed &&
               waiting !== undefined
@@ -86,7 +90,7 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
               Effect.repeat(Effect.andThen(Effect.sleep(300), mine(1)), Schedule.recurs(60)),
             );
             // a node that has nothing of a transaction is believed two minutes after the first look
-            yield* eventually(() => looks > before);
+            yield* eventually(() => looks > before + 1);
             yield* clock.skip(TWO_MINUTES);
             const [receipt] = yield* Fiber.join(wait);
             yield* Fiber.interrupt(blocks);
