@@ -1,4 +1,4 @@
-import { Effect, Schedule, Stream } from "effect";
+import { Effect, Fiber, Schedule, Stream } from "effect";
 import { useMemo, useRef, useState } from "react";
 import { SafeApp } from "@ethect/core/safe";
 import { inWords } from "./errors.ts";
@@ -47,6 +47,8 @@ function Safe({ info }: { readonly info: SafeApp.Info }) {
   const [shown, setShown] = useState(10);
   /** What was asked for last, at once: a second click comes before React has shown the first. */
   const attempt = useRef<object>(undefined);
+  /** What waits for the window of Safe. */
+  const waiting = useRef<Fiber.Fiber<void, unknown>>(undefined);
 
   const ask = (payments: ReadonlyArray<Payment>) => {
     if (attempt.current) return;
@@ -58,8 +60,11 @@ function Safe({ info }: { readonly info: SafeApp.Info }) {
         setAsking(next);
       });
     setAsking({ status: "checking" });
-    run(
-      propose(payments, show({ status: "asking" })).pipe(
+    // One that has no answer would hold this one back for ever.
+    const before = waiting.current;
+    waiting.current = run(
+      (before ? Fiber.interrupt(before) : Effect.void).pipe(
+        Effect.andThen(propose(payments, show({ status: "asking" }))),
         Effect.flatMap((pending) => {
           add({ pending, payments, askedAt: new Date() });
           setText((now) => (now === text ? "" : now)); // proposed once is enough
@@ -73,6 +78,7 @@ function Safe({ info }: { readonly info: SafeApp.Info }) {
   const stopWaiting = () => {
     attempt.current = undefined;
     setAsking({ status: "idle" });
+    refresh();
   };
   const again = ({ payments }: Run) => {
     setText(textOf(payments));

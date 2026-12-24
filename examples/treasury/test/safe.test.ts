@@ -108,6 +108,16 @@ describe.concurrent("in a Safe", () => {
     await expect(list(seen.app)).toHaveValue("");
   });
 
+  test("says why nothing opens after a window that was lost", async ({ inSafe }) => {
+    const seen = await inSafe({ threshold: 2 });
+    await list(seen.app).fill(LIST);
+    await propose(seen.app).click();
+    await seen.app.getByRole("button", { name: "The window is gone" }).dispatchEvent("click");
+    await propose(seen.app).dispatchEvent("click");
+    await expect(seen.app.getByRole("alert")).toContainText("try again in a minute");
+    await expect(propose(seen.app)).toBeEnabled();
+  });
+
   test("connects a Safe that is slow to answer", async ({ inSafe }) => {
     const seen = await inSafe({ threshold: 2, silentFor: 4_000 });
     await expect(seen.app.getByRole("alert")).toContainText("Safe is slow to answer");
