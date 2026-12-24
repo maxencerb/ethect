@@ -37,17 +37,7 @@
  * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own, with
  * which calls that fail are in a transaction that succeeds.
  */
-import {
-  Clock,
-  Deferred,
-  Effect,
-  FiberSet,
-  Option,
-  Result,
-  Schedule,
-  Schema,
-  type Scope,
-} from "effect";
+import { Clock, Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
 import { ask as isSigned } from "../../crypto/signature/account.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
@@ -63,6 +53,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
+import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
 import { hash as messageHash } from "../message.ts";
 import type * as Safe from "../Safe.ts";
@@ -75,11 +66,6 @@ interface Refusal {
   readonly code: number;
   readonly message: string;
 }
-
-/** Rejects a promise as a wallet does: with an Error that has the code. */
-const rejected = ({ code, message }: Refusal, cause?: unknown): never => {
-  throw Object.assign(new Error(message, { cause }), { code });
-};
 
 const refuse = (code: number, message: string): Effect.Effect<never, Refusal> =>
   Effect.fail({ code, message });
@@ -455,25 +441,13 @@ export const make: (
       ),
     ]);
 
-    const run = yield* FiberSet.makeRuntimePromise<SafeApp>();
-    return {
-      request: ({ method, params = [] }) => {
-        const answer =
-          methods.get(method)?.(params) ??
-          refuse(codes.UnsupportedMethod, `Safe{Wallet} does not serve ${method} to a page`);
-        return run(Effect.result(answer)).then(
-          Result.match({
-            // a wallet that has nothing to say says `null`
-            onSuccess: (result) => result ?? null,
-            onFailure: rejected,
-          }),
-          // interrupted: the layer the wallet came from is closed
-          (cause) => rejected({ code: codes.Disconnected, message: "The Safe is closed" }, cause),
-        );
-      },
-      // The Safe and its chain are the same for as long as the page is open: another one reloads it.
-      on: () => undefined,
-      removeListener: () => undefined,
-    };
+    // It tells the app nothing: the Safe and its chain are the same for as long as the page is open,
+    // and another one reloads it.
+    const { provider } = yield* Made.make(
+      (method, params) =>
+        methods.get(method)?.(params) ??
+        refuse(codes.UnsupportedMethod, `Safe{Wallet} does not serve ${method} to a page`),
+    );
+    return provider;
   },
 );
