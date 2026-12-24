@@ -41,11 +41,12 @@ is what the connector needs.
 - **chain**: a chain with a [connector](/reference/transport/). It is often the URL of your
   bundler.
 - **options.context** (optional): what your service asks for, in its own words. Often the id of
-  a policy, or the token your user pays it in.
+  a policy, or the token your user pays it in. A page that goes through your server gives none:
+  the server writes it.
 
 :::caution[Whoever has the URL spends your money]
 Set limits in the policy of your service. Its URL holds the key you are billed on, so it never
-goes in a page. Send the page to your own server: see
+goes in a page. Send the page to your own server, which checks who is signed in: see
 [`gas.ts`](/guides/smart-accounts/), on the first tabs of the guide.
 :::
 

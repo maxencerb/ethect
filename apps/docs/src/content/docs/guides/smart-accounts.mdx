@@ -91,31 +91,66 @@ export const deposit = (
     ]);
   });
 ```
-```ts title="gas.ts" {17,20}
-// On your server, at /api/gas. What a page may ask of the service.
-const allowed = new Set([
+```ts title="gas.ts" {38-39,52-53}
+// On your server, at /api/gas.
+import { Address } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { EntryPoint } from "@ethect/core/erc4337";
+
+declare const SERVICE_URL: string; // the URL with your key
+
+// The account of who is signed in, from your session: `addressOf` the
+// passkey you saved for them. Nothing when nobody is signed in.
+declare const accountOfSession: (
+  request: Request,
+) => Promise<Address.Address | undefined>;
+
+// What you pay for. It is written here, whatever the page says.
+const entryPoint = EntryPoint.v06.address;
+const chain = `0x${base.id.toString(16)}`;
+const policy = { sponsorshipPolicyId: "sp_example" };
+
+// What a page may ask with an operation, and what follows the operation.
+const operations = new Map<unknown, ReadonlyArray<unknown>>([
+  ["eth_estimateUserOperationGas", [entryPoint]],
+  ["eth_sendUserOperation", [entryPoint]],
+  ["pm_getPaymasterStubData", [entryPoint, chain, policy]],
+  ["pm_getPaymasterData", [entryPoint, chain, policy]],
+]);
+// What it may ask without one.
+const questions = new Set<unknown>([
   "eth_chainId",
-  "eth_estimateUserOperationGas",
-  "eth_sendUserOperation",
   "eth_getUserOperationReceipt",
   "eth_getUserOperationByHash",
   "pimlico_getUserOperationGasPrice",
   "rundler_getUserOperationGasPrice",
-  "pm_getPaymasterStubData",
-  "pm_getPaymasterData",
 ]);
 
-declare const SERVICE_URL: string; // the URL with your key
+const refuse = (status: number) => new Response(null, { status });
 
 export const POST = async (request: Request) => {
-  // Check the session of your user here: you pay for whoever passes.
+  const account = await accountOfSession(request);
+  if (!account) return refuse(401);
+
   // One request per body: `Transport.http` sends no batch unless told to.
-  const body = await request.json();
-  if (!allowed.has(body.method)) return new Response(null, { status: 403 });
+  const body = await request.json().catch(() => null);
+  if (body === null || typeof body !== "object" || Array.isArray(body))
+    return refuse(400);
+
+  const { id, method } = body;
+  let params = Array.isArray(body.params) ? body.params : [];
+  const rest = operations.get(method);
+  if (rest) {
+    const [operation] = params;
+    // a page writes every address with its checksum
+    if (operation?.sender !== Address.checksum(account)) return refuse(403);
+    params = [operation, ...rest];
+  } else if (!questions.has(method)) return refuse(403);
+
   const answer = await fetch(SERVICE_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
   });
   return new Response(answer.body, {
     status: answer.status,
@@ -131,13 +166,17 @@ creates it, and you pay for that too.
 - **You need one URL from outside.** It is that of a service that sends and pays:
   [which one](#what-to-choose).
 - **Keep the passkey on your server.** The browser gives its public key once, when it is made.
-  Nothing in it is secret. Without it, your app cannot find the address of the account again.
+  Nothing in it is secret. Without it, your app cannot find the address of the account again, and
+  `gas.ts` cannot know whose operation it pays for.
 - **Keep what `open` gives, and do not make another at each click.** It knows what it sent: a
   second click waits until the first deposit has created the account.
 - **A passkey is for one domain.** One made on `example.com` signs nothing on another site.
 
-:::caution[You pay for whoever reaches that route]
-Check the session of your user in it, and set limits in the policy of your service.
+:::caution[You pay for whatever a signed-in person does]
+`gas.ts` pays for the account of who is signed in, and for no other. It does not look at what that
+account calls, at how much gas it takes, or at how often. Set limits on gas and on how often in the
+policy of your service: [Pimlico's](https://docs.pimlico.io/guides/how-to/sponsorship-policies) has
+one for each operation and one for each user.
 :::
 
 ## What to choose
@@ -150,7 +189,8 @@ Check the session of your user in it, and set limits in the policy of your servi
 
 ethect is tested with Alto and Rundler, the open source programs behind Pimlico and Alchemy.
 
-Your service may ask which of your policies pays. Say it where you give the service:
+Your service may ask which of your policies pays. For a page, `gas.ts` writes it. On a server, say it
+where you give the service:
 
 ```ts {8}
 import type { Redacted } from "effect";
@@ -291,8 +331,10 @@ the same values.
 A service can lose what it was given and tell nobody: the wait then has no end. Give each one an
 `Effect.timeout`. When it ends, say "this may still go through".
 
-When it was the first deposit of the person, the next ones wait for it, and are refused after two
-minutes. If the balance shows that nothing moved, they reload the page and deposit again.
+When it was the first deposit of the person, the next ones wait for it. If nobody can say whether
+the service has it, each of them gives it to the service again first: it is the same operation, and
+runs once. After two minutes they are refused, and nothing of them was sent. If the balance shows
+that nothing moved, the person reloads the page and deposits again.
 :::
 
 To act on one refusal, as "add some ETH", read its reason with
