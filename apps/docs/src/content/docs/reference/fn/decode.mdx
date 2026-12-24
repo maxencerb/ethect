@@ -81,7 +81,7 @@ The bytes a node returned for a call of the function.
 - **The decoder is as strict as Solidity.** Data that is too short, an offset past the end, a
   `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/errors/abi-error/). Bytes
   after the last value are ignored. See [`Abi.decode`](/reference/abi/decode/#behavior).
-- **The other way is [`Fn.encodeOutput`](/reference/fn/#encodeoutput)**, for a test that answers a
+- **The other way is [`Fn.encodeOutput`](/reference/fn/encode-output/)**, for a test that answers a
   call itself.
 - **It does not read revert data.** That is [`Err.decode`](/reference/err/decode/).
 - **It does not read calldata.** That is [`Fn.decodeCall`](/reference/fn/decode-call/).

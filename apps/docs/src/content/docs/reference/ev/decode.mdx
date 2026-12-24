@@ -117,7 +117,7 @@ The logs, as a node sends them: those of a [receipt](/rpc/types/receipt/), or th
 - **A log a reorg took back is kept**, with `log.removed` set.
 - **A log is given to the first event it decodes as.** The same event twice in a list, or
   under two keys, gets each log once.
-- **The other way is [`Ev.encode`](/reference/ev/#encode)**: the topics and the data of an event.
+- **The other way is [`Ev.encode`](/reference/ev/encode/)**: the topics and the data of an event.
 - **Nothing throws.** A class that is no event is skipped.
 - **To see why a log is left out**, compare its first topic with the
   [`topic`](/reference/ev/make/#what-an-event-is-known-by) of the event, then the number of

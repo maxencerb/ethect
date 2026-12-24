@@ -143,12 +143,34 @@ const provider = MockProvider.make([
 
 ### Answering a read
 
-A read of a contract is an `eth_call`. [`Fn.encodeOutput`](/reference/fn/#encodeoutput) writes
+A read of a contract is an `eth_call`. [`Fn.encodeOutput`](/reference/fn/encode-output/) writes
 the answer from the value the contract returns.
 
-```ts {9-14}
+```ts {9}
 import { Effect } from "effect";
-import { Address, Call, Eip1193, Erc20, Fn } from "@ethect/core";
+import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { MockProvider } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const provider = MockProvider.make([
+  MockProvider.handler(Eth.call, () => Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC"))),
+]);
+
+const symbol = await Erc20(USDC)
+  .symbol()
+  .pipe(Effect.provide(Eip1193.layer(provider)), Effect.runPromise);
+// "USDC"
+```
+
+`Effect.orDie` says that a value which does not encode is a mistake of the test.
+
+When a test reads several functions, look at the selector the calldata starts with.
+
+```ts {9-13}
+import { Effect } from "effect";
+import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -156,7 +178,6 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const provider = MockProvider.make([
   MockProvider.handler(Eth.call, ({ data = "0x" }) =>
-    // which function is called: calldata starts with its selector
     data.startsWith(Erc20.decimals.selector)
       ? Effect.orDie(Fn.encodeOutput(Erc20.decimals, 6))
       : Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
@@ -165,13 +186,14 @@ const provider = MockProvider.make([
 
 const label = Effect.gen(function* () {
   const symbol = yield* Erc20(USDC).symbol();
-  return `${symbol}, ${yield* Erc20(USDC).decimals()} decimals`;
-}).pipe(Call.unbatched, Effect.provide(Eip1193.layer(provider)));
+  const decimals = yield* Erc20(USDC).decimals();
+  return `${symbol}, ${decimals} decimals`;
+}).pipe(Effect.provide(Eip1193.layer(provider)));
 // "USDC, 6 decimals"
 ```
 
-`Effect.orDie` says that a value which does not encode is a mistake of the test. `Call.unbatched`
-sends each read as a call of its own: reads made together would come as one call to Multicall3.
+Reads made together with [`Call.all`](/reference/call/all/) reach the mock as one call to
+Multicall3. Add [`Call.unbatched`](/reference/call/options/) to get one call for each.
 
 ### Failing
 
@@ -196,7 +218,7 @@ const reverting = MockProvider.handler(Eth.call, () =>
 
 `Eth.call` fails with an [`RpcError`](/reference/errors/rpc-error/) with the reason that code
 has, here `ExecutionReverted` with its `data`. A read of a function that declares `Paused` fails
-with it. [`Err.encode`](/reference/err/#encode) writes the data of any error, a
+with it. [`Err.encode`](/reference/err/encode/) writes the data of any error, a
 `require` with a message too.
 
 ### Anything else

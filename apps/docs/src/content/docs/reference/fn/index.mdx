@@ -43,7 +43,7 @@ const program = Effect.gen(function* () {
 | [`Fn.firstOf(functions, options?)`](/reference/fn/first-of/) | function | Several functions that give the same information, read as one: the answer of the first that answers. |
 | [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
 | [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
-| [`Fn.encodeOutput(fn, output)`](#encodeoutput) | function | The bytes a node answers when the function returned `output`: `Fn.decode` the other way. |
+| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decode` the other way. |
 | [`Fn.decodeCall(functions, data)`](/reference/fn/decode-call/) | function | Which function calldata calls, and with what. |
 | [`Fn.Called`](/reference/fn/decode-call/#called) | type | A call read back: `name`, `fn` and `args`. |
 | [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
@@ -158,40 +158,6 @@ const short = transfer(TO);
 
 A payable function takes no `{ value }` argument: the value is the call's,
 [`Tx.value`](/reference/tx/options/#value).
-
-## encodeOutput
-
-Gives the bytes a node answers when a call of the function returned a value: `Fn.decode` the
-other way. For a test that answers `eth_call` itself, or a gateway of offchain lookups.
-
-```ts {7,12}
-import { Effect } from "effect";
-import { Abi, Erc20, Fn } from "@ethect/core";
-
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
-  // several values: an object of them, as a read gives
-  outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
-});
-
-const answers = Effect.gen(function* () {
-  const balance = yield* Fn.encodeOutput(Erc20.balanceOf, 7n); // "0x0000…0007"
-  const reserves = yield* Fn.encodeOutput(getReserves, { reserve0: 5n, reserve1: 8n });
-  return { balance, reserves };
-});
-```
-
-- **Parameters:** `fn`, the function itself, and `output`, a value of the type a read of it gives.
-- **Returns:** `Effect<Hex.Hex, AbiError | F>`. It needs no service. `F` is what the
-  [types of your own](/reference/abi/#abimaporfail) of its outputs fail with.
-- **The calldata of a call is [`Fn.encode`](/reference/fn/encode/).** That one takes the arguments,
-  and this one what comes back.
-- **A function that returns nothing answers `0x`.** Its `output` is `undefined`. For a function of
-  [`Fn.optional`](/reference/fn/optional/), `0x` is `None`.
-- **A function of [`Fn.firstOf`](/reference/fn/first-of/) answers as one of its functions**: the
-  first that can return the value.
-
-See [a mock that answers `eth_call`](/reference/testing/mock-provider/#answering-a-read).
 
 ## Mutability
 

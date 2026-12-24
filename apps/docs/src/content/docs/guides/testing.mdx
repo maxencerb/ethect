@@ -122,7 +122,7 @@ asked. For what a wallet over a node does not cover:
 | to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
 | the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
 | an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
-| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/#encodeoutput), [`Err.encode`](/reference/err/#encode) and [`Ev.encode`](/reference/ev/#encode): the bytes, from the values. See [answering a read](/reference/testing/mock-provider/#answering-a-read) |
+| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/encode-output/), [`Err.encode`](/reference/err/encode/) and [`Ev.encode`](/reference/ev/encode/): the bytes, from the values. See [answering a read](/reference/testing/mock-provider/#answering-a-read) |
 
 ## Wallets as they are
 

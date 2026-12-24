@@ -29,7 +29,7 @@ const transfers = (receipt: Receipt.Receipt) =>
 | --- | --- | --- |
 | [`Ev.make(name, fields)`](/reference/ev/make/) | function | An event: a class to extend. Its `indexed` fields are those marked with `Abi.indexed`. |
 | [`Ev.decode(events, logs)`](/reference/ev/decode/) | function | Decodes logs in one pass: as one list in the order of the logs, or sorted by event when given a record. |
-| [`Ev.encode(event, fields)`](#encode) | function | The `topics` and the `data` of the log of an event: `Ev.decode` the other way. |
+| [`Ev.encode(event, fields)`](/reference/ev/encode/) | function | The `topics` and the `data` of the log of an event: `Ev.decode` the other way. |
 | [`Ev.logs(events, filter?)`](/reference/ev/logs/) | function | Past events, in one array. |
 | [`Ev.watch(events, options?)`](/reference/ev/watch/) | function | Events as they happen, as a `Stream`. With `fromBlock`, the past ones first. |
 | [`Ev.pages(events, options?)`](/reference/ev/pages/) | function | Past then live, one range of blocks at a time. Each page says where it ends. |
@@ -47,45 +47,6 @@ const transfers = (receipt: Receipt.Receipt) =>
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | type | What the indexed fields of the events fail with when a filter is encoded: the errors of their [types of your own](/reference/abi/#abimaporfail), `never` for the others. |
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `events`. |
-
-## encode
-
-Gives the topics and the data of the log a contract writes when it emits an event: `Ev.decode`
-the other way. For a test of code that reads logs, with a log of its own.
-
-```ts {7}
-import { Effect } from "effect";
-import { type Address, Erc20, Ev, Hash } from "@ethect/core";
-import type { Log } from "@ethect/core/rpc";
-
-const transferOf = (token: Address.Address, from: Address.Address, to: Address.Address) =>
-  Effect.gen(function* () {
-    const { topics, data } = yield* Ev.encode(Erc20.Transfer, { from, to, value: 7n });
-    // where the log is: the test decides
-    const log: Log.Log = {
-      address: token,
-      topics,
-      data,
-      blockNumber: 1n,
-      blockHash: Hash.keccak256Utf8("a block"),
-      transactionHash: Hash.keccak256Utf8("a transaction"),
-      transactionIndex: 0,
-      logIndex: 0,
-      removed: false,
-    };
-    return Ev.decode(Erc20.Transfer, [log]); // one Transfer, with `value: 7n`
-  });
-```
-
-- **Parameters:** `event`, a class of [`Ev.make`](/reference/ev/make/), and `fields`, one value for
-  each of its fields. The instance of a decoded event is taken as it is.
-- **Returns:** `Effect<{ topics, data }, AbiError>`. It needs no service.
-- **An indexed `string`, `bytes`, list or struct is given as its hash**, as a decoded event holds
-  it: `Hash.keccak256Utf8("alice")`. The contract stores nothing else of it.
-- **A value its type refuses fails with an `AbiError`.** So does one a
-  [type of your own](/reference/abi/#abimaporfail) refuses: its reason is in the message.
-- **The topics of a filter are not this.** [`Ev.logs`](/reference/ev/logs/) and `Ev.watch` encode
-  theirs from `args`.
 
 ## Under the hood
 

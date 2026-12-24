@@ -91,7 +91,7 @@ The revert data.
 
 ## Behavior
 
-- **The other way is [`Err.encode`](/reference/err/#encode)**: the revert data of an error.
+- **The other way is [`Err.encode`](/reference/err/encode/)**: the revert data of an error.
 - **It never fails and never throws.** It is a plain function, not an effect.
 - **Data that has the selector of an error and does not decode is a `Revert.Unknown`.** The
   same goes for an `Error(string)` or a `Panic(uint256)` whose data is cut short.

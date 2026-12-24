@@ -5,6 +5,7 @@ import {
   type Address,
   Call,
   Contract,
+  type Err,
   type Ev,
   Fn,
   type Hex,
