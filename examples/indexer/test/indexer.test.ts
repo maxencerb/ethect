@@ -1,7 +1,8 @@
 import { assert, layer } from "@effect/vitest";
+import { Effect } from "effect";
 import { Erc20, Transport, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
-import { Effect } from "effect";
+import { deployToken, eventually } from "@ethect/examples-devnet";
 import { Indexer } from "../src/Indexer.ts";
 import type { Source } from "../src/source.ts";
 import { Store } from "../src/Store.ts";
@@ -9,7 +10,6 @@ import {
   ALICE,
   amountsBecome,
   BOB,
-  eventually,
   first,
   indexing,
   mint,
@@ -75,8 +75,10 @@ layer(TwoChains, { buildPerTest: true, excludeTestServices: true })("the indexer
   it.effect("keeps two chains apart, at the same address", () =>
     Effect.gen(function* () {
       const one = yield* token.pipe(Transport.on(first));
-      const two = { ...(yield* token.pipe(Transport.on(second))), chainId: second.id };
-      assert.strictEqual(one.address, two.address);
+      const { fromBlock } = yield* deployToken("Other", "OTHER", 6, one.address).pipe(
+        Transport.on(second),
+      );
+      const two = { ...one, chainId: second.id, fromBlock };
       yield* mint(one, ALICE, 1n).pipe(Transport.on(first));
       yield* mint(two, ALICE, 2n).pipe(Transport.on(second));
 

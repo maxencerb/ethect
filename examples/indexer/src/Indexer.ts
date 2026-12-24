@@ -1,6 +1,6 @@
+import { Context, Effect, Layer, Ref, Result, Schedule, Stream } from "effect";
 import { Block, Call, Erc20, Ev, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-import { Context, Effect, Layer, Ref, Result, Schedule, Stream } from "effect";
 import { events, label, type Page, type Source } from "./source.ts";
 import { Store } from "./Store.ts";
 
@@ -85,10 +85,12 @@ const make = (sources: ReadonlyArray<Source>) =>
           return Ev.pages(events, { address: source.address, fromBlock });
         }),
       ).pipe(
+        // Before the retry: a page that could not be saved is read again, as one that was not read.
+        Stream.mapEffect((page) => save(source, page)),
         Transport.on(source.chainId),
         Stream.tapError(explain(source)),
         Stream.retry(patiently),
-        Stream.runForEach((page) => save(source, page)),
+        Stream.runDrain,
       );
 
     const followHead = (source: Source) =>

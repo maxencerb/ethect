@@ -1,18 +1,21 @@
-import { Address } from "@ethect/core";
-import { BigDecimal, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
+import { Address } from "@ethect/core";
 import { Indexer } from "./Indexer.ts";
 import { Store } from "./Store.ts";
 
+// `NumberFromString` alone takes `1.5`, and makes NaN of `abc`.
+const Int = Schema.NumberFromString.pipe(Schema.check(Schema.isInt()));
+
 /** `21000000:14`: the block and the log index of the last row of the page before. */
-const Place = Schema.TemplateLiteralParser([Schema.NumberFromString, ":", Schema.NumberFromString]);
+const Place = Schema.TemplateLiteralParser([Int, ":", Int]);
 
 const ListParams = Schema.Struct({
-  chain: Schema.NumberFromString,
+  chain: Int,
   contract: Schema.optionalKey(Address.schema),
   account: Schema.optionalKey(Address.schema),
   before: Schema.optionalKey(Place),
-  limit: Schema.NumberFromString.pipe(
+  limit: Int.pipe(
     Schema.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
     Schema.withDecodingDefaultKey(Effect.succeed("50")),
   ),
@@ -26,6 +29,16 @@ const listParams = Effect.map(
     before: before && { block: before[0], logIndex: before[2] },
   }),
 );
+
+// Until the library writes amounts: `BigDecimal.format` gives `1.5e+0` for one with 16 decimals.
+/** Units as text, every digit: `1500000n` with 6 decimals is `1.5`. */
+const exact = (units: bigint, decimals: number): string => {
+  if (units < 0n) return `-${exact(-units, decimals)}`;
+  const text = units.toString().padStart(decimals + 1, "0");
+  const point = text.length - decimals;
+  const fraction = text.slice(point).replace(/0+$/, "");
+  return fraction ? `${text.slice(0, point)}.${fraction}` : text.slice(0, point);
+};
 
 /** A page of rows, and the `before` that asks for the next one. */
 const page = (
@@ -91,10 +104,7 @@ const balances = Effect.gen(function* () {
       ...balance,
       units: String(units),
       // A token that does not say its decimals has no amount to show: the units are all there is.
-      amount:
-        balance.decimals === null
-          ? null
-          : BigDecimal.format(BigDecimal.make(units, balance.decimals)),
+      amount: balance.decimals === null ? null : exact(units, balance.decimals),
     })),
   );
 });

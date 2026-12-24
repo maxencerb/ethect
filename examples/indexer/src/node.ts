@@ -1,10 +1,10 @@
-import { type Chain, Transport, TransportError } from "@ethect/core";
 import { Effect, type Redacted } from "effect";
+import { type Chain, Transport, TransportError } from "@ethect/core";
 
 /** A node that takes longer has lost the request, or is about to. */
 const LIMIT = "20 seconds";
 
-/** Fails a request the node leaves without an answer, so that it is asked again. */
+// Until `Transport.http` has a time limit: fails a request that the node leaves without an answer.
 const answersInTime = Transport.wrap({
   request: (request, next) =>
     next(request).pipe(
@@ -21,6 +21,6 @@ const answersInTime = Transport.wrap({
     ),
 });
 
-/** A chain, read from the node at `url`. */
-export const node = <C extends Chain.Chain>(chain: C, url: string | Redacted.Redacted<string>) =>
-  chain.pipe(Transport.http(url), answersInTime);
+/** A chain, read from the node at `url`, or from its public node. */
+export const node = (chain: Chain.Chain, url?: string | Redacted.Redacted<string>) =>
+  answersInTime(url ? chain.pipe(Transport.http(url)) : chain);

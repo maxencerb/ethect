@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-node";
-import type { Address, Hash } from "@ethect/core";
 import { Array, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import type { Address, Hash } from "@ethect/core";
 import type { Page, Source } from "./source.ts";
 
 /**

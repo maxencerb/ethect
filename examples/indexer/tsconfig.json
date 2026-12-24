@@ -1,19 +1,4 @@
 {
-  "compilerOptions": {
-    "target": "esnext",
-    "lib": ["es2024"],
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
-    "types": ["node"],
-    "strict": true,
-    "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true,
-    "noUnusedLocals": true,
-    "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "noEmit": true,
-    "skipLibCheck": true
-  },
-  "include": ["contracts", "scripts", "src", "test", "vite.config.ts"]
+  "extends": "../tsconfig.json",
+  "include": ["scripts", "src", "test", "*.config.ts"]
 }

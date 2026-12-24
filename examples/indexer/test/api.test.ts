@@ -1,13 +1,14 @@
 import { assert, layer } from "@effect/vitest";
-import { Transport } from "@ethect/core";
 import { Effect } from "effect";
 import { HttpRouter } from "effect/http";
+import { Transport } from "@ethect/core";
+import { deployToken, eventually } from "@ethect/examples-devnet";
 import { Api } from "../src/api.ts";
 import { Indexer } from "../src/Indexer.ts";
 import { Store } from "../src/Store.ts";
 import {
   ALICE,
-  amountsBecome,
+  BOB,
   first,
   indexing,
   mint,
@@ -20,10 +21,16 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
   it.effect("answers from the database, and says what is wrong with a question", () =>
     Effect.gen(function* () {
       const usdc = yield* token;
+      const { address, fromBlock } = yield* deployToken("Wrapped Ether", "WETH", 18);
+      const weth = { chainId: first.id, address, fromBlock };
+      yield* mint(weth, BOB, 1_500_000_000_000_000_000n);
       for (const value of [1n, 2n, 3n]) yield* mint(usdc, ALICE, value * 1_000_000n);
 
       yield* Effect.gen(function* () {
-        yield* amountsBecome(1_000_000, 2_000_000, 3_000_000);
+        const { transfers } = yield* Store;
+        yield* transfers({ chainId: first.id, limit: 10 }).pipe(
+          eventually((rows) => rows.length === 4),
+        );
         const services = yield* Effect.context<Indexer | Store>();
         const { handler, dispose } = HttpRouter.toWebHandler(Api, { disableLogger: true });
         yield* Effect.addFinalizer(() => Effect.promise(dispose));
@@ -33,13 +40,13 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
             return { status: response.status, body: (await response.json()) as any };
           });
 
-        const { body: page } = yield* get(`/transfers?chain=${first.id}&limit=2`);
+        const { body: page } = yield* get(`/transfers?chain=${first.id}&account=${ALICE}&limit=2`);
         assert.deepStrictEqual(
           page.rows.map((row: any) => row.amount),
           ["3000000", "2000000"],
         );
         const { body: rest } = yield* get(
-          `/transfers?chain=${first.id}&limit=2&before=${page.next}`,
+          `/transfers?chain=${first.id}&account=${ALICE}&limit=2&before=${page.next}`,
         );
         assert.deepStrictEqual(
           rest.rows.map((row: any) => row.amount),
@@ -59,13 +66,22 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
           },
         ]);
 
-        const noChain = yield* get("/transfers");
-        assert.strictEqual(noChain.status, 400);
-        assert.include(noChain.body.error, "chain");
-        const badAccount = yield* get("/balances/0x12");
-        assert.strictEqual(badAccount.status, 400);
-        assert.include(badAccount.body.error, "0x12");
-      }).pipe(Effect.provide(indexing([usdc], yield* temporaryDatabase)));
+        const { body: bobs } = yield* get(`/balances/${BOB}`);
+        assert.strictEqual(bobs[0].amount, "1.5");
+
+        for (const [path, culprit] of [
+          ["/transfers", "chain"],
+          ["/transfers?chain=abc", "chain"],
+          ["/transfers?chain=1&limit=1.5", "limit"],
+          ["/transfers?chain=1&limit=501", "limit"],
+          ["/transfers?chain=1&before=abc:1", "before"],
+          ["/balances/0x12", "0x12"],
+        ] as const) {
+          const { status, body } = yield* get(path);
+          assert.strictEqual(status, 400, path);
+          assert.include(body.error, culprit);
+        }
+      }).pipe(Effect.provide(indexing([usdc, weth], yield* temporaryDatabase)));
     }).pipe(Transport.on(first)),
   );
 });

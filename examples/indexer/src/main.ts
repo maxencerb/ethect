@@ -1,8 +1,8 @@
 import { NodeRuntime } from "@effect/platform-node";
-import { Address, Transport } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Address, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { App } from "./app.ts";
 import { node } from "./node.ts";
 import type { Source } from "./source.ts";
