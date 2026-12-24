@@ -7,7 +7,7 @@ import { Reader } from "../call/Reader.ts";
 import { ask } from "../internal/ask.ts";
 import { register } from "../internal/chain.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
-import { type Connected, connect, isConnected } from "./connector.ts";
+import { type Connected, isConnected, nowhere } from "./connector.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
@@ -35,16 +35,10 @@ export class Chains extends Context.Service<
 export const publicly = (chain: Chain.Any): Connected<HttpClient.HttpClient> => {
   const [url] = chain.rpc.http;
   if (url !== undefined) return Http.http(url)(chain);
-  const none: Layer.Layer<Transport, TransportUnknownChain> = Layer.effectContext(
-    Effect.fail(
-      new TransportUnknownChain({
-        chainId: chain.id,
-        message: `Chain ${chain.id} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
-      }),
-    ),
+  return nowhere(
+    chain,
+    `Chain ${chain.id} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
   );
-  // Its failure is in the type of every layer made of a chain, and of no transport.
-  return connect(chain, none as Layer.Layer<Transport>);
 };
 
 /** The transport of a chain: the one it was given, or the one of its public URL. */

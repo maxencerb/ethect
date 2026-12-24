@@ -172,17 +172,18 @@ const Http = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-A plain string or a `URL` says the URL is not a secret. A `Redacted` one is unwrapped only
-where the request is made, and nothing of it is written anywhere else.
+Give a URL with a key in it as a `Redacted`. It is a secret: nothing of it is written anywhere.
+A plain string or a `URL` is written by its host, in a failure and in a span. A server that
+repeats the key alone, as in `Invalid API key: my-key`, still shows the key of a plain URL.
 
 | | A `string` or a `URL` | A `Redacted<string>` |
 | --- | --- | --- |
-| the `message` of a failure | names the URL | names it `<redacted>`, or `<redacted:label>` when it has a label |
-| the `cause` of a failure | the HTTP client's error, which holds the request | a plain error: the tag of the client's error, and its message without the URL |
-| a body the server answered with (`reason.body`) | as it was sent | without the URL, where the server repeats it |
-| the message of the node's own error | as it was sent | without the URL, where the node repeats it |
-| the HTTP client's span | recorded, with the URL as an attribute | not recorded |
-| the failure, encoded by its [Schema](/reference/errors/transport-error/#as-a-schema) to cross a wire | the URL is in its `message`. The `cause` is never written | nothing of the URL. The `cause` is never written |
+| the `message` of a failure | names it by its host, `rpc.example.com` | names it `<redacted>`, or `<redacted:label>` when it has a label |
+| the `cause` of a failure | a plain error: the tag, the `code` and the message of the HTTP client's error, with the host for the URL | the same, with `<redacted>` for the URL |
+| a body the server answered with (`reason.body`) | with the host, where the server repeats the URL or its path | with `<redacted>`, where the server repeats the URL or a part of it |
+| the message of the node's own error | the same | the same |
+| the span of the request | says the scheme, the host and the port | says `<redacted>`, with the label |
+| the failure, encoded by its [Schema](/reference/errors/transport-error/#as-a-schema) to cross a wire | its host is in its `message`. The `cause` is never written | nothing of the URL. The `cause` is never written |
 
 ```ts {8-10}
 import { Layer, Redacted } from "effect";
@@ -198,10 +199,19 @@ const Http = Transport.layer(
 // a failure says: The HTTP request to <redacted:mainnet> failed
 ```
 
-The URL is looked for as it was given, as a URL parser writes it, and by its parts: the host,
-the path, the query, and each long piece of the path and of the query, which is where a key
-is.
+A secret URL is looked for as it was given, as a URL parser writes it, and by its parts: the
+host, the path, the query, and each long piece of the path and of the query, which is where a
+key is.
 
+A plain URL is looked for by its path, after a host or alone, with the query that follows it.
+
+- **An absent URL is refused by the types.** One typed `any`, as Vite types
+  `import.meta.env.VITE_RPC_URL`, fails the layer of the chain with
+  [`TransportUnknownChain`](/reference/transport/chains/#unknownchain), and the message says
+  what to do. An empty one does too. See
+  [a URL from the environment](/guides/transports/#a-url-from-the-environment).
+- **A URL needs its `https://`, or `http://`.** Without it the layer fails in the same way,
+  before anything is sent. In a page, a path such as `/rpc` is a URL of your own site.
 - **The `data` of a node's error is passed on as it is.** It holds the bytes of a revert,
   which no text is taken out of.
 - **What you add to the `HttpClient` yourself still sees the request.** A client that logs
@@ -216,6 +226,7 @@ is.
 | `batch` | `{ window?, maxSize? }` | no batching | Sends the calls made within `window` of each other as one JSON-RPC batch. |
 | `batch.window` | a `Duration` input, such as `"10 millis"` | the current tick | How long calls are collected before the batch leaves. |
 | `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |
+| `traceHeaders` | `boolean` | `false` | Whether a request carries the trace it is part of, in the headers `traceparent` and `b3`. For a node of your own that records traces. A batch carries the trace of its first call. |
 
 ```ts {7}
 import { Layer } from "effect";
@@ -232,10 +243,26 @@ const Http = Transport.layer(anvil.pipe(node)).pipe(Layer.provide(FetchHttpClien
 
 Pass `batch: {}` for the defaults. Without `batch`, every call is a request of its own.
 
+A node of your own that records traces is sent the trace of each request:
+
+```ts {2}
+import { Transport } from "@ethect/core";
+const traced = Transport.http("http://10.0.0.7:8545", { traceHeaders: true });
+```
+
+Leave `traceHeaders` out for a node you do not run. From a page, a browser first asks the node
+whether it takes these headers. The public nodes of Ethereum, Base and Optimism say no, and the
+request is not sent.
+
 ## Behavior
 
-- **One POST per call**, with `Content-Type: application/json`. With `batch`, one POST per
-  batch, and the body is a JSON array even when the batch holds one call.
+- **One POST per call**, with `Content-Type: application/json` and no other header of its own.
+  `HttpClient.TracerPropagationEnabled` has no effect here: use `traceHeaders`. With `batch`,
+  one POST per batch, and the body is a JSON array even when the batch holds one call.
+- **A span per request**, named `POST` and inside the span of the call. It has the attributes
+  `http.request.method`, `server.address` and `http.response.status_code`, and `url.scheme` and
+  `server.port` for a URL that is no secret. A status of 400 or more fails it. It takes the
+  place of the span of the HTTP client, which holds the URL.
 - **Ids count up from 0** for each transport that is built.
 - **An error status can still be an answer.** When a response has a non-2xx status and its
   body is a JSON-RPC response, the body is used: a `429` that carries a JSON-RPC error fails
@@ -254,8 +281,8 @@ Pass `batch: {}` for the defaults. Without `batch`, every call is a request of i
 - **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
 - **No timeout.** Interrupting the call, for example with `Effect.timeout`, aborts the HTTP
   request.
-- **A secret URL is never written.** With a `Redacted` URL, no failure, log or span of the
-  transport holds it: see [`url`](#url).
+- **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure,
+  log or span of the transport holds anything of it: see [`url`](#url).
 - **A member of a merged transport is named by its host.** In
   [`Transport.custom`](/reference/transport/fallback/#custom), the `name` of this transport is
   the host of its URL, and `<redacted>` for a secret one.
@@ -271,6 +298,10 @@ Their `reason` says which:
 | `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status` and `body`. |
 | `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`. |
 | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |
+
+The `cause` of an `Unreachable` holds what the system said, such as `ECONNREFUSED` for a local
+node that was not started. In a page, `Unreachable` is also what a request blocked by the
+browser fails with. The reason is in the browser's console only.
 
 A JSON-RPC error in the answer is an [`RpcError`](/reference/errors/rpc-error/), as on every
 transport.

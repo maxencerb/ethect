@@ -1,3 +1,4 @@
+import { type AddressInfo, createServer } from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -13,6 +14,10 @@ const host = `${marker}.node.test`;
 const path = `/v2/${marker}?apikey=${marker}`;
 const httpUrl = `http://${host}:8545${path}`;
 const wsUrl = `ws://${host}:8546${path}`;
+
+// The same, as a program that does not know better writes them: the key is in the path.
+const plainHttpUrl = `http://node.test:8545${path}`;
+const plainWsUrl = `ws://node.test:8546${path}`;
 
 // What a runtime fails a request with when nobody listens: the host is in its last cause.
 const nobodyListens = () =>
@@ -42,6 +47,15 @@ const overHttp = (
   Effect.provide(
     alone(Transport.http(url, options)).pipe(Layer.provide(MockHttp.make(respond).layer)),
   );
+
+/** A port of this machine that was free a moment ago: nobody listens there. */
+const closedPort = Effect.callback<number>((resume) => {
+  const server = createServer();
+  server.listen(0, () => {
+    const { port } = server.address() as AddressInfo;
+    server.close(() => resume(Effect.succeed(port)));
+  });
+});
 
 describe("a secret URL stays secret, over HTTP", () => {
   it.effect.each(Object.entries(httpFailures))("failed by %s", ([, respond]) =>
@@ -102,7 +116,11 @@ describe("a secret URL stays secret, over HTTP", () => {
         cause: {
           _tag: "TypeError",
           message: "fetch failed",
-          cause: { _tag: "Error", message: "getaddrinfo ENOTFOUND <redacted:mainnet>" },
+          cause: {
+            _tag: "Error",
+            code: "ENOTFOUND",
+            message: "getaddrinfo ENOTFOUND <redacted:mainnet>",
+          },
         },
       });
       // and so are the causes under it, down to what the system said
@@ -130,28 +148,94 @@ describe("a secret URL stays secret, over HTTP", () => {
     }),
   );
 
-  it.effect("the client records no span for its requests", () =>
+  it.effect("its requests have a span, which says nothing of it", () =>
     Effect.gen(function* () {
       const seen = yield* observed(Eth.chainId()).pipe(
-        overHttp(Redacted.make(httpUrl), httpFailures["a 500"]),
+        overHttp(Redacted.make(httpUrl, { label: "mainnet" }), httpFailures["a 500"]),
       );
-      // the span of the call is there, and the client's, which is named by the URL, is not
-      assert.include(seen.spans, "eth_chainId");
-      assert.notInclude(seen.spans, "http.request.method");
+      assertSealed(seen);
+      assert.include(seen.spans, "http.request.method");
+      assert.include(seen.spans, "<redacted:mainnet>");
     }),
   );
 
-  it.effect("the same URL as a plain string is not a secret: it is written as before", () =>
+  it.effect.each(Object.entries(httpFailures))(
+    "a plain URL is its host, failed by %s",
+    ([, respond]) =>
+      Effect.gen(function* () {
+        const seen = yield* observed(Eth.chainId()).pipe(overHttp(plainHttpUrl, respond));
+        // neither the failure nor a span holds the path or the query
+        for (const text of [seen.written, seen.logs, seen.spans]) assert.notInclude(text, path);
+        assert.include(seen.spans, "node.test");
+      }),
+  );
+
+  it.effect("a plain URL is named by its host, in the message and in the cause", () =>
     Effect.gen(function* () {
-      const seen = yield* observed(Eth.chainId()).pipe(
-        overHttp(httpUrl, httpFailures["nobody listening"]),
+      const refused = yield* observed(Eth.chainId()).pipe(
+        overHttp(plainHttpUrl, () => Effect.fail(new TypeError(`Failed to fetch ${plainHttpUrl}`))),
       );
-      assert.strictEqual(seen.error.message, `The HTTP request to ${httpUrl} failed`);
-      // the client's own error is the cause, and its span is recorded: the test would see a leak
-      assert.include(seen.written, `POST ${httpUrl}`);
-      assert.include(seen.logs, marker);
-      assert.include(seen.spans, "http.request.method");
-      assert.include(seen.spans, marker);
+      assert.strictEqual(refused.error.message, "The HTTP request to node.test:8545 failed");
+      assert.deepStrictEqual(JSON.parse(JSON.stringify(refused.error)).cause, {
+        _tag: "HttpClientError",
+        message: "Transport error (POST node.test:8545)",
+        cause: { _tag: "TypeError", message: "Failed to fetch node.test:8545" },
+      });
+
+      const status = yield* observed(Eth.chainId()).pipe(
+        overHttp(plainHttpUrl, httpFailures["a 500"]),
+      );
+      assert.strictEqual(status.error.message, "node.test:8545 answered with HTTP status 500");
+      assert.deepStrictEqual(status.error._tag === "TransportError" && status.error.reason, {
+        _tag: "HttpStatus",
+        status: 500,
+        body: "Cannot POST node.test:8545",
+      });
+    }),
+  );
+
+  it.effect("a word of the path of a plain URL is a word like another", () =>
+    Effect.gen(function* () {
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp("https://node.test/rpc/ethereum", (body) =>
+          Effect.succeed(MockHttp.json(MockHttp.error(body, -32000, "ethereum is syncing"))),
+        ),
+      );
+      assert.strictEqual(error.message, "ethereum is syncing");
+    }),
+  );
+
+  it.effect("a piece of its path said decoded is not left", () =>
+    Effect.gen(function* () {
+      const encoded = `https://node.test/v2/${encodeURIComponent(`${marker} of mine`)}`;
+      const seen = yield* observed(Eth.chainId()).pipe(
+        overHttp(Redacted.make(encoded), (body) =>
+          Effect.succeed(
+            MockHttp.json(MockHttp.error(body, -32000, `Unknown key ${marker} of mine`)),
+          ),
+        ),
+      );
+      assertSealed(seen);
+      assert.strictEqual(seen.error.message, "Unknown key <redacted>");
+    }),
+  );
+
+  // Node tries each address of `localhost`, and its failure says nothing but in its `errors`.
+  it.live("says ECONNREFUSED where no node was started, on localhost", () =>
+    Effect.gen(function* () {
+      const port = yield* closedPort;
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        Effect.provide(
+          alone(Transport.http(`http://localhost:${port}`)).pipe(
+            Layer.provide(FetchHttpClient.layer),
+          ),
+        ),
+      );
+      assert.strictEqual(error.message, `The HTTP request to localhost:${port} failed`);
+      const causes: Array<any> = [];
+      for (let at: any = error; at !== undefined; at = at.cause) causes.push(at);
+      assert.strictEqual(causes.at(-1).code, "ECONNREFUSED");
+      assert.include(causes.at(-1).message, "connect ECONNREFUSED");
     }),
   );
 
@@ -175,6 +259,116 @@ describe("a secret URL stays secret, over HTTP", () => {
 const sent = (schema: Schema.Codec<any, any>, error: unknown): string =>
   JSON.stringify(Schema.encodeUnknownSync(schema)(error));
 
+describe("a plain URL is its host, where a text repeats it", () => {
+  const key = "k3y-S3cr3t-12345";
+  const url = `https://rpc.example.com/v2/${key}?apikey=${key}&sig=${key}`;
+  const at = "rpc.example.com";
+
+  it.effect.each([
+    // what it is found by: its path, after a host
+    ["as it was given", url, `fetch ${url}`, `fetch ${at}`],
+    ["in brackets", url, `Transport error (POST ${url})`, `Transport error (POST ${at})`],
+    ["with a query of another client", url, `${url.split("?")[0]}?apikey=${key}&sig=REDACTED`, at],
+    ["with its port", url, `https://rpc.example.com:443/v2/${key}?a=1 is down`, `${at} is down`],
+    ["on another host", url, `sent on to https://eu.example.com/v2/${key}`, `sent on to ${at}`],
+    [
+      "with no scheme",
+      url,
+      `connect to rpc.example.com/v2/${key} failed`,
+      `connect to ${at} failed`,
+    ],
+    [
+      "with a password",
+      `https://me:${key}@rpc.example.com/v2/${key}`,
+      `at https://me:${key}@rpc.example.com/v2/${key}`,
+      `at ${at}`,
+    ],
+    ["in capitals", url, `HTTPS://RPC.EXAMPLE.COM/V2/${key.toUpperCase()}`, at],
+    ["in a text of JSON", url, `https:\\/\\/rpc.example.com\\/v2\\/${key}`, at],
+    ["in a text of HTML", url, `<a href="${url.replaceAll("&", "&amp;")}">`, `<a href="${at}">`],
+    // its path alone
+    ["its path", url, `Cannot POST /v2/${key}`, `Cannot POST ${at}`],
+    ["its path and its query", url, `Cannot POST /v2/${key}?apikey=${key}.`, `Cannot POST ${at}`],
+    ["its path, at the start", url, `/v2/${key}: not found`, `${at}: not found`],
+    ["its path, with more after it", url, `no route /v2/${key}/eth`, `no route ${at}/eth`],
+    [
+      "its path, with its last slash",
+      `https://${at}/v2/${key}/`,
+      `GET /v2/${key}/ HTTP/1.1`,
+      `GET ${at} HTTP/1.1`,
+    ],
+    ["its path, without its last slash", `https://${at}/v2/${key}/`, `GET /v2/${key}`, `GET ${at}`],
+    ["its path, decoded", `https://${at}/v2/my%20long%20key`, "GET /v2/my long key", `GET ${at}`],
+    // a URL whose key is in its query, and one with none
+    [
+      "a query on no path",
+      `https://${at}?apikey=${key}`,
+      `https://${at}/?apikey=${key}, or /?apikey=${key}`,
+      `${at} or ${at}`,
+    ],
+    [
+      "a password on no path",
+      `https://me:${key}@${at}`,
+      `https://me:${key}@${at}/ is refused`,
+      `${at} is refused`,
+    ],
+    ["a page of the same host", `https://${at}`, `see https://${at}/docs`, `see ${at}/docs`],
+    // what is left as it is
+    [
+      "the link of a provider",
+      `https://rpc.ankr.com/`,
+      "on https://www.ankr.com/rpc/ and /rpc",
+      undefined,
+    ],
+    [
+      "the end of another path",
+      "https://rpc.sentio.xyz/mainnet",
+      "sepolia/mainnet, or mainnet",
+      undefined,
+    ],
+    [
+      "a longer path",
+      "https://rpc.sentio.xyz/mainnet",
+      "no /mainnet-2 and no /mainnets",
+      undefined,
+    ],
+    ["its key alone", url, `Invalid API key: ${key}`, undefined],
+    ["a host that is a word", "http://rpc:8545", "rpc error: rpc 1/2 is down", undefined],
+  ] as const)("%s", ([, given, said, written]) =>
+    Effect.gen(function* () {
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(given, (body) =>
+          Effect.succeed(MockHttp.json(MockHttp.error(body, -32000, said))),
+        ),
+      );
+      assert.strictEqual(error.message, written ?? said);
+    }),
+  );
+
+  it.effect("reads a long answer once, and a batch of a thousand calls as one", () =>
+    Effect.gen(function* () {
+      let looked = 0;
+      const page = `<html>${"0123456789abcdef".repeat(1000)} /v2/${key}</html>`;
+      // the text of the failure, read by nobody but the seal
+      const answered = {
+        toString: () => (looked++, page),
+      };
+      const seen = yield* Effect.all(
+        Array.from({ length: 1000 }, () => Effect.flip(Eth.chainId())),
+        { concurrency: "unbounded" },
+      ).pipe(
+        overHttp(url, () => Effect.succeed(new Response(String(answered), { status: 502 })), {
+          batch: {},
+        }),
+      );
+      assert.strictEqual(looked, 1);
+      // every call of the batch has the one failure
+      assert.strictEqual(new Set(seen).size, 1);
+      assert.notInclude(written(seen[0]), key);
+    }),
+  );
+});
+
 describe("a secret URL stays secret, in a failure that crosses a wire", () => {
   it.effect.each(Object.entries(httpFailures))("failed by %s", ([, respond]) =>
     Effect.gen(function* () {
@@ -191,18 +385,18 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
 
   it.effect("the cause of a transport failure is never written", () =>
     Effect.gen(function* () {
-      // a plain URL: the client's error is the cause as it is, the URL and the host in it
       const { error } = yield* observed(Eth.chainId()).pipe(
-        overHttp(httpUrl, httpFailures["nobody listening"]),
+        overHttp(plainHttpUrl, httpFailures["nobody listening"]),
       );
       assert.isTrue(error._tag === "TransportError");
-      assert.include(written((error as TransportError.TransportError).cause), marker);
-      const encoded = Schema.encodeUnknownSync(Transport.Error)(error);
-      assert.isFalse("cause" in encoded);
-      // the URL is in the message, as a plain URL is, and nowhere else
-      const { message, ...rest } = encoded as { readonly _tag: string; readonly message: string };
-      assert.include(message, marker);
-      assert.notInclude(JSON.stringify(rest), marker);
+      // the cause says the host the system looked for, and is left out
+      assert.include(written((error as TransportError.TransportError).cause), "ENOTFOUND");
+      const encoded: unknown = Schema.encodeUnknownSync(Transport.Error)(error);
+      assert.deepStrictEqual(encoded, {
+        _tag: "TransportError",
+        reason: { _tag: "Unreachable" },
+        message: "The HTTP request to node.test:8545 failed",
+      });
 
       // a cause that holds a secret, under a message that does not
       const planted = new TransportError.TransportError({
@@ -332,12 +526,14 @@ describe("a secret URL stays secret, over WebSocket", () => {
     }),
   );
 
-  it.effect("the same URL as a plain string is not a secret: its failures are the socket's", () =>
-    Effect.gen(function* () {
-      const seen = yield* observed(Eth.chainId()).pipe(overWebSocket(wsUrl, "drops"));
-      assert.include(seen.written, `No upstream for ${wsUrl}`);
-      assert.include(seen.logs, marker);
-    }),
+  it.effect.each(["drops", "throws"] as const)(
+    "a plain URL is its host, in the failure of a socket that %s",
+    (behaviour) =>
+      Effect.gen(function* () {
+        const seen = yield* observed(Eth.chainId()).pipe(overWebSocket(plainWsUrl, behaviour));
+        assertSealed(seen);
+        assert.include(seen.written, "node.test:8546");
+      }),
   );
 
   it.live("a real connection that nobody accepts", () =>

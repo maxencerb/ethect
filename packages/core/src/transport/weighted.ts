@@ -1,7 +1,7 @@
 import { Effect, Random } from "effect";
 import { merged } from "./merged.ts";
 import { retrying } from "./retrying.ts";
-import type { Connector, Member, Needs, Provides, Retrying } from "./Transport.ts";
+import type { Connector, Member, Needs, ProvidesSome, Retrying } from "./Transport.ts";
 
 /**
  * Several transports for one chain, each with a weight: a request goes to a member drawn at
@@ -28,7 +28,7 @@ import type { Connector, Member, Needs, Provides, Retrying } from "./Transport.t
 export const weighted = <const Members extends ReadonlyArray<Connector<any, any>>>(
   members: { readonly [K in keyof Members]: readonly [connector: Members[K], weight: number] },
   options?: Retrying,
-): Connector<Needs<ReturnType<Members[number]>>, Provides<ReturnType<Members[number]>>> => {
+): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> => {
   const pairs = members as ReadonlyArray<readonly [Connector<any, any>, number]>;
   // A weight that is no positive number counts for nothing.
   const weights = pairs.map(([, weight]) => (weight > 0 && Number.isFinite(weight) ? weight : 0));
