@@ -4,7 +4,7 @@
  * `effect`.
  */
 import { Effect, Result } from "effect";
-import { typed } from "../internal/quoted.ts";
+import { quoted } from "../internal/quoted.ts";
 import { AmountError } from "./errors.ts";
 
 export { AmountError as Error } from "./errors.ts";
@@ -35,9 +35,6 @@ const trimmedEnd = (digits: string): string => {
 /** How much of a text a message quotes. */
 const QUOTED = 40;
 
-/** A text as a message quotes it. */
-const quoted = (text: string): string => typed(text, QUOTED);
-
 // digits, with one point at most: `1`, `1.5`, `1.` and `.5`. A point alone is told apart after
 const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;
 
@@ -56,16 +53,22 @@ export const parseResult = (text: string, decimals: number): Result.Result<bigin
   if (trimmed === "") return refused("Empty", "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
   if (whole === "" && written === "") {
-    return refused("NotANumber", `Expected an amount such as 1250.5, got ${quoted(trimmed)}`);
+    return refused(
+      "NotANumber",
+      `Expected an amount such as 1250.5, got ${quoted(trimmed, QUOTED)}`,
+    );
   }
   if (sign === "-")
-    return refused("Negative", `Expected an amount with no minus sign, got ${quoted(trimmed)}`);
+    return refused(
+      "Negative",
+      `Expected an amount with no minus sign, got ${quoted(trimmed, QUOTED)}`,
+    );
   // zeros at the end take no place: 1.50 is an amount of a token of one decimal
   const fraction = trimmedEnd(written);
   return fraction.length > decimals
     ? refused(
         "TooManyDecimals",
-        `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${quoted(trimmed)}`,
+        `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${quoted(trimmed, QUOTED)}`,
       )
     : Result.succeed(BigInt(`${whole}${fraction.padEnd(decimals, "0")}`));
 };

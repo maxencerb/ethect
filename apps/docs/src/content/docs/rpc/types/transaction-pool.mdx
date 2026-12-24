@@ -24,12 +24,12 @@ waits for an earlier nonce of its sender.
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `TransactionPool.statusSchema` | `TransactionPool.Status` | how many transactions each part holds | [`Txpool.status`](/rpc/txpool/#status) |
-| `TransactionPool.schema` | `TransactionPool.TransactionPool` | every transaction, by sender then by nonce | [`Txpool.content`](/rpc/txpool/#content) |
-| `TransactionPool.fromSchema` | `TransactionPool.From` | the transactions of one sender, by nonce | [`Txpool.contentFrom`](/rpc/txpool/#contentfrom) |
-| `TransactionPool.inspectSchema` | `TransactionPool.Inspect` | every transaction as a line of text, by sender then by nonce | [`Txpool.inspect`](/rpc/txpool/#inspect) |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `TransactionPool.statusSchema`, `TransactionPool.Status` | how many transactions each part holds | [`Txpool.status`](/rpc/txpool/#status) |
+| `TransactionPool.schema`, `TransactionPool.TransactionPool` | every transaction, by sender then by nonce | [`Txpool.content`](/rpc/txpool/#content) |
+| `TransactionPool.fromSchema`, `TransactionPool.From` | the transactions of one sender, by nonce | [`Txpool.contentFrom`](/rpc/txpool/#contentfrom) |
+| `TransactionPool.inspectSchema`, `TransactionPool.Inspect` | every transaction as a line of text, by sender then by nonce | [`Txpool.inspect`](/rpc/txpool/#inspect) |
 
 Import a type to name it in your own signatures.
 

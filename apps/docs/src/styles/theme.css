@@ -207,7 +207,10 @@ body {
   margin-top: 0.5rem;
 }
 
-.sl-markdown-content li > * + :is(p, ul, ol, blockquote, table, .expressive-code, starlight-tabs) {
+.sl-markdown-content
+  li
+  > *
+  + :is(p, ul, ol, blockquote, .table-scroll, .expressive-code, starlight-tabs) {
   margin-top: 0.75rem;
 }
 
@@ -313,6 +316,18 @@ main pre {
   color: var(--ethect-heading);
 }
 
+/* Lines folded at the top or at the end of a block: the toggle takes the place of the padding
+   there, or an empty band stands between it and the edge. */
+.expressive-code code > .ec-section:first-child:not([open]) > summary {
+  box-shadow: inset 0 calc(-1 * var(--border-width)) var(--border-color);
+  margin-top: calc(-1 * var(--ec-codePadBlk));
+}
+
+.expressive-code code > .ec-section:last-child:not([open]) > summary {
+  box-shadow: inset 0 var(--border-width) var(--border-color);
+  margin-bottom: calc(-1 * var(--ec-codePadBlk));
+}
+
 /* ── Tabs and code groups ────────────────────────────────────────────────────────────── */
 
 /* A tab set is one bordered unit: the tab bar, then the active panel. */
@@ -390,27 +405,97 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 /* ── Tables ──────────────────────────────────────────────────────────────────────────── */
 
-.sl-markdown-content table:not(:where(.not-content *)) {
-  width: 100%;
-  max-width: 100%;
+/*
+ * `tables.mjs` puts each table of a page inside a `.table-scroll`. The box has the frame and
+ * scrolls. The table fills it, and its columns share the width by what they hold.
+ *
+ * An edge fades while there is more to read behind it. The two lengths below are driven by the
+ * scroll itself: nothing moves them in a box that does not scroll, and there is no fade.
+ */
+@property --table-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --table-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes table-fade-start {
+  from {
+    --table-fade-start: 0px;
+  }
+  to {
+    --table-fade-start: 3rem;
+  }
+}
+
+@keyframes table-fade-end {
+  from {
+    --table-fade-end: 3rem;
+  }
+  to {
+    --table-fade-end: 0px;
+  }
+}
+
+.table-scroll {
+  overflow-x: auto;
   border: 1px solid var(--ethect-border);
   border-radius: var(--ethect-radius);
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .table-scroll {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--table-fade-start),
+      #000 calc(100% - var(--table-fade-end)),
+      transparent
+    );
+    /* The scroll is the clock. The duration is there because the build writes a missing one as
+       zero, and an animation of zero is always at its end. */
+    animation:
+      table-fade-start 1ms linear both,
+      table-fade-end 1ms linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 3rem,
+      calc(100% - 3rem) 100%;
+  }
+}
+
+/* The mask would hide a ring drawn outside the box. */
+.table-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.sl-markdown-content table:not(:where(.not-content *)) {
+  display: table;
+  width: 100%;
+  border-collapse: separate;
   font-size: 0.9375rem;
   line-height: 1.5;
-}
-
-.sl-markdown-content :is(th, td):last-child:not(:where(.not-content *)) {
-  width: 100%;
-}
-
-.sl-markdown-content :is(th, td):not(:last-child, :where(.not-content *)) {
-  min-width: min(12rem, 40vw);
-  width: 1%;
 }
 
 .sl-markdown-content :is(th, td):not(:where(.not-content *)) {
   border-bottom: 1px solid var(--ethect-border);
   padding: 0.625rem 1rem;
+  /* A name stays whole: a column is never narrower than the longest one it holds. */
+  overflow-wrap: break-word;
+}
+
+.sl-markdown-content :is(th, td) code:not(:where(.not-content *)) {
+  overflow-wrap: break-word;
+  box-decoration-break: clone;
+}
+
+.sl-markdown-content :is(th, td):not(:last-child, :where(.not-content *)) {
+  min-width: min(6rem, 30vw);
 }
 
 .sl-markdown-content :is(th:first-child, td:first-child):not(:where(.not-content *)) {
@@ -433,9 +518,9 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 @media (max-width: 49.99rem) {
-  /* The last column usually holds the prose. Without a floor it is squeezed to one word per
-     line on a phone; with one, the table scrolls sideways and its rows stay short. */
-  .sl-markdown-content :is(th, td):last-child:not(:first-child, :where(.not-content *)) {
+  /* The last column usually holds the prose. In a table of three columns or more it keeps a
+     floor on a phone, or it is squeezed to one word per line. Two columns fit as they are. */
+  .sl-markdown-content :is(th, td):last-child:nth-child(n + 3):not(:where(.not-content *)) {
     min-width: min(16rem, 70vw);
   }
 }

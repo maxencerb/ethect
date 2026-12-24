@@ -13,6 +13,7 @@ import {
   Address,
   Call,
   CodecError,
+  Blob,
   Delegation,
   Err,
   Fn,
@@ -105,6 +106,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       message: "The account is at 1",
     }),
     { _tag: "DelegationSkipped", reason: "nonce", authority: BOB, message: "The account is at 1" },
+  ],
+  [
+    Blob.Error,
+    new Blob.Error({ reason: "Kzg", message: "The KZG library failed" }),
+    { _tag: "BlobError", reason: "Kzg", message: "The KZG library failed" },
   ],
   [
     Delegation.Skipped,

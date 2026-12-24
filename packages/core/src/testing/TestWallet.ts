@@ -7,6 +7,7 @@
 import { Cause, Deferred, Effect, Exit, FiberSet, identity, type Scope } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
+import { passedOn } from "../internal/rejection.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -159,12 +160,6 @@ const disconnected: Failure = {
   message: "The wallet is disconnected from every chain",
 };
 
-/** What the node answered, as a wallet passes it on. A node that did not answer is the wallet's own failure. */
-const toWire = (error: Transport.Error | CodecError): Failure =>
-  error._tag === "RpcError"
-    ? { code: error.code, message: error.message, data: error.data }
-    : { code: -32603, message: error.message };
-
 /** A method this wallet does not have: refused with `code`, 4200 or -32601 by the wallet. */
 const absent =
   (code: number) =>
@@ -229,7 +224,7 @@ export const make = (
 
     /** Asks the node, and answers with its failure as a wallet passes it on. */
     const node = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
-      call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(toWire));
+      call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(passedOn));
 
     const margin = yield* GasMargin;
     /**
@@ -527,7 +522,7 @@ export const make = (
     const answer = ({ method, params = [] }: Request) => {
       if (!connected) return Effect.fail(disconnected);
       // Before anything else: an account whose batch is mined has its own code back.
-      return Effect.mapError(batches.settle, toWire).pipe(
+      return Effect.mapError(batches.settle, passedOn).pipe(
         Effect.andThen(contracts),
         Effect.andThen(Effect.suspend(() => respond([...own, ...handlers], method, params))),
       );

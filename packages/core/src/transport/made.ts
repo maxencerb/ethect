@@ -10,9 +10,10 @@
  *
  * It has a file of its own, so that a wallet made with it ships none of the code that reads.
  */
-import { Cause, Effect, Exit, FiberSet, Option, type Scope } from "effect";
+import { Effect, Exit, FiberSet, type Scope } from "effect";
 import type * as RpcError from "../errors/RpcError.ts";
 import * as Emitter from "../internal/emitter.ts";
+import { failureOf } from "../internal/rejection.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Eip1193 from "./Eip1193.ts";
 
@@ -22,14 +23,6 @@ type Failure = typeof RpcError.Wire.Type;
 const reject = ({ code, message, data }: Failure): never => {
   throw Object.assign(new Error(message), data === undefined ? { code } : { code, data });
 };
-
-/** Why a request has no answer. What a defect says may hold what was being read: it is not told. */
-const failureOf = (method: string, cause: Cause.Cause<Failure>): Failure =>
-  Option.getOrElse(Cause.findErrorOption(cause), () => {
-    const defect = Cause.squash(cause);
-    const kind = defect instanceof Error ? defect.name : typeof defect;
-    return { code: codes.InternalError, message: `The wallet failed at ${method}: ${kind}` };
-  });
 
 const closed: Failure = { code: codes.Disconnected, message: "The wallet is closed" };
 
@@ -49,7 +42,7 @@ export const make = <R = never>(
         run(Effect.exit(Effect.suspend(() => answer(method, params)))).then(
           Exit.match({
             onSuccess: (value) => value ?? null,
-            onFailure: (cause) => reject(failureOf(method, cause)),
+            onFailure: (cause) => reject(failureOf(cause, `The wallet failed at ${method}`)),
           }),
           // the exit of a request is always given, but to one that the scope interrupted
           () => reject(closed),

@@ -13,6 +13,7 @@
  */
 import { Exit } from "effect";
 import { selectorOf } from "../../contract/internal/signature.ts";
+import { word } from "../../internal/integer.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type { Request } from "../Reader.ts";
@@ -29,9 +30,6 @@ const ARB_BLOCK_HASH = selectorOf("arbBlockHash(uint256)");
 
 /** The contract of EIP-2935: called with the number of one of the last 8,191 blocks, it returns its hash. */
 const HISTORY = "0x0000f90827f1c53a10cb7a02335b175320002935" as Address.Address;
-
-/** A number as a function takes and returns it: one word. */
-const word = (value: bigint): Hex.Hex => `0x${value.toString(16).padStart(64, "0")}`;
 
 /** How one read is asked inside a call. */
 export interface Asked {
@@ -80,11 +78,12 @@ export const askedOf = (request: Request, arbos: boolean): Asked => {
   const { state, ...call } = request;
   if (state?._tag === "blockNumber") {
     const number = numberOf(request);
-    if (number !== undefined) return { entries: [], answer: () => Exit.succeed(word(number)) };
+    if (number !== undefined)
+      return { entries: [], answer: () => Exit.succeed<Hex.Hex>(`0x${word(number)}`) };
     return itself(arbos ? { ...request, to: ARBSYS, data: ARB_BLOCK_NUMBER } : request);
   }
   if (state?._tag === "blockHash") {
-    const number = word(state.block);
+    const number: Hex.Hex = `0x${word(state.block)}`;
     const kept: Request = { ...call, to: HISTORY, data: number };
     const recent = arbos
       ? { ...request, to: ARBSYS, data: Hex.concat(ARB_BLOCK_HASH, number) }

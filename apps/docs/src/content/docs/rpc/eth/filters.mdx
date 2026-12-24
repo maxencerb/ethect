@@ -6,14 +6,14 @@ description: The six methods that install a filter on the node, poll it and remo
 The six methods that install a filter on the node, poll it and remove it. A filter collects
 logs, block hashes or pending transaction hashes between two polls.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`newFilter`](#newfilter) | `eth_newFilter` | `Hex` | Installs a log filter. |
-| [`newBlockFilter`](#newblockfilter) | `eth_newBlockFilter` | `Hex` | Installs a filter that collects the hashes of new blocks. |
-| [`newPendingTransactionFilter`](#newpendingtransactionfilter) | `eth_newPendingTransactionFilter` | `Hex` | Installs a filter that collects the hashes of new pending transactions. |
-| [`getFilterChanges`](#getfilterchanges) | `eth_getFilterChanges` | `Hash[]` or `Log[]` | What a filter collected since it was last polled. |
-| [`getFilterLogs`](#getfilterlogs) | `eth_getFilterLogs` | `Log[]` | Every log matching a log filter. |
-| [`uninstallFilter`](#uninstallfilter) | `eth_uninstallFilter` | `boolean` | Removes a filter. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`newFilter`](#newfilter) | `Hex` | Installs a log filter. |
+| [`newBlockFilter`](#newblockfilter) | `Hex` | Installs a filter that collects the hashes of new blocks. |
+| [`newPendingTransactionFilter`](#newpendingtransactionfilter) | `Hex` | Installs a filter that collects the hashes of new pending transactions. |
+| [`getFilterChanges`](#getfilterchanges) | `Hash[]` or `Log[]` | What a filter collected since it was last polled. |
+| [`getFilterLogs`](#getfilterlogs) | `Log[]` | Every log matching a log filter. |
+| [`uninstallFilter`](#uninstallfilter) | `boolean` | Removes a filter. |
 
 The three `new…` methods return the id of the filter, and the three others take it. Each
 returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).

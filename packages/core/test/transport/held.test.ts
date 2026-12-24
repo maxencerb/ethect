@@ -1,70 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Option, PubSub, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, PubSub } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
-import * as MockSocket from "../harness/mockSocket.ts";
-import { alone } from "../harness/transports.ts";
-
-const header = (number: number) => ({
-  hash: null,
-  parentHash: `0x${"00".repeat(32)}`,
-  sha3Uncles: `0x${"00".repeat(32)}`,
-  miner: `0x${"00".repeat(20)}`,
-  stateRoot: `0x${"00".repeat(32)}`,
-  transactionsRoot: `0x${"00".repeat(32)}`,
-  receiptsRoot: `0x${"00".repeat(32)}`,
-  logsBloom: null,
-  number: `0x${number.toString(16)}`,
-  gasLimit: "0x0",
-  gasUsed: "0x0",
-  timestamp: "0x0",
-  extraData: "0x",
-});
-
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
-
-/**
- * A node behind a socket, as a member that can push. It is on chain 1, and gives each
- * subscription an id that says who took it: `0xa1` is the first of the node named `a`.
- */
-const pusher = (name: string) => {
-  let subscriptions = 0;
-  const socket = MockSocket.make((message) => {
-    const result =
-      message.method === "eth_chainId"
-        ? "0x1"
-        : message.method === "eth_subscribe"
-          ? `0x${name}${++subscriptions}`
-          : message.method === "eth_unsubscribe"
-            ? true
-            : `0x${name}`;
-    return { jsonrpc: "2.0", id: message.id, result };
-  });
-  /** How many times the node was asked to subscribe. */
-  const subscribed = () =>
-    socket.sent.filter((message) => message.method === "eth_subscribe").length;
-  return {
-    socket,
-    subscribed,
-    /** Pushes a head under the subscription the node gave last. */
-    push: (number: number) =>
-      socket.push({
-        jsonrpc: "2.0",
-        method: "eth_subscription",
-        params: { subscription: `0x${name}${subscriptions}`, result: header(number) },
-      }),
-    /** The node goes away, and takes no connection until it is back. */
-    lose: () => {
-      socket.reachable = false;
-      socket.drop();
-    },
-    connector: Transport.fromLayer(alone(Transport.ipc()).pipe(Layer.provide(socket.layer))),
-  };
-};
+import { canPush, header, pusher, until, watching } from "../harness/pushers.ts";
 
 /** A member that cannot push: it answers every call. */
 const plain = Transport.fromLayer(
@@ -106,18 +46,6 @@ const scripted = (subscribe: Effect.Effect<unknown, Transport.Error>) => {
 
 const over = <R>(connector: Transport.Connector<R, any>) =>
   Effect.provide(Transport.layer(chain(1).pipe(connector)));
-
-/** The heads a subscription gives, written down as they come. */
-const watching = Effect.gen(function* () {
-  const seen: Array<bigint> = [];
-  const fiber = yield* Eth.subscribe.newHeads().pipe(
-    Stream.runForEach((head) => Effect.sync(() => seen.push(head.number!))),
-    Effect.forkChild,
-  );
-  return { seen, fiber };
-});
-
-const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
 
 describe("the subscriptions of a merged transport", () => {
   it.effect("are there when one of its members can push, and only then", () =>

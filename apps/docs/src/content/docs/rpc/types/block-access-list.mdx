@@ -22,10 +22,10 @@ const written = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `BlockAccessList.schema` | `BlockAccessList.BlockAccessList` | the access list of a block: an array of `BlockAccessList.Account` | [`Eth.getBlockAccessList`](/rpc/eth/block-details/#getblockaccesslist) |
-| `BlockAccessList.accountSchema` | `BlockAccessList.Account` | what a block did to one account | each entry of the array |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `BlockAccessList.schema`, `BlockAccessList.BlockAccessList` | the access list of a block: an array of `BlockAccessList.Account` | [`Eth.getBlockAccessList`](/rpc/eth/block-details/#getblockaccesslist) |
+| `BlockAccessList.accountSchema`, `BlockAccessList.Account` | what a block did to one account | each entry of the array |
 
 `BlockAccessList.Account` is not the [`Account`](/rpc/types/account/) module: that one is
 the state of an account, this one is what a block changed in it.

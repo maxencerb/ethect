@@ -149,8 +149,10 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
   Set `gas` to sign it anyway.
 - **It asks for [a fifth more gas](/reference/tx/gas-margin/) than the estimate,** as a send does.
 - **The type follows the fees.** EIP-1559 where the chain has a base fee, unless `gasPrice` or
-  `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, and `eip7702` when
-  `fields` holds an `authorizationList`.
+  `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, `eip7702` when
+  `fields` holds an `authorizationList`, and `eip4844` when it holds a `sidecar`.
+- **With a sidecar, `raw` holds the blobs too**, as a node takes them. `hash` is that of the
+  transaction alone, and [`Blob.detach`](/reference/blob/attach/#detach) gives its bytes.
 - **With `Tx.delegate` piped after it, the account delegates in this transaction.** It then
   takes two nonces.
 - **Most browser wallets cannot.** They sign only what they send, and fail with

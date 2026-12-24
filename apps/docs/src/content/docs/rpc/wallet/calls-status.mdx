@@ -7,10 +7,10 @@ The two methods that follow a batch sent with
 [`Wallet.sendCalls`](/rpc/wallet/send-calls/) (EIP-5792): one returns where the batch
 stands, the other has the wallet show it to the user.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getCallsStatus`](#getcallsstatus) | `wallet_getCallsStatus` | `CallsStatus` | Where a batch stands, with its receipts once included. |
-| [`showCallsStatus`](#showcallsstatus) | `wallet_showCallsStatus` | `void` | Has the wallet show the user where a batch stands. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getCallsStatus`](#getcallsstatus) | `CallsStatus` | Where a batch stands, with its receipts once included. |
+| [`showCallsStatus`](#showcallsstatus) | `void` | Has the wallet show the user where a batch stands. |
 
 Both take the `id` of the batch, the `string` that `Wallet.sendCalls` returned, and each
 returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).

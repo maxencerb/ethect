@@ -20,6 +20,7 @@ import * as Calls from "../call/Call.ts";
 import * as Contracts from "../contract/Contract.ts";
 import * as Fn from "../contract/Fn.ts";
 import * as Bytes from "../crypto/bytes.ts";
+import { word } from "../internal/integer.ts";
 import type { _ } from "../internal/names.ts";
 import { SafeError } from "../internal/safeError.ts";
 import * as Address from "../primitives/Address.ts";
@@ -112,7 +113,7 @@ const hashed = (...parts: ReadonlyArray<string>) =>
 /** The address a new Safe has. */
 export const predict = (setup: Safe.Setup): Effect.Effect<Address.Address, SafeError> =>
   Effect.map(read(setup), ({ deployment, initializer }) => {
-    const own = (setup.salt ?? 0n).toString(16).padStart(64, "0");
+    const own = word(setup.salt ?? 0n);
     const salt = hashed(hashed(initializer.slice(2)).slice(2), own);
     const { factory, proxy } = deployment;
     const at = hashed("ff", factory.slice(2), salt.slice(2), proxy.slice(2));

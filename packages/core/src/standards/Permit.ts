@@ -19,8 +19,10 @@ import * as Fn from "../contract/Fn.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import { fromHex, toHex } from "../crypto/signature/hex.ts";
 import { digest } from "../crypto/TypedData.ts";
+import { isDelegated } from "../delegation/code.ts";
 import { ask } from "../internal/ask.ts";
 import type * as Address from "../primitives/Address.ts";
+import { maxUint256 } from "../primitives/Amount.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
@@ -96,12 +98,6 @@ const version = Fn.view()("version", { inputs: [], output: string });
 /** Not in the EIP: the salt of the domain, which the tokens of Curve have. */
 const salt = Fn.view()("salt", { inputs: [], output: bytes32 });
 
-/** The whole code of an account that is a key and delegates to a contract (EIP-7702). */
-const DELEGATED = /^0xef0100[0-9a-f]{40}$/i;
-
-/** The last second a `uint256` can say: a signature with no end. */
-const NO_END = 2n ** 256n - 1n;
-
 /** A time of the chain, for a message: `1766555555 (2025-12-24T05:52:35.000Z)`. */
 const told = (seconds: bigint): string => {
   const date = new Date(Number(seconds) * 1000);
@@ -129,7 +125,7 @@ const deadlineAfter = (
     return Result.fail(wrong("clock", `${why}. Try again, or give a deadline`));
   }
   const seconds = Duration.toSeconds(duration);
-  if (seconds === Infinity) return Result.succeed(NO_END);
+  if (seconds === Infinity) return Result.succeed(maxUint256);
   return seconds > 0
     ? Result.succeed(now + BigInt(Math.ceil(seconds)))
     : Result.fail(
@@ -295,7 +291,7 @@ export const prepare: (
     );
   }
 
-  if (code !== "0x" && !DELEGATED.test(code)) {
+  if (code !== "0x" && !isDelegated(code)) {
     return yield* unsupported(
       "signature",
       `The account ${owner} is a contract, and the token ${token} checks the signature of a key`,

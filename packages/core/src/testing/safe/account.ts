@@ -23,6 +23,7 @@ import { Effect, Result, type Scope } from "effect";
 import * as Bytes from "../../crypto/bytes.ts";
 import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/TestSafe.ts";
+import { word } from "../../internal/integer.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -47,8 +48,9 @@ const FAILURE = Hash.keccak256Utf8("ExecutionFailure(bytes32,uint256)");
 const GAS = 16_000_000n;
 const ETHER = 10n ** 18n;
 
-const word = (value: bigint | number | string): string =>
-  (typeof value === "string" ? value.slice(2) : value.toString(16)).padStart(64, "0");
+/** A word of the storage: a number, or the digits of an address or of a hash. */
+const stored = (value: bigint | number | Hex.Hex): string =>
+  word(typeof value === "string" ? BigInt(value) : value);
 
 /** The slots of the contract, in the order of its variables. */
 const SIGNATURES = 0;
@@ -58,11 +60,11 @@ const OWNERS = 3;
 const APPROVED = 4;
 
 /** Where a mapping has the value of a key. */
-const slotOf = (key: string, mapping: number | string): Hash.Hash =>
-  Hash.keccak256(Bytes.fromDigits(`${word(key)}${word(mapping)}`));
+const slotOf = (key: Hex.Hex, mapping: number | Hex.Hex): Hash.Hash =>
+  Hash.keccak256(Bytes.fromDigits(`${stored(key)}${stored(mapping)}`));
 
-const store = (safe: Address.Address, slot: bigint | string, value: bigint | number | string) =>
-  ask(setStorageAt(safe, `0x${word(slot)}`, `0x${word(value)}`));
+const store = (safe: Address.Address, slot: bigint | Hex.Hex, value: bigint | number | Hex.Hex) =>
+  ask(setStorageAt(safe, `0x${stored(slot)}`, `0x${stored(value)}`));
 
 /** An address for a Safe of these owners that has no code yet: two Safes on one node are two. */
 export const free = Effect.fnUntraced(function* (
@@ -141,7 +143,7 @@ export const execute = Effect.fnUntraced(function* (
   if ((yield* ask(getBalance(owner, "latest"))) < ETHER) yield* ask(setBalance(owner, ETHER));
   const packed = pack(calls);
   const bytes = packed.slice(2).padEnd(Math.ceil(Hex.size(packed) / 32) * 64, "0");
-  const head = [safeTxHash, 96, keep ? 1 : 0, Hex.size(packed)].map(word).join("");
+  const head = `${safeTxHash.slice(2)}${[96, keep ? 1 : 0, Hex.size(packed)].map(word).join("")}`;
   const data: Hex.Hex = `0x${EXECUTE.slice(2)}${head}${bytes}`;
   const hash = yield* ask(sendTransaction({ from: owner, to: safe, data, gas: GAS }));
   yield* mined(hash);

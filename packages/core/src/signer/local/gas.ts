@@ -29,19 +29,20 @@ import { added } from "./gasMargin.ts";
 type Request = TransactionRequest.TransactionRequest;
 
 /**
- * A call as a node runs it to measure it. Of the fields that were set, only two go with it: the
- * access list changes what the call costs, and the authorizations what code it runs.
+ * A call as a node runs it to measure it. Of the fields that were set, only three go with it: the
+ * access list changes what the call costs, the authorizations what code it runs, and a contract
+ * can read the names of the blobs.
  */
 const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
-  { accessList, authorizationList }: Tx.Fields,
+  { accessList, authorizationList, blobVersionedHashes }: Tx.Fields,
 ): Request => ({
   from,
   data,
   value,
   ...(to === undefined ? {} : { to }),
-  ...set({ accessList, authorizationList }),
+  ...set({ accessList, authorizationList, blobVersionedHashes }),
 });
 
 const unapplied = () =>

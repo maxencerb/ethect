@@ -19,11 +19,11 @@ const methods = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Permission.schema` | `Permission.Permission` | a permission to call one method | returned by [`Wallet.getPermissions`](/rpc/wallet/permissions/#getpermissions) and [`Wallet.requestPermissions`](/rpc/wallet/permissions/#requestpermissions) |
-| `Permission.caveatSchema` | `Permission.Caveat` | a restriction on a permitted method | the `caveats` of a permission |
-| `Permission.requestSchema` | `Permission.Request` | the permissions to ask for or to revoke | passed to [`Wallet.requestPermissions`](/rpc/wallet/permissions/#requestpermissions) and [`Wallet.revokePermissions`](/rpc/wallet/permissions/#revokepermissions) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Permission.schema`, `Permission.Permission` | a permission to call one method | returned by [`Wallet.getPermissions`](/rpc/wallet/permissions/#getpermissions) and [`Wallet.requestPermissions`](/rpc/wallet/permissions/#requestpermissions) |
+| `Permission.caveatSchema`, `Permission.Caveat` | a restriction on a permitted method | the `caveats` of a permission |
+| `Permission.requestSchema`, `Permission.Request` | the permissions to ask for or to revoke | passed to [`Wallet.requestPermissions`](/rpc/wallet/permissions/#requestpermissions) and [`Wallet.revokePermissions`](/rpc/wallet/permissions/#revokepermissions) |
 
 ## Permission fields
 

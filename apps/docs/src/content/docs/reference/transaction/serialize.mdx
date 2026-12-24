@@ -83,7 +83,7 @@ A transaction before it is signed. What a field may be:
 | `maxFeePerGas`, `maxPriorityFeePerGas` | `bigint` | `eip1559`, `eip4844`, `eip7702` |
 | `accessList` | [`AccessList`](/rpc/types/access-list/) | all but `legacy`. Left out, it is empty |
 | `maxFeePerBlobGas` | `bigint` | `eip4844` |
-| `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844`, with one at least |
+| `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844`, with one at least. [`Blob.attach`](/reference/blob/attach/) puts the blobs beside the bytes |
 | `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | `eip7702`, with one at least |
 
 One interface holds the five types. TypeScript does not check the fields against the type.

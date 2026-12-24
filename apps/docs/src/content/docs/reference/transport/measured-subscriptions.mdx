@@ -131,10 +131,10 @@ nothing: it pipes after a transport, and composes with `flow` as a member.
 `Transport.metrics`: the metrics of a transport, as values, for a program that reads them
 itself. `Transport.measuredSubscriptions` updates two of them.
 
-| Field | Type | Name | Updated |
-| --- | --- | --- | --- |
-| `subscriptions` | `Metric.Counter<number>` | `ethect_transport_subscriptions` | by 1, each time a node takes a subscription |
-| `pushed` | `Metric.Counter<number>` | `ethect_transport_pushed` | by 1, for each item a node pushes |
+| Field | Metric | Updated |
+| --- | --- | --- |
+| `subscriptions` | `ethect_transport_subscriptions`, a `Metric.Counter<number>` | by 1, each time a node takes a subscription |
+| `pushed` | `ethect_transport_pushed`, a `Metric.Counter<number>` | by 1, for each item a node pushes |
 
 The three others are updated by
 [`Transport.measured`](/reference/transport/measured/#metrics).

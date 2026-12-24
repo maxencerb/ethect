@@ -25,9 +25,9 @@ const outcomes = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `MinedBlock.schema` | `MinedBlock.MinedBlock` | a mined block whose transactions carry their `output` and `revertReason` | [`Anvil.mineDetailed`](/rpc/anvil/mining/#minedetailed), [`Evm.mineDetailed`](/rpc/evm/#minedetailed) |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `MinedBlock.schema`, `MinedBlock.MinedBlock` | a mined block whose transactions carry their `output` and `revertReason` | [`Anvil.mineDetailed`](/rpc/anvil/mining/#minedetailed), [`Evm.mineDetailed`](/rpc/evm/#minedetailed) |
 
 Both methods return an array, one `MinedBlock` per block mined.
 

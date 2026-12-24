@@ -195,6 +195,15 @@ describe("Tx.toJson and Tx.fromJson", () => {
     );
   });
 
+  it("a transaction that carried blobs is stored with their names, and not with the blobs", () => {
+    const [sent] = ofAKeyOnce.fields!;
+    const blobs = { blobVersionedHashes: [hashOf("01")], maxFeePerBlobGas: 2n };
+    const pending: Tx.Transactions = { ...ofAKeyOnce, fields: [{ ...sent, ...blobs }] };
+    const written = JSON.parse(Tx.toJson(pending));
+    assert.deepInclude(written.fields[0], { ...blobs, maxFeePerBlobGas: "0x2" });
+    assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
+  });
+
   it("the addresses are written in EIP-55: the sender, and those of an access list", () => {
     const checksummed = Address.checksum(alice);
     const { from, fields } = JSON.parse(Tx.toJson(ofAKey));

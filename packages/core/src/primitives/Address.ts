@@ -20,7 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import { quoted, typed } from "../internal/quoted.ts";
+import { quoted } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -100,14 +100,14 @@ const refusal = (value: unknown): InvalidAddressError => {
   if (value === "") {
     return because("Length", "An address is 0x and 40 characters, and this is empty");
   }
-  const shown = typed(value, 100);
+  const shown = quoted(value);
   if (!value.startsWith("0x")) {
     return because("Characters", `An address starts with 0x, and ${shown} does not`);
   }
   const digits = value.slice(2);
   const [wrong] = /[^0-9a-fA-F]/u.exec(digits) ?? [];
   if (wrong !== undefined) {
-    const named = wrong === " " ? "a space" : `“${typed(wrong, 2)}”`;
+    const named = wrong === " " ? "a space" : `“${quoted(wrong)}”`;
     return because(
       "Characters",
       `An address has the digits 0 to 9 and the letters a to f after 0x, and ${shown} has ${named}`,

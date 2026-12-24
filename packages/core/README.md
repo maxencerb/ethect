@@ -96,7 +96,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | --------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, `Deploy`, and `Erc20`, `Erc721`, `Erc1155`,          |
 |                             | `Erc4626`, `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed         |
-|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Block`            |
+|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Blob`, `Block`    |
 |                             | Keys and wallets: `Keystore`, `Wallets`, `Connection`, `Chain`                                        |
 |                             | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                     |
 | `@ethect/core/chains`       | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3       |

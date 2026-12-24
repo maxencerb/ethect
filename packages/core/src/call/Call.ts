@@ -38,6 +38,7 @@ export { batching } from "./batching/batching.ts";
 export { ccipRead } from "./ccip/ccipRead.ts";
 export { reader } from "./complete.ts";
 export { direct } from "./directly.ts";
+export { attribution, suffix } from "./suffix.ts";
 export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp } from "./state.ts";
 
 /**
@@ -324,9 +325,10 @@ export const Reader: Context.Service<Reader, Reader> = reader;
 export const key = (call: Call<any, any, any>): string => {
   if (typeof call.data !== "object")
     return written([call.to, call.data ?? "0x", [], call.value ?? 0n]);
-  const { fn, args } = call.data;
+  const { fn, args, suffix } = call.data;
   const named = "bytecode" in call.data ? fn.selector : fn.signature;
-  return written([call.to, named, args, call.value ?? 0n]);
+  const after = suffix === undefined ? [] : [suffix];
+  return written([call.to, named, args, call.value ?? 0n, ...after]);
 };
 
 /**

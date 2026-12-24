@@ -48,6 +48,7 @@ export const parts = [
           { label: "Quick start", slug: "getting-started/quick-start" },
           { label: "Coming from viem", slug: "getting-started/coming-from-viem" },
           { label: "Example apps", slug: "getting-started/examples" },
+          { label: "Bundle size", slug: "getting-started/bundle-size" },
         ],
       },
       {
@@ -113,6 +114,7 @@ export const parts = [
             items: [
               { label: "Batch from a key", slug: "guides/batch-from-a-key" },
               { label: "Use a seed phrase", slug: "guides/seed-phrases" },
+              { label: "Send blobs", slug: "guides/blobs" },
               { label: "How nonces are managed", slug: "guides/nonces" },
               { label: "An indexer that survives reorgs", slug: "guides/indexer" },
               { label: "Simulate before sending", slug: "guides/simulation" },
@@ -256,6 +258,7 @@ export const parts = [
               { label: "caching, rule, Store", slug: "reference/call/caching" },
               { label: "cacheOf, keyOf", slug: "reference/call/cache" },
               { label: "dehydrate, recorded, hydrate", slug: "reference/call/dehydrate" },
+              { label: "suffix, attribution", slug: "reference/call/suffix" },
               { label: "encode", slug: "reference/call/encode" },
               { label: "key", slug: "reference/call/key" },
             ],
@@ -279,6 +282,19 @@ export const parts = [
               { label: "simulate", slug: "reference/tx/simulate" },
               { label: "estimate", slug: "reference/tx/estimate" },
               { label: "preview", slug: "reference/tx/preview" },
+            ],
+          },
+          {
+            label: "Blobs",
+            badge: "Blob",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/blob" },
+              { label: "fromBytes, toBytes", slug: "reference/blob/from-bytes" },
+              { label: "sidecar", slug: "reference/blob/sidecar" },
+              { label: "kzg", slug: "reference/blob/kzg" },
+              { label: "ofTransaction, beacon", slug: "reference/blob/of-transaction" },
+              { label: "attach, detach", slug: "reference/blob/attach" },
             ],
           },
           { label: "Blocks", badge: "Block", slug: "reference/block" },

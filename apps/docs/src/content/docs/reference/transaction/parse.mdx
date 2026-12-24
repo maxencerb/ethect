@@ -103,8 +103,9 @@ const isTransaction = (raw: Hex.Hex) =>
 - **`to` is `undefined` when the transaction creates a contract.** Addresses are lowercase.
 - **`chainId` is `undefined` in the oldest transactions.** Until EIP-155, in 2016, a signature
   did not name its chain, and was good on every one.
-- **Blobs are not read.** Bytes that carry blobs, as sent to a node, fail with
-  `"InvalidBytes"`. An `eip4844` transaction from a block has only their hashes, and is read.
+- **Blobs are not read.** Bytes with blobs beside them, as sent to a node, fail with
+  `"InvalidBytes"`: [`Blob.detach`](/reference/blob/attach/#detach) gives the transaction alone.
+  An `eip4844` transaction from a block has only the names of its blobs, and is read.
 - **A nonce or a chain id of 2^53 or more is refused.** Both are a `number`, which is exact up
   to there. Those of an [`Authorization`](/rpc/types/authorization/) are `bigint`, and read
   whatever they hold.

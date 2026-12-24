@@ -89,13 +89,23 @@ Reads the connection in the text of cookies. The result is a state to start from
 ```ts
 import { Connection } from "@ethect/core";
 
-Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22io.metamask%22%2C%22accounts%22%3A%5B%220xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266%22%5D%2C%22chainId%22%3A1%7D");
-// { status: "reconnecting", wallet: "io.metamask", accounts: ["0xf39fd6e5…fffb92266"], chainId: 1 }
+// the value `toCookie` wrote, as the header has it
+const value = encodeURIComponent(
+  '{"v":1,"wallet":"io.metamask",' +
+    '"accounts":["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"],"chainId":1}',
+);
 
-Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%7D"); // { status: "disconnected" }
-Connection.fromCookie("theme=dark"); // { status: "disconnected" }: no such cookie
-Connection.fromCookie(null); // { status: "disconnected" }: no cookie at all
-Connection.fromCookie("connection=%7B%22v%2"); // { status: "disconnected" }: cut
+Connection.fromCookie(`theme=dark; connection=${value}`);
+// {
+//   status: "reconnecting", wallet: "io.metamask",
+//   accounts: ["0xf39fd6e5…fffb92266"], chainId: 1,
+// }
+
+// { status: "disconnected" } for each of these
+Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%7D"); // no wallet
+Connection.fromCookie("theme=dark"); // no such cookie
+Connection.fromCookie(null); // no cookie at all
+Connection.fromCookie("connection=%7B%22v%2"); // cut
 ```
 
 :::caution[In a `<script>` tag]

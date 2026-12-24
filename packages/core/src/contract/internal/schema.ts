@@ -4,6 +4,7 @@
  * ships none.
  */
 import { Predicate, Schema } from "effect";
+import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
@@ -43,6 +44,7 @@ export type Schemable =
   | typeof SignerError
   | typeof SignerRejected
   | typeof DelegationSkipped
+  | typeof BlobError
   | typeof RpcError
   | typeof TransportError
   | typeof CodecError
@@ -74,6 +76,7 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [SignerError, Known.signerError],
     [SignerRejected, Known.signerRejected],
     [DelegationSkipped, Known.delegationSkipped],
+    [BlobError, Known.blobError],
     [RpcError, Errors.rpcError],
     [TransportError, Errors.transportError],
     [CodecError, Errors.codecError],

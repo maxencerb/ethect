@@ -26,7 +26,7 @@ export const pusher = Effect.gen(function* () {
  * error, or with what is no answer. Most wallets do, behind a provider that takes
  * subscriptions and has none. One that is over its rate said nothing of it.
  */
-export const refusesToPush = (error: Error): boolean =>
+const refusesToPush = (error: Error): boolean =>
   (error._tag === "RpcError" && !isRateLimited(error)) || error.reason._tag === "MalformedResponse";
 
 /** How the subscription of a node that does not push ends: whoever watches asks instead. */

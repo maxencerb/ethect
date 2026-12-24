@@ -28,10 +28,10 @@ The account holds nothing on a local anvil, and the estimate runs as if it held 
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `StateOverride.schema` | `StateOverride.StateOverride` | overrides by account address | [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), the `stateOverrides` of [`Eth.simulateV1`](/rpc/eth/simulate-v1/) and of [`Debug.traceCall`](/rpc/debug/trace-call/) |
-| `StateOverride.accountSchema` | `StateOverride.Account` | what to override on one account | the values of a `StateOverride` |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `StateOverride.schema`, `StateOverride.StateOverride` | overrides by account address | [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), the `stateOverrides` of [`Eth.simulateV1`](/rpc/eth/simulate-v1/) and of [`Debug.traceCall`](/rpc/debug/trace-call/) |
+| `StateOverride.accountSchema`, `StateOverride.Account` | what to override on one account | the values of a `StateOverride` |
 
 `StateOverride.StateOverride` is a `Record<Address, StateOverride.Account>`: the keys are
 addresses, built as [any address](/reference/primitives/address/) is.

@@ -174,6 +174,10 @@ describe("Siwe.make", () => {
       );
       const long = yield* Effect.flip(Siwe.make({ ...least, nonce: "-".repeat(10_000) }));
       assert.isBelow(long.message.length, 250);
+      // a mark that turns the text around it does not go in the message, nor the end of a line
+      const nonce = `32891756${String.fromCharCode(0x202e)}\n`;
+      const turned = yield* Effect.flip(Siwe.make({ ...least, nonce }));
+      assert.include(turned.message, 'got "32891756<U+202E><U+000A>"');
     }),
   );
 });

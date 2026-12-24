@@ -111,12 +111,17 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
   );
 ```
 
+`dataSuffix` says which app sent the calls. A wallet that lacks it needs
+[`Call.suffix`](/reference/call/suffix/):
+[Say which app sent it](/guides/transactions/#say-which-app-sent-it) has both.
+
 ## fields
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
-nonce, gas, fees, authorizations. What is set is not estimated. A `gas` that is left out is the estimate and
+nonce, gas, fees, authorizations, blobs. What is set is not estimated. A `gas` that is left out is the estimate and
 [a fifth more](/reference/tx/gas-margin/) with a key, and the wallet's own choice with a wallet.
-One set for every transaction, or a list with one set per call. Also a key of `Tx.submit`, and of
+One set for every transaction, or a list with one set per call. Around a program, it holds for each
+send in it: give a nonce, authorizations or blobs to one send. Also a key of `Tx.submit`, and of
 [`Signer.signTransaction`](/reference/signer/sign-transaction/). A chain that prices a transaction
 its own way, as Linea does, has [an example](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own).
 

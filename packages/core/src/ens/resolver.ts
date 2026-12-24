@@ -7,10 +7,9 @@ import { HttpError } from "../call/ccip/batch.ts";
 import * as Err from "../contract/Err.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
-import type * as Address from "../primitives/Address.ts";
 
-/** The Universal Resolver on mainnet, created at block 23,085,558. */
-export const mainnet = "0xeeeeeeee14d718c2b47d9923deab1335e144eeee" as Address.Address;
+/** The Universal Resolver on mainnet. */
+export { ENS_UNIVERSAL_RESOLVER as mainnet } from "../internal/addresses.ts";
 
 /** The name has no resolver. */
 export class ResolverNotFound extends Err.make("ResolverNotFound", { name: Abi.bytes }) {}

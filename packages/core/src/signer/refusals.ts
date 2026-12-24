@@ -25,8 +25,11 @@ import type { Error } from "../transport/service.ts";
  * - `"insufficientFunds"`: the account cannot pay the value and the gas.
  * - `"gasTooLow"`: the gas limit is below what the transaction costs before it runs.
  * - `"feeTooLow"`: the fee is below what the node takes.
- * - `"busy"`: a node keeps one transaction on its way for an account that delegates (EIP-7702), or
- *   is about to, and has one already. It takes this one once the other is mined.
+ * - `"busy"`: something of the account is on its way that this one cannot wait beside. A node keeps
+ *   one transaction for an account that delegates (EIP-7702), or is about to, and never one with
+ *   blobs (EIP-4844) beside one without. It takes this one once the other is mined.
+ * - `"nonceTooHigh"`: the transaction before this one is not there. A node holds one that waits
+ *   for another, unless it carries blobs: it takes that one once the other has arrived.
  *
  * After the first two the nonce is used. After any other the transaction went nowhere, and its
  * nonce is free.
@@ -38,7 +41,8 @@ export type Refusal =
   | "insufficientFunds"
   | "gasTooLow"
   | "feeTooLow"
-  | "busy";
+  | "busy"
+  | "nonceTooHigh";
 
 /** What the codes of `eth_simulateV1` say: Besu, Geth and others use them for nothing else. */
 const byCode: Partial<Record<Reason["_tag"], Refusal>> = {
@@ -113,11 +117,20 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "gapped-nonce tx from delegated accounts", // Geth, reth
     "gapped-nonce transaction from delegated account", // Erigon
     "authority already reserved", // Geth, reth, Erigon
+    "address already reserved", // Geth, reth: blobs beside a transaction without, or the reverse
+    "conflicts with existing transaction", // reth: the same
     "delegation nonce gap", // Nethermind
     "delegation authority has pending transaction", // Nethermind
     "delegation authority has pending transactions", // Besu
     "notcurrentnoncefordelegation", // Nethermind, before
     "delegatorhaspendingtx", // Nethermind, before
+    "pending transaction type conflict", // Nethermind: blobs beside a transaction without
+    "pendingtxsofconflictingtype", // Nethermind, before
+  ],
+  // anvil has none: it holds blobs past a gap
+  nonceTooHigh: [
+    "nonce too high", // Geth, reth, Nethermind: of blobs. Besu: of any that is too far ahead
+    "nonce-gapped blob transaction", // Erigon
   ],
 };
 
@@ -146,7 +159,6 @@ export const unnamed: ReadonlyArray<string> = [
   "mpool message too large", // Lotus
   "message not valid for block inclusion", // Lotus
   "transaction gas limit cap exceeded", // Besu
-  "nonce too high", // Besu
   "sender account not authorized to send transactions", // Besu
   "invalid signature", // Besu
   "gas required exceeds allowance", // Geth: the account cannot pay the gas a call takes
@@ -196,6 +208,7 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   ["gasTooLow", words(texts.gasTooLow)],
   ["feeTooLow", words(texts.feeTooLow)],
   ["busy", words(texts.busy)],
+  ["nonceTooHigh", words(texts.nonceTooHigh)],
 ];
 
 const refusing = words(unnamed);
@@ -267,6 +280,9 @@ const unread: ReadonlySet<number> = new Set([
   codes.InvalidParams,
   codes.MethodNotFound,
   codes.MethodNotSupported,
+  // of `eth_sendRawTransactionSync` (EIP-7966): the node did not add it to its pool
+  codes.TransactionNotReady,
+  codes.NonceGap,
 ]);
 
 /**
@@ -312,6 +328,7 @@ const unsent: ReadonlySet<string> = new Set(["Unserializable", "Closed", "WrongC
  *                the request never got to the pool: it could not be written, -32700, -32600, -32601,
  *                -32602, -32004, the server let nothing in: HTTP 401, 403, 429, or no connection
  *                was made: `isUntaken` of `transport/failures.ts`
+ *                5 and 6, the two EIP-7966 has for a transaction that was not added to it
  *                of `eth_sendUserOperation` alone: -32500 to -32508, and -32521
  * isUnknown      -32000, -32003, -32010 or 3, in words that nobody knows. It is a refusal once the
  *                same bytes are refused so again, for about three seconds
