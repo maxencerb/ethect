@@ -190,7 +190,8 @@ export const Nonces: {
     account: Address.Address,
   ) => Effect.Effect<void, Transport.Error, Transport.Transport>;
 } = {
-  // One at a time, a nonce given back is the next one taken: no hole is ever left behind.
+  // One at a time, a nonce given back is the next one taken. No hole is left behind, but by a send
+  // that delegates: it needs two in a row.
   serial: strategy(1, "leave"),
   pipelined: ({ inFlight, gap = "fill" }) =>
     strategy(inFlight >= 1 ? Math.floor(inFlight) : 1, gap),

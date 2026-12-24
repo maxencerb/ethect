@@ -148,8 +148,9 @@ export const make = () => {
       return Effect.fail(refusal("replacement transaction underpriced"));
     }
     if (old !== undefined) instead.set(taken.length, old);
+    // but for what is over: a node that is late takes one that can never be mined
     const isBeside = ({ nonce, takes }: Entry) =>
-      nonce >= countOf(blocks) &&
+      Math.min(nonce, entry.nonce) >= countOf(blocks) &&
       nonce !== entry.nonce &&
       nonce < entry.nonce + entry.takes &&
       entry.nonce < nonce + takes;
@@ -339,6 +340,14 @@ export const make = () => {
       let next = countOf(known());
       while (next < nonce && waiting(next) !== undefined) next++;
       return next < nonce;
+    },
+    /** The nonces below one that nothing is at, in a block or waiting. */
+    missing: (below: number): ReadonlyArray<number> => {
+      const all: Array<number> = [];
+      for (let nonce = countOf(blocks); nonce < below; nonce += pool.get(nonce)?.takes ?? 1) {
+        if (!pool.has(nonce)) all.push(nonce);
+      }
+      return all;
     },
     /** Loses what waits at one nonce, the `index`th of those. */
     forget: (index: number) => {

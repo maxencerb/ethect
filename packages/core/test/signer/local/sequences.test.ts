@@ -108,8 +108,8 @@ interface Payment {
   isGivenAway: boolean;
   /** Whether a wait has ended on `TxLost`, read or not: whatever is sent next may have the nonce. */
   isLost: boolean;
-  /** Whether a cancellation of it was cut short: the program has no pending of it. */
-  isCut: boolean;
+  /** The press of it that was cut short: the program has no pending of that one. */
+  cut: "none" | "speedUp" | "cancel";
   /** Which program signed it: after a reload, there is another one. */
   readonly program: number;
 }
@@ -196,23 +196,6 @@ const run = Effect.fnUntraced(function* (
   /** Whether its call was not signed again since: only then does the program do it. */
   const isLast = ({ call, value }: Payment) =>
     payments.findLast((payment) => payment.call === call)?.value === value;
-  /**
-   * Whether blocks come, nothing was cut short or refused, and nobody asked for anything else. Nor
-   * was it sent again when it was mined already: its signer has not kept what the node says is used.
-   */
-  const isWell = ({ told, isGivenUp, first }: Payment) =>
-    said.includes("the end") &&
-    (told === "nothing" || told === "mined") &&
-    !isGivenUp &&
-    // one that authorizes, at the nonce of another authorization: the one after it stays empty
-    [...chosen.values()].every(({ length }) => length === 1) &&
-    !node.used.has(first.nonces![0]!) &&
-    !said.some(
-      (step) =>
-        ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step) ||
-        step.endsWith(" refused"),
-    ) &&
-    cut.size === 0;
   const nonceOf = ({ first }: Payment) => first.nonces![0]!;
 
   /**
@@ -225,6 +208,35 @@ const run = Effect.fnUntraced(function* (
     const last = node.sent.findLast((one) => one.nonce === back.nonce);
     return cut.has(back.value) || last?.hash !== back.hash;
   };
+
+  /**
+   * Whether a nonce is missing below one, and its signer has nothing to send there: it is free, and
+   * those that came since need two in a row, or a reorg took back what the signer has no more.
+   */
+  const isAboveNothing = (nonce: number) =>
+    node.missing(nonce).some((below) => counter.holes.includes(below) || isForgotten(below));
+
+  /**
+   * Whether blocks come, nothing was cut short or refused, and nobody asked for anything else. Nor
+   * was it sent again when it was mined already: its signer has not kept what the node says is used.
+   */
+  const isWell = (payment: Payment) =>
+    said.includes("the end") &&
+    (payment.told === "nothing" || payment.told === "mined") &&
+    !payment.isGivenUp &&
+    // it may be the first one that is mined, and only the raise that is kept
+    payment.cut === "none" &&
+    // one that authorizes, at the nonce of another authorization: the one after it stays empty
+    [...chosen.values()].every(({ length }) => length === 1) &&
+    // nothing is sent again above it
+    !isAboveNothing(nonceOf(payment)) &&
+    !node.used.has(nonceOf(payment)) &&
+    !said.some(
+      (step) =>
+        ["pressCut", "submitCut", "elsewhere", "late", "refuses", "reload"].includes(step) ||
+        step.endsWith(" refused"),
+    ) &&
+    cut.size === 0;
 
   /**
    * Signs a call, at a nonce when the program chooses it, for as long as it waits for the answer.
@@ -305,7 +317,7 @@ const run = Effect.fnUntraced(function* (
       isCancelled: false,
       isGivenAway: isGivenUp,
       isLost: false,
-      isCut: false,
+      cut: "none",
       program,
     });
     return undefined;
@@ -321,7 +333,7 @@ const run = Effect.fnUntraced(function* (
   /** A press of a button, on a pending the program has: the first one, or the last. */
   const press = (payment: Payment) => {
     const isOld = payment.program !== program;
-    const isCancel = next(2) === 0 || (isOld && payment.isCut);
+    const isCancel = next(2) === 0 || (isOld && payment.cut === "cancel");
     const isFirst = next(2) === 0 && !isOld;
     said.push(
       `  ${isCancel ? "cancel" : "speedUp"} ${isFirst ? "first" : "last"} of ${payment.value}`,
@@ -338,7 +350,7 @@ const run = Effect.fnUntraced(function* (
       ),
       Effect.onInterrupt(() =>
         Effect.sync(() => {
-          payment.isCut ||= isCancel;
+          if (payment.cut !== "cancel") payment.cut = isCancel ? "cancel" : "speedUp";
         }),
       ),
     );

@@ -242,6 +242,10 @@ A transaction in which its own sender [delegates](/reference/delegation/) takes 
 for the transaction, and `n + 1` for the authorization. Both built-in strategies hand out
 `n + 2` next. When the transaction is refused, both are given back.
 
+Such a transaction needs two free nonces in a row. With `serial`, a single one below them stays free
+until you send a transaction that does not delegate. What is above it waits until then, and
+`Tx.wait` warns about it.
+
 From then on, most nodes hold one pending transaction of the account. The signer sends the same
 bytes again, for two minutes, until the node takes them. With `pipelined`, a nonce given back below
 them is filled at once, since the node takes nothing above it. Leave such an account on `serial`, and
