@@ -591,6 +591,11 @@ const keep = (counter: Counter, nonce: number, sent: Kept, count: number): void 
     counter.sent.set(at, { hash: undefined, raw: undefined, isTaken: false, of: nonce });
     pass(counter, at);
   }
+  if (nonce < counter.floor) {
+    // the node takes one there: what was mined at it, or above, is not any more
+    counter.floor = nonce;
+    doubt(counter);
+  }
   // it takes the place of one that authorized more: nothing uses the nonces after its own
   unauthorize(counter, nonce, nonce + count);
   // What is over is forgotten when the count is read: now and then, for a program that asks nothing.
