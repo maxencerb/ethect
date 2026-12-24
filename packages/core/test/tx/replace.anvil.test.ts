@@ -147,9 +147,11 @@ anvil("Tx.speedUp", (it) => {
     Effect.gen(function* () {
       const first = yield* pays(1n);
       yield* Chain.mine();
+      // "nonce too low" takes three seconds: the node is asked whether these bytes used it
       assert.strictEqual(yield* Tx.speedUp(first), first);
-      assert.strictEqual(yield* Tx.cancel(first), first);
       const [receipt] = yield* Tx.wait(first);
+      // known here from now on: the node is not even given a transaction
+      assert.strictEqual(yield* Tx.cancel(first), first);
       assert.strictEqual(receipt?.transactionHash, first.hashes[0]);
       const pool = yield* Eth.getTransactionCount(alice.address, "pending");
       assert.strictEqual(pool, first.nonces![0]! + 1);
