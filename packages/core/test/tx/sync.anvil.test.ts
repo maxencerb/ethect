@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer } from "effect";
+import { Clock, Duration, Effect, Fiber, Layer, Logger, References } from "effect";
 import { type Hex, RpcError, Signer, Transport, TransportError, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -12,7 +12,7 @@ import * as Refusing from "../harness/refusing.ts";
 import * as Safes from "../harness/safes.ts";
 import { Alice, alice, bob, keyOf, mined, pay } from "../signer/local/kit.ts";
 import { Batching, deployed } from "../delegation/kit.ts";
-import { eventually, quickly } from "./kit.ts";
+import { aheadOfTime, eventually, quickly } from "./kit.ts";
 
 // What is asked of the node once a transaction is signed, when a program says `Tx.sync()`: the
 // whole list, in order. Every case pays once.
@@ -41,6 +41,25 @@ const answering = (
         method === SYNC ? answer(request(method, params)) : request(method, params),
     }),
   );
+
+/** Writes down how long an effect sleeps each time. */
+const slept =
+  (pauses: Array<Duration.Duration>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Clock.clockWith((clock) =>
+      Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+        currentTimeMillis: clock.currentTimeMillis,
+        currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+        currentTimeNanos: clock.currentTimeNanos,
+        monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: clock.monotonicTimeNanos,
+        sleep: (duration) => {
+          pauses.push(duration);
+          return clock.sleep(duration);
+        },
+      }),
+    );
 
 const gone = new TransportError.TransportError({
   reason: { _tag: "ConnectionLost" },
@@ -81,6 +100,36 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
           [SYNC, 2],
         ],
       );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("no time at all is off, and 2 minutes are the most", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const limits: Array<number> = [];
+      yield* Effect.forEach([0, -1, Number.NaN, Infinity, "3 minutes"] as const, (within) =>
+        Tx.send(payment).pipe(Tx.sync(within)),
+      ).pipe(
+        requests.provide,
+        answering((answer) =>
+          Effect.gen(function* () {
+            limits.push(Duration.toMillis(yield* Transport.Timeout));
+            return yield* answer;
+          }),
+        ),
+      );
+      const sent = requests.requests.filter(({ method }) => method.startsWith(RAW));
+      assert.deepStrictEqual(
+        sent.map(({ method, params }) => [method, (params as ReadonlyArray<unknown>)[1]]),
+        [
+          [RAW, undefined],
+          [RAW, undefined],
+          [RAW, undefined],
+          [SYNC, 120_000],
+          [SYNC, 120_000],
+        ],
+      );
+      assert.deepStrictEqual(limits, [130_000, 130_000]);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -136,17 +185,35 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("a node without the method: sent the other way, and the next send does not ask", () =>
+  it.effect("a node without the method: the usual send, and it is not asked for 5 minutes", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
+      const clock = aheadOfTime();
+      const logs: Array<string> = [];
       yield* Effect.gen(function* () {
         yield* Tx.send(payment);
         assert.deepStrictEqual(sinceSent(requests).slice(0, 3), [SYNC, RAW, RECEIPT]);
+        yield* clock.skip(290_000);
         yield* Tx.send(payment);
-      }).pipe(Tx.sync(), requests.provide, Refusing.over({ methods: [SYNC] }));
-      assert.strictEqual(requests.count(SYNC), 1);
-      assert.strictEqual(requests.count(RAW), 2);
-      assert.strictEqual(yield* mined(alice.address), 2);
+        assert.strictEqual(requests.count(SYNC), 1);
+        yield* clock.skip(10_000);
+        yield* Tx.send(payment);
+        assert.strictEqual(requests.count(SYNC), 2);
+      }).pipe(
+        Tx.sync(),
+        requests.provide,
+        Refusing.over({ methods: [SYNC] }),
+        clock.provide,
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+        Effect.provide(
+          Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
+        ),
+      );
+      assert.strictEqual(requests.count(RAW), 3);
+      assert.strictEqual(yield* mined(alice.address), 3);
+      const lines = logs.filter((line) => line.includes(SYNC));
+      assert.strictEqual(lines.length, 2);
+      for (const line of lines) assert.include(line, "level=DEBUG");
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -208,27 +275,64 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  for (const [code, reason] of [
-    [5, "TransactionNotReady"],
-    [6, "NonceGap"],
+  const said = (code: number, message: string) => RpcError.fromWire({ code, message });
+  const status = (status: number) =>
+    new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status, body: "" },
+      message: `The server answered with ${status}`,
+    });
+
+  for (const [what, refusal] of [
+    // as Base says it, above 6 seconds
+    ["it waits less", said(-32000, "time out too long, timeout: 7000 ms, max: 6000 ms")],
+    ["it does not know the request", said(-32600, "Invalid Request")],
+    ["it cannot read it", said(-32700, "Parse error")],
+    ["it takes one parameter", said(-32602, "too many arguments, want at most 1")],
+    ["an error inside", said(-32603, "Internal error")],
+    ["a code of its own", said(12, "not on this plan")],
+    ["not added to the pool", said(5, "not added")],
+    ["a nonce below is missing", said(6, "nonce gap")],
+    ["HTTP 401", status(401)],
+    ["HTTP 403", status(403)],
   ] as const) {
-    it.effect(`the code ${code}: nothing was sent, and the nonce is the next one's`, () =>
+    it.effect(`refused (${what}): the usual send at once, and the next one asks again`, () =>
       Effect.gen(function* () {
         const requests = Counting.make();
-        const error = yield* Tx.send(payment).pipe(
+        const pauses: Array<Duration.Duration> = [];
+        yield* Effect.gen(function* () {
+          yield* Tx.send(payment);
+          assert.deepStrictEqual(sinceSent(requests).slice(0, 3), [SYNC, RAW, RECEIPT]);
+          assert.strictEqual(yield* mined(alice.address), 1);
+          yield* Tx.send(payment);
+        }).pipe(
           Tx.sync(),
           requests.provide,
-          answering(() => Effect.fail(RpcError.fromWire({ code, message: "not added" }))),
-          Effect.flip,
+          answering(() => Effect.fail(refusal)),
+          slept(pauses),
         );
-        assert.instanceOf(error, RpcError.RpcError);
-        assert.strictEqual((error as RpcError.RpcError).reason._tag, reason);
-        assert.deepStrictEqual(sinceSent(requests), [SYNC]);
-        yield* Tx.send(payment).pipe(Tx.sync());
-        assert.strictEqual(yield* mined(alice.address), 1);
+        assert.strictEqual(requests.count(SYNC), 2);
+        assert.strictEqual(requests.count(RAW), 2);
+        assert.notInclude(pauses.map(Duration.toMillis), 200);
+        assert.strictEqual(yield* mined(alice.address), 2);
       }).pipe(Effect.provide(Alice), quickly),
     );
   }
+
+  it.effect("refused both ways: the second answer counts, and the nonce is the next one's", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const error = yield* Tx.send(payment, { fields: { gas: 20_000n } }).pipe(
+        Tx.sync(),
+        requests.provide,
+        answering(() => Effect.fail(said(12, "not on this plan"))),
+        Effect.flip,
+      );
+      assert.include(error.message, "intrinsic gas");
+      assert.deepStrictEqual(sinceSent(requests).slice(0, 2), [SYNC, RAW]);
+      yield* Tx.send(payment).pipe(Tx.sync());
+      assert.strictEqual(yield* mined(alice.address), 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
   it.effect("a Tx.Broadcast of the program is called, and nothing else gets the bytes", () =>
     Effect.gen(function* () {

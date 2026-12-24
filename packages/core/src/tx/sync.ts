@@ -1,21 +1,14 @@
 /**
- * A send whose answer is the receipt: `eth_sendRawTransactionSync` (EIP-7966), for `Tx.sync`.
- *
- * ```text
- * eth_sendRawTransactionSync(raw, within)
- *   the receipt                     the receipt
- *   no such method, or the wrong    eth_sendRawTransaction at once, and its hash. The transport
- *   params                          remembers it: the next send does not ask
- *   anything else                   the failure, which signer/local/deliver.ts reads. "Not mined in
- *                                   time" is one: the node has it
- * ```
+ * A send whose answer is the receipt: `eth_sendRawTransactionSync` (EIP-7966), for `Tx.sync`. What
+ * its answer says of the transaction is read by signer/local/deliver.ts. Here is how long the node
+ * may hold it, and that a node without the method is not asked for it again for 5 minutes.
  */
-import { Duration, Effect, Option } from "effect";
+import { Clock, Duration, Effect, Option } from "effect";
 import { perTransport } from "../internal/perTransport.ts";
 import type { Synced } from "../internal/synced.ts";
-import { refused } from "../internal/unserved.ts";
+import { unserved } from "../internal/unserved.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { sendRawTransaction, sendRawTransactionSync } from "../rpc/namespaces/eth/sending.ts";
+import { sendRawTransactionSync } from "../rpc/namespaces/eth/sending.ts";
 import { Apart } from "../transport/apart.ts";
 import * as Transport from "../transport/service.ts";
 import { Timeout } from "../transport/timeout.ts";
@@ -23,30 +16,37 @@ import { Timeout } from "../transport/timeout.ts";
 /** What a node has on top of that for its answer to arrive. */
 const TO_ARRIVE = Duration.seconds(10);
 
-/** Whether the node of a transport does not have the method. */
-const nodes = perTransport(() => ({ isWithout: false }));
+/** The longest a node may hold its answer: a silent one has as long. */
+const MOST = Duration.minutes(2);
+
+/** How long a node without the method is not asked for it, in milliseconds. */
+const GOOD_FOR = 300_000;
+
+/** Until when the node of a transport is not asked. */
+const nodes = perTransport(() => ({ until: 0 }));
+
+const without = Effect.fnUntraced(function* (node: { until: number }) {
+  node.until = (yield* Clock.currentTimeMillis) + GOOD_FOR;
+  yield* Effect.logDebug(
+    "The node has no eth_sendRawTransactionSync: for 5 minutes, Tx.sync sends with eth_sendRawTransaction",
+  );
+});
 
 /** How bytes are sent when the node may hold its answer for that long. None for no time at all. */
 export const heldFor = (input: Duration.Input): Synced["first"] => {
-  const within = Option.getOrElse(Duration.fromInput(input), () => Duration.zero);
-  if (Duration.isZero(within)) return undefined;
-  // with no limit, the one of the node holds
-  const most = Duration.isFinite(within) ? ([Math.ceil(Duration.toMillis(within))] as const) : [];
-  return (raw: Hex.Hex) =>
-    Transport.Transport.use((transport) => {
-      const node = nodes(transport);
-      const alone = sendRawTransaction(raw);
-      if (node.isWithout) return alone;
-      return sendRawTransactionSync(raw, ...most).pipe(
+  const given = Option.getOrElse(Duration.fromInput(input), () => Duration.zero);
+  if (!Duration.isGreaterThan(given, Duration.zero)) return undefined;
+  const within = Duration.min(given, MOST);
+  return Effect.gen(function* () {
+    const node = nodes(yield* Transport.Transport);
+    if ((yield* Clock.currentTimeMillis) < node.until) return undefined;
+    return (raw: Hex.Hex) =>
+      sendRawTransactionSync(raw, Math.ceil(Duration.toMillis(within))).pipe(
         // in a batch, the answers beside it would come as late as this one
         Effect.provideService(Apart, true),
         // the limit of the transport is for a node that is silent: this one is asked to wait
         Effect.provideService(Timeout, Duration.sum(within, TO_ARRIVE)),
-        Effect.catchTag("RpcError", (error) => {
-          if (!refused(error)) return Effect.fail(error);
-          node.isWithout = true;
-          return alone;
-        }),
+        Effect.tapError((error) => (unserved(error) ? without(node) : Effect.void)),
       );
-    });
+  });
 };

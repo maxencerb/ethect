@@ -317,6 +317,12 @@ const LOST = new RegExp(
   "i",
 );
 
+/** The same words, of a node that refuses to wait as long as it is asked to: Base, above 6 seconds. */
+const TOO_LONG = /\btime-? ?out too long\b/i;
+
+/** Whether an error says that a node had no time, or was not reached, whatever its code. */
+export const saysLost = (error: RpcError): boolean => says(error, LOST) && !says(error, TOO_LONG);
+
 /**
  * Whether an error says in words that a transaction was refused, for a reason with no name here.
  * A wallet passes on the words of its node, under a code of its own.
@@ -367,7 +373,7 @@ export const isUnknown = (error: Error): boolean =>
   error._tag === "RpcError" &&
   refusals.has(error.code) &&
   !isRefusal(error, "") &&
-  !says(error, LOST);
+  !saysLost(error);
 
 /**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction

@@ -6,13 +6,17 @@
 import { Context, Effect } from "effect";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type { Transport } from "../transport/service.ts";
 import type * as Tx from "../tx/Tx.ts";
 
 export interface Synced {
   /** The receipts that came, until the wait takes them. */
   readonly receipts: Map<Hash.Hash, Receipt.Receipt>;
-  /** How the bytes go to the node the first time, when it is to answer with the receipt. */
-  readonly first?: Tx.Broadcast["send"] | undefined;
+  /**
+   * How the bytes go to the node the first time, when it is to answer with the receipt. Not to one
+   * that is known not to have the method.
+   */
+  readonly first?: Effect.Effect<Tx.Broadcast["send"] | undefined, never, Transport> | undefined;
 }
 
 export const Synced: Context.Reference<Synced | undefined> = Context.Reference<Synced | undefined>(
@@ -24,7 +28,7 @@ export const Synced: Context.Reference<Synced | undefined> = Context.Reference<S
  * For what is not to wait for a block: the transactions before the last one, a nonce that is filled,
  * and those of a signer whose waits read something else than a receipt.
  */
-export const besides: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> =
+export const withoutSync: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> =
   Effect.updateService(Synced, (synced) => synced && { receipts: synced.receipts });
 
 /** The receipt that came for a transaction. It is taken once: the next look asks the node. */

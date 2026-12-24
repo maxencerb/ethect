@@ -50,6 +50,8 @@ export const pool = () => {
     /** The gas it measures, whatever is asked, and its gas price: it has none unless it is set. */
     gas: "0x5208",
     price: undefined as Hex.Hex | undefined,
+    /** Whether it shows a transaction it has, or what it says when it is asked. */
+    shows: false as boolean | Transport.Error,
     /** Whether what is sent gets no answer. The node may have it all the same. */
     silent: false,
   };
@@ -58,6 +60,11 @@ export const pool = () => {
     while (has.has(next)) next++;
     return state.count ?? next;
   };
+  /** What it shows of a transaction: nothing, unless a test says that it shows what it has. */
+  const shown = (hash: string) =>
+    state.shows === true && [...has.values()].some((raw) => keccak256(raw) === hash)
+      ? { hash }
+      : null;
   const late = <A>(value: () => A, millis: number) => {
     const answer = Effect.sync(value);
     return millis === 0 ? answer : Effect.delay(answer, millis);
@@ -87,10 +94,14 @@ export const pool = () => {
         switch (method) {
           case "eth_chainId":
             return Effect.succeed("0x7a69");
+          case "eth_getCode":
+            return Effect.succeed("0x");
           case "eth_estimateGas":
             return late(() => state.gas, state.measuresIn);
           case "eth_getTransactionByHash":
-            return Effect.succeed(null);
+            return typeof state.shows === "boolean"
+              ? Effect.succeed(shown((params as ReadonlyArray<string>)[0]!))
+              : Effect.fail(state.shows);
           case "eth_getTransactionCount":
             return late(() => {
               const isLatest = (params as ReadonlyArray<unknown>)[1] === "latest";
@@ -98,6 +109,9 @@ export const pool = () => {
             }, state.countsIn);
           case "eth_sendRawTransaction":
             return take((params as ReadonlyArray<Hex.Hex>)[0]!);
+          // held until its block, which never comes here
+          case "eth_sendRawTransactionSync":
+            return Effect.andThen(take((params as ReadonlyArray<Hex.Hex>)[0]!), Effect.never);
           case "eth_getBlockByNumber":
           case "eth_gasPrice":
             if (state.price !== undefined) {

@@ -29,7 +29,7 @@ import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import { toCode } from "../../delegation/code.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender, Three } from "../service.ts";
-import { besides } from "../../internal/synced.ts";
+import { withoutSync } from "../../internal/synced.ts";
 import { onChain } from "../onChain.ts";
 import * as Refusals from "../refusals.ts";
 import { explained } from "../unsent.ts";
@@ -212,7 +212,7 @@ export const sender = (
       { concurrency: "unbounded" },
     );
     const transaction = { ...nothing, ...fees, chainId, gas: gas.limit };
-    return yield* besides(sendAs<undefined>(Counter.inHole)(transaction)(nonce));
+    return yield* withoutSync(sendAs<undefined>(Counter.inHole)(transaction)(nonce));
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
@@ -366,7 +366,9 @@ export const sender = (
         );
         // once the last one is mined, so are those before it
         const isLast = index === calls.length - 1;
-        const { hash, nonce, content, doubt } = yield* (isLast ? sending : besides(sending)).pipe(
+        const { hash, nonce, content, doubt } = yield* (
+          isLast ? sending : withoutSync(sending)
+        ).pipe(
           Effect.mapError(explained),
           Effect.mapError((error) =>
             index === 0 || error._tag === "EstimateReverted" ? error : stopped(error),

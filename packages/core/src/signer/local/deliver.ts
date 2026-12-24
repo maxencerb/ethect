@@ -39,7 +39,14 @@
  *   words that nobody knows        anything else   the hash, in doubt
  *
  * The first time with `Tx.sync`, and no `Tx.Broadcast` of the program: `tx/sync.ts`
- *   eth_sendRawTransactionSync   as above. What is sent again goes with eth_sendRawTransaction
+ *   eth_sendRawTransactionSync
+ *   a receipt, not mined in      as above
+ *   time, over its rate, or
+ *   no answer
+ *   any other error, 401, 403    eth_sendRawTransaction at once, and its answer counts: the same bytes
+ *                                at one nonce are no second payment. "Timeout" and the like leave the
+ *                                doubt of a lost answer
+ *   what is sent again goes with eth_sendRawTransaction
  * ```
  */
 import { Cause, Context, Data, Duration, Effect, Schedule } from "effect";
@@ -50,7 +57,7 @@ import { ask } from "../../internal/ask.ts";
 import { Synced } from "../../internal/synced.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import { isGone, isRateLimited } from "../../transport/failures.ts";
+import { isGone, isRateLimited, isTaken, isUntaken } from "../../transport/failures.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import * as Transport from "../../transport/service.ts";
 import { Broadcast, toTheNode } from "./broadcast.ts";
@@ -132,7 +139,7 @@ const isAfter = (raw: Hex.Hex, error: Transport.Error): boolean => {
  * Whether the node has the transaction, pending or mined. Only that is read
  * of its answer: a chain's own kind of transaction is one too.
  */
-const known = (hash: Hash.Hash) =>
+export const isKnown = (hash: Hash.Hash) =>
   Transport.Transport.use((transport) =>
     Effect.map(
       transport.request("eth_getTransactionByHash", [hash]),
@@ -145,7 +152,7 @@ class Unseen extends Data.TaggedError("Unseen") {}
 
 /** The same, asked again for a few seconds before "no" is believed. */
 const knownSoon = (hash: Hash.Hash) =>
-  known(hash).pipe(
+  isKnown(hash).pipe(
     Effect.flatMap((there) => (there ? Effect.succeed(true) : new Unseen())),
     Effect.retry({ while: (error) => error._tag === "Unseen", schedule: soon }),
     Effect.catchTag("Unseen", () => Effect.succeed(false)),
@@ -158,9 +165,15 @@ export interface Delivered {
   readonly doubt?: Transport.Error;
 }
 
-/** The node has it, and held its answer for as long as it may. */
-const isNotMinedYet = (error: Transport.Error | CodecError) =>
-  error._tag === "RpcError" && error.reason._tag === "TransactionNotMinedInTime";
+/**
+ * Whether a node that is to hold its answer refuses, in any words. Its silence is none, nor is "not
+ * mined in time".
+ */
+const refusesToHold = (error: Transport.Error | CodecError): boolean =>
+  error._tag !== "CodecError" &&
+  !isRateLimited(error) &&
+  !isTaken(error) &&
+  (error._tag === "RpcError" || (isUntaken(error) && !isGone(error)));
 
 const ofAnother = (hash: Hash.Hash, { transactionHash }: Receipt.Receipt) =>
   new TransportError({
@@ -186,7 +199,7 @@ export const deliver: (signed: {
     const { send } = yield* Broadcast;
     const held = yield* Held;
     const synced = yield* Synced;
-    let first = (yield* toTheNode) ? synced?.first : undefined;
+    let first = (yield* toTheNode) ? yield* synced?.first ?? Effect.undefined : undefined;
     const sure: Delivered = { hash };
     /** What came instead of the last answer that was lost. */
     let lost: Transport.Error | undefined;
@@ -205,7 +218,7 @@ export const deliver: (signed: {
       if (!isAsked && !had && doubt === undefined) return yield* error;
       // "no" is only believed of a nonce that another transaction used, when nothing else is known
       const isAnswer = refusal === "nonceTooLow" && !had && doubt === undefined;
-      const there = yield* Effect.result(isAnswer ? knownSoon(hash) : known(hash));
+      const there = yield* Effect.result(isAnswer ? knownSoon(hash) : isKnown(hash));
       if (there._tag === "Success" && there.success) return sure;
       if (refusal === "alreadyKnown") return yield* new Unseen();
       // From here on, a node that does not have it proves nothing: it may be behind.
@@ -216,17 +229,26 @@ export const deliver: (signed: {
 
     /** The bytes, handed over once. A receipt that comes with the answer is the wait's. */
     const sending = Effect.suspend(() => {
-      const now = first ?? send;
+      const now = first;
       first = undefined;
-      return now(raw);
+      if (now === undefined) return send(raw);
+      return Effect.catchIf(now(raw), refusesToHold, (error) => {
+        // it says in words that somebody behind it had no time: that one may have the bytes
+        if (error._tag === "RpcError" && Refusals.saysLost(error)) lost = error;
+        return send(raw);
+      });
     }).pipe(
       Effect.flatMap((answer) => {
-        if (typeof answer !== "object") return Effect.succeed(sure);
+        if (typeof answer !== "object" || answer === null) return Effect.succeed(sure);
         if (answer.transactionHash !== hash) return Effect.fail(ofAnother(hash, answer));
         synced?.receipts.set(hash, answer);
         return Effect.succeed(sure);
       }),
-      Effect.catchIf(isNotMinedYet, () => Effect.succeed(sure)),
+      // it has it, and held its answer for as long as it may
+      Effect.catchIf(
+        (error) => error._tag !== "CodecError" && isTaken(error),
+        () => Effect.succeed(sure),
+      ),
     );
 
     return yield* ask(doubtFirst(sending)).pipe(

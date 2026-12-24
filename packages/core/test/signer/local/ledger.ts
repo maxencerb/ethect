@@ -70,6 +70,8 @@ export const make = () => {
   const pool = new Map<number, Entry>();
   /** Every transaction the node took, in order. */
   const taken: Array<Entry> = [];
+  /** Which of them took the place of one that waited, and of which. */
+  const instead = new Map<number, Entry>();
   /** The nonces it said were too low. */
   const used = new Set<number>();
   let forks = 0;
@@ -118,6 +120,7 @@ export const make = () => {
     if (old !== undefined && !isEnough[state.client](old, entry, state.base)) {
       return Effect.fail(refusal("replacement transaction underpriced"));
     }
+    if (old !== undefined) instead.set(taken.length, old);
     pool.set(entry.nonce, entry);
     taken.push(entry);
     return Effect.succeed(entry.hash);
@@ -284,6 +287,7 @@ export const make = () => {
       if (nonces.length > 0) pool.delete(nonces[index % nonces.length]!);
     },
     taken,
+    instead,
     used,
     /** What the chain has of alice's, in order. */
     chain: () => blocks.flatMap(({ entries }) => entries),
