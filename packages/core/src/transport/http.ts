@@ -4,7 +4,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
-import { type Connector, fromLayer, named as namedTransport } from "./connector.ts";
+import { type Connector, located } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { named, reveal, sealing, type Url } from "./url.ts";
@@ -165,4 +165,4 @@ export const layer = (
  * holds the URL.
  */
 export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
-  fromLayer(namedTransport(layer(url, options), named(url)));
+  located("Transport.http", url, layer(url, options));

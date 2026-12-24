@@ -1,12 +1,12 @@
 import { Context, Effect, Layer, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
-import { type Connector, fromLayer, named as namedTransport } from "./connector.ts";
+import { type Connector, located } from "./connector.ts";
 import * as Framing from "./framing.ts";
 import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { named, reveal, sealing, type Url } from "./url.ts";
+import { reveal, sealing, type Url } from "./url.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
@@ -77,4 +77,4 @@ export const webSocket = (
   url: Url,
   options?: SocketTransport.Options,
 ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  fromLayer(namedTransport(layer(url, options), named(url)));
+  located("Transport.webSocket", url, layer(url, options));
