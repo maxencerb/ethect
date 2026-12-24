@@ -14,6 +14,7 @@ import {
   BOB,
   debtOf,
   isGone,
+  keep,
   keeping,
   KEEPER,
   LENDER,
@@ -48,7 +49,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
 
   it.effect("takes all of the collateral when it is worth less than the debt", () =>
     Effect.gen(function* () {
-      const world = yield* setUp;
+      const world = yield* setUp();
       yield* world.borrow(ALICE, { ether: 1, dollars: 2_500 });
       yield* Effect.gen(function* () {
         yield* world.setPrice(2_000);
@@ -61,9 +62,9 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
 
   it.effect("says that a market does not exist", () =>
     Effect.gen(function* () {
-      const world = yield* setUp;
+      const world = yield* setUp();
       const market = { ...world.market, id: Hash.keccak256Utf8("no such market") };
-      const error = yield* Effect.flip(Layer.build(keeping({ market, file: world.file })));
+      const error = yield* Effect.flip(keep({ market, file: world.file }));
       assert.include(error.message, "There is no market 0x");
     }),
   );

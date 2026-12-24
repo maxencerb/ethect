@@ -1,11 +1,12 @@
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { type Duration, Effect, Layer, Redacted, Ref } from "effect";
+import { Effect, Layer, Redacted, Ref } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
+import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
-import { createMarket, usd, type World } from "../contracts/deploy.ts";
+import { createMarket, priceOf, usd, type World } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
 import { Morpho } from "../src/morpho.ts";
@@ -28,9 +29,9 @@ export const local = (fork?: string) =>
   Layer.mergeAll(Local.chain(anvil, { node, fork }), NodeServices.layer, FetchHttpClient.layer);
 
 /** A market with a keeper that has dollars, and the file it keeps its state in. */
-export const setUp = Effect.gen(function* () {
+export const setUp = Effect.fnUntraced(function* (dollars = 1_000_000) {
   const world = yield* createMarket(LENDER);
-  yield* world.fund(KEEPER, 1_000_000);
+  yield* world.fund(KEEPER, dollars);
   return { ...world, file: yield* temporaryFile };
 });
 
@@ -47,33 +48,36 @@ export const makeAlerts = Effect.map(Ref.make<ReadonlyArray<string>>([]), (sent)
 type Settings = Partial<Keeper.KeeperOptions["delivery"]> & {
   readonly gasPerDay?: bigint;
   readonly minProfit?: bigint;
-  readonly stopWithin?: Duration.Input;
   readonly alerts?: Layer.Layer<Alerts>;
 };
 
 const gwei = 10n ** 9n;
 
-/** The keeper on that market, for as long as the effect it is provided to runs. */
-export const keeping = (
-  world: Pick<World, "market"> & { readonly file: string },
-  settings: Settings = {},
-) =>
-  Keeper.layer({
+type Kept = Pick<World, "market"> & { readonly file: string };
+
+/** The keeper on that market, until it ends. */
+export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }: Settings = {}) =>
+  Keeper.run({
     market: world.market,
-    minProfit: settings.minProfit ?? usd(1),
+    minProfit: minProfit ?? usd(1),
     delivery: {
-      maxFeePerGas: settings.maxFeePerGas ?? 100n * gwei,
-      tip: settings.tip ?? gwei,
-      patience: settings.patience ?? "10 seconds",
+      maxFeePerGas: 100n * gwei,
+      tip: gwei,
+      patience: "10 seconds",
+      stopWithin: "5 seconds",
+      ...delivery,
     },
-    stopWithin: settings.stopWithin ?? "5 seconds",
   }).pipe(
-    Layer.provide([
-      settings.alerts ?? Layer.succeed(Alerts)({ send: () => Effect.void }),
-      State.layer(world.file, settings.gasPerDay ?? 10n ** 18n),
-      Signer.privateKey(KEEPER_KEY, { nonces: Signer.Nonces.pipelined({ inFlight: 8 }) }),
+    Effect.provide([
+      alerts ?? Layer.succeed(Alerts)({ send: () => Effect.void }),
+      State.layer(world.file, gasPerDay ?? 10n ** 18n),
+      Signer.privateKey(KEEPER_KEY),
     ]),
   );
+
+/** The keeper on that market, for as long as the effect it is provided to runs. */
+export const keeping = (world: Kept, settings?: Settings) =>
+  Layer.effectDiscard(Effect.forkScoped(keep(world, settings)));
 
 /** What an account still owes, in shares: none once it was liquidated. */
 export const debtOf = ({ market }: Pick<World, "market">, account: Address.Address) =>
@@ -83,3 +87,30 @@ export const debtOf = ({ market }: Pick<World, "market">, account: Address.Addre
   );
 
 export const isGone = eventually((shares: bigint) => shares === 0n);
+
+/** Changes the price with no transaction: nothing is mined, and what is stuck stays stuck. */
+export const priceBecomes = (world: World, dollars: number) =>
+  Anvil.setStorageAt(world.params.oracle, "0x0", `0x${priceOf(dollars).toString(16)}`);
+
+/** What the keeper has in the pool, also what pays too little for the next block. */
+export const pooled = Effect.map(Txpool.contentFrom(KEEPER), ({ pending, queued }) => [
+  ...Object.values(pending),
+  ...Object.values(queued),
+]);
+
+export const feeOf = (sent: object) => ("maxFeePerGas" in sent ? sent.maxFeePerGas : undefined);
+
+export const pooledBecome = (count: number) =>
+  pooled.pipe(eventually((all) => all.length === count));
+
+export const minedBy = (account: Address.Address) => Eth.getTransactionCount(account, "latest");
+
+/** The keeper is up, and from now on a block is mined only when the test says so. */
+export const holdBlocks = Effect.gen(function* () {
+  // its first transaction is the approval
+  yield* minedBy(KEEPER).pipe(eventually((count) => count === 1));
+  yield* Anvil.setAutomine(false);
+});
+
+export const atRisk = (world: World, ...borrowers: ReadonlyArray<Address.Address>) =>
+  Effect.forEach(borrowers, (borrower) => world.borrow(borrower, { ether: 1, dollars: 2_500 }));
