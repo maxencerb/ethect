@@ -2,6 +2,7 @@
 import { Effect, Layer, Redacted } from "effect";
 import { Bundler, SmartAccount } from "../../src/erc4337.ts";
 import { type Address, Signer, Transport } from "../../src/index.ts";
+import { chainOf, register } from "../../src/internal/chain.ts";
 import { Anvil } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -53,10 +54,12 @@ type Request = Transport.Transport["Service"]["request"];
 
 /** Puts something between a program and its bundler: a record, a lost answer. */
 export const between = (change: (request: Request) => Request) =>
-  Effect.updateService(Bundler.Bundler, (bundler) => ({
-    ...bundler,
-    transport: Transport.Transport.of({ request: change(bundler.transport.request) }),
-  }));
+  Effect.updateService(Bundler.Bundler, (bundler) => {
+    const transport = Transport.Transport.of({ request: change(bundler.transport.request) });
+    const chain = chainOf(bundler.transport);
+    if (chain !== undefined) register(transport, chain);
+    return { ...bundler, transport };
+  });
 
 /** The operations a program gives its bundler, as they are on the wire. */
 export const recorded = () => {

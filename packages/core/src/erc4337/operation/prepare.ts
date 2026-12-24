@@ -10,7 +10,8 @@
  * with a paymaster                     Paymaster.stub
  * the gas                              bundler: eth_estimateUserOperationGas, with a signature
  *                                      that only has the length of a real one
- *                                      none when the gas is given
+ *                                      none when the gas is given, and a second one when it is
+ *                                      refused to an account that cannot pay: for how much it needs
  * with a paymaster                     Paymaster.data, unless the stub was final
  * ```
  */
@@ -21,12 +22,13 @@ import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
-import { Bundler } from "../bundler/service.ts";
+import { ask as toBundler, Bundler } from "../bundler/service.ts";
 import { Paymaster } from "../Paymaster.ts";
 import type { Execution, SmartAccount } from "../SmartAccount.ts";
 import type { Fees, Gas, On, PrepareOptions, Unsigned } from "../UserOperation.ts";
@@ -155,6 +157,37 @@ const byCall = ({ revert }: SmartAccount, data: Reverted["data"]): Reverted => {
   return new Reverted({ data, ...opened });
 };
 
+/** More ether than an operation costs. */
+const RICH = 10n ** 24n;
+
+/**
+ * The gas of an operation, with a signature that only has the length of a real one. A bundler
+ * can refuse the estimate itself to an account that has no ether. It is then asked once more, as
+ * if the account had some: how much it needs is what a person has to know.
+ */
+const estimate = Effect.fnUntraced(function* (
+  account: SmartAccount,
+  operation: Unsigned,
+  draft: Unsigned,
+  on: On,
+) {
+  const { address: sender, entryPoint, stubSignature: signature } = account;
+  const wire = yield* signed({ ...operation, signature }, entryPoint);
+  const gasOf = (override?: StateOverride) =>
+    Effect.map(estimateUserOperationGas(wire, entryPoint.address, override), (gas) =>
+      atLeast(gas, account.minimumGas),
+    );
+  const limited = Effect.match(toBundler(ask(gasOf({ [sender]: { balance: RICH } }))), {
+    onFailure: () => draft,
+    onSuccess: (gas): Unsigned => ({ ...draft, ...gas }),
+  });
+  return yield* asked(gasOf(), draft, on, heldBy(sender, entryPoint), limited).pipe(
+    Effect.mapError((error) =>
+      isRevert(error) ? byCall(account, error.cause.reason.data) : error,
+    ),
+  );
+});
+
 export const prepared: <R>(
   parts: Parts<R>,
 ) => Effect.Effect<Unsigned, Failure, R | Bundler | Transport.Transport> = Effect.fnUntraced(
@@ -186,25 +219,7 @@ export const prepared: <R>(
     const draft: Unsigned = { ...start, ...sponsorship, ...limits };
     const estimated = isWhole(limits, paymaster !== undefined, entryPoint)
       ? {}
-      : atLeast(
-          yield* asked(
-            estimateUserOperationGas(
-              yield* signed(
-                { ...start, ...sponsorship, signature: account.stubSignature },
-                entryPoint,
-              ),
-              entryPoint.address,
-            ),
-            draft,
-            on,
-            heldBy(sender, entryPoint),
-          ).pipe(
-            Effect.mapError((error) =>
-              isRevert(error) ? byCall(account, error.cause.reason.data) : error,
-            ),
-          ),
-          account.minimumGas,
-        );
+      : yield* estimate(account, { ...start, ...sponsorship }, draft, on);
     const operation: Unsigned = { ...draft, ...estimated, ...limits };
     return paymaster === undefined || isFinal
       ? operation

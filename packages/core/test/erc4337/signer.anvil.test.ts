@@ -1,13 +1,13 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { Signer, TransportError, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { RpcError, Signer, TransportError, Tx } from "../../src/index.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
+import { mined } from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
 import { between, bob, funded, giving, key, Mine, Owned, recorded, setup } from "./kit.ts";
 import { deploySimple, simple } from "./simple.ts";
@@ -42,7 +42,7 @@ anvil("A smart account: what a program is given", (it) => {
       const ofAlice = yield* Effect.provide(send, alice);
       const ofCarol = yield* Effect.provide(send, carol);
       const hash = yield* TestBundler.bundle;
-      const all = yield* Eth.getTransactionReceipt(hash);
+      const all = yield* mined(hash);
       const [one, two] = yield* Effect.all([
         Effect.provide(Tx.wait(ofAlice), alice),
         Effect.provide(Tx.wait(ofCarol), carol),
@@ -60,7 +60,7 @@ anvil("A smart account: what a program is given", (it) => {
       );
       assert.deepStrictEqual([one[0]!.transactionHash, two[0]!.transactionHash], [hash, hash]);
       // what is left of the bundle: the deployments, the deposits and the end of the checks
-      assert.isTrue(all!.logs.length > one[0]!.logs.length + two[0]!.logs.length);
+      assert.isTrue(all.logs.length > one[0]!.logs.length + two[0]!.logs.length);
     }).pipe(Effect.provide(Manual)),
   );
 
@@ -296,6 +296,36 @@ anvil("A smart account: what is refused", (it) => {
         ),
       );
     }).pipe(Effect.provide(Owned())),
+  );
+
+  it.effect("the same, by a bundler that estimates nothing for an account with no ether", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      /** What Alto answers. Asked as if the account had ether, it estimates, or does not either. */
+      const strict = (estimates: boolean) =>
+        between((request) => (method, params) => {
+          const [, , override] = params as ReadonlyArray<unknown>;
+          return method === "eth_estimateUserOperationGas" && !(estimates && override !== undefined)
+            ? Effect.fail(RpcError.fromWire({ code: -32500, message: "AA21 didn't pay prefund" }))
+            : request(method, params);
+        });
+      const sent = (estimates: boolean) =>
+        Effect.gen(function* () {
+          const me = yield* Signer.address;
+          const { error, refusal } = yield* refused(Tx.send(giving(token, me)));
+          assert.strictEqual(refusal.reason, "CannotPay");
+          return error.message.replace(me, "A").split(" (the")[0]!;
+        }).pipe(Effect.provide(Mine()), strict(estimates));
+      assert.match(
+        yield* sent(true),
+        /^The account A has 0 ETH on Anvil, and this operation needs up to 0\.00\d+ ETH$/,
+      );
+      // no amount that nobody knows
+      assert.strictEqual(
+        yield* sent(false),
+        "The account A cannot pay for this operation on Anvil, with the 0 ETH it has",
+      );
+    }).pipe(Effect.provide(TestBundler.layer())),
   );
 
   it.effect("a signature of somebody who is no owner", () =>

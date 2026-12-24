@@ -15,22 +15,29 @@ type Held<R> = Effect.Effect<bigint | undefined, never, R>;
  * A request about an operation, sent to the bundler.
  *
  * ```text
- * it refuses the operation     → UserOperationRefused, with what the account holds when that is why
+ * it refuses the operation     → UserOperationRefused. When the account cannot pay, with what it
+ *                                holds and what it needs
  * any other answer, or none    → the error, as the transport gives it
  * ```
+ *
+ * What it needs is a matter of its gas limits. An operation that has none yet comes with
+ * `limited`, that finds them.
  */
-export const asked = <A, R>(
+export const asked = <A, R, L = never>(
   call: Effect.Effect<A, Error | CodecError, Transport>,
   operation: Unsigned,
   on: On,
   held: Held<R>,
-): Effect.Effect<A, UserOperationRefused | Error, Bundler | R> =>
+  limited: Effect.Effect<Unsigned, never, L> = Effect.succeed(operation),
+): Effect.Effect<A, UserOperationRefused | Error, Bundler | R | L> =>
   Effect.catchTag(toBundler(ask(call)), "RpcError", (cause) =>
     Effect.gen(function* () {
       if (!isRefusal(cause)) return yield* cause;
       const { transport } = yield* Bundler;
       const about: About = { ...on, operation, chain: chainOf(transport) };
       const refusal = read(cause, about);
-      return yield* refusal.reason === "CannotPay" ? read(cause, about, yield* held) : refusal;
+      if (refusal.reason !== "CannotPay") return yield* refusal;
+      const [has, needs] = yield* Effect.all([held, limited], { concurrency: "unbounded" });
+      return yield* read(cause, { ...about, operation: needs }, has);
     }),
   );

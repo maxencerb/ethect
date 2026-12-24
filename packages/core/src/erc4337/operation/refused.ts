@@ -31,7 +31,7 @@ import type { On, Unsigned } from "../UserOperation.ts";
  *   AA32).
  * - `Paymaster`: the paymaster does not pay for it (AA30 to AA34, AA50).
  * - `Gas`: a gas limit is too low, or too high for the bundler (AA26, AA36, AA40 to AA51, AA95).
- * - `Fees`: it pays less per gas than the bundler takes.
+ * - `Fees`: it pays less per gas than the bundler takes, or so much more that it is a mistake.
  * - `Rules`: the account or the paymaster does what no bundler lets it do while it checks an
  *   operation (ERC-7562), or was throttled for it.
  * - `Other`: anything else. The message says what the bundler said.
@@ -134,6 +134,12 @@ const reasonOf = ({ message, reason }: RpcError, code: string | undefined): Reas
   // what is left of the answers that say validation failed, and no more
   (reason._tag === "EntryPointRejected" ? "Validation" : "Other");
 
+/** The words of the bundler. Some say what is wrong in the data, and "Invalid params" before it. */
+const wordsOf = ({ message, data }: RpcError): string =>
+  Predicate.isString(data) && !Hex.isHex(data) && !message.includes(data)
+    ? `${message}: ${data}`
+    : message;
+
 /** What a contract reverted with, as Rundler gives it, or as the data itself. */
 const revertedWith = ({ data }: RpcError): Hex.Hex | undefined => {
   const value = Predicate.hasProperty(data, "revertData") ? data.revertData : data;
@@ -168,10 +174,16 @@ const said = ({ reason, code }: Said, about: About, held: bigint | undefined): s
   const where = chain?.name ?? `chain ${chainId}`;
   switch (reason) {
     case "CannotPay": {
-      const most = amount(mostOf(operation), "ceil", chain);
-      return held === undefined
-        ? `The account ${sender} cannot pay for this operation on ${where}, which needs up to ${most}`
-        : `The account ${sender} has ${amount(held, "floor", chain)} on ${where}, and this operation needs up to ${most}`;
+      const most = mostOf(operation);
+      const has = held === undefined ? undefined : amount(held, "floor", chain);
+      // an estimate that was refused leaves no gas to count
+      if (most === 0n) {
+        return `The account ${sender} cannot pay for this operation on ${where}${has === undefined ? "" : `, with the ${has} it has`}`;
+      }
+      const needs = `needs up to ${amount(most, "ceil", chain)}`;
+      return has === undefined
+        ? `The account ${sender} cannot pay for this operation on ${where}, which ${needs}`
+        : `The account ${sender} has ${has} on ${where}, and this operation ${needs}`;
     }
     case "Signature":
       return `The account ${sender} does not accept the signature: what signed is not its owner`;
@@ -191,7 +203,7 @@ const said = ({ reason, code }: Said, about: About, held: bigint | undefined): s
     case "Gas":
       return "A gas limit of the operation is not one the bundler or the entry point accepts";
     case "Fees":
-      return "The bundler takes no operation that pays this little per gas";
+      return `The bundler does not take what the operation pays per gas: up to ${operation.maxFeePerGas} wei, with a tip of ${operation.maxPriorityFeePerGas}`;
     case "Rules":
       return `The account ${sender}, or its paymaster, does what bundlers forbid (ERC-7562)`;
     case "Other":
@@ -208,7 +220,7 @@ export const read = (cause: RpcError, about: About, held?: bigint): UserOperatio
   const data = revertedWith(cause);
   return new UserOperationRefused({
     reason,
-    message: `${said({ reason, ...(code !== undefined && { code }) }, about, held)} (the bundler said: ${cause.message})`,
+    message: `${said({ reason, ...(code !== undefined && { code }) }, about, held)} (the bundler said: ${wordsOf(cause)})`,
     ...(code !== undefined && { code }),
     ...(data !== undefined && { data }),
     cause,

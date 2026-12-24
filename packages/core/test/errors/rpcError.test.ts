@@ -80,7 +80,12 @@ describe("RpcError", () => {
       { code: 3, message: "execution reverted", data },
     ],
     ["the bundler Rundler", -32521, "execution reverted", { revertData: data }],
-    ["the bundler Alto, as its message", -32521, data, undefined],
+    [
+      "the bundler Alto, at the end of its message",
+      -32521,
+      `UserOperation reverted during simulation with reason: ${data}`,
+      undefined,
+    ],
   ])("reads the revert data sent by %s", (_, code, message, payload) => {
     assert.deepStrictEqual(reason(code, message, payload), { _tag: "ExecutionReverted", data });
   });

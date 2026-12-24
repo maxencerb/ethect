@@ -108,6 +108,18 @@ describe("UserOperation.Refused", () => {
     });
   }
 
+  it("repeats what a bundler says in the data", () => {
+    const cause = RpcError.fromWire({
+      code: -32602,
+      message: "Invalid params",
+      data: "missing field `sender`",
+    });
+    assert.strictEqual(
+      read(cause, about).message,
+      "The bundler refused the operation (the bundler said: Invalid params: missing field `sender`)",
+    );
+  });
+
   it("says what the account has and what it needs, in the currency of the chain", () => {
     const cause = RpcError.fromWire({ code: -32500, message: "AA21 didn't pay prefund" });
     const says = (chain: typeof about.chain | undefined, held?: bigint) =>

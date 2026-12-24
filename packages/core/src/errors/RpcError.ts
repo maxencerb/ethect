@@ -90,9 +90,12 @@ const revertData = (data: unknown): Hex.Hex | undefined => {
   return Hex.isHex(hex) ? hex : undefined;
 };
 
-// The bundler Alto has no data for the calls of an operation: its message is the revert data.
+// The bundler Alto gives no data for the calls of an operation: its message ends with it, as
+// "UserOperation reverted during simulation with reason: 0x…".
 const reverted = ({ code, message, data }: Wire): Hex.Hex | undefined =>
-  revertData(code === OPERATION_REVERTED && data === undefined ? message : data);
+  revertData(
+    code === OPERATION_REVERTED && data === undefined ? /0x[0-9a-f]*$/i.exec(message)?.[0] : data,
+  );
 
 const classify = (error: Wire): Reason =>
   isRevert(error)
