@@ -113,9 +113,10 @@ function of its own.
 
 ## Returns
 
-`<E, R>(signer: Layer<Signer | Sender | Authorizer, E, R>) => Layer<Signer | Sender | Authorizer, E, R>`
+`(signer: Layer<Signer | Sender | Authorizer, E, R>) => Layer<Signer | Sender | Authorizer, E, R>`
 
-A function of a signer that gives the same signer, able to batch. A wallet, which provides no
+A function of a signer that gives the same signer, able to batch. It keeps
+[`Signer.Digests`](/reference/signer/#signerdigests) when the signer has it. A wallet, which provides no
 [`Signer.Authorizer`](/reference/signer/#the-services), does not compile there.
 
 ## Parameters

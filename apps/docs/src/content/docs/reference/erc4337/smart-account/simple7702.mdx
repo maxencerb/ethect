@@ -24,6 +24,9 @@ const upgraded = (key: Redacted.Redacted<string>) =>
 With a paymaster, a key that holds no ETH can act at once: the bundler sends the transaction
 and the paymaster pays for it.
 
+A key that pays for its own gas needs no bundler. To send several calls as one transaction, see
+[Batch from a key](/guides/batch-from-a-key/).
+
 ### simple7702Delegated
 
 For an account that is upgraded already. It only needs what signs typed data, so a wallet can
@@ -78,7 +81,7 @@ one of them at a time.
   [an account that is deployed](/reference/erc4337/smart-account/signer/#behavior).
 - **Another contract is left alone.** An account that delegates elsewhere may hold state and
   owners there. Its operations are refused, with reason `"Deployment"`, before anything is
-  signed. `Delegation.set` replaces it, if that is what you want.
+  signed. [`Delegation.set`](/reference/delegation/set/#set) replaces it, if that is what you want.
 - **The upgrade stays when the calls revert.** The chain reads the authorization first.
 - **The key still works as before.** It can send transactions of its own.
 - **Send nothing else with the key until the first operation is in a block.** Another transaction
