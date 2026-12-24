@@ -4,6 +4,7 @@
  */
 import { Cause, Effect, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
+import { remembered as followed } from "../chain/follow.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
 import { noBlock } from "../internal/noBlock.ts";
@@ -35,7 +36,7 @@ import * as Pace from "./range.ts";
 export const near = 8n;
 
 /** How many of the latest blocks are remembered, as `Block.watch` does: a reorg is that deep at most. */
-export const recent = 256;
+export const recent = followed;
 
 /** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. */
 const depthOf = (confirmations: number) =>
