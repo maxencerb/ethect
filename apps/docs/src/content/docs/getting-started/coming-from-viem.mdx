@@ -161,6 +161,7 @@ a picker with the ethect side of this table.
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
 | wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
+| wagmi `useWatchAsset`, viem `watchAsset` | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/). It gives nothing, and a no is a `SignerRejected`: viem gives a boolean |
 | wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toCookie(state)`](/reference/connection/cookie/) writes the cookie, and [`Connection.fromCookie(cookies)`](/reference/connection/cookie/#fromcookie) reads it for `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
 | viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/guides/wallets/) |

@@ -327,7 +327,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
 | `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
-| `SignerError` | `"RequestPending"` | the wallet is already asking its user something: `-32002` to a connection, a switch or a signature, and its words to a send |
+| `SignerError` | `"RequestPending"` | the wallet is already asking its user something: `-32002` to a connection, a switch or a signature, and its words to a send. Rabby's words come with `4001` |
 | `SignerError` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"` | the node behind the wallet refused the transaction, and the wallet passed on why |
 | `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet does not have the method |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |

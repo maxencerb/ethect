@@ -314,6 +314,7 @@ export const parts = [
               { label: "State", slug: "reference/connection/state" },
               { label: "connect", slug: "reference/connection/connect" },
               { label: "switchChain", slug: "reference/connection/switch-chain" },
+              { label: "watchAsset", slug: "reference/connection/watch-asset" },
               { label: "toCookie", slug: "reference/connection/cookie" },
               { label: "toJson", slug: "reference/connection/json" },
             ],

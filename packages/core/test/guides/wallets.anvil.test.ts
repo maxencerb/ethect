@@ -59,16 +59,11 @@ const followWallet = (
 
 // --- the provider of a wallet connected through `Connection` -------------------------------------
 
-/** `addUsdc`. The page writes USDC as a constant: here it is given. */
-const addUsdc = (USDC: Address.Address) =>
-  Effect.gen(function* () {
-    const { provider } = yield* Connection.session;
-    const usdc = {
-      type: "ERC20",
-      options: { address: USDC, symbol: "USDC", decimals: 6 },
-    } as const;
-    return yield* Wallet.watchAsset(usdc).pipe(Effect.provide(Eip1193.layer(provider)));
-  });
+/** What the user lets the app do in the connected wallet, as the guide asks it. */
+const permissions = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  return yield* Wallet.getPermissions().pipe(Effect.provide(Eip1193.layer(provider)));
+});
 
 /** The events a provider is listened to for, and how many listeners each has. */
 const listening = (wallet: TestWallet.TestWallet) =>
@@ -209,28 +204,20 @@ anvil("guide: talk to a wallet directly", (it) => {
 
   it.effect("the provider of a wallet connected through Connection, asked directly", () =>
     Effect.gen(function* () {
-      const { alice, bob } = yield* users;
+      const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       yield* Effect.gen(function* () {
         // With no wallet connected there is no provider to ask.
-        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "Disconnected");
+        assert.strictEqual(yield* reasonOf(permissions), "Disconnected");
         yield* Connection.connect(wallet.wallet);
         // `Connection.get` asks the wallet nothing.
         const before = yield* asked(wallet);
         assert.strictEqual((yield* Connection.get).status, "connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
         // The wallet gets the request. This one passes it to its node, which does not know it.
-        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "MethodNotFound");
+        assert.strictEqual(yield* reasonOf(permissions), "MethodNotFound");
         const last = (yield* wallet.requests).at(-1);
-        assert.strictEqual(last?.method, "wallet_watchAsset");
-        // Its params go by name, with the address as the wire has it: checksummed.
-        assert.strictEqual(
-          JSON.stringify(last?.params).toLowerCase(),
-          JSON.stringify({
-            type: "ERC20",
-            options: { address: bob, symbol: "USDC", decimals: 6 },
-          }).toLowerCase(),
-        );
+        assert.strictEqual(last?.method, "wallet_getPermissions");
       }).pipe(
         Effect.provide(Connection.layer().pipe(Layer.provideMerge(Wallets.of([wallet.wallet])))),
       );

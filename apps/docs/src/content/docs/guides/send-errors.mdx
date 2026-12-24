@@ -183,7 +183,7 @@ Seen in each wallet in December 2026, with a node that refused the transaction.
 | Wallet | The node refuses what was signed | Another request is already open |
 | --- | --- | --- |
 | MetaMask 13.61.1 | the page gets the reason, as in the first table | connect, switch chain: `"RequestPending"`. A send waits its turn |
-| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | connect: `"RequestPending"` |
+| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | connect: `"RequestPending"`. So does any request while its window to connect, to add a chain or to add a token is open |
 | Ambire 7.3.2 | shown in Ambire, then the same | connect: it waits. A send: `"RequestPending"`, read in its source |
 | Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits |
 

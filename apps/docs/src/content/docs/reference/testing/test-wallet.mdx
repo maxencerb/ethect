@@ -354,7 +354,8 @@ and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/5c
 
 Rabby v0.94.18. It has no EIP-5792: `-32601` for `wallet_getCapabilities`,
 `wallet_sendCalls` and `wallet_getCallsStatus`, whatever `atomic` says. Brave and Frame have
-none either, and answer the same.
+none either, and answer the same. A token the user took is answered with nothing, where
+EIP-747 says `true`.
 
 Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/rpcFlow.ts#L67-L92)
 and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/controller.ts#L1645-L1830).
@@ -369,6 +370,7 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
 | `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. |
 | `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. |
+| `wallet_watchAsset` | Asks `approve`, then answers `true`. |
 | `wallet_getCapabilities` | `atomic` as configured, for each chain it knows among those asked. |
 | `wallet_sendCalls` | Asks `approve`, then runs the calls as one transaction. Its id is the one given, or the hash of that transaction. |
 | `wallet_getCallsStatus` | `100` until the transaction is mined, then `200`, or `500` when it reverted, with its receipt. `400` when it left the pool. Every answer has the `id`, the `chainId` and a list of `receipts`, empty until the batch is mined, as EIP-5792 writes them. |
