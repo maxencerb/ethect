@@ -14,14 +14,13 @@ import {
 } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
 import { mark } from "../internal/chain.ts";
+import { isWire } from "../internal/isWire.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import { type Connector, fromLayer, named } from "./connector.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
-
-const isRpcError = Schema.is(RpcError.Wire);
 
 // A provider wraps what it relays: subscription items arrive as `message` events.
 const isSubscriptionMessage = Schema.is(
@@ -93,7 +92,7 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
             : sent(method, params),
         ).pipe(
           Effect.mapError((error) =>
-            isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
+            isWire(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
           ),
         );
 
