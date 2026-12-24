@@ -187,7 +187,114 @@ anvil("an account that delegates", (it) => {
   );
 });
 
-const word = (value: bigint) => `0x${value.toString(16).padStart(64, "0")}`;
+anvil("a transaction that is signed and not sent", (it) => {
+  /** Two payments that the account makes to itself, through the code it takes. */
+  const batch: Call.Call<unknown> = {
+    to: alice.address,
+    data: Delegation.simple7702.encode([
+      { to: carol.address, data: "0x", value: 3n },
+      { to: bob.address, data: "0x", value: 4n },
+    ]),
+  };
+
+  it.effect("delegates as the one a submit sends: the same bytes, and they do what they say", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const nonce = yield* nonceOf(alice.address);
+      const before = yield* Eth.getBalance(carol.address, "latest");
+      const signed = yield* Signer.signTransaction(batch).pipe(Tx.delegate(simple7702.address));
+      const { transaction } = yield* Transaction.parse(signed.raw);
+      assert.deepStrictEqual([signed.nonce, transaction.type], [nonce, "eip7702"]);
+      const [authorization, ...more] = transaction.authorizationList!;
+      assert.deepStrictEqual([authorization!.nonce, more.length], [BigInt(nonce + 1), 0]);
+      // nothing was sent and no nonce taken: the submit after it makes the same transaction
+      const pending = yield* Tx.submit(batch).pipe(Tx.delegate(simple7702.address));
+      assert.deepStrictEqual(pending._tag === "Transactions" && pending.hashes, [signed.hash]);
+      yield* Tx.wait(pending);
+      assert.strictEqual(yield* Eth.getBalance(carol.address, "latest"), before + 3n);
+      assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("is made as is said around it, and its own argument wins", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const { parse } = Transaction;
+      const all = Effect.provide(Signer.all(Alice, Signer.privateKey(keyOf(bob))));
+      const said = yield* Signer.signTransaction(pay).pipe(
+        Tx.from(bob.address),
+        Tx.fields([{ nonce: 7, gas: 50_000n }, { nonce: 8 }]),
+        all,
+      );
+      assert.deepStrictEqual([said.from, said.nonce], [bob.address, 7]);
+      assert.strictEqual((yield* parse(said.raw)).transaction.gas, 50_000n);
+      const own = yield* Signer.signTransaction(pay, {
+        from: alice.address,
+        fields: { nonce: 9 },
+      }).pipe(Tx.from(bob.address), Tx.fields({ nonce: 7, gas: 50_000n }), all);
+      assert.deepStrictEqual([own.from, own.nonce], [alice.address, 9]);
+      assert.strictEqual((yield* parse(own.raw)).transaction.gas, 21_000n);
+    }).pipe(quickly),
+  );
+
+  it.effect("adds its authorization to those the fields have, and not the same one twice", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const listed = (signed: Signer.Signed) =>
+        Effect.map(Transaction.parse(signed.raw), ({ transaction }) =>
+          transaction.authorizationList!.map(({ address, nonce }) => [address, nonce]),
+        );
+      const mine = yield* Signer.signAuthorization(basic.address, { nonce: 6 });
+      const others = yield* signedByBob(basic.address);
+      const fields = { nonce: 5, authorizationList: [others, mine] };
+      const signing = Signer.signTransaction(pay, { fields });
+      const three = yield* signing.pipe(Tx.delegate(simple7702.address));
+      const two = [
+        [basic.address, 0n],
+        [basic.address, 6n],
+      ];
+      assert.deepStrictEqual(yield* listed(three), [...two, [simple7702.address, 7n]]);
+      // the fields of a transaction that delegates already hold what it signed
+      const set = Signer.signTransaction(pay, { fields: { ...fields, gas: 200_000n } });
+      assert.deepStrictEqual(yield* listed(yield* set.pipe(Tx.delegate(basic.address))), two);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("signs nothing for what cannot be: a deployment, a call that reverts", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const authorizer = yield* Signer.Authorizer;
+      const refusal = (call: Call.Call<any, any>) =>
+        Signer.signTransaction(call).pipe(
+          Tx.delegate(probe),
+          Effect.provideService(Signer.Authorizer, {
+            ...authorizer,
+            signAuthorization: () => Effect.die("an authorization was signed"),
+          }),
+          Effect.flip,
+        );
+      const creation = yield* refusal({ data: "0x6001" });
+      assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason, "creation");
+      const reverts = yield* refusal({ to: alice.address, data: Probe.fail() });
+      assert.strictEqual(reverts._tag === "RpcError" && reverts.reason._tag, "ExecutionReverted");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("refuses a capability asked around it, unless it is optional", () =>
+    Effect.gen(function* () {
+      const asking = (optional: boolean) =>
+        Signer.signTransaction(pay).pipe(
+          Tx.capabilities({ paymasterService: { url: "https://example.com", optional } }),
+        );
+      const error = yield* Effect.flip(asking(false));
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "capability");
+      assert.include(error.message, "paymasterService");
+      assert.strictEqual((yield* asking(true)).from, alice.address);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+const word = (value: bigint): Hex.Hex => `0x${value.toString(16).padStart(64, "0")}`;
 
 /** Bob signs that they take the code of a contract, and hands it to whoever sends it. */
 const signedByBob = (
@@ -368,6 +475,61 @@ anvil("an account that delegates in the transaction of another", (it) => {
         ["eip1559", "eip7702"],
       );
       assert.strictEqual(yield* Probe(bob.address).value(), 3n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+anvil("a simulation with Tx.delegate around it", (it) => {
+  const options = { from: alice.address };
+
+  it.effect("runs the calls on an account that has the code: one call, and several", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const set = { to: alice.address, data: Probe.set(5n) } as const;
+      const read = { to: alice.address, data: Probe.value() } as const;
+      const one = yield* Tx.simulate(set, options).pipe(Tx.delegate(probe));
+      // it gives the value it replaces
+      assert.deepStrictEqual(one.results, [0n]);
+      const several = yield* Tx.simulate([set, read], options).pipe(Tx.delegate(probe));
+      assert.deepStrictEqual(several.results, [0n, 5n]);
+      const reverted = yield* Effect.flip(
+        Tx.simulate({ to: alice.address, data: Probe.fail() }, options).pipe(Tx.delegate(probe)),
+      );
+      assert.isTrue(reverted._tag === "TxReverted" && reverted.reason instanceof Failed);
+      assert.strictEqual(yield* delegateOf(alice.address), undefined);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("keeps what else is put on the account, and counts the gas of the authorization", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const read = { to: alice.address, data: Probe.value() } as const;
+      const held = { state: { [word(0n)]: word(7n) } };
+      const measured = { ...options, method: "simulateV1" } as const;
+      const { results, gas } = yield* Tx.simulate(read, {
+        ...measured,
+        stateOverride: { [alice.address]: held },
+      }).pipe(Tx.delegate(probe));
+      assert.deepStrictEqual(results, [7n]);
+      // the same call, on an account that has the code already
+      const already = yield* Tx.simulate(read, {
+        ...measured,
+        stateOverride: { [alice.address]: { ...held, code: Delegation.toCode(probe) } },
+      });
+      assert.isAtLeast(Number(gas[0]! - already.gas[0]!), 12_500);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("refuses what no transaction does, and what would lose the code", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const refusal = (call: Call.Call<any, any>, more?: Tx.SimulateOptions) =>
+        Tx.simulate(call, { ...options, ...more }).pipe(Tx.delegate(probe), Effect.flip);
+      const creation = yield* refusal({ data: "0x6001" });
+      assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason, "creation");
+      const executor = yield* refusal(pay, { method: "override" });
+      assert.strictEqual(executor._tag === "TxUnsupported" && executor.reason, "simulation");
+      assert.include(executor.message, "which the executor would replace");
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

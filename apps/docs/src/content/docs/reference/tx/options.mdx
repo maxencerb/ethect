@@ -147,6 +147,11 @@ It can only be piped, because it needs a key: a
 [`Signer.Authorizer`](/reference/signer/#the-services), which a wallet does not provide. Of
 several transactions, the first one delegates.
 
+Pipe it after `Tx.send` or `Tx.submit`, after
+[`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it) to sign and
+send later, or after [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) to run the
+calls on an account that has the code.
+
 - **The code of the contract can move everything the account holds.** Read
   [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
 - **It replaces what the account delegates to**, and stays, also when the call reverts.
@@ -196,9 +201,10 @@ Each option is a function that takes an effect and gives it back, with its sends
 
 ## Behavior
 
-- **Sends follow them, and a simulation takes `Tx.from`.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it)
-  runs from the sender `Tx.from` says. Reads have [their own options](/reference/call/options/),
-  and no send option reaches them.
+- **Sends follow them, and so does [`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it).**
+  [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) takes `Tx.from` and
+  `Tx.delegate`. Reads have [their own options](/reference/call/options/), and no send option
+  reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
 - **A key given as `undefined` is not set.** `Tx.send(call, { confirmations: undefined })` waits
