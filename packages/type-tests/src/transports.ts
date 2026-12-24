@@ -54,6 +54,8 @@ expectType<
 >();
 Eip1193.make(() => Effect.fail({ code: 3, message: "execution reverted", data: "0x" }));
 Eip1193.make(() => Effect.fail({} as RpcError.RpcError));
+Eip1193.make(() => Effect.fail({} as TransportError.TransportError));
+Eip1193.make((method) => Transport.Transport.use(({ request }) => request(method, [])));
 // @ts-expect-error a wallet refuses with a code
 Eip1193.make(() => Effect.fail({ message: "no" }));
 

@@ -70,6 +70,27 @@ const fromKey = (key: Redacted.Redacted<string>) =>
   ).pipe(Layer.provide(Signing.privateKey(key)));
 ```
 
+### The accounts of a local node
+
+`anvil` has its accounts unlocked, so the wallet passes each request on to the node. A failure of the
+transport goes to the app as it is.
+
+```ts {8-10}
+import { Effect, Layer } from "effect";
+import { Eip1193, Transport, Wallets } from "@ethect/core";
+
+const localKey = () =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const { request } = yield* Transport.Transport;
+      const { provider } = yield* Eip1193.make((method, params) =>
+        request(method === "eth_requestAccounts" ? "eth_accounts" : method, params as []),
+      );
+      return Wallets.of([{ id: "local", name: "Local key", provider: Effect.succeed(provider) }]);
+    }),
+  );
+```
+
 ### Say what happened
 
 `emit` tells the app what changed in the wallet, as
@@ -104,7 +125,7 @@ In a layer, the scope is the one of the layer: the provider works for as long as
 
 ### answer
 
-- **Type:** `(method: string, params: unknown) => Effect<unknown, { code: number; message: string; data?: unknown }, R>`
+- **Type:** `(method: string, params: unknown) => Effect<unknown, { code: number; message: string; data?: unknown } | TransportError, R>`
 
 What the wallet does with a request. `params` is what the app sent, unchecked, and `[]` when it sent
 none.
@@ -113,6 +134,7 @@ none.
 | --- | --- |
 | succeeds | the value, as JSON-RPC writes it: `"0x1"` for a chain id. `null` for nothing |
 | fails with `{ code, message, data? }` | an `Error` with these fields. An [`RpcError`](/reference/errors/rpc-error/) is such a failure too |
+| fails with a [`TransportError`](/reference/errors/transport-error/) | an `Error` with the code `-32603` and its message |
 | dies | an `Error` with the code `-32603`, which says the kind of the defect |
 
 The app reads the code as the [`reason`](/reference/errors/rpc-error/) of an `RpcError`. These are the
@@ -153,6 +175,7 @@ Making the provider asks nothing of anyone.
     <Request to="program">runs `answer(method, params)`</Request>
     <Case when="it succeeds" gives="the value, or `null`" />
     <Case when="it fails" fails="an `Error` with its `code`, `message` and `data`" />
+    <Case when="it fails with a `TransportError`" fails="an `Error` with the code `-32603`, and its message" />
     <Case when="it dies" fails="an `Error` with the code `-32603`" />
   </Phase>
   <Phase when="the scope closes">

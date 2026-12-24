@@ -7,11 +7,7 @@ export const localKey = () =>
     Effect.gen(function* () {
       const { request } = yield* Transport.Transport;
       const { provider } = yield* Eip1193.make((method, params) =>
-        request(method === "eth_requestAccounts" ? "eth_accounts" : method, params as []).pipe(
-          Effect.mapError((error) =>
-            error._tag === "RpcError" ? error : { code: -32603, message: error.message },
-          ),
-        ),
+        request(method === "eth_requestAccounts" ? "eth_accounts" : method, params as []),
       );
       return Wallets.of([{ id: "local", name: "Local key", provider: Effect.succeed(provider) }]);
     }),
