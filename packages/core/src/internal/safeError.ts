@@ -18,6 +18,8 @@ import type { CodecError } from "../errors/CodecError.ts";
  * - `"Signature"`: a signature is not of the owner it is said to be of.
  * - `"NotEnough"`: owners still have to sign.
  * - `"Nonce"`: the nonce is used, or one before it is still waiting.
+ * - `"Refund"`: the Safe would also pay whoever executes it, and nobody said that this is expected.
+ *   Nothing was signed.
  * - `"NoMultiSend"`: several calls run by a contract of Safe that the chain does not have.
  * - `"Setup"`: owners given twice, a threshold they cannot reach.
  * - `"Unreadable"`: a text that is no Safe transaction, a field that none can have, a pending that
@@ -34,6 +36,7 @@ export class SafeError extends Data.TaggedError("SafeError")<{
     | "Signature"
     | "NotEnough"
     | "Nonce"
+    | "Refund"
     | "NoMultiSend"
     | "Setup"
     | "Unreadable";
@@ -63,6 +66,11 @@ export class SafeQueueError extends Data.TaggedError("SafeQueueError")<{
     | "Unavailable"
     | "Unreadable";
   readonly message: string;
+  /**
+   * It was given a transaction and may have it: its answer was lost. Without this, a failure of `put`
+   * says that it does not have it.
+   */
+  readonly mayHaveIt?: boolean;
   /** When a queue that had too many requests takes some again, if it said so. */
   readonly retryAt?: DateTime.Utc;
   readonly cause?: CodecError;

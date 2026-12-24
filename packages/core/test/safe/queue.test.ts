@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Redacted, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { getAddress, hashTypedData } from "viem";
@@ -46,7 +46,7 @@ const signedBy = Effect.fnUntraced(function* (
     safeTxHash: yield* Safe.hash(of),
     calls: [{ to, value, data, operation }],
     confirmations,
-    since: 10n,
+    since: { block: 10n, nonce: 0 },
     ...more,
   };
   return transaction;
@@ -335,7 +335,7 @@ describe("SafeQueue.layer", () => {
       const refused = yield* Effect.flip(getting(transaction).pipe(over(long)));
       expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "RateLimited" });
       expect(refused.retryAt).toEqual(DateTime.add(now, { hours: 1 }));
-      expect(refused.message).toContain("with an API key");
+      expect(refused.message).toContain("With an API key");
       expect(long.received).toHaveLength(1);
 
       // it says that again and again, or does not say when
@@ -345,6 +345,212 @@ describe("SafeQueue.layer", () => {
       const mute = Service.make(owners, { before: () => tooMany() });
       const unknown = yield* Effect.flip(getting(transaction).pipe(over(mute)));
       expect(unknown.retryAt).toBeUndefined();
+    }),
+  );
+
+  it.effect("may have what it was given, once an answer was lost, whatever comes after it", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const gone = new Response("{}", { status: 504 });
+      const busy = () =>
+        new Response("{}", { status: 429, headers: { "x-ratelimit-reset": "3600" } });
+      const scripts: Record<string, Service.Options["before"]> = {
+        "no answer, three times": () => "nothing",
+        "a gateway that waited too long, three times": () => gone.clone(),
+        "no answer, then too many requests": (_, index) => (index === 0 ? "nothing" : busy()),
+        "no answer, then it has it, and cannot give it": (_, index) =>
+          index === 0
+            ? "nothing"
+            : index === 1
+              ? new Response("{}", { status: 409 })
+              : new Response("{}", { status: 503 }),
+        "no answer, then a refusal": (_, index) =>
+          index === 0 ? "nothing" : new Response("{}", { status: 422 }),
+      };
+      for (const [name, before] of Object.entries(scripts)) {
+        const service = Service.make(owners, before === undefined ? {} : { before });
+        const failed = yield* Effect.flip(
+          queue.use((it) => it.put(transaction)).pipe(patiently, over(service)),
+        );
+        expect(failed.mayHaveIt, name).toBe(true);
+        // a program that hears of a failure proposes the same payment again, at another nonce
+        const again = Service.make(owners, before === undefined ? {} : { before });
+        const handle = yield* Safe.propose(transaction).pipe(patiently, over(again));
+        expect(handle.id, name).toContain(transaction.safeTxHash);
+      }
+      const sure: ReadonlyArray<Service.Options["before"]> = [
+        busy,
+        () => new Response("{}", { status: 422 }),
+        () => new Response("{}", { status: 401 }),
+      ];
+      for (const before of sure) {
+        const service = Service.make(owners, before === undefined ? {} : { before });
+        const failed = yield* Effect.flip(Safe.propose(transaction).pipe(patiently, over(service)));
+        expect(failed).toMatchObject({ _tag: "SafeQueueError" });
+        expect(failed).not.toHaveProperty("mayHaveIt");
+      }
+    }),
+  );
+
+  it.effect("has a transaction when it answers with it, and not with any success", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const other = yield* signedBy([alice], { nonce: 9 });
+      const answers = {
+        "a page of HTML": () => new Response("<html>Sign in</html>"),
+        "an error with status 200": () => new Response(JSON.stringify({ error: "No" })),
+        "another transaction": () =>
+          new Response(JSON.stringify({ safeTxHash: other.safeTxHash }), { status: 201 }),
+        nothing: () => new Response(null, { status: 204 }),
+      };
+      for (const [name, answer] of Object.entries(answers)) {
+        const without = Service.make(owners, {
+          before: ({ method }) => (method === "POST" ? answer() : undefined),
+        });
+        const failed = yield* Effect.flip(Safe.propose(transaction).pipe(over(without)));
+        expect(failed, name).toMatchObject({ _tag: "SafeQueueError", reason: "Unreadable" });
+        expect(failed.message).toContain("does not have it");
+        expect(failed).not.toHaveProperty("mayHaveIt");
+        // it kept it, and says so when it is asked
+        const kept = Service.make(owners);
+        yield* Safe.propose(transaction).pipe(over(kept));
+        const mute = Service.make(owners, {
+          before: ({ method }) =>
+            method === "POST"
+              ? answer()
+              : new Response(JSON.stringify(kept.kept.get(transaction.safeTxHash))),
+        });
+        yield* Safe.propose(transaction).pipe(over(mute));
+      }
+      const moved = Service.make(owners, {
+        before: () => new Response(null, { status: 301, headers: { location: "https://a.b" } }),
+      });
+      const away = yield* Effect.flip(Safe.propose(transaction).pipe(over(moved)));
+      expect(away).toMatchObject({ reason: "Refused" });
+      expect(away.message).toContain("at another address");
+    }),
+  );
+
+  it.effect("keeps every signature, when another owner signs at the same time", () =>
+    Effect.gen(function* () {
+      const all = yield* signedBy([alice, bob, carol]);
+      const [first, second, third] = all.confirmations as [
+        Safe.Confirmation,
+        Safe.Confirmation,
+        Safe.Confirmation,
+      ];
+      let races = 1;
+      const service = Service.make(owners, {
+        before: ({ method, path }) => {
+          // bob signs in Safe{Wallet} once carol has read who did
+          if (method === "POST" && path.endsWith("/signatures") && races-- > 0) {
+            const kept = service.kept.get(all.safeTxHash)!;
+            kept.confirmations = [
+              ...kept.confirmations,
+              { owner: getAddress(second.owner), signature: second.signature },
+            ];
+          }
+          return undefined;
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* Safe.propose({ ...all, confirmations: [first] });
+        yield* Safe.propose({ ...all, confirmations: [first, second, third] });
+        const { confirmations } = yield* getting(all);
+        expect(confirmations.map(({ owner }) => owner).toSorted()).toEqual(
+          [alice, bob, carol].map(({ address }) => address).toSorted(),
+        );
+      }).pipe(over(service));
+    }),
+  );
+
+  it.effect("is given a signature that it has a false one for, and is not believed", () =>
+    Effect.gen(function* () {
+      const all = yield* signedBy([alice, bob]);
+      const [first, second] = all.confirmations as [Safe.Confirmation, Safe.Confirmation];
+      let lie: Record<string, unknown> = {
+        confirmations: [first, { owner: bob.address, signature: first.signature }],
+      };
+      const service = Service.make(owners, {
+        says: (transaction) => ({ ...transaction, ...lie }),
+      });
+      yield* Effect.gen(function* () {
+        yield* Safe.propose({ ...all, confirmations: [first] });
+        yield* Safe.propose(all);
+        expect(service.received.at(-1)!.body).toEqual({ signatures: [second.signature] });
+        // and another transaction under this hash is none
+        lie = { value: "1" };
+        const refused = yield* Effect.flip(Safe.propose(all));
+        expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Unreadable" });
+        expect(refused.message).toContain("another transaction than");
+      }).pipe(over(service));
+      // one that takes it and never has it is told so, and is not asked for ever
+      const deaf = Service.make(owners, {
+        before: ({ path }) =>
+          path.endsWith("/signatures") ? new Response("[]", { status: 201 }) : undefined,
+      });
+      const lost = yield* Effect.gen(function* () {
+        yield* Safe.propose({ ...all, confirmations: [first] });
+        return yield* Effect.flip(Safe.propose(all));
+      }).pipe(over(deaf));
+      expect(lost).toMatchObject({ reason: "Refused" });
+      expect(lost.message).toContain(`does not keep the signature of ${bob.address}`);
+      expect(deaf.received.filter(({ path }) => path.endsWith("/signatures"))).toHaveLength(3);
+    }),
+  );
+
+  it.effect("says what a proxy answered in a few words, and nothing of a page", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const said = (status: number, body: string, options?: SafeQueue.Options) =>
+        Effect.map(
+          Effect.flip(
+            getting(transaction).pipe(
+              patiently,
+              over(Service.make(owners, { before: () => new Response(body, { status }) }), options),
+            ),
+          ),
+          ({ message }) => message,
+        );
+      const page = `<html><body>${"nginx ".repeat(900)}</body></html>`;
+      expect(yield* said(502, page)).toBe(
+        "The queue service of the Safe answered with HTTP status 502: a page of HTML",
+      );
+      expect((yield* said(400, "x".repeat(5_000))).length).toBeLessThan(300);
+      expect(
+        yield* said(429, JSON.stringify({ error_msg: "The free plan ends on 1 May" })),
+      ).toContain("too many requests: The free plan ends on 1 May");
+      // a key that is cut in the middle is a part of a key
+      const apiKey = Redacted.make(marker);
+      const cut = yield* said(400, `${"x".repeat(195)}${marker}`, { apiKey });
+      expect(cut).not.toContain(marker.slice(0, 5));
+      const detail = JSON.stringify({ detail: `The key ${marker} is not known` });
+      expect(yield* said(400, detail, { apiKey })).toContain("The key <redacted> is not known");
+    }),
+  );
+
+  it.effect("is at an address of the site in a page, and at none elsewhere", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const service = Service.make(owners);
+      const refused = yield* Effect.flip(
+        Safe.propose(transaction).pipe(over(service, { url: "/safe" })),
+      );
+      expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: "Refused" });
+      expect(refused.message).toContain("/safe: outside of a page it has to be absolute");
+      expect(service.received).toEqual([]);
+      const secret = yield* observed(
+        Safe.propose(transaction).pipe(over(service, { url: Redacted.make(`/${marker}`) })),
+      );
+      assertSealed(secret);
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => vi.stubGlobal("location", { href: "https://example.com/pay?to=1" })),
+        () => Safe.propose(transaction).pipe(over(service, { url: "/safe/" })),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
+      expect(paths(service)).toEqual([
+        "POST https://example.com/safe/api/v1/multisig-transactions",
+      ]);
     }),
   );
 
@@ -375,7 +581,8 @@ describe("SafeQueue.layer", () => {
         () => "nothing" as const,
       ];
       const get = Effect.asVoid(getting(transaction));
-      const propose = Effect.asVoid(Safe.propose(transaction));
+      // the queue itself: `Safe.propose` gives a handle when the answer was lost
+      const propose = queue.use((it) => it.put(transaction));
       const asked = [
         ...answers.flatMap((before) => [
           { before, one: get },
@@ -411,6 +618,31 @@ describe("SafeQueue.layer", () => {
       );
       expect(names.some((name) => name.includes("POST"))).toBe(true);
     }),
+  );
+});
+
+describe("SafeQueue.memory", () => {
+  it.effect("keeps the transactions of each Safe on each chain, with every signature", () =>
+    Effect.gen(function* () {
+      const it = yield* SafeQueue.SafeQueue;
+      const all = yield* signedBy([alice, bob]);
+      const [first, second] = all.confirmations as [Safe.Confirmation, Safe.Confirmation];
+      const others = [
+        { ...all, safe: contract },
+        { ...all, chainId: 10 },
+      ];
+      yield* it.put({ ...all, confirmations: [first] });
+      yield* it.put({ ...all, confirmations: [second] });
+      yield* it.put(all);
+      expect((yield* it.get(all)).confirmations).toEqual([first, second]);
+      for (const other of others) {
+        expect(yield* it.waiting(other)).toEqual([]);
+        expect(yield* Effect.flip(it.get(other))).toMatchObject({ reason: "NotFound" });
+        yield* it.put(other);
+        expect(yield* it.waiting(other)).toHaveLength(1);
+      }
+      expect(yield* it.waiting(all)).toHaveLength(1);
+    }).pipe(Effect.provide(SafeQueue.memory)),
   );
 });
 

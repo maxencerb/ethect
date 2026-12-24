@@ -1,12 +1,12 @@
 import { expect } from "@effect/vitest";
 import { Cause, Effect, Fiber, Layer, Option, Ref, Stream } from "effect";
-import { TransportError, Transport, Tx } from "../../src/index.ts";
+import { Signer, TransportError, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import * as Service from "../harness/safeService.ts";
-import { quickly } from "../tx/kit.ts";
+import { aheadOfTime, quickly } from "../tx/kit.ts";
 import { alice, as, bob, carol, counted, nobody, safeOf } from "./owners.ts";
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
@@ -151,6 +151,87 @@ anvil("A Safe and the queue of its service", (it) => {
     ),
   );
 
+  it.effect("pays once when the answers of the service were lost", () => {
+    let lost = true;
+    const service = Service.make(ABC, {
+      before: ({ method }) =>
+        lost && method === "POST" ? new Response("{}", { status: 504 }) : undefined,
+    });
+    const clock = aheadOfTime();
+    return Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(7n)]);
+        const { nonce, safeTxHash } = Option.getOrThrow(Safe.submitted(pending));
+        expect(yield* Safe.status(pending)).toMatchObject({ _tag: "Missing", nonce: 0 });
+        // the queue may show it a moment later: it is asked twice before the wait ends
+        const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
+        expect(yield* status).toEqual({ _tag: "pending" });
+        yield* clock.skip(15_000);
+        const ended = yield* Effect.flip(Tx.wait(pending));
+        expect(ended).toMatchObject({ _tag: "SignerError", reason: "UnknownBatch" });
+        expect(ended.message).toContain("Tx.fields({ nonce: 0 })");
+
+        // what the message says to do: the same transaction, whether or not it arrived
+        lost = false;
+        const again = yield* Tx.submit([pay(7n)]).pipe(Tx.fields({ nonce: nonce! }));
+        expect(Option.getOrThrow(Safe.submitted(again)).safeTxHash).toBe(safeTxHash);
+        expect((yield* Safe.status(pending))._tag).toBe("Confirming");
+        expect(yield* Safe.waiting(safe)).toHaveLength(1);
+      }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)));
+    }).pipe(quickly, Effect.provide(over(service)));
+  });
+
+  it.effect("asks the service about what it took once a minute, and not at each block", () => {
+    const service = Service.make(ABC);
+    const clock = aheadOfTime();
+    return Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(7n)]);
+        const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
+        const asked = () => service.received.filter(({ path }) => /0x[0-9a-f]{64}$/.test(path));
+        for (const [later, times] of [
+          [0, 0],
+          [59_000, 0],
+          [1_000, 1],
+          [30_000, 1],
+          [30_000, 2],
+        ] as const) {
+          yield* clock.skip(later);
+          for (let block = 0; block < 3; block++) {
+            expect(yield* status).toEqual({ _tag: "pending" });
+          }
+          expect(asked()).toHaveLength(times);
+        }
+      }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)));
+    }).pipe(Effect.provide(over(service)));
+  });
+
+  it.effect("says why the service failed, and when it takes requests again", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const refused = yield* Effect.flip(
+        Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice))),
+      );
+      expect(refused).toMatchObject({
+        _tag: "SignerError",
+        cause: { _tag: "SafeQueueError", reason: "RateLimited" },
+      });
+      const { cause } = refused as Signer.Error & { readonly cause: SafeQueue.Error };
+      expect(cause.retryAt).toBeDefined();
+    }).pipe(
+      Effect.provide(
+        over(
+          Service.make(ABC, {
+            before: () =>
+              new Response("{}", { status: 429, headers: { "x-ratelimit-reset": "60" } }),
+          }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("follows each step, through a service and a node that go away", () => {
     let away = false;
     let asked = 0;
@@ -163,7 +244,7 @@ anvil("A Safe and the queue of its service", (it) => {
     return Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
       const pending = yield* Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice)));
-      const seen = yield* Ref.make<ReadonlyArray<Safe.Status>>([]);
+      const seen = yield* Ref.make<ReadonlyArray<Safe.Status | Safe.Missing>>([]);
       const until = (count: number) =>
         Effect.repeat(Effect.andThen(Effect.sleep("10 millis"), Ref.get(seen)), {
           until: (statuses) => statuses.length >= count,

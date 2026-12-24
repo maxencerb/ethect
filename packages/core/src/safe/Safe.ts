@@ -72,7 +72,10 @@ export interface Info {
 export interface Progress {
   /** What the owners sign. It is no transaction hash: a node has never heard of it. */
   readonly safeTxHash: Hash.Hash;
-  /** Its place in the queue: a Safe executes its transactions in the order of their nonces. */
+  /**
+   * Its place in the queue: a Safe executes its transactions in the order of their nonces. One sent at
+   * once with no nonce given was made for this one, and may run at a later one.
+   */
   readonly nonce: number;
   /** How many owners have to sign it. */
   readonly required: number;
@@ -97,6 +100,15 @@ export type Status =
   | (Progress & { readonly _tag: "Failed"; readonly hash: Hash.Hash })
   /** The owners executed another transaction with its nonce: this one never will be. */
   | (Progress & { readonly _tag: "Replaced" });
+
+/**
+ * Where a transaction stands that nobody has: the Safe did not run it, and the queue does not know
+ * it. Its answer was lost when it was proposed, or an owner deleted it. The same calls at the same
+ * nonce are the same transaction: propose it again, and it can run once.
+ */
+export interface Missing extends Progress {
+  readonly _tag: "Missing";
+}
 
 // --- a transaction --------------------------------------------------------------
 
@@ -143,8 +155,8 @@ export interface Transaction {
   /** What it does, read from `fields`: each call of a batch, or the one call it is. */
   readonly calls: ReadonlyArray<Action>;
   readonly confirmations: ReadonlyArray<Confirmation>;
-  /** The block from which its execution is looked for. */
-  readonly since: bigint;
+  /** The Safe when it was made: its nonce, at a block. What it ran since is counted from there. */
+  readonly since: { readonly block: bigint; readonly nonce: number };
   /** A line for the owners. Nobody signs it. */
   readonly note?: string;
   /** The app that asked for it, as it says. Nobody signs it. */
@@ -261,13 +273,16 @@ export const info: (
 
 /**
  * Signs a transaction as an owner, and gives it with that signature. Its fields are hashed here:
- * when the hash or the calls it came with are not theirs, nothing is signed.
+ * when the hash or the calls it came with are not theirs, nothing is signed. Neither is a
+ * transaction with a {@link Refund}, unless you say that you expect it.
  */
 export const sign: (
   transaction: Transaction,
   options?: {
     /** Which account of the signer. Default: its first one that owns the Safe. */
     readonly owner?: Address.Address;
+    /** Signs a transaction that has a {@link Refund}, which is refused otherwise. */
+    readonly refund?: boolean;
   },
 ) => Effect.Effect<
   Transaction,
@@ -277,7 +292,8 @@ export const sign: (
 
 /**
  * Leaves a transaction and its signatures to the other owners. One that the queue has already gets
- * the signatures that are new. It gives what `Tx.wait` and {@link status} take.
+ * the signatures that are new. It gives what `Tx.wait` and {@link status} take, also when the answer
+ * of the queue was lost: a failure says that the queue does not have it.
  */
 export const propose: (
   transaction: Transaction,
@@ -296,7 +312,10 @@ export const waiting: (
   SafeQueue.SafeQueue | Call.Reader | Transport.Transport
 > = Propose.waiting;
 
-/** The nonce after the last transaction that waits: where {@link signer} puts the next one. */
+/**
+ * The nonce after the last transaction that waits: where {@link signer} puts the next one. One at a
+ * far nonce that no owner signed is not counted.
+ */
 export const nextNonce: (
   safe: Address.Address,
 ) => Effect.Effect<
@@ -307,14 +326,21 @@ export const nextNonce: (
 
 /**
  * Runs a transaction that enough owners signed. Any account may: whoever sends it pays. Hashes
- * approved on chain count, and so does the sender, when it is an owner. It gives what the sender
- * answered, for `Tx.wait`.
+ * approved on chain count. It gives what the sender answered, for `Tx.wait`: {@link status} says what
+ * became of the calls.
  */
 export const execute: (
   transaction: Transaction,
   options?: {
     /** Which account of the sender. Default: its first one. */
     readonly from?: Address.Address;
+    /**
+     * Sending it is the approval of the account that sends it, when that one is an owner and a
+     * signature is missing. Without it, a transaction that lacks a signature is not sent.
+     */
+    readonly approve?: boolean;
+    /** Approves a transaction that has a {@link Refund} too. What the owners signed needs no word. */
+    readonly refund?: boolean;
   },
 ) => Effect.Effect<
   Tx.Pending,
@@ -338,9 +364,13 @@ export interface Submitted {
   readonly chainId: number;
   /** What the owners sign: for a link to Safe{Wallet}, or to find it in the queue. */
   readonly safeTxHash: Hash.Hash;
-  readonly nonce: number;
-  /** The block from which its execution is looked for. */
-  readonly since: bigint;
+  /**
+   * Its place in the queue. Absent when it was sent at once and you gave no nonce: another transaction
+   * may get in before it.
+   */
+  readonly nonce?: number;
+  /** The Safe when it was made: its nonce, at a block. What it ran since is counted from there. */
+  readonly since: { readonly block: bigint; readonly nonce: number };
   /** What the owner sent, when one signature was enough: its hash is the transaction's. */
   readonly execution?: Tx.Pending;
   /**
@@ -360,7 +390,7 @@ export const submitted: (pending: Tx.Pending) => Option.Option<Submitted> = Hand
 export const status: (
   transaction: Tx.Pending | Transaction,
 ) => Effect.Effect<
-  Status,
+  Status | Missing,
   SafeError | SafeQueueError | Transport.UnknownChain | Transport.Error,
   SafeQueue.SafeQueue | Call.Reader | Transport.Transport
 > = Standing.status;
@@ -379,7 +409,7 @@ export const changes: (
     readonly every?: Duration.Input;
   },
 ) => Stream.Stream<
-  Status,
+  Status | Missing,
   SafeError | SafeQueueError | Transport.UnknownChain | Transport.Error,
   SafeQueue.SafeQueue | Call.Reader | Transport.Transport
 > = Standing.changes;

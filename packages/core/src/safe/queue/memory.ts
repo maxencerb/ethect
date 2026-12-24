@@ -8,11 +8,15 @@ import { SafeQueue } from "./service.ts";
 const keyOf = ({ safe, chainId, safeTxHash }: Pick<Entry, "safe" | "chainId" | "safeTxHash">) =>
   `${chainId}:${safe}:${safeTxHash}`;
 
-/** An entry with the signatures of owners it did not have. */
+/**
+ * An entry with the signatures it did not have. Two of one owner are kept: nothing here says which
+ * is theirs, and whoever reads them checks each one.
+ */
 const joined = (known: Entry | undefined, given: Entry): Entry => {
   if (known === undefined) return given;
-  const signed = new Set(known.confirmations.map(({ owner }) => owner));
-  const more = given.confirmations.filter(({ owner }) => !signed.has(owner));
+  const more = given.confirmations.filter(({ owner, signature }) =>
+    known.confirmations.every((one) => one.owner !== owner || one.signature !== signature),
+  );
   return more.length === 0 ? known : { ...known, confirmations: [...known.confirmations, ...more] };
 };
 

@@ -14,7 +14,7 @@ import {
 } from "../../src/index.ts";
 import { Safe } from "../../src/safe.ts";
 import { multiSend, multiSendCallOnly } from "../../src/safe/deployments.ts";
-import { type Account, alice, bob, nobody, Probe } from "./owners.ts";
+import { type Account, alice, bob, carol, nobody, Probe } from "./owners.ts";
 
 const safe = `0x${"5a".repeat(20)}` as Address.Address;
 const token = `0x${"70".repeat(20)}` as Address.Address;
@@ -61,7 +61,7 @@ const made = Effect.fnUntraced(function* (
         ]),
       ),
       confirmations,
-      since: "0x10",
+      since: { block: "0x10", nonce: 0 },
     }),
   );
 });
@@ -359,6 +359,32 @@ describe("Safe.toJson and Safe.fromJson", () => {
   );
 });
 
+describe("Safe.predict", () => {
+  // what `getAddress` of @safe-global/protocol-kit 9.0.0 gives for the same setups, asked of it over
+  // the contracts of both versions with the code that `Safe.deploy` has a new Safe run (SafeToL2Setup)
+  const [first, second, third] = [alice, bob, carol].map(({ address }) => address) as [
+    Address.Address,
+    Address.Address,
+    Address.Address,
+  ];
+  const salt = 123456789012345678901234567890n;
+  it.effect.each([
+    ["1.4.1", [first], 1, 0n, "0xeC1375F292583c77d7B38105c7F1Df19219bbFA7"],
+    ["1.4.1", [first, second], 2, 7n, "0xAec837eaef269Ef9C2cAD826317F9D390f0Fd9cb"],
+    ["1.4.1", [third, first, second], 2, salt, "0xDC8913722EfFa385b572bE8dF88CA3B73ba2f244"],
+    ["1.5.0", [first], 1, 0n, "0xE7BD7Dd3855acBFccf81720B5a788a5e5AEF5A09"],
+    ["1.5.0", [first, second], 2, 7n, "0x2ef9fAc6a1339c7FCa69B6078AaDEA8455B012FA"],
+    ["1.5.0", [third, first, second], 2, salt, "0x63bc87F991F0A59244430bBD4c52e6aa68E8C3c8"],
+  ] as const)(
+    "is the address of Safe's own tools: %s, %s",
+    ([version, owners, threshold, salt, at]) =>
+      Effect.gen(function* () {
+        const address = yield* Safe.predict({ version, owners, threshold, salt });
+        expect(Address.checksum(address)).toBe(at);
+      }),
+  );
+});
+
 describe("Safe.pack", () => {
   const key = (owner: Address.Address, v = "1b") => ({
     owner,
@@ -438,14 +464,14 @@ describe("Safe.submitted", () => {
   const hash = `0x${"9f".repeat(32)}`;
 
   it("reads the handle of a Safe, and none of another", () => {
-    expect(Option.getOrThrow(Safe.submitted(handle(`${hash}.42.21500000`)))).toEqual({
+    expect(Option.getOrThrow(Safe.submitted(handle(`${hash}.42.21500000-40`)))).toEqual({
       safe,
       chainId: 1,
       safeTxHash: hash,
       nonce: 42,
-      since: 21500000n,
+      since: { block: 21500000n, nonce: 40 },
     });
-    const sent = Safe.submitted(handle(`${hash}.42.1.${alice.address}:${hash}`));
+    const sent = Safe.submitted(handle(`${hash}.42.1-0.${alice.address}:${hash}`));
     expect(Option.getOrThrow(sent).execution).toEqual({
       _tag: "Transactions",
       hashes: [hash],
@@ -453,12 +479,12 @@ describe("Safe.submitted", () => {
       chainId: 1,
     });
     expect(Option.getOrThrow(sent).signedBy).toBeUndefined();
-    const signed = Safe.submitted(handle(`${hash}.42.1.${bob.address}.${alice.address}:${hash}`));
+    const signed = Safe.submitted(handle(`${hash}.42.1-0.${bob.address}.${alice.address}:${hash}`));
     expect(Option.getOrThrow(signed)).toMatchObject({
       signedBy: bob.address,
       execution: { hashes: [hash], from: alice.address },
     });
-    const batch = Safe.submitted(handle(`${hash}.42.1.${alice.address}:eip5792:a.b:c`));
+    const batch = Safe.submitted(handle(`${hash}.42.1-0.${alice.address}:eip5792:a.b:c`));
     expect(Option.getOrThrow(batch).execution).toEqual({
       _tag: "Handle",
       kind: "eip5792",
@@ -467,12 +493,12 @@ describe("Safe.submitted", () => {
       chainId: 1,
     });
     const none = [
-      handle(`${hash}.42.1`, "eip5792"),
+      handle(`${hash}.42.1-0`, "eip5792"),
       handle(hash),
       handle(`${hash}.42`),
-      handle(`${hash}.-1.1`),
-      handle(`${hash}.42.1.nobody:${hash}`),
-      handle(`${hash}.42.1.${bob.address}`),
+      handle(`${hash}.-1.1-0`),
+      handle(`${hash}.42.1-0.nobody:${hash}`),
+      handle(`${hash}.42.1-0.${bob.address}`),
       { _tag: "Transactions", hashes: [hash as Hex.Hex], from: safe, chainId: 1 } as const,
     ];
     for (const pending of none) expect(Option.isNone(Safe.submitted(pending))).toBe(true);

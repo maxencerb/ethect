@@ -1,7 +1,7 @@
 import { expect } from "@effect/vitest";
 import { Effect } from "effect";
 import { hashTypedData, keccak256, pad, toHex } from "viem";
-import { type Address, Erc20, Err, type Hex, Revert, Tx } from "../../src/index.ts";
+import { type Address, Erc20, Err, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { bytesOf } from "../../src/safe/hash.ts";
@@ -164,10 +164,10 @@ anvil("A Safe, one step at a time", (it) => {
       expect(early).toMatchObject({ _tag: "SafeError", reason: "NotEnough" });
       expect(early.message).toContain(erin.address);
 
-      // and the one who sends it
-      yield* Effect.flatMap(Safe.execute(transaction), (pending) => Tx.wait(pending)).pipe(
-        as(erin),
-      );
+      // and the one who sends it, when they say so
+      yield* Effect.flatMap(Safe.execute(transaction, { approve: true }), (pending) =>
+        Tx.wait(pending),
+      ).pipe(as(erin));
       expect(yield* probe.value()).toBe(9n);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
@@ -283,6 +283,7 @@ anvil("A Safe, one step at a time", (it) => {
         // a hash that is no hash of it
         { ...signed, safeTxHash: `0x${"ab".repeat(32)}` as never },
         { ...signed, calls: [] },
+        { ...signed, calls: [...signed.calls, signed.calls[0]!] },
       ];
       for (const lie of lies) {
         const asked = [
@@ -352,6 +353,13 @@ anvil("A Safe, one step at a time", (it) => {
         // who waits for what the Safe did is told so, whatever the receipt says
         const waited = Tx.wait(left).pipe(Effect.provide(Safe.signer(safe)));
         expect(yield* Effect.flip(waited)).toMatchObject({ _tag: "TxReverted" });
+        // the chain alone says a success: the signer says what it knows more
+        const status = Signer.Sender.use((sender) => sender.status(left));
+        expect(yield* status.pipe(Effect.provide(Safe.signer(safe)))).toEqual({
+          _tag: "reverted",
+          hashes: [receipt!.transactionHash],
+          data: "0x",
+        });
         expect(yield* Safe.status(signed)).toMatchObject({
           _tag: "Failed",
           hash: receipt!.transactionHash,
@@ -392,7 +400,7 @@ anvil("A Safe, one step at a time", (it) => {
               ? Eth.getBalance(safe, "latest")
               : Erc20(token).balanceOf(safe);
           const before = yield* held;
-          const signed = yield* Safe.sign(transaction);
+          const signed = yield* Safe.sign(transaction, { refund: true });
           // an estimate is made with no gas price, and counts no refund in ether
           yield* Tx.wait(yield* Safe.execute(signed).pipe(Tx.fields({ gas: 1_000_000n })));
           const paid = before - (yield* held);

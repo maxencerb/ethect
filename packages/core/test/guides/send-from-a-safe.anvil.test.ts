@@ -88,11 +88,12 @@ const ownedBy = (owner: Address.Address, saved: ReadonlyArray<Address.Address>) 
 const payFrom = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.submit(calls).pipe(Effect.provide(Safe.signer(safe)));
 
-const sentence = ({ _tag, confirmedBy, notYet, required }: Safe.Status): string => {
+const sentence = ({ _tag, confirmedBy, notYet, required }: Safe.Status | Safe.Missing): string => {
   if (_tag === "Confirming")
     return `${confirmedBy.length} of ${required} signed. Not yet: ${notYet.map(Address.checksum).join(", ")}`;
   if (_tag === "Confirmed") return "Signed. An owner has to execute it";
   if (_tag === "Executed") return "Paid";
+  if (_tag === "Missing") return "The queue does not have this payment. Propose it again";
   if (_tag === "Failed") return "The payment reverted, and nobody was paid";
   return "The owners did something else instead";
 };
@@ -284,7 +285,7 @@ anvil("guides/send-from-a-safe", (it) => {
       );
       yield* Effect.gen(function* () {
         const wrong = yield* submitted(usdc);
-        const { nonce } = Option.getOrThrow(Safe.submitted(wrong));
+        const { nonce } = yield* Safe.status(wrong);
         const right = yield* corrected(usdc, nobody, nonce);
         const { safeTxHash } = Option.getOrThrow(Safe.submitted(right));
         // both ask for the same place

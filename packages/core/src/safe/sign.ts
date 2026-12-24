@@ -3,6 +3,8 @@
  *
  * ```text
  * the hash        computed from the fields: one that was given is compared, and never signed
+ * what it does    a refund is refused unless it was said to be right, and so are calls run by a
+ *                 contract the chain does not have
  * the owner       the first account of the signer that owns the Safe, or the one named
  * eth_getCode     of that account. A contract gives a signature a Safe before 1.5.0 cannot check
  * signTypedData   asked of the signer
@@ -24,7 +26,8 @@ import { isLegacy, onItsChain, type Reads, type Standing, standing } from "./acc
 import { bytesOf, typedData } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 import { byKey, valid } from "./signatures.ts";
-import { checked } from "./transaction.ts";
+import { agreed } from "./refund.ts";
+import { canRun, checked, sinceNow } from "./transaction.ts";
 
 /** What the code of an account starts with when a key delegated it (EIP-7702): it still signs. */
 const DELEGATION = "0xef0100";
@@ -89,7 +92,10 @@ export const signedBy: (
   );
 });
 
-/** A transaction with the signature of an owner added. One that this owner signed is as it was. */
+/**
+ * A transaction with the signature of an owner added. One that this owner signed is as it was: what
+ * is said to be their signature is checked first, and one that is not theirs gives its place.
+ */
 export const signedAs: (
   signer: Signer["Service"],
   transaction: Safe.Transaction,
@@ -102,26 +108,29 @@ export const signedAs: (
 > = Effect.fnUntraced(function* (signer, transaction, standing, named) {
   const accounts = yield* signer.accounts;
   const owner = yield* ownerAmong(transaction.safe, standing.owners, accounts, named);
-  const others = transaction.confirmations.filter((confirmation) => confirmation.owner !== owner);
-  if (others.length < transaction.confirmations.length) return transaction;
-  const confirmation = yield* signedBy(signer, owner, standing.version, {
-    data: typedData(transaction),
-    bytes: yield* Effect.fromResult(bytesOf(transaction)),
-  });
+  const { confirmations } = transaction;
+  const bytes = yield* Effect.fromResult(bytesOf(transaction));
+  const own = confirmations.filter((confirmation) => confirmation.owner === owner);
+  if ((yield* valid(bytes, own, isLegacy(standing.version))).length > 0) return transaction;
+  const others = confirmations.filter((confirmation) => confirmation.owner !== owner);
+  const data = typedData(transaction);
+  const confirmation = yield* signedBy(signer, owner, standing.version, { data, bytes });
   return { ...transaction, confirmations: [...others, confirmation] };
 });
 
 /** Signs a transaction as an owner. */
 export const sign: (
   transaction: Safe.Transaction,
-  options?: { readonly owner?: Address.Address },
+  options?: { readonly owner?: Address.Address; readonly refund?: boolean },
 ) => Effect.Effect<
   Safe.Transaction,
   SafeError | SignerRejected | SignerError | TransportUnknownChain | Transport.Error,
   Signer | Reads
 > = Effect.fnUntraced(function* (given, options) {
   const transaction = yield* checked(given);
+  yield* agreed(transaction, options?.refund);
   yield* onItsChain(transaction);
+  yield* canRun(transaction);
   const now = yield* standing(transaction.safe);
-  return yield* signedAs(yield* Signer, transaction, now, options?.owner);
+  return yield* signedAs(yield* Signer, sinceNow(transaction, now), now, options?.owner);
 });

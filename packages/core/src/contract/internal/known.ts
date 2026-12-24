@@ -52,7 +52,7 @@ export const signerError = once<typeof SignerError>(() =>
       "Unknown",
     ]),
     message: Schema.String,
-    cause: Schema.optionalKey(Schema.Union([rpcError(), codecError()])),
+    cause: Schema.optionalKey(Schema.Union([rpcError(), codecError(), safeQueueError()])),
   }),
 );
 
@@ -95,6 +95,7 @@ export const safeError = once<typeof SafeError>(() =>
       "Signature",
       "NotEnough",
       "Nonce",
+      "Refund",
       "NoMultiSend",
       "Setup",
       "Unreadable",
@@ -114,6 +115,7 @@ export const safeQueueError = once<typeof SafeQueueError>(() =>
       "Unreadable",
     ]),
     message: Schema.String,
+    mayHaveIt: Schema.optionalKey(Schema.Boolean),
     retryAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
     cause: Schema.optionalKey(codecError()),
   }),

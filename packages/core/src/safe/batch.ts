@@ -74,17 +74,21 @@ const isOne = (published: typeof multiSend, to: Address.Address) =>
 const zeroIsSafe = (to: Address.Address) =>
   [multiSend, multiSendCallOnly].some((published) => published["1.5.0"].includes(to));
 
+/** Whether a transaction is run by a contract Safe published for several calls. */
+export const isBatch = ({ operation, to }: Safe.Action): boolean =>
+  operation === "delegatecall" && (isOne(multiSendCallOnly, to) || isOne(multiSend, to));
+
 /** What a transaction of a Safe does: the one call it is, or each call of a batch. */
 export const callsOf = (
   safe: Address.Address,
   { to, value, data, operation }: Safe.Action,
 ): ReadonlyArray<Safe.Action> => {
   const itself: ReadonlyArray<Safe.Action> = [{ to, value, data, operation }];
-  const onlyCalls = isOne(multiSendCallOnly, to);
-  if (operation !== "delegatecall" || !(onlyCalls || isOne(multiSend, to))) return itself;
+  if (!isBatch({ to, value, data, operation })) return itself;
   const calls = decode(data);
   if (calls === undefined) return itself;
   // a delegatecall reverts where only calls are run: such a batch is shown as it is
+  const onlyCalls = isOne(multiSendCallOnly, to);
   if (onlyCalls && calls.some((call) => call.operation === "delegatecall")) return itself;
   return zeroIsSafe(to)
     ? calls.map((call) => (call.to === Addresses.zero ? { ...call, to: safe } : call))

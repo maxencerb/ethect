@@ -9,5 +9,5 @@ export const growing = Schedule.min([
 ]);
 
 /** Whether nothing can happen to a transaction any more. */
-export const isOver = ({ _tag }: Safe.Status): boolean =>
-  _tag !== "Confirming" && _tag !== "Confirmed";
+export const isOver = ({ _tag }: Safe.Status | Safe.Missing): boolean =>
+  _tag === "Executed" || _tag === "Failed" || _tag === "Replaced";

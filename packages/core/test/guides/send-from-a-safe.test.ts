@@ -92,7 +92,7 @@ describe("guides/send-from-a-safe, server.ts", () => {
           safeTxHash,
           calls: [{ to: nobody, value: 1n, data: "0x", operation: "call" }],
           confirmations: [{ owner: alice.address, signature }],
-          since: 0n,
+          since: { block: 0n, nonce: 3 },
         });
         const queue = yield* SafeQueue.SafeQueue;
         const found = yield* queue.waiting({ safe, chainId: 1 });

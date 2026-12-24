@@ -7,14 +7,14 @@
  * the Safe        owners, threshold, nonce: another nonce than its next one is refused
  * who approved    1. the signatures the transaction has, each checked, of the owners it has now
  *                 2. hashes approved on chain: approvedHashes(owner, hash), when more are needed
- *                 3. who sends it, when it is an owner, beside one of the others
+ *                 3. who sends it, when it is an owner and `approve: true` says so
  * execTransaction the first ones that are enough, sorted by owner
  *   it would revert
  *     its calls are run as the Safe, to say which one reverts, and why
  * ```
  *
- * Who sends it approves by sending it, so its approval alone is no reason to run a transaction that
- * someone else made: with nothing that names the hash, it is refused.
+ * For the contract, an owner who sends it approves it. That is said here before it is used: a program
+ * that pays for the transactions of others would approve them unseen.
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -40,8 +40,9 @@ import { confirmed } from "./confirmations.ts";
 import { Contract } from "./contract.ts";
 import { operationOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
+import { agreed } from "./refund.ts";
 import { type Approval, pack } from "./signatures.ts";
-import { checked } from "./transaction.ts";
+import { canRun, checked } from "./transaction.ts";
 
 /** The call that runs a transaction with these signatures. */
 const running = ({ safe, fields }: Safe.Transaction, signatures: Hex.Hex) =>
@@ -124,43 +125,58 @@ const isNext = (
         }),
       );
 
+/** How a transaction is sent, and what is approved with that. */
+interface Said {
+  readonly from?: Address.Address;
+  readonly approve?: boolean;
+  readonly refund?: boolean;
+}
+
 /** The signatures of enough owners, as the contract reads them. */
 const enough: (
   transaction: Safe.Transaction,
   now: Standing,
   from: Address.Address,
-) => Effect.Effect<Hex.Hex, SafeError | Transport.Error, Reads> = Effect.fnUntraced(
-  function* (transaction, now, from) {
-    const { safe, safeTxHash } = transaction;
-    const { owners, threshold } = now;
-    const approvals: Array<Approval> = [...(yield* confirmed(transaction, now))];
-    const missing = () =>
-      owners.filter((owner) => approvals.every((approval) => approval.owner !== owner));
-    if (approvals.length < threshold) {
-      const approved = yield* approvedBy(safe, safeTxHash, missing());
-      approvals.push(...approved.map((owner) => ({ owner, approved: true }) as const));
-    }
-    if (approvals.length === 0) {
-      return yield* new SafeError({
-        reason: "NotEnough",
-        message: `No owner of ${safe} signed ${safeTxHash}: sign it first, with Safe.sign`,
-      });
-    }
-    if (missing().includes(from)) approvals.push({ owner: from, approved: true });
-    if (approvals.length < threshold) {
-      return yield* new SafeError({
-        reason: "NotEnough",
-        message: `${approvals.length} of ${threshold} owners signed ${safeTxHash}. Those who did not: ${missing().join(", ")}`,
-      });
-    }
-    return yield* Effect.fromResult(pack(approvals.slice(0, threshold)));
-  },
-);
+  said: Said,
+) => Effect.Effect<Hex.Hex, SafeError | Transport.Error, Reads> = Effect.fnUntraced(function* (
+  transaction,
+  now,
+  from,
+  { approve, refund },
+) {
+  const { safe, safeTxHash } = transaction;
+  const { owners, threshold } = now;
+  const approvals: Array<Approval> = [...(yield* confirmed(transaction, now))];
+  const missing = () =>
+    owners.filter((owner) => approvals.every((approval) => approval.owner !== owner));
+  if (approvals.length < threshold) {
+    const approved = yield* approvedBy(safe, safeTxHash, missing());
+    approvals.push(...approved.map((owner) => ({ owner, approved: true }) as const));
+  }
+  const has = approvals.length;
+  const may = has < threshold && missing().includes(from);
+  if (may && approve === true) {
+    yield* agreed(transaction, refund);
+    approvals.push({ owner: from, approved: true });
+  }
+  if (approvals.length < threshold) {
+    const hint = may
+      ? approve === true
+        ? ""
+        : `. ${from}, which sends it, is one of them: \`approve: true\` makes sending it its approval`
+      : "";
+    return yield* new SafeError({
+      reason: "NotEnough",
+      message: `${safeTxHash} has ${has} of the ${threshold} signatures it needs. These owners did not sign, with Safe.sign: ${missing().join(", ")}${hint}`,
+    });
+  }
+  return yield* Effect.fromResult(pack(approvals.slice(0, threshold)));
+});
 
 /** Runs a transaction that enough owners signed, from an account that pays for it. */
 export const execute: (
   transaction: Safe.Transaction,
-  options?: { readonly from?: Address.Address },
+  options?: Said,
 ) => Effect.Effect<
   Tx.Pending,
   | SafeError
@@ -173,13 +189,14 @@ export const execute: (
   | TransportUnknownChain
   | Transport.Error,
   Sender | Reads
-> = Effect.fnUntraced(function* (given, options) {
+> = Effect.fnUntraced(function* (given, options = {}) {
   const transaction = yield* checked(given);
   yield* onItsChain(transaction);
-  const from = yield* senderOf(yield* Sender, options?.from ?? (yield* Options).from);
+  yield* canRun(transaction);
+  const from = yield* senderOf(yield* Sender, options.from ?? (yield* Options).from);
   const now = yield* standing(transaction.safe);
   yield* isNext(transaction, now);
-  const signatures = yield* enough(transaction, now, from);
+  const signatures = yield* enough(transaction, now, from, options);
   // through `Tx.submit`: the fields and the capabilities piped around it are for this transaction
   return yield* submit(running(transaction, signatures), { from }).pipe(
     Effect.catchTag("TxReverted", ({ reason }) =>

@@ -125,13 +125,29 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     new SafeQueue.Error({
       reason: "RateLimited",
       message: "Too many requests",
+      mayHaveIt: true,
       retryAt: DateTime.makeUnsafe("2026-12-24T09:30:00Z"),
     }),
     {
       _tag: "SafeQueueError",
       reason: "RateLimited",
       message: "Too many requests",
+      mayHaveIt: true,
       retryAt: "2026-12-24T09:30:00.000Z",
+    },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({
+      reason: "Unknown",
+      message: "Too many requests",
+      cause: new SafeQueue.Error({ reason: "Unavailable", message: "No answer" }),
+    }),
+    {
+      _tag: "SignerError",
+      reason: "Unknown",
+      message: "Too many requests",
+      cause: { _tag: "SafeQueueError", reason: "Unavailable", message: "No answer" },
     },
   ],
   [

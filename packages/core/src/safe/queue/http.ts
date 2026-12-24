@@ -4,11 +4,16 @@
  *
  * ```text
  * put       POST …                         the fields, the signatures, the app that asks
- *             409: it has it already       GET …/{hash}, then POST …/{hash}/signatures with those
- *                                          it does not have. None is missing: nothing is posted
+ *             201, with this hash          it is kept
+ *             409: it has it already       GET …/{hash}, hashed again, then POST …/{hash}/signatures
+ *                                          with those it does not have. None is missing: nothing is
+ *                                          posted. 409 there, another owner signed meanwhile: read
+ *                                          again, three times at most
+ *             any other 2xx                read back by its hash: the page of a proxy keeps nothing
  * get       GET …/{hash}
  * waiting   GET …/queue?safes={safe}:{chainId}&nonceOrder=asc&limit=100, and the pages after it
  *
+ * 3xx                "Refused": the service is at another address
  * 401, 403           "Unauthorized"
  * 404                "NotFound"
  * 429                it says in how many seconds it takes more: waited for when that is 30 or fewer,
@@ -18,7 +23,8 @@
  * ```
  *
  * A post that is asked again may have arrived the first time: the service then says that it has it,
- * and that is what was asked. The API key goes to Safe's own hosts, over https, and nowhere else. It
+ * and that is what was asked. Once one answer was lost, whatever comes after it, a failure says that
+ * the service may have the transaction (`mayHaveIt`). The API key goes to Safe's own hosts, over https, and nowhere else. It
  * is in no failure, and neither is a secret URL. No trace header is added: it would tell the service
  * about the program, and a browser refuses a request that has one.
  */
@@ -44,10 +50,11 @@ import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { reveal, throughout, withoutUrl } from "../../transport/url.ts";
-import { operationOf } from "../hash.ts";
+import { bytesOf, operationOf } from "../hash.ts";
 import type * as Safe from "../Safe.ts";
 import type { Entry, Options } from "../SafeQueue.ts";
-import { pack, read as readSignature } from "../signatures.ts";
+import { byKey, pack, read as readSignature } from "../signatures.ts";
+import { ofEntry } from "../transaction.ts";
 import { SafeQueue } from "./service.ts";
 
 const DEFAULT = "https://api.safe.global/queue";
@@ -175,12 +182,39 @@ interface Answer {
   readonly reset: number | undefined;
 }
 
-/** What the service says went wrong: a text, or one per field. */
-const wordsOf = (body: unknown): string => {
-  const detail = Predicate.hasProperty(body, "detail") ? body.detail : body;
-  if (Predicate.isString(detail)) return detail;
-  if (detail === undefined || detail === null) return "it does not say why";
-  return JSON.stringify(detail);
+/** The most a failure says of a text that is not the service's own, and of what it says of the fields. */
+const WORDS = 200;
+const DETAILS = 1000;
+
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+
+/**
+ * What the service says went wrong: a text, or one per field. A proxy before it answers with a page.
+ * `hide` takes what is secret out before the text is cut: a part of a key is not found any more.
+ */
+const wordsOf = (body: unknown, hide: (text: string) => string): string => {
+  const said = ["detail", "error_msg"].flatMap((name) =>
+    Predicate.hasProperty(body, name) && body[name] ? [body[name]] : [],
+  );
+  const [detail = body] = said;
+  if (detail === undefined || detail === null || detail === "") return "it does not say why";
+  if (!Predicate.isString(detail)) return cut(hide(JSON.stringify(detail)), DETAILS);
+  if (/^\s*</.test(detail)) return "a page of HTML";
+  return cut(hide(detail), said.length > 0 ? DETAILS : WORDS);
+};
+
+/**
+ * Where a service is. An address with no host means something in a page alone, where it is one of
+ * the site.
+ */
+const absolute = (url: string): string | undefined => {
+  if (/^[a-z][a-z\d+.-]*:/i.test(url)) return url;
+  const { location } = globalThis as { readonly location?: { readonly href?: string } };
+  try {
+    return new URL(url, location?.href).href;
+  } catch {
+    return undefined;
+  }
 };
 
 const isSafes = (url: string): boolean => {
@@ -194,7 +228,7 @@ const isSafes = (url: string): boolean => {
 
 /** What asks the service, whichever it is. */
 const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Options) => {
-  const base = reveal(url).replace(/\/+$/, "");
+  const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
   const key = apiKey !== undefined && isSafes(base) ? apiKey : undefined;
   // The client names a span by the URL it asks: for a secret one it records none.
   const execute = flow(
@@ -218,7 +252,8 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     more: { readonly retryAt?: DateTime.Utc; readonly cause?: CodecError } = {},
   ) => new SafeQueueError({ reason, message: hidden(message), ...more });
 
-  const once = (request: HttpClientRequest.HttpClientRequest) =>
+  /** One request. `onLost` is told that no answer came, or one that says nothing of what was done. */
+  const once = (request: HttpClientRequest.HttpClientRequest, onLost: () => void) =>
     execute(key === undefined ? request : HttpClientRequest.bearerToken(request, key)).pipe(
       Effect.flatMap((response) =>
         Effect.map(response.text, (text): Answer => {
@@ -239,31 +274,38 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
           ? Effect.fail(
               failed(
                 "Unavailable",
-                `The queue service of the Safe answered with HTTP status ${answer.status}: ${wordsOf(answer.body)}`,
+                `The queue service of the Safe answered with HTTP status ${answer.status}: ${wordsOf(answer.body, hidden)}`,
               ),
             )
           : Effect.succeed(answer),
       ),
+      Effect.tapError(() => Effect.sync(onLost)),
       Effect.retry(Schedule.upTo(Schedule.exponential("500 millis"), { times: 2 })),
     );
 
   /** An answer, once the service takes requests: it is waited for when it says in how long. */
   const patiently = (
     request: HttpClientRequest.HttpClientRequest,
+    onLost: () => void,
     waits = 3,
   ): Effect.Effect<Answer, SafeQueueError> =>
-    Effect.flatMap(once(request), (answer) => {
+    Effect.flatMap(once(request, onLost), (answer) => {
       if (answer.status !== 429) return Effect.succeed(answer);
       const { reset } = answer;
       if (waits > 0 && reset !== undefined && reset <= PATIENCE) {
         // the count of the service starts again at a whole second: a little after is safer
-        return Effect.delay(patiently(request, waits - 1), Duration.millis(reset * 1000 + 250));
+        return Effect.delay(
+          patiently(request, onLost, waits - 1),
+          Duration.millis(reset * 1000 + 250),
+        );
       }
+      const words = wordsOf(answer.body, hidden);
+      const why = words === "it does not say why" || words === "{}" ? "" : `: ${words}`;
       return Effect.flatMap(DateTime.now, (now) =>
         Effect.fail(
           failed(
             "RateLimited",
-            `The queue service of the Safe had too many requests${apiKey === undefined ? ": with an API key, the limits are higher" : ""}`,
+            `The queue service of the Safe had too many requests${why}${apiKey === undefined ? ". With an API key, the limits are higher" : ""}`,
             reset === undefined ? {} : { retryAt: DateTime.add(now, { seconds: reset }) },
           ),
         ),
@@ -271,8 +313,16 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     });
 
   const refusals = (answer: Answer): Effect.Effect<Answer, SafeQueueError> => {
-    if (answer.status < 400 || answer.status === 409) return Effect.succeed(answer);
-    const said = wordsOf(answer.body);
+    if (answer.status < 300 || answer.status === 409) return Effect.succeed(answer);
+    if (answer.status < 400) {
+      return Effect.fail(
+        failed(
+          "Refused",
+          `The queue service of the Safe answered with HTTP status ${answer.status}: it is at another address than the one it was asked at`,
+        ),
+      );
+    }
+    const said = wordsOf(answer.body, hidden);
     if (answer.status === 401 || answer.status === 403) {
       return Effect.fail(
         failed(
@@ -292,20 +342,54 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
   };
 
   const path = `${base}/api/v1/multisig-transactions`;
+  const asked = (request: HttpClientRequest.HttpClientRequest, onLost: () => void) =>
+    base === ""
+      ? Effect.fail(
+          failed(
+            "Refused",
+            `The address of the queue service is ${reveal(url)}: outside of a page it has to be absolute, https://…`,
+          ),
+        )
+      : Effect.flatMap(patiently(request, onLost), refusals);
   return {
     failed,
     /** What the service answered, without what is secret in any text of it. */
     clean: throughout(hidden),
-    get: (at: string) => Effect.flatMap(patiently(HttpClientRequest.get(`${path}${at}`)), refusals),
-    post: (at: string, body: unknown) =>
-      Effect.flatMap(
-        patiently(
-          HttpClientRequest.post(`${path}${at}`).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
-        ),
-        refusals,
+    get: (at: string) => asked(HttpClientRequest.get(`${path}${at}`), () => undefined),
+    post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
+      asked(
+        HttpClientRequest.post(`${path}${at}`).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
+        onLost,
       ),
   };
 };
+
+/** Whether the service says that it keeps a transaction: it answers with it. */
+const keeps = ({ body }: Answer, safeTxHash: Hash.Hash): boolean =>
+  Predicate.hasProperty(body, "safeTxHash") && String(body.safeTxHash).toLowerCase() === safeTxHash;
+
+/** Whether it says that it keeps the signatures of these owners: it answers with each of them. */
+const keepsAll = ({ body }: Answer, added: ReadonlyArray<Safe.Confirmation>): boolean => {
+  const owners = new Set(
+    Array.isArray(body)
+      ? body.map((one: unknown) =>
+          Predicate.hasProperty(one, "owner") ? String(one.owner).toLowerCase() : "",
+        )
+      : [],
+  );
+  return added.every(({ owner }) => owners.has(owner));
+};
+
+/** What a failure of the queue holds. */
+const plainOf = ({ reason, message, retryAt, cause }: SafeQueueError) => ({
+  reason,
+  message,
+  ...(retryAt !== undefined && { retryAt }),
+  ...(cause !== undefined && { cause }),
+});
+
+/** How many times the signatures it lacks are added, when other owners sign meanwhile. */
+const ROUNDS = 3;
 
 const parsed = Option.liftThrowable((text: string) => JSON.parse(text) as unknown);
 
@@ -340,20 +424,73 @@ export const layer = (
       const ofHash = (safeTxHash: Hash.Hash) =>
         Effect.map(Effect.flatMap(get(`/${safeTxHash}`), transaction), entryOf);
 
-      const put = Effect.fnUntraced(function* (entry: Entry) {
-        const { confirmations, safeTxHash } = entry;
-        const signatures = yield* Effect.forEach(confirmations, signatureOf);
-        const answer = yield* post("", bodyOf(entry, signatures, options.origin));
-        if (answer.status !== 409) return;
-        // it has this transaction: what it lacks of the signatures is added
-        const known = yield* ofHash(safeTxHash);
-        const signed = new Set(known.confirmations.map(({ owner }) => owner));
-        const more = confirmations.filter(({ owner }) => !signed.has(owner));
-        if (more.length === 0) return;
-        yield* post(`/${safeTxHash}/signatures`, {
-          signatures: yield* Effect.forEach(more, signatureOf),
-        });
+      /** The signatures of an entry that the service does not have, or has a false one for. */
+      const lacking = Effect.fnUntraced(function* ({ confirmations, ...entry }: Entry) {
+        const { safeTxHash } = entry;
+        const told = yield* Effect.catchIf(
+          ofHash(safeTxHash),
+          ({ reason }) => reason === "NotFound",
+          () =>
+            Effect.fail(
+              failed(
+                "Unreadable",
+                `The queue service of the Safe was given ${safeTxHash}, and does not have it: is this the address of the service?`,
+              ),
+            ),
+        );
+        const unreadable = ({ message }: { readonly message: string }) =>
+          failed("Unreadable", message);
+        const known = yield* Effect.mapError(
+          // hashed again: a service that has another transaction under this hash has not this one
+          Effect.fromResult(ofEntry(entry, told, { block: 0n, nonce: 0 })),
+          unreadable,
+        );
+        const bytes = yield* Effect.mapError(Effect.fromResult(bytesOf(known)), unreadable);
+        return confirmations.filter(({ contract, owner, signature }) =>
+          known.confirmations.every(
+            (one) =>
+              one.owner !== owner ||
+              (one.signature !== signature &&
+                // the signature of a contract is the contract's to check
+                (one.contract === true ? contract !== true : byKey(bytes, one) === undefined)),
+          ),
+        );
       });
+
+      const complete = Effect.fnUntraced(function* (entry: Entry) {
+        for (let round = 0; round < ROUNDS; round++) {
+          const more = yield* lacking(entry);
+          if (more.length === 0) return;
+          const answer = yield* post(`/${entry.safeTxHash}/signatures`, {
+            signatures: yield* Effect.forEach(more, signatureOf),
+          });
+          if (answer.status !== 409 && keepsAll(answer, more)) return;
+        }
+        const left = yield* lacking(entry);
+        if (left.length === 0) return;
+        return yield* failed(
+          "Refused",
+          `The queue service of the Safe does not keep the signature of ${left.map(({ owner }) => owner).join(", ")}`,
+        );
+      });
+
+      const put = (entry: Entry) =>
+        Effect.suspend(() => {
+          let isLost = false;
+          return Effect.gen(function* () {
+            const signatures = yield* Effect.forEach(entry.confirmations, signatureOf);
+            const body = bodyOf(entry, signatures, options.origin);
+            const answer = yield* post("", body, () => {
+              isLost = true;
+            });
+            // it has this transaction already, or answered as no queue does
+            if (answer.status === 409 || !keeps(answer, entry.safeTxHash)) yield* complete(entry);
+          }).pipe(
+            Effect.mapError((error) =>
+              isLost ? new SafeQueueError({ ...plainOf(error), mayHaveIt: true }) : error,
+            ),
+          );
+        });
 
       const after = (
         of: string,

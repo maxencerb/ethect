@@ -5,7 +5,7 @@
  * {"safe":"0x…","chainId":1,"safeTxHash":"0x…","fields":{"to":"0x…","value":"0x0","data":"0x…",
  *  "operation":"call","safeTxGas":"0x0","baseGas":"0x0","gasPrice":"0x0","gasToken":"0x…",
  *  "refundReceiver":"0x…","nonce":42},"confirmations":[{"owner":"0x…","signature":"0x…"}],
- *  "since":"0x1480f20","note":"Invoice 1207"}
+ *  "since":{"block":"0x1480f20","nonce":40},"note":"Invoice 1207"}
  * ```
  *
  * Its calls are not in it: whoever reads it reads them from its fields. A text comes from anywhere,
@@ -51,7 +51,7 @@ const Stored = Schema.Struct({
       contract: optional(Schema.Boolean),
     }),
   ),
-  since: Quantity.schema,
+  since: Schema.Struct({ block: Quantity.schema, nonce: Count }),
   note: optional(Schema.String),
   origin: optional(Schema.Struct({ name: Schema.String, url: optional(Schema.String) })),
 });

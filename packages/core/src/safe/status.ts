@@ -4,8 +4,10 @@
  * ```text
  * the node     what became of it, whoever executed it (outcome.ts), and the Safe: its owners now
  * the queue    who signed it. The hash it gives is computed again, and each signature is checked
- *   it has none of this hash     the signatures the transaction itself has
- *   it does not answer           a failure, unless the node says that it is over
+ *   it has none of this hash     the signatures the transaction itself has. "Missing" for a handle,
+ *                                which has none: the node is asked once more before, since a queue
+ *                                lets go of what was executed
+ *   it lies, or does not answer  a failure, unless the node says that it is over
  * the node     approvedHashes(owner, hash), of the owners who did not sign
  * ```
  */
@@ -14,18 +16,18 @@ import { SafeError, type SafeQueueError } from "../internal/safeError.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { approvedBy, onItsChain, type Reads, standing } from "./account.ts";
+import { approvedBy, onItsChain, type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
 import { growing, isOver } from "./growing.ts";
-import { submitted } from "./handle.ts";
-import { outcome } from "./outcome.ts";
+import { read, type Sent } from "./handle.ts";
+import { outcome, type Outcome } from "./outcome.ts";
 import type * as Safe from "./Safe.ts";
 import { SafeQueue } from "./queue/service.ts";
-import { checked, ofEntry } from "./transaction.ts";
+import { checked, ofEntry, sinceOf } from "./transaction.ts";
 
 /** What is followed: where to look for it, and the transaction when that is what was given. */
 interface Followed {
-  readonly of: Safe.Submitted;
+  readonly of: Sent;
   readonly transaction?: Safe.Transaction;
 }
 
@@ -37,7 +39,7 @@ const followed = (given: Tx.Pending | Safe.Transaction): Effect.Effect<Followed,
       return { transaction, of: { safe, chainId, safeTxHash, since, nonce } };
     });
   }
-  return Option.match(submitted(given), {
+  return Option.match(read(given), {
     onSome: (of) => Effect.succeed({ of }),
     onNone: () =>
       Effect.fail(
@@ -52,24 +54,52 @@ const followed = (given: Tx.Pending | Safe.Transaction): Effect.Effect<Followed,
 
 type Failure = SafeError | SafeQueueError | TransportUnknownChain | Transport.Error;
 
-/** Where a transaction stands. */
-export const status: (
-  given: Tx.Pending | Safe.Transaction,
-) => Effect.Effect<Safe.Status, Failure, SafeQueue | Reads> = Effect.fnUntraced(function* (given) {
-  const { of, transaction } = yield* followed(given);
+/** The state of a transaction, from what became of it and who signed. */
+const stated = (
+  progress: Safe.Progress,
+  found: Outcome,
+  isMissing: boolean,
+): Safe.Status | Safe.Missing => {
+  switch (found._tag) {
+    case "Executed":
+      return { _tag: "Executed", ...progress, hash: found.hash };
+    case "Failed":
+    case "Reverted":
+      return { _tag: "Failed", ...progress, hash: found.hash };
+    case "Replaced":
+      return { _tag: "Replaced", ...progress };
+    case "Open": {
+      if (isMissing) return { _tag: "Missing", ...progress };
+      const isSigned = progress.confirmedBy.length >= progress.required;
+      return { _tag: isSigned ? "Confirmed" : "Confirming", ...progress };
+    }
+  }
+};
+
+/** Where a transaction stands, and what the Safe was when it was read. */
+const looked: (
+  followed: Followed,
+) => Effect.Effect<
+  { readonly status: Safe.Status | Safe.Missing; readonly now: Standing },
+  Failure,
+  SafeQueue | Reads
+> = Effect.fnUntraced(function* ({ of, transaction }) {
   yield* onItsChain(of);
   const { safe, safeTxHash, nonce, since, execution, signedBy = execution?.from } = of;
   const queue = yield* SafeQueue;
-  const [now, found, queued] = yield* Effect.all(
+  const [now, first, queued] = yield* Effect.all(
     [standing(safe), outcome(of), Effect.result(queue.get({ ...of }))],
     { concurrency: "unbounded" },
   );
-  if (found._tag === "Open" && Result.isFailure(queued) && queued.failure.reason !== "NotFound") {
-    return yield* queued.failure;
-  }
-  const entry = Result.isSuccess(queued)
-    ? yield* Effect.fromResult(ofEntry(of, queued.success, since))
-    : undefined;
+  const isAbsent = Result.isFailure(queued) && queued.failure.reason === "NotFound";
+  // left to the owners, and nobody has it
+  const isMissing = isAbsent && transaction === undefined && execution === undefined;
+  const found = first._tag === "Open" && isMissing ? yield* outcome(of) : first;
+  if (found._tag === "Open" && Result.isFailure(queued) && !isAbsent) return yield* queued.failure;
+  const read = Result.flatMap(queued, (entry) => ofEntry(of, entry, since));
+  // what the node says is over is over, whatever the queue says of it
+  if (found._tag === "Open" && Result.isFailure(read) && !isAbsent) return yield* read.failure;
+  const entry = Result.getOrUndefined(read);
   const known = transaction ?? entry;
   const signed =
     known === undefined
@@ -94,12 +124,34 @@ export const status: (
     confirmedBy,
     notYet: now.owners.filter((owner) => !signers.has(owner)),
   };
-  if (found._tag !== "Open") return { ...progress, ...found };
-  return {
-    _tag: confirmedBy.length >= now.threshold ? "Confirmed" : "Confirming",
-    ...progress,
-  };
+  const status = stated(progress, found, isMissing);
+  return { status, now };
 });
+
+/** Where a transaction stands. */
+export const status = (
+  given: Tx.Pending | Safe.Transaction,
+): Effect.Effect<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
+  Effect.map(Effect.flatMap(followed(given), looked), ({ status }) => status);
+
+/**
+ * The same, asked again and again. A text may say that its transaction was made at a later block
+ * than it was: once it was seen open, its execution is looked for from there.
+ */
+const again = (
+  given: Tx.Pending | Safe.Transaction,
+): Effect.Effect<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> => {
+  let known: Followed | undefined;
+  return Effect.gen(function* () {
+    known ??= yield* followed(given);
+    const { status, now } = yield* looked(known);
+    const { of } = known;
+    if (!isOver(status) && of.since.block > now.block) {
+      known = { ...known, of: { ...of, since: sinceOf(now) } };
+    }
+    return status;
+  });
+};
 
 /** Whether the next answer may be better, however long it takes: nothing answered, or not now. */
 const passes = (error: Failure): boolean =>
@@ -111,8 +163,14 @@ const passes = (error: Failure): boolean =>
 export const changes = (
   given: Tx.Pending | Safe.Transaction,
   options?: { readonly every?: Duration.Input },
-): Stream.Stream<Safe.Status, Failure, SafeQueue | Reads> =>
-  status(given).pipe(
+): Stream.Stream<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
+  Stream.suspend(() => following(again(given), options));
+
+const following = (
+  asked: Effect.Effect<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads>,
+  options?: { readonly every?: Duration.Input },
+): Stream.Stream<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
+  asked.pipe(
     Effect.retry({ while: passes, schedule: growing }),
     // what a node refuses once it may take the next time, and what it always refuses is said
     Effect.retry({

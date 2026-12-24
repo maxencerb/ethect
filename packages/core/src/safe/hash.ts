@@ -85,8 +85,6 @@ export const messageTypedData = ({
 const DOMAIN = "0x47e79534a245952e8b16893a336b85a3d9ea9fa8c573f3d803afb92a79469218";
 /** The type of a transaction, hashed. */
 const TRANSACTION = "0xbb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f941286d8";
-/** `SafeMessage(bytes message)`, hashed. */
-const MESSAGE = "0x60b3cbf8b4a223d68d641b3b6ddf9a298e7f33710cf3d3a9d1146b5a6150fbca";
 
 const unreadable = (what: string, message: string) =>
   new SafeError({ reason: "Unreadable", message: `${what}: ${message}` });
@@ -104,14 +102,13 @@ const signed = (
   { safe, chainId }: Of,
   hashed: Result.Result<Hash.Hash, SafeError>,
 ): Result.Result<Hex.Hex, SafeError> =>
-  Result.flatMap(
-    struct(
-      "This is no Safe",
-      [uint256, address],
-      [DOMAIN, Number.isSafeInteger(chainId) ? BigInt(chainId) : -1n, safe],
-    ),
-    (domain) => Result.map(hashed, (hash) => `0x1901${domain.slice(2)}${hash.slice(2)}` as Hex.Hex),
-  );
+  Number.isSafeInteger(chainId)
+    ? Result.flatMap(
+        struct("This is no Safe", [uint256, address], [DOMAIN, BigInt(chainId), safe]),
+        (domain) =>
+          Result.map(hashed, (hash) => `0x1901${domain.slice(2)}${hash.slice(2)}` as Hex.Hex),
+      )
+    : Result.fail(unreadable("This is no chain", `its id is ${chainId}`));
 
 const whole = (data: unknown): data is Hex.Hex => Hex.isHex(data) && data.length % 2 === 0;
 
@@ -145,13 +142,6 @@ export const bytesOf = (transaction: Hashed): Result.Result<Hex.Hex, SafeError> 
     ),
   );
 };
-
-/** The bytes whose hash is that of a message: `message` is the digest as the Safe is given it. */
-export const messageBytesOf = (safe: Of, message: Hex.Hex): Result.Result<Hex.Hex, SafeError> =>
-  signed(
-    safe,
-    struct("This is no digest", [bytes32], [MESSAGE, Hash.keccak256(Bytes.fromDigits(message, 2))]),
-  );
 
 /** The hash of such bytes. */
 export const hashOf = (bytes: Hex.Hex): Hash.Hash => Hash.keccak256(Bytes.fromDigits(bytes, 2));

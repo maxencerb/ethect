@@ -51,7 +51,8 @@ anvil("Safe.signer", (it) => {
         expect(pending).toMatchObject({ _tag: "Handle", kind: "safe", from: safe, chainId: ANVIL });
         // one hash for three calls, known before the block
         const { execution, nonce } = said(pending);
-        expect(nonce).toBe(0);
+        // another one may get in before it: its nonce is not known yet
+        expect(nonce).toBeUndefined();
         expect(execution).toMatchObject({ _tag: "Transactions", from: alice.address });
         const receipts = yield* Tx.wait(pending);
         expect(receipts).toHaveLength(1);
@@ -271,6 +272,9 @@ anvil("Safe.signer", (it) => {
         expect(yield* Effect.flip(Tx.wait(first))).toMatchObject({ _tag: "TxReverted" });
         const [hash] = (said(first).execution as Tx.Transactions).hashes;
         expect(yield* Safe.status(first)).toMatchObject({ _tag: "Failed", hash });
+        // the transaction reverted: the node says why, and the signer adds nothing
+        const status = Signer.Sender.use((sender) => sender.status(first as Tx.Handle));
+        expect(yield* status).toEqual({ _tag: "reverted", hashes: [hash] });
         expect((yield* Safe.info(safe)).nonce).toBe(0);
 
         // nobody can execute it: the approval of the owner was that transaction
@@ -451,6 +455,26 @@ anvil("Safe.signer", (it) => {
         expect(yield* Tx.send(calls)).toHaveLength(2);
       }).pipe(Effect.provide(safeOf(safe, alice)));
       expect((yield* Safe.info(safe)).nonce).toBe(2);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("sends nothing of a list when it refuses one of its calls", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      const lists = [
+        ["creation", Tx.send([pay(1n), { data: ProbeCode.creation }])],
+        ["signing", Tx.send([pay(1n), pay(2n)]).pipe(Tx.fields([{}, { gas: 50_000n }]))],
+      ] as const;
+      for (const [reason, sending] of lists) {
+        const refused = yield* Effect.flip(sending as Effect.Effect<unknown, unknown, any>).pipe(
+          Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+        );
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason });
+      }
+      expect(owner.asked).toEqual([]);
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
