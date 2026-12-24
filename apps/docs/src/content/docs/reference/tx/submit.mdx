@@ -134,13 +134,14 @@ const transfer = (usdc: Address.Address, to: Address.Address) =>
     const pending = yield* Tx.submit(call);
     // … and it is stuck. What it went out with is in what `Tx.submit` gave.
     const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
-    // A wallet says the hash alone: its user speeds the transaction up in the wallet.
+    // A wallet does not say its fees: its user speeds the transaction up in the wallet.
     return sent === undefined ? pending : yield* bump(call, sent);
   });
 ```
 
 A [wait](/reference/tx/wait/#a-transaction-that-is-replaced) on the first transaction then
-fails with `TxDropped`, and names the one that took its nonce. A pending read back
+gives the receipt of the second when it is the same call. After a cancellation it fails with
+`TxDropped`, `"cancelled"`. A pending read back
 [from storage](/reference/tx/wait/#storing-a-pending) has its `fields` too.
 
 ## Returns
@@ -153,7 +154,7 @@ signer can resolve. `E` is the errors the calls declare.
 | The signer | One call | Several calls |
 | --- | --- | --- |
 | a local key | `Tx.Transactions`, with its nonce and [what it went out with](/reference/tx/wait/#txtransactions): its gas and its fees | `Tx.Transactions`: one hash per call, each with its nonce, its gas and its fees |
-| a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch |
+| a wallet | `Tx.Transactions`: one hash, with its nonce and what it carries when your node [has it already](/reference/tx/wait/#txtransactions) | `Tx.Handle`: the id of the batch |
 
 ## Parameters
 
