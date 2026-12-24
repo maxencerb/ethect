@@ -70,6 +70,80 @@ export const anatomy = [
   },
 ] as const;
 
+/** What a visitor comes to build, each with the guide that builds it. */
+export const starts = [
+  {
+    title: "Connect a wallet",
+    detail: "List the wallets a browser has, and follow the account the user picks.",
+    href: "/guides/wallet-selection/",
+  },
+  {
+    title: "Connect a phone",
+    detail: "Show a code, and let a wallet on a phone scan it with WalletConnect.",
+    href: "/guides/walletconnect/",
+  },
+  {
+    title: "Sign users in",
+    detail: "Have the wallet sign a message, and check it on your server.",
+    href: "/guides/sign-in/",
+  },
+  {
+    title: "Send a transaction",
+    detail: "Write the button: it signs, sends, waits, and says what went wrong.",
+    href: "/guides/transaction-button/",
+  },
+  {
+    title: "Send from a Safe",
+    detail: "Propose to a multisig, collect the signatures of its owners, and execute.",
+    href: "/guides/send-from-a-safe/",
+  },
+  {
+    title: "Bridge to an L2",
+    detail: "Deposit to Base, OP Mainnet or Unichain, and withdraw to Ethereum.",
+    href: "/guides/bridge/",
+  },
+] as const;
+
+/**
+ * What the package does not have, and what to do about it. The one list: the home page and
+ * `getting-started/why-ethect` both show it. `so` is Markdown, of links and code spans alone.
+ */
+export const limits = [
+  {
+    what: "A React package",
+    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker.",
+  },
+  {
+    what: "Connectors for the SDK of a wallet",
+    so: "[`Wallets.of`](/reference/wallets/#of) takes a provider you built.",
+  },
+  {
+    what: "Every chain",
+    so: "[`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
+  },
+  {
+    what: "Blob transactions sent with a key",
+    so: 'They fail with `TxUnsupported`, reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes.',
+  },
+  {
+    what: "ERC-4337 accounts",
+    so: "A wallet that has one still works. [Frame transactions](/guides/frame-transactions/) (EIP-8141) are experimental.",
+  },
+  {
+    what: "ZKsync transactions, and messages between two OP Stack chains",
+    so: "Neither has a function here.",
+  },
+] as const;
+
+const escapeHtml = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+
+/** The links and code spans of a line of Markdown, as HTML. */
+export const inlineHtml = (markdown: string) =>
+  escapeHtml(markdown)
+    .replace(/`([^`]+)`/g, '<code dir="auto">$1</code>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+
 export const entries = [
   {
     path: pkg.name,
@@ -125,8 +199,8 @@ export const entries = [
   {
     path: `${pkg.name}/safe`,
     title: "Safe accounts",
-    detail: "Open your app inside Safe{Wallet}, and show who has signed what it submitted.",
-    names: "SafeApp · Safe",
+    detail: "Send from a multisig, collect its signatures, or open your app inside Safe{Wallet}.",
+    names: "Safe · SafeQueue · SafeApp",
     href: "/reference/safe/",
   },
   {
@@ -151,12 +225,19 @@ export const entries = [
     names: "FrameSigner · FrameTx · Frame · Prover",
     href: "/guides/frame-transactions/",
   },
+  {
+    path: "@ethect/walletconnect",
+    title: "WalletConnect",
+    detail:
+      "Let a wallet on a phone connect to your page. A package of its own, installed beside core.",
+    names: "WalletConnect · Relay",
+    href: "/walletconnect/",
+  },
 ] as const;
 
 export const status = {
   notice: "The API is in alpha and can change between releases.",
   clientList: "/rpc/#clients-it-has-been-run-against",
-  limitations: "/getting-started/why-ethect/#what-it-does-not-have",
   tests: [
     { label: "Local test suite", icon: "code", targets: ["Anvil"] },
     {
@@ -164,17 +245,17 @@ export const status = {
       icon: "layers",
       targets: ["Geth", "reth", "Erigon", "Nethermind"],
     },
-    { label: "Wallet tests", icon: "shield", targets: ["Simulated providers only"] },
+    {
+      label: "Wallets",
+      icon: "shield",
+      targets: ["MetaMask", "Rabby", "Rainbow", "Ambire"],
+    },
   ],
   holds: [
     "Define a contract from its ABI or typed function, event and error signatures.",
     "Batch compatible reads into a single multicall at one block.",
     "Sign with a key or a wallet. A wallet that batches can show one prompt for several calls.",
     "Match failures by tag, including a contract’s own errors. Keep keys and private URLs in Redacted values.",
-  ],
-  lacks: [
-    "No React package. The hooks of a wallet picker are a few lines you copy.",
-    "Not every chain ships with the package. Define another with Chain.make.",
   ],
 } as const;
 
@@ -211,6 +292,7 @@ export const landingMarkdown: Record<string, () => string[]> = {
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
   ],
+  Starts: () => starts.map(({ title, detail, href }) => `- [${title}](${href}): ${detail}`),
   Runs: () => [
     "The requests, values and timings in these examples are simulated.",
     "",
@@ -250,11 +332,14 @@ export const landingMarkdown: Record<string, () => string[]> = {
     "",
     ...status.holds.map((item) => `- ${item}`),
     "",
-    "### Current limits",
+    "### What it does not have",
     "",
-    ...status.lacks.map((item) => `- ${item}`),
-    "",
-    `[Read the limitations](${status.limitations})`,
+    ...limits.map(({ what, so }) => `- **${what}.** ${so}`),
+  ],
+  Limits: () => [
+    "| Not there | So |",
+    "| --- | --- |",
+    ...limits.map(({ what, so }) => `| ${what} | ${so} |`),
   ],
   Closing: () => [
     `## ${closing.title}`,
