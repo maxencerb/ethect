@@ -194,6 +194,24 @@ describe("a yes", () => {
     }),
   );
 
+  it.effect("approves the events that have a name, and not a store full of them", () =>
+    Effect.gen(function* () {
+      const { relay, wallet } = yield* setUp;
+      const many = Array.from({ length: 1_000 }, (_, place) => `event${place}`);
+      const events = ["", " ", "a".repeat(101), "chainChanged", ...many];
+      const { settle, uri } = yield* Dapp.show(relay, Dapp.wishing([1], ["personal_sign"], events));
+      yield* wallet.pair(uri);
+      const settling = yield* Effect.forkChild(settle());
+      const { approve } = yield* Phone.next(wallet.proposals);
+      yield* approve({ chains: App.chains, accounts: [alice] });
+      const { params } = yield* Fiber.join(settling);
+      assert.deepNestedPropertyVal(params, "namespaces.eip155.events", [
+        "chainChanged",
+        ...many.slice(0, 49),
+      ]);
+    }),
+  );
+
   it.effect("is told on two topics: what is approved goes first", () =>
     Effect.gen(function* () {
       const { published, relay, wallet } = yield* setUp;
@@ -266,7 +284,8 @@ describe("a yes", () => {
   it.effect("to a key that anybody could agree with makes no session", () =>
     Effect.gen(function* () {
       const { relay, store, wallet } = yield* setUp;
-      for (const publicKey of ["00".repeat(32), "not hex"]) {
+      // of low order, no key, and none at all
+      for (const publicKey of ["00".repeat(32), "not hex", ""]) {
         const { answer, uri } = yield* Dapp.show(relay, undefined, { publicKey });
         yield* wallet.pair(uri);
         const { approve } = yield* Phone.next(wallet.proposals);

@@ -21,13 +21,16 @@ export const answer = Wallet.answer;
 export const handled = Stream.mapEffect(Wallet.requests, Wallet.handle);
 export const answerWith = <R>(
   request: Wallet.Request,
-  work: Effect.Effect<unknown, Wallet.Refusal, R>,
+  work: Effect.Effect<string, Wallet.Refusal, R>,
 ) => request.answerWith(work);
 
 export const sessions = Wallet.sessions;
 export const changes = Stream.map(Wallet.changes, ([latest]) => latest);
 export const approved = Effect.flatMap(sessions, ([session]) => session!.get);
 export const methods = Wallet.methods;
+export const run = Wallet.run;
+export const asking = Wallet.run({ onProposal: approve, onRequest: ({ reject }) => reject });
+export const visible = Wallet.visible;
 export const unattended = Wallet.unattended({ chains: [mainnet] });
 
 export class Refused extends Wallet.Refusal {}

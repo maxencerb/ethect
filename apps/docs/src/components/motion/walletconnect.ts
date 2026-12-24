@@ -77,6 +77,7 @@ export const walletconnect = {
     ],
   },
   "guides/walletconnect-wallet": {
+    program: "Wallet",
     question: "What does your wallet do between a scan and a hash?",
     paths: [
       {
@@ -85,9 +86,9 @@ export const walletconnect = {
         demo: {
           api: "Wallet.pair",
           moves: [
-            ["decode", "wc:7f3a…", "Mailbox", "7f3a…"],
+            ["decode", "wc:7f3a…", "App", "7f3a…"],
             ["Relay", "7f3a…", "App", "Example"],
-            ["wait", "Connect?", "Session", "Yes"],
+            ["wait", "Connect?", "User", "Yes"],
             ["store", "session", "Session", "Kept"],
             ["Relay", "1 · 8453", "App", "Connected"],
           ],
@@ -149,6 +150,7 @@ export const walletconnect = {
     ],
   },
   "walletconnect/wallet": {
+    program: "Wallet",
     question: "What does a wallet find when it opens?",
     paths: [
       {
@@ -188,6 +190,7 @@ export const walletconnect = {
     ],
   },
   "walletconnect/wallet/proposal": {
+    program: "Wallet",
     question: "What does an app get of what a wallet has?",
     paths: [
       {
@@ -205,7 +208,11 @@ export const walletconnect = {
         names: ["Compare", "Agree", "Settle", "Answer"],
         steps: [
           ["Program", "Keep the chains and methods both sides have.", "Wallet.Offer"],
-          ["Program", "Make a key with that of the app. Its hash is the session.", "X25519"],
+          [
+            "Program",
+            "Make the key both sides share. Its hash names the mailbox of the session.",
+            "X25519",
+          ],
           ["Service", "Leave what is approved in the new mailbox.", "wc_sessionSettle"],
           ["Service", "Give the app the key that opens it.", "wc_sessionPropose"],
         ],
@@ -229,6 +236,7 @@ export const walletconnect = {
     ],
   },
   "walletconnect/wallet/request": {
+    program: "Wallet",
     question: "What stands between a question and a signature?",
     paths: [
       {
@@ -275,7 +283,7 @@ export const walletconnect = {
         demo: {
           api: "Wallet.answer(request)",
           moves: [
-            ["wait", "15 minutes", "App", "Gone"],
+            ["wait", "time is over", "App", "Gone"],
             ["test", "expiresAt", "In time", "No", true],
           ],
         },
@@ -288,6 +296,7 @@ export const walletconnect = {
     ],
   },
   "walletconnect/wallet/session": {
+    program: "Wallet",
     question: "How does an app follow the account the user picks?",
     paths: [
       {

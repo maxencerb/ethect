@@ -3,7 +3,7 @@ import { Context, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
-import { chains, start, store } from "../harness/app.ts";
+import { start, store } from "../harness/app.ts";
 import { requested, until as listed } from "../harness/ask.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
@@ -407,7 +407,7 @@ describe("a session in two tabs", () => {
       const { first, kept, live, second, wallet } = yield* opened;
       const one = yield* start(first.relay, kept);
       const two = yield* start(second.relay, kept);
-      const { approval, uri } = yield* one.connect({ chains });
+      const { approval, uri } = yield* one.connect();
       const proposal = yield* scan(wallet.relay, uri);
       const phone = yield* proposal.approve({ namespaces: approving([1, 8453]) });
       const session = yield* approval;

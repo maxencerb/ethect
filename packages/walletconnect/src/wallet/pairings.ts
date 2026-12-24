@@ -32,13 +32,15 @@ import {
 } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import * as Channel from "../protocol/channel.ts";
-import { WalletConnectError } from "../protocol/errors.ts";
+import { unsupported, WalletConnectError } from "../protocol/errors.ts";
 import { bytes32 } from "../protocol/hex.ts";
 import * as Keys from "../protocol/keys.ts";
 import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { noted } from "../protocol/noted.ts";
 import * as Read from "../protocol/read.ts";
+import { seconds } from "../protocol/seconds.ts";
 import { closed, type Session as KeptSession, type Sessions } from "../protocol/sessions.ts";
 import type { Kept as Record } from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
@@ -82,8 +84,6 @@ interface Open {
 /** How long an app has to be heard: it proposed before it showed its code. */
 const PROPOSING = "10 seconds";
 
-const unsupported = (message: string) => new WalletConnectError({ reason: "Unsupported", message });
-
 const ended = new WalletConnectError({
   reason: "Ended",
   message:
@@ -115,11 +115,8 @@ export const make = ({
     const codes = Store.collection(store, "walletconnect/wallet/code/", Code);
     const waiting = yield* Waiting.make<Proposal>();
     const open = new Map<string, Open>();
-    const lockOf = (topic: string) => `walletconnect/wallet/code/${topic}`;
-
-    /** What cannot be written is logged: the code works as long as this program does. */
-    const noted = (work: Effect.Effect<void, WalletConnectError>) =>
-      Effect.catch(work, (error) => Effect.logWarning(error.message, error));
+    // What cannot be written is logged: a code works as long as this program does.
+    const { lockOf } = codes;
 
     /** The code is used, or too old: it is forgotten. */
     const close = Effect.fnUntraced(function* (code: Open) {
@@ -192,6 +189,7 @@ export const make = ({
           controller: { publicKey: own.public, metadata },
           namespaces: Namespaces.written(grant),
           expiry,
+          // of CAIP-25: the specification does not name them, and the SDK sends and reads them
           ...(offer.sessionProperties === undefined
             ? {}
             : { sessionProperties: offer.sessionProperties }),
@@ -369,7 +367,7 @@ export const make = ({
 
     const pair = Effect.fnUntraced(function* (uri: string) {
       if (scope.state._tag === "Closed") return yield* closed;
-      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const now = yield* seconds;
       const { expiry, key, topic } = yield* Effect.fromResult(Uri.read(uri, now));
       // a code that is read twice is the same one
       const known = open.get(topic);

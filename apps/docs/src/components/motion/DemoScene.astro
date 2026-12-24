@@ -2,8 +2,8 @@
 import Device from './Device.astro';
 import { devices, destinations, type Demo } from './demo.ts';
 
-interface Props { demos: Demo[] }
-const { demos } = Astro.props;
+interface Props { demos: Demo[]; program?: string }
+const { demos, program = 'App' } = Astro.props;
 const first = demos[0];
 const peers = [...new Set(demos.flatMap(d => d.moves.flatMap(([action]) => destinations(action))))];
 const active = [...new Set(first.moves.flatMap(([action]) => destinations(action)))];
@@ -15,7 +15,7 @@ const inputs = [first.moves[0][1]].flat();
   <div class="api">{first.api}</div>
   <div class="device app">
     <Device actor="Program" />
-    <span>App</span>
+    <span>{program}</span>
   </div>
   {peers.map(name => (
     <div class="device peer" data-peer={name} hidden={!active.includes(name)}

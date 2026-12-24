@@ -175,6 +175,12 @@ const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
   return NAME.exec(name)?.[2] === undefined ? Read.items(chains) : [name, ...Read.items(chains)];
 };
 
+/** The longest name of an event that is read, and how many are: a wallet approves them all, and keeps them. */
+const LONGEST = 100;
+const EVENTS = 50;
+
+const isEvent = (name: string) => name.trim() !== "" && name.length <= LONGEST;
+
 const scopeOf = (namespaces: unknown): Scope => {
   const ours = Object.entries(Read.fields(namespaces)).filter(([name]) => isOurs(name));
   const all = (key: "methods" | "events") => [
@@ -183,20 +189,27 @@ const scopeOf = (namespaces: unknown): Scope => {
   const chains = ours.flatMap(([name, namespace]) =>
     chainsIn(name, namespace).flatMap((chain) => chainOf(chain) ?? []),
   );
-  return { chains: [...new Set(chains)], methods: all("methods"), events: all("events") };
+  return {
+    chains: [...new Set(chains)],
+    methods: all("methods"),
+    events: all("events").filter(isEvent).slice(0, EVENTS),
+  };
 };
 
 /** What keeps a required namespace from being read, if anything. */
 const unreadable = (name: string, namespace: unknown): Problem | undefined => {
   const [, kind] = NAME.exec(name) ?? [];
   if (kind === undefined) {
-    return { code: 5104, message: `Namespace formatting must match CAIP-2: "${name}"` };
+    return { code: 5104, message: `Namespace formatting must match CAIP-2: "${Read.short(name)}"` };
   }
   const chains = chainsIn(name, namespace);
   if (chains.length === 0) return { code: 5100, message: "Chains must not be empty" };
   const stray = chains.find((chain) => NAME.exec(Read.text(chain))?.[2] === undefined);
   if (stray !== undefined) {
-    return { code: 5100, message: `Chains must be CAIP-2 compliant: ${JSON.stringify(stray)}` };
+    return {
+      code: 5100,
+      message: `Chains must be CAIP-2 compliant: ${Read.short(JSON.stringify(stray))}`,
+    };
   }
   if (chains.some((chain) => NAME.exec(Read.text(chain))![1] !== kind)) {
     return { code: 5100, message: "Chains must be defined in matching namespace" };
@@ -266,7 +279,7 @@ export const agreed = (
   }
   const [method] = lacks(required.methods, has.methods);
   if (method !== undefined) {
-    return problem(5101, `The app requires ${method}, which the wallet does not offer`);
+    return problem(5101, `The app requires ${Read.short(method)}, which the wallet does not offer`);
   }
   const shared = anything ? has.chains : chains.filter((id) => has.chains.includes(id));
   if (shared.length === 0) {

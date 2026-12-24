@@ -16,10 +16,10 @@ import type { Address } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// The user picked another account: every app has it from now on.
+// The user picked another account: every app is told, also when one of them cannot be.
 const switchAccount = Effect.fnUntraced(function* (account: Address.Address) {
   for (const session of yield* Wallet.sessions) {
-    yield* session.update({ chains: [mainnet, base], accounts: [account] });
+    yield* Effect.ignore(session.update({ chains: [mainnet, base], accounts: [account] }));
   }
 });
 ```
@@ -51,15 +51,15 @@ Other chains or accounts, in place of those the session has. The methods stay.
 
 - **Your wallet goes by it at once.** A request that waits for an account you took back is refused.
 - **A failure says that the app was not told.** Call it again.
-- **One chain and one account are the least.** To take everything back, disconnect.
-- **The app hears `accountsChanged`** when the accounts are other ones. ethect sends that event, since the
-  official SDK says nothing of an update.
+- **Keep at least one chain and one account.** To take everything back, disconnect.
+- **The app hears `accountsChanged`** when the accounts change. ethect sends that event, since the official SDK
+  says nothing of an update.
 
 ## extend
 
 - **Type:** `Effect<void, Wallet.Error | Relay.Error>`
 
-The session lasts seven days from now. Wallets do it each time they are opened.
+The session lasts seven days from now. Wallets do it each time they are opened. The app may ask for it too.
 
 ## emit
 
@@ -86,12 +86,12 @@ An app can end the session too. It is then gone from [`Wallet.sessions`](/wallet
   <Phase when="`update`">
     <Request to="program">writes the session</Request>
     <Request to="other" label="the relay" method="irn_publish">`wc_sessionUpdate`: all the accounts again</Request>
-    <Case when="the accounts are other ones, and the app asked for the event">
+    <Case when="the accounts change, and the app asked for the event">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionEvent`, `accountsChanged`</Request>
     </Case>
   </Phase>
   <Phase when="an app sends `wc_sessionUpdate`">
-    <Request to="program">nothing changes: only the wallet decides what a session has</Request>
+    <Request to="other" label="the relay" method="irn_publish" gives="3003">nothing changes: only the wallet decides what a session has</Request>
   </Phase>
   <Phase when="another tab of the wallet changed the session">
     <Request to="program">reads it again from the store</Request>

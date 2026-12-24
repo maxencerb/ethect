@@ -5,8 +5,8 @@ description: An app that asks a wallet for a session. What it says of itself, wh
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-An app that asks for a session. It comes from [`Wallet.proposals`](/walletconnect/wallet/#proposals), once the
-user has scanned its code.
+An app that asks for a session. [`Wallet.run`](/walletconnect/wallet/#run) gives it to your screen, once the user
+has scanned its code.
 
 ## Usage
 
@@ -21,7 +21,7 @@ declare const confirm: (question: string) => Effect.Effect<boolean>;
 const decide = Effect.fnUntraced(function* (proposal: Wallet.Proposal, account: Address.Address) {
   const { name, url } = proposal.app;
   const yes = yield* confirm(`${name} (${url}) wants chains ${proposal.chainIds.join(", ")}`);
-  if (!yes) return yield* proposal.reject;
+  if (yes !== true) return yield* proposal.reject;
   yield* proposal.approve({
     chains: [mainnet, base, optimism],
     accounts: [account],
@@ -31,7 +31,7 @@ const decide = Effect.fnUntraced(function* (proposal: Wallet.Proposal, account: 
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `app` | [`Wallet.Metadata`](/walletconnect/#metadata) | The app, as it says it is. Nobody has checked it. |
+| `app` | [`Wallet.Metadata`](/walletconnect/#metadata) | The app, as it says it is. Nobody has checked it. What it hides in its name or its description is [written out](/walletconnect/wallet/#visible). |
 | `chainIds` | `ReadonlyArray<number>` | The chains it asks for. Some may be chains you do not have. |
 | `methods` | `ReadonlyArray<string>` | The methods it asks for. |
 | `expiresAt` | `DateTime.Utc` | When its code is too old. |
@@ -60,7 +60,7 @@ the app, whose page may sleep behind your wallet.
 | `Ended` | The proposal was answered already, or its time is over. |
 | a `Relay.Error` | The app was not told. Nothing is kept, and `approve` can be called again. |
 
-An answer given goes on by itself: closing the screen does not stop it.
+Once called, `approve` finishes even if the screen that called it closes.
 
 ## reject
 
@@ -77,7 +77,7 @@ nothing the second time.
   <Phase when="`approve`">
     <Request to="program">compares what the app asks with the offer</Request>
     <Case when="no chain in common" fails="`Unsupported`">the app is told `5100`. For a method it requires, `5101`</Case>
-    <Case when="the public key of the app is one anybody could agree with" fails="`Unsupported`">it would make a session that others can read</Case>
+    <Case when="the app sent an unsafe public key" fails="`Unsupported`">it would make a session that others can read</Case>
     <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the session</Request>
     <Request to="other" label="the relay" method="irn_publish">`wc_sessionSettle`, then the answer to `wc_sessionPropose`</Request>
     <Case when="the app refuses what it got">

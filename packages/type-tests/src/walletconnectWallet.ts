@@ -6,7 +6,7 @@ import { Relay } from "@ethect/walletconnect/relay";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import * as Entry from "@ethect/walletconnect/wallet";
 import * as Alone from "@ethect/walletconnect/wallet/Wallet";
-import { type DateTime, Effect, Layer, type Redacted, Stream } from "effect";
+import { Context, type DateTime, Effect, Layer, type Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import { expectType, type Same } from "./assert.js";
@@ -31,7 +31,7 @@ expectType<
 Wallet.layer({ projectId: "abc" });
 
 export const Both = Layer.mergeAll(
-  WalletConnect.onRelay({ metadata }),
+  WalletConnect.onRelay({ metadata, chains: [mainnet] }),
   Wallet.onRelay({ metadata }),
 ).pipe(Layer.provide(Relay.memory));
 expectType<
@@ -88,7 +88,12 @@ export const shown = ({ ask }: Wallet.Request): string | undefined => {
 export const answer = (request: Wallet.Request) => Wallet.answer(request);
 expectType<Same<ReturnType<typeof answer>, Effect.Effect<void, never, Needs>>>();
 export const handled = (request: Wallet.Request) => Wallet.handle(request);
-expectType<Same<ReturnType<typeof handled>, Effect.Effect<unknown, Wallet.Refusal, Needs>>>();
+expectType<
+  Same<
+    ReturnType<typeof handled>,
+    Effect.Effect<object | string | number | boolean | null, Wallet.Refusal, Needs>
+  >
+>();
 
 declare const watch: Effect.Effect<boolean, Wallet.Refusal, Transport.Transport>;
 export const own = (request: Wallet.Request) => request.answerWith(watch);
@@ -96,6 +101,42 @@ expectType<Same<ReturnType<typeof own>, Effect.Effect<void, never, Transport.Tra
 export const wrong = (request: Wallet.Request) =>
   // @ts-expect-error an app is told a code and a message: any other failure is turned into one
   request.answerWith(Effect.fail("no"));
+export const twice = (request: Wallet.Request) =>
+  // @ts-expect-error `Wallet.answer` tells the app itself: its work is `Wallet.handle`
+  request.answerWith(Wallet.answer(request));
+export const silent = (request: Wallet.Request) =>
+  // @ts-expect-error an app told of nothing would take it for done: `null` says that there is nothing
+  request.answerWith(Effect.void);
+export const nothing = (request: Wallet.Request) => request.answerWith(Effect.succeed(null));
+expectType<Same<typeof Wallet.visible, (text: string) => string>>();
+
+// --- a person, and their yes ---------------------------------------------------
+
+class Screen extends Context.Service<Screen, { readonly name: string }>()("Screen") {}
+declare const confirm: (
+  question: Wallet.Proposal | Wallet.Request,
+) => Effect.Effect<boolean, never, Screen>;
+
+export const run = Wallet.run({
+  onProposal: Effect.fnUntraced(function* (proposal) {
+    const yes = yield* confirm(proposal);
+    if (yes !== true) return yield* proposal.reject;
+    yield* proposal.approve({ chains: [mainnet], accounts: yield* Signer.accounts });
+  }),
+  onRequest: Effect.fnUntraced(function* (request) {
+    const yes = yield* confirm(request);
+    yield* yes === true ? Wallet.answer(request) : request.reject;
+  }),
+});
+expectType<Same<typeof run, Effect.Effect<never, never, Needs | Screen>>>();
+
+export const forgotten = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const yes = confirm(request);
+  // @ts-expect-error an effect is not a yes: nobody was asked
+  yield* yes === true ? Wallet.answer(request) : request.reject;
+});
+// @ts-expect-error a wallet answers both
+Wallet.run({ onRequest: Wallet.answer });
 
 // --- the whole -----------------------------------------------------------------
 

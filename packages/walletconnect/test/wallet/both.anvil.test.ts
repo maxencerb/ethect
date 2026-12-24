@@ -44,48 +44,55 @@ const chains = Layer.unwrap(
   Anvil.useSync((anvil) => Layer.merge(Transport.layer(anvil), Transport.chains([anvil]))),
 ).pipe(Layer.provideMerge(node), Layer.provide(FetchHttpClient.layer));
 
-const sides = Layer.mergeAll(
-  WalletConnect.onRelay({ metadata }),
-  Wallet.onRelay({ metadata }),
+const sides = Layer.unwrap(
+  Anvil.useSync((anvil) =>
+    Layer.mergeAll(
+      WalletConnect.onRelay({ metadata, chains: [anvil] }),
+      Wallet.onRelay({ metadata }),
+    ),
+  ),
 ).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
 
-layer(Layer.merge(sides, chains), { excludeTestServices: true })("an app and a wallet", (it) => {
-  it.effect("sign and send together", () =>
-    Effect.gen(function* () {
-      const anvil = yield* Anvil;
-      yield* Wallet.unattended({ chains: [anvil] }).pipe(
-        Effect.provide(Signer.privateKey(KEY)),
-        Effect.forkScoped,
-      );
-      const { approval, uri } = yield* WalletConnect.connect({ chains: [anvil] });
-      yield* Wallet.pair(uri);
-      const session = yield* approval;
+layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
+  "an app and a wallet",
+  (it) => {
+    it.effect("sign and send together", () =>
+      Effect.gen(function* () {
+        const anvil = yield* Anvil;
+        yield* Wallet.unattended({ chains: [anvil] }).pipe(
+          Effect.provide(Signer.privateKey(KEY)),
+          Effect.forkScoped,
+        );
+        const { approval, uri } = yield* WalletConnect.connect();
+        yield* Wallet.pair(uri);
+        const session = yield* approval;
 
-      yield* Effect.gen(function* () {
-        assert.deepStrictEqual(yield* Signer.accounts, [alice]);
-        const signature = yield* Signer.signMessage("Hello");
-        assert.strictEqual(yield* Signature.recoverMessage("Hello", signature), alice);
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Signer.accounts, [alice]);
+          const signature = yield* Signer.signMessage("Hello");
+          assert.strictEqual(yield* Signature.recoverMessage("Hello", signature), alice);
 
-        const receipt = yield* Tx.send({ to: bob, value: 5n });
-        assert.strictEqual(receipt.status, "success");
-        const transaction = yield* Eth.getTransactionByHash(receipt.transactionHash);
-        assert.strictEqual(transaction?.from, alice);
-        assert.strictEqual(transaction?.value, 5n);
+          const receipt = yield* Tx.send({ to: bob, value: 5n });
+          assert.strictEqual(receipt.status, "success");
+          const transaction = yield* Eth.getTransactionByHash(receipt.transactionHash);
+          assert.strictEqual(transaction?.from, alice);
+          assert.strictEqual(transaction?.value, 5n);
 
-        // a key takes one call at a time: the app is told so, and sends each on its own
-        const both = [
-          { to: bob, value: 1n },
-          { to: bob, value: 2n },
-        ];
-        assert.lengthOf(yield* Tx.send(both), 2);
-        const together = yield* Effect.flip(Tx.send(both, { batch: "atomic" }));
-        assert.strictEqual(together._tag, "TxUnsupported");
+          // a key takes one call at a time: the app is told so, and sends each on its own
+          const both = [
+            { to: bob, value: 1n },
+            { to: bob, value: 2n },
+          ];
+          assert.lengthOf(yield* Tx.send(both), 2);
+          const together = yield* Effect.flip(Tx.send(both, { batch: "atomic" }));
+          assert.strictEqual(together._tag, "TxUnsupported");
 
-        // more than there is: the node says so, and nothing is out
-        const poor = yield* Effect.flip(Tx.send({ to: bob, value: 10n ** 30n }));
-        assert.strictEqual(poor._tag, "SignerError");
-        assert.notInclude(poor.message, "may have been sent");
-      }).pipe(Effect.provide(session.signer));
-    }),
-  );
-});
+          // more than there is: the node says so, and nothing is out
+          const poor = yield* Effect.flip(Tx.send({ to: bob, value: 10n ** 30n }));
+          assert.strictEqual(poor._tag, "SignerError");
+          assert.notInclude(poor.message, "may have been sent");
+        }).pipe(Effect.provide(session.signer));
+      }),
+    );
+  },
+);

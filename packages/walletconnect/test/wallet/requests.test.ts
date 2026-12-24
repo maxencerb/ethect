@@ -3,7 +3,7 @@
  * nobody is told that nothing was done when it may have been.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Latch, Stream } from "effect";
+import { Cause, Deferred, Effect, Fiber, Latch, Logger, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Envelope from "../../src/protocol/envelope.ts";
@@ -364,6 +364,27 @@ describe("a request that is out of bounds", () => {
     }),
   );
 
+  it.effect("is refused when it does not fit beside the others of its app", () =>
+    Effect.gen(function* () {
+      const { app, wallet } = yield* Phone.reached();
+      // the largest contract that may be: 128 KiB
+      const deploy = [{ data: `0x${"60".repeat(128 * 1024)}` }];
+      yield* app.ask("eth_sendTransaction", deploy, { id: 1 });
+      const first = yield* Phone.next(wallet.requests);
+      const more = yield* app.ask("eth_sendTransaction", deploy, { id: 2 });
+      assert.strictEqual((yield* Effect.flip(more)).code, -32005);
+      // a small one has room, and the large one too once the first is answered
+      yield* app.ask("personal_sign", sign, { id: 3 });
+      yield* first.reject;
+      yield* app.ask("eth_sendTransaction", deploy, { id: 4 });
+      const left = yield* Stream.runCollect(Stream.take(wallet.requests, 2));
+      assert.deepStrictEqual(
+        left.map(({ method }) => method),
+        ["personal_sign", "eth_sendTransaction"],
+      );
+    }),
+  );
+
   it.effect("is not a batch that waits already: a person would pay it twice", () =>
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
@@ -502,6 +523,29 @@ describe("a wallet that stops", () => {
     }),
   );
 
+  it.effect("and whose session no longer allows a request that waits refuses it", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, store, wallet } = yield* Phone.reached();
+      const asking = yield* app.ask("personal_sign", sign);
+      yield* Phone.next(wallet.requests);
+      yield* close;
+      // another tab took the account back, and is closed as well
+      const [name] = (yield* store.keys).filter((key) => key.includes("/session/"));
+      yield* store.set(name!, (yield* store.get(name!))!.replaceAll(new RegExp(alice, "gi"), bob));
+      const again = yield* Phone.open(relay, store);
+      const { code, message } = yield* Effect.flip(asking);
+      assert.strictEqual(code, 4100);
+      assert.include(message, "This session has no account");
+      const waiting = yield* Effect.forkChild(Phone.next(again.requests));
+      yield* settled;
+      assert.isUndefined(waiting.pollUnsafe());
+      assert.deepStrictEqual(
+        (yield* statesIn(store)).map(({ state }) => state),
+        ["done"],
+      );
+    }),
+  );
+
   it.effect("in the middle never does it again, and does not say that it was refused", () =>
     Effect.gen(function* () {
       const line = cut();
@@ -601,8 +645,13 @@ describe("a fault of the wallet", () => {
       const { app, wallet } = yield* Phone.reached();
       const broken = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
       const first = yield* Phone.next(wallet.requests);
-      const exit = yield* Effect.exit(first.answerWith(Effect.die(new Error("a bug"))));
-      assert.isTrue(Exit.isFailure(exit));
+      const logged: Array<unknown> = [];
+      const logger = Logger.make(({ cause }) => void logged.push(Cause.squash(cause)));
+      // it ends well: whoever runs it goes on, and what broke is in the log
+      yield* first
+        .answerWith(Effect.die(new Error("a bug")))
+        .pipe(Effect.provide(Logger.layer([logger])));
+      assert.deepStrictEqual(logged, [new Error("a bug")]);
       assert.include((yield* Effect.flip(broken)).message, "It may have signed and sent it");
 
       const stopped = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
@@ -658,6 +707,83 @@ describe("a fault of the wallet", () => {
       const { code, message } = yield* Effect.flip(asking);
       assert.strictEqual(code, -32603);
       assert.include(message, "did what personal_sign asks");
+    }),
+  );
+
+  it.effect("in what its store reads leaves a no as it is", () =>
+    Effect.gen(function* () {
+      const { app, store, wallet } = yield* Phone.reached();
+      const asking = yield* app.ask("personal_sign", sign);
+      const { reject } = yield* Phone.next(wallet.requests);
+      const broken = new KeyValueStore.KeyValueStoreError({ method: "get", message: "broken" });
+      Object.assign(store, { get: () => Effect.fail(broken) });
+      yield* reject;
+      assert.strictEqual((yield* Effect.flip(asking)).code, 4001);
+    }),
+  );
+
+  it.effect("in its store has a request forgotten: it is not asked again at the next start", () =>
+    Effect.gen(function* () {
+      const full = new KeyValueStore.KeyValueStoreError({ method: "set", message: "full" });
+      for (const { says, removes } of [
+        { says: "yes", removes: true },
+        { says: "no", removes: true },
+        { says: "yes", removes: false },
+        { says: "no", removes: false },
+      ]) {
+        const { app, close, relay, store, wallet } = yield* Phone.reached();
+        const { times, work } = counted();
+        const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+        const request = yield* Phone.next(wallet.requests);
+        const { remove, set } = store;
+        Object.assign(store, {
+          set: () => Effect.fail(full),
+          ...(removes ? {} : { remove: () => Effect.fail(full) }),
+        });
+        yield* says === "yes" ? request.answerWith(work) : request.reject;
+        const { code, message } = yield* Effect.flip(asking);
+        // a no is a no, whatever the store does with it
+        assert.strictEqual(code, says === "yes" ? -32603 : 4001);
+        if (says === "yes") {
+          assert.strictEqual(message.includes("did nothing"), removes);
+          assert.strictEqual(message.includes("may ask its user again"), !removes);
+        }
+        assert.strictEqual(times(), 0);
+
+        yield* close;
+        Object.assign(store, { remove, set });
+        // the relay of a phone gives a message once
+        const again = yield* Phone.open({ ...relay, subscribe: () => Effect.void }, store);
+        const waiting = yield* Effect.forkChild(Phone.next(again.requests));
+        yield* settled;
+        assert.strictEqual(waiting.pollUnsafe() === undefined, removes, `${says} ${removes}`);
+        yield* Fiber.interrupt(waiting);
+      }
+    }),
+  );
+
+  it.effect("in its store does not have done again what was done", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, store, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      const request = yield* Phone.next(wallet.requests);
+      const { set } = store;
+      const full = new KeyValueStore.KeyValueStoreError({ method: "set", message: "full" });
+      yield* request.answerWith(
+        // full from here on: the answer cannot be written down
+        Effect.tap(work, () =>
+          Effect.sync(() => Object.assign(store, { set: () => Effect.fail(full) })),
+        ),
+      );
+      assert.strictEqual(yield* asking, "0x01");
+      yield* close;
+      Object.assign(store, { set });
+      const again = yield* Phone.open(relay, store);
+      const waiting = yield* Effect.forkChild(Phone.next(again.requests));
+      yield* settled;
+      assert.isUndefined(waiting.pollUnsafe());
+      assert.strictEqual(times(), 1);
     }),
   );
 

@@ -7,8 +7,8 @@ import ExchangeScene from './ExchangeScene.astro';
 import GuideScene from './GuideScene.astro';
 import type { Trace } from './trace.ts';
 
-type Props = Pick<Trace, 'paths' | 'family'>;
-const { paths, family = 'demo' } = Astro.props;
+type Props = Pick<Trace, 'paths' | 'family' | 'program'>;
+const { paths, family = 'demo', program } = Astro.props;
 const slug = Astro.locals.starlightRoute.entry.id;
 const exchanges = paths.map(path => path.exchange);
 const operations = family === 'demo' ? undefined : paths.map(path => path.steps.map(([, , op]) => op));
@@ -19,7 +19,7 @@ const operations = family === 'demo' ? undefined : paths.map(path => path.steps.
   <svg class="vista" viewBox="0 0 680 288" preserveAspectRatio="none">
     <use href="#run-vista" />
   </svg>
-  {family === 'demo' ? <DemoScene demos={paths.map(p => p.demo!)} /> : <div class="operation">{operations![0][0]}</div>}
+  {family === 'demo' ? <DemoScene {program} demos={paths.map(p => p.demo!)} /> : <div class="operation">{operations![0][0]}</div>}
   {paths.map(({ example }, i) => example && (
     <div data-example={i} hidden={i !== 0}><ExampleScene story={example} /></div>
   ))}

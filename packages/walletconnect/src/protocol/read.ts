@@ -6,6 +6,7 @@
  */
 import { Predicate, Result } from "effect";
 import type { Metadata } from "./metadata.ts";
+import { visible } from "./visible.ts";
 
 type Fields = { readonly [key: string]: unknown };
 
@@ -26,6 +27,12 @@ export const items = (value: unknown): ReadonlyArray<unknown> =>
 export const count = (value: unknown): number | undefined =>
   Predicate.isNumber(value) && Number.isSafeInteger(value) ? value : undefined;
 
+/** A text of the other side as it is told back: its beginning, when it is long. */
+export const short = (value: unknown): string => {
+  const said = Predicate.isString(value) ? value : (JSON.stringify(value) ?? "nothing");
+  return said.length > 100 ? `${said.slice(0, 100)}…` : said;
+};
+
 /** What a browser runs, or opens itself, in place of the app of a wallet. */
 const NOT_AN_APP = new Set([
   "about:",
@@ -38,10 +45,18 @@ const NOT_AN_APP = new Set([
   "view-source:",
 ]);
 
-/** The scheme of an address, or `undefined` when it is none. */
+/** The longest address that is read, and the most there is of the rest: a store keeps it, and a page shows it. */
+const LONGEST = 2_000;
+const NAME = 200;
+const DESCRIPTION = 1_000;
+const ICONS = 5;
+
+/** The scheme of an address, or `undefined` when it is none, or one that hides a part of it. */
 const schemeOf = (address: unknown): string | undefined => {
   try {
-    return Predicate.isString(address) ? new URL(address).protocol : undefined;
+    return Predicate.isString(address) && address.length <= LONGEST && visible(address) === address
+      ? new URL(address).protocol
+      : undefined;
   } catch {
     return undefined;
   }
@@ -60,6 +75,14 @@ const opensAnApp = (address: unknown): address is string => {
 const site = (address: unknown): string =>
   /^https?:$/.test(schemeOf(address) ?? "") ? text(address) : "";
 
+/** The beginning of a text, with nothing hidden in it. */
+const shown = (value: unknown, most: number): string =>
+  visible(
+    Array.from(text(value).slice(0, 2 * most))
+      .slice(0, most)
+      .join(""),
+  );
+
 export const metadata = (value: unknown): Metadata => {
   const { name, description, url, icons, redirect } = fields(value);
   const { native, universal } = fields(redirect);
@@ -68,10 +91,13 @@ export const metadata = (value: unknown): Metadata => {
     ...(opensAnApp(universal) ? { universal } : {}),
   };
   return {
-    name: text(name),
-    description: text(description),
+    name: shown(name, NAME),
+    description: shown(description, DESCRIPTION),
     url: site(url),
-    icons: texts(icons),
+    // a picture is asked for as soon as it is shown: of a site, and not of what is on the network of the person
+    icons: texts(icons)
+      .filter((icon) => schemeOf(icon) === "https:")
+      .slice(0, ICONS),
     ...(Object.keys(opens).length === 0 ? {} : { redirect: opens }),
   };
 };
@@ -86,7 +112,7 @@ export const json = (value: string): unknown => {
 };
 
 /** A text of JSON, or a number of it. */
-const TOKENS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 /**
  * JSON with its long integers between quotes, which means the same in typed data. A text that is no

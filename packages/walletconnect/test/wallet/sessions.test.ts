@@ -1,6 +1,6 @@
 /** A session, on the side that decides what is in it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Queue } from "effect";
+import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
 import * as App from "../harness/app.ts";
@@ -112,13 +112,57 @@ describe("a session of a wallet", () => {
     }),
   );
 
-  it.effect("is not for the app to change", () =>
+  it.effect("is not for the app to change, which is told so", () =>
     Effect.gen(function* () {
       const { app, session } = yield* Phone.reached({ chains: [App.mainnet] });
       const before = yield* session.get;
-      yield* app.say("wc_sessionUpdate", { namespaces: approving([1, 10]) });
-      yield* TestClock.adjust("1 second");
+      const update = { namespaces: approving([1, 10]) };
+      const asking = yield* app.say("wc_sessionUpdate", update);
+      assert.strictEqual((yield* Effect.flip(asking)).code, 3003);
       assert.deepStrictEqual(yield* session.get, before);
+    }),
+  );
+
+  it.effect("does not say that it changed when an update comes late, or again", () =>
+    Effect.gen(function* () {
+      const { app, session, wallet } = yield* Phone.reached();
+      yield* session.update({ chains: [App.mainnet], accounts: [bob] });
+      let changes = 0;
+      yield* wallet.changes.pipe(
+        Stream.runForEach(() => Effect.sync(() => void changes++)),
+        Effect.forkScoped,
+      );
+      const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      yield* settled;
+      assert.strictEqual(changes, 1);
+      yield* app.say("wc_sessionUpdate", { namespaces: approving([1, 10]) }, 1);
+      yield* settled;
+      assert.strictEqual(changes, 1);
+    }),
+  );
+
+  it.effect("answers a ping", () =>
+    Effect.gen(function* () {
+      const { app } = yield* Phone.reached();
+      assert.isTrue(yield* Effect.flatten(app.say("wc_sessionPing", {})));
+    }),
+  );
+
+  it.effect("is extended by its app, seven days ahead at most, and once by one message", () =>
+    Effect.gen(function* () {
+      const { app, session } = yield* Phone.reached();
+      const days = Effect.map(session.get, ({ expiresAt }) => expiresAt.epochMilliseconds / DAY);
+      yield* TestClock.adjust("1 day");
+      const extend = (id: number, day: number) =>
+        Effect.flatten(app.say("wc_sessionExtend", { expiry: day * 24 * 60 * 60 }, id));
+      assert.isTrue(yield* extend(5, 30));
+      assert.strictEqual(yield* days, 8);
+      yield* TestClock.adjust("1 day");
+      // a relay may give a message twice: it is answered again, and counts once
+      assert.isTrue(yield* extend(5, 30));
+      assert.strictEqual(yield* days, 8);
+      assert.isTrue(yield* extend(6, 30));
+      assert.strictEqual(yield* days, 9);
     }),
   );
 
@@ -164,12 +208,23 @@ describe("a session of a wallet", () => {
 describe("two tabs of a wallet", () => {
   it.effect("have the same session, and what one changed holds in the other", () =>
     Effect.gen(function* () {
-      const { app, relay, session, store } = yield* Phone.reached();
+      const tags: Array<number> = [];
+      const { app, relay, session, store } = yield* Phone.reached({}, undefined, (relay) => ({
+        ...relay,
+        publish: (message) =>
+          Effect.andThen(
+            Effect.sync(() => tags.push(message.tag)),
+            relay.publish(message),
+          ),
+      }));
       const tab = yield* Phone.open(relay, store);
       const [same] = yield* tab.sessions;
       yield* session.update({ chains: [App.mainnet], accounts: [bob] });
       yield* Phone.until(tab, ({ accounts }) => accounts.length === 1);
       assert.deepStrictEqual((yield* same!.get).accounts, [{ address: bob, chainId: 1 }]);
+      // the other tab does not refuse it: it is an update of the wallet
+      yield* TestClock.adjust("1 second");
+      assert.notInclude(tags, 1105);
       const asking = yield* app.ask("personal_sign", ["0x00", alice]);
       assert.strictEqual((yield* Effect.flip(asking)).code, 4100);
     }),

@@ -6,11 +6,12 @@
  * | --------------------------------------------------- | ---------------------------------------- |
  * | an account that is not of the session on that chain | refused, 4100                            |
  * | no account                                          | the first one of the session on the chain |
- * | a transaction or typed data for another chain       | refused, -32602                          |
+ * | a transaction, a call or typed data for another chain | refused, -32602                        |
  * | `data` and `input` that differ                      | refused, -32602                          |
  * | an address with a wrong EIP-55 checksum, as `to`    | refused, -32602                          |
  * | blobs, authorizations, a type of another chain      | refused, 4200: they would be dropped     |
  * | a field of typed data that its types do not declare | taken out: it is not signed              |
+ * | the fee and the nonce of a transaction to send      | not used: the wallet decides them        |
  * | the message of `personal_sign` in the second place  | read all the same                        |
  */
 import { Option, Result, Schema } from "effect";
@@ -20,10 +21,11 @@ import * as Hex from "@ethect/core/Hex";
 import type * as Tx from "@ethect/core/Tx";
 import * as AccessList from "@ethect/core/rpc/AccessList";
 import type * as WalletCapabilities from "@ethect/core/rpc/WalletCapabilities";
-import { Refusal } from "../protocol/messages.ts";
+import type { Refusal } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
-import { codes } from "./codes.ts";
+import { visible } from "../protocol/visible.ts";
+import { codes, refusal } from "./codes.ts";
 import { reads } from "./methods.ts";
 import type { Ask } from "./service.ts";
 import * as TypedData from "./typedData.ts";
@@ -36,7 +38,7 @@ export interface Place {
 
 type Reading<A> = Result.Result<A, Refusal>;
 
-const refuse = (code: number, message: string) => Result.fail(new Refusal({ code, message }));
+const refuse = (code: number, message: string) => Result.fail(refusal(code, message));
 const invalid = (message: string) => refuse(codes.invalidParams, message);
 
 /** Bytes in hex, two digits each. */
@@ -66,7 +68,7 @@ const accountOf = (value: unknown, { accounts, chainId }: Place): Reading<Addres
     ? Result.succeed(account)
     : refuse(
         codes.unauthorized,
-        `This session has no account ${Read.text(value)} on chain ${chainId}`,
+        `This session has no account ${Read.short(value)} on chain ${chainId}`,
       );
 };
 
@@ -75,33 +77,20 @@ const onChain = (what: string, chainId: unknown, place: Place): Reading<void> =>
   (chainId ?? undefined) === undefined || Namespaces.chainOf(chainId) === place.chainId
     ? Result.succeed(undefined)
     : invalid(
-        `${what} is for chain ${JSON.stringify(chainId)}, and it is asked on chain ${place.chainId}`,
+        `${what} is for chain ${Read.short(chainId)}, and it is asked on chain ${place.chainId}`,
       );
 
 // --- a message ---------------------------------------------------------------------------------
 
-/** Whether a character is not seen, or changes the order in which the others are. */
-const isHidden = (character: string): boolean => {
-  const code = character.codePointAt(0)!;
-  const isBreak = code === 9 || code === 10 || code === 13;
-  return (
-    (code < 32 && !isBreak) ||
-    (code >= 127 && code < 160) ||
-    // the marks that turn the direction of a text: with one, `100` shows as `001`
-    (code >= 0x202a && code <= 0x202e) ||
-    (code >= 0x2066 && code <= 0x2069)
-  );
-};
-
-/** Bytes as the text they are, when it is one that shows as it is. */
+/** Bytes as the text they are, with nothing hidden in it. There is none for bytes that are no UTF-8. */
 const textOf = (message: Hex.Hex): string | undefined =>
   Option.getOrUndefined(
     Option.liftThrowable(() => {
       const bytes = Uint8Array.from(message.slice(2).match(/../g) ?? [], (byte) =>
         Number.parseInt(byte, 16),
       );
-      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    })().pipe(Option.filter((text) => !Array.from(text).some(isHidden))),
+      return visible(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
+    })(),
   );
 
 const messageOf = (params: unknown, place: Place): Reading<Ask> => {
@@ -142,9 +131,7 @@ const callOf = (value: unknown): Reading<Call.Encoded> => {
       ? undefined
       : Option.getOrUndefined(Option.getSuccess(Address.makeResult(Read.text(target))));
   if (target !== undefined && address === undefined) {
-    return invalid(
-      `"to" is no address, or one with a wrong checksum: ${JSON.stringify(target) ?? ""}`,
-    );
+    return invalid(`"to" is no address, or one with a wrong checksum: ${Read.short(target)}`);
   }
   const [written, again] = [data ?? input ?? "0x", input ?? data ?? "0x"].map(bytesOf);
   if (written === undefined || again === undefined) return invalid(`"data" is no hex`);
@@ -168,20 +155,26 @@ const TYPES: Readonly<Record<string, string>> = {
 
 const isAccessList = Schema.decodeUnknownOption(AccessList.schema);
 
-/** The fields an app sets: the wallet decides the others. */
-const fieldsOf = (value: unknown): Reading<Tx.Fields> => {
+const FEES = ["gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
+
+/**
+ * The fields an app sets: the wallet decides the others. The fee and the nonce of what this wallet
+ * sends are among those: a person would pay a fee nobody showed them, or have one of their transactions
+ * replaced. An app that sends the transaction itself has to set them.
+ */
+const fieldsOf = (value: unknown, sends: boolean): Reading<Tx.Fields> => {
   const given = Read.fields(value);
   const stray = ELSEWHERE.find((name) => (given[name] ?? undefined) !== undefined);
   if (stray !== undefined) return refuse(codes.unsupported, `This wallet signs no "${stray}"`);
   const fields: Record<string, unknown> = {};
-  for (const name of ["gas", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"]) {
+  for (const name of ["gas", ...(sends ? [] : FEES)]) {
     if ((given[name] ?? undefined) === undefined) continue;
     const quantity = quantityOf(given[name]);
     if (quantity === undefined) return invalid(`"${name}" is no quantity in hex`);
     fields[name] = quantity;
   }
   const { accessList, nonce, type } = given;
-  if ((nonce ?? undefined) !== undefined) {
+  if (!sends && (nonce ?? undefined) !== undefined) {
     const count = Read.count(Number(quantityOf(nonce)));
     if (count === undefined) return invalid(`"nonce" is no quantity in hex`);
     fields["nonce"] = count;
@@ -191,10 +184,10 @@ const fieldsOf = (value: unknown): Reading<Tx.Fields> => {
     if (known === undefined) {
       return refuse(
         codes.unsupported,
-        `This wallet signs no transaction of type ${JSON.stringify(type)}`,
+        `This wallet signs no transaction of type ${Read.short(type)}`,
       );
     }
-    fields["type"] = known;
+    if (!sends) fields["type"] = known;
   }
   if ((accessList ?? undefined) !== undefined) {
     const list = isAccessList(accessList);
@@ -215,7 +208,7 @@ const transactionOf = (params: unknown, place: Place, sends: boolean): Reading<A
       _tag: "Transaction",
       from,
       call,
-      fields: yield* fieldsOf(transaction),
+      fields: yield* fieldsOf(transaction, sends),
       sends,
     } as const;
   });
@@ -249,9 +242,10 @@ const callsOf = (params: unknown, place: Place): Reading<Ask> =>
     if (own !== undefined) {
       return yield* refuse(
         codes.unsupportedCapability,
-        `No call can have the capability "${own[0]}"`,
+        `No call can have the capability "${Read.short(own[0])}"`,
       );
     }
+    for (const call of calls) yield* onChain("A call", Read.fields(call)["chainId"], place);
     const read = yield* Result.all(calls.map(callOf));
     return {
       _tag: "Calls",
