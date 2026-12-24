@@ -342,6 +342,22 @@ that request.
 - **No prepared defaults.** `Eth.estimateGas` sends what you give it, and fills nothing in.
 - **To start a node for a test**, see [`AnvilNode`](/guides/testing/).
 
+## The chains with a module of their own
+
+viem has a module for four chains, for what their nodes or their transactions have of their own.
+An ordinary transaction works on all four, and [`Tx.send`](/reference/tx/send/) sends it.
+Transactions and receipts of their own types are read too, without the fields only they have.
+
+| viem | With an ordinary transaction | What it does not do | Use instead |
+| --- | --- | --- | --- |
+| `viem/linea` | everything: Linea has no type of its own | the tip is the one for any transaction, several times too high for a transfer. viem asks `linea_estimateGas` by itself | [the same estimate](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own), in `fields` |
+| `viem/celo` | everything, with the fee in CELO | pay the fee in a token, `feeCurrency` | a wallet that picks the token itself, such as MiniPay or Valora: nothing to pass. A key pays in CELO |
+| `viem/zksync` | payments, and calls of contracts | a paymaster, an account that is a contract, and code compiled for EraVM: they need the type `0x71`. EraVM [is being retired](https://www.zksync.io/blog/eravm-security-update), and ZKsync OS, which replaces it, does not take that type | for a fee someone else pays, [`paymasterService`](/reference/tx/options/#capabilities), with a wallet that has it on that chain |
+| `viem/tempo` | payments in a token, and calls of contracts. The fee is in a stablecoin the chain picks. A `value` is refused: Tempo has no coin of its own | several calls in one transaction, a fee someone else pays, keys with limited rights: they need the type `0x76`, which still changes with upgrades of the chain | one transaction per call. To choose the token of the fee, a call of `setUserToken` on the fee manager, once per account |
+
+`linea` and `celo` are in [`@ethect/core/chains`](/reference/chains/). A chain of ZKsync, or Tempo,
+is written with [`Chain.make`](/reference/chain/#make).
+
 ## What has no counterpart yet
 
 | viem or wagmi | Status in ethect |

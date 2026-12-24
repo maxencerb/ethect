@@ -116,7 +116,8 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
 nonce, gas, fees. What is set is not estimated. One set for every transaction, or a list with one
 set per call. Also a key of `Tx.submit`, and of
-[`Signer.signTransaction`](/reference/signer/sign-transaction/).
+[`Signer.signTransaction`](/reference/signer/sign-transaction/). A chain that prices a transaction
+its own way, as Linea does, has [an example](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own).
 
 ```ts {5}
 import { type Address, Erc20, Tx } from "@ethect/core";

@@ -98,6 +98,44 @@ const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigi
   });
 ```
 
+### A chain with an estimate of its own
+
+A chain may say better than `eth_maxPriorityFeePerGas` what a transaction has to pay. Ask it with
+a [method of your own](/rpc/method/make/), and give the answer in `fields`. On Linea the tip
+depends on how large the transaction is, and `linea_estimateGas` knows it: a transfer pays a tip
+several times lower.
+
+```ts title="linea.ts" {7,17,19}
+import { Effect, Schema } from "effect";
+import { Call, Quantity, Signer, Tx } from "@ethect/core";
+import { Method, TransactionRequest } from "@ethect/core/rpc";
+
+const { schema } = Quantity;
+const estimate = Method.make<[call: TransactionRequest.TransactionRequest]>()(
+  "linea_estimateGas",
+  [TransactionRequest.schema],
+  Schema.Struct({ gasLimit: schema, baseFeePerGas: schema, priorityFeePerGas: schema }),
+);
+
+/** Sends a call at the price Linea asks for it. */
+export const send = <E>(call: Call.Write<unknown, E>) =>
+  Effect.gen(function* () {
+    const from = yield* Signer.address;
+    const { to = null, data, value } = yield* Call.encode(call);
+    const found = yield* estimate({ from, to, data, value });
+    return yield* Tx.send(call, {
+      fields: {
+        gas: found.gasLimit,
+        maxFeePerGas: found.baseFeePerGas * 2n + found.priorityFeePerGas,
+        maxPriorityFeePerGas: found.priorityFeePerGas,
+      },
+    });
+  });
+```
+
+The estimate refuses an account that cannot pay for the call, with an
+[`RpcError`](/reference/errors/rpc-error/): nothing is sent.
+
 ### A stuck transaction
 
 The same nonce, the same gas and twice the fees replace a transaction that is stuck. To cancel
