@@ -197,10 +197,11 @@ export const deployed: (
 ) => Effect.Effect<void, TxNoContract, Sender | Transport.Transport> = Effect.fnUntraced(
   function* (step, fields) {
     const { calls } = step;
+    const own = [fields].flat()[0];
     // Also when the step was planned: the plan may not have been piped `Tx.delegate`. Without a
-    // call nothing delegates, and a deployment is refused for that alone.
-    if (calls[0]?.to !== undefined) yield* lookAtDelegate(step);
-    if (planned.has(step) || [fields].flat()[0]?.authorizationList !== undefined) return;
+    // call nothing delegates, and a deployment or blobs are refused for that alone.
+    if (calls[0]?.to !== undefined && own?.sidecar === undefined) yield* lookAtDelegate(step);
+    if (planned.has(step) || own?.authorizationList !== undefined) return;
     const isAlone = calls.length === 1;
     const [first, ...others] = calls;
     if (isFunction(first)) yield* look(first, step, isAlone);
