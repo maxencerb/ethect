@@ -56,7 +56,7 @@ export const executions = (
         new TxUnsupported({
           reason: "creation",
           message:
-            "A smart account calls contracts and deploys none: deploy through a factory, with Deploy.deterministic",
+            "A smart account calls contracts and deploys none: deploy through a factory contract",
         }),
       );
 };
