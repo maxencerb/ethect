@@ -179,7 +179,7 @@ describe("the node refuses what it lost", () => {
     on((node) =>
       Effect.gen(function* () {
         // neither of the two arrived
-        node.state.fates = ["never", "a sentence nobody knows", "never"];
+        node.state.fates = ["never", "exceeds block gas limit", "never"];
         const paid = yield* over(node, submit);
         assert(paid._tag === "Success");
         node.state.always = "insufficient funds for gas * price + value";

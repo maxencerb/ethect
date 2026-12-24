@@ -420,7 +420,7 @@ describe("a payment that is over", () => {
         const refusal = yield* Effect.forkChild(Effect.exit(send({ ...set, nonce: 0 }, 2n)));
         yield* TestClock.adjust(500);
         const accepted = yield* Effect.forkChild(send({ ...set, nonce: 0 }, 3n));
-        yield* TestClock.adjust("1 second");
+        yield* TestClock.adjust("2 seconds");
         assert.isTrue(Exit.isFailure(yield* Fiber.join(refusal)));
         yield* Fiber.join(accepted);
         node.state.answersIn = 0;
@@ -453,7 +453,7 @@ describe("a payment that is over", () => {
         const { hashes } = yield* send(set, 1000n);
         const counter = yield* Counter.of(alice.address, ANVIL);
         const refusing = Effect.andThen(forgets(hashes[0]!), Effect.fail("not signed"));
-        yield* Effect.exit(Counter.at(counter, 0, refusing));
+        yield* Effect.exit(Counter.at(counter, 0, () => refusing));
         yield* node.forget(0);
         yield* send(open, 1n);
         assert.deepStrictEqual(node.paid(), [1n]);

@@ -43,8 +43,9 @@ export const pool = () => {
     mined: 0,
     /** What it refuses, and with which words. */
     refuses: (_raw: Hex.Hex): string | Transport.Error | undefined => undefined,
-    /** How long it takes to count, and to answer a transaction: milliseconds. */
+    /** How long it takes to count, to measure gas, and to answer a transaction: milliseconds. */
     countsIn: 0,
+    measuresIn: 0,
     answersIn: 0,
     /** The gas it measures, whatever is asked, and its gas price: it has none unless it is set. */
     gas: "0x5208",
@@ -87,7 +88,7 @@ export const pool = () => {
           case "eth_chainId":
             return Effect.succeed("0x7a69");
           case "eth_estimateGas":
-            return Effect.succeed(state.gas);
+            return late(() => state.gas, state.measuresIn);
           case "eth_getTransactionByHash":
             return Effect.succeed(null);
           case "eth_getTransactionCount":

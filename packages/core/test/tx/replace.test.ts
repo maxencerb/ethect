@@ -1,13 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, Signer, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import type { Market } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
-import { Alice, alice, ANVIL, bob, pay, sent } from "../signer/local/kit.ts";
-import { pool, send, set, valueOf } from "../signer/local/pool.ts";
+import { Alice, alice, ANVIL, bob, keyOf, pay, sent } from "../signer/local/kit.ts";
+import { open, pool, send, set, valueOf } from "../signer/local/pool.ts";
 import { onChain, scripted } from "./kit.ts";
 
 /** Fees high enough that nothing is asked of the node. */
@@ -216,6 +216,304 @@ describe("Tx.speedUp: a payment that is over", () => {
           assert.strictEqual(node.sends.length, 2);
         }),
       ),
+  );
+});
+
+describe("a nonce has one send at a time", () => {
+  /** A payment of 7 at nonce 0 that a wait said is lost, which the node has forgotten. */
+  const lost = Effect.fnUntraced(function* (node: ReturnType<typeof pool>) {
+    const first = yield* send(set, 7n);
+    yield* node.forget(0);
+    yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+    node.state.answersIn = 100;
+    return first;
+  });
+
+  for (const [name, taking] of [
+    ["the next send", () => send(set, 3n)],
+    ["a send that chose it", () => send({ ...set, nonce: 0 }, 3n)],
+    ["a send of the program's own", () => Signer.Nonces.serial.use(alice.address, ANVIL, own)],
+  ] as const) {
+    it.effect(`${name} is taking it: a raise of the lost one sends nothing`, () =>
+      on((node) =>
+        Effect.gen(function* () {
+          const first = yield* lost(node);
+          const taken = yield* Effect.forkChild(taking());
+          yield* TestClock.adjust(50);
+          const raising = yield* Effect.forkChild(Tx.speedUp(first, { fees }));
+          yield* TestClock.adjust("1 second");
+          assert.strictEqual(yield* Fiber.join(raising), first);
+          yield* Fiber.join(taken);
+          assert.strictEqual(node.sends.filter((raw) => valueOf(raw) === 7n).length, 1);
+        }),
+      ),
+    );
+  }
+
+  /** What a program sends itself, at a nonce it took: 100 ms on its way. */
+  const own = () => Effect.sleep(100);
+
+  it.effect("a program sent something itself there: it is not known to be ours to replace", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* lost(node);
+        yield* Effect.all(
+          [Signer.Nonces.serial.use(alice.address, ANVIL, own), TestClock.adjust(100)],
+          {
+            concurrency: 2,
+          },
+        );
+        assert.strictEqual(yield* Tx.speedUp(first, { fees }), first);
+        assert.strictEqual(yield* Tx.cancel(first, { fees }), first);
+        assert.strictEqual(node.sends.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("two that chose the same one: the second leaves once the first is answered", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.answersIn = 1000;
+        const both = yield* Effect.forkChild(
+          Effect.all([send({ ...set, nonce: 0 }, 1n), send({ ...set, nonce: 0 }, 2n)], {
+            concurrency: 2,
+          }),
+        );
+        yield* TestClock.adjust(500);
+        assert.deepStrictEqual(node.sends.map(valueOf), [1n]);
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(both);
+        assert.deepStrictEqual(node.paid(), [2n]);
+      }),
+    ),
+  );
+
+  it.effect("the next send takes the one after a nonce another send is taking", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.answersIn = 100;
+        const sending = yield* Effect.forkChild(
+          Effect.all([send({ ...set, nonce: 0 }, 1n), send(set, 2n)], { concurrency: 2 }),
+        );
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(
+          (yield* Fiber.join(sending)).map(({ nonces }) => nonces),
+          [[0], [1]],
+        );
+        assert.deepStrictEqual(node.paid(), [1n, 2n]);
+      }),
+    ),
+  );
+
+  it.effect("and when that one is refused, its nonce is the next one taken", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.answersIn = 100;
+        node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
+        const chosen = Effect.exit(send({ ...set, nonce: 0 }, 1n));
+        const sending = yield* Effect.forkChild(
+          Effect.all([chosen, send(set, 2n)], { concurrency: 2 }),
+        );
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(sending);
+        node.state.answersIn = 0;
+        assert.deepStrictEqual((yield* send(set, 3n)).nonces, [0]);
+        assert.deepStrictEqual(node.paid(), [3n, 2n]);
+      }),
+    ),
+  );
+
+  it.effect("a hole that is being filled, and a send that chose it: it is not cancelled", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const pipelined = Signer.privateKey(keyOf(alice), {
+          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+        });
+        node.state.price = "0x1";
+        node.state.answersIn = 100;
+        node.state.measuresIn = 200;
+        node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
+        const both = yield* Effect.forkChild(
+          Effect.all(
+            [
+              Effect.exit(send(set, 1n)),
+              send(set, 2n),
+              Effect.delay(send({ ...set, nonce: 0 }, 3n), 100),
+            ],
+            {
+              concurrency: 3,
+            },
+          ).pipe(Effect.provide(pipelined)),
+        );
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(both);
+        assert.deepStrictEqual(node.paid(), [3n, 2n]);
+        assert.isFalse(node.sends.some(isEmpty));
+      }),
+    ),
+  );
+
+  it.effect(
+    "the count is read while the cancellation leaves: a raise still waits for its turn",
+    () =>
+      on((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          node.state.answersIn = 1000;
+          const cancelling = yield* Effect.forkChild(Tx.cancel(first, { fees }));
+          yield* TestClock.adjust(100);
+          const other = yield* Effect.forkChild(send(open, 3n));
+          yield* TestClock.adjust(100);
+          const more = { maxFeePerGas: 2n * 10n ** 12n, maxPriorityFeePerGas: 2n * 10n ** 11n };
+          const raising = yield* Effect.forkChild(Tx.speedUp(first, { fees: more }));
+          yield* TestClock.adjust("15 seconds");
+          assert.strictEqual(yield* Fiber.join(raising), first);
+          yield* Fiber.join(cancelling);
+          yield* Fiber.join(other);
+          assert.isTrue(isEmpty(node.has.get(0)!));
+        }),
+      ),
+  );
+});
+
+describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
+  const more = { maxFeePerGas: 2n * 10n ** 12n, maxPriorityFeePerGas: 2n * 10n ** 11n };
+
+  it.effect("a cancellation cut short: the payment does not come back, and it goes again", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.state.answersIn = 1000;
+        const cancelling = yield* Effect.forkChild(
+          Tx.cancel(first, { fees }).pipe(Effect.timeoutOption(500)),
+        );
+        yield* TestClock.adjust(500);
+        yield* Fiber.join(cancelling);
+        node.state.answersIn = 0;
+        // nobody has either of the two
+        yield* node.forget(0);
+        assert.strictEqual(yield* Tx.speedUp(first, { fees: more }), first);
+        yield* looks;
+        assert.isTrue(isEmpty(node.has.get(0)!));
+        assert.strictEqual(node.sends.filter((raw) => valueOf(raw) === 7n).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("a payment cut short is not sent again: the program may have signed another", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.answersIn = 1000;
+        for (const fields of [set, { ...set, nonce: 0 }]) {
+          const paying = yield* Effect.forkChild(Effect.timeoutOption(send(fields, 7n), 500));
+          yield* TestClock.adjust(500);
+          yield* Fiber.join(paying);
+          node.has.clear();
+        }
+        node.state.answersIn = 0;
+        yield* send(open, 7n);
+        yield* looks;
+        assert.deepStrictEqual(node.paid(), [7n]);
+      }),
+    ),
+  );
+
+  it.effect("cut short before it is signed: the payment is kept as it was", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const slow = Signer.make({
+          address: alice.address,
+          signMessage: () => Effect.never,
+          signTypedData: () => Effect.never,
+          signTransaction: () => Effect.never,
+        });
+        const first = yield* send(set, 7n);
+        const cancelling = yield* Effect.forkChild(
+          Tx.cancel(first, { fees }).pipe(Effect.provide(slow), Effect.timeoutOption(500)),
+        );
+        yield* TestClock.adjust(500);
+        yield* Fiber.join(cancelling);
+        yield* node.forget(0);
+        yield* looks;
+        assert.strictEqual(valueOf(node.has.get(0)!), 7n);
+      }),
+    ),
+  );
+
+  const tooLate = Effect.fnUntraced(function* (
+    node: ReturnType<typeof pool>,
+    first: Tx.Transactions,
+    press: typeof Tx.speedUp,
+  ) {
+    node.state.refuses = () => "nonce too low";
+    const pressing = yield* Effect.forkChild(press(first, { fees: more }));
+    yield* TestClock.adjust("5 seconds");
+    assert.strictEqual(yield* Fiber.join(pressing), first);
+    node.state.refuses = () => undefined;
+  });
+
+  it.effect("mined by then, and a reorg takes it back: the payment goes again, once", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        yield* tooLate(node, first, Tx.speedUp);
+        yield* node.forget(0);
+        yield* looks;
+        assert.deepStrictEqual(node.paid(), [7n]);
+        assert.strictEqual(node.sends[0], node.has.get(0));
+      }),
+    ),
+  );
+
+  it.effect("the cancellation mined by then, and a reorg: the payment does not come back", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        const cancelled = yield* Tx.cancel(first, { fees });
+        yield* tooLate(node, cancelled, Tx.speedUp);
+        yield* node.forget(0);
+        for (const press of [Tx.speedUp, Tx.cancel]) {
+          assert.strictEqual(yield* press(first, { fees: more }), first);
+        }
+        yield* looks;
+        assert.isTrue(isEmpty(node.has.get(0)!));
+      }),
+    ),
+  );
+
+  it.effect("a send that chose its nonce, too late: what was there is kept", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        yield* send(set, 7n);
+        node.state.refuses = () => "nonce too low";
+        const sending = yield* Effect.forkChild(Effect.exit(send({ ...set, nonce: 0 }, 3n)));
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue(Exit.isFailure(yield* Fiber.join(sending)));
+        node.state.refuses = () => undefined;
+        yield* node.forget(0);
+        yield* looks;
+        assert.deepStrictEqual(node.paid(), [7n]);
+      }),
+    ),
+  );
+
+  it.effect("over, then one below it is lost: nothing is sent in its place", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 1n);
+        const second = yield* send(set, 7n);
+        // another program cancelled it: it is paid again, at the next nonce
+        yield* Lookout.tell({ hash: second.hashes[0]!, nonce: 1, became: "outrun" }, alice.address);
+        yield* send(set, 7n);
+        yield* node.forget(0, 1, 2);
+        yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+        assert.strictEqual(yield* Tx.speedUp(second, { fees }), second);
+        assert.strictEqual(node.sends.length, 3);
+        // the chain was taken back on purpose: nothing of before counts
+        yield* Signer.Nonces.reset(alice.address);
+        assert.notStrictEqual(yield* Tx.speedUp(second, { fees }), second);
+      }),
+    ),
   );
 });
 
