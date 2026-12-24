@@ -7,6 +7,9 @@
  * EIP712Domain(uint256 chainId, address verifyingContract)   the Safe. No chain before 1.3.0
  * SafeMessage(bytes message)                                 message: the 32 bytes of the digest
  * ```
+ *
+ * `TypedData.digest` gives the hash alone. A contract that owns the Safe is shown the bytes under
+ * it, so they are made here, and hashed.
  */
 import * as Bytes from "../crypto/bytes.ts";
 import * as Hash from "../primitives/Hash.ts";
