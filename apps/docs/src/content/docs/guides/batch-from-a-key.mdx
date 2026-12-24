@@ -134,7 +134,7 @@ type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 export const sign = (calls: Calls) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    const data = yield* Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
     return yield* Signer.signTransaction({ to: me, data }).pipe(
       Tx.delegate(Delegation.simple7702.address),
     );

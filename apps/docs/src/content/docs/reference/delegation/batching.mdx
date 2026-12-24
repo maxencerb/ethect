@@ -122,12 +122,33 @@ Check two things before you name a contract, since its code can move everything 
 - **Type:** `Delegation.Delegate`
 
 A contract, and how it is told to run several calls. Write one for a contract with a batch
-function of its own.
+function of its own:
+
+```ts {13}
+import { type _, Abi, Address, Delegation, Fn } from "@ethect/core";
+
+const executeBatch = Fn.payable<[calls: _]>()("executeBatch", {
+  inputs: [
+    Abi.array(
+      Abi.struct({ to: Abi.address, value: Abi.uint256, data: Abi.bytes }),
+    ),
+  ],
+});
+
+const Mine: Delegation.Delegate = {
+  address: Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
+  encode: (calls) => Fn.encode(executeBatch(calls)),
+};
+```
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `address` | [`Address.Address`](/reference/primitives/address/) | the contract |
-| `encode` | `(calls: ReadonlyArray<`[`Call.Encoded`](/reference/call/encode/)`>) => Hex` | the data of the call of the account to itself. It has to run all the calls, or none |
+| `encode` | `(calls: ReadonlyArray<Execution>) => Effect<Hex, AbiError>` | the data of the call of the account to itself. It has to run all the calls, or none |
+
+An `Execution` is what [`Call.encode`](/reference/call/encode/) gives, `{ to, value, data }`, and it
+always has a `to`: an account deploys nothing. The contracts of the library are of the type
+`Delegation.Known`: they take any encoded call, and never fail.
 
 ## Returns
 

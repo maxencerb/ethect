@@ -42,7 +42,7 @@ anvil("Tx.fromSigned", (it) => {
   it.effect("is that of a batch, for an account that delegates in it", () =>
     Effect.gen(function* () {
       yield* AnvilNode.placeDelegate(simple7702);
-      const data = simple7702.encode([
+      const data = yield* simple7702.encode([
         { ...pay, data: "0x" },
         { to: bob.address, value: 2n, data: "0x" },
       ]);
@@ -75,7 +75,7 @@ anvil("Tx.fromSigned", (it) => {
 
       // the case of a `from` that was kept says nothing
       yield* AnvilNode.placeDelegate(simple7702);
-      const batch = { to: alice.address, data: simple7702.encode([{ ...pay, data: "0x" }]) };
+      const batch = { to: alice.address, data: yield* simple7702.encode([{ ...pay, data: "0x" }]) };
       const kept = yield* Signer.signTransaction(batch).pipe(Tx.delegate(simple7702.address));
       const from = Address.checksum(kept.from) as string as Address.Address;
       assert.notStrictEqual(from, kept.from);
@@ -88,7 +88,9 @@ anvil("Tx.fromSigned", (it) => {
       yield* AnvilNode.placeDelegate(simple7702);
       const vault = yield* setup;
       const calls = deposit(vault, CAP + 1n);
-      const data = simple7702.encode(yield* Effect.forEach(calls, (call) => Call.encode(call)));
+      const data = yield* simple7702.encode(
+        yield* Effect.forEach(calls, (call) => Call.encode(call)),
+      );
       // its gas is set, so that it is signed and mined
       const signed = yield* Signer.signTransaction(
         { to: alice.address, data },

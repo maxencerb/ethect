@@ -1,10 +1,13 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Layer, type Option, Redacted, type Result } from "effect";
 import {
+  type _,
+  Abi,
   type AbiError,
   Address,
   type Call,
   Delegation,
+  Fn,
   type Hash,
   type Hex,
   Signer,
@@ -86,9 +89,23 @@ describe("types of delegation", () => {
   });
 
   it("a delegate of one's own is an address and an encoding", () => {
-    const own: Delegation.Delegate = { address: Address.zero, encode: () => "0x" };
-    expectTypeOf(own.encode).parameter(0).toEqualTypeOf<ReadonlyArray<Call.Encoded>>();
+    const run = Fn.nonpayable<[calls: _]>()("run", {
+      inputs: [Abi.array(Abi.struct({ to: Abi.address, value: Abi.uint256, data: Abi.bytes }))],
+    });
+    // each call has its `to`, as a function takes it
+    const own: Delegation.Delegate = {
+      address: Address.zero,
+      encode: (calls) => Fn.encode(run(calls)),
+    };
+    expectTypeOf(own.encode).parameter(0).toEqualTypeOf<ReadonlyArray<Delegation.Execution>>();
     expectTypeOf(Delegation.batching).toBeCallableWith(own);
-    void ({} as AbiError.AbiError);
+    // it may fail to write what it is given. The ones of the library take what `Call.encode` gives
+    expectTypeOf(own.encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+    for (const { encode } of [Delegation.simple7702, Delegation.erc7821(Address.zero)]) {
+      expectTypeOf(encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex>>();
+      expectTypeOf(encode).parameter(0).toEqualTypeOf<ReadonlyArray<Call.Encoded>>();
+    }
+    const batching = key.pipe(Delegation.batching(own));
+    expectTypeOf(batching).toEqualTypeOf<Layer.Layer<Services, Signer.Error>>();
   });
 });

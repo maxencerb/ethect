@@ -17,6 +17,7 @@
  * A delegate that a chain does not have is no failure: `Delegation.batching` looks for its code
  * before an account delegates to it. It has to be on Ethereum, and to run where it is.
  */
+import { Effect } from "effect";
 import { decodeErrorResult, encodeFunctionData, multicall3Abi, parseAbi } from "viem";
 import type { Chain } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
@@ -43,11 +44,13 @@ const aggregate3 = (calls: ReadonlyArray<Address>): Hex =>
   });
 
 /** Two calls to Multicall3: one that takes a wei and does nothing, and one that may revert. */
-const batchOf = ({ encode }: Delegation.Delegate, to: Address, reverts: boolean): Hex =>
-  encode([
-    { to, value: 1n, data: aggregate3([]) },
-    { to, value: 0n, data: aggregate3(reverts ? [to] : []) },
-  ]);
+const batchOf = ({ encode }: Delegation.Known, to: Address, reverts: boolean): Hex =>
+  Effect.runSync(
+    encode([
+      { to, value: 1n, data: aggregate3([]) },
+      { to, value: 0n, data: aggregate3(reverts ? [to] : []) },
+    ]),
+  );
 
 const reasonOf = (data: Hex): string => {
   try {

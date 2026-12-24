@@ -219,7 +219,9 @@ local(
     yield* AnvilNode.placeDelegate(Delegation.simple7702);
     const { address } = Delegation.simple7702;
     const pay = { to: bob.address, value: 1n };
-    const data = Delegation.simple7702.encode(yield* Effect.forEach([pay, pay], Call.encode));
+    const data = yield* Delegation.simple7702.encode(
+      yield* Effect.forEach([pay, pay], Call.encode),
+    );
     const batch = { to: alice.address, data };
     const counting = Counting.make();
     const fee = yield* Fee.estimate(batch, { from: alice.address }).pipe(

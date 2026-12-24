@@ -50,7 +50,7 @@ const callFor = Effect.fnUntraced(function* (
   payments: ReadonlyArray<Payment>,
 ) {
   const calls = yield* Effect.forEach(payments, (payment) => Call.encode(callOf(payment)));
-  return calls.length === 1 ? calls[0]! : { to: payer, data: BATCH.encode(calls) };
+  return calls.length === 1 ? calls[0]! : { to: payer, data: yield* BATCH.encode(calls) };
 });
 
 /** What the payments would do, and all that would stop them. Nothing is signed. */
