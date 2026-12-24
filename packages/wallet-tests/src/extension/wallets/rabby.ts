@@ -157,11 +157,10 @@ export const rabby: Extension = {
     atomic: { because: NO_BATCH, facts: { ended: "TxUnsupported atomic" } },
     batchReverts: { because: NO_BATCH, facts: { approvalKept: true } },
     batchReload: { because: NO_BATCH, facts: { kept: "Transactions" } },
-    unknownBatch: { because: NO_BATCH, facts: { ended: "SignerError Unknown" } },
     elsewhere: { because: NO_BATCH, facts: { signatures: 2 } },
     answers: {
       because:
-        "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in `data.originalError`.",
+        "A switch to a chain it does not know is refused with -32603, and the 4902 is inside, in the `originalError` of its `data`.",
       facts: {
         anotherAccount: "refused: -32602",
         typedElsewhere: "refused: -32602",

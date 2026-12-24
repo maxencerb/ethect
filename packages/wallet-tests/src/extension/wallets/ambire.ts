@@ -90,10 +90,6 @@ export const ambire: Extension = {
       because: "It runs a batch first, and does not let the user sign one that would revert.",
       facts: { ended: "SignerRejected" },
     },
-    unknownBatch: {
-      because: "It answers -32602 for an id it does not know, where EIP-5792 has 5730.",
-      facts: { ended: "SignerError Unknown" },
-    },
     elsewhere: {
       because: "On a chain it was just given it has no batch: each call is a transaction.",
       facts: { signatures: 2 },
