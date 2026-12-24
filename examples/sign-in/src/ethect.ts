@@ -5,9 +5,7 @@ import { Connection, Signing, Wallets } from "@ethect/core";
 // The app, read from the bottom up. It reads no chain: it needs no node.
 const App = Signing.connected().pipe(
   // 3. signs with the connected wallet
-  Layer.provideMerge(
-    Connection.layer({ initial: Connection.fromCookie(document.cookie) }), // 2. the wallet of the last visit
-  ),
+  Layer.provideMerge(Connection.remembered()), // 2. the wallet of the last visit, from a cookie
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
 );
 export type Services = Layer.Success<typeof App>;
@@ -30,13 +28,3 @@ function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A 
 export const useWallets = () => useStream(Wallets.changes, []);
 export const useConnection = () =>
   useStream<Connection.State>(Connection.changes, Connection.fromCookie(document.cookie));
-
-// The connection is kept in a cookie. The wallet of the last visit is asked again, with no prompt.
-run(
-  Stream.runForEach(Connection.changes, (state) =>
-    Effect.sync(() => {
-      document.cookie = Connection.toCookie(state);
-    }),
-  ),
-);
-run(Effect.ignore(Connection.reconnect));

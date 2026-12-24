@@ -12,10 +12,8 @@ export const chain = url ? network.pipe(Transport.http(url, { timeout: "10 secon
 
 const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** The wallets that are installed, and the one of the last visit. */
-const Wallet = Connection.layer({ initial: Connection.fromCookie(document.cookie) }).pipe(
-  Layer.provideMerge(Wallets.browser),
-);
+/** The wallets that are installed, and the one of the last visit: a cookie remembers it. */
+const Wallet = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 
 /** The page has all of these, and signs with the wallet that is connected. */
 const App = Signer.connected().pipe(Layer.provideMerge(Wallet), Layer.provideMerge(Network));
@@ -74,13 +72,3 @@ export function useLive<A, E>(read: Effect.Effect<A, E, Services>): Live<A> {
   // What another read gave, for another account, is not this one's.
   return live.of === read ? live : { offline: live.offline };
 }
-
-// The connection is kept in a cookie. The wallet of the last visit is asked again, with no prompt.
-run(
-  Stream.runForEach(Connection.changes, (state) =>
-    Effect.sync(() => {
-      document.cookie = Connection.toCookie(state);
-    }),
-  ),
-);
-run(Effect.ignore(Connection.reconnect));
