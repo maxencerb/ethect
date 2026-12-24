@@ -49,12 +49,12 @@ describe("Ev.pages after those of an earlier run", () => {
     }),
   );
 
-  it.effect("asks nothing about a page that the head follows", () =>
+  it.effect("asks once about a page that the head follows", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 5 });
       node.emit();
       assert.deepStrictEqual(yield* first(node, 1, { after: savedAt(node, 4) }), ["5..5 +1@5"]);
-      assert.deepStrictEqual(checked(node), []);
+      assert.deepStrictEqual(checked(node), [4]);
     }),
   );
 
@@ -81,8 +81,8 @@ describe("Ev.pages after those of an earlier run", () => {
       node.reorg(4);
       node.emit();
       assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["15..20 +1@20"]);
-      // the head says that block 19 is another one, and then the pages are asked about
-      assert.deepStrictEqual(checked(node).slice(0, 2), [17, 14]);
+      // the end of each page, from the last one back to one that stands
+      assert.deepStrictEqual(checked(node).slice(0, 3), [19, 17, 14]);
     }),
   );
 
@@ -93,9 +93,10 @@ describe("Ev.pages after those of an earlier run", () => {
         const node = MockNode.make({ length: 200 });
         const after = savedAt(node, 199);
         node.reorg(3);
-        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["135..191"]);
-        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 150n, after }), ["150..191"]);
-        assert.deepStrictEqual(yield* first(node, 1, { after }), ["135..191"]);
+        // the last 64 blocks are read by their hash then, eight at a time
+        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["135..135"]);
+        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 150n, after }), ["150..157"]);
+        assert.deepStrictEqual(yield* first(node, 1, { after }), ["135..135"]);
       }),
   );
 
@@ -107,7 +108,7 @@ describe("Ev.pages after those of an earlier run", () => {
       assert.deepStrictEqual(yield* first(node, 1, options), ["10..11"]);
       node.reorg(12);
       // and block 9 is read again once it was replaced
-      assert.deepStrictEqual(yield* first(node, 1, options), ["0..11"]);
+      assert.deepStrictEqual(yield* first(node, 1, options), ["0..7"]);
     }),
   );
 
