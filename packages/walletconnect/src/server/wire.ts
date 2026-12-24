@@ -23,7 +23,7 @@ const LINGER = "2 seconds";
 export const of = ({ source }: HttpServerRequest): Wire => {
   const { socket } = source as { readonly socket?: Socket };
   if (typeof socket?.destroy !== "function") return { behind: () => 0, hangUp: Effect.void };
-  // what reads the WebSocket goes on by itself with a socket that was only paused once
+  // what reads the WebSocket may resume it by itself, after a goodbye for one: it is paused again then
   const deaf = () => void socket.pause();
   return {
     behind: () => socket.writableLength,

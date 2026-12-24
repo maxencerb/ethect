@@ -429,19 +429,22 @@ describe("who may connect to a relay", { concurrent: true }, () => {
       const secret = seed();
       const [header, claims] = tokenFor(url, secret).split(".") as [string, string];
       const { iss, ...others } = JSON.parse(Buffer.from(claims, "base64url").toString());
-      const statusOf = (iss: string) => {
+      const answerTo = (iss: string) => {
         const text = `${header}.${Buffer.from(JSON.stringify({ iss, ...others })).toString("base64url")}`;
         const signature = ed25519.sign(new TextEncoder().encode(text), secret);
         const token = `${text}.${Buffer.from(signature).toString("base64url")}`;
-        return Effect.map(asked(url, token), ([status]) => status);
+        return asked(url, token);
       };
-      assert.strictEqual(yield* statusOf(iss), 426);
+      assert.strictEqual((yield* answerTo(iss))[0], 426);
       // the same key, under the name of one of another curve
       const other = Base58.decode(iss.slice("did:key:z".length))!;
+      const short = `did:key:z${Base58.encode(other.subarray(0, 33))}`;
       other[0] = 0xe7;
-      assert.strictEqual(yield* statusOf(`did:key:z${Base58.encode(other)}`), 401);
-      for (const id of ["", "did:key:z", "did:web:example.com", `${iss}l`]) {
-        assert.strictEqual(yield* statusOf(id), 401, id);
+      const wrong = `did:key:z${Base58.encode(other)}`;
+      for (const id of [wrong, short, "", "did:key:z", "did:web:example.com", `${iss}l`]) {
+        const [status, why] = yield* answerTo(id);
+        assert.strictEqual(status, 401, id);
+        assert.include(why, "Invalid format", id);
       }
     }),
   );
@@ -504,18 +507,25 @@ describe("who may connect to a relay", { concurrent: true }, () => {
 
   it.live("is refused when `allow` fails, which the log says without its token", () =>
     Effect.gen(function* () {
-      const { lines, logged } = logging();
-      yield* Effect.gen(function* () {
-        const url = yield* serve({ allow: () => Effect.die(new Error("The database is down")) });
-        const [status, body] = yield* asked(url, tokenFor(url));
-        assert.strictEqual(status, 500);
-        assert.include(body, "cannot say whether the client is allowed");
-        // not the code that sends a client away for good
-        assert.strictEqual((yield* (yield* open(url)).closed).code, 1011);
-      }).pipe(Effect.scoped, logged);
-      assert.lengthOf(lines("ERROR"), 2);
-      for (const line of lines("ERROR")) assert.include(line, "The database is down");
-      for (const line of lines()) assert.notInclude(line, "eyJ");
+      const problem = new Error("The database is down");
+      const fails = () => Effect.die(problem);
+      const throws = () => {
+        throw problem;
+      };
+      for (const allow of [fails, throws]) {
+        const { lines, logged } = logging();
+        yield* Effect.gen(function* () {
+          const url = yield* serve({ allow });
+          const [status, body] = yield* asked(url, tokenFor(url));
+          assert.strictEqual(status, 500);
+          assert.include(body, "cannot say whether the client is allowed");
+          // not the code that sends a client away for good
+          assert.strictEqual((yield* (yield* open(url)).closed).code, 1011);
+        }).pipe(Effect.scoped, logged);
+        assert.lengthOf(lines("ERROR"), 2);
+        for (const line of lines("ERROR")) assert.include(line, "The database is down");
+        for (const line of lines()) assert.notInclude(line, "eyJ");
+      }
     }),
   );
 
@@ -568,10 +578,14 @@ describe("who may connect to a relay", { concurrent: true }, () => {
         while (!flood.wire.destroyed && flood.write(text));
       };
       flood.wire.on("drain", pour);
-      flood.wire.once("connect", pour);
+      flood.wire.once("connect", () => {
+        // what reads the WebSocket goes on by itself after a goodbye: gigabytes in these two seconds
+        flood.goodbye();
+        pour();
+      });
       yield* gone(yield* until(() => wires[0]));
       assert.isBelow(Date.now() - from, 3000);
-      // what one read of a socket takes, a few times at most: it could have been hundreds of megabytes
+      // what one read of a socket takes, a few times at most
       assert.isBelow(wires[0]!.bytesRead, 1_000_000);
     }),
   );
@@ -586,8 +600,9 @@ describe("who may connect to a relay", { concurrent: true }, () => {
     }),
   );
 
-  it.live("signs for the address it was given, behind a proxy", () =>
-    Effect.gen(function* () {
+  it.live("signs for the address it was given, behind a proxy", () => {
+    const { lines, logged } = logging();
+    return Effect.gen(function* () {
       const url = yield* serve({ url: "wss://relay.example.com", path: "/v1" });
       const asks = (audience: string) =>
         Effect.promise(async () => {
@@ -598,12 +613,19 @@ describe("who may connect to a relay", { concurrent: true }, () => {
       assert.strictEqual(yield* asks("wss://relay.example.com/"), 426);
       assert.strictEqual(yield* asks(url), 401);
       // an address that is none is that of nobody
-      const wrong = yield* serve({ url: "relay.example.com" as "wss://" });
-      for (const audience of ["relay.example.com", "garbage", "wss://relay.example.com"]) {
-        assert.strictEqual((yield* asked(wrong, tokenFor(audience)))[0], 401, audience);
+      for (const [own, audiences] of [
+        ["relay.example.com", ["relay.example.com", "garbage", "wss://relay.example.com"]],
+        ["relay://one.example.com", ["relay://two.example.com", "relay://one.example.com"]],
+      ] as const) {
+        const wrong = yield* serve({ url: own as "wss://" });
+        for (const audience of audiences) {
+          assert.strictEqual((yield* asked(wrong, tokenFor(audience)))[0], 401, audience);
+        }
       }
-    }),
-  );
+      // it knows its address, so there is nothing to say of it
+      assert.deepStrictEqual(lines("WARN"), []);
+    }).pipe(logged);
+  });
 });
 
 describe("a client that takes too much", () => {

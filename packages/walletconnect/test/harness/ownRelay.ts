@@ -40,14 +40,19 @@ export const served = (
   });
 
 /**
- * A client that is no WebSocket of a browser: it writes frames, and neither reads what comes nor says
- * goodbye.
+ * A client that is no WebSocket of a browser: it writes frames, does not read what comes, and says
+ * goodbye when a test wants it to.
  */
 export const rude = (
   url: string,
   query: Record<string, string>,
 ): Effect.Effect<
-  { readonly write: (text: string) => boolean; readonly wire: Wire },
+  {
+    readonly write: (text: string) => boolean;
+    /** Closes the WebSocket, and leaves the connection as it is. */
+    readonly goodbye: () => void;
+    readonly wire: Wire;
+  },
   never,
   Scope.Scope
 > =>
@@ -69,7 +74,12 @@ export const rude = (
         "\r\n",
       ].join("\r\n"),
     );
-    return { wire, write: (text) => wire.write(framed(text)) };
+    return {
+      wire,
+      write: (text) => wire.write(framed(text)),
+      // the code 1000, under a mask of zeros
+      goodbye: () => void wire.write(Buffer.from("88820000000003e8", "hex")),
+    };
   });
 
 /** A text as one frame of a client, under a mask of zeros. */
