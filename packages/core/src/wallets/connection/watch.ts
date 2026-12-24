@@ -3,7 +3,7 @@
  *
  * ```text
  * wallet_watchAsset
- *   true, or nothing at all    the wallet took it
+ *   true, or nothing at all    the wallet took the request. Whether it shows the token, it does not say
  *   false                      SignerRejected: the token was not added
  *   4001                       SignerRejected
  *   -32002                     what MetaMask says of a token it cannot verify, and of a request that
@@ -15,7 +15,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as WatchAsset from "../../rpc/shapes/wallet/WatchAsset.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { SignerRejected } from "../../signer/errors.ts";
-import { failure, refusedToSend } from "../../signer/wallet/failures.ts";
+import { failure, prompted } from "../../signer/wallet/failures.ts";
 import { Connection } from "./service.ts";
 import { over } from "./wallet.ts";
 
@@ -33,7 +33,7 @@ export const watchAsset: (
         (error) => error._tag === "CodecError" && error.on === "result",
         () => Effect.succeed(true),
       ),
-      Effect.mapError((error) => refusedToSend(what, error) ?? failure(what)(error)),
+      Effect.mapError((error) => prompted(what, error) ?? failure(what)(error)),
     );
     if (!taken) return yield* new SignerRejected({ message: `The user refused to ${what}` });
   },

@@ -91,8 +91,9 @@ export const switchChain = (
 
 /**
  * Asks the connected wallet to show a token in its list (EIP-747). It succeeds when the wallet took
- * the token, and a user who says no is a `Signer.Rejected`. The wallet looks for the token on the
- * chain it is on: `switchChain` first when that is another one.
+ * the request, which does not say that the token was added. A user who says no is a
+ * `Signer.Rejected`. Most wallets look for the token on the chain they are on: `switchChain` first
+ * when that is another one. It waits for as long as the user does.
  *
  * ```ts
  * Connection.watchAsset({ type: "ERC20", options: { address: USDC, symbol: "USDC", decimals: 6 } })

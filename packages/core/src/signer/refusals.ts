@@ -99,6 +99,12 @@ export const pending: ReadonlyArray<string> = [
   "until the previous transaction is fully processed", // Ambire
 ];
 
+/**
+ * What Rabby 0.94.21 answers every request with while it holds no account, in lowercase. Its code
+ * is that of a user who refuses, and no window was opened.
+ */
+export const accountless: ReadonlyArray<string> = ["must has at least one account"];
+
 /** Any of the texts, as whole words: "known transaction" is not in "unknown transaction type". */
 const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
   new RegExp(`\\b(?:${texts.join("|")})${end}`, "i");
@@ -115,6 +121,7 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
 ];
 
 const prompting = words(pending);
+const empty = words(accountless);
 
 /** The word in a sentence. An app may have it in its address, which MetaMask writes in some. */
 const REVERTED = /(?:^|[^/.])revert/i;
@@ -157,3 +164,6 @@ export const of = (failure: unknown): Refusal | undefined => {
 /** Whether a wallet says, in its words, that it already asks its user something. */
 export const isPending = (error: RpcError): boolean =>
   !reverted(error) && prompting.test(error.message);
+
+/** Whether a wallet says, in its words, that it holds no account to ask with. */
+export const isAccountless = (error: RpcError): boolean => empty.test(error.message);

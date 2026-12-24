@@ -1053,6 +1053,50 @@ describe("Connection.watchAsset", () => {
     }).pipe(app()),
   );
 
+  it.effect("a token that cannot be written is a failure, and the wallet is not asked", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet();
+      yield* Connection.connect(wallet.wallet);
+      const address = "0x12" as Address.Address;
+      const error = yield* Effect.flip(
+        Connection.watchAsset({ type: "ERC20", options: { address } }),
+      );
+      assert.strictEqual(tagged(error), "SignerError Unknown");
+      const cause = error._tag === "SignerError" ? error.cause : undefined;
+      assert.strictEqual(cause?._tag === "CodecError" && cause.on, "params");
+      assert.notInclude(
+        (yield* wallet.requests).map(({ method }) => method),
+        "wallet_watchAsset",
+      );
+    }).pipe(app(), node()),
+  );
+
+  it.effect("no words of a node are read in the answer: a token is not a transaction", () =>
+    Effect.gen(function* () {
+      const { provider } = on(1, {
+        eth_requestAccounts: gives([alice]),
+        wallet_watchAsset: refuses(-32603, "Token already known"),
+      });
+      yield* Connection.connect(listed("odd.wallet", provider));
+      const error = yield* Effect.flip(Connection.watchAsset(usdc));
+      assert.strictEqual(tagged(error), "SignerError Unknown");
+    }).pipe(app()),
+  );
+
+  it.effect("waits for the user, and stops when it is interrupted", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ silent: ["wallet_watchAsset"] });
+      yield* Connection.connect(wallet.wallet);
+      const asking = yield* Effect.forkChild(Connection.watchAsset(usdc));
+      yield* turn;
+      yield* Connection.disconnect;
+      yield* TestClock.adjust("10 minutes");
+      assert.isUndefined(asking.pollUnsafe());
+      yield* Fiber.interrupt(asking);
+      assert.isTrue(Exit.hasInterrupts(asking.pollUnsafe()!));
+    }).pipe(app(), node()),
+  );
+
   it.effect("fails with Disconnected when no wallet is connected", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Connection.watchAsset(usdc));

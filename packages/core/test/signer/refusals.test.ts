@@ -211,6 +211,7 @@ const outcomes: Readonly<Record<string, string>> = {
   "unsupported-watch-asset": "SignerError Unsupported",
   unknown: "SignerError Unknown",
   rejected: "SignerRejected",
+  "unauthorized-no-account": "SignerError Unauthorized",
 };
 
 /** The failure of a token shown to a wallet the app is connected to. */
@@ -256,6 +257,13 @@ describe("what a wallet means by its answer", () => {
         messages.some((message) => message.includes(text)),
         `no answer holds "${text}"`,
       );
+    }
+  });
+
+  it("a wallet with no account refuses for itself, and not for its user", () => {
+    for (const { name, error } of answersOf("wallets")) {
+      const accountless = Refusals.isAccountless(RpcError.fromWire(error));
+      assert.strictEqual(accountless, name.endsWith("no-account.io"), name);
     }
   });
 
