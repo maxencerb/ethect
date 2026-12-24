@@ -84,7 +84,10 @@ anvil("Tx.wait: a handle", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip);
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual([error.transaction, error.receipts], [undefined, []]);
-      assert.strictEqual(error.message, "The wallet gave up on the batch");
+      assert.strictEqual(
+        error.message,
+        `What was submitted (${pending.kind} ${pending.id}) was dropped: nothing of it will be in a block`,
+      );
     }).pipe(Effect.provide(Batching), quickly),
   );
 

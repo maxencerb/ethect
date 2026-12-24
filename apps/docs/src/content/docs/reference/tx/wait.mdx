@@ -436,7 +436,7 @@ mined.
 | Error | When |
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it or forgot it, or the signer gave up on the batch |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it or forgot it, or the signer says that nothing of its handle will be in a block |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands, three times in a row. `"UnknownBatch"`: the wallet does not know the id, at once. Or it says included and names no transaction, three heads in a row |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |

@@ -68,18 +68,24 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
 }
 
 /**
- * A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch.
+ * A transaction left the mempool, or another one took its nonce. Or the signer said, of a handle,
+ * that nothing of what it names will be in a block.
  * It is no Schema: `Err.schema(Tx.Dropped)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
  */
 export class TxDropped extends Data.TaggedError("TxDropped")<{
   readonly transaction?: Hash.Hash;
   readonly replacedBy?: Hash.Hash;
+  /** What was submitted, when it is a handle. */
+  readonly handle?: { readonly kind: string; readonly id: string };
   /** What was mined before it. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
 }> {
   override get message(): string {
-    if (this.transaction === undefined) return "The wallet gave up on the batch";
+    if (this.transaction === undefined) {
+      const named = this.handle === undefined ? "" : ` (${this.handle.kind} ${this.handle.id})`;
+      return `What was submitted${named} was dropped: nothing of it will be in a block`;
+    }
     return this.replacedBy === undefined
       ? `The transaction ${this.transaction} left the mempool`
       : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;

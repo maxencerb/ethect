@@ -45,7 +45,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | A transaction left the mempool, another one took its nonce, or its signer says that nothing of it will be in a block. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
 | [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`. Anything else means nobody could tell. |

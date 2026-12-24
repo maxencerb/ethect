@@ -148,7 +148,8 @@ const ofHandle = Effect.fnUntraced(function* (
       ? first.success
       : yield* atHeads(answer, first);
   if (outcome._tag !== "included" && outcome._tag !== "reverted") {
-    return yield* new TxDropped({ receipts: [] });
+    const { kind, id } = handle;
+    return yield* new TxDropped({ handle: { kind, id }, receipts: [] });
   }
   if (outcome._tag === "included" && outcome.hashes.length === 0) {
     return yield* new SignerError({

@@ -58,6 +58,7 @@ export const txDropped = once<typeof TxDropped>(() =>
   ofClass(TxDropped, "TxDropped", {
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
+    handle: Schema.optionalKey(Schema.Struct({ kind: Schema.String, id: Schema.String })),
     receipts: Schema.Array(Receipt.schema),
   }),
 );

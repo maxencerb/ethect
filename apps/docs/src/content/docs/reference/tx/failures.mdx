@@ -213,17 +213,19 @@ that lists no error.
 
 ## Tx.Dropped
 
-A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch.
+Nothing of what was submitted will be in a block: a transaction left the mempool, another one took
+its nonce, or the signer says so of its [handle](/reference/tx/wait/#txhandle).
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `transaction` | [`Hash.Hash`](/reference/primitives/hash/), optional | the transaction that will not be mined. Absent for a wallet batch |
+| `transaction` | [`Hash.Hash`](/reference/primitives/hash/), optional | the transaction that will not be mined. Absent for a handle |
 | `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce, when it was found |
+| `handle` | `{ kind, id }`, optional | what was submitted, when it is a handle: a wallet batch, a frame transaction |
 | `receipts` | `ReadonlyArray<Receipt>` | what was mined before it |
-| `message` | `string` | built from the two hashes |
+| `message` | `string` | built from the hashes, or from the handle |
 
 Its `receipts` are written as a node writes them: quantities in hex, addresses in EIP-55. Its
-`message` is not written: it is made from the hashes, on either side.
+`message` is not written: it is made from the other fields, on either side.
 
 ```json
 { "_tag": "TxDropped", "transaction": "0xabab…", "replacedBy": "0xcdcd…", "receipts": [] }
@@ -234,7 +236,7 @@ Its `receipts` are written as a node writes them: quantities in hex, addresses i
 | another call took its nonce: a cancellation | its hash | the hash that took it |
 | its nonce was taken before the wait began | its hash | absent |
 | the node never heard of the hash: three heads in a row, and two minutes | its hash | absent |
-| a signer says its handle was dropped | absent | absent |
+| a signer says its handle was dropped | absent: see `handle` | absent |
 
 A fee bump is not a failure: the same call under another hash is
 [followed](/reference/tx/wait/#a-transaction-that-is-replaced).
@@ -257,7 +259,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
 | `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
-| `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
+| `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 | `"creation"` | the signer creates no contract, and a call has no `to` | call a factory |
