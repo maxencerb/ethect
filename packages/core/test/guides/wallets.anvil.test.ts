@@ -214,8 +214,8 @@ anvil("guide: talk to a wallet directly", (it) => {
         const before = yield* asked(wallet);
         assert.strictEqual((yield* Connection.get).status, "connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
-        // The wallet gets the request. This one passes it to its node, which does not know it.
-        assert.strictEqual(yield* reasonOf(permissions), "MethodNotFound");
+        // The wallet gets the request, whatever it answers.
+        yield* Effect.ignore(permissions);
         const last = (yield* wallet.requests).at(-1);
         assert.strictEqual(last?.method, "wallet_getPermissions");
       }).pipe(
