@@ -605,6 +605,18 @@ const permissions = (
   };
 };
 
+/** What Rabby answers when what it is asked to sign names another chain than the one it is on. */
+export const ELSEWHERE = "chainId should be same as current chainId";
+
+/** Those that do not read the chain of a transaction: they send it on the chain they are on. */
+const heedless: ReadonlySet<Profile["_tag"]> = new Set(["Ambire", "MetaMask", "Rainbow"]);
+
+/** A transaction without the chain it names. */
+const withoutChain = (params: unknown) => {
+  const { chainId: _, ...transaction } = sendCallsOf(params);
+  return [transaction];
+};
+
 /**
  * How each refuses typed data for another chain than the one it is on. EIP-712 says to refuse it,
  * and with no code. Safe{Wallet} does not look: it hands the data to its owners.
@@ -625,7 +637,7 @@ const mismatches: Readonly<
     (asked, on) => `Provided chainId "${asked}" must match the active chainId "${on}"`,
   ],
   Rainbow: [-32600, () => "Chain Id mismatch"],
-  Rabby: [-32602, () => "chainId should be same as current chainId"],
+  Rabby: [-32602, () => ELSEWHERE],
 };
 
 /** The chain of the typed data in a request, when it can be read. */
@@ -668,12 +680,20 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
         ? wallet.standard(typedData, params)
         : refusal(code, message(asked, on));
     });
+  const transaction = "eth_sendTransaction";
+  const send = (params: unknown) =>
+    wallet.standard(transaction, heedless.has(profile._tag) ? withoutChain(params) : params);
   const standard: Wallet["standard"] = (method, params) =>
-    method === typedData ? sign(params) : wallet.standard(method, params);
+    method === typedData
+      ? sign(params)
+      : method === transaction
+        ? send(params)
+        : wallet.standard(method, params);
   return [
     ...allowed,
     ...handlers(profile._tag, profile, { ...wallet, standard }),
     { method: typedData, respond: sign },
+    { method: transaction, respond: send },
   ];
 };
 

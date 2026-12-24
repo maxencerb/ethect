@@ -80,6 +80,22 @@ has the code.
 - **A signature is never answered.** A request sent the moment another is answered can be lost.
   When you ask for two signatures in a row, let the user ask for the second one again.
 
+## The app changes chain while a payment waits
+
+The person leaves a payment open in the wallet, and the app asks for another chain. Then they
+approve the payment. On 24 December 2026:
+
+- **Rainbow 1.6.3 sends it on the other chain.** It changes chain at once, and does not read the
+  chain the transaction names.
+- **Rabby 0.94.21 and Ambire 7.3.2 send it where it was for.** They change chain at once.
+- **MetaMask 13.61.1 sends it where it was for.** It does not answer the switch while the payment
+  waits.
+
+A [`Signer`](/reference/signer/wallet/#behavior) does not move a wallet in that state: the next
+signature, for another chain, fails with `SignerError` `"RequestPending"`. Tell the person to answer
+the request that waits. `Connection.switchChain` does move it: turn your chain selector off while a
+signature is open.
+
 {/* Written by the tests of the wallets, from here */}
 
 ## Side by side
@@ -103,6 +119,8 @@ The same in all of them:
 | An approval and a deposit | one signature | two signatures | one signature | one signature |
 | The same, on a chain the app added | refused, with no window | two signatures | two signatures | two signatures |
 | A transaction that reverts | sent, with its reason | sent, with its reason | not sent, the user can only refuse | not sent, the user can only refuse |
+| A switch, while a transaction waits for its user | not answered | at once | at once | at once |
+| That transaction, approved after the switch was asked for | sent on the chain it is for | sent on the chain it is for | **sent on the other chain** | sent on the chain it is for |
 | A batch that reverts | sent, and the wallet cannot prove it reverted | no batch | not sent, the user can only refuse | not sent, the user can only refuse |
 | Locked while the page is open | a signature waits | disconnected | a signature waits | disconnected |
 | Locked when the page comes back | connected | disconnected | connected | disconnected |
@@ -114,7 +132,8 @@ The same in all of them:
 - **A chain your app added.** It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).
 - **Locked.** It says nothing to the app: the connection stays, and a request waits for the password.
 - **Locked, after a reload.** It gives its accounts to a page it knows, locked or not.
-- **Direct requests.** It refuses a batch for another chain than the one it is on.
+- **A switch while a request is open.** It does not answer a switch while it shows a request.
+- **Direct requests.** It refuses a batch for another chain than the one it is on. It does not read the chain of a transaction, and sends it on the chain it is on.
 
 ### Rabby Wallet
 
@@ -130,7 +149,8 @@ The same in all of them:
 - **A chain your app added.** It batches on the chains it has a contract on, and on no other.
 - **Locked.** It answers for its account while it is locked, and a request to sign waits for the password.
 - **Locked, after a reload.** It answers for its account while it is locked.
-- **Direct requests.** It asks its user to sign for an account it does not hold. The id of a batch is a hash.
+- **A switch while a request is open.** It sends a transaction on the chain it is on when the user approves, whatever chain the transaction names.
+- **Direct requests.** It asks its user to sign for an account it does not hold. The id of a batch is a hash. It does not read the chain of a transaction, and sends it on the chain it is on.
 
 ### Ambire
 
@@ -139,7 +159,7 @@ The same in all of them:
 - **Batches.** It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.
 - **A batch that reverts.** It runs a batch first, and does not let the user sign one that would revert.
 - **A chain your app added.** On a chain it was just given it has no batch: each call is a transaction.
-- **Direct requests.** The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch.
+- **Direct requests.** The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch. It does not read the chain of a transaction, and sends it on the chain it is on.
 
 ## Codes
 
@@ -152,6 +172,7 @@ The same in all of them:
 | a transaction the user refuses | `4001` | `4001` | `4001` | `4001` |
 | a signature of an account it does not hold | `4100` | `-32602` | asks the user | `4100` |
 | typed data for another chain than the one it is on | `-32603` | `-32602` | `-32600` | `-32600` |
+| a transaction for another chain than the one it is on | sends it on its own chain | `-32602` | sends it on its own chain | sends it on its own chain |
 | a switch to a chain it does not know | `4902` | `-32603` | `-32600` | `4902` |
 | a method it does not have | `-32601` | `-32601` | `-32004` | `-32601` |
 | the status of a batch it does not know | `5730` | `-32601` | `5730` | `-32602` |

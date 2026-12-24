@@ -430,8 +430,13 @@ export const make: (
         }),
       ),
       serve(Wallet.getCallsStatus, callsStatus),
-      serve(Wallet.sendTransaction, ({ data, from, to, value }) =>
-        Effect.andThen(isSafe(from), send([{ to, data, value }])),
+      serve(Wallet.sendTransaction, ({ chainId = safe.chainId, data, from, to, value }) =>
+        chainId === safe.chainId
+          ? Effect.andThen(isSafe(from), send([{ to, data, value }]))
+          : refuse(
+              codes.InvalidParams,
+              `The Safe is on chain ${safe.chainId}, and the transaction is for chain ${chainId}`,
+            ),
       ),
       serve(Wallet.personalSign, (message, account) =>
         Effect.andThen(isSafe(account), personalSign(message)),

@@ -442,10 +442,15 @@ export const make = (
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
+          // Its node may be on another chain than the one it says it is on: the chain stays here.
+          const { chainId, ...rest } = request;
           const from = yield* holding(request.from);
+          if (chainId !== undefined && chainId !== (yield* chain)) {
+            return yield* refusal(-32602, Quirks.ELSEWHERE);
+          }
           yield* asked(from);
-          const gas = request.gas === undefined ? yield* gasOf({ ...request, from }) : {};
-          return yield* node(Wallet.sendTransaction({ ...request, from, ...gas }));
+          const gas = request.gas === undefined ? yield* gasOf({ ...rest, from }) : {};
+          return yield* node(Wallet.sendTransaction({ ...rest, from, ...gas }));
         }),
       ),
       serve(Wallet.personalSign, (asked, message, address) =>
