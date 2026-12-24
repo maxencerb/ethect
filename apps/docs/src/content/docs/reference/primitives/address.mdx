@@ -276,7 +276,7 @@ const poolOf = (factory: Address.Address, id: Hex.Hex, initCode: Hex.Hex) =>
 - **`from`** (`Address.Address`): the contract that runs `CREATE2`, most often a factory. It is
   not the account that sends the transaction.
 - **`salt`** (`Hex.Hex`): 32 bytes. A shorter one fails: say where the zeros go, with
-  [`Hex.padStart`](/reference/primitives/hex/#padstart).
+  [`Hex.padStart`](/reference/primitives/hex/#padstart-and-padend).
 - **`initCodeHash`** (`Hash.Hash`): the Keccak-256 of the bytecode followed by the encoded
   arguments of the constructor.
 - **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`.
@@ -399,14 +399,14 @@ take the checksum when you show it.
 
 ## InvalidAddressError
 
-The error `make` and `makeResult` fail with: a string that is not an address, or whose mixed
-case is not a valid EIP-55 checksum.
+The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with: a string that is not
+an address, a wrong checksum, or a nonce, salt or hash of the wrong size.
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
 | `value` | `string` | the input |
-| `message` | `string` | which of the two rules failed |
+| `message` | `string` | what is wrong with it |
 
 ```ts {6-8}
 import { Effect } from "effect";
@@ -420,7 +420,7 @@ const typo = Address.make("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266").pipe(
 );
 ```
 
-The two messages, for the input above and for `0x1234`:
+Two of the messages, for the input above and for `0x1234`:
 
 ```txt
 Invalid EIP-55 checksum for address 0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266

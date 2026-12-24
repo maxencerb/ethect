@@ -8,17 +8,17 @@ signed, or to read one that was sent.
 
 ## Usage
 
-```ts {8-9}
+```ts {9}
 import { Effect } from "effect";
-import { Erc20, Fn } from "@ethect/core";
+import { Erc20, Fn, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const describe = (hash: `0x${string}`) =>
+const describe = (hash: Hash.Hash) =>
   Effect.gen(function* () {
     const transaction = yield* Eth.getTransactionByHash(hash);
     if (transaction === null) return "No such transaction";
     const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.approve], transaction.input);
-    return `${call.name} to ${call.args[0]}`; // "transfer to 0x7099…"
+    return `${call.name}: ${call.args[0]}`; // "transfer: 0x7099…"
   });
 ```
 
@@ -29,17 +29,19 @@ a contract of your own.
 
 `name` tells the functions apart, and the arguments have the types of that function.
 
-```ts {6-7,9}
+```ts {7,11}
 import { Effect } from "effect";
 import { Amount, Erc20, Fn, type Hex } from "@ethect/core";
 
-const sentence = (data: Hex.Hex) =>
+const sentence = (data: Hex.Hex, decimals: number) =>
   Effect.gen(function* () {
-    const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.decimals], data);
-    if (call.name === "decimals") return "Asks for the decimals";
-    // [to: Address, value: bigint]
-    const [to, value] = call.args;
-    return `Sends ${Amount.format(value, 6)} to ${to}`;
+    const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.transferFrom], data);
+    if (call.name === "transfer") {
+      const [to, value] = call.args; // [to: Address, value: bigint]
+      return `Send ${Amount.format(value, decimals)} to ${to}`;
+    }
+    const [from, to, value] = call.args; // [from: Address, to: Address, value: bigint]
+    return `Move ${Amount.format(value, decimals)} from ${from} to ${to}`;
   });
 ```
 
@@ -47,7 +49,7 @@ const sentence = (data: Hex.Hex) =>
 
 Calldata of any other function is an `AbiError`. Catch it to fall back to the raw bytes.
 
-```ts {6}
+```ts {7}
 import { Effect } from "effect";
 import { Erc20, Fn, type Hex } from "@ethect/core";
 
@@ -66,16 +68,6 @@ The call. It needs no service: no node is asked. `E` is what the
 [types of your own](/reference/abi/#abimaporfail) of the inputs fail with, `never` when there is
 none.
 
-## Called
-
-The type of what is returned: one of these for each function given.
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `name` | `string`, as a literal | the name of the function |
-| `fn` | the function | the one you gave. `call.fn(...call.args)` makes the same call again |
-| `args` | its arguments, in order | addresses in lowercase, integers as the types of `Abi` read them |
-
 ## Parameters
 
 ### functions
@@ -90,6 +82,16 @@ The functions the calldata may call. Each is found by its selector, the first fo
 
 The calldata: a selector, then the encoded arguments. It is the `input` of a transaction, and
 what [`Fn.encode`](/reference/fn/encode/) gives.
+
+## Called
+
+The type of what is returned: one of these for each function given.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | `string`, as a literal | the name of the function |
+| `fn` | the function | the one you gave. `call.fn(...call.args)` makes the same call again |
+| `args` | its arguments, in order | addresses in lowercase, integers as the types of `Abi` read them |
 
 ## Behavior
 

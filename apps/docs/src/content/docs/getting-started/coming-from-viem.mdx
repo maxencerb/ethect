@@ -171,28 +171,36 @@ a picker with the ethect side of this table.
 
 ## Units, names and values
 
-| viem | ethect |
-| --- | --- |
-| `parseUnits("1.5", 6)`, `parseEther("1.5")` | [`Amount.parse("1.5", 6)`](/reference/primitives/amount/#parse), `Amount.parse("1.5", 18)`. A digit too many fails, where viem rounds. A minus sign fails, where viem reads it |
-| `formatUnits(1500000n, 6)`, `formatEther(wei)` | [`Amount.format(1500000n, 6)`](/reference/primitives/amount/#format), `Amount.format(wei, 18)`. `{ digits: 2 }` keeps two digits |
-| `parseEther("0.01")`, `parseGwei("2")` in your source | [`Amount.ether / 100n`](/reference/primitives/amount/#ether), [`2n * Amount.gwei`](/reference/primitives/amount/#gwei) |
-| `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) |
-| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/), from `@ethect/core/ens` |
-| `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) |
-| `getAddress(text)`, which throws on what is no address | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) for an address in your source: it throws too, when the file loads. [`Address.make(text)`](/reference/primitives/address/#make) for one you were given: a failure, and no throw. Both give the lowercase form, and refuse a wrong checksum, which `getAddress` corrects. [`Address.checksum`](/reference/primitives/address/#checksum) gives the EIP-55 form |
-| `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress). A mixed-case address with a wrong checksum is `false` in both |
-| `getContractAddress`, `getCreateAddress`, `getCreate2Address` | [`Address.fromCreate({ from, nonce })`](/reference/primitives/address/#fromcreate), [`Address.fromCreate2({ from, salt, initCodeHash })`](/reference/primitives/address/#fromcreate2). A salt is 32 bytes: viem pads a shorter one |
-| `keccak256(hex)`, `keccak256(bytes)` | [`Hash.keccak256Hex(hex)`](/reference/primitives/hash/#keccak256hex), [`Hash.keccak256(bytes)`](/reference/primitives/hash/#keccak256) |
-| `keccak256(toBytes("Transfer(…)"))` | [`Hash.keccak256Utf8("Transfer(…)")`](/reference/primitives/hash/#keccak256utf8) |
-| `stringToHex`, `hexToString` | [`Hex.fromUtf8`](/reference/primitives/hex/#fromutf8), [`Hex.toUtf8`](/reference/primitives/hex/#toutf8). Bytes that are no text fail |
-| `toBytes(hex)`, `bytesToHex` | [`Hex.toBytes`](/reference/primitives/hex/#tobytes), [`Hex.fromBytes`](/reference/primitives/hex/#frombytes) |
-| `pad(hex, { size: 32 })`, with `dir: "right"` | [`Hex.padStart(hex, 32)`, `Hex.padEnd(hex, 32)`](/reference/primitives/hex/#padstart). A longer value is left as it is, where viem throws |
-| `slice(hex, 0, 4)`, `trim`, `concat`, `size` | [`Hex.slice(hex, 0, 4)`](/reference/primitives/hex/#slice), [`Hex.trimStart`, `Hex.trimEnd`](/reference/primitives/hex/#trimstart), [`Hex.concat`](/reference/primitives/hex/#concat), [`Hex.size`](/reference/primitives/hex/#size). A slice past the end is `"0x"`, where viem throws |
+| viem | ethect | What differs |
+| --- | --- | --- |
+| `parseUnits("1.5", 6)` | [`Amount.parse("1.5", 6)`](/reference/primitives/amount/#parse) | A digit too many or a minus sign fails. viem rounds the first and reads the second |
+| `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`3n * Amount.ether / 2n`](/reference/primitives/amount/#ether) |
+| `parseGwei("2")` | [`2n * Amount.gwei`](/reference/primitives/amount/#gwei) | For text a person typed, `Amount.parse(typed, 9)` |
+| `formatUnits(1500000n, 6)`, `formatEther(wei)` | [`Amount.format(1500000n, 6)`](/reference/primitives/amount/#format), `Amount.format(wei, 18)` | `{ digits: 2 }` keeps two digits, and never rounds up |
+| `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) | |
+| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/) | From `@ethect/core/ens` |
+| `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) | |
+| `getAddress(text)`, for an address in your source | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) | Both throw. ethect gives the lowercase form, and refuses a wrong checksum, which viem corrects |
+| `getAddress(text)`, for one you were given | [`Address.make(text)`](/reference/primitives/address/#make) | A failure, and no throw |
+| `getAddress(address)`, for display | [`Address.checksum`](/reference/primitives/address/#checksum) | |
+| `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress) | A mixed-case address with a wrong checksum is `false` in both |
+| `getContractAddress`, `getCreateAddress` | [`Address.fromCreate({ from, nonce })`](/reference/primitives/address/#fromcreate) | The nonce is a `number` |
+| `getCreate2Address` | [`Address.fromCreate2({ from, salt, initCodeHash })`](/reference/primitives/address/#fromcreate2) | A salt is 32 bytes. viem pads a shorter one |
+| `keccak256(hex)` | [`Hash.keccak256Hex(hex)`](/reference/primitives/hash/#keccak256hex) | |
+| `keccak256(bytes)` | [`Hash.keccak256(bytes)`](/reference/primitives/hash/#keccak256) | |
+| `keccak256(toBytes("Transfer(…)"))` | [`Hash.keccak256Utf8("Transfer(…)")`](/reference/primitives/hash/#keccak256utf8) | |
+| `stringToHex`, `hexToString` | [`Hex.fromUtf8`](/reference/primitives/hex/#fromutf8), [`Hex.toUtf8`](/reference/primitives/hex/#toutf8) | Bytes that are not valid UTF-8 fail. viem replaces them |
+| `toBytes(hex)`, `bytesToHex` | [`Hex.toBytes`](/reference/primitives/hex/#tobytes), [`Hex.fromBytes`](/reference/primitives/hex/#frombytes) | |
+| `pad(hex, { size: 32 })`, with `dir: "right"` | [`Hex.padStart(hex, 32)`, `Hex.padEnd(hex, 32)`](/reference/primitives/hex/#padstart-and-padend) | A longer value is left as it is. viem throws |
+| `slice(hex, 0, 4)` | [`Hex.slice(hex, 0, 4)`](/reference/primitives/hex/#slice) | A start past the end gives `"0x"`. viem throws |
+| `trim(hex)`, with `dir: "right"` | [`Hex.trimStart(hex)`, `Hex.trimEnd(hex)`](/reference/primitives/hex/#trimstart-and-trimend) | Zeros alone give `"0x"`. viem gives `"0x00"` |
+| `concat([a, b])` | [`Hex.concat(a, b)`](/reference/primitives/hex/#concat) | |
+| `size(hex)` | [`Hex.size(hex)`](/reference/primitives/hex/#size) | |
 
-- **From ethers:** `parseUnits`, `formatUnits` and `parseEther` are the same rows.
+- **From ethers v6:** `parseUnits` and `parseEther` are `Amount.parse`, and both refuse a digit
+  too many. `formatUnits` is `Amount.format`, which writes `"1"` where ethers writes `"1.0"`.
   `solidityPacked` is `Abi.encodePacked`, `getCreateAddress` is `Address.fromCreate`, `id(text)`
-  is `Hash.keccak256Utf8`, and `zeroPadValue` is `Hex.padStart`. The names of ethers are from
-  memory.
+  is `Hash.keccak256Utf8`, and `zeroPadValue` is `Hex.padStart`.
 - **[Amounts and decimals](/guides/amounts/)** has fields, prices and thousands separators.
 - **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
 - **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and

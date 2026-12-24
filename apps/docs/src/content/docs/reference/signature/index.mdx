@@ -111,13 +111,13 @@ signed.
 
 It is not read as an EIP-2098 compact signature, which packs the parity in the first bit of
 `s`. Read that way, the 64 bytes of a KMS would recover the wrong address half the time, with
-no failure. Read a compact signature with [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact),
-and pass what it gives.
+no failure. Read a compact signature with
+[`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact), and pass what it gives.
 
 ## Failures
 
-`recover*`, `hash*`, `fromHex` and `fromCompact` fail with `Signature.Error`. It has a `message`, which says what was
-wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
+`recover*`, `hash*`, `fromHex` and `fromCompact` fail with `Signature.Error`. It has a
+`message`, which says what was wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
 
 ```ts {6-8}
 import { Effect } from "effect";

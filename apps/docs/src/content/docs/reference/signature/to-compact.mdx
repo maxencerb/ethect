@@ -10,20 +10,24 @@ takes a signature as `(bytes32 r, bytes32 vs)`.
 
 ## Usage
 
-```ts {7}
+```ts {10}
 import { Effect } from "effect";
-import { Hex, Signature, Signer } from "@ethect/core";
+import { Abi, Contract, Hex, Signature, Tx, type Address } from "@ethect/core";
 
-const signed = Effect.gen(function* () {
-  const signature = yield* Signer.signMessage("hello");
-  const parts = yield* Signature.fromHex(signature);
-  const compact = Signature.toCompact(parts);
-  return { r: Hex.slice(compact, 0, 32), vs: Hex.slice(compact, 32) };
-});
+const Forwarder = Contract.make(
+  Abi.parse(["function execute(bytes data, bytes32 r, bytes32 vs)"]),
+);
+
+const relay = (forwarder: Address.Address, data: Hex.Hex, signature: Hex.Hex) =>
+  Effect.gen(function* () {
+    const compact = Signature.toCompact(yield* Signature.fromHex(signature));
+    const [r, vs] = [Hex.slice(compact, 0, 32), Hex.slice(compact, 32)];
+    return yield* Forwarder(forwarder).execute(data, r, vs).pipe(Tx.send);
+  });
 ```
 
-The 65th byte of a signature says one bit: which of two keys signed. The first bit of `s` is
-always zero, so the compact form puts it there.
+The 65th byte holds one bit: which of two keys signed. ethect writes `s` in its lower form,
+whose first bit is always zero, so the compact form puts that bit there.
 
 ## Returns
 
@@ -81,5 +85,5 @@ The same as a `Result`, for code that is not inside an `Effect`.
 <Trace />
 
 <Requests>
-  <Request to="program">no request</Request>
+  <Request to="program">no request: 65 bytes written as 64, or read back</Request>
 </Requests>

@@ -37,8 +37,8 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`size`](#size) | function | The number of bytes a hex string represents. |
 | [`concat`](#concat) | function | Joins hex strings into one. |
 | [`slice`](#slice) | function | Takes some of the bytes. |
-| [`padStart`, `padEnd`](#padstart) | function | Fills with zero bytes, up to a size. |
-| [`trimStart`, `trimEnd`](#trimstart) | function | Removes the zero bytes of one side. |
+| [`padStart`, `padEnd`](#padstart-and-padend) | function | Fills with zero bytes, up to a size. |
+| [`trimStart`, `trimEnd`](#trimstart-and-trimend) | function | Removes the zero bytes of one side. |
 | [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
 | [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
 | [`InvalidHexError`](#invalidhexerror) | error | What `toBytes` and `toUtf8` fail with. |
@@ -226,8 +226,8 @@ const program = Effect.gen(function* () {
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Effect<string, Hex.InvalidHexError>`. Bytes that are no UTF-8 fail: no letter
-  is replaced by a mark.
+- **Returns:** `Effect<string, Hex.InvalidHexError>`. Bytes that are not valid UTF-8 fail.
+  They are never replaced by `�`.
 - **A `bytes32` that holds text** ends with zeros. Remove them first:
   `Hex.toUtf8(Hex.trimEnd(word))`.
 
@@ -284,7 +284,7 @@ const parts = (data: Hex.Hex) => ({
   the address in a topic.
 - **Returns:** `Hex.Hex`. There is no failure: past the end there is nothing, `"0x"`.
 
-## padStart
+## padStart and padEnd
 
 `Hex.padStart` puts zero bytes before a value, up to a size. `Hex.padEnd` puts them after.
 
@@ -298,7 +298,7 @@ const text = Hex.padEnd(Hex.fromUtf8("MKR"), 32); // "0x4d4b5200…00", as a tex
 - **Parameters:** `hex` (`Hex.Hex`), then `size` (`number`), in bytes.
 - **Returns:** `Hex.Hex`. A value that is as long, or longer, is given back as it is.
 
-## trimStart
+## trimStart and trimEnd
 
 `Hex.trimStart` removes the zero bytes a value starts with. `Hex.trimEnd` removes those it ends
 with.

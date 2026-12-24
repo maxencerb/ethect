@@ -44,10 +44,17 @@ const units = Amount.parse("0.25", 18).pipe(
 - **Parameters:** `text` (`string`), then `decimals` (`number`): those of the token, 18 for
   ether.
 - **Returns:** `Effect<bigint, Amount.AmountError>`.
-- **It reads** digits with one point at most, `"1."` and `".5"` included, and spaces around
-  them. Zeros at the end take no decimal: `"1.500"` is an amount of a token with one.
-- **It refuses** a sign, an exponent, a comma, `0x`, and a digit the token has no place for.
-  Nothing is rounded.
+
+| The person typed | `Amount.parse(typed, 6)` |
+| --- | --- |
+| `1.5`, `1.50`, or `1.5` with spaces around it | `1500000n` |
+| `1.` and `.5` | `1000000n` and `500000n` |
+| nothing, or spaces | fails: `"Empty"` |
+| `abc`, `1,5`, `1e6`, `0x10` | fails: `"NotANumber"` |
+| `-1` | fails: `"Negative"` |
+| `1.1234567` | fails: `"TooManyDecimals"` |
+
+Nothing is rounded. Zeros at the end do not count: `"1.500"` is read for a token with 1 decimal.
 
 ## parseResult
 
@@ -113,8 +120,8 @@ const fees = Tx.fields({
 
 ## maxUint256
 
-The largest `uint256`, as Solidity's `type(uint256).max`. As an allowance it means no limit for
-most tokens: see [An allowance without a limit](/guides/amounts/#an-allowance-without-a-limit).
+The largest `uint256`, as Solidity's `type(uint256).max`. As an allowance it never runs out in
+practice: see [An allowance without a limit](/guides/amounts/#an-allowance-without-a-limit).
 
 ## AmountError
 
@@ -140,6 +147,6 @@ Expected 6 decimals at most, got 1.1234567
 
 - **`format` then `parse` gives the same units back**, for every amount that is not negative,
   when `digits` is not set.
-- **Decimals are a count**, from 0 to 255, as the `uint8` a token answers. A number that is no
-  such count is read as 0: a negative one, a fraction, `NaN`. One above 255 is read as 255.
+- **Decimals are a count**, from 0 to 255, as the `uint8` a token answers. Anything else is not
+  refused: a negative number, a fraction or `NaN` is read as 0, and a number above 255 as 255.
 - **No service and no request.** Arithmetic on a `bigint`.

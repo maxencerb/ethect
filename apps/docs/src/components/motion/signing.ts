@@ -1591,7 +1591,7 @@ export const signing = {
           ["Program", "Read the text as its UTF-8 bytes, here 11.", "11 bytes"],
           [
             "Program",
-            "Put `Ethereum Signed Message` and the number of bytes before them, so a signed message is never a transaction.",
+            "Put `\\x19Ethereum Signed Message:\\n` and the number of bytes before them. No transaction starts this way.",
             "EIP-191 prefix",
           ],
           ["Program", "Hash the whole with Keccak-256. The key signs these 32 bytes.", "Digest"],
@@ -1787,7 +1787,7 @@ export const signing = {
     paths: [
       {
         label: "Write",
-        summary: "Put the parity in the first bit of s, which is always free.",
+        summary: "Put the parity in the first bit of `s`, free once `s` is low.",
         demo: {
           api: "Signature.toCompact(signature)",
           moves: [

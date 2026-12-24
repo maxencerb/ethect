@@ -112,8 +112,9 @@ layer. These five belong to the base. The main APIs have their own, such as `TxR
 
 `AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
-message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.AmountError` are not: they are what parsing a person's input fails with, and a program
-that only parses ships nothing of Schema. `AnvilError` is not either: it is for tests, and what
+message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.AmountError` are not:
+they are what parsing a person's input fails with, and a program that only parses ships nothing
+of Schema. `AnvilError` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
 The one function that throws is

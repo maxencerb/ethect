@@ -8,7 +8,7 @@ it to compute a hash that a contract computes from packed values.
 
 ## Usage
 
-```ts {8}
+```ts {7}
 import { Effect } from "effect";
 import { Abi, Hash, type Address } from "@ethect/core";
 
@@ -20,8 +20,8 @@ const leaf = (account: Address.Address, amount: bigint) =>
   });
 ```
 
-Check how the contract makes its leaves. Many hash `abi.encode` twice instead, which is
-[`Abi.encode`](/reference/abi/encode/): OpenZeppelin's `StandardMerkleTree` does.
+Check how the contract makes its leaves. Many use `abi.encode` and hash the result twice, as
+OpenZeppelin's `StandardMerkleTree` does. For those, use [`Abi.encode`](/reference/abi/encode/).
 
 ### What each type takes
 
@@ -72,7 +72,7 @@ What `T` is for each type is in [this table](/reference/abi/types/#what-each-typ
 ## Behavior
 
 - **Two lists of values can give the same bytes.** Nothing says where a value ends: `("a", "bc")`
-  and `("ab", "c")` are packed alike, and hash alike. Do not hash two values of no fixed size
+  and `("ab", "c")` are packed alike, and hash alike. Do not hash two strings, or two `bytes`,
   side by side.
 - **There is no way back.** For the same reason, packed bytes cannot be decoded.
 - **What Solidity does not pack is refused:** a struct or a tuple, and an array of strings, of

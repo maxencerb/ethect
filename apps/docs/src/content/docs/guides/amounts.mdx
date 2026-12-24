@@ -24,7 +24,7 @@ export const pay = (token: Address.Address, to: Address.Address, typed: string) 
     // "1.5" at 6 decimals is 1500000n
     const amount = yield* Amount.parse(typed, decimals);
     if (amount > balance) {
-      return `You hold ${Amount.format(balance, decimals, { digits: 4 })} only`;
+      return `You only hold ${Amount.format(balance, decimals, { digits: 4 })}`;
     }
     const { blockNumber } = yield* Erc20(token).transfer(to, amount).pipe(Tx.send);
     return `Sent ${Amount.format(amount, decimals)} in block ${blockNumber}`;
@@ -63,75 +63,54 @@ An amount of ether that a person types has 18 decimals: `Amount.parse(typed, 18)
 an `AmountError`. Its `message` can go beside the field, and its `reason` is for words of your
 own.
 
-```ts {6}
+```ts {6-10}
 import { Effect } from "effect";
 import { Amount } from "@ethect/core";
 
-const units = (typed: string) =>
-  Amount.parse(typed, 6).pipe(
-    Effect.catchTag("AmountError", (error) =>
-      error.reason === "Empty" ? Effect.succeed(0n) : Effect.fail(error),
+const units = (typed: string, decimals: number) =>
+  Amount.parse(typed, decimals).pipe(
+    Effect.mapError(({ reason }) =>
+      reason === "TooManyDecimals"
+        ? `This token has ${decimals} decimals`
+        : "Enter an amount, such as 1250.5",
     ),
   );
 ```
 
 | The person typed | `Amount.parse(typed, 6)` |
 | --- | --- |
-| `1.5`, ` 1.5 `, `1.50` | `1500000n` |
+| `1.5`, `1.50`, or `1.5` with spaces around it | `1500000n` |
 | `1.` and `.5` | `1000000n` and `500000n` |
 | nothing, or spaces | fails: `"Empty"` |
 | `abc`, `1,5`, `1e6`, `0x10` | fails: `"NotANumber"` |
 | `-1` | fails: `"Negative"` |
 | `1.1234567` | fails: `"TooManyDecimals"`, since USDC has 6 |
 
-A comma is refused because it means two things: `1,500` is one and a half in some languages,
-and fifteen hundred in others.
+A comma is refused because it means two things: `1,500` is 1.5 in French and 1500 in English.
+If your app knows the language is one that writes 1,5, replace it first:
+`Amount.parse(typed.replace(",", "."), 6)`.
 
-### At each key
+### While a person types
 
 `Amount.parseResult` is the same function outside an `Effect`. A form calls it while a person
 types.
 
-```tsx title="AmountField.tsx" {6,11}
+```tsx title="AmountField.tsx" {6,12}
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 
 type Props = { typed: string; decimals: number; onType: (text: string) => void };
 export function AmountField({ typed, decimals, onType }: Props) {
   const amount = Amount.parseResult(typed, decimals);
+  const error = Result.isFailure(amount) ? amount.failure : undefined;
   return (
     <label>
       Amount
       <input inputMode="decimal" value={typed} onChange={(event) => onType(event.target.value)} />
-      {Result.isFailure(amount) && amount.failure.reason !== "Empty" && amount.failure.message}
+      {error && error.reason !== "Empty" && error.message}
     </label>
   );
 }
-```
-
-### In a Schema
-
-A form or a request that is decoded with a Schema reads the amount there.
-
-```ts {8,10}
-import { Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
-import { Amount } from "@ethect/core";
-
-const Usdc = Schema.String.pipe(
-  Schema.decodeTo(
-    Schema.BigInt,
-    SchemaTransformation.transformEffect({
-      decode: (text: string) =>
-        Effect.mapError(
-          Amount.parse(text, 6),
-          ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
-        ),
-      encode: (units: bigint) => Effect.succeed(Amount.format(units, 6)),
-    }),
-  ),
-);
-
-const Transfer = Schema.Struct({ to: Schema.String, amount: Usdc });
 ```
 
 ## What you show
@@ -167,6 +146,31 @@ const shown = english.format(Amount.format(balance, 6)); // "1,234,567.891"
 Keep `roundingMode: "trunc"`: by default it rounds, up as well as down. The types are those of
 `"lib": ["ES2023"]` in your `tsconfig.json`.
 
+## In a Schema
+
+A form or a request that is decoded with a Schema reads the amount there.
+
+```ts {8,10}
+import { Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
+import { Address, Amount } from "@ethect/core";
+
+const Usdc = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.BigInt,
+    SchemaTransformation.transformEffect({
+      decode: (text: string) =>
+        Effect.mapError(
+          Amount.parse(text, 6),
+          ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
+        ),
+      encode: (units: bigint) => Effect.succeed(Amount.format(units, 6)),
+    }),
+  ),
+);
+
+const Transfer = Schema.Struct({ to: Address.schema, amount: Usdc });
+```
+
 ## Prices
 
 A price is an integer with decimals too. The product of two such integers has the decimals of
@@ -175,33 +179,39 @@ both, so a value in dollars needs no other type.
 ```ts {5}
 import { Amount } from "@ethect/core";
 
-// 1.5 ether, at 2,512.34 dollars: a Chainlink feed has 8 decimals
-const value = (3n * Amount.ether) / 2n * 251_234_000_000n;
-const dollars = Amount.format(value, 18 + 8, { digits: 2 }); // "3768.51"
+// a Chainlink price has 8 decimals: 2,512.34 dollars is 251_234_000_000n
+const inDollars = (wei: bigint, price: bigint) =>
+  Amount.format(wei * price, 18 + 8, { digits: 2 });
+
+const dollars = inDollars(1_500_000_000_000_000_000n, 251_234_000_000n); // "3768.51"
 ```
 
 For a division, a percentage or a sum of tokens with different decimals, use the `BigDecimal`
 of Effect. It keeps the decimals of each number for you.
 
-```ts {4-5}
-import { BigDecimal } from "effect";
+```ts {6-8}
+import { BigDecimal, Option } from "effect";
+import { Amount } from "@ethect/core";
 
-// how much of the supply a holder has: two amounts, each with its own decimals
-const share = (held: BigDecimal.BigDecimal, supply: BigDecimal.BigDecimal) =>
-  BigDecimal.divide(held, supply);
+// what a swap paid for one ether, in USDC: 6 decimals over 18
+const price = (usdc: bigint, weth: bigint) =>
+  BigDecimal.divide(BigDecimal.make(usdc, 6), BigDecimal.make(weth, 18)).pipe(
+    Option.map((price) => BigDecimal.round(price, { scale: 2, mode: "floor" })),
+    Option.map(BigDecimal.format),
+  );
 
-const half = share(BigDecimal.make(1_500_000n, 6), BigDecimal.make(3n * 10n ** 18n, 18));
+const paid = price(5_024_680_000n, 2n * Amount.ether); // Option.some("2512.34")
 ```
 
-`BigDecimal.divide` gives an `Option`: there is no answer when the supply is zero.
-`BigDecimal.format` writes an exponent once a number has sixteen digits after the point, such
-as `1e-18`. Round first, with `BigDecimal.round`.
+`BigDecimal.divide` gives an `Option`: none when you divide by zero. Round before you format:
+with sixteen digits or more after the point, `BigDecimal.format` writes an exponent, such as
+`1e-18`.
 
 ## An allowance without a limit
 
-`Amount.maxUint256` is `type(uint256).max`. Most tokens never lower an allowance of that size,
-so a contract that has it can move everything you hold, for as long as you do not revoke it.
-Approve the amount you need when you can.
+`Amount.maxUint256` is `type(uint256).max`. An allowance of that size never runs out in
+practice, so a contract that has it can move everything you hold until you revoke it. Approve
+the amount you need when you can.
 
 ```ts {4}
 import { Amount, Erc20, Tx, type Address } from "@ethect/core";
@@ -228,6 +238,7 @@ two lines that reach a node.
   </Phase>
 </Requests>
 
+- The decimals are kept: the next `pay` for this token asks for the balance alone.
 - A `uint256` of a contract is a `bigint` in both directions: an argument, and a result.
 - [`Call.all`](/reference/call/all/) and [`Tx.send`](/reference/tx/send/) have the requests.
 - [`Amount`](/reference/primitives/amount/) has every function of the module.

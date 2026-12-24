@@ -82,7 +82,7 @@ export PRIVATE_KEY=<the first private key anvil printed>
 ```ts title="send.ts" {11,16-20}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Amount, Call, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
 // anvil's second account
@@ -90,7 +90,7 @@ const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const send = Effect.gen(function* () {
   // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send({ to: TO, value: 10n ** 18n });
+  const receipt = yield* Tx.send({ to: TO, value: Amount.ether });
   return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
 });
 

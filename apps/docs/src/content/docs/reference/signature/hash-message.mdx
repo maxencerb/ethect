@@ -6,25 +6,22 @@ description: The digest of a message as a wallet signs it, and Signature.hashTyp
 import { Request, Requests, Trace } from '~/components/docs';
 
 The digest of a message, as [`Signer.signMessage`](/reference/signer/sign-message/) and a
-wallet's `personal_sign` sign it (EIP-191). Use it for a contract that takes a digest, such as
-`isValidSignature(bytes32 hash, bytes signature)`.
+wallet's `personal_sign` sign it (EIP-191). Use it for a contract that takes the digest, and
+checks the signature itself.
 
 ## Usage
 
-```ts {11}
+```ts {9}
 import { Effect } from "effect";
-import { Abi, Contract, Signature, type Address, type Hex } from "@ethect/core";
+import { Abi, Contract, Signature, Tx, type Address, type Hex } from "@ethect/core";
 
-const Account = Contract.make(
-  Abi.parse(["function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)"]),
-);
+const Drop = Contract.make(Abi.parse(["function claim(bytes32 digest, bytes signature)"]));
 
-const accepts = (account: Address.Address, message: string, signature: Hex.Hex) =>
+const claim = (drop: Address.Address, message: string, signature: Hex.Hex) =>
   Effect.gen(function* () {
     // the 32 bytes the key signed, not the hash of the text alone
     const digest = yield* Signature.hashMessage(message);
-    const answer = yield* Account(account).isValidSignature(digest, signature);
-    return answer === "0x1626ba7e";
+    return yield* Drop(drop).claim(digest, signature).pipe(Tx.send);
   });
 ```
 
@@ -47,13 +44,20 @@ bytes.
 ## hashTypedData
 
 The digest of typed data, as [`Signer.signTypedData`](/reference/signer/sign-typed-data/) and
-`eth_signTypedData_v4` sign it (EIP-712): what a contract calls `_hashTypedDataV4(structHash)`.
+`eth_signTypedData_v4` sign it (EIP-712): what a contract calls `_hashTypedDataV4(structHash)`. An
+owner of a Safe approves a transaction by its digest:
 
-```ts {4}
-import { Signature, type Signer } from "@ethect/core";
+```ts {8}
+import { Effect } from "effect";
+import { Abi, Contract, Signature, Tx, type Address, type Signer } from "@ethect/core";
 
-const permit = (data: Signer.TypedData) =>
-  Signature.hashTypedData(data);
+const Safe = Contract.make(Abi.parse(["function approveHash(bytes32 hashToApprove)"]));
+
+const approve = (safe: Address.Address, transaction: Signer.TypedData) =>
+  Effect.gen(function* () {
+    const digest = yield* Signature.hashTypedData(transaction);
+    return yield* Safe(safe).approveHash(digest).pipe(Tx.send);
+  });
 ```
 
 - **Parameters:** `data` ([`Signer.TypedData`](/reference/signer/sign-typed-data/)).
@@ -71,5 +75,5 @@ const permit = (data: Signer.TypedData) =>
 <Trace />
 
 <Requests>
-  <Request to="program">no request</Request>
+  <Request to="program">no request: the EIP-191 prefix, then Keccak-256</Request>
 </Requests>
