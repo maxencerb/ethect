@@ -9,6 +9,6 @@ export const polygon: Chain.Chain = Chain.make({
   nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
   rpc: { http: ["https://polygon.drpc.org"] },
   explorers: [{ name: "PolygonScan", url: "https://polygonscan.com" }],
-  blockTime: Duration.seconds(2),
+  blockTime: Duration.millis(1500),
   contracts: { multicall3: multicall3(25_770_160n) },
 });

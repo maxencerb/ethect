@@ -144,7 +144,7 @@ export const status = {
   ],
   lacks: [
     "No React package or WalletConnect connector. Supply your own provider.",
-    "Ten chains ship with the package. Define another with Chain.make.",
+    "Not every chain ships with the package. Define another with Chain.make.",
     "No automatic retries. Apply a retry policy to the reads that need one.",
   ],
 } as const;

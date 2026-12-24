@@ -80,7 +80,7 @@ else is installed with it.
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Amount`](/reference/primitives/amount/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
 | Seed phrases | `@ethect/core/mnemonic` | [`Mnemonic`](/reference/mnemonic/), and [ten word lists](/reference/mnemonic/#the-word-lists), each an import of its own |
-| Chains | `@ethect/core/chains` | [ten chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
+| Chains | `@ethect/core/chains` | [more than thirty chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
 | Sign in with Ethereum | `@ethect/core/siwe` | [`Siwe`](/reference/siwe/), for the browser and for the server, and [`Recap`](/reference/siwe/recap/) |
 | JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
@@ -97,7 +97,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | --- | --- |
 | a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
-| every chain | [`@ethect/core/chains`](/reference/chains/) has ten. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
+| every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | blob and EIP-7702 transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | automatic retries and timeouts | `Effect.retry` and `Effect.timeout` on the call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
 | account abstraction, OP Stack and ZKsync extensions | none |
