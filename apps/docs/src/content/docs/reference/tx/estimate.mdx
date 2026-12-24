@@ -89,9 +89,10 @@ account has.
 
 ### A batch from a key
 
-A key with [`Delegation.batching`](/reference/delegation/batching/) sends several calls as one
-transaction. `Tx.estimate(calls)` prices one transaction for each. The price of the batch is that of
-the one call it makes: the account calls itself, with the calls in the data.
+`fee` above is for one transaction per call, which is how a key alone sends them. A key with
+[`Delegation.batching`](/reference/delegation/batching/) sends several calls as one transaction, and
+its price is another one. Price the one call it makes: the account calls itself, with the calls in
+the data.
 
 ```ts {6-9}
 import { Effect } from "effect";

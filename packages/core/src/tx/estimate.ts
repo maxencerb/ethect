@@ -78,7 +78,8 @@ const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market)
  * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
  * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
- * calls is in neither.
+ * calls is in neither. Several calls are priced as a transaction each. For a batch from a key, price
+ * the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
  *
  * The sender is `from`, else the one of `Tx.from`, else the zero address. The `fields` that are
  * set are kept, and the node says the rest.
