@@ -159,7 +159,7 @@ counted with that limit, and one that is too low is found in its block.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `call` says which, `reason` is typed |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"gas"` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"gas"` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing |
 | [`Signer.Error`](/reference/signer/#failures) | `"InsufficientFunds"` | the account cannot pay, on a node that takes no override |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or did not answer |

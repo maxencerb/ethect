@@ -115,8 +115,8 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
 nonce, gas, fees. What is set is not estimated. A `gas` that is left out is the estimate and
-[a fifth more](/reference/tx/gas-margin/) with a key, and the wallet's own choice with a wallet. One set for every transaction, or a list with one
-set per call. Also a key of `Tx.submit`, and of
+[a fifth more](/reference/tx/gas-margin/) with a key, and the wallet's own choice with a wallet.
+One set for every transaction, or a list with one set per call. Also a key of `Tx.submit`, and of
 [`Signer.signTransaction`](/reference/signer/sign-transaction/).
 
 ```ts {5}

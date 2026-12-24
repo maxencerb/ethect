@@ -117,7 +117,7 @@ A call reverted: in its block, or before anything was sent.
 | `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
-| `outOfGas` | `true`, optional | it was mined and used its whole gas limit: [it ran out of gas](#out-of-gas) |
+| `outOfGas` | `true`, optional | it was mined and [ran out of gas](#out-of-gas) |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a simulated call that failed and did not revert, such as one that ran out of gas |
 | `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
 
@@ -166,15 +166,16 @@ The call at index 1 reverted: Reverted without data (the node said: out of gas)
 
 ### Out of gas
 
-A transaction that is mined, fails, and used all the gas it was given ran out of it. `outOfGas`
-is then `true`, and the `message` says it:
+A transaction that is mined and fails is run again, on the block before its own. When it fails with
+the gas it had, and passes with more, it ran out of gas. `outOfGas` is then `true`, and the
+`message` says what to do:
 
 ```text
-The call at index 0 reverted: it ran out of gas, its transaction used its whole limit
+The call at index 0 reverted: it ran out of gas. Send it with more: its `gas`, or `Tx.GasMargin`
 ```
 
-Send it again: the estimate is made anew. When it happens often, raise
-[`Tx.GasMargin`](/reference/tx/gas-margin/).
+Send it again: the estimate is made anew. If you set `gas`, raise it first: the same limit runs out
+again. When it happens often, raise [`Tx.GasMargin`](/reference/tx/gas-margin/).
 
 ```ts {6-7}
 import { Effect } from "effect";
@@ -187,15 +188,17 @@ const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =
   }));
 ```
 
-- **`reason` is what the call reverts with when it is run again**, on the block before its own.
-  That is most often nothing: a transaction that runs out of gas gives no revert data. When it
-  is something, the `message` ends with it.
-- **A call inside the transaction can run out alone.** The contract that made it then reverts
-  with gas left: that is a revert, with the reason the contract gives.
-- **Contracts from before Solidity 0.8 use all their gas when an `assert` fails.** It is said the
-  same way.
-- **It is never said on Monad.** A receipt there gives the limit as the gas used, whatever the
-  transaction did.
+- **`reason` is then a revert with no data.** A transaction that runs out of gas gives none.
+- **A revert with a reason is that reason.** A contract may give one of its own when a call it
+  made ran out of gas: `outOfGas` is not set.
+- **An `assert` that fails is a revert like any other.** Contracts from before Solidity 0.8 use all
+  their gas for it, and so does any invalid opcode. With more gas they fail again.
+- **When it passes on the block before, its receipt says it.** What came first in its own block made
+  the call cost more. It ran out of gas when it used its whole limit.
+- **A proxy hides that last case.** When the contract behind it runs out, a proxy such as USDC's
+  reverts with gas left and no data: `outOfGas` is not set. On Monad it is not set either, since a
+  receipt there gives the limit as the gas used, whatever the transaction did.
+- **A node that no longer has that block cannot tell**, and nothing is said.
 
 ### Tx.Reverted.schema
 
@@ -298,7 +301,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
 | `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
-| `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
+| `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1`, or gives the limit as what was used, on Monad | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 

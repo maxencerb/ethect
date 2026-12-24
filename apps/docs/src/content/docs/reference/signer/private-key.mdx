@@ -150,7 +150,7 @@ once.
 | `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap. Or `status`: a local signer gives no handle |
 | `Tx.Unsupported` | `"atomic"` | several calls that must succeed or fail as one |
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability asked for without `optional` |
-| `Tx.Unsupported` | `"gas"` | several calls with no gas set, on a node that has no `eth_simulateV1` |
+| `Tx.Unsupported` | `"gas"` | several calls with no gas set, on a node that has no `eth_simulateV1`, or on Monad |
 | `Tx.Unsupported` | `"signing"` | a transaction type this library does not serialise: `eip4844`, `eip7702` |
 | `Signer.Estimate.Reverted` | | a call would revert: nothing was sent. `call` is its index, `data` what it reverted with |
 | `Tx.Partial` | | a call after the first was refused. `sent` holds what went out |
@@ -168,13 +168,13 @@ Signing happens in the process. Everything else is asked of the `Transport` in c
   <Phase when="`submit({ calls, from, chainId, fields })`">
     <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
     <Case when="the fees, unless set: one estimate for all the calls">
-      <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction. And its gas limit, which no transaction goes above</Request>
+      <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction. And its gas limit, which bounds the margin. Read for that too when the fees are set</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
       <Case when="a node without that method">`eth_gasPrice` less the base fee, and never less than zero</Case>
     </Case>
     <Case when="the gas, unless set">
       <Case when="one call">
-        <Request to="node" method="eth_estimateGas">and a fifth more. A plain transfer keeps its 21,000</Request>
+        <Request to="node" method="eth_estimateGas">and a fifth more. A plain transfer estimated at 21,000 keeps it</Request>
       </Case>
       <Case when="several">
         <Request to="node" method="eth_simulateV1">of the sequence: what each call used, and half as much again</Request>

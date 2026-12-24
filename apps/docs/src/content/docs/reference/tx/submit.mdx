@@ -261,7 +261,7 @@ optional, and one left `undefined` is not set.
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | calls that take more than one signature. Or what [the signer](/reference/signer/wallet/#errors) refuses as one |
 | `Tx.Unsupported` | `"upgradeRejected"` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `"capability"` | the signer lacks a capability that is not `optional` |
-| `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1` |
+| `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1`, or Monad |
 | `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out |
