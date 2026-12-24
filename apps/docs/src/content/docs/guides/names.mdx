@@ -118,6 +118,7 @@ A lookup fails only when something went wrong. A name that points nowhere is an 
 | a name nobody registered | gives `Option.none()` | This name has no address |
 | a name with no address record | gives `Option.none()` | This name has no address |
 | `vitalik .eth`, with a space | fails with `EnsError` `"InvalidName"`: nothing is sent | Not a valid name: … |
+| a private key, by mistake | fails with `EnsError` `"InvalidName"`: nothing is sent | Not a valid name: … |
 | a name whose gateway is down | fails with `EnsError` `"Gateway"` | Try again later |
 | any name, and your node is down | fails with `TransportError` | whatever your app says then |
 

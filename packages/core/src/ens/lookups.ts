@@ -45,10 +45,23 @@ export const answered = <A>(
     AbiError: ({ message }) => Effect.fail(resolver(message)),
   });
 
-/** The name as ENSIP-15 spells it, or why it has no spelling. */
+/** A private key where a name goes: the whole of what was typed, once normalised. */
+const KEY = /^(?:0x)?[0-9a-f]{64}$/;
+
+const NO_NAME = "64 hex digits, which may be a private key. Nothing was sent";
+
+/**
+ * The name as ENSIP-15 spells it, or why it has no spelling. Every name that is asked about goes
+ * through here: a name is sent to the node as it is written, so a private key is no name.
+ */
 export const normalized = (name: string): Effect.Effect<string, EnsError> =>
-  Effect.fromResult(
-    Result.mapError(normalize(name), (reason) => invalidName(`Not a valid name: ${reason}`)),
+  normalize(name).pipe(
+    Result.filterOrFail(
+      (normal) => !KEY.test(normal),
+      () => NO_NAME,
+    ),
+    Result.mapError((reason) => invalidName(`Not a valid name: ${reason}`)),
+    Effect.fromResult,
   );
 
 /** The coin type of Ethereum (SLIP-44). */

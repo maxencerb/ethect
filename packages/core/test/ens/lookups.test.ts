@@ -341,6 +341,51 @@ describe("what cannot be asked, and what misbehaves", () => {
     }),
   );
 
+  it.effect("64 hex digits are refused as a private key, not quoted, and nothing is read", () =>
+    Effect.gen(function* () {
+      const key = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+      // the letters of full width are normalised to those of a key
+      const wide = String.fromCodePoint(0xff41, 0xff43) + key.slice(2);
+      for (const typed of [key, `0x${key}`, `0X${key.toUpperCase()}`, wide]) {
+        for (const effect of [
+          Ens.address(typed),
+          Ens.address(typed, { chainId: 8453 }),
+          Ens.text(typed, "url"),
+          Ens.avatar(typed),
+          Ens.resolver(typed),
+          Ens.records(typed),
+          Ens.normalize(typed),
+          Ens.namehash(typed),
+        ]) {
+          const { result, requests } = yield* lookup<unknown, unknown>(effect, () =>
+            Names.resolved(address(VITALIK)),
+          );
+          assert.deepStrictEqual(requests, []);
+          assert.strictEqual(result._tag, "Failure");
+          const error = (result as { failure: Ens.Error }).failure;
+          assert.strictEqual(error.reason, "InvalidName");
+          assert.strictEqual(
+            error.message,
+            "Not a valid name: 64 hex digits, which may be a private key. Nothing was sent",
+          );
+        }
+      }
+    }),
+  );
+
+  it.effect("64 hex digits before a dot are a name, and so is one digit more or less", () =>
+    Effect.gen(function* () {
+      const digits = "ac09".repeat(16);
+      for (const typed of [`${digits}.eth`, `0x${digits}.eth`, digits.slice(1), `${digits}a`]) {
+        const { result, requests } = yield* lookup(Ens.address(typed), () =>
+          Names.resolved(address(VITALIK)),
+        );
+        assert.deepStrictEqual(result, Result.succeed(Option.some(VITALIK)));
+        assert.lengthOf(requests, 1);
+      }
+    }),
+  );
+
   it.effect("a key that is no text cannot be asked for: nothing is read", () =>
     Effect.gen(function* () {
       const { result, requests } = yield* lookup(Ens.text("a.eth", 5 as never), () =>
