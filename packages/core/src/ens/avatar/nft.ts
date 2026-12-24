@@ -8,7 +8,7 @@ import * as Abi from "../../abi/Abi.ts";
 import * as Fn from "../../contract/Fn.ts";
 import type { _ } from "../../internal/names.ts";
 import * as Address from "../../primitives/Address.ts";
-import { type Http, jsonOf, send } from "../../call/ccip/http.ts";
+import { type Http, jsonOf, send } from "../../internal/http.ts";
 import type { Resolving } from "../resolving.ts";
 import { imageAt, type Located, locate } from "./uri.ts";
 

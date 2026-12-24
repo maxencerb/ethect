@@ -10,7 +10,7 @@ import * as Abi from "../../abi/Abi.ts";
 import * as Err from "../../contract/Err.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { ask, broken, isRefusal, type Query, unanswered, type Unanswered } from "./gateway.ts";
-import type { Http } from "./http.ts";
+import type { Http } from "../../internal/http.ts";
 
 /**
  * Named as the gateway of a lookup: it says the client answers the batch itself, by asking each

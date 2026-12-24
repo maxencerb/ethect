@@ -4,7 +4,7 @@ import type * as Transport from "../transport/service.ts";
 import { image } from "./avatar/nft.ts";
 import { imageAt } from "./avatar/uri.ts";
 import type { EnsError } from "./errors.ts";
-import { within } from "../call/ccip/http.ts";
+import { within } from "../internal/http.ts";
 import { text } from "./lookups.ts";
 import type { Resolving } from "./resolving.ts";
 

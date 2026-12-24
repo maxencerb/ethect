@@ -3,7 +3,7 @@ import { Effect, Predicate, Result } from "effect";
 import type { Reason } from "../../errors/TransportError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { type Http, jsonOf, send } from "./http.ts";
+import { type Http, jsonOf, send } from "../../internal/http.ts";
 
 /** What a contract asks of gateways: who asks, where, and what. */
 export interface Query {

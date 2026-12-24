@@ -16,7 +16,7 @@ import type * as Transport from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import * as Batch from "./batch.ts";
 import { ask, broken, type Unanswered } from "./gateway.ts";
-import { type Http, within } from "./http.ts";
+import { type Http, within } from "../../internal/http.ts";
 
 /** What a contract reverts with to say: ask these servers, then call me back. */
 class OffchainLookup extends Err.make("OffchainLookup", {
