@@ -375,6 +375,57 @@ anvil("TestWallet like Rabby", (it) => {
   );
 });
 
+anvil("TestWallet: the permissions of each wallet", (it) => {
+  const named = [{ parentCapability: "eth_accounts" }];
+  const eth_accounts = [{ eth_accounts: {} }];
+
+  it.effect("Rabby names the method, and asks nothing of a page it knows", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const prompts: Array<string> = [];
+      const approve = ({ method }: { readonly method: string }) => prompts.push(method) > 0;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby, approve });
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), named);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_requestPermissions", eth_accounts), named);
+      assert.deepStrictEqual(prompts, []);
+      yield* ask(wallet, "wallet_revokePermissions", eth_accounts);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), []);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_requestPermissions", eth_accounts), named);
+      assert.deepStrictEqual(prompts, ["wallet_requestPermissions"]);
+    }),
+  );
+
+  it.effect("Ambire lists those a page asked for, and asks nothing of a page it knows", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        like: ambire,
+        approve: () => false,
+      });
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), []);
+      const given = yield* ask(wallet, "wallet_requestPermissions", eth_accounts);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), given);
+      yield* ask(wallet, "wallet_revokePermissions", eth_accounts);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), []);
+      assert.deepStrictEqual(yield* ask(wallet, "eth_accounts", []), []);
+    }),
+  );
+
+  it.effect("Rainbow has one of the three, and answers an error once it did it", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rainbow });
+      for (const method of ["wallet_getPermissions", "wallet_requestPermissions"]) {
+        assert.strictEqual((yield* refusal(wallet, method, eth_accounts)).code, -32004);
+      }
+      const revoked = yield* refusal(wallet, "wallet_revokePermissions", eth_accounts);
+      assert.deepStrictEqual(revoked, { code: -32603, message: "next" });
+      assert.deepStrictEqual(yield* ask(wallet, "eth_accounts", []), []);
+    }),
+  );
+});
+
 anvil("TestWallet: silent methods", (it) => {
   it.effect("takes them and answers none until unlocked, and everything else meanwhile", () =>
     Effect.gen(function* () {

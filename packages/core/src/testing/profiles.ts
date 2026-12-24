@@ -56,6 +56,8 @@ export const profiles: {
       // a transaction from an account the app names, or none: no `from`, no account
       `${AMBIRE_COMMON}/src/controllers/requests/requests.ts#L2561`,
       `${AMBIRE_COMMON}/src/controllers/requests/requests.ts#L2636-L2665`,
+      // permissions: asked for without a prompt, and listed only once they were
+      `${AMBIRE}/src/common/modules/provider/ProviderController.ts#L1008-L1102`,
       // locked: a request waits for the password (what `silent` is for)
       `${AMBIRE}/src/common/modules/provider/rpcFlow.ts#L46-L78`,
     ],
@@ -81,6 +83,8 @@ export const profiles: {
       // wallet_sendCalls: version, chainId, calls, from and atomicRequired, or -32602
       `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L612-L637`,
       `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L516-L558`,
+      // wallet_revokePermissions: done, then an error. The two others have no handler
+      `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L790-L799`,
       // METHOD_NOT_SUPPORTED is -32004
       `${RAINBOW_PROVIDER}/src/references/errorCodes.ts#L39-L42`,
       // an account it cannot delegate: -32004, for wallet_getCapabilities and wallet_sendCalls
@@ -95,8 +99,8 @@ export const profiles: {
     sources: [
       // a method with no handler, other than eth_*: -32601
       `${RABBY}/src/background/controller/provider/rpcFlow.ts#L67-L92`,
-      // the wallet_* handlers: none of EIP-5792
-      `${RABBY}/src/background/controller/provider/controller.ts#L1645-L1830`,
+      // the wallet_* handlers: none of EIP-5792, and permissions that only name their method
+      `${RABBY}/src/background/controller/provider/controller.ts#L1645-L1839`,
     ],
   },
 };
