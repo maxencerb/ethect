@@ -61,7 +61,9 @@ const errorData = ({ reason }: Unanswered): Effect.Effect<Hex.Hex> =>
 /** What a batch gateway would answer. */
 export interface Answered {
   readonly response: Hex.Hex;
-  /** Why each query got no answer from its gateways. A refusal is not among them: it is an answer. */
+  /**
+   * Why each query got no answer from its gateways. A refusal is not among them: it is an answer.
+   */
   readonly unanswered: ReadonlyArray<Unanswered>;
 }
 

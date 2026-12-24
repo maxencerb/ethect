@@ -36,7 +36,10 @@ export const headerByNumber = Method.make<[block: _, full: _]>()(
   header,
 );
 
-/** The block a read is at: `eth_getBlockByNumber`, or `eth_getBlockByHash` for one named by its hash. */
+/**
+ * The block a read is at: `eth_getBlockByNumber`, or `eth_getBlockByHash` for one named by its
+ * hash.
+ */
 export const blockAt = (block: BlockId.BlockId) =>
   ask(
     typeof block !== "object"

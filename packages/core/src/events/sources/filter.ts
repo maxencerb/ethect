@@ -10,13 +10,21 @@ import type { Error, Transport } from "../../transport/service.ts";
 import type { Asked, Source } from "../Source.ts";
 import * as Given from "./given.ts";
 
-/** How a filter ends when the node does not have it: it has no filters, or it stopped answering for this one. */
+/**
+ * How a filter ends when the node does not have it: it has no filters, or it stopped answering for
+ * this one.
+ */
 class Lost extends Data.TaggedError("Lost")<{
-  /** Whether the node answered for it before: it kept the filter for a time, and can keep another. */
+  /**
+   * Whether the node answered for it before: it kept the filter for a time, and can keep another.
+   */
   readonly kept: boolean;
 }> {}
 
-/** When a node that does not push is asked again: at every interval, or by default with every new block. */
+/**
+ * When a node that does not push is asked again: at every interval, or by default with every new
+ * block.
+ */
 const ticks = Stream.unwrap(
   Effect.gen(function* () {
     const every = yield* Block.Interval;

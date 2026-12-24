@@ -102,7 +102,10 @@ export interface Creation<
   readonly value?: M extends "payable" ? bigint | undefined : undefined;
 }
 
-/** The call that the data of a function makes at an address: read when it only reads, sent otherwise. */
+/**
+ * The call that the data of a function makes at an address: read when it only reads, sent
+ * otherwise.
+ */
 export type Of<D> =
   D extends Fn.Data<infer A, infer E, infer M, infer F>
     ? M extends "view" | "pure"
@@ -110,7 +113,9 @@ export type Of<D> =
       : Write<A, E, M, F>
     : never;
 
-/** Raw bytes at an address, read as bytes. Without `to`, the bytes run as the code of a deployment. */
+/**
+ * Raw bytes at an address, read as bytes. Without `to`, the bytes run as the code of a deployment.
+ */
 export interface Raw {
   readonly to?: Address.Address | undefined;
   readonly data: Hex.Hex;
@@ -223,7 +228,10 @@ export interface Batching {
   readonly window?: Duration.Input;
   /** The most calls one `eth_call` carries. Default 1,000. */
   readonly maxCalls?: number;
-  /** The most calldata one `eth_call` carries, in bytes. Default 256 KiB, which a thousand calls fit in. */
+  /**
+   * The most calldata one `eth_call` carries, in bytes. Default 256 KiB, which a thousand calls fit
+   * in.
+   */
   readonly maxBytes?: number;
   /**
    * The most gas the calls of one `eth_call` may take together, counted with the `gas` their
@@ -300,7 +308,10 @@ export interface Reader {
   readonly call: (
     request: Request,
   ) => Effect.Effect<Hex.Hex, Revert.Unknown | Transport.Error, Transport.Transport>;
-  /** Several at once, each with its own outcome. Optional: `Call.all` uses it to leave without waiting. */
+  /**
+   * Several at once, each with its own outcome. Optional: `Call.all` uses it to leave without
+   * waiting.
+   */
   readonly callMany?: (
     requests: ReadonlyArray<Request>,
   ) => Effect.Effect<
@@ -354,7 +365,10 @@ const said =
  */
 export const raw = (call: Raw): RawRead => new Bound(call.to, call.data) as never;
 
-/** Raw bytes at an address, as a call that reads (`Call.raw`): an effect that gives the bytes returned. */
+/**
+ * Raw bytes at an address, as a call that reads (`Call.raw`): an effect that gives the bytes
+ * returned.
+ */
 export interface RawRead extends Raw, Effect.Effect<Hex.Hex, Error, Reader | Transport.Transport> {}
 
 /**

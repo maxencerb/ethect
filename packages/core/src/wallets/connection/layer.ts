@@ -85,7 +85,9 @@ const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
 export const layer = (
   options: {
     readonly initial?: State;
-    /** How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds. */
+    /**
+     * How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds.
+     */
     readonly reconnectTimeout?: Duration.Input;
   } = {},
 ): Layer.Layer<Connection, never, Wallets> =>
@@ -124,7 +126,10 @@ export const layer = (
 
       // --- the connected wallet -------------------------------------------------
 
-      /** The wallet of a session says something of itself. It is heard while it is the connected one. */
+      /**
+       * The wallet of a session says something of itself. It is heard while it is the connected
+       * one.
+       */
       const says = (session: Open, to: (connected: Connected) => Connected) =>
         change((now) =>
           now.session === session && now.settled.status === "connected"
@@ -283,8 +288,8 @@ export const layer = (
       const latest = new Map<string, Fiber.Fiber<unknown, unknown>>();
 
       /**
-       * What a wallet is ending, by id: what it shows, or what it keeps open, since another one took
-       * its place or since its user left.
+       * What a wallet is ending, by id: what it shows, or what it keeps open, since another one
+       * took its place or since its user left.
        */
       type Ending = "cancelled" | "replaced" | "left";
       const endings = new Map<
@@ -496,7 +501,8 @@ export const layer = (
         if (state.status === "connected" && now.session !== undefined) {
           return Effect.succeed(now.session);
         }
-        // Then as the reconnection ended. A wallet the user picked meanwhile is not its to wait for.
+        // Then as the reconnection ended. A wallet the user picked meanwhile is not its to wait
+        // for.
         const running = reconnection.running();
         if (running !== undefined && (state.status === "reconnecting" || !reconnection.stopped())) {
           return Effect.andThen(Fiber.await(running), current);

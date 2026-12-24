@@ -50,7 +50,9 @@ export interface Fields {
   /** How often a block comes. A watcher of blocks that polls starts at that pace. */
   readonly blockTime?: Duration.Duration;
   readonly contracts?: {
-    /** Where reads are merged. Left out, the chain has none, and reads place its code themselves. */
+    /**
+     * Where reads are merged. Left out, the chain has none, and reads place its code themselves.
+     */
     readonly multicall3?: Deployment;
     /** The ENS universal resolver, on the chains that have the registry. */
     readonly ensUniversalResolver?: Deployment;

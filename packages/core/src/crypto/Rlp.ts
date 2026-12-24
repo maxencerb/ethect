@@ -19,7 +19,10 @@ const sizeOf = (length: number): number => {
   return size;
 };
 
-/** How many bytes go before a payload: one up to 55 bytes, and otherwise one more per byte of its length. */
+/**
+ * How many bytes go before a payload: one up to 55 bytes, and otherwise one more per byte of its
+ * length.
+ */
 const headerOf = (length: number): number => (length <= 55 ? 1 : 1 + sizeOf(length));
 
 /** A single byte below 0x80 is its own encoding. */
@@ -98,7 +101,9 @@ interface Content {
 const malformed = (at: number, why: string) =>
   Result.fail(new RlpError({ message: `The item at byte ${at} ${why}` }));
 
-/** The content of the item at `at`, which has to end by `limit`: where the list that holds it does. */
+/**
+ * The content of the item at `at`, which has to end by `limit`: where the list that holds it does.
+ */
 const contentAt = (
   bytes: Uint8Array,
   at: number,

@@ -3,6 +3,9 @@ import { Context } from "effect";
 import { Retries } from "../transport/retries.ts";
 import { Timeout } from "../transport/timeout.ts";
 
-/** How long a read waits for its node, and how it is asked again: the same for all who share a request. */
+/**
+ * How long a read waits for its node, and how it is asked again: the same for all who share a
+ * request.
+ */
 export const patienceOf = (context: Context.Context<never>) =>
   [Context.get(context, Timeout), Context.get(context, Retries)] as const;

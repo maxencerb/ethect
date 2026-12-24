@@ -24,7 +24,10 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { type Sent, sentBy } from "./known.ts";
 import { once } from "./shared.ts";
 
-/** How far behind the head the first look is. A full node keeps the state of 128 blocks: the third is 127. */
+/**
+ * How far behind the head the first look is. A full node keeps the state of 128 blocks: the third
+ * is 127.
+ */
 const NEAR = 7n;
 
 /**
@@ -38,7 +41,8 @@ const takenAt = Effect.fnUntraced(function* (
   since: bigint | undefined,
   head: Block.Head,
 ): Effect.fn.Return<bigint, Error, Transport> {
-  // Before the first block, every nonce is free. Several waits of an account ask for one block once.
+  // Before the first block, every nonce is free. Several waits of an account ask for one block
+  // once.
   const isFree = (block: bigint) =>
     block < 0n
       ? Effect.succeed(true)

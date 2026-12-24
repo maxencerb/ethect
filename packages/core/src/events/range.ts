@@ -30,7 +30,9 @@ export interface Pace {
 /** Nothing is known of the node: a range is asked for at once. */
 export const unknown: Pace = { width: undefined, most: undefined, learned: undefined };
 
-/** After how many pieces what was learned of a node is forgotten: one refusal in as many is cheap. */
+/**
+ * After how many pieces what was learned of a node is forgotten: one refusal in as many is cheap.
+ */
 const memory = 100;
 
 /** The most blocks one request asks for, when the program says so. */

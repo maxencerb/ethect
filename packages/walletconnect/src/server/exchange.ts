@@ -17,8 +17,8 @@
  *                for as long as that socket has it, and is kept after that if there is room by then
  * ```
  *
- * A socket is given a megabyte at most before it says what it read. What it does not read waits here,
- * where it is counted, and not in the memory of a socket.
+ * A socket is given a megabyte at most before it says what it read. What it does not read waits
+ * here, where it is counted, and not in the memory of a socket.
  *
  * Nothing here waits, so nothing happens in between: each function runs to its end. None of them
  * takes longer for one client because another one left much here.
@@ -147,7 +147,9 @@ export const make = (limits: {
   /** Whether a socket reads fast enough to be given so much more. */
   const takes = ({ ahead }: Peer, size: number) => ahead === 0 || ahead + size <= AHEAD;
 
-  /** Whether a message goes to its reader at once: it is there, and nothing waits before this one. */
+  /**
+   * Whether a message goes to its reader at once: it is there, and nothing waits before this one.
+   */
   const isAwaited = ({ kept, peers }: Topic, { from, size }: Kept, now: number) =>
     [...peers].some(
       ([id, sockets]) =>
@@ -203,7 +205,9 @@ export const make = (limits: {
     }
   };
 
-  /** Goes on with a socket that read enough. Not at each message: all that waits is looked through. */
+  /**
+   * Goes on with a socket that read enough. Not at each message: all that waits is looked through.
+   */
   const goOn = (peer: Peer, now: number) => {
     if (!peer.isBehind || peer.ahead > AHEAD / 2) return;
     peer.isBehind = false;

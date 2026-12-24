@@ -40,14 +40,20 @@ export class SiweRefused extends Data.TaggedError("SiweRefused")<{
   readonly message: string;
 }> {}
 
-/** The store of the nonces did not answer: nothing is known of the nonce. Exported as `Siwe.NoncesError`. */
+/**
+ * The store of the nonces did not answer: nothing is known of the nonce. Exported as
+ * `Siwe.NoncesError`.
+ */
 export class SiweNoncesError extends Data.TaggedError("SiweNoncesError")<{
   readonly message: string;
   /** What the store failed with. */
   readonly cause: unknown;
 }> {}
 
-/** What is no ReCap, or a message that does not say what its ReCap grants. Exported as `Recap.Error`. */
+/**
+ * What is no ReCap, or a message that does not say what its ReCap grants. Exported as
+ * `Recap.Error`.
+ */
 export class RecapError extends Data.TaggedError("RecapError")<{
   readonly message: string;
 }> {}

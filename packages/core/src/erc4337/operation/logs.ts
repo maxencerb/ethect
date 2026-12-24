@@ -71,7 +71,10 @@ export interface Outcome {
   readonly logs: Range;
 }
 
-/** What became of an operation, from the logs of its transaction. `undefined` when it is not in them. */
+/**
+ * What became of an operation, from the logs of its transaction. `undefined` when it is not in
+ * them.
+ */
 export const outcomeOf = (
   logs: ReadonlyArray<Log.Log>,
   entryPoint: Address.Address,

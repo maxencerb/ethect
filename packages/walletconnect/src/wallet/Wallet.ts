@@ -99,8 +99,8 @@ export interface Session {
  */
 export type Ask =
   /**
-   * `text` is the message as text, with what hides in it written out: see {@link visible}. There is none
-   * when it is no text: show the hex.
+   * `text` is the message as text, with what hides in it written out: see {@link visible}. There is
+   * none when it is no text: show the hex.
    */
   | {
       readonly _tag: "Message";
@@ -109,8 +109,9 @@ export type Ask =
       readonly text?: string;
     }
   /**
-   * EIP-712. A field that the types do not declare is not signed, and is not here. Its strings and its
-   * numbers are as the app wrote them, `"0x1"` or `"01"` for 1: show them through {@link visible}.
+   * EIP-712. A field that the types do not declare is not signed, and is not here. Its strings and
+   * its numbers are as the app wrote them, `"0x1"` or `"01"` for 1: show them through
+   * {@link visible}.
    */
   | {
       readonly _tag: "TypedData";
@@ -118,9 +119,9 @@ export type Ask =
       readonly data: Signer.TypedData;
     }
   /**
-   * `sends` is `false` when the app only wants it signed, to send it itself: `fields` are then those it
-   * set. Of a transaction to send they are `gas` and `accessList`: the wallet decides the fee and the
-   * nonce.
+   * `sends` is `false` when the app only wants it signed, to send it itself: `fields` are then
+   * those it set. Of a transaction to send they are `gas` and `accessList`: the wallet decides the
+   * fee and the nonce.
    */
   | {
       readonly _tag: "Transaction";
@@ -144,7 +145,9 @@ export type Ask =
   /** A method of your own: read `params`, which nobody has checked. */
   | { readonly _tag: "Other" };
 
-/** Something an app asks of the wallet. It is kept until it is answered or over, across a restart. */
+/**
+ * Something an app asks of the wallet. It is kept until it is answered or over, across a restart.
+ */
 export interface Request {
   readonly session: Session;
   /** The chain it is for: one of the session. */
@@ -161,9 +164,9 @@ export interface Request {
    * not begin again: at its next start the app is told that it may have been done. Of two answers
    * to a request, the first one counts, and the work of the second is not done.
    *
-   * It gives `true` when this is the answer the app gets, a refusal included, and `false` when nobody
-   * waited any more: the time was over, the session ended, or another answer came first. Then the work
-   * is not done.
+   * It gives `true` when this is the answer the app gets, a refusal included, and `false` when
+   * nobody waited any more: the time was over, the session ended, or another answer came first.
+   * Then the work is not done.
    *
    * A defect of the work is logged, and the app is told that it may have been done.
    */

@@ -21,7 +21,9 @@ export const maxUint256: bigint = (1n << 256n) - 1n;
 /** The most decimals a token can say it has: `decimals()` is a `uint8`. */
 const MOST_DECIMALS = 255;
 
-/** Whether a token can have that many decimals. One that comes from data may be missing, or a text. */
+/**
+ * Whether a token can have that many decimals. One that comes from data may be missing, or a text.
+ */
 const isDecimals = (decimals: number): boolean =>
   Number.isInteger(decimals) && decimals >= 0 && decimals <= MOST_DECIMALS;
 

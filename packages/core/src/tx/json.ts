@@ -53,7 +53,10 @@ const Fields = Schema.Struct({
   type: absent(Schema.String),
 });
 
-/** A call as it was signed. One that deploys has no target: `null`, as the target of its transaction is. */
+/**
+ * A call as it was signed. One that deploys has no target: `null`, as the target of its transaction
+ * is.
+ */
 const Signed = Schema.Struct({
   to: Schema.NullOr(Address.wireSchema).pipe(
     Schema.decodeTo(

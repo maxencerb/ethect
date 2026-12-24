@@ -1,8 +1,8 @@
 /**
  * The Schemas of the errors of encoding, of reverts, of signers, of delegation, of chains, of ENS
  * and of Safe: built the first time one is asked for, then kept. Each is its own definition, so a
- * program ships the ones it reaches and none of the custom errors' machinery. Those of a request are in
- * `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
+ * program ships the ones it reaches and none of the custom errors' machinery. Those of a request
+ * are in `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
  *
  * Written, an error is its tag and its fields; read back, it is an instance of its class, so
  * `instanceof`, its message and `catchTag` work on both sides.

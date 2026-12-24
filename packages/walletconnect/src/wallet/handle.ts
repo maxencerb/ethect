@@ -34,7 +34,9 @@ type Needs = Wallet | Signer.Signer | Signer.Sender | Transport.Chains;
 /** What an app is told: JSON. */
 type Result = object | string | number | boolean | null;
 
-/** The hash of what a signer sent. One that gives a handle knows it once the calls are in a block. */
+/**
+ * The hash of what a signer sent. One that gives a handle knows it once the calls are in a block.
+ */
 const hashOf = (pending: Tx.Pending) => {
   const [hash] = pending._tag === "Transactions" ? pending.hashes : [];
   if (hash !== undefined) return Effect.succeed(hash);
@@ -141,8 +143,8 @@ const done = (
 
 /**
  * Does what a request asks with the signer in context, on the chain of the request, and gives what
- * the app is to be told. It is the work to give to `request.answerWith`, which has it done once: run
- * by itself, it signs each time.
+ * the app is to be told. It is the work to give to `request.answerWith`, which has it done once:
+ * run by itself, it signs each time.
  */
 export const handle = (
   request: Request,
@@ -158,8 +160,8 @@ export const handle = (
 
 /**
  * Does what a request asks, and tells the app what came of it: after the person said yes. The
- * same as `request.answerWith(handle(request))`, and like it `false` when nobody waited any more, and
- * nothing was done.
+ * same as `request.answerWith(handle(request))`, and like it `false` when nobody waited any more,
+ * and nothing was done.
  */
 export const answer = (request: Request): Effect.Effect<boolean, never, Needs> =>
   request.answerWith(handle(request));

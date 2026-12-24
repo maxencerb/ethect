@@ -1,11 +1,11 @@
 /**
- * Who a client is, by the token it signed for itself (`../relay/token.ts`), or why it is refused: with
- * the words and the status of Reown's relay.
+ * Who a client is, by the token it signed for itself (`../relay/token.ts`), or why it is refused:
+ * with the words and the status of Reown's relay.
  *
  * A token is only good for the relay it names. Another relay a client was on could use it here
- * otherwise, and take its messages. So a relay has to know its own address: the one a request says it
- * asked for proves nothing, since whoever connects writes it. Without an address, a relay is one of
- * this machine, and takes the tokens that say so.
+ * otherwise, and take its messages. So a relay has to know its own address: the one a request says
+ * it asked for proves nothing, since whoever connects writes it. Without an address, a relay is one
+ * of this machine, and takes the tokens that say so.
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { Result } from "effect";

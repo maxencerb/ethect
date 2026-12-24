@@ -28,7 +28,9 @@ import type { Wire } from "./wire.ts";
 const FRAME = 1_000_000;
 /** The shortest and the longest time a message may ask to be kept for, in seconds. */
 const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
-/** How often a quiet client hears something. The official SDK leaves after 35 seconds of silence. */
+/**
+ * How often a quiet client hears something. The official SDK leaves after 35 seconds of silence.
+ */
 const BEAT = "30 seconds";
 /** The characters of a frame that count for a request more: a long one takes longer to read. */
 const WEIGHT = 20_000;

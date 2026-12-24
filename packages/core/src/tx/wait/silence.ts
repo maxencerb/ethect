@@ -41,7 +41,9 @@ const unknown = (
   return { ...tx, forgotten, lost: word === undefined ? lost : { ...lost, cause: word } };
 };
 
-/** A transaction nobody said the sender of: the node was asked for it a moment ago, and has none. */
+/**
+ * A transaction nobody said the sender of: the node was asked for it a moment ago, and has none.
+ */
 export const unheard = (tx: Followed, look: Look): Effect.Effect<Followed, never, Transport> =>
   Effect.map(Lookout.word(tx.hash, tx.sent), (word) => unknown(tx, look, word));
 

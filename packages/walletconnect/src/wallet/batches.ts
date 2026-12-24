@@ -1,7 +1,7 @@
 /**
  * The calls that were sent for apps (EIP-5792), for as long as their session lasts: an app asks
- * where they stand by the id it knows, and the wallet may have been closed since. A store that takes
- * nothing leaves them known to this program.
+ * where they stand by the id it knows, and the wallet may have been closed since. A store that
+ * takes nothing leaves them known to this program.
  */
 import { Effect, Schema } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";

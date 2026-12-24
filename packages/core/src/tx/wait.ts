@@ -266,7 +266,10 @@ const settledAs = Effect.fnUntraced(function* (
 /** How long a signer has to name another transaction, once the nonce of one it named is taken. */
 const LAST_WORD = "10 seconds";
 
-/** Whether another account sent one of them: a bundler, a relayer. How it ended says nothing of the calls. */
+/**
+ * Whether another account sent one of them: a bundler, a relayer. How it ended says nothing of the
+ * calls.
+ */
 const isOthers = ({ receipts, sent = [] }: Ended, from: Address.Address): boolean =>
   [...receipts, ...sent].some((one) => one !== undefined && one.from !== from);
 

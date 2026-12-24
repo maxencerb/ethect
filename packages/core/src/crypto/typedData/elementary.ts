@@ -20,7 +20,9 @@ const DIGITS_REGEXP = /^(-?\d{1,78}|0x[0-9a-fA-F]{1,64})$/;
 /** The hash of words that follow each other, as a word. */
 export const hashed = (words: string): Word => Hash.keccak256(Bytes.fromDigits(words)).slice(2);
 
-/** The least and the greatest value of an integer type: `uint8` to `uint256`, `int8` to `int256`. */
+/**
+ * The least and the greatest value of an integer type: `uint8` to `uint256`, `int8` to `int256`.
+ */
 const range = (type: string): readonly [least: bigint, greatest: bigint] | undefined => {
   const [, unsigned, size] = INTEGER_REGEXP.exec(type) ?? [];
   const bits = Number(size);

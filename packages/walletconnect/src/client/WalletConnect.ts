@@ -63,8 +63,8 @@ export interface Pairing {
   /** What the person scans, or opens on a phone. Good for five minutes, and for one wallet. */
   readonly uri: string;
   /**
-   * Interrupted, the code is given up, and a wallet that approves it is told so. Of several who wait
-   * for it, the last one gives it up.
+   * Interrupted, the code is given up, and a wallet that approves it is told so. Of several who
+   * wait for it, the last one gives it up.
    */
   readonly approval: Effect.Effect<Session, Signer.Rejected | WalletConnectError | RelayError>;
 }
@@ -112,8 +112,8 @@ export const sessions: Effect.Effect<
 > = WalletConnect.use((service) => service.sessions);
 
 /**
- * The same list, and again each time a session is made, changed or ended. A store that cannot be read
- * is logged, and the sessions this program knows are given.
+ * The same list, and again each time a session is made, changed or ended. A store that cannot be
+ * read is logged, and the sessions this program knows are given.
  */
 export const changes: Stream.Stream<ReadonlyArray<Session>, never, WalletConnect> = Stream.unwrap(
   WalletConnect.useSync((service) => service.changes),

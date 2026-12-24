@@ -74,7 +74,9 @@ const refusals = new WeakMap<Transport.Transport["Service"], NotServed>();
 const hasCode = () =>
   new NotServed({ why: "the sender has code, which the executor would replace", lasting: false });
 
-/** What is said of a list of authorizations: a chain passes over one of an account with other code. */
+/**
+ * What is said of a list of authorizations: a chain passes over one of an account with other code.
+ */
 const authorizes = () =>
   new NotServed({
     why: "an authorization of the sender would not apply under the executor",
@@ -154,9 +156,9 @@ export const answerOf = (
 };
 
 /**
- * What is simulated, for a sender that delegates in the first transaction: `Tx.delegate`. Nobody signs for a
- * simulation, so a state override gives the code, and an authorization that nobody signed adds the
- * gas of one that is.
+ * What is simulated, for a sender that delegates in the first transaction: `Tx.delegate`. Nobody
+ * signs for a simulation, so a state override gives the code, and an authorization that nobody
+ * signed adds the gas of one that is.
  */
 const delegated = (address: Address.Address, simulated: Simulated): Simulated => {
   const { from, stateOverride, authorizationList = [] } = simulated;
@@ -296,9 +298,10 @@ export const settle = <E>(
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
  * the zero address, for which a call may do what it does not for your user; the block and the state
- * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block and
- * the state of the chain. With `Tx.delegate`, the sender runs the code of the delegate from the first
- * call on. `Call.from`, `Call.gas` and `Call.unbatched` speak of reads: they do not reach a simulation.
+ * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block
+ * and the state of the chain. With `Tx.delegate`, the sender runs the code of the delegate from the
+ * first call on. `Call.from`, `Call.gas` and `Call.unbatched` speak of reads: they do not reach a
+ * simulation.
  *
  * ```text
  * service   Transport

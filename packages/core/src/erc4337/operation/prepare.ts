@@ -284,7 +284,8 @@ const partsOf = Effect.fnUntraced(function* (
 /**
  * An operation of an account that pays for its own gas: with ether it holds, or that it left in
  * the entry point. Nobody has signed anything yet, and nothing is sent. An operation that delegates
- * its account (EIP-7702) has an authorization that only looks like one: `sign` puts the real one in.
+ * its account (EIP-7702) has an authorization that only looks like one: `sign` puts the real one
+ * in.
  *
  * It fails with `UserOperation.Refused` for an operation the entry point would not run, and with
  * `UserOperation.Reverted` when its calls revert.

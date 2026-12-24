@@ -328,7 +328,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** The reconnection that runs, for whoever waits for it. */
   let running: Fiber.Fiber<State> | undefined;
 
-  /** The reconnection of a connection that is not confirmed, once the click that is asked has ended. */
+  /**
+   * The reconnection of a connection that is not confirmed, once the click that is asked has ended.
+   */
   const afterClick = SubscriptionRef.changes(kept).pipe(
     Stream.filter(({ asking }) => asking === undefined),
     Stream.runHead,

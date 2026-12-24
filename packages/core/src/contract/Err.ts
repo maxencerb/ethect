@@ -114,8 +114,8 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
  * the errors of them all: as one type argument, the errors of the first call
  * would be asked of the others.
  *
- * Each is a class: `Tx.Reverted.schema(Err.of(calls).map(Err.schema))` takes their Schemas. Its type
- * is written with public names alone, no helper of `src/internal/`: a program
+ * Each is a class: `Tx.Reverted.schema(Err.of(calls).map(Err.schema))` takes their Schemas. Its
+ * type is written with public names alone, no helper of `src/internal/`: a program
  * that exports what this gives has to be able to name it.
  */
 export const of = <const C extends ReadonlyArray<Call<any, any, any>>>(

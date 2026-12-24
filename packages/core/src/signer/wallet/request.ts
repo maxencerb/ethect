@@ -22,7 +22,10 @@ export const transaction = (
   fields?: Tx.Fields,
 ): TransactionRequest.TransactionRequest => ({ from, ...call(encoded), ...set(fields) });
 
-/** What a wallet is not asked: it signs no authorization a page suggests, and may drop one in silence. */
+/**
+ * What a wallet is not asked: it signs no authorization a page suggests, and may drop one in
+ * silence.
+ */
 export const unauthorized = () =>
   new TxUnsupported({
     reason: "signing",

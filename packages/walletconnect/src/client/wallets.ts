@@ -80,7 +80,9 @@ const make = Effect.gen(function* () {
 
   // --- the provider -------------------------------------------------------------------------
 
-  /** The programs that wait for accounts: what gives a code up interrupts them, and nothing fails. */
+  /**
+   * The programs that wait for accounts: what gives a code up interrupts them, and nothing fails.
+   */
   const askers = new Set<Fiber.Fiber<unknown, unknown>>();
 
   const { emit, provider } = provided(context, (method, params) =>
@@ -162,7 +164,8 @@ const make = Effect.gen(function* () {
 /**
  * WalletConnect as a wallet of the list, beside those of the browser:
  * `Wallets.all(Wallets.browser, WalletConnect.wallets)`. While it connects, the code to show is in
- * `WalletConnect.code`. While there is a session, it has the name and the icon of the phone's wallet.
+ * `WalletConnect.code`. While there is a session, it has the name and the icon of the phone's
+ * wallet.
  */
 export const wallets: Layer.Layer<Wallets.Wallets, never, WalletConnect> = Layer.effect(
   Wallets.Wallets,

@@ -27,7 +27,9 @@ type Parameter<T, Name, Topic, Components> = {
   readonly components: Components;
 };
 
-/** Where a value is kept, or that a field of an event is stored in a topic: written before a name. */
+/**
+ * Where a value is kept, or that a field of an event is stored in a topic: written before a name.
+ */
 type Modifier = "calldata" | "memory" | "storage" | "indexed";
 
 /** The name in the words that follow a type. None is `""`. */
@@ -73,7 +75,9 @@ type Based<
       ? "A type is expected"
       : `${Base} is not a type: it is no Solidity type, and no struct of that name is declared`;
 
-/** A parameter that is no inline tuple: `uint256 amount`, `address[] calldata to`, `Order order`. */
+/**
+ * A parameter that is no inline tuple: `uint256 amount`, `address[] calldata to`, `Order order`.
+ */
 type Plain<Text, Structs, Within> =
   Trim<Text> extends `${infer T}${Space}${infer Words}`
     ? Typed<T, Payable<Trim<Words>>, Structs, Within>
@@ -272,7 +276,9 @@ type Read<Signature, Structs> = Signature extends `function${Space}${infer Rest}
  */
 export type ItemOf<Signature, Structs> = Read<Trim<Signature>, Structs>;
 
-/** The structs signatures declare: the members of each as they are written, read when one is used. */
+/**
+ * The structs signatures declare: the members of each as they are written, read when one is used.
+ */
 export type StructsOf<Signatures> = {
   readonly [
     Signature in Signatures as Trim<Signature> extends `struct${Space}${infer Name}{${string}`
@@ -283,7 +289,10 @@ export type StructsOf<Signatures> = {
 
 // --- what the functions take and give -----------------------------------------
 
-/** A signature as it is when it parses, and otherwise the message that says why: no signature satisfies it. */
+/**
+ * A signature as it is when it parses, and otherwise the message that says why: no signature
+ * satisfies it.
+ */
 type Verdict<Signature, Structs> = string extends Signature
   ? Signature
   : ItemOf<Signature, Structs> extends infer Message extends string
@@ -306,7 +315,9 @@ export type ParseAll<Signatures extends ReadonlyArray<string>> = string extends 
       [Index in keyof Signatures]: ItemOf<Signatures[Index], StructsOf<Signatures[number]>>;
     }>;
 
-/** The signature of a constructor as that of a function of this name. None for another signature. */
+/**
+ * The signature of a constructor as that of a function of this name. None for another signature.
+ */
 type AsFunction<Signature> = Signature extends `constructor${infer Rest}`
   ? Trim<Rest> extends `(${string}`
     ? `function constructor${Trim<Rest>}`
@@ -328,7 +339,10 @@ type ConstructorItem<Signature, Structs> =
         : "Only payable follows the parameters of a constructor"
     : never;
 
-/** The constructor among signatures, as the item of a function of that name. None when there is none. */
+/**
+ * The constructor among signatures, as the item of a function of that name. None when there is
+ * none.
+ */
 export type ConstructorIn<Signatures extends ReadonlyArray<string>> = {
   [Index in keyof Signatures]: ConstructorItem<
     Trim<Signatures[Index]>,
@@ -348,7 +362,10 @@ export type CheckedWithConstructor<Signatures extends ReadonlyArray<string>> = {
       : Signatures[Index];
 };
 
-/** The signature of a function as it is, and otherwise a message: why it does not parse, or that it is no function. */
+/**
+ * The signature of a function as it is, and otherwise a message: why it does not parse, or that it
+ * is no function.
+ */
 export type CheckedFn<
   Signature extends string,
   Structs extends ReadonlyArray<string>,
@@ -362,7 +379,10 @@ export type CheckedFn<
         : "Fn.parse takes the signature of a function"
     : never;
 
-/** The function a signature declares. One that is only known when the program runs takes any arguments. */
+/**
+ * The function a signature declares. One that is only known when the program runs takes any
+ * arguments.
+ */
 export type ParseFn<
   Signature extends string,
   Structs extends ReadonlyArray<string> = readonly [],

@@ -50,7 +50,10 @@ export const groupOf = (
   piece: Piece,
   known: Known,
 ): Group => {
-  /** Several reads, as the calls that carry them inside one `eth_call`, on a chain that is ArbOS or is not. */
+  /**
+   * Several reads, as the calls that carry them inside one `eth_call`, on a chain that is ArbOS or
+   * is not.
+   */
   const inside = Effect.fnUntraced(function* (
     reads: ReadonlyArray<Request>,
     block: BlockId.BlockId,
@@ -73,7 +76,8 @@ export const groupOf = (
     );
     const pieces = cut(distinct(asked.flatMap(({ entries }) => entries)), limits);
     const at = hash === null ? block : { blockHash: hash };
-    // several requests at a tag whose block changes would read several blocks: its number is fixed first
+    // several requests at a tag whose block changes would read several blocks: its number is fixed
+    // first
     const fixed = pieces.length > 1 ? yield* pinned(at) : at;
     const outcomes = yield* Effect.forEach(pieces, (requests) => piece(requests, fixed), {
       concurrency: "unbounded",

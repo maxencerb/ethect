@@ -49,7 +49,9 @@ const COMMANDS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
 const HEX = /^0x[\da-f]*$/i;
 
-/** An argument, as a person reads it. A text of somebody else stays between its quotes, on its line. */
+/**
+ * An argument, as a person reads it. A text of somebody else stays between its quotes, on its line.
+ */
 const said = (value: unknown): string => {
   if (typeof value === "string" && HEX.test(value)) {
     return value.length === 42 ? Address.checksum(value as Address.Address) : value;

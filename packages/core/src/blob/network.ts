@@ -50,7 +50,9 @@ export const attach = (raw: Hex.Hex, sidecar: Sidecar): Result.Result<Hex.Hex, B
 
 const isBytes = (item: Rlp.Item): item is Uint8Array => item instanceof Uint8Array;
 
-/** The parts of a sidecar as hex. An item that is a list is no part of one, and `0x` has no size. */
+/**
+ * The parts of a sidecar as hex. An item that is a list is no part of one, and `0x` has no size.
+ */
 const hexes = (item: Rlp.Item): ReadonlyArray<Hex.Hex> =>
   isBytes(item) ? [] : item.map((part) => (isBytes(part) ? Hex.fromBytes(part) : "0x"));
 

@@ -67,7 +67,9 @@ export interface Signatures extends Messages {
 export const failed = (reason: SignerError["reason"], message: string) =>
   new SignerError({ reason, message });
 
-/** What cannot be hashed or serialised, as the signer's failure: nothing was asked of the account. */
+/**
+ * What cannot be hashed or serialised, as the signer's failure: nothing was asked of the account.
+ */
 export const hashed = <A>(result: Result.Result<A, { readonly message: string }>) =>
   Effect.mapError(Effect.fromResult(result), (error) => failed("Unknown", error.message));
 

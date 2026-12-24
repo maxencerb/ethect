@@ -29,14 +29,18 @@ import { text32 } from "./internal/text32.ts";
 const text = oneOf(string, text32);
 
 // What never changes says so: each is asked once per token and chain, and kept for good.
-/** The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string. */
+/**
+ * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
+ */
 export const name = Fn.view()("name", {
   inputs: [],
   output: text,
   cache: { timeToLive: "Infinity" },
 });
 
-/** The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string. */
+/**
+ * The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string.
+ */
 export const symbol = Fn.view()("symbol", {
   inputs: [],
   output: text,

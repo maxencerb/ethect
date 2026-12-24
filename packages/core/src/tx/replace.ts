@@ -63,7 +63,9 @@ const contentWith = (call: Call.Encoded, fields: Fields) => contentOf({ ...call,
 
 const unsupported = (message: string) => new TxUnsupported({ reason: "replacement", message });
 
-/** What was sent at each nonce. None when the pending does not say it all: a wallet's says a hash. */
+/**
+ * What was sent at each nonce. None when the pending does not say it all: a wallet's says a hash.
+ */
 const placesOf = (pending: Transactions) => {
   const { hashes, fields, calls, contents } = pending;
   const places = hashes.flatMap((_, index): ReadonlyArray<Placed> => {
@@ -78,8 +80,8 @@ const placesOf = (pending: Transactions) => {
 };
 
 /**
- * A node takes only another transaction with blobs in the place of one with blobs, for twice each of
- * its three fees, and a pending does not hold the blobs.
+ * A node takes only another transaction with blobs in the place of one with blobs, for twice each
+ * of its three fees, and a pending does not hold the blobs.
  */
 const withBlobs = ({ fields }: Placed): TxUnsupported | undefined =>
   blobbed(fields)
@@ -90,8 +92,8 @@ const withBlobs = ({ fields }: Placed): TxUnsupported | undefined =>
 
 /**
  * A transaction in which its account delegates (EIP-7702) takes two nonces. An empty one takes the
- * first: what was sent after both would wait for the second, and whoever saw the authorization could
- * still use it there.
+ * first: what was sent after both would wait for the second, and whoever saw the authorization
+ * could still use it there.
  */
 const withDelegation = (
   { fields }: Placed,
@@ -183,7 +185,8 @@ const replacing = (
     // the count of another chain, or of an account that is not held, says nothing of these
     if (places.length > 1) yield* checked(signer, pending);
     const market = yield* Market.market;
-    // Of a list, what is mined is left alone: nothing is signed for it, nor is its raise in the way.
+    // Of a list, what is mined is left alone: nothing is signed for it, nor is its raise in the
+    // way.
     const used = places.length > 1 ? ask(getTransactionCount(from, "latest")) : Effect.succeed(0);
     const raises = Effect.forEach(places, ({ fields }) =>
       Effect.result(raise(fields, options, market)),

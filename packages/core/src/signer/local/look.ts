@@ -122,7 +122,9 @@ const search = Effect.fnUntraced(function* (
   return gaps;
 });
 
-/** The gaps of an account, once what can be sent again was. Those who look at once share one look. */
+/**
+ * The gaps of an account, once what can be sent again was. Those who look at once share one look.
+ */
 export const look = (
   counter: Counter.Counter,
 ): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> => {

@@ -200,7 +200,8 @@ const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
 
 // In this order: Erigon's "underpriced" is also in what is said of a replacement.
 const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
-  // Where the message ends: "known transaction type" and "already known on-chain" say another thing.
+  // Where the message ends: "known transaction type" and "already known on-chain" say another
+  // thing.
   ["alreadyKnown", words(texts.alreadyKnown, "\\W*$")],
   ["nonceTooLow", words(texts.nonceTooLow)],
   ["replacementUnderpriced", words(texts.replacementUnderpriced)],
@@ -239,7 +240,9 @@ const revertIn = (data: unknown): Hex.Hex | undefined => {
   return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
 };
 
-/** Whether an error says that a contract reverted, in the word or in the data, whatever its code. */
+/**
+ * Whether an error says that a contract reverted, in the word or in the data, whatever its code.
+ */
 const saysReverted = (error: RpcError): boolean =>
   says(error, REVERT) ||
   revertIn(error.data) !== undefined ||
@@ -266,7 +269,9 @@ export const of = (failure: unknown): Refusal | undefined => {
   return byCode[error.reason._tag] ?? wordings.find(([, words]) => says(error, words))?.[0];
 };
 
-/** The codes of a request that never got to the pool: it was not read, or there is no such method. */
+/**
+ * The codes of a request that never got to the pool: it was not read, or there is no such method.
+ */
 const unread: ReadonlySet<number> = new Set([
   codes.ParseError,
   codes.InvalidRequest,
@@ -362,8 +367,8 @@ export const revertOf = (error: RpcError): { readonly data: Hex.Hex | undefined 
 };
 
 /**
- * What a provider of this library puts in the `data` of an error when nothing can have been sent, and
- * its code does not say it: the window of the wallet never opened, the relay was not reached.
+ * What a provider of this library puts in the `data` of an error when nothing can have been sent,
+ * and its code does not say it: the window of the wallet never opened, the relay was not reached.
  */
 export const notSent = { sent: false } as const;
 
@@ -372,8 +377,8 @@ export const saysNotSent = ({ data }: RpcError): boolean =>
   Predicate.hasProperty(data, "sent") && data.sent === false;
 
 /**
- * Whether a wallet says that it already asks its user something: in its words, or by its code when it
- * is a provider of this library.
+ * Whether a wallet says that it already asks its user something: in its words, or by its code when
+ * it is a provider of this library.
  */
 export const isPending = (error: RpcError): boolean =>
   (!reverted(error) && says(error, prompting)) ||

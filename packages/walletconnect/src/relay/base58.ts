@@ -1,6 +1,8 @@
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
-/** Bytes in base58, as Bitcoin writes them. For a key: its time grows with the square of the size. */
+/**
+ * Bytes in base58, as Bitcoin writes them. For a key: its time grows with the square of the size.
+ */
 export const encode = (bytes: Uint8Array): string => {
   let left = bytes.reduce((number, byte) => number * 256n + BigInt(byte), 0n);
   let text = "";

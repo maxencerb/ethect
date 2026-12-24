@@ -5,7 +5,9 @@ import { map } from "../abi/types/map.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 
-/** The gas the interfaces of the bridges buy on the other chain for ether: enough for a transfer. */
+/**
+ * The gas the interfaces of the bridges buy on the other chain for ether: enough for a transfer.
+ */
 export const TRANSFER_GAS = 100_000n;
 
 /** What they buy for a token: enough to mint one, or to release it. */

@@ -30,13 +30,14 @@ export interface Options {
   /** Where it is served. Default `"/"`. */
   readonly path?: `/${string}`;
   /**
-   * The address clients use, `"wss://relay.example.com"`: a token for any other is refused. Without it,
-   * the relay is for this machine: it only takes clients that call `localhost`, `127.0.0.1` or `[::1]`.
+   * The address clients use, `"wss://relay.example.com"`: a token for any other is refused. Without
+   * it, the relay is for this machine: it only takes clients that call `localhost`, `127.0.0.1` or
+   * `[::1]`.
    */
   readonly url?: `ws://${string}` | `wss://${string}`;
   /**
-   * Whether a client may connect. Default: all of them. The request is in its context, for the address
-   * it comes from. A client is refused when this fails, or does not answer in ten seconds.
+   * Whether a client may connect. Default: all of them. The request is in its context, for the
+   * address it comes from. A client is refused when this fails, or does not answer in ten seconds.
    */
   readonly allow?: (
     client: Client,
@@ -73,8 +74,8 @@ const refuse = Effect.fnUntraced(function* (
 });
 
 /**
- * A relay, as a route of the `HttpRouter` in context. What waits is in the memory of this process: a
- * restart forgets it, and the clients come back by themselves.
+ * A relay, as a route of the `HttpRouter` in context. What waits is in the memory of this process:
+ * a restart forgets it, and the clients come back by themselves.
  */
 export const layer = ({
   allow = () => Effect.succeed(true),

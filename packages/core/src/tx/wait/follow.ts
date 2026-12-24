@@ -113,7 +113,9 @@ interface Watched {
   readonly breaks: number;
 }
 
-/** One head of a wait that began at `began`: a look at each transaction, and all once it is over. */
+/**
+ * One head of a wait that began at `began`: a look at each transaction, and all once it is over.
+ */
 const atHead = Effect.fnUntraced(function* (
   began: number,
   deep: Depth,

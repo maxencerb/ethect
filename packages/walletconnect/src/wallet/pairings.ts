@@ -15,8 +15,8 @@
  * the next start    a code whose person has not answered yet: its proposal is there again
  * ```
  *
- * The app answers when it can: on a phone its page sleeps while the wallet is in front. So `approve`
- * does not wait for it.
+ * The app answers when it can: on a phone its page sleeps while the wallet is in front. So
+ * `approve` does not wait for it.
  */
 import {
   Clock,
@@ -147,7 +147,9 @@ export const make = ({
 
     // --- a yes ----------------------------------------------------------------------------------
 
-    /** Makes the session, and tells the app. What fails before the app knows of it leaves nothing. */
+    /**
+     * Makes the session, and tells the app. What fails before the app knows of it leaves nothing.
+     */
     const settle = Effect.fnUntraced(function* (
       code: Open,
       request: Messages.Request,
@@ -205,7 +207,8 @@ export const make = ({
         return settled;
       }).pipe(
         Effect.tapError((error) =>
-          // The app may have what went out, and nobody said so: it is told that there is no session.
+          // The app may have what went out, and nobody said so: it is told that there is no
+          // session.
           error._tag === "RelayError" && error.reason === "Unconfirmed"
             ? sessions.end(session)
             : sessions.forget(session),

@@ -241,7 +241,9 @@ export const isRefusal = (error: RpcError): boolean =>
     error.reason._tag !== "RateLimited" &&
     error.reason._tag !== "InternalError");
 
-/** The codes that say an operation was not taken: those of ERC-7769, and of a request it cannot be. */
+/**
+ * The codes that say an operation was not taken: those of ERC-7769, and of a request it cannot be.
+ */
 const CERTAIN: ReadonlySet<RpcError["reason"]["_tag"]> = new Set([
   "EntryPointRejected",
   "PaymasterRejected",

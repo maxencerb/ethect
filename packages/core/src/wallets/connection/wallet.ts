@@ -59,7 +59,9 @@ export const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
 export interface Answer {
   readonly provider: Eip1193.Provider;
   readonly connected: Connected;
-  /** The accounts it said last: those of `connected`, or of an event since, until the scope closes. */
+  /**
+   * The accounts it said last: those of `connected`, or of an event since, until the scope closes.
+   */
   readonly last: () => ReadonlyArray<Address.Address>;
 }
 

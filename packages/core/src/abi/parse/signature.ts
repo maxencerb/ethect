@@ -61,7 +61,10 @@ export interface Failure {
   readonly message: string;
 }
 
-/** The structs signatures use by name: the signature that declares each, and the members of those read so far. */
+/**
+ * The structs signatures use by name: the signature that declares each, and the members of those
+ * read so far.
+ */
 export interface Structs {
   readonly declared: ReadonlyMap<string, string>;
   readonly members: Map<string, ReadonlyArray<Parameter>>;
@@ -159,7 +162,10 @@ const type = (
   return { type: `tuple${arrays(reader)}`, components: members.success };
 };
 
-/** A parameter: a type, then where it is kept or that it is indexed where `allowed` says so, then a name. */
+/**
+ * A parameter: a type, then where it is kept or that it is indexed where `allowed` says so, then a
+ * name.
+ */
 const parameter = (
   reader: Reader,
   structs: Structs,

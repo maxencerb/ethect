@@ -67,8 +67,8 @@ const isAnswer = (data: unknown): data is Answer =>
   Predicate.isBoolean(data.success);
 
 /**
- * The origin of a site, as a browser writes it: with no path. None for what is no site, `"*"` first of
- * all: a message sent there is given to any page around.
+ * The origin of a site, as a browser writes it: with no path. None for what is no site, `"*"` first
+ * of all: a message sent there is given to any page around.
  */
 const originOf = (url: string): ReadonlyArray<string> =>
   Result.match(
@@ -132,7 +132,10 @@ export const make: (
     (stop) => Effect.sync(stop),
   );
 
-  /** Posts a question, and gives its id. None when the browser cannot give its params to another page. */
+  /**
+   * Posts a question, and gives its id. None when the browser cannot give its params to another
+   * page.
+   */
   const ask = (
     method: string,
     params: unknown,

@@ -1,6 +1,6 @@
 /**
- * `@ethect/core/mnemonic/simplifiedChinese`: the Simplified Chinese word list of BIP-39, as the specification
- * publishes it.
+ * `@ethect/core/mnemonic/simplifiedChinese`: the Simplified Chinese word list of BIP-39, as the
+ * specification publishes it.
  * https://github.com/bitcoin/bips/blob/79c931ea252c154f3afee2e2ca2c174f329e97cc/bip-0039/chinese_simplified.txt
  */
 import type { Wordlist } from "../Mnemonic.ts";

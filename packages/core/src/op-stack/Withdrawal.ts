@@ -84,7 +84,9 @@ export interface Game {
   readonly address: Address.Address;
   /** Its kind. Open: a chain may move to another one. */
   readonly type: number;
-  /** The output root it claims for the chain of the withdrawal. Nothing says yet that it is true. */
+  /**
+   * The output root it claims for the chain of the withdrawal. Nothing says yet that it is true.
+   */
   readonly root: Hash.Hash;
   /** What the claim is about: a block of the L2, or its last block at a time in Unix seconds. */
   readonly at:
@@ -115,7 +117,9 @@ export type Status =
   | Status.Finalized;
 
 export declare namespace Status {
-  /** There is no dispute game to prove it with yet: the L1 has most often not heard of its block. */
+  /**
+   * There is no dispute game to prove it with yet: the L1 has most often not heard of its block.
+   */
   interface WaitingToProve {
     readonly _tag: "WaitingToProve";
     /** When there should be one, from the pace of the last ones. Absent when they do not say. */
@@ -126,7 +130,10 @@ export declare namespace Status {
     readonly _tag: "ReadyToProve";
     readonly games: readonly [Game, ...Array<Game>];
   }
-  /** It was proved, and the claim it was proved with can still be disputed, or was settled a moment ago. */
+  /**
+   * It was proved, and the claim it was proved with can still be disputed, or was settled a moment
+   * ago.
+   */
   interface ChallengePeriod {
     readonly _tag: "ChallengePeriod";
     readonly proof: Proof;
@@ -380,12 +387,16 @@ export declare namespace schema {
   };
 }
 
-/** A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own. */
+/**
+ * A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own.
+ */
 export const schema: schema = stored;
 
 /** A withdrawal as text. It cannot fail. */
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
-/** The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none. */
+/**
+ * The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none.
+ */
 export const fromJson = (stored: string | null | undefined): Option.Option<Withdrawal> =>
   text.fromJson(stored);

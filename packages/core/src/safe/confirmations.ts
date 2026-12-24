@@ -8,8 +8,8 @@ import type * as Safe from "./Safe.ts";
 import { valid } from "./signatures.ts";
 
 /**
- * The signatures a transaction has that are of its owners: one of each, checked. The others are left
- * out, whoever put them there.
+ * The signatures a transaction has that are of its owners: one of each, checked. The others are
+ * left out, whoever put them there.
  */
 export const confirmed = (
   transaction: Safe.Transaction,

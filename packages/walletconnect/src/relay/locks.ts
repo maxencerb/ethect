@@ -5,8 +5,8 @@
 import { Deferred, Effect, Exit, type Scope } from "effect";
 
 /**
- * Asks for a lock, or takes it from whoever has it, until the scope closes. It gives two waits: `got`
- * for the lock, and `lost` for its end, which comes first where a page may not have locks.
+ * Asks for a lock, or takes it from whoever has it, until the scope closes. It gives two waits:
+ * `got` for the lock, and `lost` for its end, which comes first where a page may not have locks.
  */
 export const request = (
   locks: LockManager,

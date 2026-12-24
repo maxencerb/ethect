@@ -79,7 +79,10 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       );
 
-      /** When the chain began and how long a slot lasts, both in milliseconds. A failure is not kept. */
+      /**
+       * When the chain began and how long a slot lasts, both in milliseconds. A failure is not
+       * kept.
+       */
       const clock = yield* Effect.all([get("beacon/genesis", Genesis), get("config/spec", Spec)], {
         concurrency: "unbounded",
       }).pipe(

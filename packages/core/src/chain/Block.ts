@@ -29,7 +29,10 @@ export interface Head {
   readonly hash: Hash.Hash;
   readonly parentHash: Hash.Hash;
   readonly timestamp: bigint;
-  /** The base fee of the block, in wei per gas. Absent where a header has none: a chain before London. */
+  /**
+   * The base fee of the block, in wei per gas. Absent where a header has none: a chain before
+   * London.
+   */
   readonly baseFeePerGas?: bigint;
 }
 
@@ -59,7 +62,10 @@ const halfBlockTime = (
   return Duration.clamp(Duration.seconds(Number(last.timestamp - before.timestamp) / 2), pace);
 };
 
-/** The latest block, asked for again after each pause. The first pause is `first`'s, given the first block. */
+/**
+ * The latest block, asked for again after each pause. The first pause is `first`'s, given the first
+ * block.
+ */
 const polled = <E, R>(
   pause: Effect.Effect<void>,
   first: (tip: Head | undefined) => Effect.Effect<void, E, R>,
@@ -85,7 +91,10 @@ const heads = Stream.unwrap(
     let chain: Chain = [];
     /** The parent of the first block polled, when it was read. */
     let parent: Head | undefined;
-    /** The blocks the pace is read from: the chain, after the parent of its first block when it is known. */
+    /**
+     * The blocks the pace is read from: the chain, after the parent of its first block when it is
+     * known.
+     */
     const known = () =>
       parent !== undefined && chain[0]?.parentHash === parent.hash ? [parent, ...chain] : chain;
     const pause = Effect.suspend(() =>

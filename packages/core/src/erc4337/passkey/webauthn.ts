@@ -61,13 +61,17 @@ const SPKI = Hex.fromBytes(
   ]),
 );
 
-/** `x ‖ y` out of a public key as `getPublicKey()` gives it. `undefined` for one of another curve. */
+/**
+ * `x ‖ y` out of a public key as `getPublicKey()` gives it. `undefined` for one of another curve.
+ */
 export const publicKeyOf = (spki: Uint8Array): Hex.Hex | undefined => {
   const hex = Hex.fromBytes(spki);
   return spki.length === 91 && hex.startsWith(SPKI) ? `0x${hex.slice(SPKI.length)}` : undefined;
 };
 
-/** The same out of a COSE key: `-2: x, -3: y`, each 32 bytes. For a browser without `getPublicKey`. */
+/**
+ * The same out of a COSE key: `-2: x, -3: y`, each 32 bytes. For a browser without `getPublicKey`.
+ */
 export const publicKeyIn = (attestation: Uint8Array): Hex.Hex | undefined => {
   const [, x, y] =
     /215820([0-9a-f]{64})225820([0-9a-f]{64})/.exec(Hex.fromBytes(attestation)) ?? [];

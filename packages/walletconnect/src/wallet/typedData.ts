@@ -5,8 +5,8 @@
  * declare. None of that is in the signature. Shown to a person, it would be read as what they sign:
  * `{ "to": "0x…", "note": "only a test" }`. So it is taken out before anybody sees it.
  *
- * All of this runs before a person is asked, on what a stranger wrote: its time goes with the length
- * of the message, whatever is in it.
+ * All of this runs before a person is asked, on what a stranger wrote: its time goes with the
+ * length of the message, whatever is in it.
  */
 import type * as Signer from "@ethect/core/Signer";
 import * as Read from "../protocol/read.ts";
@@ -26,7 +26,9 @@ const DOMAIN = "EIP712Domain";
 const STANDARD = ["name", "version", "chainId", "verifyingContract", "salt"];
 /** The longest name of a field or a type that is read: nobody writes one. */
 const LONGEST = 256;
-/** The most structs that are read: whoever signs hashes the type of each, with those it is made of. */
+/**
+ * The most structs that are read: whoever signs hashes the type of each, with those it is made of.
+ */
 const MOST = 64;
 /** How deep a value may be nested, as for whoever signs it. */
 const DEEPEST = 64;
@@ -34,7 +36,9 @@ const DEEPEST = 64;
 /** What a type names, without its lists: `Person` for `Person[2][]`. */
 const baseOf = (type: string): string => type.split("[", 1)[0]!;
 
-/** What a list is a list of, or `undefined` for a type that is none: `Person[2]` for `Person[2][]`. */
+/**
+ * What a list is a list of, or `undefined` for a type that is none: `Person[2]` for `Person[2][]`.
+ */
 const itemOf = (type: string): string | undefined =>
   type.endsWith("]") ? type.slice(0, type.lastIndexOf("[")) : undefined;
 
