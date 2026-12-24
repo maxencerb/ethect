@@ -573,6 +573,15 @@ describe("Transport.fromChains", () => {
 
   it.effect("fails the layer for a chain that is not in the list", () =>
     Effect.gen(function* () {
+      const none = yield* Effect.flip(
+        Effect.provide(Heights, heights.pipe(Layer.provide(Transport.fromChains(1)))).pipe(
+          Effect.provide(Transport.chains([])),
+        ),
+      );
+      assert.strictEqual(
+        none.message,
+        "No transport was given for chain 1: Transport.chains has no chain",
+      );
       const { Chains } = twoChains();
       const exit = yield* Effect.exit(
         Effect.provide(Heights, heights.pipe(Layer.provide(Transport.fromChains(10)))).pipe(

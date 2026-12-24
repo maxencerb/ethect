@@ -178,7 +178,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Con
       /** The transport of a chain that is used after the layer was released: it says so. */
       const over = (chain: Chain.Any) =>
         Context.make(Transport, { request: () => Effect.fail(closedOf(chain)) });
-      const given = [...byId.keys()].join(", ");
+      const given = byId.size === 0 ? "no chain" : [...byId.keys()].join(", ");
       return Chains.of({
         get: (chainId) =>
           byId.has(chainId)
