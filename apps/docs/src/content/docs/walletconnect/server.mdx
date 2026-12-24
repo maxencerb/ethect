@@ -17,11 +17,13 @@ import { RelayServer } from "@ethect/walletconnect/server";
 
 // ws://localhost:8787
 const Server = HttpRouter.serve(RelayServer.layer()).pipe(
-  Layer.provide(NodeHttpServer.layer(createServer, { port: 8787 })),
+  Layer.provide(NodeHttpServer.layer(createServer, { port: 8787, host: "127.0.0.1" })),
 );
 
 NodeRuntime.runMain(Layer.launch(Server));
 ```
+
+This one is for the programs of your machine. For a phone or a server, give it [the address clients use](#layer).
 
 | You have | Use |
 | --- | --- |
@@ -33,7 +35,7 @@ NodeRuntime.runMain(Layer.launch(Server));
 
 :::caution[The wallets people have cannot come to your relay]
 A wallet picks its relay itself, and those pick Reown's. A code cannot send them to another one: a wallet that scans
-the code of an app on your relay finds nobody.
+the code of an app on your relay looks for it on Reown's, where no app answers.
 :::
 
 ## Both sides go to it
@@ -97,20 +99,26 @@ A route of the `HttpRouter` in context. Your other routes can be beside it.
 | `RelayServer.Options` | Type | Default | Description |
 | --- | --- | --- | --- |
 | `path` | `` `/${string}` `` | `"/"` | Where it is served. |
-| `url` | `string` | the `Host` that clients ask for | The address clients use, `"wss://relay.example.com"`. Give it when a proxy changes that header. |
-| `allow` | `(client: RelayServer.Client) => Effect<boolean>` | everybody | Whether a client [may connect](#who-may-connect). |
+| `url` | `` `ws://${string}` `` or `` `wss://${string}` `` | this machine only | The address clients use: `"wss://relay.example.com"`, or `"ws://192.168.1.20:8787"` for a phone on your network. A client that comes for any other is refused. |
+| `allow` | `(client: RelayServer.Client) => Effect<boolean, never, HttpServerRequest>` | everybody | Whether a client [may connect](#who-may-connect). |
 | `limits` | `RelayServer.Limits` | [below](#limits) | What one client can take. |
 
-It never fails, and logs only at the level `Debug`: why a client was refused.
+**Without `url`, it is a relay for your machine.** It takes the clients whose token is for `localhost`, `127.0.0.1` or
+`[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out.
+
+It never fails. It logs why a client was refused at the level `Debug`. The first client that comes for another address
+when there is no `url` is a warning, and an `allow` that fails is an error.
 
 **It cannot read a message.** Both sides seal what they say with a key that the relay never sees. What it knows is
 who is in a topic, when, and how long the messages are.
 
 ### Who may connect
 
-A client signs a token with a key of its own, which proves that it comes back as the same one. A token that names
-another relay is refused, and so is one whose time is over. That says nothing of who the client is: anybody can make a
-key. `allow` is asked for each connection:
+A client signs a token with a key of its own, which proves that it comes back as the same one. The token names the relay
+it is for, and one for another address than `url` is refused: another relay could use it here otherwise, and take the
+messages of that client. So is a token whose time is over.
+
+That says nothing of who the client is: anybody can make a key. `allow` is asked for each connection:
 
 ```ts {9}
 import { Effect } from "effect";
@@ -131,21 +139,62 @@ const Server = RelayServer.layer({
 | `projectId` | `string \| undefined` | What it calls its project. Nothing proves it, and it is in the address, where a proxy may log it. |
 | `origin` | `string \| undefined` | The site, when it is a page. Nothing proves it outside of a browser. |
 
+The request is in the context of `allow`, with its headers and `remoteAddress`. This relay takes thirty connections a
+minute from one address:
+
+```ts {12-15}
+import { Effect, Layer, Option } from "effect";
+import { HttpServerRequest } from "effect/http";
+import { RateLimiter } from "effect/persistence";
+import { RelayServer } from "@ethect/walletconnect/server";
+
+const Route = Effect.gen(function* () {
+  const limiter = yield* RateLimiter.RateLimiter;
+  return RelayServer.layer({
+    url: "wss://relay.example.com",
+    allow: () =>
+      Effect.gen(function* () {
+        const { remoteAddress } = yield* HttpServerRequest.HttpServerRequest;
+        const key = Option.getOrElse(remoteAddress, () => "unknown");
+        const taken = limiter.consume({ key, limit: 30, window: "1 minute" });
+        return yield* Effect.isSuccess(taken);
+      }),
+  });
+}).pipe(
+  Layer.unwrap,
+  Layer.provide(RateLimiter.layer),
+  Layer.provide(RateLimiter.layerStoreMemory),
+);
+```
+
+Behind a proxy, `remoteAddress` is the address of the proxy. The client's is in a header that the proxy writes:
+`HttpMiddleware.xForwardedHeaders` of Effect reads it for you, once you say which proxies are yours.
+
+An `allow` that fails, or that takes more than ten seconds, refuses the client with the status `500`. It may come back.
+
 ### Limits
 
 One client cannot take the place of the others. At a limit, its request is refused, or read later. Theirs go on.
 
 | `RelayServer.Limits` | Default | At the limit |
 | --- | --- | --- |
-| `message` | 399,000 characters for a request, 106,496 for anything else | `-32600`, `PayloadSizeExceeded` |
+| `message` | 399,000 characters for a request, 106,496 for anything else | `-32600`, `PayloadSizeExceeded`. Above 1,000,000 it changes nothing: no longer frame is read. |
 | `keptFor` | `"7 days"` | The message is forgotten, whatever time it asked for. |
 | `messagesPerTopic` | 100 | `-32000`, `MailboxFull` |
 | `size` | 200,000,000 characters | `-32000`, `MailboxFull`. One client may leave a twentieth of it, and each message counts for 1,000 more than its length. |
-| `topicsPerSocket` | 1,000 | `-32600`, `TopicLimitExceeded` |
+| `topicsPerSocket` | 1,000 | `-32600`, `TopicLimitExceeded`. A client may have several sockets. |
 | `requestsPerSecond` | 50 | The socket is read more slowly. A long message and a list of topics count for more than one. |
 
-Two more have no option. A client is given a megabyte before it has to say what it read, and the rest waits here. One
-that lets 8 megabytes of answers wait in its socket is let go with the code `1008`. The second one is known on Node only.
+**When `size` is reached, room is made.** The oldest messages of topics that only one client ever named go first: nobody
+was there to read them. If that is not enough, a message for a side that is away is refused. A message for a side that is
+connected and reads passes all the same.
+
+Two limits have no option:
+
+- **What a client did not read.** It is given a megabyte of messages before it has to say which ones it read. The rest
+  waits here.
+- **Answers that pile up.** A client that lets 8 megabytes of them wait in its socket is let go with the code `1008`. Only
+  Node says how much waits there: on another platform, such a client stays.
 
 ## What it keeps
 
@@ -153,21 +202,21 @@ that lets 8 megabytes of answers wait in its socket is let go with the code `100
 - **All of it is in memory.** A restart forgets what waits, and so does a second process, which knows nothing of the
   first: run one. The clients come back by themselves, and their sessions go on. A request that waited for a side that
   was away is lost, and its sender only finds that no answer comes.
-- **A topic is of the first two clients that name it.** A third one is told that all is well, and hears nothing. So
-  whoever photographs a code can take the place of the wallet, and cannot listen beside it.
+- **A topic is of the first two clients that name it.** A third one is told that all is well, and hears nothing. Someone
+  who photographs a code can answer it before the wallet does. They cannot listen to a wallet that was there first.
 
 ## On the internet
 
 1. **Put TLS in front of it.** A page served over `https` opens no `ws://`. Set `url` to the address with `wss://`.
-2. **Limit the connections of an address in what is in front of it.** The limits are for one client, and anybody can
-   make as many as they like.
+2. **Limit the connections of an address,** in what is in front of the relay or [in `allow`](#who-may-connect).
 3. **Have Node refuse a long frame.** It takes 100 megabytes by default, before this relay sees any of it.
 4. **Hide the token in your traces.** It is in the address, as `auth`, and Effect does not know that name.
+5. **Say how long a stop may take.** Effect waits 20 seconds for the clients that do not close their side.
 
-```ts title="relay.ts" {14,17}
+```ts title="relay.ts" {8,14-15,19-21}
 import { createServer } from "node:http";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpRouter, UrlParams } from "effect/http";
 import { RelayServer } from "@ethect/walletconnect/server";
 
@@ -179,13 +228,25 @@ const Server = HttpRouter.serve(
       port: 8787,
       host: "127.0.0.1", // what is in front of it has the certificate
       websocket: { maxPayload: 1_000_000 },
+      gracefulShutdownTimeout: "3 seconds",
     }),
   ),
-  Layer.provide(Layer.succeed(UrlParams.CurrentRedactedNames)(["auth"])),
+  Layer.provide(
+    Layer.effect(UrlParams.CurrentRedactedNames)(
+      Effect.map(UrlParams.CurrentRedactedNames, (names) => [...names, "auth"]),
+    ),
+  ),
 );
 
 NodeRuntime.runMain(Layer.launch(Server));
 ```
+
+**What a relay cannot stop.** The limits are for one client, and anybody can make as many as they like. Whoever plays both
+sides of many topics can fill `size`, for as long as `keptFor`. Until then a message for a side that is away is refused.
+Sides that are both connected go on. A relay that is open to everybody has to count in `allow`, or in front of it.
+
+**On another platform than Node,** the server may go on taking what a client sends for 30 seconds after it was refused or
+let go. The relay does nothing with it. Where the server is made with `ws`, its option `closeTimeout` makes that shorter.
 
 ## What the specification does not say
 
@@ -202,12 +263,12 @@ otherwise. The official SDK counts on several of them. This relay does what Reow
 | the id of a subscription | The same each time a client follows a topic. |
 | who is in a topic | The first two clients. |
 | two sockets of one client | A message goes to one of them. Here, to the one that asked last. |
-| a message that is not said to be read | Comes again on the next socket of that client, and not on the same one. |
+| a message that is not said to be read | Comes again when the client follows the topic again, on this socket or its next one. |
 | `ttl` | 30 seconds to 30 days: `TtlTooShort`, `TtlTooLong`. |
 | `publishedAt` | In seconds. `tag` is left out when it is 0. |
 | a client that is refused | An HTTP status. With `useOnCloseEvent=true`, the socket opens, and closes with the code `3000` and why. |
 
-Four things are not as on Reown's:
+Four things differ from Reown's:
 
 - **No project id is asked for.**
 - **A quiet client is sent a request, `irn_ping`,** every 30 seconds. Reown's sends a ping of the socket. Clients pass
@@ -225,10 +286,11 @@ Four things are not as on Reown's:
   <Phase when="a client connects">
     <Request to="program">reads its token: who signed it, for which relay, and until when</Request>
     <Case when="it is wrong, or `allow` says no" fails="401 or 403">or the code `3000`, on a socket that opens for it</Case>
+    <Case when="`allow` fails, or takes ten seconds" fails="500">or the code `1011`: the client may come back</Case>
   </Phase>
   <Phase when="`irn_publish`">
     <Request to="program">keeps the message in its topic, for its `ttl`</Request>
-    <Case when="a limit is reached" fails="-32000 or -32600">nothing is kept</Case>
+    <Case when="a limit is reached" fails="-32000 or -32600">the message is not kept</Case>
     <Request to="other" label="the other client" method="irn_subscription">the message, when it follows the topic</Request>
   </Phase>
   <Phase when="`irn_subscribe`">
