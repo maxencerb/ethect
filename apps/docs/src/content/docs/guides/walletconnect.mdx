@@ -6,45 +6,16 @@ description: The user scans a code with the wallet of their phone, and your app 
 import { TabItem, Tabs } from '@astrojs/starlight/components';
 import { Case, Files, Phase, Request, Requests, SealedRelay, Trace } from '~/components/docs';
 
-Show a code. The user scans it with the wallet of their phone, and your app signs and sends with
-that wallet, as with the one of a browser.
+Let people connect the wallet on their phone. Your page shows a QR code, they scan it, and your app
+signs and sends with that wallet as it does with a browser wallet.
 
-```ts title="app.ts" {12-13,15-16}
-import { Effect, Layer } from "effect";
-import { KeyValueStore } from "effect/persistence";
-import { Socket } from "effect/socket";
-import { Signer } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { WalletConnect } from "@ethect/walletconnect";
+You need three things:
 
-// Draws a text as a QR code, with the library you like.
-declare const showQrCode: (text: string) => void;
-
-const program = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
-  showQrCode(uri);
-
-  const session = yield* approval; // the user scans the code, and approves
-  return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
-});
-
-const App = WalletConnect.layer({
-  projectId: "…", // made on https://dashboard.reown.com
-  metadata: {
-    name: "Example", // what the wallet shows
-    description: "An example",
-    url: "https://example.com", // the address of your site
-    icons: ["https://example.com/icon.png"],
-  },
-}).pipe(
-  Layer.provide(KeyValueStore.layerStorage(() => localStorage)), // where sessions are kept
-  Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
-);
-
-const signature = await program.pipe(Effect.provide(App), Effect.runPromise);
-```
-
-It is a package of its own, `@ethect/walletconnect`. It has no part of the WalletConnect SDK in it.
+- **The package**, `@ethect/walletconnect`.
+- **A project id**, made on [dashboard.reown.com](https://dashboard.reown.com). Allow the address of
+  your site there.
+- **A QR code library**, such as [`qrcode.react`](https://www.npmjs.com/package/qrcode.react). ethect
+  gives you the text of the code and draws nothing.
 
 <Tabs syncKey="pm">
   <TabItem label="npm">
@@ -69,14 +40,57 @@ It is a package of its own, `@ethect/walletconnect`. It has no part of the Walle
   </TabItem>
 </Tabs>
 
+```ts title="app.ts" {12-15,17-18}
+import { Effect, Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
+import { Signer } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+// Draws a text as a QR code, with the library you like.
+declare const showQrCode: (text: string) => void;
+
+const program = Effect.gen(function* () {
+  const { uri, approval } = yield* WalletConnect.connect({
+    chains: [mainnet, base],
+  });
+  showQrCode(uri);
+
+  const session = yield* approval; // the user scans the code, and approves
+  return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
+});
+
+const WalletConnectLive = WalletConnect.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example", // what the wallet shows
+    description: "An example",
+    url: "https://example.com", // the address of your site
+    icons: ["https://example.com/icon.png"],
+  },
+}).pipe(
+  Layer.provide(KeyValueStore.layerStorage(() => localStorage)), // where sessions are kept
+  Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
+);
+
+const signature = await program.pipe(Effect.provide(WalletConnectLive), Effect.runPromise);
+```
+
+**Keep the layer open for as long as you use the session.** `program` does all its work inside it. A
+page gives the layer to a `ManagedRuntime`, as [the picker](#in-a-wallet-picker) below does. Once the
+layer is closed, the session fails at once and says so.
+
 ## Who talks to whom
 
 <SealedRelay />
 
 - **The code holds a key.** The phone reads it with its camera, and no server sees it.
-- **The relay carries sealed messages.** It knows a mailbox, a size and a time.
-- **A session is a wallet.** `session` is an [EIP-1193 provider](/reference/eip1193/#provider), and
-  `session.signer` is [`Signer.wallet`](/reference/signer/wallet/) over it.
+- **The relay is the server between your app and the phone.** Reown runs the one wallets use. It
+  passes on encrypted messages and cannot read them.
+- **A session is the connection to one wallet.** It lasts seven days, and works as a browser wallet
+  does: it is an [EIP-1193 provider](/reference/eip1193/#provider), and `session.signer` is
+  [`Signer.wallet`](/reference/signer/wallet/) over it.
 
 ## In a wallet picker
 
@@ -95,7 +109,7 @@ import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
-const Phones = WalletConnect.layer({
+const WalletConnectLive = WalletConnect.layer({
   projectId: "…",
   metadata: {
     name: "Example",
@@ -111,7 +125,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(
     Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] })),
   ),
-  Layer.provideMerge(Phones),
+  Layer.provideMerge(WalletConnectLive),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]),
 );
@@ -140,16 +154,16 @@ import type { ReactNode } from "react";
 import { WalletConnect } from "@ethect/walletconnect";
 import { run, useStream } from "./ethect";
 
-// Any component that draws a QR code.
-declare const QrCode: (props: { value: string }) => ReactNode;
+// The one of `qrcode.react`, or any component that draws a QR code.
+declare const QRCodeSVG: (props: { value: string; size?: number }) => ReactNode;
 
 export function ScanCode() {
-  const pairing = useStream(WalletConnect.pairing, undefined);
-  if (!pairing) return null; // no code is waiting: approved, refused, or closed
+  const code = useStream(WalletConnect.code, undefined);
+  if (!code) return null; // no code is waiting: approved, refused, or closed
   return (
     <dialog open>
-      <QrCode value={pairing.uri} />
-      <button onClick={() => void run(pairing.cancel)}>Close</button>
+      <QRCodeSVG value={code.uri} size={256} />
+      <button onClick={() => void run(code.cancel)}>Close</button>
     </dialog>
   );
 }
@@ -159,12 +173,27 @@ export function ScanCode() {
 A click runs `Connection.connect(wallet)`, as for any wallet. `ScanCode` shows the code while the
 wallet is waited for, and goes away by itself.
 
-| The user | The code | `Connection.connect` |
+| The user | `Connection.connect` | Your page shows |
 | --- | --- | --- |
-| approves on the phone | goes away | succeeds: `connected` |
-| refuses on the phone | goes away | fails with `SignerRejected` |
-| closes the dialog, which runs `cancel` | goes away | fails with `SignerRejected` |
-| does nothing for five minutes | goes away | fails with `SignerError`: show a new one |
+| clicks WalletConnect | waits | "Preparing the code…", for 10 seconds at most, then the code |
+| approves on the phone | succeeds: `connected` | the account |
+| refuses on the phone | fails with `SignerRejected` | "You refused the connection", and the list again |
+| closes the dialog, which runs `cancel` | fails with `SignerRejected` | the list again, with no error |
+| picks another wallet | is interrupted | the prompt of that wallet. The code goes away by itself |
+| does nothing for five minutes | fails with `SignerError` | "The code is too old", and a button for a new one |
+
+Once connected, each signature is asked on the phone:
+
+| The user | The call | Your page shows |
+| --- | --- | --- |
+| is asked to sign | waits | "Confirm on your phone" |
+| refuses to sign | fails with `SignerRejected` | "You refused", and the button again |
+| does not answer for 15 minutes | fails with `SignerError` | "No answer from your phone. Look in your wallet: it may have it already" |
+
+:::caution[No answer does not mean that nothing was sent]
+The wallet may have signed and sent, and its answer may be the only thing that was lost. Never offer to
+pay again before the user has looked in the wallet. A failure that says "nothing was sent" is certain.
+:::
 
 [`Connection.disconnect`](/reference/connection/connect/#disconnect) ends the session on both sides:
 the phone is told. The entry of the list has no icon, and
@@ -172,11 +201,11 @@ the phone is told. The entry of the list has no icon, and
 
 ## On a phone
 
-A phone cannot scan its own screen. Show a link in place of the code: a tap opens the app of the
-wallet on it. [`WalletConnect.link`](/walletconnect/wallets/#link) writes the link, from the address
-the wallet gives for its app.
+A phone cannot scan its own screen. Show a link in place of the code: a tap opens the wallet's app, with
+the code already read. [`WalletConnect.link`](/walletconnect/wallets/#link) writes the link, from the
+address the wallet gives for its app.
 
-```tsx {5,11}
+```tsx {5,11-13}
 import { WalletConnect } from "@ethect/walletconnect";
 
 // To connect, in place of the code.
@@ -187,28 +216,35 @@ export const OpenOnCode = ({ uri }: { uri: string }) => (
 // Later, next to "Confirm in your wallet": the address the wallet gave when it approved.
 export function OpenAgain({ session }: { session: WalletConnect.Session }) {
   const { name, redirect } = session.peer;
-  return <a href={redirect?.universal ?? redirect?.native}>Open {name}</a>;
+  const address = redirect?.universal ?? redirect?.native;
+  if (!address) return null; // the wallet gave none
+  return <a href={address}>Open {name}</a>;
 }
 ```
 
 - **It is a link the user taps.** A browser may refuse to open an app that a script asks for.
 - **There is no list of wallets.** ethect ships none, and asks no server for one. Choose the few you
   want to show.
+- **The browser may close your page meanwhile.** The code is kept for its five minutes. When your page
+  opens again, it has the session the user approved.
 
 ## The next visit
 
 A session lasts seven days, and longer when the wallet extends it. It is in the store, so it is
 there after a reload.
 
-```ts {6}
+```ts {8}
 import { Effect } from "effect";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
+declare const showQrCode: (text: string) => void;
+
 const program = Effect.gen(function* () {
   const [session] = yield* WalletConnect.sessions; // the latest first. The wallet is asked nothing
   if (session !== undefined) return session.signer;
-  const { approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
+  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
+  showQrCode(uri);
   return (yield* approval).signer;
 });
 ```
@@ -218,7 +254,7 @@ the connection kept in [a cookie](/guides/ssr/#the-setup). It shows no code.
 
 :::caution[A request does not survive a reload]
 A page that closes while the user is signing never gets the answer. The wallet may still sign, and
-send. Say so near the button, or keep the page open until the wallet answers.
+send. Say near the button to keep the page open until the wallet answers.
 :::
 
 ## Chains and methods
@@ -226,13 +262,18 @@ send. Say so near the button, or keep the page open until the wallet answers.
 `chains` is what your app asks for. The wallet may approve some of them, and others too.
 
 - **The session starts on the first chain of yours the wallet approves.**
-  [`Connection.switchChain`](/reference/connection/switch-chain/) moves it, at once for a chain that
-  was approved.
+  [`Connection.switchChain`](/reference/connection/switch-chain/) moves it to another one that was
+  approved. The phone is not asked.
+- **A chain that was not approved needs a new connection.** The switch fails with a message to show:
+  "Connect again with this chain". So ask for every chain you use.
+- **The wallet has the last word.** It may approve chains and methods you did not ask for, and change
+  them later. [`session.get`](/walletconnect/session/#approved) is what it approved, as it stands.
 - **`methods` is every method ethect sends to a wallet.** Give your own list to ask for more, or
   for less. A method the wallet did not approve fails, and says so.
 - **Several calls are one prompt on a wallet that batches.** The wallet says it in the session, and
   [`Tx.send`](/reference/tx/send/) reads it there.
-- **Reads go to your node.** The phone is asked to sign and to send, never to read.
+- **Reads go to your node.** The phone is asked to sign and to send, never to read. Two questions go
+  to the wallet with no notification: what it can do, and how far a batch is.
 
 ```ts {5-6}
 import { mainnet, base } from "@ethect/core/chains";
@@ -276,8 +317,39 @@ const connected = Effect.gen(function* () {
 | `WalletConnectError` | `NoAnswer` | five minutes went by |
 | | `Unsupported` | the wallet approved no chain that was asked |
 | | `Storage` | the store cannot be read or written |
-| `RelayError` | `ProjectId` | the project id is wrong, or does not allow this site |
-| | `Unreachable` | no connection to the relay in 30 seconds |
+| `RelayError` | `Unreachable` | the user is offline, or the relay is away. Nothing was sent |
+| | `ProjectId` | the project id is wrong, or does not allow this site |
+
+The full lists are in [`WalletConnect.Error`](/walletconnect/#errors) and
+[`Relay.Error`](/walletconnect/relay/#errors).
+
+### Through a wallet picker
+
+`Connection`, `Signer` and `Tx` fail with a `SignerError`, as with any wallet.
+[`WalletConnect.reasonOf`](/walletconnect/#reasonof) reads the reason out of it: no answer, offline, or a
+wrong project id.
+
+```ts {8-15}
+import { Effect } from "effect";
+import { Connection, type Wallets } from "@ethect/core";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const connect = (wallet: Wallets.Wallet) =>
+  Connection.connect(wallet).pipe(
+    Effect.catchTag("SignerError", (error) => {
+      switch (WalletConnect.reasonOf(error)) {
+        case "NoAnswer":
+          return Effect.succeed("The code is too old: show a new one");
+        case "Unreachable":
+          return Effect.succeed("You are offline. Nothing was sent");
+        case "ProjectId":
+          return Effect.succeed("WalletConnect is not set up for this site");
+        default:
+          return Effect.succeed(error.message);
+      }
+    }),
+  );
+```
 
 ## Several tabs
 
@@ -289,11 +361,12 @@ first tab opens it for all of them, and another takes over when that tab closes.
 | A request in one tab | is answered in that tab |
 | The wallet changes accounts or chain, or disconnects | every tab is told |
 | The app switches chain in one tab | the others stay where they are. A reload has the last one |
+| The app disconnects in one tab | the others are disconnected too |
 | A new session | is in the other tabs the next time they ask for `sessions` |
+| A new session, with a wallet picker | the other tabs show it after a reload, or after a click on WalletConnect, with no code |
 
-This takes the Web Locks and the `BroadcastChannel` of the browser, which all have since 2022. In an
-older one each tab opens its own socket, and an answer can reach the wrong tab.
-[`Relay.acrossTabs`](/walletconnect/relay/#acrosstabs) is what does it.
+Every browser since 2022 can do this. In an older one each tab opens its own socket, and an answer can
+reach the wrong tab. [`Relay.acrossTabs`](/walletconnect/relay/#acrosstabs) is what does it.
 
 ## What the wallet says of your site
 
@@ -311,10 +384,10 @@ signatures and transactions work all the same.
 
 | Who | Sees |
 | --- | --- |
-| the relay | the IP address of each side, your project id, when a message passes, its size and its kind: a request, an answer |
-| the relay | nothing of the account, the method, the chain or the hash. Reown's SDK writes them beside the sealed message. ethect does not |
-| whoever photographs the code | the key of the pairing: they can answer in the place of the wallet, for five minutes |
-| whoever reads the store | the keys of the sessions, as text |
+| the relay | The IP address of each side, your site and project id, and an id that stays the same for this browser. For each message: when it passes, its size and its kind, such as a request or an answer. |
+| the relay | It does not see the account, the method, the chain or the transaction hash. Reown's SDK sends the last three in clear; ethect does not. |
+| whoever photographs the code | The key in the code. They can answer in the place of the wallet, for five minutes. |
+| whoever reads the store | For each session: its key, the accounts, the chains and the name of the wallet. Also the key your app identifies itself to the relay with, and the key of a code for its five minutes. All as plain text. |
 
 :::caution[The store holds keys]
 A `KeyValueStore` keeps what it is given, and `localStorage` is open to every script of your page. A
@@ -322,14 +395,20 @@ script that reads it can ask the wallet for a signature in the name of your site
 key of the account never leaves the phone.
 :::
 
+## What it was tried with
+
+An app on ethect was run on Reown's relay against Reown's own wallet kit (`@reown/walletkit` 1.2.10). No
+wallet on a real phone has been tried yet, nor the current version of the kit. If one misbehaves,
+[open an issue](https://github.com/maxencerb/ethect/issues).
+
 ## Under the hood
 
 <Trace />
 
 <Requests>
   <Phase when="`WalletConnect.connect`">
-    <Request to="program">draws a key for the code, and a key pair for this session</Request>
-    <Request to="other" label="the relay" method="irn_batchSubscribe">listens to the mailbox of the code</Request>
+    <Request to="program">makes a key for the code, and a key pair for this session</Request>
+    <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the code</Request>
     <Request to="other" label="the relay" method="irn_publish">`wc_sessionPropose`, sealed: your metadata, the chains, the methods</Request>
   </Phase>
   <Phase when="the user scans the code, and approves">
@@ -339,7 +418,7 @@ key of the account never leaves the phone.
     <Request to="program" gives="the session">keeps it in the store, then answers</Request>
   </Phase>
   <Phase when="`Signer.signMessage`">
-    <Request to="wallet" method="wc_sessionRequest">`personal_sign`: the phone shows a notification, and has 15 minutes to answer</Request>
+    <Request to="wallet" method="wc_sessionRequest">`personal_sign`: the relay asks for a notification on the phone. The user has 15 minutes to answer</Request>
   </Phase>
   <Phase when="`eth_accounts`, `eth_chainId`, a switch to an approved chain">
     <Request to="program">answered from the session: nothing leaves the page</Request>

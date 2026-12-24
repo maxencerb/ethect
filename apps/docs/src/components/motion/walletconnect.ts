@@ -8,9 +8,9 @@ const refused: Path = {
   demo: {
     api: "WalletConnect.connect → approval",
     moves: [
-      ["Relay", "wc:7f3a…", "Mailbox", "7f3a…"],
-      ["Wallet", "connect?", "Answer", "5000"],
-      ["decode", "5000", "Answer", "SignerRejected"],
+      ["Relay", "proposal", "Mailbox", "7f3a…"],
+      ["Wallet", "connect?", "Answer", "5000", true],
+      ["decode", "5000", "Answer", "SignerRejected", true],
     ],
   },
   names: ["Propose", "Refuse", "Fail"],
@@ -42,10 +42,10 @@ export const walletconnect = {
         steps: [
           [
             "Program",
-            "Draw a key. The code holds it, and its hash names a mailbox.",
+            "Make a key. The code holds it, and its hash names a mailbox.",
             "Make the code",
           ],
-          ["Transport", "Leave a sealed proposal in that mailbox.", "wc_sessionPropose"],
+          ["Service", "Leave a sealed proposal in that mailbox.", "wc_sessionPropose"],
           ["Wallet", "Scan the code, and answer with a public key.", "The user approves"],
           ["Wallet", "Say which accounts it approved, on which chains.", "wc_sessionSettle"],
           ["Program", "Keep the session in the store, and give it.", "yield* approval"],
@@ -65,7 +65,7 @@ export const walletconnect = {
         names: ["Seal", "Relay", "Sign"],
         steps: [
           ["Program", "Seal the request with the key of the session.", "wc_sessionRequest"],
-          ["Transport", "Carry what it cannot read, and wake the phone.", "irn_publish"],
+          ["Service", "Carry what it cannot read, and ask for a notification.", "irn_publish"],
           [
             "Wallet",
             "Show the message. The user signs, and the answer comes back sealed.",
@@ -93,11 +93,7 @@ export const walletconnect = {
         names: ["Read", "Listen", "Use"],
         steps: [
           ["Program", "Read the sessions kept in the store.", "KeyValueStore"],
-          [
-            "Transport",
-            "Listen to each one. What the wallet said meanwhile comes first.",
-            "irn_batchSubscribe",
-          ],
+          ["Service", "Listen to it. What the wallet said meanwhile comes first.", "irn_subscribe"],
           ["Program", "Give the sessions. The wallet was asked nothing.", "sessions"],
         ],
       },
@@ -137,10 +133,10 @@ export const walletconnect = {
             ["Wallet", "settle", "Accounts", "2"],
           ],
         },
-        names: ["Draw", "Propose", "Answer", "Derive", "Settle"],
+        names: ["Make", "Propose", "Answer", "Derive", "Settle"],
         steps: [
-          ["Program", "Draw the key of the pairing, and a key pair for the session.", "uri"],
-          ["Transport", "Leave the proposal in the mailbox of the pairing.", "wc_sessionPropose"],
+          ["Program", "Make the key of the code, and a key pair for the session.", "uri"],
+          ["Service", "Leave the proposal in the mailbox of the code.", "wc_sessionPropose"],
           ["Wallet", "Answer with its own public key.", "The user approves"],
           ["Program", "Derive the key both sides now share, and its mailbox.", "X25519, then HKDF"],
           ["Wallet", "Say what it approved, in that mailbox.", "wc_sessionSettle"],
@@ -154,13 +150,13 @@ export const walletconnect = {
           api: "WalletConnect.connect → approval",
           moves: [
             ["Relay", "proposal", "Mailbox", "7f3a…"],
-            ["wait", "5 minutes", "Answer", "None"],
-            ["decode", "None", "Answer", "NoAnswer"],
+            ["wait", "5 minutes", "Answer", "None", true],
+            ["decode", "None", "Answer", "NoAnswer", true],
           ],
         },
         names: ["Propose", "Wait", "Fail"],
         steps: [
-          ["Transport", "Leave the proposal in the mailbox of the code.", "wc_sessionPropose"],
+          ["Service", "Leave the proposal in the mailbox of the code.", "wc_sessionPropose"],
           ["Program", "Wait for a wallet.", "5 minutes"],
           ["Program", "`approval` fails: show a new code.", "NoAnswer"],
         ],
@@ -192,7 +188,7 @@ export const walletconnect = {
         demo: {
           api: "Tx.submit(call)",
           moves: [
-            ["test", ["eth_sendTransaction", "chain 1"], "Approved", "Yes"],
+            ["test", ["send", "chain 1"], "Approved", "Yes"],
             ["Relay", "sealed", "Message", "1108"],
             ["Wallet", "transfer", "Hash", "0x9f…1a"],
           ],
@@ -204,7 +200,7 @@ export const walletconnect = {
             "Check that the wallet approved the method on this chain.",
             "Approved methods",
           ],
-          ["Transport", "Carry the sealed request, and wake the phone.", "wc_sessionRequest"],
+          ["Service", "Carry the sealed request, and ask for a notification.", "wc_sessionRequest"],
           [
             "Wallet",
             "The user approves. The wallet sends, and answers with the hash.",
@@ -213,13 +209,33 @@ export const walletconnect = {
         ],
       },
       {
+        label: "App offline",
+        summary: "The wallet sends while the app has no network. The answer is not lost.",
+        demo: {
+          api: "Tx.submit(call)",
+          moves: [
+            ["Relay", "sealed", "Message", "1108"],
+            ["Wallet", "transfer", "Hash", "0x9f…1a"],
+            ["wait", "offline", "Answer", "At the relay"],
+            ["Relay", "a81d…", "Hash", "0x9f…1a"],
+          ],
+        },
+        names: ["Relay", "Send", "Wait", "Catch up"],
+        steps: [
+          ["Service", "Carry the sealed request to the phone.", "wc_sessionRequest"],
+          ["Wallet", "The user approves, and the wallet sends.", "eth_sendTransaction"],
+          ["Program", "The app has no network. The relay keeps the answer.", "15 minutes"],
+          ["Service", "Give the answer once the app is back.", "irn_subscribe"],
+        ],
+      },
+      {
         label: "Not approved",
         summary: "A method the wallet did not approve is never sent.",
         demo: {
           api: 'session.request("eth_sign")',
           moves: [
-            ["test", ["eth_sign", "chain 1"], "Approved", "No"],
-            ["decode", "No", "Error", "4200"],
+            ["test", ["eth_sign", "chain 1"], "Approved", "No", true],
+            ["decode", "No", "Error", "4200", true],
           ],
         },
         names: ["Check", "Fail"],
@@ -240,9 +256,9 @@ export const walletconnect = {
           api: "Connection.connect(wallet)",
           moves: [
             ["store", "localStorage", "Sessions", "0"],
-            ["store", "wc:7f3a…", "Pairing", "wc:7f3a…"],
+            ["pack", "wc:7f3a…", "Code", "wc:7f3a…"],
             ["Wallet", "connect?", "Account", "0xf39f…2266"],
-            ["store", "undefined", "Pairing", "None"],
+            ["pack", "undefined", "Code", "None"],
           ],
         },
         names: ["Look", "Show", "Approve", "Hide"],
@@ -252,7 +268,7 @@ export const walletconnect = {
             "Look for a session of an earlier visit, and find none.",
             "eth_requestAccounts",
           ],
-          ["Program", "Give the page a code to draw.", "WalletConnect.pairing"],
+          ["Program", "Give the page a code to draw.", "WalletConnect.code"],
           ["Wallet", "The user scans it, and approves.", "wc_sessionSettle"],
           ["Program", "Give no code any more. The click has its accounts.", "Connected"],
         ],
@@ -292,8 +308,8 @@ export const walletconnect = {
         names: ["Token", "Open", "Listen"],
         steps: [
           ["Program", "Sign a token with the identity kept in the store.", "Ed25519"],
-          ["Transport", "Open the socket with the token and the project id.", "wss://…?auth=…"],
-          ["Transport", "Give what waited in the mailbox, then what comes.", "irn_batchSubscribe"],
+          ["Service", "Open the socket with the token and the project id.", "wss://…?auth=…"],
+          ["Service", "Give what waited in the mailbox, then what comes.", "irn_subscribe"],
         ],
       },
       {
@@ -310,7 +326,11 @@ export const walletconnect = {
         names: ["Lock", "Ask", "Answer"],
         steps: [
           ["Program", "The first tab takes a lock, and opens the socket.", "navigator.locks"],
-          ["Program", "The second one asks it to publish its request.", "BroadcastChannel"],
+          [
+            "Program",
+            "The second one asks the first, which publishes the request.",
+            "BroadcastChannel",
+          ],
           [
             "Program",
             "Every tab hears the answer. The one that asked reads it.",
@@ -332,12 +352,8 @@ export const walletconnect = {
         names: ["Lock", "Open", "Catch up"],
         steps: [
           ["Program", "The lock is free: the next tab has it.", "navigator.locks"],
-          [
-            "Transport",
-            "Open a socket, and listen to what the tabs still want.",
-            "irn_batchSubscribe",
-          ],
-          ["Transport", "Give again each message that no tab had read.", "irn_subscription"],
+          ["Service", "Open a socket, and listen to what the tabs still want.", "irn_subscribe"],
+          ["Service", "Give again each message that no tab had read.", "irn_subscription"],
         ],
       },
     ],

@@ -1,30 +1,32 @@
 ---
-title: Connect a phone (WalletConnect)
-description: An app's side of WalletConnect. A code to show, the wallet that scanned it as an EIP-1193 provider, and the sessions of earlier visits.
+title: WalletConnect in an app (WalletConnect)
+description: Connects an app to the wallet on a phone. A code to show, the wallet that scanned it as an EIP-1193 provider, and the sessions of earlier visits.
 ---
 
 import { Case, Phase, Request, Requests, SealedRelay, Trace } from '~/components/docs';
 
-An app's side of WalletConnect: it shows a code, a wallet scans it, and what comes back is a wallet
-like any other for ethect. It is the package `@ethect/walletconnect`, with no part of the
-WalletConnect SDK in it. The guide is [Connect with WalletConnect](/guides/walletconnect/).
+Connects an app to the wallet on a phone. Your page shows a code, the wallet scans it, and you get a
+wallet that works like any other in ethect. It is the package `@ethect/walletconnect`. The guide is
+[Connect with WalletConnect](/guides/walletconnect/).
 
-```ts {10,12,15-18}
-import { Effect, Layer } from "effect";
+```ts {11,13,18-21}
+import { Effect, Layer, ManagedRuntime } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
-const program = Effect.gen(function* () {
+declare const showQrCode: (text: string) => void; // with the library you like
+
+const connect = Effect.gen(function* () {
   const [last] = yield* WalletConnect.sessions; // of an earlier visit
   if (last !== undefined) return last;
   const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet] });
-  yield* Effect.log(uri); // the text of the code to show
+  showQrCode(uri);
   return yield* approval;
 });
 
-const App = WalletConnect.layer({
+const WalletConnectLive = WalletConnect.layer({
   projectId: "…",
   metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
 }).pipe(
@@ -32,7 +34,9 @@ const App = WalletConnect.layer({
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
-const session = await program.pipe(Effect.provide(App), Effect.runPromise);
+// Built once, and open for the life of the page: a session works for as long.
+const runtime = ManagedRuntime.make(WalletConnectLive);
+const session = await runtime.runPromise(connect);
 ```
 
 | Export | Kind | Description |
@@ -47,11 +51,12 @@ const session = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`WalletConnect.sessions`](/walletconnect/session/#sessions) | effect | The sessions there are, those of earlier visits included. |
 | [`WalletConnect.changes`](/walletconnect/session/#changes) | stream | The same list, and again each time it changes. |
 | [`WalletConnect.wallets(options)`](/walletconnect/wallets/) | layer | WalletConnect as a wallet of a picker, for [`Connection`](/reference/connection/). |
-| [`WalletConnect.pairing`](/walletconnect/wallets/#pairing) | stream | The code a picker has to show now. |
-| [`WalletConnect.Code`](/walletconnect/wallets/#pairing) | type | That code: `uri` and `cancel`. |
+| [`WalletConnect.code`](/walletconnect/wallets/#code) | stream | The code a picker has to show now. |
+| [`WalletConnect.Code`](/walletconnect/wallets/#code) | type | That code: `uri` and `cancel`. |
 | [`WalletConnect.link(wallet, uri)`](/walletconnect/wallets/#link) | function | The link that opens a wallet's app on a code. |
 | [`WalletConnect.Metadata`](#metadata) | type | What an app or a wallet says of itself. |
 | [`WalletConnect.Error`](#errors) | error | What goes wrong, by `reason`. |
+| [`WalletConnect.reasonOf(error)`](#reasonof) | function | That reason, read out of the failure of a signer or of `Connection`. |
 | `WalletConnect.WalletConnect` | service | What the layers above provide, and what the functions need. |
 
 ## layer
@@ -108,12 +113,12 @@ has checked it.
 | --- | --- | --- |
 | `name` | `string` | The name to show. |
 | `description` | `string` | A sentence. |
-| `url` | `string` | The address of the site. Write the true one: it is what the user checks. |
+| `url` | `string` | The address of the site. Write the true one: it is what the user checks. That of a wallet is empty when it is no `http` or `https` address. |
 | `icons` | `ReadonlyArray<string>` | The addresses of images. Show one as the `src` of an image, and nowhere else. |
 | `redirect` | `{ native?, universal? }`, optional | How a phone opens it: `"example-wallet://"`, `"https://wallet.example"`. |
 
-An address in the `redirect` of a wallet that would run in your page, such as `javascript:…`, is left
-out: you can put it in a link.
+An address in the `redirect` of a wallet that would run in your page, such as `javascript:…`, is
+removed, so the address is safe to use in a link.
 
 ## Errors
 
@@ -121,15 +126,34 @@ out: you can put it in a link.
 
 | Reason | When |
 | --- | --- |
-| `NoAnswer` | No wallet approved within the five minutes a code lasts. |
+| `NoAnswer` | For a code: no wallet approved within its five minutes. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
 | `InvalidUri` | A text is no WalletConnect code, or its five minutes are over. |
 | `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
+| `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
 | `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |
 
 What goes wrong between your app and the relay is a
 [`Relay.Error`](/walletconnect/relay/#errors). A user who says no is
 [`SignerRejected`](/guides/errors/).
+
+### reasonOf
+
+- **Type:** `(error: Signer.Error) => string | undefined`
+
+`Connection`, `Signer` and `Tx` fail with a `SignerError`, whatever the wallet is. `reasonOf` reads the
+reason of WalletConnect or of the relay out of it: `"NoAnswer"`, `"Unreachable"`, `"ProjectId"`. It
+gives `undefined` for a failure of the wallet itself, or of another wallet.
+
+```ts {6}
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const sign = Signer.signMessage("Hello").pipe(
+  Effect.tapErrorTag("SignerError", (error) => Effect.log(WalletConnect.reasonOf(error))),
+);
+```
 
 ## Under the hood
 
@@ -141,7 +165,10 @@ What goes wrong between your app and the relay is a
   <Phase when="the layer is built">
     <Request to="program">reads the store. Nothing is asked of anyone if it holds no session</Request>
     <Case when="it holds sessions">
-      <Request to="other" label="the relay" method="irn_batchSubscribe">listens to each of them. What the wallet said meanwhile comes first</Request>
+      <Request to="other" label="the relay" method="irn_subscribe, or irn_batchSubscribe">listens to each of them. What the wallet said meanwhile comes first</Request>
+    </Case>
+    <Case when="it holds a code of a page that closed, less than five minutes old">
+      <Request to="other" label="the relay" method="irn_subscribe">listens for the wallet that approves it</Request>
     </Case>
     <Case when="a session ended while the relay was away">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`: the wallet is told now</Request>

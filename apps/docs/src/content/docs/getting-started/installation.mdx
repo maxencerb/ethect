@@ -30,7 +30,7 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
   </TabItem>
 </Tabs>
 
-Wallets of a phone, over WalletConnect, are a package beside it: `@ethect/walletconnect@alpha`. See
+To connect wallets on a phone, also install `@ethect/walletconnect@alpha`. See
 [Connect with WalletConnect](/guides/walletconnect/).
 
 ## Requirements
@@ -199,9 +199,13 @@ the gas, the fees and the submission that come with it.
 | `Signing.privateKey(key)` | 93.6 kB | 33.8 kB |
 | `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
 
-[`@ethect/walletconnect`](/guides/walletconnect/) adds 27.9 kB gzipped to an app that already
-connects browser wallets and sends transactions, 69 kB minified, bundled with esbuild from its module
-paths.
+What [`@ethect/walletconnect`](/guides/walletconnect/) adds depends on what the page has already. Both
+rows are bundled with rolldown, like the first table:
+
+| To a page that already | Minified | Gzipped |
+| --- | --- | --- |
+| connects browser wallets and sends transactions | 111.3 kB | 42.3 kB |
+| only connects browser wallets | 140.5 kB | 52.3 kB |
 
 ## Next steps
 

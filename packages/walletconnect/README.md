@@ -16,8 +16,8 @@
 # @ethect/walletconnect
 
 WalletConnect on [Effect](https://effect.website), for
-[`@ethect/core`](https://www.npmjs.com/package/@ethect/core). Show a code, and the wallet that scans
-it signs and sends for your app.
+[`@ethect/core`](https://www.npmjs.com/package/@ethect/core). Your page shows a QR code, people scan it
+with the wallet on their phone, and your app signs and sends with that wallet.
 
 It is written from the [WalletConnect specifications](https://specs.walletconnect.com/2.0/), with no
 part of the WalletConnect SDK in it. It is not affiliated with WalletConnect or Reown.
@@ -27,6 +27,9 @@ part of the WalletConnect SDK in it. It is not affiliated with WalletConnect or 
 ```bash
 npm install @ethect/walletconnect@alpha @ethect/core@alpha effect
 ```
+
+You also need a project id, made on [dashboard.reown.com](https://dashboard.reown.com), and a library
+that draws QR codes, such as [`qrcode.react`](https://www.npmjs.com/package/qrcode.react).
 
 ## A program
 
@@ -42,14 +45,16 @@ import { WalletConnect } from "@ethect/walletconnect";
 declare const showQrCode: (text: string) => void;
 
 const program = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
+  const { uri, approval } = yield* WalletConnect.connect({
+    chains: [mainnet, base],
+  });
   showQrCode(uri);
 
   const session = yield* approval; // the user scans the code, and approves
   return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
 });
 
-const App = WalletConnect.layer({
+const WalletConnectLive = WalletConnect.layer({
   projectId: "…", // made on https://dashboard.reown.com
   metadata: {
     name: "Example",
@@ -62,14 +67,19 @@ const App = WalletConnect.layer({
   Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
 );
 
-const signature = await program.pipe(Effect.provide(App), Effect.runPromise);
+const signature = await program.pipe(Effect.provide(WalletConnectLive), Effect.runPromise);
 ```
+
+A session works for as long as its layer is open: a page keeps the layer in a `ManagedRuntime`.
 
 ## What it does
 
 - **A session is a wallet like any other.** It is an EIP-1193 provider, and its `signer` works with
   every function of ethect. `WalletConnect.wallets` puts it in a wallet picker.
-- **It is there on the next visit.** The session is in the `KeyValueStore` you provide.
+- **It is there on the next visit.** The session is in the `KeyValueStore` you provide. So is a code
+  whose page was closed while the user approved.
+- **It never says to pay again when the wallet may have paid.** "Nothing was sent" is only said when it is
+  certain. Else the message says to look in the wallet first.
 - **The tabs of a site share one socket.** A request in one tab is answered in that tab.
 - **The relay is a service.** Reown's, which every wallet is on, or any other.
 - **Every failure is typed**, with a message that says what to do. The keys are `Redacted` in memory,
@@ -77,9 +87,15 @@ const signature = await program.pipe(Effect.provide(App), Effect.runPromise);
 - **Three dependencies, all for cryptography:** `@noble/ciphers`, `@noble/curves` and
   `@noble/hashes`. `effect` and `@ethect/core` are its peer dependencies.
 
-It does not use Verify, so a wallet can say that it could not verify your site. Everything works all
-the same: [the guide](https://ethect.dev/guides/walletconnect/#what-the-wallet-says-of-your-site) says
-why.
+It does not use Verify, Reown's service that tells a wallet which site is asking. Some wallets will say
+they could not verify your site. Everything works all the same:
+[the guide](https://ethect.dev/guides/walletconnect/#what-the-wallet-says-of-your-site) says why.
+
+## What it was tried with
+
+Reown's relay, and Reown's own wallet kit (`@reown/walletkit` 1.2.10). No wallet on a real phone has been
+tried yet, nor the current version of the kit. If one misbehaves,
+[open an issue](https://github.com/maxencerb/ethect/issues).
 
 ## What is in the box
 
