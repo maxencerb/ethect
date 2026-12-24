@@ -1,0 +1,106 @@
+---
+title: Connection.remembered
+description: The connection of a page that finds its wallet again at the next visit. It starts from a cookie, keeps the cookie in step with the wallet, and reconnects once.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The [connection](/reference/connection/) of a page that finds its wallet again at the next visit.
+Take it in place of [`Connection.layer`](/reference/connection/layer/).
+
+## Usage
+
+```ts {6}
+import { Layer, ManagedRuntime } from "effect";
+import { Connection, Signing, Wallets } from "@ethect/core";
+
+// The layers of an app, read from the bottom up.
+const App = Signing.connected().pipe( // 3. signs with the connected wallet
+  Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected, also after a reload
+  Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
+);
+
+// Built once, for the life of the page.
+const runtime = ManagedRuntime.make(App);
+```
+
+It is three parts of the module, and nothing else:
+
+| Part | Does |
+| --- | --- |
+| [`Connection.fromCookie(document.cookie)`](/reference/connection/cookie/#fromcookie) | reads what the last visit stored: the state starts as `reconnecting` |
+| [`Connection.toCookie(state)`](/reference/connection/cookie/) | writes the cookie each time the account, the chain or the wallet changes |
+| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | asks the remembered wallet for its accounts, once |
+
+### The parts, written out
+
+Write the three yourself when a server renders your page, as in
+[Render on the server](/guides/ssr/), or to keep the connection in another store. Here it is in
+local storage, with [`Connection.toJson`](/reference/connection/json/) in place of the cookie.
+
+```ts {6-7,14,19}
+import { Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { Connection, Wallets } from "@ethect/core";
+
+const KEY = "connection";
+
+const stored = localStorage.getItem(KEY) ?? undefined;
+const App = Connection.layer({ initial: Connection.fromJson(stored) }).pipe(
+  Layer.provideMerge(Wallets.browser),
+);
+const runtime = ManagedRuntime.make(App);
+
+const persist = Connection.changes.pipe(
+  Stream.runForEach((state) =>
+    Effect.sync(() => localStorage.setItem(KEY, Connection.toJson(state))),
+  ),
+);
+
+runtime.runFork(persist);
+runtime.runFork(Connection.reconnect);
+```
+
+## Returns
+
+`Layer<Connection.Connection, never, Wallets.Wallets>`
+
+What [`Connection.layer`](/reference/connection/layer/#returns) gives.
+
+## Parameters
+
+Every one is optional.
+
+| Option | Type | Default | Is |
+| --- | --- | --- | --- |
+| `reconnectTimeout` | `Duration.Input` | `"2 seconds"` | how long the remembered wallet is waited for: see [`Connection.layer`](/reference/connection/layer/#optionsreconnecttimeout-optional) |
+| `name` | `string` | `"connection"` | the name of the cookie |
+| `maxAge` | `Duration.Input` | a year | how long the browser keeps it |
+| `path` | `string` | `"/"` | the pages that read it |
+| `domain` | `string` | the host of the page | give it for subdomains to share the connection |
+| `secure` | `boolean` | `false` | only sent over HTTPS |
+| `sameSite` | `"strict" \| "lax" \| "none"` | `"lax"` | whether it is sent from another site |
+
+The last six are those of [`Connection.toCookie`](/reference/connection/cookie/#parameters).
+
+## Behavior
+
+- **It starts when the layer is built**: the first time your runtime runs something.
+- **On a server it is `Connection.layer()`.** Where there is no `document` it reads nothing, writes
+  nothing and asks no wallet, so a server can import the same file.
+- **A page with no cookies connects all the same.** In a sandboxed frame, nothing is remembered.
+- **The cookie proves nothing.** Anyone can write one. To know who the user is,
+  [have them sign](/reference/signer/sign-message/), and check the signature on your server.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">reads the cookie: the state is `reconnecting`, or `disconnected`</Request>
+    <Request to="wallet">then what [`Connection.reconnect`](/reference/connection/connect/#reconnect) asks, once</Request>
+  </Phase>
+  <Phase when="each change of the state">
+    <Request to="program">writes the cookie. No request</Request>
+  </Phase>
+</Requests>

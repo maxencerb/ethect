@@ -33,6 +33,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Connection.layer(options?)`](/reference/connection/layer/) | layer | The connection of an app, over its [`Wallets`](/reference/wallets/). `initial` is what storage held. |
+| [`Connection.remembered(options?)`](/reference/connection/remembered/) | layer | The same, for a page that finds its wallet again at the next visit: a cookie, and `reconnect`. |
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |

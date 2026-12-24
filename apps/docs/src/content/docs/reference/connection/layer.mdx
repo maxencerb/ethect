@@ -36,7 +36,8 @@ changes.
 ### What storage held
 
 `initial` is the state the last visit stored. A stored connection starts as `reconnecting`:
-enough to render with, and not yet confirmed by the wallet.
+enough to render with, and not yet confirmed by the wallet. For a page that only the browser
+renders, [`Connection.remembered`](/reference/connection/remembered/) does all of this.
 
 ```ts {6,13}
 import { Effect, Layer } from "effect";

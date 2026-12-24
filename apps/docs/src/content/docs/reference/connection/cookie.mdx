@@ -8,7 +8,8 @@ import { Trace } from '~/components/docs';
 The [state](/reference/connection/state/) of a connection as a cookie, so that a server
 renders with the account before any wallet answers. [`Connection.fromCookie`](#fromcookie)
 reads it back from `document.cookie` or from a `Cookie` header. Neither fails, and neither
-throws.
+throws. For a page that only the browser renders,
+[`Connection.remembered`](/reference/connection/remembered/) calls both.
 
 ## Usage
 

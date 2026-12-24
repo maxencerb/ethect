@@ -310,6 +310,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/connection" },
               { label: "layer", slug: "reference/connection/layer" },
+              { label: "remembered", slug: "reference/connection/remembered" },
               { label: "State", slug: "reference/connection/state" },
               { label: "connect", slug: "reference/connection/connect" },
               { label: "switchChain", slug: "reference/connection/switch-chain" },

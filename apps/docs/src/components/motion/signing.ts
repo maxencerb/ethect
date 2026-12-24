@@ -2260,6 +2260,63 @@ export const signing = {
       },
     ],
   },
+  "reference/connection/remembered": {
+    question: "How does a page find its wallet again?",
+    paths: [
+      {
+        label: "Next visit",
+        summary: "Start from the cookie, then have the wallet confirm it.",
+        demo: {
+          api: "Connection.remembered()",
+          moves: [
+            ["decode", "%7B%22v…", "Cookie", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Reconnecting"],
+            ["Wallet", "eth_accounts", "Account", "0x7099…79c8"],
+            ["store", "connection=…", "Cookie", "Saved"],
+          ],
+        },
+        names: ["Read", "Start", "Ask", "Write"],
+        steps: [
+          ["Program", "Read `document.cookie` with `Connection.fromCookie`.", "Read cookie"],
+          [
+            "Program",
+            "Start as `reconnecting`, with the account of the last visit.",
+            "State: reconnecting",
+          ],
+          [
+            "Wallet",
+            "Answer `eth_accounts` without a prompt: the user is on another account now.",
+            "eth_accounts",
+          ],
+          [
+            "Program",
+            "Write the new state with `Connection.toCookie`, for the visit after.",
+            "document.cookie",
+          ],
+        ],
+      },
+      {
+        label: "On a server",
+        summary: "With no document, it is `Connection.layer()`.",
+        demo: {
+          api: "Connection.remembered() → no document",
+          moves: [
+            ["test", ["document", "undefined"], "Page", "None"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["Look", "Start"],
+        steps: [
+          ["Program", "Find no `document`: a server imports the same file.", "No document"],
+          [
+            "Program",
+            "Start as `disconnected`. No cookie is read or written, and no wallet is asked.",
+            "Connection.layer()",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/connection/cookie": {
     question: "What can a connection cookie restore on the next visit?",
     paths: [
