@@ -1,6 +1,6 @@
 /**
- * Data on Ethereum that a rollup can afford (EIP-4844). A blob is 128 kB beside a transaction:
- * the chain keeps its name, nodes keep the blob for 18 days, and no contract reads it.
+ * Data on Ethereum that a rollup can afford (EIP-4844). A blob holds 127 kB beside a
+ * transaction: the chain keeps its name, nodes keep the blob for 18 days, and no contract reads it.
  *
  * - {@link fromBytes} and {@link toBytes} are the two ways between bytes and blobs.
  * - {@link sidecar} proves blobs, with the KZG library the program gives as {@link Kzg}. The

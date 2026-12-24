@@ -96,7 +96,7 @@ const onChain = (chainId: number) =>
  * What a transaction went out with, as the fields that would send it again:
  * the nonce it took, its gas, its fees, its authorizations, the names of its blobs, and the
  * access list or the type that were set. A field it does not have is left out, and so are the
- * blobs themselves: a pending is stored, and each of them is 128 kB.
+ * blobs themselves: a pending is stored, and a blob is 262 kB of hex.
  */
 const sentWith = (transaction: Prepared, nonce: number): Tx.Fields =>
   set({ ...transaction, nonce });
