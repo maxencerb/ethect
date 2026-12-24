@@ -148,11 +148,12 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
 | `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
+| `TestSafeError` | [`TestSafe`](/reference/testing/test-safe/#errors) | The test asked for something the Safe cannot do, or its node did not answer |
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
-Every failure in the table is a plain class, no Schema. All but the last three have a Schema,
+Every failure in the table is a plain class. Those above `InvalidAddressError` have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
 `SafeAppError`, `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
@@ -176,8 +177,8 @@ of its class, with its message. A program that writes no failure ships no Schema
   wire reads its URL with `Config.Redacted`.
 
 `InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
-input fails with, and a program that only parses ships nothing of Schema. `AnvilError` is not
-one either: it stays in the test that starts anvil.
+input fails with, and a program that only parses ships nothing of Schema. `AnvilError` and
+`TestSafeError` stay in the test that has them.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
