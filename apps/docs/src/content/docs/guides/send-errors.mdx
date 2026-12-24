@@ -5,8 +5,14 @@ description: Someone clicked Deposit and it did not work. A sentence to show for
 
 import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Someone clicked "Deposit" and it did not work. The failure says why: this page has a sentence to
-show for each, and what your page does next.
+Someone clicked "Deposit" and it did not work. Was it sent? That decides what your page says.
+
+| The failure | Was it sent? | Say |
+| --- | --- | --- |
+| `TxLost`, or your own timeout | nobody knows | "Look at the activity of your wallet before you try again" |
+| `TxPartial` | the first calls were | what is left to do |
+| `TxReverted`, `TxDropped` | it is over | "This was not made. You can try again" |
+| anything else | no | "Nothing was sent. Try again" |
 
 <Files>
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx" {15,17,28}
@@ -112,8 +118,8 @@ const refused = (reason: Signer.Error["reason"]): string => {
 The button submits, then waits. Once `Tx.submit` succeeds, the deposit is on its way: the page
 keeps asking how it ended, and never signs twice.
 
-When `Tx.submit` fails, nothing was sent, and the person can try again. When nobody can say, the
-failure is a `TxLost`, or your own timeout: they look in their wallet first.
+The wait goes on for as long as the network is away. If you give it an end, do not pass its
+failure to `say`: after `Tx.submit`, a `TransportError` no longer means that nothing was sent.
 [Failures](/reference/tx/failures/) has the whole rule.
 
 ## What to say, for each reason

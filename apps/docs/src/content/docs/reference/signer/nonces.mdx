@@ -47,7 +47,7 @@ becomes of that nonce.
 | --- | --- | --- |
 | accepted the transaction | is used: the counter moves on | |
 | refused it | is given back: the next transaction takes it | the send fails with a [`Signer.Error`](/reference/signer/#failures) that says why, or with the node's `RpcError` when its words are not known |
-| said "nonce too low" | was used elsewhere | the count is read again, and the send is tried once more |
+| said "nonce too low" | was used elsewhere | the node is asked for the transaction by its hash, for 3 seconds: it may be this one, mined. Then the count is read again, and the send is tried once more |
 | said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
 | still did not answer, or refused it after a lost answer | is kept | the send gives its hash, for a wait to say what became of it. The count is read again before the next nonce is handed out |
@@ -74,7 +74,22 @@ has its own words. They are read in one place, as whole words in any case.
 | Besu | `Nonce too low` | `Known transaction` |
 | anvil | `nonce too low` | `transaction already imported` |
 
-Any other answer is a refusal: the nonce is given back.
+### A refusal, or no answer
+
+A gateway answers for a node that said nothing in time, and a node may give up on a request it
+still runs. The transaction may then be on its way. Only this is a refusal:
+
+| The answer | Is |
+| --- | --- |
+| words a client refuses with: no funds, a fee too low, too much gas | a refusal, whatever the code |
+| `-32600`, `-32601`, `-32602`, `-32700`, `-32004` | a refusal: no node read the transaction |
+| `-32000`, `-32003`, `-32010`, `3` | a refusal, unless it says "timeout", "timed out", "deadline" or "unavailable" |
+| HTTP 401 and 403 | a refusal: the server passed the request to no node |
+| HTTP 429, too many requests | no node was asked. The same bytes are sent again, for 2 minutes, then the send fails |
+| `-32603`, `-32002`, `-32005`, any other code, HTTP 502, a lost connection | no answer |
+
+A refusal in words that are not known, under `-32603`, takes 2 minutes. Taken for a refusal, a
+lost answer would be a payment made twice.
 
 ## What the node forgets
 

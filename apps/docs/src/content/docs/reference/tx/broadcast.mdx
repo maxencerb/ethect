@@ -62,8 +62,8 @@ const privately = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.
 
 ### Two nodes at once
 
-The first node that takes the transaction gives its hash. A node that refuses or does not
-answer loses nothing, as long as the other one takes it.
+The first node that takes the transaction gives its hash. When none does, an answer that was
+lost counts before a refusal: that node may have the transaction.
 
 ```ts {11-16}
 import { Effect, Layer } from "effect";
@@ -100,12 +100,13 @@ What `send` answers is what the signer acts on. The whole table is on
 [`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered).
 
 - **A hash means accepted.** The nonce is used.
-- **An `RpcError` means refused.** The nonce is given back, unless the message says
-  "already known", which is accepted, or "nonce too low".
-- **A `TransportError` means no answer.** `send` is called again with the same bytes: 200 ms
-  later, then twice as long each time up to 5 s, for 2 minutes. Then the signer gives the hash:
-  the transaction may be on its way. Make `send` safe to call twice
-  with the same bytes: a node answers "already known", which is fine.
+- **A refusal gives the nonce back.** It is an `RpcError` whose code or words
+  [say so](/reference/signer/nonces/#a-refusal-or-no-answer). "already known" is accepted.
+- **Anything else is no answer:** a `TransportError`, or an `RpcError` such as "request timed out".
+  `send` is called again with the same bytes: 200 ms later, then twice as long each time up to
+  5 s, for 2 minutes. Then the signer gives the hash: the transaction may be on its way.
+- **If your relay may have the bytes, fail with a `TransportError`.** Make `send` safe to call
+  twice with the same bytes: a node answers "already known", which is fine.
 - **A `CodecError` is read as a `TransportError`.** An answer that is no hash is no answer:
   the same bytes are sent again. Bytes that could not be written never left, and are not.
 - **The account's count and its transactions are still read from the node of the program.** A
