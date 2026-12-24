@@ -241,7 +241,12 @@ anvil("Deploy: a deployment that reverted in its block", (it) => {
       yield* Tx.send(Probe(probe).set(100n));
       const deployment = capped(50n, probe);
       const [, second] = yield* inOneBlock([Probe(probe).set(10n), deployment]);
-      assert.propertyVal(yield* outOf(second, deployment), "_tag", "RevertUnknown");
+      const counting = Counting.make();
+      const reason = yield* outOf(second, deployment).pipe(counting.provide);
+      assert.propertyVal(reason, "_tag", "RevertUnknown");
+      // it passed when it was run again: it is not run a second time
+      assert.strictEqual(counting.count("eth_call"), 1);
+      assert.strictEqual(counting.count("eth_getCode"), 1);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
