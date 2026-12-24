@@ -17,10 +17,10 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
 
 - `CoinbaseWallet.blocked` gives the request whose popup the browser refused, for a button that opens it.
 - `CoinbaseWallet.provider` is the EIP-1193 provider alone.
-- A connection the user gives up, by picking another wallet, closes the popup.
+- A connection the user gives up, by picking another wallet, closes the popup. So does a sign-in given up at its signature. A transaction that waits in the same popup keeps it open.
 - Its tests run against a popup of ours, not against the real wallet: try it with a real account before you ship.
 - `Popup` is how the page opens a window. `CoinbaseWallet.onPopup` takes another one.
-- `TestCoinbase`, at `@ethect/core/testing`, plays the wallet over a local node: no browser, no network.
+- `TestCoinbase`, at `@ethect/core/testing`, plays the wallet over a local node: no browser, no network. It signs in as it connects, for `Siwe.connect`.
 
 Breaking changes:
 

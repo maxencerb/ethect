@@ -14,6 +14,8 @@
  *
  * in the popup, `eth_requestAccounts` is a handshake, then `wallet_connect`
  * the same connection asked twice at once is asked once: both get its answer
+ * given up by the app, a connection or a signature of a message closes the popup. It stays for a
+ * transaction that waits in it, whose hash is wanted
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
  * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
  * an answer is kept if the page did not give the request up, and if the store still has the keys
@@ -76,6 +78,17 @@ const PERSON = new Set([
 ]);
 
 const CONNECTS = new Set(["eth_requestAccounts", "wallet_connect"]);
+
+/** What is worth nothing once nobody waits for it. A transaction is not in it: it may be sent. */
+const PASSING = new Set([
+  ...CONNECTS,
+  "personal_sign",
+  "eth_signTypedData",
+  "eth_signTypedData_v1",
+  "eth_signTypedData_v3",
+  "eth_signTypedData_v4",
+  "wallet_sign",
+]);
 
 /** What this wallet does not have. */
 const ABSENT = new Set(["eth_sign", "eth_signTypedData_v2", "eth_subscribe", "eth_unsubscribe"]);
@@ -197,6 +210,9 @@ export const make = Effect.fnUntraced(function* (options: {
 
   const connecting = new Set<Connecting>();
 
+  /** What the person is asked now. */
+  const asking = new Set<{ readonly passing: boolean }>();
+
   /** How many times the app gave up what it asked: an answer from before changes nothing. */
   let given = 0;
 
@@ -303,6 +319,17 @@ export const make = Effect.fnUntraced(function* (options: {
       }),
     );
 
+  /** The same, known for as long as the person is asked. */
+  const ask = (request: Request): Effect.Effect<unknown, Failure> =>
+    Effect.suspend(() => {
+      const mine = { passing: PASSING.has(request.method) };
+      asking.add(mine);
+      return Effect.ensuring(
+        person(request),
+        Effect.sync(() => asking.delete(mine)),
+      );
+    });
+
   /** The same connection asked twice, by a double click, is asked once. */
   const connect = (request: Request): Effect.Effect<unknown, Failure> =>
     Effect.suspend(() => {
@@ -310,7 +337,7 @@ export const make = Effect.fnUntraced(function* (options: {
       if (same !== undefined) return Effect.andThen(windows.show, Deferred.await(same.answer));
       const mine: Connecting = { request, answer: Deferred.makeUnsafe() };
       connecting.add(mine);
-      return Effect.onExit(person(request), (exit) =>
+      return Effect.onExit(ask(request), (exit) =>
         Effect.sync(() => {
           connecting.delete(mine);
           Deferred.doneUnsafe(mine.answer, exit);
@@ -405,16 +432,16 @@ export const make = Effect.fnUntraced(function* (options: {
 
   const answer = (request: Request): Effect.Effect<unknown, Failure> =>
     Effect.suspend(() => {
-      const ask = CONNECTS.has(request.method) ? connect : person;
+      const asked = CONNECTS.has(request.method) ? connect : ask;
       const refusing = refusal(request);
       if (refusing !== undefined) return Effect.fail(refusing);
       const known = kept.now();
       // What this page knows says whether to open the popup: a store may take its time to answer.
-      if (here(known, request) === undefined && asks(known, request)) return ask(request);
+      if (here(known, request) === undefined && asks(known, request)) return asked(request);
       return Effect.flatMap(kept.read, (session) => {
         const answered = here(session, request);
         if (answered !== undefined) return answered;
-        if (asks(session, request)) return ask(request);
+        if (asks(session, request)) return asked(request);
         return session.accounts.length === 0
           ? Effect.fail(
               unauthorized("No account is connected: ask for one with eth_requestAccounts"),
@@ -423,20 +450,26 @@ export const make = Effect.fnUntraced(function* (options: {
       });
     });
 
-  /** Whatever the person is asked, they need not answer any more. */
-  const give = Effect.suspend(() => {
+  /** What is on its way connects nothing any more. */
+  const dropped = Effect.sync(() => {
     given++;
     connecting.clear();
-    return windows.end(gone);
   });
+
+  /** Whatever the person is asked, they need not answer any more. */
+  const give = Effect.andThen(dropped, windows.end(gone));
 
   /** The window closes, and the page forgets the wallet. */
   const disconnect = Effect.andThen(give, kept.update(forgotten));
 
   return {
     disconnect,
-    // A connection is all it gives up: a signature the person is asked for goes on.
-    cancel: Effect.suspend(() => (connecting.size === 0 ? Effect.void : give)),
+    // The person is asked in one window. One that holds a transaction stays for it.
+    cancel: Effect.suspend(() => {
+      const passing = Array.from(asking, (each) => each.passing);
+      if (!passing.includes(true)) return Effect.void;
+      return passing.includes(false) ? dropped : give;
+    }),
     provider: {
       on: events.on,
       removeListener: events.removeListener,

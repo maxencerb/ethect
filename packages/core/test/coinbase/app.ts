@@ -19,7 +19,9 @@ const signing = Transport.Transport.of({
     if (method === "eth_chainId") return Effect.succeed("0x1");
     if (method === "eth_blockNumber") return Effect.succeed("0x10");
     if (method === "eth_sendTransaction") return Effect.succeed(HASH);
-    if (method === "personal_sign") return Effect.succeed(SIGNATURE);
+    if (method === "personal_sign" || method === "eth_signTypedData_v4") {
+      return Effect.succeed(SIGNATURE);
+    }
     return Effect.die(new Error(`The node was asked ${method}`));
   },
 });

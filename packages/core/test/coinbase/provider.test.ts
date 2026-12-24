@@ -339,15 +339,48 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
     }),
   );
 
-  it.live("cancel leaves an account that is connected, and a signature it is asked for", () =>
+  it.live("cancel closes the popup of a signature, and leaves the account and a transaction", () =>
     Effect.gen(function* () {
-      const { app, coinbase } = yield* connected({ silent: ["personal_sign"] });
-      const signing = yield* Effect.forkChild(app.ask("personal_sign", hello));
-      yield* asked(coinbase, "personal_sign");
+      const coinbase = watched(
+        yield* wallet({ silent: ["personal_sign", "eth_signTypedData_v4", "eth_sendTransaction"] }),
+      );
+      const app = yield* page(coinbase);
+      yield* app.ask("eth_requestAccounts");
+      for (const [method, params] of [
+        ["personal_sign", hello],
+        ["eth_signTypedData_v4", [wire.alice, "{}"]],
+      ] as const) {
+        const signing = yield* Effect.forkChild(codeOf(app.ask(method, params)));
+        yield* asked(coinbase, method);
+        yield* app.cancel;
+        assert.strictEqual(yield* Fiber.join(signing), 4001);
+      }
+      assert.deepStrictEqual(
+        coinbase.windows.map(({ closed }) => closed),
+        [true, true, true],
+      );
+      assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+
+      const paying = yield* Effect.forkChild(
+        app.ask("eth_sendTransaction", [{ from: wire.alice, to: wire.bob, value: "0x1" }]),
+      );
+      yield* asked(coinbase, "eth_sendTransaction");
+      yield* app.cancel;
+      assert.isFalse(coinbase.windows[3]!.closed);
+      // a sign-in that waits beside it is given up, and changes nothing once it is answered
+      const signIn = { nonce: "32891756", chainId: "0x1" };
+      const params = [{ version: "1", capabilities: { signInWithEthereum: signIn } }];
+      const connecting = yield* Effect.forkChild(codeOf(app.ask("wallet_connect", params)));
+      yield* coinbase.wallet.requests.pipe(
+        Effect.tap(Effect.sleep(1)),
+        Effect.repeat({
+          until: (all) => all.filter(({ method }) => method === "personal_sign").length === 2,
+        }),
+      );
       yield* app.cancel;
       yield* coinbase.wallet.unlock;
-      assert.strictEqual(yield* Fiber.join(signing), SIGNATURE);
-      assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+      assert.strictEqual(yield* Fiber.join(connecting), 4001);
+      assert.strictEqual(yield* Fiber.join(paying), HASH);
     }),
   );
 

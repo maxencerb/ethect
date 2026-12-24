@@ -137,7 +137,7 @@ The chains the wallet says it knows. The node of the test answers for all of the
 - **Default:** yes to everything
 
 What the user answers, as for [`TestWallet`](/reference/testing/test-wallet/#optionsapprove-optional).
-Connecting is asked as `eth_requestAccounts`.
+Connecting is asked as `eth_requestAccounts`, and the message of a sign-in as `personal_sign`.
 
 ### options.silent (optional)
 
@@ -152,6 +152,8 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
   [`TestWallet`](/reference/testing/test-wallet/).
 - **Its popup closes once the user has answered.** The real one does a moment later.
 - **It takes several calls as one**, on every chain it was given.
+- **It connects and signs in with one prompt**, as [`Siwe.connect`](/reference/siwe/connect/) asks. The
+  message is asked as `personal_sign`, in the same popup. A no to it refuses the connection too.
 - **Its signatures are those of a key.** The real account is a contract. A server that recovers the
   signer passes this test and refuses real users: use
   [`Signature.verifyMessage`](/reference/signature/verify-message/).

@@ -113,7 +113,8 @@ const page = (coinbase: TestCoinbase.TestCoinbase) =>
 
 A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`,
 `name: "Coinbase Wallet"`, no icon. Its `disconnect` drops the session. Its `cancel` closes the popup
-of a connection that was given up: the user picked another wallet, or `connect` was interrupted.
+of a connection that was given up: the user picked another wallet, or `connect` was interrupted. So
+it does for the signature of [`Siwe.connect`](/reference/siwe/connect/).
 
 ```ts {5}
 import { Wallets } from "@ethect/core";
@@ -202,7 +203,7 @@ under the same name.
 | `provider` | `Eip1193.Provider` | see [`provider`](#provider) |
 | `blocked` | `Stream<Blocked \| undefined>` | see [`blocked`](#blocked) |
 | `disconnect` | `Effect<void>` | drops the keys and the account. The wallet is not told: it has no message for it |
-| `cancel` | `Effect<void>` | gives up the connection the user is asked for: its popup closes, or it stops waiting for a click. An account that is connected stays |
+| `cancel` | `Effect<void>` | gives up the connection the user is asked for, or the signature of a message: its popup closes, or it stops waiting for a click. An account that is connected stays, and so does the popup when a transaction waits in it |
 | `listed` | `boolean` | whether [`wallets`](#wallets) lists it: `false` on a server and in Coinbase's own app |
 
 ## Where a request is answered

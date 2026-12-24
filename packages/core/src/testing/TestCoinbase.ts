@@ -11,7 +11,11 @@ import { type Failure, sent, unauthorized } from "../coinbase/failures.ts";
 import { Popup, PopupRefused } from "../coinbase/Popup.ts";
 import * as Protocol from "../coinbase/protocol.ts";
 import * as Sealing from "../coinbase/sealing.ts";
+import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
+import * as Hex from "../primitives/Hex.ts";
+import * as Quantity from "../primitives/Quantity.ts";
+import * as Siwe from "../siwe/message.ts";
 import type * as Transport from "../transport/service.ts";
 import * as TestWallet from "./TestWallet.ts";
 
@@ -75,6 +79,29 @@ const call = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ ...Action.fields, id: Schema.Unknown })),
 );
 
+/** What a connection asks for beside it: to sign in, with ERC-7846. */
+const signIn = Schema.decodeUnknownOption(
+  Schema.Tuple([
+    Schema.Struct({
+      capabilities: Schema.Struct({
+        signInWithEthereum: Schema.Struct({
+          nonce: Schema.String,
+          chainId: Quantity.numberSchema,
+          domain: Schema.optionalKey(Schema.String),
+          uri: Schema.optionalKey(Schema.String),
+          scheme: Schema.optionalKey(Schema.String),
+          statement: Schema.optionalKey(Schema.String),
+          requestId: Schema.optionalKey(Schema.String),
+          resources: Schema.optionalKey(Schema.Array(Schema.String)),
+          issuedAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
+          expirationTime: Schema.optionalKey(Schema.DateTimeUtcFromString),
+          notBefore: Schema.optionalKey(Schema.DateTimeUtcFromString),
+        }),
+      }),
+    }),
+  ]),
+);
+
 /** A window the page opened, from the side of the wallet. */
 interface Shown {
   readonly tell: (message: unknown) => void;
@@ -106,6 +133,27 @@ export const make = (
     const ask = (asked: typeof Action.Type): Effect.Effect<unknown, Failure> =>
       Effect.tryPromise({ try: () => wallet.provider.request(asked), catch: sent });
 
+    /** The message of a sign-in, signed, when the page asks for one as it connects. */
+    const signedIn = (address: Address.Address, params: unknown) =>
+      Option.match(signIn(params), {
+        onNone: () => Effect.succeed({}),
+        onSome: ([{ capabilities }]) =>
+          Effect.gen(function* () {
+            // what the page leaves out is what the browser says of it
+            const { host, origin } = globalThis.location ?? new URL("https://localhost");
+            const fields = { domain: host, uri: origin, ...capabilities.signInWithEthereum };
+            const { text } = yield* Effect.mapError(
+              Siwe.make({ ...fields, address }),
+              ({ message }): Failure => ({ code: codes.InvalidParams, message }),
+            );
+            const signature = yield* ask({
+              method: "personal_sign",
+              params: [Hex.fromUtf8(text), address],
+            });
+            return { signInWithEthereum: { message: text, signature } };
+          }),
+      });
+
     /** The person is asked, on the chain the page is on. */
     const answer = ({ action, chainId }: { action: typeof Action.Type; chainId: number }) =>
       Effect.gen(function* () {
@@ -113,7 +161,14 @@ export const make = (
         on = chainId;
         if (action.method !== "wallet_connect") return yield* ask(action);
         const accounts = (yield* ask({ method: "eth_requestAccounts" })) as ReadonlyArray<string>;
-        return { accounts: accounts.map((address) => ({ address, capabilities: {} })) };
+        const [first] = options.accounts;
+        const signed = first === undefined ? {} : yield* signedIn(first, action.params);
+        return {
+          accounts: accounts.map((address, index) => ({
+            address,
+            capabilities: index === 0 ? signed : {},
+          })),
+        };
       });
 
     /** What the wallet says of itself beside each answer. */

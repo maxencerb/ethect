@@ -66,8 +66,9 @@ export class CoinbaseWallet extends Context.Service<
     /** Drops the keys and the account. The wallet is not told: it has no message for it. */
     readonly disconnect: Effect.Effect<void>;
     /**
-     * Gives up the connection the user is asked for: its popup closes, or it stops waiting for a
-     * click. An account that is connected stays, and with none asked for it does nothing.
+     * Gives up the connection the user is asked for, or the signature of a message: its popup
+     * closes, or it stops waiting for a click. An account that is connected stays, and so does the
+     * popup when a transaction waits in it. With nothing asked for it does nothing.
      */
     readonly cancel: Effect.Effect<void>;
     /**

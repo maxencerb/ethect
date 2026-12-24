@@ -45,9 +45,10 @@ export interface Wallet {
    * scan. What the wallet has open already, a session, stays.
    *
    * `Connection` runs it when a connection is interrupted, or when another wallet is picked, and
-   * never when this one has answered. For `Siwe.connect` the answer is the signature. Nobody waits for it but a `Connection.connect` to this same
-   * wallet, which asks again once it has ended. As for `disconnect`, a wallet that may not answer
-   * puts its own limit on it.
+   * never when this one has answered. For `Siwe.connect` the answer is the signature: the wallet
+   * may be connected by then, and what it shows is a message to sign. Nobody waits for it but a
+   * `Connection.connect` to this same wallet, which asks again once it has ended. As for
+   * `disconnect`, a wallet that may not answer puts its own limit on it.
    */
   readonly cancel?: Effect.Effect<void>;
 }

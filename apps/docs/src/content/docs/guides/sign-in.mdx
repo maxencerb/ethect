@@ -228,8 +228,9 @@ The user can try again.
 ## Connect and sign in with one prompt
 
 `Siwe.connect` takes a wallet of the picker in place of the connected one. A wallet with
-[ERC-7846](https://eips.ethereum.org/EIPS/eip-7846) connects and signs in one prompt. Any other
-wallet shows two, and the code is the same.
+[ERC-7846](https://eips.ethereum.org/EIPS/eip-7846) connects and signs in one prompt, as
+[Coinbase Wallet with a passkey](/guides/coinbase-wallet/) does in its popup. Any other wallet shows
+two, and the code is the same.
 
 ```ts title="onPick.ts" {9-14}
 import { Effect } from "effect";
