@@ -13,7 +13,7 @@ import { defaults, type Settings } from "../src/settings.ts";
 class Local extends Context.Service<Local, Settings>()("test/Local") {}
 const Chains = Layer.effect(
   Local,
-  Effect.map(startChains, (chains) => ({ chains, prices: "http://127.0.0.1:1/prices" })),
+  Effect.map(startChains, (chains) => ({ chains })),
 );
 
 const ALICE = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -144,22 +144,20 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
     }),
   );
 
-  it.effect("asks no symbol again where the server's answers were hydrated", () =>
+  it.effect("asks no symbol again for the next visitor", () =>
     Effect.gen(function* () {
       const settings = yield* Local;
       const symbols = (asked: Asked) => Object.values(asked).join().split("95d89b41").length - 1;
-      const [onServer, inBrowser]: [Asked, Asked] = [{}, {}];
-      const [cache] = yield* portfolio(settings, [ALICE]).pipe(
-        Call.recorded,
-        fresh(settings, onServer),
+      const asked: Asked = {};
+      const visit = portfolio(settings, [ALICE]);
+      const first = yield* visit.pipe(
+        Effect.map(() => symbols(asked)),
+        Effect.tap(visit),
+        fresh(settings, asked),
       );
-      yield* Call.hydrate(cache).pipe(
-        Effect.andThen(portfolio(settings, [ALICE])),
-        fresh(settings, inBrowser),
-      );
-      assert.strictEqual(symbols(onServer), 8);
+      assert.strictEqual(first, 8);
       // The token without one is asked again: it could have one tomorrow.
-      assert.strictEqual(symbols(inBrowser), 1);
+      assert.strictEqual(symbols(asked), 9);
     }),
   );
 });

@@ -13,17 +13,16 @@ export const ChainSettings = Schema.Struct({
 });
 export type ChainSettings = typeof ChainSettings.Type;
 
-/** What the server and the browser are both told. The first chain is Ethereum: names are there. */
+/** What the server is told, and tells nobody. The first chain is Ethereum: names are there. */
 export const Settings = Schema.Struct({
   chains: Schema.Array(ChainSettings),
-  /** Where prices are asked: `GET {prices}?symbols=ETH,USDC`. */
-  prices: Schema.String,
+  /** Where prices are asked: `GET {prices}?tokens=1:ether,10:0x…`. No values without it. */
+  prices: Schema.optionalKey(Schema.String),
 });
 export type Settings = typeof Settings.Type;
 
 /** Public nodes, for a try. An app with visitors gives its own. */
 export const defaults: Settings = {
-  prices: "/api/prices",
   chains: [
     {
       id: mainnet.id,

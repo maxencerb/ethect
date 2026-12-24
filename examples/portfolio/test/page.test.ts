@@ -20,10 +20,22 @@ describe("the page", () => {
     expect(html).not.toContain("<script>alert(1)");
   });
 
+  test("tells no visitor where its nodes are", async ({ server }) => {
+    for (const path of ["?of=alice.eth", "api/portfolio?of=alice.eth"]) {
+      const text = await (await fetch(server + path)).text();
+      expect(text).toContain("alice.eth");
+      expect(text.replaceAll(server, "")).not.toContain("127.0.0.1");
+    }
+  });
+
   test("goes on in the browser from what the server sent", async ({ page }) => {
     const problems: Array<string> = [];
     page.on("console", (message) => {
       if (message.type() === "error") problems.push(message.text());
+    });
+    let reads = 0;
+    page.on("response", (response) => {
+      if (response.url().includes("/api/portfolio")) reads += 1;
     });
     await page.clock.install();
     await page.goto("/");
@@ -35,24 +47,48 @@ describe("the page", () => {
     const usdc = alice.getByRole("row", { name: "USDC Ethereum 2,501 $2,501.00" });
     await expect(usdc).toBeVisible();
 
-    // Fifteen seconds later the browser asks each node by itself, then the prices.
-    const nodes = new Set<string>();
-    page.on("request", (request) => {
-      if (request.method() === "POST") nodes.add(new URL(request.url()).origin);
-    });
-    let prices = 0;
-    page.on("response", (response) => {
-      if (response.url().includes("/api/prices")) prices += 1;
-    });
-    // They start once the scripts have run: again until they did.
-    await expect
-      .poll(async () => {
-        await page.clock.fastForward(16_000);
-        return prices;
-      })
-      .toBeGreaterThan(0);
-    expect(nodes.size).toBe(3);
+    // The page has just been read: nothing is asked in its first fifteen seconds.
+    await page.waitForLoadState("networkidle");
+    await page.clock.runFor(10_000);
+    expect(reads).toBe(0);
+    await page.clock.runFor(6_000);
+    await expect.poll(() => reads).toBe(1);
     await expect(usdc).toBeVisible();
     expect(problems).toEqual([]);
+
+    await page.route("**/api/portfolio?**", (route) => route.abort());
+    await page.clock.runFor(16_000);
+    await expect(page.getByText("These amounts may be old")).toBeVisible();
+    await expect(usdc).toBeVisible();
+  });
+
+  test("reads by itself when what the server sent cannot be read", async ({ page }) => {
+    await page.route("**/?of=alice.eth", async (route) => {
+      const response = await route.fetch();
+      const html = await response.text();
+      await route.fulfill({ response, body: html.replace('{"typed"', '{"tipped"') });
+    });
+    const read = page.waitForResponse("**/api/portfolio?**");
+    await page.goto("/?of=alice.eth");
+    expect((await read).ok()).toBe(true);
+    await expect(page.getByRole("row", { name: "USDC Ethereum 2,501 $2,501.00" })).toBeVisible();
+  });
+
+  test("keeps the columns apart on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 700 });
+    await page.goto("/?of=alice.eth");
+    const row = page.getByRole("row", { name: /^ETH Ethereum/ });
+    const texts = await row.locator("td").evaluateAll((cells) =>
+      cells.map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const { left, right } = range.getBoundingClientRect();
+        return { left, right };
+      }),
+    );
+    for (const [i, { left }] of texts.entries()) {
+      if (i > 0) expect(left - texts[i - 1]!.right).toBeGreaterThan(6);
+    }
+    expect(texts.at(-1)!.right).toBeLessThanOrEqual(360);
   });
 });

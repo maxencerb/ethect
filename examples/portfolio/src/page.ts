@@ -1,34 +1,26 @@
 import { Effect, Schema } from "effect";
 import { Portfolio, portfolio } from "./portfolio.ts";
-import { fetchPrices, Prices } from "./prices.ts";
-import { Settings } from "./settings.ts";
+import { fetchPrices, priceKey, Prices } from "./prices.ts";
+import type { Settings } from "./settings.ts";
 
-/** What the page shows. The server reads it first, then the browser again as time goes by. */
-export const Shown = Schema.Struct({
+/** All that the browser gets: in the HTML, then from `/api/portfolio` as time goes by. */
+export const Page = Schema.Struct({
+  typed: Schema.Array(Schema.String),
   portfolio: Portfolio,
   /** Absent when the prices could not be had: amounts are shown without a value. */
   prices: Schema.optionalKey(Prices),
 });
-export type Shown = typeof Shown.Type;
-
-/** What the server sends beside the HTML, for the browser to go on from. */
-export const Page = Schema.fromJsonString(
-  Schema.toCodecJson(
-    Schema.Struct({
-      typed: Schema.Array(Schema.String),
-      shown: Shown,
-      settings: Settings,
-      /** What the server read of the chains and that does not change, as `Call.recorded` gave it. */
-      cache: Schema.Unknown,
-    }),
-  ),
-);
 export type Page = typeof Page.Type;
 
+export const PageJson = Schema.fromJsonString(Schema.toCodecJson(Page));
+
+/** Reads what the page shows. On the server alone: the settings say where its nodes are. */
 export const read = (settings: Settings, typed: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const found = yield* portfolio(settings, typed);
-    const symbols = found.chains.flatMap(({ holdings }) => holdings.map(({ symbol }) => symbol));
-    const prices = yield* fetchPrices(settings.prices, symbols);
-    return { portfolio: found, ...(prices && { prices }) } satisfies Shown;
+    const keys = found.chains.flatMap(({ id, holdings }) =>
+      holdings.map((holding) => priceKey(id, holding)),
+    );
+    const prices = yield* fetchPrices(settings.prices, keys);
+    return { typed, portfolio: found, ...(prices && { prices }) } satisfies Page;
   });

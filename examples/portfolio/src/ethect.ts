@@ -1,5 +1,5 @@
 import { Layer } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -13,7 +13,5 @@ export const ethect = ({ chains }: Settings) => {
   const names = Transport.layer(node(mainnet, url(mainnet.id)));
   return Layer.merge(Transport.chains(nodes), Ens.layer().pipe(Layer.provide(names))).pipe(
     Layer.provideMerge(FetchHttpClient.layer),
-    // Until `Transport.http` sends no trace headers: most nodes refuse a page that sends them.
-    Layer.provideMerge(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
   );
 };
