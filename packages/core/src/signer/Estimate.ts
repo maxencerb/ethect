@@ -7,12 +7,16 @@ import type * as Hex from "../primitives/Hex.ts";
  * it, for `Tx.submit` to read with the errors of that call.
  */
 class EstimateReverted extends Data.TaggedError("EstimateReverted")<{
-  /** Which call, by its place among those submitted. */
-  readonly call: number;
+  /**
+   * Which call: its index among those submitted, from 0. Absent when what estimates them as one
+   * does not say.
+   */
+  readonly call?: number;
   readonly data: Hex.Hex | undefined;
 }> {
   override get message(): string {
-    return `The call at index ${this.call} would revert`;
+    const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
+    return `${call} would revert`;
   }
 }
 
