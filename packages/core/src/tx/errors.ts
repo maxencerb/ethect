@@ -7,6 +7,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
 import { callAt, placeOf } from "../internal/place.ts";
+import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -309,11 +310,19 @@ export class TxLost extends Data.TaggedError("TxLost")<{
  * to be in one (`TxDropped`). Then nothing is on its way. Several transactions may have ended each
  * in its own way: sign again only what `receipts` does not show as a success.
  *
+ * For a deposit to a chain of the OP Stack, also that there is none (`DepositMissing`), or that its
+ * token was not given (`DepositUndelivered`): `Deposit.retry` asks for it, and no other deposit.
+ *
  * Anything else is no end. After `TxLost` nobody knows, and the person looks in their wallet.
  * After any other failure nobody answered: waiting again can see it.
  */
-export const isOutcome = <E>(error: E): error is E & (TxReverted<unknown> | TxDropped) =>
-  Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
+export const isOutcome = <E>(
+  error: E,
+): error is E & (TxReverted<unknown> | TxDropped | DepositMissing | DepositUndelivered) =>
+  Predicate.isTagged(error, "TxReverted") ||
+  Predicate.isTagged(error, "TxDropped") ||
+  Predicate.isTagged(error, "DepositMissing") ||
+  Predicate.isTagged(error, "DepositUndelivered");
 
 /**
  * Error: the signer cannot do what was asked, and nothing went out. It is no Schema:

@@ -1,6 +1,6 @@
 # Examples
 
-Ten apps to read, run, and copy to start your own. Each is a folder with its own README.
+Eleven apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -8,6 +8,7 @@ Ten apps to read, run, and copy to start your own. Each is a folder with its own
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
 | [`connect`](./connect)               | Connect every kind of wallet, in React               | extensions, a phone, a passkey, the app around the page, one list and one dialog          |
+| [`bridge`](./bridge)                 | Ether and tokens to Base and back, in React          | two chains, a week and three transactions, a transfer found again from its hash           |
 | [`sign-in`](./sign-in)               | Sign in with a wallet, in React, with its server     | one prompt or two, a session in a cookie, a key, a smart account and a Safe               |
 | [`treasury`](./treasury)             | Pay a list of people from a Safe, in React           | an app inside Safe{Wallet}, who still has to sign, runs every owner sees with no server   |
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |

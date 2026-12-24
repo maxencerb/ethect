@@ -41,6 +41,28 @@
         "viem": "catalog:",
       },
     },
+    "examples/bridge": {
+      "name": "@ethect/example-bridge",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+        "react": "catalog:examples",
+        "react-dom": "catalog:examples",
+      },
+      "devDependencies": {
+        "@effect/platform-node": "catalog:",
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
+        "@types/react-dom": "catalog:examples",
+        "@vitejs/plugin-react": "catalog:examples",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/connect": {
       "name": "@ethect/example-connect",
       "version": "0.0.0",
@@ -655,6 +677,8 @@
     "@ethect/core": ["@ethect/core@workspace:packages/core"],
 
     "@ethect/docs": ["@ethect/docs@workspace:apps/docs"],
+
+    "@ethect/example-bridge": ["@ethect/example-bridge@workspace:examples/bridge"],
 
     "@ethect/example-connect": ["@ethect/example-connect@workspace:examples/connect"],
 

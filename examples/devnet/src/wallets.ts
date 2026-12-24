@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Deferred, Effect, Fiber, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Fiber, type Scope, Stream, SubscriptionRef } from "effect";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 /** What the page is told of a wallet. */
@@ -22,8 +22,16 @@ export interface Asked {
  * in with one prompt. The other has never heard of either. They are made here, in Node, so a reload
  * of the page forgets nothing of them. Each has two accounts, and is on the first. `windows` are
  * those a person has not answered, the oldest first.
+ *
+ * `create` makes each: `TestWallet.make` over the one chain of the devnet, or a function that adds
+ * the chains it is on.
  */
-export const make = Effect.gen(function* () {
+export const makeWith = Effect.fnUntraced(function* <R>(
+  create: (
+    options: TestWallet.Options,
+    id: Id,
+  ) => Effect.Effect<TestWallet.TestWallet, never, R | Scope.Scope>,
+) {
   const [alice, bob, carol, dave] = TestSigner.accounts;
   type Window = Asked & { readonly answer: Deferred.Deferred<boolean> };
   const windows = yield* SubscriptionRef.make<ReadonlyArray<Window>>([]);
@@ -41,15 +49,16 @@ export const make = Effect.gen(function* () {
     }),
   });
   const wallets = {
-    batching: yield* TestWallet.make({
-      accounts: [alice, carol],
-      signIn: true,
-      ...user("batching"),
-    }),
-    plain: yield* TestWallet.make({ accounts: [bob, dave], atomic: "none", ...user("plain") }),
+    batching: yield* create(
+      { accounts: [alice, carol], signIn: true, ...user("batching") },
+      "batching",
+    ),
+    plain: yield* create({ accounts: [bob, dave], atomic: "none", ...user("plain") }, "plain"),
   };
   return { wallets, windows };
 });
+/** The same, on the one chain of the devnet. */
+export const make = makeWith(TestWallet.make);
 export type Made = Effect.Success<typeof make>;
 export type Wallets = Made["wallets"];
 

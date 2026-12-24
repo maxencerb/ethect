@@ -368,7 +368,7 @@ functions, at `@ethect/core/op-stack`. See [Bridge to an L2](/guides/bridge/).
 | `getWithdrawalStatus`, `waitToProve`, `waitToFinalize`, `getTimeToProve`, `getTimeToFinalize`, `getGame`, `getGames` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/), [`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes) | One answer, with the games, the proof or the moment to come back |
 | `buildProveWithdrawal`, `proveWithdrawal` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | A claim is checked against your node before it is used |
 | `finalizeWithdrawal` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize) | |
-| `estimateL1Fee`, `estimateOperatorFee`, `estimateTotalFee` | [`Fee.estimate`](/reference/op-stack/fee/#estimate) | The parts and their total, in one answer |
+| `estimateL1Fee`, `estimateOperatorFee`, `estimateTotalFee` | [`Fee.estimate`](/reference/op-stack/fee/#estimate) | The parts, their sum and the most it can be, in one answer |
 | the `l1Fee` of a receipt | the same field, and [`Fee.paid(receipt)`](/reference/op-stack/fee/#paid) | |
 | `chain.contracts.portal`, `chain.contracts.l1StandardBridge` | [`chain.opStack`](/reference/chain/#opstack) | |
 

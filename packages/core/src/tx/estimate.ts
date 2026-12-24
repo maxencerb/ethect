@@ -66,11 +66,68 @@ const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market)
   return { fees, price: base === undefined || base + tip > cap ? cap : base + tip, cap };
 });
 
+/** What one call would use and pay. */
+export interface Costing {
+  readonly call: Call.Encoded;
+  /** What a send needs: the fields that were set, the fees and the gas limit. */
+  readonly fields: Fields & { readonly gas: bigint };
+  /** The gas it pays for now. */
+  readonly used: bigint;
+  /** The price of a unit of gas now, and at most. */
+  readonly price: bigint;
+  readonly cap: bigint;
+}
+
+/** What each call would use and pay, and from whom: what {@link estimate} adds up. */
+export const costs = Effect.fnUntraced(function* (input: Input, given?: EstimateOptions) {
+  const { from = Address.zero, fields: asked }: EstimateOptions = merge(yield* Options, given);
+  const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
+    ? input
+    : [input];
+  const fields = calls.map((_, index) => set(Array.isArray(asked) ? asked[index] : asked));
+  const encoded = yield* Effect.forEach(calls, Call.encode);
+  const chain = chainOf(yield* Transport.Transport)?.id;
+  yield* Gas.measurable(chain, fields);
+  const market = yield* Fees.market;
+  const { gas, prices } = yield* Effect.all(
+    {
+      gas: gasOf(from, encoded, fields, market),
+      prices: Effect.forEach(fields, (fields) => priced(fields, market)),
+    },
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.catchTag("EstimateReverted", (found) =>
+      measured(found, calls, encoded, from, funding(from)),
+    ),
+  );
+  // where the limit is what is paid, and it is known: the chain the transport was given for
+  const whole = chargesLimit(chain);
+  const each = gas.map(({ used, limit }, index): Costing => {
+    const { fees, price, cap } = prices[index]!;
+    return {
+      call: encoded[index]!,
+      fields: { ...fields[index], ...fees, gas: limit },
+      used: whole ? limit : used,
+      price,
+      cap,
+    };
+  });
+  return { from, each };
+});
+
+/** The cost of the gas of calls, now and at most, and the fields that hold it there. */
+export const summed = (each: ReadonlyArray<Costing>): Cost => ({
+  fee: each.reduce((total, { used, price }) => total + used * price, 0n),
+  maxFee: each.reduce((total, { fields, cap }) => total + fields.gas * cap, 0n),
+  fields: each.map(({ fields }) => fields),
+});
+
 /**
  * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
  * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
- * calls is in neither. The gas limit alone, for one call:
+ * calls is in neither. On a chain of the OP Stack it is the cost of the gas alone: `Fee.estimate`
+ * of `@ethect/core/op-stack` counts the rest too. The gas limit alone, for one call:
  *
  * ```ts
  * const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
@@ -118,38 +175,5 @@ export const estimate: <
   | AbiError
   | Transport.Error,
   Transport.Transport
-> = Effect.fnUntraced(function* (input: Input, given?: EstimateOptions) {
-  const { from = Address.zero, fields: asked }: EstimateOptions = merge(yield* Options, given);
-  const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
-    ? input
-    : [input];
-  const fields = calls.map((_, index) => set(Array.isArray(asked) ? asked[index] : asked));
-  const encoded = yield* Effect.forEach(calls, Call.encode);
-  const chain = chainOf(yield* Transport.Transport)?.id;
-  yield* Gas.measurable(chain, fields);
-  const market = yield* Fees.market;
-  const { gas, prices } = yield* Effect.all(
-    {
-      gas: gasOf(from, encoded, fields, market),
-      prices: Effect.forEach(fields, (fields) => priced(fields, market)),
-    },
-    { concurrency: "unbounded" },
-  ).pipe(
-    Effect.catchTag("EstimateReverted", (found) =>
-      measured(found, calls, encoded, from, funding(from)),
-    ),
-  );
-  // where the limit is what is paid, and it is known: the chain the transport was given for
-  const whole = chargesLimit(chain);
-  const sum = (of: (gas: Gas.Measured, price: (typeof prices)[number]) => bigint) =>
-    gas.reduce((total, each, index) => total + of(each, prices[index]!), 0n);
-  return {
-    fee: sum(({ used, limit }, { price }) => (whole ? limit : used) * price),
-    maxFee: sum(({ limit }, { cap }) => limit * cap),
-    fields: gas.map(({ limit }, index) => ({
-      ...fields[index],
-      ...prices[index]!.fees,
-      gas: limit,
-    })),
-  };
-}) as never;
+> = ((input: Input, given?: EstimateOptions) =>
+  Effect.map(costs(input, given), ({ each }) => summed(each))) as never;

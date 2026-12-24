@@ -21,9 +21,9 @@ const recorded = (
 
 describe("Fee.paid", () => {
   it.each(recorded)("is what left the account of the sender on $chain", ({ spent, receipt }) => {
-    const { execution, l1, operator, total } = Fee.paid(receipt);
-    assert.strictEqual(total, BigInt(spent));
-    assert.strictEqual(execution + l1 + operator, total);
+    const { execution, l1, operator, fee } = Fee.paid(receipt);
+    assert.strictEqual(fee, BigInt(spent));
+    assert.strictEqual(execution + l1 + operator, fee);
     if (receipt.type !== "0x7e" && receipt.type !== "0x7d") assert.isAbove(Number(l1), 0);
   });
 
@@ -51,7 +51,7 @@ describe("Fee.paid", () => {
       execution,
       l1: 0n,
       operator: 0n,
-      total: execution,
+      fee: execution,
     });
   });
 });

@@ -455,7 +455,9 @@ describe("Tx.isOutcome", () => {
 
   it("narrows in an if, a value of any type included", () => {
     const said = (error: unknown) => (Tx.isOutcome(error) ? error._tag : undefined);
-    expectTypeOf(said).returns.toEqualTypeOf<"TxReverted" | "TxDropped" | undefined>();
+    expectTypeOf(said).returns.toEqualTypeOf<
+      "TxReverted" | "TxDropped" | "DepositMissing" | "DepositUndelivered" | undefined
+    >();
     const other = (error: Tx.Dropped | Tx.Lost) => (Tx.isOutcome(error) ? undefined : error);
     expectTypeOf(other).returns.toEqualTypeOf<Tx.Lost | undefined>();
   });

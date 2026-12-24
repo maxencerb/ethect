@@ -18,19 +18,19 @@ export const pay = (token: Address.Address, to: Address.Address, amount: bigint)
   Effect.gen(function* () {
     const transfer = Erc20(token).transfer(to, amount);
     const expected = yield* Fee.estimate(transfer, { from: yield* Signer.address });
-    yield* Effect.log(`at about ${expected.total} wei`);
+    yield* Effect.log(`about ${expected.fee} wei, and ${expected.maxFee} at most`);
 
     const receipt = yield* Tx.send(transfer);
-    return Fee.paid(receipt).total;
+    return Fee.paid(receipt).fee;
   }).pipe(Transport.on(base));
 ```
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Fee.estimate(call, options)`](#estimate) | function | What a call would cost, sent now. |
+| [`Fee.estimate(calls, options?)`](#estimate) | function | What calls would cost, sent now. |
 | [`Fee.paid(receipt)`](#paid) | function | What a transaction did cost. |
-| [`Fee.Fee`](#the-three-parts) | type | The three parts, and their total. |
-| [`Fee.Estimate`](#estimate) | type | A `Fee` and the `gas` it is for. |
+| [`Fee.Fee`](#the-three-parts) | type | The three parts, and their sum. |
+| [`Fee.Estimate`](#estimate) | type | A `Fee`, the most it can be, and the `fields` of the send. |
 
 ## The three parts
 
@@ -38,26 +38,34 @@ A `Fee.Fee` is in wei.
 
 | Field | Is |
 | --- | --- |
+| `fee` | the three below, together. The ether the transaction sends is not in it |
 | `execution` | the gas of the transaction, at the price of the chain |
 | `l1` | its bytes, published on Ethereum |
 | `operator` | what the operator, whoever runs the chain, adds. Often 0 |
-| `total` | the three together. The ether the transaction sends is not in it |
 
-`eth_estimateGas` covers the first part only. To send all the ether of an account, leave `total`
-behind.
+[`Tx.estimate`](/reference/tx/estimate/) covers the first part only.
 
 ## estimate
 
-- **Type:** `(call: Call.Call<A, E, F>, options: { from: Address; fields?: Tx.Fields }) => Effect<Fee.Estimate, E | F | Tx.Unsupported | Call.Error, Call.Reader | Transport>`
+- **Type:** `(calls: Call.Call | ReadonlyArray<Call.Call>, options?: Tx.EstimateOptions) => Effect<Fee.Estimate, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Call.Error, Call.Reader | Transport>`
 
-What a call would cost, sent now by `from`. The program is on the L2.
+What calls would cost, sent now. The program is on the L2. It takes what
+[`Tx.estimate`](/reference/tx/estimate/) takes, one call or a list, and gives the same shape with the
+parts beside. It needs no signer, and answers for an account that cannot pay.
 
 | Option | Type | Is |
 | --- | --- | --- |
-| `from` | [`Address`](/reference/primitives/address/) | the account that would send it |
-| `fields` (optional) | [`Tx.Fields`](/reference/tx/submit/#txfields) | the fields of the transaction. What is set is not asked for |
+| `from` (optional) | [`Address`](/reference/primitives/address/) | the account that would send them. Default the one of [`Tx.from`](/reference/tx/options/), else the zero address |
+| `fields` (optional) | [`Tx.Fields`](/reference/tx/submit/#txfields), or one per call | the fields of the transactions. What is set is not asked for |
 
-```ts {10,12-13}
+A `Fee.Estimate` has the fields of a [`Fee.Fee`](#the-three-parts), and two more:
+
+| Field | Is |
+| --- | --- |
+| `maxFee` | the most they can cost. The account has to hold it, beside the ether they send |
+| `fields` | what a send needs to stay under it, one set per call: `Tx.send(calls, { fields })`. For one call it is a tuple of one: `const { fields: [{ gas }] } = yield* Fee.estimate(call)` |
+
+```ts {10,12}
 import { Effect } from "effect";
 import { type Address, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -67,15 +75,19 @@ import { Fee } from "@ethect/core/op-stack";
 // the most ether an account can send to another one
 export const most = (from: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
-    const { total } = yield* Fee.estimate({ to, value: 1n }, { from });
+    const { maxFee } = yield* Fee.estimate({ to, value: 1n }, { from });
     const balance = yield* Eth.getBalance(from, "latest");
-    // twice the cost is left, for a price that moves until the transaction is in a block
-    return balance > total * 2n ? balance - total * 2n : 0n;
+    return balance > maxFee ? balance - maxFee : 0n;
   }).pipe(Transport.on(base));
 ```
 
-The price moves with each block: the cost of the transaction in its block is another number, near
-this one.
+### What maxFee assumes
+
+- **The gas** costs no more than its limit at the fee cap. The chain holds to that.
+- **The part of Ethereum** has no cap: the chain takes the price of the moment the transaction is in
+  a block. `maxFee` counts it twice. The price of Ethereum rises by an eighth a block at most, so it
+  takes six blocks, about 72 seconds, to double. A transaction signed later than that can cost more.
+- **The operator** is counted for the whole limit.
 
 ## paid
 
@@ -87,7 +99,7 @@ What a transaction did cost, from its receipt. No node is asked.
 - **A deposit costs nothing on the L2.** Its gas was bought on Ethereum. Neither does the `0x7d`
   transaction that the chain itself adds to a block.
 - **On Celo, a transaction of type `0x7b` pays its gas in a token.** `execution` is then an amount
-  of that token, and `total` is no amount of ether.
+  of that token, and `fee` is no amount of ether.
 
 It reads four fields that a chain of the OP Stack adds to a
 [receipt](/rpc/types/receipt/#fields): `l1Fee`, `operatorFeeScalar`, `operatorFeeConstant` and
@@ -103,11 +115,10 @@ It reads four fields that a chain of the OP Stack adds to a
 
 ## Errors
 
-`paid` cannot fail. `estimate` fails with:
+`paid` cannot fail. `estimate` fails with what [`Tx.estimate`](/reference/tx/estimate/) fails with, and:
 
 | Error | When |
 | --- | --- |
-| the errors of the function | the call would revert, as when it is [read](/reference/call/read/) |
 | `TxUnsupported` | the `fields` make no transaction that can be written. `reason` is `"signing"` |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | the node did not answer, or answered an error. On another chain, there is no oracle to read |
 
@@ -116,12 +127,12 @@ It reads four fields that a chain of the OP Stack adds to a
 <Trace />
 
 <Requests>
-  <Phase when="`Fee.estimate(call, { from })`">
-    <Request to="node" method="eth_estimateGas">the gas</Request>
-    <Request to="node" method="eth_getTransactionCount">together with it: the nonce</Request>
-    <Request to="node" method="eth_getBlockByNumber, eth_maxPriorityFeePerGas">together with them: the price</Request>
-    <Request to="program">writes the bytes of the transaction</Request>
-    <Request to="node" method="eth_call">`getL1Fee(bytes)` and `getOperatorFee(gas)` of the [oracle](/reference/op-stack/gas-price-oracle/), in one request</Request>
+  <Phase when="`Fee.estimate(calls, { from })`">
+    <Request to="node" method="eth_estimateGas">the gas. For several calls, `eth_simulateV1`. Asked again with a balance when the account cannot pay</Request>
+    <Request to="node" method="eth_getBlockByNumber, eth_maxPriorityFeePerGas">together with it: the price</Request>
+    <Request to="node" method="eth_getTransactionCount">the nonce</Request>
+    <Request to="program">writes the bytes of each transaction</Request>
+    <Request to="node" method="eth_call">`getL1Fee(bytes)` and `getOperatorFee(gas)` of the [oracle](/reference/op-stack/gas-price-oracle/) for each, in one request</Request>
   </Phase>
   <Phase when="`Fee.paid(receipt)`">
     <Request to="program">no request: the numbers are those of the receipt</Request>
