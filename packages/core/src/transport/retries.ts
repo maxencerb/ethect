@@ -74,34 +74,32 @@ const askedFor = (error: Error): Duration.Duration => {
 };
 
 /** Sends calls again as `Retries` says, for one transport. */
-export const patient = (): Through => {
-  return (request) => (method, params) => {
-    const read = isRead(method);
-    if (!read && !isHeld(method)) return request(method, params);
-    // Nothing is read of the settings for a call that is answered.
-    return Effect.catch(request(method, params), (first) =>
-      Effect.flatMap(Retries, ({ when = isTransient, schedule = pauses }) => {
-        const again = (error: Error): boolean =>
-          (read || isRateLimited(error)) &&
-          !settled.has(error.reason._tag) &&
-          Duration.isLessThanOrEqualTo(askedFor(error), patience) &&
-          when(error);
-        if (!again(first)) return Effect.fail(first);
-        let failed: Error | undefined = first;
-        // The first try was made: the schedule is given its failure, and paces the others.
-        const next = Effect.suspend(() => {
-          if (failed === undefined) return request(method, params);
-          const error = failed;
-          failed = undefined;
-          return Effect.fail(error);
-        });
-        return Effect.retry(next, {
-          while: again,
-          schedule: Schedule.modifyDelay(schedule, ({ duration, input }) =>
-            pause(Duration.max(duration, askedFor(input as Error)), input as Error),
-          ),
-        });
-      }),
-    );
-  };
+export const patient: Through = (request) => (method, params) => {
+  const read = isRead(method);
+  if (!read && !isHeld(method)) return request(method, params);
+  // Nothing is read of the settings for a call that is answered.
+  return Effect.catch(request(method, params), (first) =>
+    Effect.flatMap(Retries, ({ when = isTransient, schedule = pauses }) => {
+      const again = (error: Error): boolean =>
+        (read || isRateLimited(error)) &&
+        !settled.has(error.reason._tag) &&
+        Duration.isLessThanOrEqualTo(askedFor(error), patience) &&
+        when(error);
+      if (!again(first)) return Effect.fail(first);
+      let failed: Error | undefined = first;
+      // The first try was made: the schedule is given its failure, and paces the others.
+      const next = Effect.suspend(() => {
+        if (failed === undefined) return request(method, params);
+        const error = failed;
+        failed = undefined;
+        return Effect.fail(error);
+      });
+      return Effect.retry(next, {
+        while: again,
+        schedule: Schedule.modifyDelay(schedule, ({ duration, input }) =>
+          pause(Duration.max(duration, askedFor(input as Error)), input as Error),
+        ),
+      });
+    }),
+  );
 };

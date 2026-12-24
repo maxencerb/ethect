@@ -80,10 +80,9 @@ const onChain = (
       const inner = Context.get(context, Transport);
       let released = false;
       yield* Effect.addFinalizer(() => Effect.sync(() => void (released = true)));
-      const again = patient();
       /** What is around every call: it is sent again, and it is not once the layer is released. */
       const sent: Through = (request) =>
-        again((method, params) =>
+        patient((method, params) =>
           Effect.suspend(() => (released ? Effect.fail(closedOf(given)) : request(method, params))),
         );
       const request = sent(inner.request);
