@@ -121,7 +121,8 @@ describe.skipIf(httpUrl === undefined)("a real node", () => {
           assert.strictEqual(receipt.transactionHash, transaction.hash);
           assert.strictEqual(receipt.blockHash, block.hash);
           assert.strictEqual(receipt.from, transaction.from);
-          assert.isTrue(receipt.gasUsed <= transaction.gas);
+          // a type with no name may leave its gas limit out
+          if (transaction.gas !== undefined) assert.isTrue(receipt.gasUsed <= transaction.gas);
 
           const raw = yield* ifServed(read(Eth.getRawTransactionByHash)(transaction.hash));
           if (raw) assert.match(raw, /^0x[0-9a-f]+$/);

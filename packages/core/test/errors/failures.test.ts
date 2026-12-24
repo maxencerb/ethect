@@ -51,6 +51,7 @@ const failures = [
     "EstimateReverted",
     "The call at index 1 would revert",
   ],
+  [new Signer.Estimate.Reverted({ data: "0x" }), "EstimateReverted", "A call would revert"],
   [
     new Tx.Reverted({ reason: new Revert.Reason({ message: "paused" }), call: 1, receipts: [] }),
     "TxReverted",

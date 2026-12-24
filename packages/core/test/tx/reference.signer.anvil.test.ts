@@ -44,7 +44,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
         Eth.getTransactionByHash(receipt.transactionHash),
       );
       assert.deepStrictEqual(
-        sent.map((transaction) => transaction!.nonce).sort((a, b) => a - b),
+        sent.map((transaction) => transaction!.nonce!).sort((a, b) => a - b),
         Array.from({ length: 20 }, (_, index) => first + index),
       );
     }).pipe(Effect.provide(Alice), quickly),
