@@ -62,7 +62,7 @@ const worth = (gold: Address.Address, prices: Address.Address, id: Hex.Hex) =>
     const supply = yield* Erc20(gold).totalSupply();
     const price = yield* Prices(prices).priceOf(id).pipe(
       Effect.provide(Offchain),
-      // a server may take ten seconds, and a lookup may ask several
+      // a lookup may take thirty seconds: a page has less patience
       Effect.timeout("5 seconds"),
     );
     return supply * price;
@@ -147,6 +147,7 @@ that carries a key.
 | time a server has to answer, its body included | 10 seconds |
 | requests of one lookup and those that follow it | 256 |
 | bytes read, all answers together | 10 MiB |
+| time of one lookup and those that follow it, from the first server asked | 30 seconds |
 
 - **The servers are asked in the order of the contract.** A 5xx, an answer that is not hex, a
   timeout or a refused host goes on to the next. A 4xx stops there, as the EIP says.

@@ -156,6 +156,7 @@ And it is bounded:
 | requests one lookup makes, whatever it is told to ask | 256, and 16 at a time |
 | time a gateway has to answer, its body included | 10 seconds |
 | bytes read from gateways, all their answers of one lookup together | 10 MiB |
+| time a lookup takes, from the first gateway it asks | 30 seconds |
 
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
   to a batch gateway: each query is asked of its own gateway from your program, as viem does.

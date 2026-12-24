@@ -106,6 +106,89 @@ describe("an offchain lookup", () => {
     }),
   );
 
+  it.effect("a lookup has thirty seconds, however many gateways never answer", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.never);
+      const urls = Array.from({ length: 60 }, (_, index) => `https://slow${index}.test/{data}`);
+      const ens = names(lookup(urls), http);
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://slow59.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+      // three had their ten seconds, and the others were not asked
+      assert.strictEqual(http.requests.length, 3);
+    }),
+  );
+
+  it.effect("the last gateway has what is left of the thirty seconds", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        url.startsWith("https://down")
+          ? Effect.delay(Effect.succeed(new Response("", { status: 503 })), "9 seconds")
+          : Effect.never,
+      );
+      const urls = ["down1", "down2", "down3", "slow"].map((host) => `https://${host}.test/{data}`);
+      const ens = names(lookup(urls), http);
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("27 seconds");
+      assert.strictEqual(http.requests.length, 4);
+      yield* TestClock.adjust("3 seconds");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual(
+        error.message,
+        "The gateway https://slow.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+    }),
+  );
+
+  it.effect("the lookups that follow one another share the thirty seconds", () =>
+    Effect.gen(function* () {
+      // each gateway answers just in time, and each callback asks for one more lookup
+      const http = FakeHttp.make(() => Effect.delay(Effect.succeed(record("more")), "9 seconds"));
+      const ens = Names.make({ http, answer: () => lookup(["https://gateway.test/{data}"]) });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://gateway.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+      assert.strictEqual(http.requests.length, 4);
+    }),
+  );
+
+  it.effect("its time starts at the first gateway: a slow node takes none of it", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.delay(Effect.succeed(record("ok")), "9 seconds"));
+      const ens = Names.make({
+        http,
+        answer: (request, index) =>
+          index === 0
+            ? Effect.delay(lookup(["https://gateway.test/{data}"]), "1 minute")
+            : Names.resolved(responseOf(request)),
+      });
+      const fiber = yield* Effect.forkChild(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("9 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(fiber), Option.some("ok"));
+    }),
+  );
+
   it.effect("the answers of a lookup are read up to 10 MiB, all together", () =>
     Effect.gen(function* () {
       const large = "ab".repeat(3 * 1024 * 1024);
@@ -264,6 +347,39 @@ describe("a batch of lookups, answered here", () => {
       assert.strictEqual((error as Ens.Error).reason, "Gateway");
       assert.strictEqual(error.message, "Batches of lookups are nested more than 4 deep");
       assert.strictEqual(http.requests.length, 1);
+    }),
+  );
+
+  it.effect("a batch has the thirty seconds of one lookup, with the batches it holds", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.never);
+      const slow = (index: number) =>
+        query(
+          [1, 2, 3, 4].map((n) => `https://slow${index}-${n}.test/{data}`),
+          "0xaaaa",
+        );
+      const forty = batch(...Array.from({ length: 40 }, (_, index) => slow(index)));
+      const ens = Names.make({
+        http,
+        answer: (_, index) =>
+          index === 0
+            ? lookup(["x-batch-gateway:true"], batch(query(["x-batch-gateway:true"], forty)))
+            : Names.reverting({ abi: Names.universal, errorName: "ResolverError", args: ["0x"] }),
+      });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://slow0-4.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+      // sixteen queries at a time, three gateways each
+      assert.strictEqual(http.requests.length, 48);
     }),
   );
 

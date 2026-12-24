@@ -14,7 +14,7 @@ const price = yield* Prices(address).priceOf(id).pipe(Effect.provide(Offchain));
 ```
 
 - It is never on by default: the contract chooses the server, which learns the address of the contract, the data it asks with and the IP address of the program. `hosts` names the only servers to ask.
-- A server that gives no answer is a `TransportError` whose message names it. At most four lookups are followed, only the contract that asked is called back, and an answer is bounded in time and in size.
+- A server that gives no answer is a `TransportError` whose message names it. At most four lookups are followed, only the contract that asked is called back, and an answer is bounded in time and in size. A lookup takes 30 seconds at most, all its servers together. It holds for the names of `Ens` too.
 - The names of `Ens` are read through the same code. `Call.ccipRead({ hosts })` under `Ens.layer` decides which gateways are asked for them.
 
 **Changes for ENS.** The message of an `EnsError` for a batch that does not decode says who asked:
