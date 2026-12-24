@@ -1,0 +1,112 @@
+---
+title: Safe.propose
+description: Leaves a signed transaction of a Safe to its other owners. Safe.waiting lists what they still have to sign or execute, and Safe.nextNonce is the place after it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Leaves a transaction and its signatures to the other owners, in the
+[`SafeQueue`](/reference/safe/queue/). [`Safe.waiting`](#waiting) is the other side: what the owners
+still have to sign or execute.
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import type { Address, Call } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const ask = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    const transaction = yield* Safe.prepare(safe, calls, { note: "Salaries of May" });
+    return yield* Safe.propose(yield* Safe.sign(transaction));
+  });
+```
+
+The next owner does the same with a transaction of `Safe.waiting`: the queue has it already, and
+gets the signature that is new.
+
+## Returns
+
+`Effect<Tx.Handle, Safe.Error | SafeQueue.Error, SafeQueue>`
+
+The same handle [`Safe.signer`](/reference/safe/signer/) gives, for
+[`Safe.status`](/reference/safe/status/) and [`Tx.wait`](/reference/tx/wait/). `Tx.wait` asks a
+signer about it, so run it with `Safe.signer(safe)`.
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Safe.Transaction`](/reference/safe/#safetransaction)
+
+With one signature at least.
+
+## waiting
+
+- **Type:** `(safe: Address.Address) => Effect<ReadonlyArray<Safe.Transaction>, Safe.Error | SafeQueue.Error | Transport.Error, SafeQueue | Call.Reader | Transport>`
+
+What the owners still have to sign or execute, by nonce. Two transactions with one nonce are two
+that ask for the same place: one of them will run.
+
+```ts {7}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const unsignedBy = (owner: Address.Address, safe: Address.Address) =>
+  Effect.gen(function* () {
+    const transactions = yield* Safe.waiting(safe);
+    return transactions.filter(({ confirmations }) =>
+      confirmations.every((confirmation) => confirmation.owner !== owner),
+    );
+  });
+```
+
+Read each one with [`Safe.describe`](/reference/safe/describe/) before it is signed.
+
+## nextNonce
+
+- **Type:** `(safe: Address.Address) => Effect<number, Safe.Error | SafeQueue.Error | Transport.Error, SafeQueue | Call.Reader | Transport>`
+
+The nonce after the last transaction that waits, or the next one of the Safe when none does. It is
+where `Safe.signer` puts a transaction.
+
+## Behavior
+
+- **Nothing the queue says is taken as true.** Each transaction is hashed again from its fields. When
+  one is not what its hash says, `Safe.waiting` gives none of them, and fails with `"Mismatch"`.
+- **A signature that is not of an owner is left out**, whoever put it there. So is one of a former
+  owner.
+- **What was executed or replaced is left out.** The nonce of the Safe says it, on the node.
+- **`note`, `origin` and `proposedBy` are what the queue says.** Nobody signed them. Show them as
+  such.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `"NotEnough"` | `Safe.propose` of a transaction nobody signed |
+| `SafeError` | `"Signature"` | a signature it has is not of the owner it names |
+| `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields |
+| `SafeError` | `"NotASafe"` | `Safe.waiting` and `Safe.nextNonce`: no Safe at this address |
+| `SafeQueueError` | | the queue failed: see [its reasons](/reference/safe/queue/#failures) |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.propose(transaction)`">
+    <Request to="program">hashes the fields, and recovers each owner from its signature</Request>
+    <Request to="other" label="the queue" method="SafeQueue.put" gives="a `Tx.Handle`">the transaction, or the signatures it lacks</Request>
+  </Phase>
+  <Phase when="`Safe.waiting(safe)`">
+    <Request to="node" method="eth_call">the owners and the nonce of the Safe</Request>
+    <Request to="other" label="the queue" method="SafeQueue.waiting">all that was not executed</Request>
+    <Request to="program">hashes each transaction, and recovers each owner</Request>
+    <Case when="an owner is a contract">
+      <Request to="node" method="eth_call">`isValidSignature`, of that contract</Request>
+    </Case>
+  </Phase>
+</Requests>

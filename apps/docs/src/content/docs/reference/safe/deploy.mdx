@@ -1,0 +1,89 @@
+---
+title: Safe.predict
+description: The address of a new Safe, before it is there and the same on every chain. Safe.deploy is the call that puts it there.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The address a new Safe has, before it is there. It is the same on every chain, and it can receive
+funds at once. [`Safe.deploy`](#deploy) is the call that puts the Safe there.
+
+## Usage
+
+```ts {9-10}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Any account may send it: the signer in context pays.
+const create = (owners: ReadonlyArray<Address.Address>) =>
+  Effect.gen(function* () {
+    const setup: Safe.Setup = { owners, threshold: 2 };
+    const address = yield* Safe.predict(setup);
+    yield* Tx.send(yield* Safe.deploy(setup));
+    return address;
+  });
+```
+
+Keep the `setup` as long as the Safe is not on every chain you want it on. The address is made of all
+of it, the order of the owners included.
+
+## Returns
+
+`Effect<Address.Address, Safe.Error>`
+
+No request is made.
+
+## Parameters
+
+### setup
+
+- **Type:** `Safe.Setup`
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `owners` | `ReadonlyArray<Address.Address>` | who can sign |
+| `threshold` | `number` | how many of them have to |
+| `salt` | `bigint`, optional | another Safe of the same setup. `0n` by default |
+| `version` | `"1.4.1"` or `"1.5.0"`, optional | `"1.4.1"` by default, the one Safe\{Wallet} makes |
+| `fallbackHandler` | `Address.Address`, optional | what answers for the Safe. By default Safe's own, which says what the Safe signed and takes NFTs |
+| `init` | `{ to, data }`, optional | code to run once as the Safe, by `delegatecall`: one that enables a module, for example |
+
+## deploy
+
+- **Type:** `(setup: Safe.Setup) => Effect<Call.Write<Address.Address>, Safe.Error>`
+
+The call that puts the Safe on the chain, for [`Tx.send`](/reference/tx/send/). It goes to the factory
+of Safe, which has to be on that chain. A second one, for a Safe that is there already, reverts.
+
+## Behavior
+
+- **The chain needs the factory of Safe.** The address is the same everywhere, also on a chain where
+  Safe published nothing. What is sent to it there waits until the Safe can be deployed.
+- **It is the address other tools of Safe give** for the same setup and the same salt: it was compared
+  with Safe's `protocol-kit`. Safe\{Wallet} adds a mark of its own to the Safes it makes, so its
+  addresses differ.
+- **On any chain but Ethereum, the Safe writes one more event per transaction**, which Safe's service
+  reads. The Safe finds out by itself when it is made, and the address stays the same.
+- **No 1.3.0.** Safes of this version are read, signed for and executed. Safe\{Wallet} makes no new
+  one.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `"Setup"` | an owner given twice, a threshold the owners cannot reach, a salt that is no `uint256` |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.predict(setup)`">
+    <Request to="program">encodes the first call of the Safe, `setup(owners, threshold, …)`</Request>
+    <Request to="program" gives="the address">hashes it with the salt, the factory and the code of a Safe (`CREATE2`)</Request>
+  </Phase>
+  <Phase when="`Tx.send(yield* Safe.deploy(setup))`">
+    <Request to="signer" label="who pays" method="Sender.submit">`createProxyWithNonce(singleton, initializer, salt)`, to the factory</Request>
+  </Phase>
+</Requests>

@@ -1,0 +1,122 @@
+---
+title: Safe.prepare
+description: Calls as a transaction of a Safe, at a nonce, with the hash its owners sign. Nothing is signed or stored. Safe.rejection cancels one that waits.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Calls as a transaction of a Safe, with the hash its owners sign. It signs nothing, and stores
+nothing. [`Safe.signer`](/reference/safe/signer/) does it for you: use this one to show a transaction
+before it is signed, or to give it a note.
+
+## Usage
+
+```ts {7-9}
+import { Effect } from "effect";
+import { type Address, Erc20 } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const invoice = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const transaction = yield* Safe.prepare(safe, [Erc20(usdc).transfer(to, 2_000_000_000n)], {
+      note: "Invoice 1207", // the other owners read it beside the transaction
+    });
+    const signed = yield* Safe.sign(transaction); // as one owner
+    return yield* Safe.propose(signed); // left to the others
+  });
+```
+
+### After what waits
+
+The nonce is the next one the Safe executes, whatever waits in the queue. To go last, ask the queue.
+
+```ts {7}
+import { Effect } from "effect";
+import type { Address, Call } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const last = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    return yield* Safe.prepare(safe, calls, { nonce: yield* Safe.nextNonce(safe) });
+  });
+```
+
+## Returns
+
+`Effect<Safe.Transaction, Safe.Error | AbiError | Tx.Unsupported | Transport.Error, Call.Reader | Transport>`
+
+A [`Safe.Transaction`](/reference/safe/#safetransaction) with no signature.
+
+## Parameters
+
+### safe
+
+- **Type:** `Address.Address`
+
+The Safe, on the chain of the `Transport`.
+
+### calls
+
+- **Type:** `ReadonlyArray<Call.Call>`
+
+What it does, in order. Several calls are one transaction, all or nothing. An empty list is an empty
+call of the Safe to itself, which only uses the nonce.
+
+### options (optional)
+
+- `nonce`: its place in the queue. The default is the next one the Safe executes.
+- `note`: a line for the other owners. Nobody signs it: a note proves nothing.
+
+## rejection
+
+- **Type:** `(transaction: Safe.Transaction) => Effect<Safe.Transaction, Safe.Error>`
+
+An empty transaction with the nonce of another. Once it is executed, the other never can be. The
+owners sign it as any transaction: a Safe has no other way to cancel.
+
+```ts {5}
+import { Effect } from "effect";
+import { Safe } from "@ethect/core/safe";
+
+const cancel = (transaction: Safe.Transaction) =>
+  Safe.rejection(transaction).pipe(
+    Effect.flatMap(Safe.sign),
+    Effect.flatMap(Safe.propose),
+  );
+```
+
+## Behavior
+
+- **The Safe pays nobody.** `safeTxGas`, `baseGas`, `gasPrice`, `gasToken` and `refundReceiver` are
+  zero: whoever executes the transaction pays for it.
+- **Several calls run through a contract of Safe**, `MultiSendCallOnly`, by `delegatecall`. It is the
+  one of the version of the Safe, or that of another version when the chain has no other. It refuses
+  a call that is itself a `delegatecall`.
+- **`calls` is read back from `fields`.** It says what the owners sign, by construction.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `"NotASafe"` | no Safe at this address on this chain, or one older than 1.3.0 |
+| `SafeError` | `"Nonce"` | the nonce you gave is used |
+| `SafeError` | `"NoMultiSend"` | several calls, on a chain where Safe did not publish the contract that runs them |
+| `TxUnsupported` | `"creation"` | a call that deploys a contract. Call a factory contract |
+| `AbiError` | | an argument is not what its Solidity type takes |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.prepare(safe, calls)`">
+    <Request to="node" method="eth_call">`VERSION`, `getOwners`, `getThreshold` and `nonce`, at one block</Request>
+    <Case when="there are several calls">
+      <Request to="node" method="eth_getCode">of `MultiSendCallOnly`, at the address Safe gives it on every chain</Request>
+    </Case>
+    <Request to="program" gives="a `Safe.Transaction`">hashes the ten fields, for this Safe on this chain ([EIP-712](https://eips.ethereum.org/EIPS/eip-712))</Request>
+  </Phase>
+  <Phase when="`Safe.rejection(transaction)`">
+    <Request to="program" gives="a `Safe.Transaction`">the same nonce, and an empty call of the Safe to itself</Request>
+  </Phase>
+</Requests>

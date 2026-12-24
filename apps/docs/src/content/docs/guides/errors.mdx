@@ -145,6 +145,8 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
 | `SafeAppError` | [`SafeApp`](/reference/safe/app/#failures) | The page is in no Safe, or Safe\{Wallet} did not answer |
+| `SafeError` | [`Safe`](/reference/safe/#failures) | A Safe cannot do what was asked, or a transaction is not what it says. `reason` says which |
+| `SafeQueueError` | [`Safe`, `SafeQueue`](/reference/safe/queue/#failures) | The service that keeps the transactions of a Safe refused, or did not answer |
 | `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
 | `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
@@ -155,9 +157,10 @@ page. [Failures](/reference/tx/failures/) has every field of the five failures o
 Every failure in the table is a plain class, no Schema. All but the last three have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
-`SafeAppError`, `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
-or of a command, each crosses a wire as its tag and its fields, and is read back as an instance
-of its class, with its message. A program that writes no failure ships no Schema for them.
+`SafeAppError`, `SafeError`, `SafeQueueError`, `AbiError`, `RpcError`, `TransportError` and
+`CodecError`. Declared in the failure of a query or of a command, each crosses a wire as its tag and
+its fields, and is read back as an instance of its class, with its message. A program that writes no
+failure ships no Schema for them.
 `Call.Error` and `Transport.Error` are Schemas, of the types of the same name.
 [Errors across a boundary](/guides/errors-across/) declares them in a query and a command.
 

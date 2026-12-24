@@ -1,0 +1,113 @@
+---
+title: Safe.sign
+description: Signs a transaction of a Safe as one of its owners, once its fields are hashed again. Safe.hash and Safe.typedData are for a signer of your own.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Signs a transaction as an owner, and gives it with that signature. The fields are hashed here first:
+an owner never signs a hash that somebody else computed.
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import { Safe } from "@ethect/core/safe";
+
+// A transaction of `Safe.waiting`, that a person has read and agrees with.
+const approve = (transaction: Safe.Transaction) =>
+  Effect.gen(function* () {
+    // the signer in context is the owner: a key, or the connected wallet
+    const signed = yield* Safe.sign(transaction);
+    return yield* Safe.propose(signed); // adds the signature to the queue
+  });
+```
+
+## Returns
+
+`Effect<Safe.Transaction, Safe.Error | Signer.Rejected | Signer.Error | Transport.UnknownChain | Transport.Error, Signer | Call.Reader | Transport>`
+
+The same transaction, with one [`Safe.Confirmation`](/reference/safe/#safeconfirmation) more. It is
+as it was when this owner had signed already, and nobody is asked.
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Safe.Transaction`](/reference/safe/#safetransaction)
+
+Of `Safe.prepare`, `Safe.waiting` or `Safe.fromJson`.
+
+### options (optional)
+
+`owner`: which account of the signer signs. The default is its first one that owns the Safe.
+
+## hash
+
+- **Type:** `(transaction: Pick<Safe.Transaction, "safe" | "chainId" | "fields">) => Effect<Hash.Hash, Safe.Error>`
+
+The hash the owners sign, of the fields alone. The library compares it with the one a transaction
+carries each time it is given one, so you rarely need it.
+
+## typedData
+
+- **Type:** `(transaction: Pick<Safe.Transaction, "safe" | "chainId" | "fields">) => Signer.TypedData`
+
+What the owners sign, as [EIP-712](https://eips.ethereum.org/EIPS/eip-712) typed data. It is for a
+signer that is not of this library. Add what it answers to the `confirmations`.
+
+```ts {7,10}
+import { Effect } from "effect";
+import type { Address, Hex, Signer } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+declare const device: (data: Signer.TypedData) => Effect.Effect<Hex.Hex>;
+
+const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
+  Effect.map(device(Safe.typedData(transaction)), (signature): Safe.Transaction => ({
+    ...transaction,
+    confirmations: [...transaction.confirmations, { owner, signature }],
+  }));
+```
+
+`Safe.propose` and `Safe.execute` check that signature before they use it.
+
+## Behavior
+
+- **The hash and the calls are checked first.** When they are not those of the fields, it fails with
+  `"Mismatch"`, and the owner is asked for nothing.
+- **The signature is checked before you have it.** It has to be of the owner, for this hash. A wallet
+  that signs with another account fails with `"Signature"`.
+- **An owner can be a contract**, such as another Safe. Its signature is checked with the contract
+  itself ([ERC-1271](https://eips.ethereum.org/EIPS/eip-1271)). Only a Safe of version 1.5.0 takes
+  one: see [`approveHash`](/reference/safe/info/#approve-on-chain) for the others.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields |
+| `SafeError` | `"NotAnOwner"` | no account of the signer owns the Safe. The message lists both |
+| `SafeError` | `"Contract"` | the owner is a contract, and the Safe is older than 1.5.0 |
+| `SafeError` | `"Signature"` | the signer answered with a signature that is not of the owner |
+| `SignerRejected` | | the user refused |
+| `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.sign(transaction)`">
+    <Request to="program">hashes the fields, and compares with `safeTxHash`</Request>
+    <Request to="node" method="eth_call">the owners of the Safe, now</Request>
+    <Request to="node" method="eth_getCode">of the owner: a key, or a contract?</Request>
+    <Request to="signer" label="the owner" method="Signer.signTypedData">`SafeTx`, with its ten fields: what a wallet shows</Request>
+    <Case when="the owner is a key">
+      <Request to="program" gives="the transaction, signed">recovers the account from the signature, and compares</Request>
+    </Case>
+    <Case when="the owner is a contract">
+      <Request to="node" method="eth_call" gives="the transaction, signed">`isValidSignature`</Request>
+    </Case>
+  </Phase>
+</Requests>

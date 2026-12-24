@@ -1917,4 +1917,51 @@ export const guides = {
       },
     ],
   },
+  "guides/send-from-a-safe": {
+    question: "What happens between a submit and the receipt, with two owners?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "One signs and leaves it, the other signs and executes.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["sign", "alice", "Payroll", "1 of 2"],
+            ["Queue", "put 0x9f…e1", "Payroll", "Waiting"],
+            ["sign", "bob", "Payroll", "2 of 2"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+            ["Node", "receipt 0x3c…07", "Payroll", "Paid"],
+          ],
+        },
+        names: ["Sign", "Leave", "Second", "Execute", "Paid"],
+        steps: [
+          ["Signer", "Your program signs as the first owner.", "Tx.submit"],
+          ["Service", "Keep it for the others. No gas was paid.", "SafeQueue.put"],
+          ["Signer", "A day later, the second owner finds it, and signs.", "Safe{Wallet}"],
+          ["Node", "That owner executes it, and pays the gas.", "execTransaction"],
+          ["Node", "`Tx.wait` finds the transaction, and gives its receipt.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "The same nonce",
+        summary: "Replace a payment that waits with a right one.",
+        demo: {
+          api: "Tx.fields({ nonce: 42 })",
+          moves: [
+            ["queue", ["#41", "#42"], "Queue", "2 wait"],
+            ["sign", "#42 again", "Queue", "2 at #42"],
+            ["Node", "execute the new one", "Nonce 42", "Used"],
+            ["store", "Replaced", "The old one", "Never runs"],
+          ],
+        },
+        names: ["Waiting", "Replace", "Execute", "Replaced"],
+        steps: [
+          ["Service", "A payment with a wrong amount waits at 42.", "Safe.waiting"],
+          ["Signer", "Submit the right one with the same nonce.", "Tx.fields"],
+          ["Node", "The owners execute the right one first.", "execTransaction"],
+          ["Program", "The wrong one can never run.", "Replaced"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

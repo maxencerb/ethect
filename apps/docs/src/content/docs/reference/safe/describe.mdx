@@ -1,0 +1,81 @@
+---
+title: Safe.describe
+description: What a transaction of a Safe does, with the names and the arguments of the functions it calls, for an owner who confirms what somebody else proposed.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+What a transaction does, with the names and the arguments of the functions it calls. It is for an
+owner who confirms what somebody else proposed. It asks nothing, and never fails.
+
+## Usage
+
+Give the contracts your program knows, each at its address.
+
+```ts {10,12-14}
+import { Effect } from "effect";
+import { Address, Erc20, Erc4626 } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+
+const review = Effect.fnUntraced(function* (safe: Address.Address) {
+  for (const transaction of yield* Safe.waiting(safe)) {
+    for (const call of Safe.describe(transaction, [Erc20(USDC), Erc4626(VAULT)])) {
+      // the arguments are typed by the name: here, an address and an amount
+      if (call.name === "transfer") yield* Effect.log(`${call.args[1]} to ${call.args[0]}`);
+      else if (call.name !== undefined) yield* Effect.log(call.name, call.args);
+      else yield* Effect.log(`UNKNOWN ${call.operation} on ${call.to}`, call.data);
+    }
+  }
+});
+```
+
+## Returns
+
+`ReadonlyArray<Safe.Described>`
+
+One entry per call, in the order they run. A batch gives the calls inside it. `Safe.Described` is a
+[`Safe.Action`](/reference/safe/#safeaction), and two fields more when the function is known:
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `name` | the names of the functions of your contracts, or `undefined` | the function it calls |
+| `args` | the arguments of that function, by name | decoded |
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Safe.Transaction`](/reference/safe/#safetransaction)
+
+Of `Safe.waiting`, `Safe.fromJson` or `Safe.prepare`. Only its `safe` and its `calls` are read.
+
+### contracts (optional)
+
+- **Type:** `ReadonlyArray<object>`
+
+Contracts at an address: `Erc20(USDC)`, or one of your own made with
+[`Contract.make`](/reference/contract/#make). The functions of the Safe itself are always known, such
+as `addOwnerWithThreshold` and `changeThreshold`.
+
+## Behavior
+
+- **A name is the one of a contract you gave, at its own address.** A `transfer` of another token has
+  no name.
+- **A name is said only when it is exact.** The arguments are encoded again. When the bytes are not
+  the same, the call has data its function does not write, and has no name.
+- **A `delegatecall` has no name.** It runs the code of `to` as the Safe itself, and can take all it
+  holds. Show it as what it is.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.describe(transaction, contracts)`">
+    <Request to="program">finds the contract at the address of each call, then the function by the first four bytes</Request>
+    <Request to="program" gives="`name` and `args`">decodes the arguments, encodes them again, and compares</Request>
+  </Phase>
+</Requests>

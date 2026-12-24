@@ -2856,6 +2856,522 @@ export const signing = {
       },
     ],
   },
+  "reference/safe/signer": {
+    question: "What becomes of a submit with a Safe as the signer?",
+    paths: [
+      {
+        label: "Two of three",
+        summary: "Sign as one owner, and leave the transaction to the others.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["Node", "eth_call", "Nonce", "42"],
+            ["Queue", "waiting", "Nonce", "43"],
+            ["hash", ["calls", "43"], "Hash", "0x9f…e1"],
+            ["sign", "0x9f…e1", "Status", "1 of 2"],
+            ["Queue", "put 0x9f…e1", "Status", "Waiting"],
+          ],
+        },
+        names: ["Read", "Place", "Hash", "Sign", "Leave"],
+        steps: [
+          ["Node", "Read the owners, the threshold and the nonce of the Safe.", "eth_call"],
+          ["Service", "One transaction waits at 42: this one goes after it.", "SafeQueue.waiting"],
+          ["Program", "Hash the ten fields of the transaction, here.", "EIP-712 hash"],
+          ["Signer", "The owner signs, and the signature is checked.", "signTypedData"],
+          ["Service", "Keep it for the other owners.", "SafeQueue.put"],
+        ],
+      },
+      {
+        label: "One of three",
+        summary: "Send at once when one signature is enough.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["Node", "eth_call", "Nonce", "42"],
+            ["Queue", "waiting", "Nonce", "42"],
+            ["pack", ["calls", "owner"], "Call", "execTransaction"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+          ],
+        },
+        names: ["Read", "Place", "Pack", "Send"],
+        steps: [
+          ["Node", "Read the owners, the threshold and the nonce of the Safe.", "eth_call"],
+          ["Service", "Nothing waits, so it is the next one the Safe runs.", "SafeQueue.waiting"],
+          ["Program", "Name the owner as its approval: it is who sends.", "execTransaction"],
+          ["Node", "The owner sends the transaction, and pays the gas.", "eth_sendRawTransaction"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/prepare": {
+    question: "How do several calls become one transaction?",
+    paths: [
+      {
+        label: "Two calls",
+        summary: "Put them in one, at a nonce, and hash what the owners sign.",
+        demo: {
+          api: "Safe.prepare(safe, [approve, deposit])",
+          moves: [
+            ["Node", "eth_call", "Nonce", "42"],
+            ["Node", "eth_getCode", "MultiSend", "Deployed"],
+            ["pack", ["approve", "deposit"], "MultiSend", "2 calls"],
+            ["hash", ["fields", "Safe"], "Hash", "0x9f…e1"],
+          ],
+        },
+        names: ["Read", "Find", "Batch", "Hash"],
+        steps: [
+          ["Node", "Read the version and the next nonce of the Safe.", "eth_call"],
+          ["Node", "The contract that runs several calls is on this chain.", "eth_getCode"],
+          ["Program", "Write both calls in the data of one.", "MultiSendCallOnly"],
+          ["Program", "Hash the ten fields, for this Safe on this chain.", "EIP-712 hash"],
+        ],
+      },
+      {
+        label: "Rejection",
+        summary: "Cancel one that waits with an empty one of its nonce.",
+        demo: {
+          api: "Safe.rejection(transaction)",
+          moves: [
+            ["select", ["42", "the calls"], "Nonce", "42"],
+            ["pack", ["42", "no data"], "Fields", "Empty call"],
+            ["hash", ["fields", "Safe"], "Hash", "0x1d…88"],
+          ],
+        },
+        names: ["Nonce", "Empty", "Hash"],
+        steps: [
+          ["Program", "Take the nonce of the transaction to cancel.", "Nonce 42"],
+          ["Program", "Call the Safe itself, with no data and no ether.", "Empty call"],
+          ["Program", "It has a hash of its own, for the owners to sign.", "EIP-712 hash"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/describe": {
+    question: "How does a call get its name?",
+    paths: [
+      {
+        label: "Known",
+        summary: "Name the function and its arguments, when they are exact.",
+        demo: {
+          api: "Safe.describe(transaction, [Erc20(USDC)])",
+          moves: [
+            ["test", ["0xA0b8…", "USDC"], "Contract", "Erc20"],
+            ["decode", "0xa9059cbb…", "Call", "transfer"],
+            ["test", ["encoded again", "data"], "Bytes", "The same"],
+          ],
+        },
+        names: ["Address", "Decode", "Compare"],
+        steps: [
+          ["Program", "The call goes to a contract the program gave.", "Same address"],
+          ["Program", "Read the function and its arguments from the data.", "Decode the data"],
+          ["Program", "Encode them again: the bytes are the same.", "Compare"],
+        ],
+      },
+      {
+        label: "Unknown",
+        summary: "Say no name for a contract nobody vouches for.",
+        demo: {
+          api: "Safe.describe(transaction, [Erc20(USDC)])",
+          moves: [
+            ["test", ["0xbad0…", "USDC"], "Contract", "Unknown", true],
+            ["store", "name", "Call", "undefined"],
+            ["store", "to, data", "Shown", "As it is"],
+          ],
+        },
+        names: ["Address", "No name", "Show"],
+        steps: [
+          ["Program", "The call goes to another address.", "Another address"],
+          ["Program", "It has no name, even if its data looks like a transfer.", "name: undefined"],
+          ["Program", "The person sees the address and the data.", "Show the data"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/sign": {
+    question: "What does an owner sign, and who computed it?",
+    paths: [
+      {
+        label: "Honest",
+        summary: "Hash the fields here, sign them, and check the signature.",
+        demo: {
+          api: "Safe.sign(transaction)",
+          moves: [
+            ["hash", "ten fields", "Hash", "0x9f…e1"],
+            ["test", ["0x9f…e1", "safeTxHash"], "Hash", "The same"],
+            ["Wallet", "signTypedData", "Signature", "0x7b…1c"],
+            ["test", ["signer", "owner"], "Signature", "Of the owner"],
+          ],
+        },
+        names: ["Hash", "Compare", "Sign", "Check"],
+        steps: [
+          ["Program", "Hash the fields the queue gave.", "EIP-712 hash"],
+          ["Program", "It is the hash the queue gave with them.", "Compare the hashes"],
+          ["Wallet", "Show the owner the ten fields, and sign.", "eth_signTypedData_v4"],
+          ["Program", "Recover the account, and keep the signature.", "Recover the owner"],
+        ],
+      },
+      {
+        label: "A lie",
+        summary: "Refuse a service that says another transaction than it holds.",
+        demo: {
+          api: "Safe.sign(transaction)",
+          moves: [
+            ["hash", "ten fields", "Hash", "0x66…d2"],
+            ["test", ["0x66…d2", "0x9f…e1"], "Hash", "Mismatch", true],
+            ["store", "nothing", "Signature", "None"],
+          ],
+        },
+        names: ["Hash", "Compare", "Stop"],
+        steps: [
+          ["Program", "Hash the fields the queue gave.", "EIP-712 hash"],
+          ["Program", "It is not the hash the queue names.", 'SafeError "Mismatch"'],
+          ["Program", "The owner is asked for nothing.", "Nothing is signed"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/propose": {
+    question: "How does a transaction go from one owner to the next?",
+    paths: [
+      {
+        label: "Propose",
+        summary: "Leave a signed transaction where the other owners look.",
+        demo: {
+          api: "Safe.propose(signed)",
+          moves: [
+            ["test", ["signature", "owner"], "Signature", "Of the owner"],
+            ["Queue", "put 0x9f…e1", "Queue", "1 of 2"],
+            ["store", "0x9f…e1", "Handle", "safe"],
+          ],
+        },
+        names: ["Check", "Leave", "Handle"],
+        steps: [
+          ["Program", "Check the hash and the signature once more.", "Recover the owner"],
+          ["Service", "Keep the transaction, or add the new signature to it.", "SafeQueue.put"],
+          ["Program", "`Safe.status` and `Tx.wait` take this handle.", "Tx.Handle"],
+        ],
+      },
+      {
+        label: "Waiting",
+        summary: "List what the owners still have to sign, each one checked.",
+        demo: {
+          api: "Safe.waiting(safe)",
+          moves: [
+            ["Node", "eth_call", "Next nonce", "42"],
+            ["Queue", "waiting", "Found", "3"],
+            ["hash", ["#41", "#42", "#43"], "Found", "3, each right"],
+            ["test", ["#41", "next is 42"], "Found", "2, still waiting"],
+          ],
+        },
+        names: ["Read", "List", "Hash", "Keep"],
+        steps: [
+          ["Node", "Read the owners and the nonce of the Safe.", "eth_call"],
+          ["Service", "Give all that it holds as not executed.", "SafeQueue.waiting"],
+          ["Program", "Hash each one again, and check who signed.", "EIP-712 hash"],
+          ["Program", "Leave out 41: the Safe is past it.", "By nonce"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/execute": {
+    question: "How are the signatures of two owners used?",
+    paths: [
+      {
+        label: "Execute",
+        summary: "Count who approved, then send with the signatures sorted.",
+        demo: {
+          api: "Safe.execute(transaction)",
+          moves: [
+            ["Node", "eth_call", "Approved", "2 needed"],
+            ["test", ["alice", "bob"], "Approved", "2 of 2"],
+            ["pack", ["0x7b…1c", "0x2a…1b"], "Signatures", "130 bytes"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+          ],
+        },
+        names: ["Read", "Count", "Pack", "Send"],
+        steps: [
+          ["Node", "Read the owners the Safe has now, and its nonce.", "eth_call"],
+          ["Program", "Each signature is of an owner, and there are enough.", "Recover the owners"],
+          ["Program", "Sort them by owner: the contract takes no other order.", "Safe.pack"],
+          ["Node", "Whoever sends it pays the gas.", "eth_sendRawTransaction"],
+        ],
+      },
+      {
+        label: "It reverts",
+        summary: "Say which call fails inside, before anything is sent.",
+        demo: {
+          api: "Safe.execute(transaction)",
+          moves: [
+            ["Node", "eth_estimateGas", "Execution", "GS013", true],
+            ["Node", "eth_simulateV1", "Call 1", "Reverted", true],
+            ["decode", "0x08c379a0…", "Reason", "paused"],
+          ],
+        },
+        names: ["Estimate", "Simulate", "Reason"],
+        steps: [
+          ["Node", "The Safe says only that something failed.", "eth_estimateGas"],
+          ["Node", "Run the calls from the Safe, one after the other.", "eth_simulateV1"],
+          ["Program", "Fail with the call and its reason. Nothing was sent.", "TxReverted"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/status": {
+    question: "How is it known that somebody else executed it?",
+    paths: [
+      {
+        label: "Follow",
+        summary: "The queue says who signed, and the node says it is over.",
+        demo: {
+          api: "Safe.changes(pending)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Status", "Confirming"],
+            ["Queue", "get 0x9f…e1", "Status", "Confirmed"],
+            ["Node", "nonce = 43", "Nonce 42", "Used"],
+            ["Node", "eth_getLogs", "Status", "Executed"],
+          ],
+        },
+        names: ["1 of 2", "2 of 2", "Used", "Executed"],
+        steps: [
+          ["Service", "One owner has signed. The signature is checked.", "Confirming"],
+          ["Service", "A second one has: someone has to execute it.", "Confirmed"],
+          ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
+          ["Node", "Its logs say in which transaction this one ran.", "ExecutionSuccess"],
+        ],
+      },
+      {
+        label: "Replaced",
+        summary: "Say that another transaction took the nonce, once it is sure.",
+        demo: {
+          api: "Safe.status(pending)",
+          moves: [
+            ["Node", "nonce = 43", "Nonce 42", "Used"],
+            ["Node", "eth_getLogs", "Logs", "Not there"],
+            ["wait", "10 blocks", "Logs", "Settled"],
+            ["store", "For good", "Status", "Replaced"],
+          ],
+        },
+        names: ["Used", "Look", "Wait", "Replaced"],
+        steps: [
+          ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
+          ["Node", "No execution in the logs of the Safe has this hash.", "eth_getLogs"],
+          ["Service", "Give the logs of the node 10 blocks to say otherwise.", "10 blocks"],
+          ["Program", "It never will be executed: a program can send again.", "Replaced"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/info": {
+    question: "How much of a Safe is read at once?",
+    paths: [
+      {
+        label: "Read",
+        summary: "One request gives all of it, at one block.",
+        demo: {
+          api: "Safe.info(safe)",
+          moves: [
+            ["pack", ["owners", "nonce", "…7"], "Request", "eth_call"],
+            ["Node", "eth_call", "Answers", "7"],
+            ["decode", "7 answers", "Info", "2 of 3, #42"],
+          ],
+        },
+        names: ["Pack", "Ask", "Decode"],
+        steps: [
+          ["Program", "Put seven reads of the Safe in one request.", "Batch the reads"],
+          ["Node", "Answer all of them at the same block.", "eth_call"],
+          ["Program", "Give the owners, the threshold, the nonce and the rest.", "Safe.Info"],
+        ],
+      },
+      {
+        label: "Change an owner",
+        summary: "Find what comes before the owner, then call the Safe from itself.",
+        demo: {
+          api: "swapOwner(previous, old, by)",
+          moves: [
+            ["Node", "eth_call", "Owners", "alice, bob, carol"],
+            ["select", ["alice", "bob"], "Before bob", "alice"],
+            ["pack", ["alice", "bob", "dan"], "Call", "swapOwner"],
+            ["sign", "0x51…c4", "Call", "1 of 2 signed"],
+          ],
+        },
+        names: ["Read", "Previous", "Call", "Sign"],
+        steps: [
+          ["Node", "Read the owners, in the order the contract keeps them.", "Safe.info"],
+          ["Program", "The contract asks for the owner before this one.", "Safe.previous"],
+          ["Program", "Write the call, from the Safe to itself.", "Safe.Contract"],
+          ["Signer", "The owners sign it as any other transaction.", "Tx.submit"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/message": {
+    question: "How do two owners give one signature?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "Each signs the same message, and the Safe takes both as one.",
+        demo: {
+          api: "Safe.messageTypedData(…)",
+          moves: [
+            ["hash", ["message", "Safe"], "SafeMessage", "0x7b…c2"],
+            ["sign", "alice", "Signature", "1 of 2"],
+            ["sign", "bob", "Signature", "2 of 2"],
+            ["pack", ["0x91…1c", "0x2a…1b"], "Signature", "130 bytes"],
+            ["Node", "isValidSignature", "Checked", "true"],
+          ],
+        },
+        names: ["Wrap", "Alice", "Bob", "Pack", "Verify"],
+        steps: [
+          ["Program", "Wrap the hash of the message in one of this Safe.", "SafeMessage"],
+          ["Signer", "The first owner signs, where it is.", "Signer.signTypedData"],
+          ["Signer", "The second owner signs the same.", "Signer.signTypedData"],
+          ["Program", "Sort the signatures by owner, and join them.", "Safe.pack"],
+          ["Node", "The contract of the Safe says that it is right.", "Signature.verifyMessage"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/json": {
+    question: "What is checked when a transaction comes as text?",
+    paths: [
+      {
+        label: "As it was sent",
+        summary: "Read the text, and hold it to what it says.",
+        demo: {
+          api: "Safe.fromJson(text)",
+          moves: [
+            ["decode", "text", "Fields", "10"],
+            ["test", ["hash of the fields", "safeTxHash"], "Hash", "The same"],
+            ["test", ["signature", "owner"], "Signature", "Of the owner"],
+          ],
+        },
+        names: ["Read", "Hash", "Signers"],
+        steps: [
+          ["Program", "Read the text by its Schema.", "Schema"],
+          ["Program", "Hash the fields: it is the hash of the text.", "EIP-712 hash"],
+          ["Program", "Each signature is of the owner it names.", "Recover the owner"],
+        ],
+      },
+      {
+        label: "Changed on its way",
+        summary: "Refuse a text whose amount somebody raised.",
+        demo: {
+          api: "Safe.fromJson(text)",
+          moves: [
+            ["decode", "text", "Fields", "10"],
+            ["test", ["hash of the fields", "safeTxHash"], "Hash", "Mismatch", true],
+            ["store", "nothing", "Transaction", "None"],
+          ],
+        },
+        names: ["Read", "Hash", "Stop"],
+        steps: [
+          ["Program", "Read the text by its Schema.", "Schema"],
+          ["Program", "The fields have another hash than the text says.", 'SafeError "Mismatch"'],
+          ["Program", "There is no transaction to sign.", "Nothing is given"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/deploy": {
+    question: "How is an address known before the Safe is there?",
+    paths: [
+      {
+        label: "Predict",
+        summary: "Hash all the Safe is made of, and ask nothing.",
+        demo: {
+          api: "Safe.predict({ owners, threshold: 2 })",
+          moves: [
+            ["pack", ["3 owners", "2"], "Initializer", "setup(…)"],
+            ["hash", ["setup(…)", "salt"], "Salt", "0x44…a0"],
+            ["hash", ["factory", "0x44…a0", "code"], "Address", "0x5afe…5afe"],
+          ],
+        },
+        names: ["Setup", "Salt", "Address"],
+        steps: [
+          ["Program", "Encode the first call of the Safe.", "setup"],
+          ["Program", "Hash it with your salt.", "keccak256"],
+          ["Program", "Hash the factory, the salt and the code: the address.", "CREATE2"],
+        ],
+      },
+      {
+        label: "Deploy",
+        summary: "Put it on a chain, at that very address.",
+        demo: {
+          api: "Tx.send(yield* Safe.deploy(setup))",
+          moves: [
+            ["pack", ["singleton", "setup(…)", "salt"], "Call", "createProxyWithNonce"],
+            ["Node", "createProxyWithNonce", "Receipt", "Success"],
+            ["Node", "eth_getCode", "0x5afe…5afe", "A Safe"],
+          ],
+        },
+        names: ["Call", "Send", "There"],
+        steps: [
+          ["Program", "Write the call to the factory of Safe.", "Safe.deploy"],
+          ["Node", "Any account sends it, and pays the gas.", "eth_sendRawTransaction"],
+          ["Node", "The Safe is at the address that was predicted.", "eth_getCode"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/queue": {
+    question: "What is the service of a Safe asked?",
+    paths: [
+      {
+        label: "First owner",
+        summary: "Keep a transaction the service does not have.",
+        demo: {
+          api: "Safe.propose(signed)",
+          moves: [
+            ["pack", ["fields", "signature"], "Body", "JSON"],
+            ["Queue", "POST", "Answer", "Kept"],
+          ],
+        },
+        names: ["Write", "Post"],
+        steps: [
+          ["Program", "Write the fields and the signature.", "JSON"],
+          ["Service", "Keep it. The owners see it in Safe{Wallet}.", "POST"],
+        ],
+      },
+      {
+        label: "Second owner",
+        summary: "Add one signature to the transaction it has.",
+        demo: {
+          api: "Safe.propose(signed)",
+          moves: [
+            ["Queue", "POST", "Answer", "409", true],
+            ["Queue", "GET 0x9f…e1", "Signed by", "alice"],
+            ["select", ["alice", "bob"], "New", "bob"],
+            ["Queue", "POST …/signatures", "Signed by", "alice, bob"],
+          ],
+        },
+        names: ["Post", "Look", "Compare", "Add"],
+        steps: [
+          ["Service", "Say that it has this transaction already.", "409"],
+          ["Service", "Give it, with the signatures it has.", "GET"],
+          ["Program", "Find the signatures it lacks.", "Compare the owners"],
+          ["Service", "Keep that one too.", "POST signatures"],
+        ],
+      },
+      {
+        label: "Too many requests",
+        summary: "Wait for as long as the service asks, up to 30 seconds.",
+        demo: {
+          api: "Safe.waiting(safe)",
+          moves: [
+            ["Queue", "GET queue", "Answer", "429", true],
+            ["wait", "3 seconds", "Limit", "Reset"],
+            ["Queue", "GET queue", "Waiting", "2"],
+          ],
+        },
+        names: ["Ask", "Wait", "Again"],
+        steps: [
+          ["Service", "Say in how many seconds it takes requests again.", "429"],
+          ["Service", "Wait for that long. A longer one is a failure, with `retryAt`.", "Wait 3 s"],
+          ["Service", "Give what waits.", "GET"],
+        ],
+      },
+    ],
+  },
   "reference/safe/app/layer": {
     question: "How does a page find out that it is in a Safe?",
     paths: [
