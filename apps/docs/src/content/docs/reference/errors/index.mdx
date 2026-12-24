@@ -99,8 +99,8 @@ const result = Eth.call({ to: TO }, "latest").pipe(
 ## Other tagged errors
 
 Other errors exist outside the call path. They never come out of a method of the JSON-RPC
-layer. These belong to the base. The main APIs have their own, such as `TxReverted` and
-`SignerRejected`: the [Errors guide](/guides/errors/#every-failure) lists them all.
+layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
+[Errors guide](/guides/errors/#every-failure) lists them all.
 
 | Error | Raised by | When |
 | --- | --- | --- |

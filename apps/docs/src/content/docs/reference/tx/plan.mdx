@@ -51,12 +51,16 @@ What `batch` gives for several calls, by what the signer says of itself
   with the calls before it in one step and those after it in another. Under `"atomic"` it is
   `TxUnsupported`, `"creation"`. [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it
   a call that goes with the others.
+- **A signer that deploys nothing refuses a list with a deployment**, under any `batch`: its
+  [`capabilities`](/reference/signer/accounts/#capabilities) have `creates: false`. It is
+  `TxUnsupported`, `"creation"`, before any call goes out.
 - **A step that is not atomic** is sent together and not as one. With a local key the calls
   are transactions with nonces in a row: a later one can fail after an earlier one is mined.
 
 ### One row per signature
 
-`batch: "never"` gives one step per call from any signer, and asks the signer nothing.
+`batch: "never"` gives one step per call from any signer. It asks the signer what it can do only
+when the list has a deployment.
 
 ```ts {9}
 import { Effect } from "effect";
@@ -181,7 +185,7 @@ The account that sends. The signer is asked what it can do for that account.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | `batch: "atomic"`, several calls, and a signer that cannot run them as one |
-| `Tx.Unsupported` | `"creation"` | `batch: "atomic"`, several calls, and a deployment among them |
+| `Tx.Unsupported` | `"creation"` | several calls and a deployment among them: `batch: "atomic"`, or a signer that deploys nothing |
 | [`Signer.Error`](/reference/signer/) | `"Unauthorized"` | the signer holds no account, or not the one asked for. Or the wallet refuses to say what it can do (4100) |
 | `Signer.Error` | `"Disconnected"` | the wallet is gone. Asked what it can do: 4900, 4901 |
 | `Signer.Error` | `"Unknown"` | the wallet could not say what it holds. Any other failure to say what it can do is no capability, logged at the Debug level |

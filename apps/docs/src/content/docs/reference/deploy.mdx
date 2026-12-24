@@ -83,7 +83,8 @@ const deployVault = Deploy.fromJson(abi, bytecode);
 ```
 
 - **`abi`**: declared `as const`, it types the arguments. One only known when the program runs
-  takes any arguments, checked when they are encoded.
+  takes any arguments, checked when they are encoded, and takes ether as far as the compiler
+  knows. So does a `.json` file that is imported.
 - **`bytecode`** (`string`): as for [`parse`](#parse).
 - **Returns:** [`Deploy.Deploy`](#deploy). `Deploy.FromJson<Json>` names it, for a function of
   your own around this one.
@@ -121,7 +122,7 @@ import { Effect } from "effect";
 import { type Call, Deploy, Tx } from "@ethect/core";
 
 /** Several deployments, and the address of each. */
-const all = (deployments: ReadonlyArray<Call.Creation>) =>
+const all = (deployments: ReadonlyArray<Call.Creation<unknown, "payable" | "nonpayable">>) =>
   Effect.flatMap(Tx.send(deployments), Effect.forEach(Deploy.deployed));
 ```
 
@@ -174,7 +175,7 @@ The address of a deterministic deployment when its contract is there. It is one 
 import { Effect } from "effect";
 import { Deploy } from "@ethect/core";
 
-const isThere = (deployment: Deploy.Deterministic<never>) =>
+const isThere = (deployment: Deploy.Deterministic<unknown, "payable" | "nonpayable">) =>
   Deploy.find(deployment).pipe(
     Effect.as(true),
     Effect.catchTag("NotDeployed", () => Effect.succeed(false)),
@@ -186,6 +187,8 @@ const isThere = (deployment: Deploy.Deterministic<never>) =>
 
 Ask it after the deployment when you do not know the chain. A chain without the factory takes the
 transaction as a call to an empty address: its receipt says success, and nothing was deployed.
+Ether sent with it is lost. [`Tx.simulate`](/reference/tx/simulate/) fails on such a chain, before
+anything is sent.
 
 ## initCode
 
@@ -232,7 +235,8 @@ left with.
 
 What a deterministic deployment reverts with when its contract is there: the same bytecode,
 arguments and salt were deployed before, by anyone. It is the `reason` of a
-[`Tx.Reverted`](/reference/tx/failures/#txreverted).
+[`Tx.Reverted`](/reference/tx/failures/#txreverted). In a wallet's batch, which reverts with what
+the wallet gives, the reason is not known.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -255,9 +259,15 @@ What `deployed` and `find` fail with.
 
 - **A bytecode that is none fails where the deployment is used**, with an `AbiError` that says
   why: no `0x`, not hex, empty as that of an interface, or a library that is not linked.
-- **The factory hides why a constructor reverted.** The node is then asked: for the code at the
-  address, and for the constructor alone. The `reason` is the error of the contract. When the
-  constructor failed and did not revert, for a contract too large, the `cause` is what the node
-  said.
+- **The factory hides why a constructor reverted.** The node is then asked for the code at the
+  address, and to run the same call again with a state override: in place of the factory's code,
+  one that passes the error on. The sender, the factory and the address of the contract are those
+  of the deployment, and the `reason` is the error its constructor gave. A node that takes no state
+  override leaves it a [`Revert.Unknown`](/reference/revert/#what-is-unknown).
+- **A constructor that fails and does not revert has no reason.** The `cause` is what the node
+  said, for a contract too large for example.
+- **A constructor is `payable` or not.** An ABI whose constructor is `view` or `pure` fails where
+  the deployment is used, as a bytecode that is none does.
 - **A plain deployment goes in no batch of a wallet.** [`Tx.plan`](/reference/tx/plan/) gives it a
-  step of its own.
+  step of its own. A signer that deploys nothing refuses a list that has one, before any of it goes
+  out.

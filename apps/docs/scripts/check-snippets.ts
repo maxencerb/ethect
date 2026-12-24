@@ -235,6 +235,19 @@ for (const { file, page, line, code } of written) {
   await writeFile(join(scratchDir, file), `${header}${code}\n\nexport {};\n`);
 }
 
+// An example imports the artifact its reader's compiler writes, `../out/Vault.sol/Vault.json`. It is
+// not here: this is what the examples read of one.
+await writeFile(
+  join(scratchDir, "artifacts.d.ts"),
+  `declare module "*.json" {
+  const artifact: {
+    readonly abi: ReadonlyArray<{ readonly type: string }>;
+    readonly bytecode: { readonly object: string };
+  };
+  export default artifact;
+}\n`,
+);
+
 await writeFile(
   join(scratchDir, "tsconfig.json"),
   `${JSON.stringify(

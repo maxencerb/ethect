@@ -261,7 +261,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
-| `"creation"` | a deployment, a call with no `to`, is asked to go in a batch or with a capability | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
+| `"creation"` | a deployment, a call with no `to`, is asked to go in a batch or with a capability, or of a signer that deploys nothing | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 
 ## Tx.Partial
 

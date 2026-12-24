@@ -98,7 +98,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `writeContract` | [`Erc20(address).transfer(recipient, amount).pipe(Tx.send)`](/reference/tx/send/) | It waits for the block and gives the receipt |
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it |
 | `deployContract({ abi, bytecode, args })` | [`Deploy.fromJson(abi, bytecode)(…args).pipe(Tx.send)`](/guides/deploy/) | [`Deploy.deployed(receipt)`](/reference/deploy/#deployed) is its address. A contract to deploy is a value, as `ContractFactory` is in ethers |
-| `deployContract` with a `salt` | [`Deploy.deterministic(salt)`](/reference/deploy/#deterministic), piped before `Tx.send` | The factory is the same. A constructor that reverts says its error, and a contract that is there already is `AlreadyDeployed` |
+| no `salt` in `deployContract`: you call a factory yourself | [`Deploy.deterministic(salt)`](/reference/deploy/#deterministic), piped before `Tx.send` | A constructor that reverts says its error, and a contract that is there already is `AlreadyDeployed` |
 | `encodeDeployData` | [`Deploy.initCode(deployment)`](/reference/deploy/#initcode) | |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
 | `decodeFunctionData` | [`Fn.decodeCall([Erc20.transfer], data)`](/reference/fn/decode-call/) | It takes the functions you know, and gives `name`, `args` and the function itself |

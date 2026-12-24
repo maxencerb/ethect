@@ -9,25 +9,26 @@ A contract to deploy is a function of its constructor's arguments. What it gives
 any other: `Tx.send` sends it, and `Deploy.deployed` reads the address in the receipt.
 
 <Files>
-```ts title="deploy.ts" {7}
+```ts title="deploy.ts" {7-10}
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deploySavings, Savings } from "./savings";
 
 export const program = Effect.gen(function* () {
   // signed, sent, in a block: the address of the new contract
-  const at = yield* deploySavings("Main", 1_000n).pipe(Tx.send, Effect.flatMap(Deploy.deployed));
+  const at = yield* deploySavings("Main", 1_000n).pipe(
+    Tx.send,
+    Effect.flatMap(Deploy.deployed),
+  );
 
   const savings = Savings(at);
   yield* savings.raise(2_000n).pipe(Tx.send);
   return { at, cap: yield* savings.cap() }; // cap: 2000n
 });
 ```
-```ts title="savings.ts" {14-15}
+```ts title="savings.ts" {12-13}
 import { Abi, Deploy } from "@ethect/core";
-
-// import artifact from "../out/Savings.sol/Savings.json" with { type: "json" };
-declare const artifact: { readonly bytecode: { readonly object: string } };
+import artifact from "../out/Savings.sol/Savings.json" with { type: "json" };
 
 const signatures = [
   "constructor(string name, uint256 cap) payable",
@@ -40,10 +41,28 @@ const signatures = [
 export const Savings = Abi.parse(signatures);
 export const deploySavings = Deploy.parse(signatures, artifact.bytecode.object);
 ```
+```ts title="main.ts" {7-11}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { program } from "./deploy";
+
+const Local = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Layer.merge(Signer.privateKey(key), Transport.layer(anvil)),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+console.log(await program.pipe(Effect.provide(Local), Effect.runPromise));
+// { at: "0x5fbd…0aa3", cap: 2000n }
+```
 </Files>
 
-`deploySavings("Main", "1000")` does not compile: the cap is a `bigint`. The program needs a
-signer and a node: [Send transactions](/guides/transactions/) has the layer that gives both.
+Run `forge build`, start `anvil`, and put its first private key in `PRIVATE_KEY`. For another
+chain, [Send transactions](/guides/transactions/) has the layer.
+
+`deploySavings("Main", "1000")` does not compile: the cap is a `bigint`.
 
 The bytecode is what your compiler gives. Foundry writes it in `out/`, and
 `forge inspect Savings bytecode` prints it. A contract that uses a library has to be linked
@@ -79,7 +98,9 @@ constructor then takes any arguments. Signatures, as above, keep the types.
 
 ## When the constructor reverts
 
-It reverts with the errors of the contract, as any call does, before anything is signed.
+It reverts with the errors of the contract, as any call does. With a key of your own, that is
+before anything is signed. A wallet may sign it all the same, and it then reverts in a block: run
+[`Tx.simulate`](/reference/tx/simulate/) first.
 
 ```ts {8-10}
 import { Effect } from "effect";
@@ -94,9 +115,8 @@ const open = (name: string, cap: bigint) =>
   );
 ```
 
-A contract over the size the chain takes is refused by the node, before the signature too. The
-failure has the words of the node. From Geth: `max code size exceeded: code size 65537 limit
-65536`.
+A contract over the size the chain takes is refused by the node too. The failure has the words of
+the node: `max code size exceeded`, from Geth.
 
 ## With ether
 
@@ -120,7 +140,7 @@ The address of a plain deployment depends on who sends it, and when.
 most chains. The address of the contract then follows from the salt, the bytecode and the
 arguments, and from nothing else: it is known before anything is sent.
 
-```ts title="everywhere.ts" {7,12-13}
+```ts title="everywhere.ts" {7,12-15}
 import { Effect } from "effect";
 import { Deploy, Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -135,6 +155,8 @@ export const ensure = Deploy.find(deployment).pipe(
     // `find` again: a chain without the factory takes the transaction, and deploys nothing
     Tx.send(deployment).pipe(Effect.andThen(Deploy.find(deployment))),
   ),
+  // someone else was faster
+  Effect.catchReason("TxReverted", "AlreadyDeployed", ({ at }) => Effect.succeed(at)),
 );
 ```
 
@@ -149,11 +171,30 @@ export const ensure = Deploy.find(deployment).pipe(
 - **Anyone can send it before you.** They get your contract, at your address, with your
   arguments. Do not read `tx.origin` or the block in such a constructor: whoever sends it
   chooses them.
-- **Sent twice, it fails with `AlreadyDeployed`.** The error has the address, `at`.
+- **Sent twice, it fails with `AlreadyDeployed`**, with the address in `at`. In a wallet's batch
+  the reason is not known: ask `Deploy.find` first.
 - **The factory is at one address**, [`Deploy.factory`](/reference/deploy/#factory). It is the
   one of Foundry's `new Savings{salt: salt}(…)` in a script, and
-  [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997) makes it part of Ethereum. Every chain of
+  [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997) asks every chain to have it. Every chain of
   [`@ethect/core/chains`](/reference/chains/) has it, and so does anvil.
+- **A chain without the factory keeps the ether.** The transaction succeeds, deploys nothing, and
+  what `Tx.value` gave is lost. `Tx.simulate` fails there: run it first.
+
+```ts {10}
+import { Effect } from "effect";
+import { type Address, Amount, Deploy, type Hash, Tx } from "@ethect/core";
+import { deploySavings } from "./savings";
+
+const fund = Effect.fnUntraced(function* (salt: Hash.Hash, from: Address.Address) {
+  const deployment = deploySavings("Main", 2n * Amount.ether).pipe(
+    Tx.value(Amount.ether),
+    Deploy.deterministic(salt),
+  );
+  yield* Tx.simulate(deployment, { from }); // no factory: it fails, and nothing is sent
+  yield* Tx.send(deployment);
+  return yield* Deploy.find(deployment);
+});
+```
 
 ## With other calls, in one signature
 
@@ -216,7 +257,8 @@ contract.
     <Request to="node">the same requests. `to` is the factory, and `data` is `salt ‖ bytecode ‖ abi(name, cap)`</Request>
     <Case when="it reverts: the factory never says why">
       <Request to="node" method="eth_getCode(address)">there is code: `AlreadyDeployed`</Request>
-      <Request to="node" method="eth_call">none: the constructor alone, which says its error</Request>
+      <Request to="node" method="eth_call">none: the same call, the factory's code overridden by one that passes the error on</Request>
+      <Request to="node" method="eth_call">no error came: the constructor alone, for what the node says of a contract too large</Request>
     </Case>
   </Phase>
 </Requests>

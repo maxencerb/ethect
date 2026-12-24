@@ -104,6 +104,7 @@ const needsItsChain = Signer.capabilities();
 | --- | --- | --- |
 | `atomic` | `"supported" \| "ready" \| "unsupported"` | whether several calls can be one transaction, all or nothing. `"ready"`: after an upgrade the user has to accept |
 | `unattended` | `boolean` | whether it signs without asking anyone, so that several transactions can go out at once |
+| `creates` | `false`, optional | that it sends calls to contracts, and no deployment. A list with one is refused before any of it goes out. A signer that takes deployments leaves it out |
 | `all` | `Record<string, unknown>` | every capability a wallet reports for the chain, as it reports them |
 
 A signer that signs here answers `{ atomic: "unsupported", unattended: true, all: {} }`, on

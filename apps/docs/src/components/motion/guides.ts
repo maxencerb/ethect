@@ -38,7 +38,7 @@ export const guides = {
       },
       {
         label: "Known address",
-        summary: "Compute the address first, then deploy through the factory every chain has.",
+        summary: "Compute the address first, then deploy through a factory most chains have.",
         demo: {
           api: "Deploy.deterministic(salt)",
           moves: [

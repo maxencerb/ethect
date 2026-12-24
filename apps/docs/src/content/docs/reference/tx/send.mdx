@@ -306,9 +306,10 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 
 - **What is piped joins the argument.** The options around the send and its second argument
   are merged before `plan`. The argument wins.
-- **The one rule.** Under `batch: "auto"`, a step of several calls that fails with
-  `TxUnsupported` is planned again with `batch: "never"`, and the loop goes on with one step
-  per call. Nothing else is tried again.
+- **The one rule.** Under `batch: "auto"`, a step of several calls that the signer does not take
+  together is planned again with `batch: "never"`, and the loop goes on with one step per call. It
+  is a `TxUnsupported` with the reason `"atomic"`, `"upgradeRejected"` or `"gas"`. Any other
+  failure ends the send, and nothing of that step went out.
 - **What the rule covers.** A user who declines the upgrade a batch needs. A node that cannot
   measure the gas of calls sent together. A batch the wallet finds too large. Transaction
   fields set on a wallet batch, which has no place for them.
