@@ -6,6 +6,10 @@ description: Write a SmartAccount.SmartAccount for any ERC-4337 contract. Its ad
 Any ERC-4337 contract can be the signer of a program. Write a `SmartAccount.SmartAccount`: its
 address, how it takes calls and how it signs.
 
+**Does your contract run in the account of a key?** The account then keeps its address, and there is
+nothing to write: use [`SmartAccount.eip7702`](/reference/erc4337/smart-account/simple7702/#eip7702).
+This page is for a contract with an address of its own.
+
 ## Usage
 
 `SimpleAccount`, of the authors of ERC-4337, for entry point 0.8:

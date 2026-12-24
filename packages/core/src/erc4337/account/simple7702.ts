@@ -1,28 +1,18 @@
 /**
  * An account with a key that runs `Simple7702Account`, the contract of the authors of ERC-4337
- * for EIP-7702. Its address is the one of the key, with what it holds there.
- *
- * ```text
- * calls       execute for one, executeBatch for several. What one of several reverts with comes
- *             out with its index
- * signature   the key's, of the operation as typed data
- * messages    signed as the key signs any: the contract recovers the account from them
- * ```
+ * for EIP-7702: `eip7702` with that contract. It is called with execute for one call, and with
+ * executeBatch for several. What one of several reverts with comes out with its index.
  */
 import { Effect } from "effect";
 import * as Fn from "../../contract/Fn.ts";
-import * as Batch from "../../delegation/batch.ts";
 import * as Delegation from "../../delegation/Delegation.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type { SignerError } from "../../signer/errors.ts";
-import { sender } from "../../signer/local/sender.ts";
-import { failed } from "../../signer/local/signs.ts";
-import { Authorizer, Signer } from "../../signer/service.ts";
+import type { Authorizer, Signer } from "../../signer/service.ts";
 import { v08, v09 } from "../EntryPoint.ts";
-import { typedData } from "../operation/hash.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
+import { delegated, eip7702, type Eip7702Options } from "./eip7702.ts";
 import { execute } from "./execute.ts";
-import { STUB } from "./stub.ts";
 
 export interface Simple7702Options {
   /** Which account of the signer it is. Default: its first one. */
@@ -31,14 +21,21 @@ export interface Simple7702Options {
   readonly version?: "0.8" | "0.9";
 }
 
-/** The contract of each entry point. */
-const deployed = (version: NonNullable<Simple7702Options["version"]>) =>
-  version === "0.8"
-    ? { entryPoint: v08, address: Delegation.simple7702.address }
-    : {
-        entryPoint: v09,
-        address: "0xa46cc63ebf4bd77888aa327837d20b23a63a56b5" as Address.Address,
-      };
+/** The contract of an entry point, and what the account is made with. */
+const contractOf = ({ owner, version = "0.8" }: Simple7702Options) => {
+  const delegate: Delegation.Delegate = {
+    address:
+      version === "0.8"
+        ? Delegation.simple7702.address
+        : ("0xa46cc63ebf4bd77888aa327837d20b23a63a56b5" as Address.Address),
+    encode: (calls) =>
+      calls.length === 1 && calls[0]
+        ? Fn.encode(execute(calls[0].to, calls[0].value, calls[0].data))
+        : Delegation.simple7702.encode(calls),
+  };
+  const options: Eip7702Options = { entryPoint: version === "0.8" ? v08 : v09, owner };
+  return [delegate, options] as const;
+};
 
 /**
  * The account of a key that runs the code of `Simple7702Account` already: somebody delegated it,
@@ -49,32 +46,9 @@ const deployed = (version: NonNullable<Simple7702Options["version"]>) =>
  * RPC       none
  * ```
  */
-export const simple7702Delegated = ({
-  owner,
-  version = "0.8",
-}: Simple7702Options = {}): Effect.Effect<SmartAccount, SignerError, Signer> =>
-  Effect.gen(function* () {
-    const signer = yield* Signer;
-    const address = yield* sender(signer, owner);
-    const account: SmartAccount = {
-      address,
-      entryPoint: deployed(version).entryPoint,
-      encodeCalls: (calls) =>
-        calls.length === 1 && calls[0]
-          ? Fn.encode(execute(calls[0].to, calls[0].value, calls[0].data))
-          : Effect.sync(() => Batch.executeBatch(calls)),
-      stubSignature: STUB,
-      signUserOperation: ({ operation, ...on }) =>
-        typedData(operation, on).pipe(
-          Effect.mapError((error) => failed("Unknown", error.message)),
-          Effect.flatMap((data) => signer.signTypedData(address, data)),
-        ),
-      signMessage: (message) => signer.signMessage(address, message),
-      signTypedData: (data) => signer.signTypedData(address, data),
-      revert: (data) => Batch.opened(Batch.EXECUTE_BATCH, data),
-    };
-    return account;
-  });
+export const simple7702Delegated = (
+  options: Simple7702Options = {},
+): Effect.Effect<SmartAccount, SignerError, Signer> => delegated(...contractOf(options));
 
 /**
  * The account of a key, that runs the code of `Simple7702Account`. An operation that finds it
@@ -90,15 +64,4 @@ export const simple7702Delegated = ({
  */
 export const simple7702 = (
   options: Simple7702Options = {},
-): Effect.Effect<SmartAccount, SignerError, Signer | Authorizer> =>
-  Effect.gen(function* () {
-    const account = yield* simple7702Delegated(options);
-    const authorizer = yield* Authorizer;
-    return {
-      ...account,
-      delegation: {
-        address: deployed(options.version ?? "0.8").address,
-        authorize: (authorization) => authorizer.signAuthorization(account.address, authorization),
-      },
-    };
-  });
+): Effect.Effect<SmartAccount, SignerError, Signer | Authorizer> => eip7702(...contractOf(options));

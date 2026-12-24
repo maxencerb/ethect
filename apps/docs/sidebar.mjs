@@ -109,6 +109,7 @@ export const parts = [
             label: "Scripts and bots",
             items: [
               { label: "Batch from a key", slug: "guides/batch-from-a-key" },
+              { label: "Write your own smart account", slug: "guides/your-own-account" },
               { label: "Use a seed phrase", slug: "guides/seed-phrases" },
               { label: "How nonces are managed", slug: "guides/nonces" },
               { label: "Send fast", slug: "guides/fast-sending" },

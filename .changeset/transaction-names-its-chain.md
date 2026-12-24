@@ -2,8 +2,8 @@
 "@ethect/core": minor
 ---
 
-`Signer.wallet` puts `chainId` in the transaction it asks a wallet to send with `eth_sendTransaction`, so that a wallet that changed chain meanwhile can refuse it. Rabby does. A wallet that refuses what it is asked to sign because it is on another chain, typed data included, gives `SignerError` `"ChainMismatch"`, in place of `"Unknown"`.
+pr: #155
 
-`TestWallet` refuses a transaction for another chain than its own with `-32602`, as Rabby does, and as the profile `rabby`. The profiles `ambire`, `metamask`, `rainbow` and `safe` send it on their chain, as those wallets do. The provider of a Safe refuses one that is not for the chain of the Safe.
+A wallet that changed chain can refuse a transaction meant for another one, since `eth_sendTransaction` has the `chainId`.
 
-**Breaking for a test:** the params of `eth_sendTransaction` have a `chainId`.
+**Breaking:** such a refusal is a `SignerError` `"ChainMismatch"`, where it was `"Unknown"`. A test that compares the params of `eth_sendTransaction` finds a `chainId`.

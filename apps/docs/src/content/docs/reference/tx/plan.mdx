@@ -184,7 +184,8 @@ The account that sends. The signer is asked what it can do for that account.
   the plan does not wait more than 3 seconds for it. See
   [a wallet that is slow to answer](#a-wallet-that-is-slow-to-answer).
 - **The signer is asked only when its answer changes the plan.** One call, or `batch:
-  "never"`, is planned without it.
+  "never"`, is planned without it. A function of the account itself is
+  [the exception](/reference/tx/submit/#the-account-that-sends).
 - **The first call is checked.** With no contract at its address, the plan fails with
   `TxNoContract`, before anyone clicks. The step it gives is not checked again when it is
   submitted. See [Is there a contract?](/reference/tx/submit/#is-there-a-contract)
@@ -228,7 +229,7 @@ Two services are asked, and nothing is sent to a chain.
     <Case when="a local key">no request</Case>
     <Request to="node" label="Transport" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
     <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract, together with the next request</Request>
-    <Request to="signer" method="capabilities(from, chainId)">only for several calls, unless `batch` is `"never"`</Request>
+    <Request to="signer" method="capabilities(from, chainId)">for several calls, unless `batch` is `"never"`, and for a function of the account itself</Request>
     <Case when="a wallet">
       <Request to="wallet" method="wallet_getCapabilities">once per account and chain, for the session. 3 s at most: then no capability, and the answer is kept when it comes</Request>
     </Case>

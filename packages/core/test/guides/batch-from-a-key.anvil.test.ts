@@ -20,7 +20,7 @@ type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 const sign = (calls: Calls) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    const data = yield* Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
     return yield* Signer.signTransaction({ to: me, data }).pipe(
       Tx.delegate(Delegation.simple7702.address),
     );
@@ -39,7 +39,7 @@ const settle = (signed: Signer.Signed, calls: Calls) =>
 
 const priceOfBatch = (calls: Calls, me: Address.Address) =>
   Effect.gen(function* () {
-    const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    const data = yield* Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
     return yield* Tx.estimate({ to: me, data }, { from: me }).pipe(
       Tx.delegate(Delegation.simple7702.address),
     );
@@ -104,7 +104,7 @@ anvil("guides/batch-from-a-key", (it) => {
       yield* Delegation.set(Delegation.simple7702.address);
       const nonce = yield* Eth.getTransactionCount(alice, "latest");
       const pay = yield* Call.encode(Erc20(token).transfer(bob.address, 5n));
-      const batch = { to: alice, data: Delegation.simple7702.encode([pay]) };
+      const batch = { to: alice, data: yield* Delegation.simple7702.encode([pay]) };
       // the revoke takes two nonces, and the batch is signed for the one after
       const signed = yield* Signer.signTransaction(batch, { fields: { nonce: nonce + 2 } });
       yield* Delegation.revoke;

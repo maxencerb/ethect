@@ -183,6 +183,9 @@ calls on an account that has the code.
 - **The code of the contract can move everything the account holds.** Read
   [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
 - **It replaces what the account delegates to**, and stays, also when the call reverts.
+- **The contract has to be there.** With no contract at the address, a send fails with
+  [`Tx.NoContract`](/reference/tx/failures/#txnocontract): the account would run nothing.
+  `Signer.signTransaction` signs without looking.
 - **The transaction takes [two nonces](/reference/signer/nonces/#an-account-that-delegates)**,
   and its gas is asked twice: with the authorization, and without it.
 - **A deployment cannot carry one.** It fails with `Tx.Unsupported` `"creation"`.

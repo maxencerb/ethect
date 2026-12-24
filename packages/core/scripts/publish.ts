@@ -18,6 +18,10 @@
  * once for all of them. The tags are reported through `CHANGESETS_OUTPUT`, which the action
  * sets: it pushes them and creates the GitHub releases.
  *
+ * The text of a release is what the action then reads in the `CHANGELOG.md` of the checkout, and
+ * GitHub refuses a long one. So the last step cuts it there: see `release-notes.ts`. The tarball
+ * on npm has the whole file.
+ *
  * Nothing is published at version `0.0.0`: it is the version of a package that was never
  * released, and the first release starts with a changeset.
  *
@@ -32,12 +36,14 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modeOf } from "./publish-mode.ts";
+import { cutEntry } from "./release-notes.ts";
 
 // Before anything else: a run that is not to publish does not get as far as npm.
 const mode = modeOf(process.argv.slice(2), process.env);
@@ -50,6 +56,9 @@ if (typeof mode !== "string") {
 const UNRELEASED = "0.0.0";
 /** The first npm that publishes with OIDC. */
 const NPM_WITH_OIDC = [11, 5, 1] as const;
+
+/** Where the tags are pushed. */
+const REPOSITORY = "https://github.com/maxencerb/ethect";
 
 const workspace = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -205,4 +214,17 @@ if (mode === "publish" && plans.some(({ tag }) => tag)) {
     "bin.js",
   );
   process.stdout.write(run(process.execPath, [changeset, "git-tag"], workspace));
+
+  // the action reads these files next, for the text of each GitHub release
+  for (const { release, tag } of plans) {
+    const file = join(release.root, "CHANGELOG.md");
+    if (!tag || !existsSync(file)) continue;
+    const path = relative(workspace, file);
+    const link = `${REPOSITORY}/blob/${encodeURIComponent(release.tag)}/${path}`;
+    const changelog = readFileSync(file, "utf8");
+    const cut = cutEntry(changelog, { version: release.version, link });
+    if (cut === changelog) continue;
+    writeFileSync(file, cut);
+    console.log(`The text of the release of ${release.tag} is cut: GitHub takes no longer one.`);
+  }
 }

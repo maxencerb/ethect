@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
 import {
   Bundler,
-  type EntryPoint,
+  EntryPoint,
   Passkey,
   Paymaster,
   SmartAccount,
@@ -12,6 +12,7 @@ import {
   type AbiError,
   Address,
   type Call,
+  type Delegation,
   type Hash,
   type Hex,
   Signer,
@@ -47,6 +48,11 @@ describe("types of smart accounts", () => {
     expectTypeOf(SmartAccount.simple7702()).toEqualTypeOf<
       Effect.Effect<SmartAccount.SmartAccount, Signer.Error, Signer.Signer | Signer.Authorizer>
     >();
+    const own = { address: account.address, encode: account.encodeCalls } as Delegation.Delegate;
+    const mine = SmartAccount.eip7702(own, { entryPoint: EntryPoint.v09 });
+    expectTypeOf(mine).toEqualTypeOf<ReturnType<typeof SmartAccount.simple7702>>();
+    // @ts-expect-error a contract obeys one entry point, and nobody can guess which
+    void (() => SmartAccount.eip7702(own));
     expectTypeOf(SmartAccount.simple7702Delegated()).toEqualTypeOf<
       Effect.Effect<SmartAccount.SmartAccount, Signer.Error, Signer.Signer>
     >();

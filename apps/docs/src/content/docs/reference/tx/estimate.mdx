@@ -131,7 +131,7 @@ const priceOfBatch = (
   me: Address.Address,
 ) =>
   Effect.gen(function* () {
-    const data = Delegation.simple7702.encode(
+    const data = yield* Delegation.simple7702.encode(
       yield* Effect.forEach(calls, Call.encode),
     );
     return yield* Tx.estimate({ to: me, data }, { from: me }).pipe(

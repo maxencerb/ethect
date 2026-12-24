@@ -2,108 +2,61 @@
 "@ethect/core": minor
 ---
 
-A failure of `Tx.send` or `Tx.submit` says that nothing was sent. Four failures say otherwise, and each holds what was.
+pr: #141
 
-| Failure | What was sent | It holds |
+A failed send or wait says whether to sign again, to wait, or to look in the wallet. Before, a payment could be signed twice.
+
+| It fails with | It says | Then |
 | --- | --- | --- |
-| `Tx.Reverted`, `Tx.Dropped` | is over | `receipts`. Empty: nothing was sent |
-| `Tx.Partial` | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` |
-| `Tx.Lost` | nobody can say | `pending`, `nonce`, `receipts`, `cause` |
+| `Tx.Reverted`, `Tx.Dropped` | it is over | sign again what `receipts` does not show as a success |
+| `Tx.Partial` | the calls before `failedAt` went out. `cause` says why the others did not | wait for `sent` |
+| `Tx.Lost`, new | nobody knows: it may still be mined | look before you sign again |
+| any other failure, of a send | nothing was sent | try again |
+| any other failure, of a wait | nobody answered | wait again |
 
-```ts
-/** Waits until it is known how it ended, however long nobody answers. */
-const settled = (pending: Tx.Pending) =>
-  Tx.wait(pending).pipe(
-    Effect.retry({
-      while: (error) =>
-        !Tx.isOutcome(error) && error._tag !== "TxLost" && error._tag !== "TransportUnknownChain",
-      schedule: Schedule.spaced("5 seconds"),
-    }),
-  );
+[When a send fails](https://ethect.dev/guides/send-errors/) has the code, and [Failures](https://ethect.dev/reference/tx/failures/) each reason. See #127 too.
 
-Tx.send(calls).pipe(
-  Effect.catchTags({
-    // the calls before `failedAt` went out, the others did not: `cause` says why
-    TxPartial: ({ sent, failedAt }) =>
-      Effect.map(settled(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
-    // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
-    TxLost: (lost) =>
-      lost.reason === "unanswered" && lost.pending !== undefined
-        ? Effect.map(settled(lost.pending), (rest) => {
-            const receipts = [...lost.receipts, ...rest];
-            return { receipts, left: calls.slice(receipts.length) };
-          })
-        : Effect.fail(lost),
-  }),
-);
-```
+**Breaking: `Tx.Lost` takes the place of several failures**, of `Tx.send`, `Tx.submit` and `Tx.wait`. It is in `Tx.Failure`, so a match over every tag needs a case for `TxLost`.
 
-- With a key, a transaction that got no answer for two minutes gives its hash, and the wait says what became of it. When it never arrived, the signer sends the same bytes again, during the wait and before the next send. When the node refuses them for two minutes, the wait fails with `Tx.Lost`, and `cause` is the refusal.
-- Only what is known to be a refusal is one. "gateway timeout" of a proxy, "request timed out" of Geth, or "502 Bad Gateway" under `-32000` is no answer: the same bytes go out again. It was taken for a refusal, and the payment could be signed twice. HTTP 401 and 403 are refusals.
-- A refusal in words that nobody knows is one once the node says it again for three seconds, and does not have the transaction.
-- After "nonce too low", the node is asked for the transaction for three seconds before that is believed.
-- `Transport.fallback` and `Transport.weighted` never hide a lost answer behind the refusal of another node, for `eth_sendRawTransaction` and `eth_sendUserOperation`. What is not known to be a refusal moves on to the next node.
-- A list of a key stops at the first transaction that got no answer, with `Tx.Partial`. It waited two minutes for each of the others.
-- `Tx.Lost` has a `pending`: what the wait was given. For a batch the wallet did not answer about, it is the id that was asked for.
-- A wallet that says no with the code 5000, or with "User rejected the request", is a `SignerRejected`. An error it wraps is read in its `data` too.
-- A list with an argument that is no value of its type fails before the first signature.
-- A wallet that answers with the revert of a call fails with `Tx.Reverted`. It was a `SignerError`.
-
-**Breaking: a node that stops answering after a send is a `Tx.Lost`, reason `"unanswered"`.** It was the `TransportError`, the `RpcError` or the `SignerError` of the wait. `Tx.wait` keeps its failures.
-
-```ts
-// before: was it sent?
-Tx.send(call).pipe(Effect.catchTag("TransportError", () => show("The node did not answer")));
-// after: a TransportError says that nothing was sent
-Tx.send(call).pipe(
-  Effect.catchTag("TransportError", () => show("Nothing was sent: try again")),
-  Effect.catchTag("TxLost", (lost) => show(lost.message)),
-);
-```
-
-**Breaking: a list stopped half way is a `Tx.Partial`, with a wallet too.** The user who refuses the second signature gave a `SignerRejected`. It is now the `cause`.
+| What happened | It was |
+| --- | --- |
+| the node stops answering after the send | `TransportError`, `RpcError` or `SignerError` |
+| the wallet did not clearly refuse to send | `SignerError` `"Unknown"` or `"Disconnected"` |
+| the node does not know the hash, or cannot say what took the nonce | `TxDropped` |
+| the wallet does not know the batch, or gave up on it | `SignerError` `"UnknownBatch"` or `"Unknown"`, or `TxDropped` |
 
 ```ts
 // before
-Tx.send([approve, deposit]).pipe(Effect.catchTag("SignerRejected", () => show("You said no")));
-// after: `SignerRejected` when nothing went out, `TxPartial` when the approval did
-Tx.send([approve, deposit]).pipe(
-  Effect.catchTag("SignerRejected", () => show("You said no")),
-  Effect.catchTag("TxPartial", ({ failedAt }) => show(`Stopped before call ${failedAt}`)),
-);
-```
-
-**Breaking: a wallet that did not clearly refuse to send is a `Tx.Lost`.** It was a `SignerError`, `"Unknown"`, `"Disconnected"` or `"AlreadyKnown"`, which is now the `cause`. `Tx.submit` fails with `Tx.Lost` too, and so may the `submit` of a `Sender`.
-
-```ts
-// before
-const maybeSent = error._tag === "SignerError" && ["Unknown", "Disconnected"].includes(error.reason);
+const maybeSent = error._tag === "SignerError" && error.reason === "Unknown";
 // after
 const maybeSent = error._tag === "TxLost";
 ```
 
-**Breaking: `Tx.Partial` has `receipts` and `cause`, and builds its `message`.** Also to read one that was written as JSON.
+**Breaking: a list stopped half way is a `Tx.Partial`, with a wallet too.** The user who refused the second signature gave a `SignerRejected`: it is now the `cause`.
 
 ```ts
 // before
-new Tx.Partial({ sent, failedAt: 1, message: error.message });
-// after
-new Tx.Partial({ sent, receipts: [], failedAt: 1, cause: error });
+Effect.catchTag("SignerRejected", () => show("You said no"));
+// after: `SignerRejected` when nothing went out
+Effect.catchTags({
+  SignerRejected: () => show("You said no"),
+  TxPartial: ({ failedAt }) => show(`Stopped before call ${failedAt}`),
+});
 ```
 
-**Breaking: a wait for what a key sent can end in `Tx.Lost`.** It was waited for until its nonce was used, however long. Now two minutes of silence end it, after a reload or on another transport too, and `nonce` says where to send it again. A wait goes on while the node has the transaction, or while the signer sees the node take it. Only what a `Tx.Broadcast` of yours took has no end: give that wait a timeout.
+**Breaking: two failures have new required fields**, also to read one stored as JSON.
 
 ```ts
-// before: over once the nonce is used
-Tx.wait(pending);
-// after: a transaction that nobody has is sent again at its nonce
-Tx.wait(pending).pipe(
-  Effect.catchTag("TxLost", (lost) =>
-    lost.nonce === undefined
-      ? Effect.fail(lost)
-      : Tx.send(call, { fields: { nonce: lost.nonce } }),
-  ),
-);
+// before
+new Tx.Partial({ sent, failedAt: 1, message });
+new Tx.Dropped({ transaction, replacedBy, receipts: [] });
+// after
+new Tx.Partial({ sent, failedAt: 1, receipts: [], cause: error });
+new Tx.Dropped({ transaction, replacedBy, receipts: [], reason: "replaced" }); // or "cancelled"
 ```
 
-Under `batch: "auto"`, a list goes one by one only when its calls cannot go together: `TxUnsupported` with the reason `"atomic"`, `"upgradeRejected"` or `"gas"`. Any other reason ends the send, and nothing went out. It was tried again one by one too, and could stop half way.
+**Breaking: the same call sent again with other fees is the same call.** `Tx.wait` of the first transaction gives the receipt of the second. It failed with `TxDropped`, and `replacedBy` had the hash.
+
+**Breaking: a list goes one by one for three reasons alone:** `TxUnsupported` `"atomic"`, `"upgradeRejected"` and `"gas"`. Any other refusal ends the send and nothing goes out, where a list could go out by half.
+
+**A wait takes longer to give up.** It ends once every transaction is over or lost, and not at the first failure. What a key sent is lost after two minutes in which no node has it.

@@ -9,38 +9,15 @@ import type { PaymasterData } from "../../src/rpc/shapes/bundler/PaymasterData.t
 import type { V06 } from "../../src/rpc/shapes/bundler/UserOperation.ts";
 import { MockProvider, TestBundler } from "../../src/testing.ts";
 import { InsufficientAllowance, Token } from "../contract/definitions.ts";
-import * as ChargingCode from "../fixtures/contracts/Charging.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { bob, ether, giving, key, setup } from "./kit.ts";
 import { deploySimple, simple } from "./simple.ts";
-import { sendNow } from "../tx/kit.ts";
-import { sponsor } from "./sponsor.ts";
+import { charging, sponsor } from "./sponsor.ts";
 
 const Keys = Layer.merge(TestBundler.layer(), Signer.privateKey(key(0)));
 const v06 = { ...EntryPoint.v06, version: "0.6" as const };
-
-/** A paymaster that takes one unit of a token from the account after its calls. */
-const charging = Effect.fnUntraced(function* (
-  entryPoint: EntryPoint.EntryPoint,
-  token: Address.Address,
-) {
-  const paymaster = yield* deploy(ChargingCode, token);
-  const [from] = yield* Eth.accounts();
-  yield* sendNow(
-    from!,
-    EntryPoint.Contract(entryPoint.address).depositTo(paymaster).pipe(Tx.value(ether)),
-  );
-  const paid = Effect.succeed({
-    paymaster,
-    paymasterData: "0x",
-    paymasterVerificationGasLimit: 100_000n,
-    paymasterPostOpGasLimit: 100_000n,
-  } as const);
-  const layer = Layer.succeed(Paymaster.Paymaster)({ stub: () => paid, data: () => paid });
-  return { paymaster, layer };
-});
 
 /** What the two calls of a program are refused for. */
 const refusal = (token: Address.Address) =>

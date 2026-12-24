@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   decodeFunctionData,
   encodeAbiParameters,
@@ -47,13 +47,13 @@ describe("several calls as one", () => {
   it.prop("are written as viem writes them", [Schema.Array(Call)], ([given]) => {
     const calls = encoded(given);
     const batch = encodeFunctionData({ abi, functionName: "executeBatch", args: [calls] });
-    assert.strictEqual(Delegation.simple7702.encode(calls), batch);
+    assert.strictEqual(Effect.runSync(Delegation.simple7702.encode(calls)), batch);
     for (const { encode } of [
       Delegation.metaMask,
       Delegation.calibur,
       Delegation.erc7821(calls[0]?.to ?? Delegation.metaMask.address),
     ]) {
-      assert.strictEqual(encode(calls), execute(calls));
+      assert.strictEqual(Effect.runSync(encode(calls)), execute(calls));
     }
     // and read back: the addresses of viem are in their EIP-55 form
     const [read] = decodeFunctionData({ abi, data: batch }).args as [typeof calls];
@@ -67,8 +67,8 @@ describe("several calls as one", () => {
 describe("what the account gives when a call reverts", () => {
   const to = Delegation.metaMask.address;
   const calls = [{ to, value: 0n, data: "0x" as Hex.Hex }];
-  const batch = Delegation.simple7702.encode(calls);
-  const erc7821 = Delegation.erc7821(to).encode(calls);
+  const batch = Effect.runSync(Delegation.simple7702.encode(calls));
+  const erc7821 = Effect.runSync(Delegation.erc7821(to).encode(calls));
   const inner = "0xdeadbeef00" as Hex.Hex;
   const error = (index: bigint, error: Hex.Hex) =>
     encodeErrorResult({ abi, errorName: "ExecuteError", args: [index, error] });

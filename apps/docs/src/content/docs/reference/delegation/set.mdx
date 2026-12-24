@@ -82,8 +82,9 @@ The contract. Its code can [move everything the account holds](/guides/batch-fro
 
 - **Nothing is called.** The transaction goes to the zero address, with no ether and no data.
 - **It replaces what the account delegates to**, whatever it is.
-- **It does not look at the contract.** An address with no code is accepted by the chain, and
-  the account then runs nothing.
+- **The contract has to be there.** The chain takes an address with no code, and the account would then
+  run nothing. So `set` fails with [`Tx.NoContract`](/reference/tx/failures/#txnocontract), and nothing
+  is sent.
 - **It takes two nonces**: one for the transaction, one for the authorization.
 
 ## Errors
@@ -96,6 +97,7 @@ estimate gives `Tx.Unsupported` `"gas"`: set the gas with `Tx.fields({ gas: 200_
 <Trace />
 
 <Requests>
+  <Request to="node" method='eth_getCode(delegate, "pending")'>is the contract there? Once per contract, and never for `revoke`</Request>
   <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
   <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it</Request>
   <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
