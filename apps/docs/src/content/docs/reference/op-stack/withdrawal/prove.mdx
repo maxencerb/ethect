@@ -67,6 +67,8 @@ state of no claim, `prove` fails with what the node answered.
 
 - **A claim is checked before it is used.** A game can claim anything until it is disputed. A
   withdrawal proved with a false claim has to be proved again, and its days start over.
+- **The proof is checked too.** The withdrawal is read in the proof itself, from the storage root
+  the claim is about.
 - **Some claims name a time instead of a block.** On OP Mainnet and Unichain, the last block at
   that time is used.
 - **It sends nothing.** Anyone can send the call it gives.

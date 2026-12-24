@@ -1,6 +1,6 @@
 ---
 title: Proof
-description: The Merkle proof of an account and of some of its storage slots, as eth_getProof returns it (EIP-1186).
+description: The Merkle proof of an account and of some of its storage slots, as eth_getProof returns it (EIP-1186), and Proof.verify, which checks it against a state root.
 ---
 
 The Merkle proof of an account and of some of its storage slots, as `eth_getProof` returns it
@@ -22,6 +22,62 @@ const proven = Effect.gen(function* () {
 });
 // [{ key: "0x0000…0000", value: 7n }]
 ```
+
+A node can write any balance it likes. [`Proof.verify`](#verify) checks that what it wrote is
+what the proof proves.
+
+## verify
+
+Checks a proof against the state root of a block, and gives it back. It asks no node.
+
+The state root has to come from someone else than the proof: a second node, best your own. Both
+would then have to tell the same lie.
+
+```ts {13-16}
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Eth, Proof } from "@ethect/core/rpc";
+
+const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const Trusted = Transport.layer(mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com")));
+const Public = Transport.layer(mainnet.pipe(Transport.http("https://eth.drpc.org")));
+
+const balance = Effect.gen(function* () {
+  const block = yield* Eth.getBlockByNumber("finalized", false).pipe(Effect.provide(Trusted));
+  if (block === null || block.number === null) return undefined;
+  const proof = yield* Eth.getProof(ADDRESS, [], block.number).pipe(Effect.provide(Public));
+  return (yield* Proof.verify(proof, block.stateRoot)).balance;
+});
+
+console.log(await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise));
+// 5992177369643463469n
+```
+
+**Returns** `Effect<Proof.Proof, Proof.Invalid>`
+
+| Parameter | Type | |
+| --- | --- | --- |
+| `proof` | `Proof.Proof` | what [`Eth.getProof`](/rpc/eth/get-proof/) gave |
+| `stateRoot` | `Hash` | the `stateRoot` of the [`Block`](/rpc/types/block/) the proof was asked at |
+
+- **Every field is checked:** `balance`, `nonce`, `codeHash` and `storageHash`, and the `value`
+  of each slot. The slots are followed from the storage root that the account's proof gives.
+- **A zero needs a proof too.** An account or a slot that does not exist is proved absent. A `0n`
+  that comes without that proof is refused.
+- **It proves what the answer names.** `Eth.getProof` refuses an answer about another account or
+  other slots than you asked. For a proof that comes from elsewhere, compare its `address` and
+  each `key` yourself.
+- **It does not check the block.** Nothing here shows that a state root belongs to a block hash
+  you know: that is for the node you trust to say.
+
+It fails with one error:
+
+| Error | When |
+| --- | --- |
+| `Proof.Invalid` | the proof does not hold. Its `_tag` is `"ProofInvalid"`. `part` is `"account"` or `"storage"`, and `key` is the slot. `message` says what is wrong, and whether to ask another node or for the proof of another block |
 
 ## Schemas
 
@@ -64,5 +120,5 @@ const proven = Effect.gen(function* () {
   `poseidonCodeHash`, and sends no `codeHash`: the proof decodes without the key.
 - **`storageHash` is `storageRoot` elsewhere.** The same value is named `storageRoot` in an
   [`Account`](/rpc/types/account/).
-- **Not verified.** The proof is what the node sent. Nothing in ethect checks it against a
-  state root yet.
+- **A proof is not checked until you ask.** What `Eth.getProof` gives is what the node sent.
+  [`Proof.verify`](#verify) checks it.
