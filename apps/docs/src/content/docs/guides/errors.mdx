@@ -67,7 +67,8 @@ the compiler tells you what is left.
 | --- | --- |
 | `Effect.catchTag("SignerRejected", handler)` | one failure, by its tag |
 | `Effect.catchTags({ SignerRejected, TxReverted })` | several, one handler each |
-| `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure that has several. The handler gets the reason |
+| `Effect.catchReason("TxReverted", "ERC721NonexistentToken", handler)` | one `reason` of a failure. The handler gets the reason, then the failure |
+| `Effect.catchReasons("SignerError", { InsufficientFunds, FeeTooLow })` | several reasons of a failure, one handler each |
 | `Effect.catch(handler)` | everything that is left |
 
 ```ts {11-13,15}
@@ -89,6 +90,27 @@ const giveMessage = (
   );
 // Effect<string, never, Sender | Transport>: nothing is left to fail
 ```
+
+A failure has a tag, and many have a `reason` with a tag of its own: `catchTag` handles the first,
+`catchReason` the second.
+
+```ts {7-9}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { give } from "./nft";
+
+const giveOrExplain = (nft: Address.Address, to: Address.Address) =>
+  give(nft, to, 1n).pipe(
+    Effect.catchReason("SignerError", "InsufficientFunds", () =>
+      Effect.succeed("You do not have enough ETH to pay the network fee"),
+    ),
+  );
+// a SignerError for another reason is still a failure
+```
+
+The reason is an object, `{ _tag: "InsufficientFunds" }`: in a text or a `switch`, use
+`error.reason._tag`. [The failures that have one](/reference/errors/#a-reason-has-a-tag-too) are in a
+table, with what a reason may carry.
 
 A failure you do not handle reaches whoever runs the program: `Effect.runPromise` rejects with
 the error value itself. To look at both outcomes yourself, `Effect.result(effect)` gives the
@@ -354,7 +376,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | You want to handle | Catch |
 | --- | --- |
 | the person said no | `SignerRejected` |
-| the wallet or the network did not take the transaction | `SignerError`, then read `reason` |
+| the wallet or the network did not take the transaction | `SignerError`, or one [`reason`](/reference/errors/#a-reason-has-a-tag-too) of it |
 | the contract said no | `TxReverted`. In a read, the error of the contract itself |
 | it was sent, and will never be mined | `TxDropped` |
 | the address or the chain is wrong | `TxNoContract` |
