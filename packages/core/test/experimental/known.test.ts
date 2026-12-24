@@ -121,7 +121,11 @@ describe("what nobody uses yet is read", () => {
       // the block is read by its own schema, which has no name for the type
       block: Eth.getBlockByNumber("latest", true),
     }).pipe(
-      Effect.map(({ transaction, receipt }) => ({ transaction: transaction!, receipt: receipt! })),
+      Effect.map(({ transaction, receipt, block }) => ({
+        transaction: transaction!,
+        receipt: receipt!,
+        inBlock: block!.transactions[0]!,
+      })),
       knows({ ...geth.transaction, ...other }, receipt),
     );
 
@@ -206,6 +210,8 @@ describe("what nobody uses yet is read", () => {
       assert.strictEqual(last.transaction.nonce, 2n ** 64n - 2n);
       const once = yield* read({ nonce: u64, nonceKeys: [word] });
       assert.strictEqual(once.transaction.nonce, 2n ** 64n - 1n);
+      // a block gives a nonce as a number: the nearest one
+      assert.strictEqual(once.inBlock.nonce, 2 ** 64);
       assert.isTrue(Result.isFailure(FrameTx.check(once.transaction)));
     }),
   );

@@ -3,15 +3,7 @@
  * (`null` while pending). {@link schema} is the union of every type; `type`
  * tells them apart.
  */
-import {
-  Effect,
-  identity,
-  Option,
-  Schema,
-  SchemaGetter,
-  SchemaTransformation,
-  Struct,
-} from "effect";
+import { Effect, Option, Schema, SchemaGetter, Struct } from "effect";
 import * as AccessList from "./AccessList.ts";
 import * as Address from "../../../primitives/Address.ts";
 import * as Authorization from "./Authorization.ts";
@@ -19,7 +11,6 @@ import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
 import { emptyIfAbsent, named, nullish, optional } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
-import type { nullish as Nullish } from "../../Method.ts";
 
 const types = {
   "0x0": "legacy",
@@ -154,25 +145,6 @@ export const eip7702Schema = Schema.Struct({
 });
 export type Eip7702 = typeof eip7702Schema.Type;
 
-const quantity = Schema.decodeUnknownOption(Quantity.schema);
-
-/** Whether a nonce is more than a number holds: a mark of its type, and no count. */
-const isMark = (nonce: unknown) =>
-  Option.exists(quantity(nonce), (value) => value > BigInt(Number.MAX_SAFE_INTEGER));
-
-/** The nonce of a type with no name. A mark is read as none: a block is not lost to it. */
-const count: Nullish<typeof base.nonce> = Schema.optionalKey(
-  Schema.NullishOr(Schema.toEncoded(base.nonce)),
-).pipe(
-  Schema.decodeTo(
-    Schema.optionalKey(base.nonce),
-    SchemaTransformation.transformOptional<string, string | null | undefined>({
-      decode: Option.filter((nonce): nonce is string => nonce != null && !isMark(nonce)),
-      encode: identity,
-    }),
-  ),
-);
-
 /**
  * A transaction of a type this library does not know, such as an L2's deposit
  * transaction. `type` is the raw type byte; extend the schema to read the
@@ -188,16 +160,13 @@ const count: Nullish<typeof base.nonce> = Schema.optionalKey(
  * - what nobody signs, or not with one ECDSA key (zkSync's transactions from
  *   L1, both of the above): no `r` and `s`.
  *
- * A nonce that no `number` holds is absent too. It counts nothing: EIP-8250 writes
- * `2^64 - 1` for a key that is used once.
- *
  * `to` is `null` when the node says `null`, as for a deposit that creates a
  * contract, and absent when the node says nothing.
  */
 export const unknownSchema = Schema.Struct({
   ...base,
   to: optional(base.to),
-  nonce: count,
+  nonce: nullish(base.nonce),
   gas: nullish(base.gas),
   value: nullish(base.value),
   input: nullish(base.input),
