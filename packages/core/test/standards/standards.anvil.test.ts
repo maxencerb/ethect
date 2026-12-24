@@ -236,7 +236,7 @@ anvil("the standards, on a node", (it) => {
       });
       // each transaction called the one its arguments picked
       const inputs = yield* Effect.forEach([moved, withData], ({ transactionHash }) =>
-        Effect.map(Eth.getTransactionByHash(transactionHash), (sent) => sent!.input.slice(0, 10)),
+        Effect.map(Eth.getTransactionByHash(transactionHash), (sent) => sent!.input!.slice(0, 10)),
       );
       assert.deepStrictEqual(inputs, [
         Erc721["safeTransferFrom(address,address,uint256)"].selector,

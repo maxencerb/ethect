@@ -47,7 +47,7 @@ import { Eth } from "@ethect/core/rpc";
 
 const watch = Eth.subscribe.newPendingTransactions(true).pipe(
   Stream.runForEach((transaction) =>
-    Effect.log(`${transaction.from} sends ${transaction.value} wei`),
+    Effect.log(`${transaction.from} sends ${transaction.value ?? 0n} wei`),
   ),
 );
 ```

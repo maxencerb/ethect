@@ -9,7 +9,7 @@ import * as Address from "../../../primitives/Address.ts";
 import * as Authorization from "./Authorization.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
-import { emptyIfAbsent, named, nullish } from "../../../internal/schema.ts";
+import { emptyIfAbsent, named, nullish, optional } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
 const types = {
@@ -39,7 +39,7 @@ export const anyTypeSchema = Schema.Union([typeSchema, unknownTypeSchema]);
 const typed = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
   named({ [wire]: name } as { readonly [W in Wire]: Name });
 
-// What every transaction has, whatever its type.
+// What every transaction of a type with a name has.
 const base = {
   hash: Hash.schema,
   from: Address.wireSchema,
@@ -129,11 +129,28 @@ export type Eip7702 = typeof eip7702Schema.Type;
 /**
  * A transaction of a type this library does not know, such as an L2's deposit
  * transaction. `type` is the raw type byte; extend the schema to read the
- * fields that chain adds. Not all of them are signed: zkSync's transactions
- * from L1 have no `r` and `s`.
+ * fields that chain adds.
+ *
+ * Such a type only shares its `hash`, its sender and its place in the chain
+ * with the others. What it does not have, a node leaves out:
+ *
+ * - a list of calls instead of one (Tempo's `0x76`, the frames of EIP-8141):
+ *   no `to`, `value` or `input`, and with some clients no `gas`;
+ * - what a sequencer adds to a block (the OP Stack's `0x7d`): no `nonce`, no
+ *   `to`;
+ * - what nobody signs, or not with one ECDSA key (zkSync's transactions from
+ *   L1, both of the above): no `r` and `s`.
+ *
+ * `to` is `null` when the node says `null`, as for a deposit that creates a
+ * contract, and absent when the node says nothing.
  */
 export const unknownSchema = Schema.Struct({
   ...base,
+  to: optional(base.to),
+  nonce: nullish(base.nonce),
+  gas: nullish(base.gas),
+  value: nullish(base.value),
+  input: nullish(base.input),
   r: nullish(Hex.schema),
   s: nullish(Hex.schema),
   type: unknownTypeSchema,

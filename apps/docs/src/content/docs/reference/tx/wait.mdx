@@ -309,7 +309,7 @@ Transaction hashes: any node knows where they stand.
 | --- | --- | --- |
 | `_tag` | `"Transactions"` | |
 | `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order |
-| `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, when the signer knows them: a local key does |
+| `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, as `eth_getTransactionCount` counts it, when the signer knows them: a local key does |
 | `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what each transaction went out with, one per hash, when the signer knows it |
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that sent them |
 | `chainId` | `number` | the chain they are on |
@@ -387,6 +387,11 @@ mined.
 - **A transaction with no receipt is still looked after.** The nonce of its sender is read at
   each head. Taken at two heads in a row, with no receipt, it went to another transaction,
   which is looked for in the blocks since the nonce was last free.
+- **Some transactions are waited for by their receipt alone.** Tempo's `0x76` does not say
+  [what it carries](/rpc/types/transaction/#a-type-ethect-does-not-know), and its nonce may not
+  be the one the node counts. So the wait never says what replaced it. It goes on while the node
+  has the transaction. Once the node forgets it, the wait fails with `TxDropped` after three
+  heads and two minutes.
 - **A hash the node has never heard of is given three heads in a row and two minutes.** A
   wallet sends through a node of its own, and yours may not know the transaction until it is
   in a block: on a chain whose blocks come four a second, three heads are under a second. Past
@@ -405,9 +410,9 @@ mined.
 - **Every transaction is waited for before the wait judges.** When all are as deep as asked,
   one that reverted fails the wait, with all the receipts.
 - **The reason of a revert is found by running the transaction again**, with `eth_call` on the
-  block before its own. A run that does not revert again, or a node that no longer has that
-  state, leaves a `Revert.Unknown` with no data. When the signer of a handle gives the reason,
-  nothing is run.
+  block before its own. A run that does not revert again, a node that no longer has that state,
+  or a transaction that does not say what it carries, leaves a `Revert.Unknown` with no data.
+  When the signer of a handle gives the reason, nothing is run.
 - **Only its signer knows which call of a handle reverted.** A wallet does not say, so the
   `TxReverted` of a wallet batch has no `call`. A hash from anywhere has none.
 - **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
@@ -431,7 +436,7 @@ mined.
 | Error | When |
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it, or the signer gave up on the batch |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it or forgot it, or the signer gave up on the batch |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands, three times in a row. `"UnknownBatch"`: the wallet does not know the id, at once. Or it says included and names no transaction, three heads in a row |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
@@ -478,7 +483,8 @@ For transaction hashes, only the `Transport` is asked.
     <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
     <Case when="none, and nobody said who sent it">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
-      <Case when="unknown to the node at three heads in a row, two minutes into the wait" fails="`TxDropped`" />
+      <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxDropped`" />
+      <Case when="known, and it does not say its nonce or what it carries">asked for again at the next head</Case>
     </Case>
     <Case when="none, and its sender is known">
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>once per sender and head</Request>

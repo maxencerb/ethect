@@ -176,7 +176,7 @@ anvil("TestSigner: one transaction per call", (it) => {
           second!.transactionIndex > first!.transactionIndex);
       assert.isTrue(later, "the second call is after the first");
       const sent = yield* Effect.forEach(hashes, (hash) => Eth.getTransactionByHash(hash));
-      assert.strictEqual(sent[1]!.nonce, sent[0]!.nonce + 1);
+      assert.strictEqual(sent[1]!.nonce, sent[0]!.nonce! + 1);
       assert.deepStrictEqual(
         sent.map((transaction) => transaction!.gas),
         [90_000n, 80_000n],

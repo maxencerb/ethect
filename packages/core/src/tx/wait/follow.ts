@@ -17,9 +17,11 @@
  *   no receipt yet
  *     its receipt                        eth_getTransactionReceipt, or the receipts of the head
  *     none, and nobody said who sent it  eth_getTransactionByHash: its sender, its nonce
- *       unknown to the node at 3 heads in a row, two minutes into the wait   → TxDropped
+ *       unknown to the node at 3 heads in a row, and for 2 minutes     → TxDropped
+ *       known, and it does not say its nonce or what it carries: only its receipt settles it
  *     none, and its nonce is taken       eth_getTransactionCount(sender, "latest")
  *       2 heads in a row: what took it, in the blocks since the nonce was last seen free
+ *         a type whose nonce is another  when the signer said it: only its receipt settles it
  *         itself                         it is in a block: its receipt is asked for again
  *         the same call, other fees      the wallet sped it up: the new hash is followed
  *         anything else, or nothing      → TxDropped { transaction, replacedBy }
@@ -43,7 +45,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped } from "../errors.ts";
 import type { WaitOptions } from "../Tx.ts";
 import * as Receipts from "./receipts.ts";
-import { knownOf, type Sent, sentBy, takerOf } from "./replaced.ts";
+import { type Known, knownOf, type Sent, sentBy, takerOf } from "./replaced.ts";
 import { once, shared } from "./shared.ts";
 import { first, type Tick, ticks } from "./ticks.ts";
 
@@ -60,6 +62,8 @@ export interface Followed {
   readonly absentAt: Hash.Hash | undefined;
   /** Heads in a row at which it looked gone: unknown to the node, or its nonce taken. */
   readonly strikes: number;
+  /** How long the wait had gone on when the node last knew it, or its receipt, in milliseconds. */
+  readonly heard: number;
   /** The block what took its nonce is looked for from: the last one its nonce was seen free at. */
   readonly since: bigint | undefined;
   /**
@@ -77,6 +81,7 @@ export const followed = (hash: Hash.Hash, sent?: Sent): Followed => ({
   settled: false,
   absentAt: undefined,
   strikes: 0,
+  heard: 0,
   since: undefined,
   fresh: false,
 });
@@ -171,13 +176,21 @@ const advance = Effect.fnUntraced(function* (
   deep: Depth,
 ): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
   // A chain that moved takes back what was read from it, a settled receipt included.
-  if (tx.settled && !look.moved) return tx;
+  if (tx.settled && !look.moved) return { ...tx, heard: look.waited };
   // What was read a moment ago, before the heads, stands at the first of them.
   const fresh = tx.fresh && !look.moved;
   const held = look.moved ? undefined : tx.receipt;
   const receipt = held ?? (fresh ? undefined : yield* Receipts.at(tx.hash, look.head, tx.absentAt));
   if (receipt === undefined) return yield* missing({ ...tx, fresh }, look, deep);
-  const mined = { ...tx, receipt, settled: false, absentAt: undefined, strikes: 0, fresh: false };
+  const mined = {
+    ...tx,
+    receipt,
+    settled: false,
+    absentAt: undefined,
+    strikes: 0,
+    heard: look.waited,
+    fresh: false,
+  };
   if (!(yield* deep(receipt, look.head))) return mined;
   // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken it.
   const still = held === undefined || fresh ? receipt : yield* Receipts.of(tx.hash);
@@ -198,13 +211,25 @@ const missing = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
   const { head } = look;
   const absent = { ...tx, receipt: undefined, settled: false, absentAt: head.hash, fresh: false };
-  const again = (sent: Sent) => advance({ ...tx, sent, fresh: false }, look, deep);
+  const again = (sent: Sent | undefined) => advance({ ...tx, sent, fresh: false }, look, deep);
+  // It names no nonce another could take. It is waited for as long as the node has it.
+  const byReceipt = ({ mined }: Known): Followed => ({
+    ...absent,
+    sent: undefined,
+    // in a block, and no receipt yet: the next block is not the one to look in
+    absentAt: mined ? undefined : head.hash,
+    strikes: 0,
+    heard: look.waited,
+  });
   const known = tx.sent === undefined ? yield* knownOf(tx.hash) : undefined;
   const sent = tx.sent ?? known?.sent;
+  if (known !== undefined && sent === undefined) {
+    return tx.fresh && known.mined ? yield* again(undefined) : byReceipt(known);
+  }
   if (sent === undefined) {
     // The node has neither the transaction nor its receipt. It may not have heard of it yet.
     const strikes = tx.strikes + 1;
-    const given = strikes < UNHEARD || look.waited < UNHEARD_FOR;
+    const given = strikes < UNHEARD || look.waited - tx.heard < UNHEARD_FOR;
     // its receipt was not asked for at this head: nothing says this block does not hold it
     const absentAt = tx.fresh ? undefined : head.hash;
     return given ? { ...absent, absentAt, strikes } : yield* dropped(tx.hash, look);
@@ -222,12 +247,18 @@ const missing = Effect.fnUntraced(function* (
   const since = tx.since ?? head.number;
   const strikes = tx.sent === undefined ? 1 : tx.strikes + 1;
   if (strikes < TAKEN) return { ...absent, sent, strikes, since };
-  const taker = yield* takerOf(sent, since, head);
+  if (sent.carries === undefined) {
+    // Its signer said the nonce, and not the node, which may count that one apart.
+    const told = yield* knownOf(tx.hash);
+    if (told !== undefined && told.sent === undefined) return byReceipt(told);
+  }
+  const taker = yield* takerOf(tx.hash, sent, since, head);
   if (taker === undefined) return yield* dropped(tx.hash, look);
   // Itself: it is in a block after all, and its receipt is asked for again by its hash.
   if (taker.hash === tx.hash) return { ...absent, sent, absentAt: undefined, strikes: 0, since };
   const other = sentBy(taker);
-  if (other.carries !== sent.carries) return yield* dropped(tx.hash, look, taker.hash);
+  if (other === undefined || other.carries !== sent.carries)
+    return yield* dropped(tx.hash, look, taker.hash);
   // The same call with other fees: the wallet sped it up, and it is in a block already.
   return yield* advance(followed(taker.hash, other), look, deep);
 });

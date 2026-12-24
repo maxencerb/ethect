@@ -144,7 +144,8 @@ A code is matched by value, so `"0x02"` is `"eip1559"` too. A transaction a node
 a `type` is read as `"legacy"`.
 
 A transaction of a type the library has no name for still decodes. Its `type` is the raw type
-byte, and it carries the fields every transaction has.
+byte, and [some of the usual fields may be
+absent](/rpc/types/transaction/#a-type-ethect-does-not-know).
 
 ## Fields that can be missing
 

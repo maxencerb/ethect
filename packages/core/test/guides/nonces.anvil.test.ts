@@ -21,7 +21,7 @@ const recipient = Effect.map(Eth.accounts(), ([, bob]) => bob!);
 const noncesOf = (receipts: ReadonlyArray<{ readonly transactionHash: `0x${string}` }>) =>
   Effect.map(
     Effect.forEach(receipts, (receipt) => Eth.getTransactionByHash(receipt.transactionHash)),
-    (sent) => sent.map((transaction) => transaction!.nonce).sort((a, b) => a - b),
+    (sent) => sent.map((transaction) => transaction!.nonce!).sort((a, b) => a - b),
   );
 
 const inARow = (first: number, length: number) =>

@@ -73,6 +73,16 @@ if (transaction.type === "eip4844") {
   expectType<Same<typeof transaction.blobVersionedHashes, ReadonlyArray<Hex.Hex>>>();
   expectType<Same<typeof transaction.to, Address.Address>>();
 }
+// a type with no name may leave out what the others always have; a known one never does
+declare const strange: Transaction.Unknown;
+expectType<Same<typeof strange.nonce, number | undefined>>();
+expectType<Same<typeof strange.to, Address.Address | null | undefined>>();
+expectType<Same<typeof strange.gas, bigint | undefined>>();
+expectType<Same<typeof strange.value, bigint | undefined>>();
+expectType<Same<typeof strange.input, Hex.Hex | undefined>>();
+expectType<Same<Transaction.Legacy["nonce"], number>>();
+expectType<Same<Transaction.Eip1559["to"], Address.Address | null>>();
+expectType<Same<Transaction.Transaction["nonce"], number | undefined>>();
 expectType<
   Same<
     Extract<Transaction.Transaction["type"], Transaction.Type>,
