@@ -91,6 +91,16 @@ Signer.connected({ onWrongChain: "ignore" });
 // @ts-expect-error what storage held is read with `Connection.fromJson` first
 Connection.layer({ initial: '{"v":1}' });
 
+export const remembered = Connection.remembered({
+  reconnectTimeout: "5 seconds",
+  name: "wallet",
+  maxAge: "30 days",
+  sameSite: "strict",
+});
+expectType<Same<typeof remembered, ReturnType<typeof Connection.layer>>>();
+// @ts-expect-error what storage held is the cookie
+Connection.remembered({ initial: { status: "disconnected" } });
+
 // --- the connection --------------------------------------------------------------
 
 // A click on a wallet. A refusal is a value, and so is every other failure.

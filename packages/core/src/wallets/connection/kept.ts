@@ -9,6 +9,7 @@ import {
   disconnected,
   type Reconnecting,
   type State,
+  unasked,
 } from "./state.ts";
 
 /** A session as the layer that opened it holds it: it is the one to close its scope. */
@@ -22,13 +23,14 @@ export interface Open extends Session {
 /** Whether a session is one that `Connection.layer` opened, and not that of another connection. */
 export const isOpen = (session: Session): session is Open => "answered" in session;
 
-/** A wallet being asked to connect, and the state shown until it answers. */
+/** A wallet being asked to connect. */
 export interface Asking {
   readonly wallet: Wallet;
-  readonly shown: Connecting;
+  /** The wallet the user had left when this one was picked. */
+  readonly left?: string | undefined;
 }
 
-/** The state an app sees is that of `asking`, or else `settled`. */
+/** The state an app sees is `connecting` for `asking`, or else `settled`. */
 export interface Kept {
   /** What the wallet last said, or what storage held. */
   readonly settled: Disconnected | Reconnecting | Connected;
@@ -37,13 +39,37 @@ export interface Kept {
   readonly session?: Open | undefined;
   /** How many chains the wallet answered with that no `chainChanged` has said yet. */
   readonly unsaid?: number;
+  /** The remembered wallet that gave nothing at this visit. It may still have the app connected. */
+  readonly unanswered?: string | undefined;
 }
 
-export const shown = (kept: Kept): State => kept.asking?.shown ?? kept.settled;
+/** `now`, once the reconnection that started `from` ended in `to`, unless something else ended it. */
+export const settle = (now: Kept, from: Kept["settled"], to: Disconnected | Reconnecting): Kept => {
+  if (now.settled !== from) return now;
+  const missed = from.status === "reconnecting" && to.status === "disconnected";
+  return { ...now, settled: to, ...(missed && { unanswered: from.wallet }) };
+};
+
+/** What was shown last for a wallet being asked: the same state is the same object. */
+const connecting = new WeakMap<Asking, { readonly over: Kept["settled"]; state: Connecting }>();
+
+export const shown = ({ asking, settled }: Kept): State => {
+  if (asking === undefined) return settled;
+  const known = connecting.get(asking);
+  if (known?.over === settled) return known.state;
+  const state: Connecting = {
+    status: "connecting",
+    wallet: asking.wallet.id,
+    ...(asking.left !== undefined && { left: asking.left }),
+    ...(settled.status !== "disconnected" && { replaces: unasked(settled) }),
+  };
+  connecting.set(asking, { over: settled, state });
+  return state;
+};
 
 /** Disconnected by the user, who left the wallet that was connected, asked or remembered. */
-export const leaving = ({ settled, asking, session }: Kept): Disconnected => {
+export const leaving = ({ settled, asking, session, unanswered }: Kept): Disconnected => {
   const known = settled.status === "disconnected" ? settled.left : settled.wallet;
-  const left = session?.wallet.id ?? asking?.wallet.id ?? known;
+  const left = session?.wallet.id ?? asking?.wallet.id ?? known ?? unanswered;
   return left === undefined ? disconnected : { ...disconnected, left };
 };

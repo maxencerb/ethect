@@ -78,18 +78,22 @@ Connection.fromJson("not json"); // { status: "disconnected" }
 | `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e5…cffFb92266"],"chainId":1}`, each account in its EIP-55 form. And `"host":true` when the page runs inside that wallet |
 | `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
 | `disconnected` otherwise | `{"v":1}` |
-| `connecting` | that of `disconnected`: a prompt is no connection |
+| `connecting` | what is under the prompt: the connection it `replaces`, or that of `disconnected`. And `"asked":"walletConnect"`, the wallet that is being asked |
 
 | What is read | `fromJson` gives |
 | --- | --- |
 | a stored connection | `reconnecting`, with its wallet, accounts and chain |
 | `{"v":1,"left":"io.metamask"}` | `disconnected`, with that `left` |
 | `{"v":1}` | `disconnected` |
+| any of these, with `"asked":"walletConnect"` | the same, with that `asked` |
 | anything else: no text, text that is not JSON, another version, a field that is missing or of another type, an account that is not an address | `disconnected` |
 
 - **Storing `disconnected` matters.** After the user disconnects, what is stored says so, and
   which wallet they left. [`reconnect`](/reference/connection/connect/#reconnect) does not
   connect it again behind their back, even when the page opens inside that wallet.
+- **A prompt is no connection, and it is worth storing.** The page may close while a code or a prompt
+  is up, and the user approve after that. The next visit asks the wallet `asked` first, without a
+  prompt.
 - **The id of the wallet is what is remembered.** `reconnect` looks for a wallet with that id
   among the [`Wallets`](/reference/wallets/). No provider, no permission and no key is stored.
 
@@ -140,13 +144,14 @@ Nothing is sent, and nothing is asked of a wallet: these are two pure functions.
 toJson(state)
   connected, reconnecting   → {"v":1,"wallet":…,"accounts":[…in EIP-55],"chainId":…}
                               and "host":true when it has `host`
-  disconnected or connecting, with left
-                            → {"v":1,"left":…}
-  anything else             → {"v":1}
+  disconnected, with left   → {"v":1,"left":…}
+  disconnected              → {"v":1}
+  connecting                → that of the state it `replaces`, or of disconnected, and "asked":…
 
 fromJson(text)
   JSON with v 1, a wallet, accounts that are addresses and a chain id
                             → { status: "reconnecting", wallet, accounts, chainId }, and `host` if it is true
   JSON with v 1 and a left  → { status: "disconnected", left }
+  either, with an asked     → the same, with `asked`
   anything else             → { status: "disconnected" }
 ```

@@ -40,9 +40,9 @@ The state is plain data: it has no method and holds no provider. That is what le
 
 | `status` | Type | Holds | Means |
 | --- | --- | --- | --- |
-| `"disconnected"` | `Connection.Disconnected` | `left`, if any | No wallet is connected. |
-| `"connecting"` | `Connection.Connecting` | `wallet`, and `left`, if any | That wallet is being asked for its accounts: its prompt is open, or about to be. |
-| `"reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId`, and `host`, if any | Read from storage. The wallet has not confirmed it yet. |
+| `"disconnected"` | `Connection.Disconnected` | `left` and `asked`, if any | No wallet is connected. |
+| `"connecting"` | `Connection.Connecting` | `wallet`, and `left` and `replaces`, if any | That wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. |
+| `"reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId`, and `host` and `asked`, if any | Read from storage. The wallet has not confirmed it yet. |
 | `"connected"` | `Connection.Connected` | `wallet`, `accounts`, `chainId`, and `host`, if any | The wallet gave these accounts, and is listened to. |
 
 | Field | Type | Is |
@@ -52,10 +52,22 @@ The state is plain data: it has no method and holds no provider. That is what le
 | `chainId` | `number` | The chain the wallet is on. |
 | `host` | `true`, optional | The page runs [inside this wallet](/guides/inside-a-wallet/), or did on the last visit. |
 | `left` | `string`, optional | The `id` of the wallet the user disconnected, or refused when the page opened. [`reconnect`](/reference/connection/connect/#reconnect) does not ask it again. A `connect` that succeeds clears it. |
+| `replaces` | `Connection.Connected \| Connection.Reconnecting`, optional | The connection this wallet takes the place of, once the user approves. |
+| `asked` | `string`, optional | Read from storage: the `id` of the wallet that was being asked when the page closed. [`reconnect`](/reference/connection/connect/#reconnect) asks it first, without a prompt. |
 
 - **A `connected` state has an account.** Its `accounts` is typed as a list with a first
   element, so `state.accounts[0]` is an address and needs no check.
 - **A `reconnecting` state may have none.** It is whatever storage held.
+- **While another wallet is asked, the account is in `replaces`.** Go on showing it. Nothing is signed
+  with it until the user has answered.
+
+```ts
+import { Connection } from "@ethect/core";
+
+// The connection to show, whichever wallet is being asked.
+const visible = (state: Connection.State) =>
+  state.status === "connecting" ? state.replaces : state;
+```
 
 ## get
 
@@ -102,9 +114,11 @@ nothing.
 | What happens | The state becomes |
 | --- | --- |
 | [`connect(wallet)`](/reference/connection/connect/) starts | `connecting`, with that wallet |
-| the user approves | `connected`, with the accounts and the chain of the wallet |
+| the user approves | `connected`, with the accounts and the chain of the wallet. The wallet before ends its connection |
 | the user refuses, or the wallet fails | the state it had before |
+| [`cancel`](/reference/connection/connect/#cancel) | the state it had before |
 | [`reconnect`](/reference/connection/connect/#reconnect) finds the wallet and its accounts | `connected`, with what the wallet says now |
+| `reconnect` finds the wallet that was being asked when the page closed | `connecting`, then `connected` if the user approved meanwhile |
 | `reconnect` finds no wallet in time, or no account | `disconnected` |
 | `reconnect` finds the [host](/guides/inside-a-wallet/) of the page | `connecting`, then `connected` once it gives an account |
 | the user refuses the prompt that `reconnect` opened | `disconnected`, with `left` |
@@ -123,9 +137,10 @@ nothing.
   not the chain of the program, which is the chain of its
   [`Transport`](/reference/transport/), and it is not what a signature is checked against:
   the wallet is asked again before each one.
-- **`connecting` hides what is underneath, and loses nothing.** While another wallet is being
-  asked, the wallet that was connected still is. What it says in the meantime is kept: when
-  the new one refuses, the state is the one the old wallet has by then.
+- **`connecting` loses nothing.** While another wallet is being asked, the wallet that was connected
+  still is, and `replaces` is its state. What it says in the meantime is kept: when
+  the new one refuses, the state is the one the old wallet has by then. A wait on a batch goes on
+  asking the wallet that took it. Nothing is signed meanwhile.
 - **The state has changed when the wallet has said so.** A change of account or of chain
   changes the state before the wallet's own call returns. One case takes a request more: see the
   next point.

@@ -5,6 +5,12 @@
  * ```text
  * connecting, connected    nothing
  *
+ * `asked`                  the wallet the user was picking when the page closed, before any other: they may
+ *                          have approved since. Waited for as a remembered one, state → connecting
+ *                          its provider, eth_accounts, eth_chainId: up to `patience`. No prompt
+ *                            none → eth_accounts again, every 200 ms: an approval may be on its way
+ *                            accounts → connected. A failure, or too late → as without it
+ *
  * a host in the list       unless `left` names it, or the user connected or disconnected a wallet
  *                          since the page opened
  *                          state → connecting. It stays reconnecting when that is the wallet it names
@@ -34,6 +40,7 @@ import {
   Fiber,
   FiberHandle,
   Option,
+  Schedule,
   type Scope,
   Stream,
   SubscriptionRef,
@@ -43,13 +50,14 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { INJECTED, type Wallet as Listed, type Wallets } from "../service.ts";
-import { type Kept, shown } from "./kept.ts";
+import { type Kept, settle as settling, shown } from "./kept.ts";
 import {
   type Connected,
   type Disconnected,
   disconnected,
   type Reconnecting,
   type State,
+  unasked,
 } from "./state.ts";
 import { type Answer, answer } from "./wallet.ts";
 
@@ -60,16 +68,18 @@ interface Connection {
   readonly scope: Scope.Scope;
   /** How long a wallet has to show up, and then to answer without a prompt. */
   readonly patience: Duration.Input;
-  /** Connects a wallet that gave its accounts, when `still` holds. */
+  /** Connects a wallet that gave its accounts, unless `from` says it was overtaken. */
   readonly open: (
     wallet: Listed,
     answer: Answer,
-    still: (now: Kept) => boolean,
+    from: (now: Kept) => Kept | undefined,
   ) => Effect.Effect<boolean>;
   /** Shows a wallet as connecting, and connects it with its answer. */
   readonly ask: <E>(
     wallet: Listed,
     answer: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
+    /** The state it is asked over, in place of `from`. */
+    over?: { readonly from: Reconnecting; readonly settled: Disconnected },
   ) => Effect.Effect<Fiber.Fiber<Connected, E>>;
 }
 
@@ -122,8 +132,8 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   // --- what it does -------------------------------------------------------------
 
   /** Ends in `to` the reconnection that started `from`, unless something else ended it. */
-  const settle = (from: Disconnected | Reconnecting, to: Disconnected) =>
-    SubscriptionRef.update(kept, (now) => (now.settled === from ? { ...now, settled: to } : now));
+  const settle = (from: Disconnected | Reconnecting, to: Disconnected | Reconnecting) =>
+    SubscriptionRef.update(kept, (now) => settling(now, from, to));
 
   /** The first wallet that `wanted` finds, in the list now or in a later one. */
   const first = (wanted: Wanted) =>
@@ -136,15 +146,14 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     Effect.map(Effect.timeoutOption(first(wanted), patience), Option.flatten);
 
   /**
-   * Takes the provider of a wallet, once, and asks it without a prompt. It is `connected` when
-   * it has an account to give. A wallet that dies is a wallet that fails.
+   * Takes the provider of a wallet, once, and asks it something that shows no prompt. A wallet that
+   * dies is a wallet that fails.
    */
-  const silently = (wallet: Listed) =>
-    Effect.flatMap(wallet.provider, (provider) =>
-      Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
-        Effect.succeed({ provider, connected: undefined }),
-      ),
-    ).pipe(
+  const unprompted = <A>(
+    wallet: Listed,
+    ask: (provider: Eip1193.Provider) => Effect.Effect<A, SignerRejected | SignerError>,
+  ) =>
+    Effect.flatMap(wallet.provider, ask).pipe(
       Effect.timeout(patience),
       Effect.catchDefect((defect) =>
         Effect.andThen(
@@ -152,6 +161,24 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
           Effect.fail(broke),
         ),
       ),
+    );
+
+  /** What a wallet gives without a prompt. It is `connected` when it has an account to give. */
+  const silently = (wallet: Listed) =>
+    unprompted(wallet, (provider) =>
+      Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
+        Effect.succeed({ provider, connected: undefined }),
+      ),
+    );
+
+  /** The same, asked again until it has one: an approval on a phone may be on its way. */
+  const patiently = (wallet: Listed) =>
+    unprompted(wallet, (provider) =>
+      Effect.retry(answer(wallet, provider, Wallet.accounts()), {
+        // The wallet around the page is not on its way: it is asked with a prompt next.
+        while: (error) => wallet.host !== true && isUnauthorized(error),
+        schedule: Schedule.spaced("200 millis"),
+      }),
     );
 
   /** Asks the host as a click does. A refusal is remembered: the next page would ask again. */
@@ -168,8 +195,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   const asked = (
     host: Listed,
     given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, Failure>,
+    over?: Parameters<Connection["ask"]>[2],
   ) =>
-    Effect.flatMap(Effect.flatMap(ask(host, given), Fiber.await), (exit) =>
+    Effect.flatMap(Effect.flatMap(ask(host, given, over), Fiber.await), (exit) =>
       Option.match(Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none(), {
         onNone: () => Effect.void,
         onSome: (failed) => missed(host, failed),
@@ -196,16 +224,16 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       Effect.flatMap(({ provider, connected }) => {
         if (connected !== undefined) {
           return Effect.asVoid(
-            open(wallet, { provider, connected }, (now) => now.settled === from),
+            open(wallet, { provider, connected }, (now) =>
+              now.settled === from ? now : undefined,
+            ),
           );
         }
         return wallet.host && !acted
-          ? asked(wallet, (answered) =>
-              Effect.andThen(
-                settle(from, disconnected),
-                prompting(disconnected, wallet, provider)(answered),
-              ),
-            )
+          ? asked(wallet, prompting(disconnected, wallet, provider), {
+              from,
+              settled: disconnected,
+            })
           : settle(from, disconnected);
       }),
       Effect.catch((failed) =>
@@ -258,7 +286,33 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       ),
     );
 
-  const reconnection = Effect.fnUntraced(function* (from: Disconnected | Reconnecting) {
+  /**
+   * Asks the wallet the user was picking when the page closed. Gives what is left to do, or
+   * nothing: it is connected, or the user did something else.
+   */
+  const resume = Effect.fnUntraced(function* (from: Disconnected | Reconnecting) {
+    if (from.asked === undefined) return from;
+    const rest = unasked(from);
+    const found = yield* soon((list) => list.find(({ id }) => id === from.asked));
+    if (Option.isSome(found) && !acted) {
+      const wallet = found.value;
+      const asking = yield* ask(wallet, (answered) =>
+        // It shows its user nothing: there is nothing to give up.
+        answered.pipe(
+          Effect.andThen(patiently(wallet)),
+          Effect.onError(() => settle(from, rest)),
+        ),
+      );
+      yield* Fiber.await(asking);
+    }
+    yield* settle(from, rest);
+    return (yield* now).settled === rest ? rest : undefined;
+  });
+
+  const reconnection = Effect.fnUntraced(function* (stored: Disconnected | Reconnecting) {
+    const from = yield* resume(stored);
+    // It is connected, or the user did something else.
+    if (from === undefined) return shown(yield* now);
     const host = yield* from.status === "disconnected" ? anew(from) : again(from);
     const { settled } = yield* now;
     if (!host && settled.status === "disconnected") yield* watch(settled);
@@ -273,7 +327,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   const run = Effect.suspend(() => {
     if (running !== undefined) return Fiber.join(running);
     const { settled, asking } = SubscriptionRef.getUnsafe(kept);
-    if (asking !== undefined) return Effect.succeed<State>(asking.shown);
+    if (asking !== undefined) return Effect.succeed(shown(SubscriptionRef.getUnsafe(kept)));
     if (settled.status === "connected") return Effect.succeed<State>(settled);
     // It is no caller's own: one who gives up takes it from nobody who waits for it. It starts
     // before the page goes on, which finds the state it leads to.
@@ -296,5 +350,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     stop: Effect.sync(() => {
       acted = true;
     }),
+    /** The user did since the page opened: a wallet that is asked is one they picked. */
+    stopped: () => acted,
   };
 });

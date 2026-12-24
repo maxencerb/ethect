@@ -106,7 +106,7 @@ for a wallet to add it.
   offered fails with `"UnknownChain"`.
 - **A refusal changes nothing.** Whether the user refuses to switch or to add the chain, the
   failure is `SignerRejected` and the state is as it was.
-- **It waits for a reconnection.** While the state is `reconnecting` and
+- **It waits for a reconnection.** While
   [`reconnect`](/reference/connection/connect/#reconnect) runs, it waits for it to end.
 - **The chain of your program does not move.** Reads still go to the node of your
   [`Transport`](/reference/transport/). To read on the wallet's chain, write

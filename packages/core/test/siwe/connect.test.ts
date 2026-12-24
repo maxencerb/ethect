@@ -493,7 +493,8 @@ describe("Siwe.connect, given up half way", () => {
       const signed = yield* Siwe.connect(other(), fields);
       yield* turn;
       assert.isTrue(interrupted(click));
-      assert.deepStrictEqual(events, ["personal_sign", "cancel"]);
+      // it was connected: the wallet that takes its place ends that
+      assert.deepStrictEqual(events, ["personal_sign", "cancel", "disconnect"]);
       assert.strictEqual(signed.signature, ofPersonalSign);
       assert.deepInclude(yield* Connection.get, { status: "connected", wallet: "other" });
     }).pipe(app(), node()),
@@ -545,7 +546,8 @@ describe("Siwe.connect, given up half way", () => {
         yield* Fiber.interrupt(click);
         yield* Connection.connect(other());
         yield* turn;
-        assert.deepStrictEqual(events, []);
+        // one that was connected ends its connection then, and shows nothing to take away
+        assert.notInclude(events, "cancel");
       }
     }).pipe(app(), node()),
   );
