@@ -5,11 +5,9 @@
 import { Context, Data, Effect, Layer, type Scope } from "effect";
 
 /** The browser did not let the page open a window. A click lets it. */
-export class PopupRefused extends Data.TaggedError("PopupRefused")<{
+export class Refused extends Data.TaggedError("PopupRefused")<{
   readonly message: string;
 }> {}
-
-export { PopupRefused as Refused };
 
 /** A window that was opened. The scope it was opened in closes it. */
 export interface Page {
@@ -34,7 +32,7 @@ export class Popup extends Context.Service<
     readonly open: (
       url: URL,
       receive: (message: unknown) => void,
-    ) => Effect.Effect<Page, PopupRefused, Scope.Scope>;
+    ) => Effect.Effect<Page, Refused, Scope.Scope>;
   }
 >()("@ethect/core/coinbase/Popup") {}
 
@@ -48,7 +46,7 @@ export const browser: Layer.Layer<Popup> = Layer.sync(Popup)(() => ({
     Effect.gen(function* () {
       const page = globalThis.window as Window | undefined;
       if (page === undefined) {
-        return yield* new PopupRefused({ message: "There is no browser here to open a popup" });
+        return yield* new Refused({ message: "There is no browser here to open a popup" });
       }
       const popup = yield* Effect.acquireRelease(
         Effect.suspend(() => {
@@ -61,9 +59,7 @@ export const browser: Layer.Layer<Popup> = Layer.sync(Popup)(() => ({
             `width=${WIDTH}, height=${HEIGHT}, left=${left}, top=${top}`,
           );
           return opened === null
-            ? Effect.fail(
-                new PopupRefused({ message: "The browser blocked the popup of the wallet" }),
-              )
+            ? Effect.fail(new Refused({ message: "The browser blocked the popup of the wallet" }))
             : Effect.succeed(opened);
         }),
         (opened) => Effect.sync(() => opened.close()),
