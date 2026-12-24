@@ -6,7 +6,7 @@
  *   the operation deploys its account, and there is code there already: the
  *   entry point refuses it (AA10) for as long as there is                      → over
  * eth_getLogs(UserOperationEvent, sender)   used by this operation             → ran, and where
- *                                           used by another one                → over
+ *                                           used by another one                → over, and where
  *                                           used, and nobody says by whom      → open
  *                                           refused, or not answered           → open
  * ```
@@ -47,8 +47,11 @@ export interface Given {
 export type Fate =
   /** `seen`: its nonce is used, and no block up to that one says by whom. */
   | { readonly _tag: "open"; readonly seen?: bigint }
-  /** `spent`: another operation used its nonce. If not, the bundler may still hold this one. */
-  | { readonly _tag: "over"; readonly spent: boolean }
+  /**
+   * `by`: the transaction of the operation that used its nonce. None when its nonce is free: the
+   * bundler may still hold this one.
+   */
+  | { readonly _tag: "over"; readonly by?: Hash.Hash }
   | { readonly _tag: "ran"; readonly transaction: Hash.Hash };
 
 const open: Fate = { _tag: "open" };
@@ -85,13 +88,15 @@ const usedBy = (
     ),
     (logs) => {
       // a node may still have the logs of a block that a reorganization took away
-      const used = logs.filter(
-        ({ data, removed, transactionHash }) =>
-          removed !== true && transactionHash !== null && nonceIn(data) === nonce,
+      const used = logs.flatMap(({ data, removed, topics, transactionHash: transaction }) =>
+        removed !== true && transaction !== null && nonceIn(data) === nonce
+          ? [{ transaction, isOwn: topics[1] === hash }]
+          : [],
       );
-      const own = used.find(({ topics }) => topics[1] === hash)?.transactionHash;
-      if (own) return { _tag: "ran", transaction: own };
-      return used.length === 0 ? undefined : { _tag: "over", spent: true };
+      const own = used.find(({ isOwn }) => isOwn);
+      if (own !== undefined) return { _tag: "ran", transaction: own.transaction };
+      const [other] = used;
+      return other && { _tag: "over", by: other.transaction };
     },
   );
 
@@ -109,7 +114,7 @@ export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Tra
       ],
       { concurrency: "unbounded" },
     );
-    if (next <= nonce) return isThere ? { _tag: "over", spent: false } : open;
+    if (next <= nonce) return isThere ? { _tag: "over" } : open;
     return yield* Effect.gen(function* () {
       // read before the logs: they have every block up to that one
       const seen = at ?? (yield* ask(blockNumber()));

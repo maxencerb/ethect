@@ -15,6 +15,12 @@
  *     another one, or none               a reorg took it, or the node that gave the receipt is
  *                                        behind it. That receipt is forgotten, and the wait goes on.
  *                                        At 3 looks in a row, and for a minute → a TransportError
+ *
+ * a signer names what took the place of a handle's calls
+ *   its receipt                          eth_getTransactionReceipt. None: it proves nothing
+ *     as deep as asked, and its block    → those calls are over
+ *     is the one of the chain
+ *     otherwise                          the wait goes on
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
@@ -28,7 +34,9 @@ import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
+import * as Receipts from "./receipts.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
@@ -87,5 +95,22 @@ export const proven: (
       if (isSure(misplaced, waited, UNREAD)) return Effect.fail(elsewhere(tx.receipt));
       return Effect.succeed({ ...tx, receipt: undefined, settled: false, fresh: false, misplaced });
     });
+  },
+);
+
+/**
+ * Whether a transaction is in the chain, as deep as asked. `undefined` when the node has no receipt
+ * of it.
+ */
+export const isSettled: (
+  hash: Hash.Hash,
+  confirmations: Confirmations,
+) => Effect.Effect<boolean | undefined, Error, Transport> = Effect.fnUntraced(
+  function* (hash, confirmations) {
+    const receipt = yield* Receipts.of(hash);
+    if (receipt === undefined) return undefined;
+    if (!isDeep(confirmations, receipt, yield* reachOf(confirmations))) return false;
+    const block = yield* ask(getBlockByNumber(receipt.blockNumber, false));
+    return block?.hash === receipt.blockHash;
   },
 );

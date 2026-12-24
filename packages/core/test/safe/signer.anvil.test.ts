@@ -18,7 +18,7 @@ import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
-import { ANVIL, quickly } from "../tx/kit.ts";
+import { ANVIL, onceReplaced, quickly } from "../tx/kit.ts";
 import {
   alice,
   as,
@@ -184,14 +184,17 @@ anvil("Safe.signer", (it) => {
           ({ safeTxHash }) => safeTxHash === said(instead).safeTxHash,
         );
         const signed = yield* Safe.sign(found!).pipe(as(bob));
-        yield* Effect.flatMap(Safe.execute(signed).pipe(as(bob)), (pending) =>
+        const [executed] = yield* Effect.flatMap(Safe.execute(signed).pipe(as(bob)), (pending) =>
           Tx.wait(pending).pipe(as(bob)),
         );
         yield* Tx.wait(instead);
         yield* Anvil.mine(10);
         expect(yield* Safe.status(first)).toMatchObject({ _tag: "Replaced" });
-        const ended = yield* Effect.flip(Tx.wait(first));
-        expect(ended._tag).toBe("TxDropped");
+        const ended = yield* onceReplaced(Effect.flip(Tx.wait(first)));
+        expect(ended).toMatchObject({
+          _tag: "TxDropped",
+          replacedBy: executed!.transactionHash,
+        });
       }).pipe(Effect.provide(safeOf(safe, alice)));
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(2n);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),

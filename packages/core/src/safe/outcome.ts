@@ -59,7 +59,8 @@ export type Outcome =
     }
   | { readonly _tag: "Executed"; readonly hash: Hash.Hash }
   | Undone
-  | { readonly _tag: "Replaced" };
+  /** `by`: the transaction that executed another one at its nonce. */
+  | { readonly _tag: "Replaced"; readonly by: Hash.Hash };
 
 type Asked = Effect.Effect<Outcome, SafeError | Transport.Error, Reads>;
 
@@ -120,7 +121,7 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
   return counted.length === now.nonce - since.nonce &&
     taker !== undefined &&
     now.block - taker.block >= SETTLED
-    ? { _tag: "Replaced" }
+    ? { _tag: "Replaced", by: taker.outcome.hash }
     : open;
 });
 

@@ -17,7 +17,8 @@ import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
-import { eventually } from "../tx/kit.ts";
+import * as Chain from "../harness/chain.ts";
+import { aheadOfTime, eventually, onceReplaced, quickly } from "../tx/kit.ts";
 import { chain } from "./delegated.ts";
 import {
   between,
@@ -184,15 +185,26 @@ anvil("The first operation of an account", (it) => {
         assert.strictEqual((yield* Effect.flip(Fiber.join(bad)))._tag, "TxReverted");
         const good = yield* Fiber.join(behind);
         assert(good._tag === "Handle");
-        const third = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
+        const clock = aheadOfTime();
+        const third = yield* Tx.submit(Token(token).transfer(bob, 1n)).pipe(
+          quickly,
+          clock.provide,
+          Effect.forkChild,
+        );
         yield* lookedFor(good);
         // another program deploys the account, on a lane of its own
         const There = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 9n }).pipe(
           Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
         );
         yield* Tx.send(giving(token, me, 0n)).pipe(Effect.provide(There));
-        const next = yield* Fiber.join(third);
-        assert.strictEqual((yield* Effect.flip(Tx.wait(good)))._tag, "TxDropped");
+        // the first one is looked at again at each block, until it was dropped for long enough
+        const blocks = Effect.sleep("50 millis").pipe(
+          Effect.andThen(clock.skip(5_000)),
+          Effect.andThen(Chain.mine()),
+          Effect.forever,
+        );
+        const next = yield* Effect.raceFirst(Fiber.join(third), blocks);
+        assert.strictEqual((yield* onceReplaced(Effect.flip(Tx.wait(good))))._tag, "TxDropped");
         yield* TestBundler.bundle;
         yield* Tx.wait(next);
       }).pipe(Effect.provide(Mine()), provide, held.provide);

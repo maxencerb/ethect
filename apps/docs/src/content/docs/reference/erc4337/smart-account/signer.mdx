@@ -123,7 +123,9 @@ sent by both can be the same operation, which runs once.
   operation, `gas` is the limit of its calls. Any other is refused. Give a list of them, one for
   each call, and `Tx.send` sends one operation per call.
 - **An operation is `dropped` on a proof**: the chain shows that another one used its nonce, or
-  deployed its account, so it can never run.
+  deployed its account, so it can never run. For a used nonce, `TxDropped` has the transaction of the
+  other one in `replacedBy`, and comes once that is as deep as `confirmations`. For an account that
+  was deployed there is none to name, and it comes after 15 seconds.
 - **One that the bundler lost ends the wait with [`TxLost`](/reference/tx/failures/#txlost)**, reason
   `UnknownBatch`, once the bundler has not known it for two minutes. It may still run: look at the
   balance before you send again. While the bundler has it, the wait goes on, as for a transaction.
@@ -192,7 +194,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     <Case when="none, or no answer">
       <Request to="node" method="eth_call">is its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it is: up to which block the logs are read. The next look starts 64 blocks below it</Request>
-      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`. A node that refuses says nothing</Request>
+      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`, with the transaction of that one. A node that refuses says nothing</Request>
       <Request to="node" method="eth_getCode">if not, for one that deploys its account: when another one did, it is `dropped`</Request>
     </Case>
     <Case when="the chain says nothing of it either">
