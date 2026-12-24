@@ -7,7 +7,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { Alice, alice, bob, type Sent, transactions } from "../signer/local/kit.ts";
-import { afterwards, aLook, quickly } from "./kit.ts";
+import { afterwards, aLook, eventually, quickly } from "./kit.ts";
 
 const gwei = 10n ** 9n;
 
@@ -302,6 +302,27 @@ anvil("Tx.wait: one of several at a nonce", (it) => {
       assert.isUndefined(waiting.pollUnsafe());
       yield* Chain.mine();
       yield* says(which, winner, Fiber.join(waiting));
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a reorg takes the cancellation back, and the payment is mined: it is paid", () =>
+    Effect.gen(function* () {
+      const first = yield* pays(5n);
+      const [paid] = first.hashes as [Hash.Hash];
+      const raw = (yield* Eth.getRawTransactionByHash(paid))!;
+      const last = yield* Tx.cancel(first);
+      yield* Chain.mine();
+      // a wait of another program: the signer of this one would send the cancellation again
+      const requests = Counting.make();
+      const waiting = yield* Effect.forkChild(
+        Tx.wait(last, { confirmations: 3 }).pipe(requests.provide, quickly),
+      );
+      yield* eventually(() => requests.count("eth_getTransactionByHash") > 0);
+      yield* Chain.reorg(1);
+      yield* Eth.sendRawTransaction(raw);
+      yield* Chain.mine(3);
+      const [receipt] = yield* Fiber.join(waiting);
+      assert.strictEqual(receipt?.transactionHash, paid);
     }).pipe(Effect.provide(Alice)),
   );
 });

@@ -36,6 +36,20 @@ const withContents: Tx.Transactions = {
   chainId: 1,
 };
 
+/** After a speed-up of the first one. The second one deploys: it has no target. */
+const replaced: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa"), hashOf("bb")],
+  others: [[hashOf("cc")], []],
+  nonces: [7, 8],
+  calls: [
+    { to: alice, data: "0x01", value: 10n ** 18n },
+    { to: undefined, data: "0x6001", value: 0n },
+  ],
+  from: alice,
+  chainId: 1,
+};
+
 /** What a wallet gives for one call: the hash, and nothing it does not know. */
 const ofAWallet: Tx.Transactions = {
   _tag: "Transactions",
@@ -102,6 +116,11 @@ const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
     `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"nonces":[7,8],"contents":["${hashOf("dd")}","${hashOf("ee")}"],"from":"${ALICE}","chainId":1}`,
   ],
   [
+    "with what was sent last, and what it replaced",
+    replaced,
+    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"others":[["${CC}"],[]],"nonces":[7,8],"calls":[{"to":"${ALICE}","data":"0x01","value":"0xde0b6b3a7640000"},{"to":null,"data":"0x6001","value":"0x0"}],"from":"${ALICE}","chainId":1}`,
+  ],
+  [
     "of a wallet, with neither",
     ofAWallet,
     `{"_tag":"Transactions","hashes":["${CC}"],"from":"${ALICE}","chainId":8453}`,
@@ -118,6 +137,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     ["of a key, with what each transaction went out with", ofAKey],
     ["of a wallet, which says the hash alone", ofAWallet],
     ["with what each transaction does", withContents],
+    ["with what was sent last, and what it replaced", replaced],
     ["that is a handle", handle],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {

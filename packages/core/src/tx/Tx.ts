@@ -258,7 +258,7 @@ export declare namespace pendingSchema {
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
         readonly contents?: ReadonlyArray<string> | undefined;
-        readonly calls?: ReadonlyArray<Call> | undefined;
+        readonly calls?: ReadonlyArray<EncodedCall> | undefined;
         readonly from: string;
         readonly chainId: number;
       }
@@ -270,7 +270,7 @@ export declare namespace pendingSchema {
         readonly chainId: number;
       };
   /** A call as it was signed, as JSON data. `to` is `null` for one that deploys. */
-  interface Call {
+  interface EncodedCall {
     readonly to: string | null;
     readonly data: string;
     readonly value: string;

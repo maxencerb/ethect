@@ -1,8 +1,13 @@
 /** A node a test writes, for what a real one does not do on demand: it counts late, it forgets. */
 import { Effect, Logger } from "effect";
 import { keccak256, parseTransaction } from "viem";
-import { type Hex, RpcError, Transport, type Tx } from "../../../src/index.ts";
+import { type Hex, RpcError, Transport, TransportError, type Tx } from "../../../src/index.ts";
 import { alice, bob, pay, sent } from "./kit.ts";
+
+const unreachable = new TransportError.TransportError({
+  reason: { _tag: "Unreachable" },
+  message: "The node could not be reached",
+});
 
 const refusal = (message: string) => RpcError.fromWire({ code: -32000, message });
 
@@ -41,6 +46,8 @@ export const pool = () => {
     /** The gas it measures, whatever is asked, and its gas price: it has none unless it is set. */
     gas: "0x5208",
     price: undefined as Hex.Hex | undefined,
+    /** Whether what is sent gets no answer. The node may have it all the same. */
+    silent: false,
   };
   const count = () => {
     let next = 0;
@@ -60,6 +67,10 @@ export const pool = () => {
         late(() => undefined, state.answersIn),
         refusing,
       );
+    }
+    if (state.silent) {
+      has.set(nonceOf(raw), raw);
+      return Effect.fail(unreachable);
     }
     if (has.get(nonceOf(raw)) === raw) return Effect.fail(refusal("already known"));
     has.set(nonceOf(raw), raw);

@@ -110,20 +110,11 @@ const after = (
   };
 };
 
-type Replace = (
-  pending: Pending,
-  options?: ReplaceOptions,
-) => Effect.Effect<
-  Transactions,
-  SignerRejected | TxUnsupported | TxPartial | SignerError | Transport.Error,
-  Sender | Transport.Transport
->;
-
 /** Sends `insteadOf` each transaction something else at its nonce, in the order given. */
 const replacing = (
   ordered: (places: ReadonlyArray<Placed>) => ReadonlyArray<Placed>,
   insteadOf: (place: Placed, pending: Transactions) => Omit<Instead, "fields">,
-): Replace =>
+): typeof speedUp =>
   Effect.fnUntraced(function* (pending, options = {}) {
     const signer = yield* Sender;
     const places = pending._tag === "Transactions" ? placesOf(pending) : undefined;
@@ -175,7 +166,14 @@ const replacing = (
  * Each fee is an eighth higher, or what the node suggests now if that is more. After a
  * {@link cancel}, it is the cancellation that is sped up.
  */
-export const speedUp: Replace = replacing(
+export const speedUp: (
+  pending: Pending,
+  options?: ReplaceOptions,
+) => Effect.Effect<
+  Transactions,
+  SignerRejected | TxUnsupported | TxPartial | SignerError | Transport.Error,
+  Sender | Transport.Transport
+> = replacing(
   (places) => places,
   ({ call }) => ({ call, replaces: [contentOf(call)] }),
 );
@@ -185,7 +183,14 @@ export const speedUp: Replace = replacing(
  * the pending it gives says which one was mined. It gives the receipts of the calls, or fails with
  * `Tx.Dropped`, reason `"cancelled"`.
  */
-export const cancel: Replace = replacing(
+export const cancel: (
+  pending: Pending,
+  options?: ReplaceOptions,
+) => Effect.Effect<
+  Transactions,
+  SignerRejected | TxUnsupported | TxPartial | SignerError | Transport.Error,
+  Sender | Transport.Transport
+> = replacing(
   (places) => places.toReversed(),
   ({ call, content }, { from }) => {
     // The one place that says what a cancellation is: a wait knows it by `isCancellation`.

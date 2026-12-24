@@ -1,0 +1,367 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { keccak256, parseTransaction } from "viem";
+import { type Hex, Signer, Tx } from "../../src/index.ts";
+import * as Lookout from "../../src/internal/lookout.ts";
+import type { Market } from "../../src/signer/local/fees.ts";
+import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
+import { Alice, alice, ANVIL, bob, pay, sent } from "../signer/local/kit.ts";
+import { pool, send, set, valueOf } from "../signer/local/pool.ts";
+import { onChain, scripted } from "./kit.ts";
+
+/** Fees high enough that nothing is asked of the node. */
+const fees = { maxFeePerGas: 10n ** 12n, maxPriorityFeePerGas: 10n ** 11n };
+
+const underpriced = "replacement transaction underpriced";
+
+const isEmpty = (raw: Hex.Hex) => {
+  const { to, value = 0n, data = "0x" } = parseTransaction(raw);
+  return to?.toLowerCase() === alice.address && value === 0n && data === "0x";
+};
+
+/** The look a wait has done at each head, ten seconds after the last one. */
+const looks = Effect.gen(function* () {
+  yield* TestClock.adjust("10 seconds");
+  yield* Lookout.look(alice.address);
+  yield* TestClock.adjust("5 seconds");
+});
+
+/** Runs an effect on a scripted node, with alice's key. */
+const on = <A, E>(
+  body: (node: ReturnType<typeof pool>) => Effect.Effect<A, E, any>,
+): Effect.Effect<A, E> => {
+  const node = pool();
+  return body(node).pipe(Effect.provide(Alice), node.provide) as Effect.Effect<A, E>;
+};
+
+describe("Tx.cancel: the payment never goes out again", () => {
+  it.effect("the node forgets the cancellation: the next send sends that one again", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        yield* Tx.cancel(first, { fees });
+        assert.isTrue(isEmpty(node.has.get(0)!));
+        node.forget(0);
+        yield* TestClock.adjust("10 seconds");
+        yield* Effect.andThen(send(set, 1n), TestClock.adjust("5 seconds"));
+        assert.isTrue(isEmpty(node.has.get(0)!));
+        assert.strictEqual(node.sends.filter((raw) => valueOf(raw) === 7n).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("mined, and taken back by a reorg: the cancellation goes again", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        const { others } = yield* Tx.cancel(first, { fees });
+        const [[by]] = others as [[Hex.Hex]];
+        // what a wait tells the signer at its end
+        const over = { hash: first.hashes[0]!, nonce: 0, became: "outrun", by } as const;
+        yield* Lookout.tell(over, alice.address);
+        node.forget(0);
+        yield* looks;
+        assert.isTrue(isEmpty(node.has.get(0)!));
+      }),
+    ),
+  );
+
+  it.effect("refused: the payment is kept as it was", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.state.refuses = (raw) => (isEmpty(raw) ? underpriced : undefined);
+        const error = yield* Effect.flip(Tx.cancel(first, { fees }));
+        assert(error._tag === "SignerError");
+        assert.strictEqual(error.reason, "ReplacementUnderpriced");
+        node.forget(0);
+        yield* looks;
+        assert.strictEqual(valueOf(node.has.get(0)!), 7n);
+      }),
+    ),
+  );
+
+  it.effect.each(["the cancellation", "the raise"] as const)(
+    "both buttons at once, %s first: it is cancelled",
+    (which) =>
+      on((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          node.state.answersIn = 100;
+          const cancel = Tx.cancel(first, { fees });
+          const speedUp = Tx.speedUp(first, { fees: { ...fees, maxFeePerGas: 2n * 10n ** 12n } });
+          const isFirst = which === "the cancellation";
+          const both = yield* Effect.forkChild(
+            Effect.all(isFirst ? [cancel, speedUp] : [speedUp, cancel], {
+              concurrency: "unbounded",
+            }),
+          );
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.join(both);
+          assert.isTrue(isEmpty(node.sends.at(-1)!));
+          // after the cancellation, the raise is not even signed
+          assert.strictEqual(node.sends.length, isFirst ? 2 : 3);
+          assert.isTrue(isEmpty(node.has.get(0)!));
+        }),
+      ),
+  );
+});
+
+describe("Tx.speedUp and Tx.cancel: an answer that is lost", () => {
+  it.effect.each([
+    ["speedUp", Tx.speedUp],
+    ["cancel", Tx.cancel],
+  ] as const)("%s: no failure, and the pending has both hashes", ([name, how]) =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        const [paid] = first.hashes;
+        node.state.silent = true;
+        const replacing = yield* Effect.forkChild(how(first, { fees }));
+        yield* TestClock.adjust("3 minutes");
+        const next = yield* Fiber.join(replacing);
+        const hash = keccak256(node.sends.at(-1)!);
+        assert.notStrictEqual(hash, paid);
+        const [last, other] = name === "speedUp" ? [hash, paid] : [paid, hash];
+        assert.deepStrictEqual(next.hashes, [last!]);
+        assert.deepStrictEqual(next.others, [[other!]]);
+        // the node is back, with nothing: what goes again is what was sent last
+        node.state.silent = false;
+        node.forget(0);
+        yield* looks;
+        assert.strictEqual(keccak256(node.has.get(0)!), hash);
+      }),
+    ),
+  );
+});
+
+describe("Tx.speedUp: a payment that is over", () => {
+  it.effect("lost, and another payment has its nonce: that one is left alone", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.forget(0);
+        const [hash] = first.hashes;
+        yield* Lookout.tell({ hash: hash!, nonce: 0, became: "lost" }, alice.address);
+        const second = yield* send(set, 3n);
+        assert.deepStrictEqual(second.nonces, [0]);
+        assert.strictEqual(yield* Tx.speedUp(first, { fees }), first);
+        assert.strictEqual(yield* Tx.cancel(first, { fees }), first);
+        assert.deepStrictEqual(node.paid(), [3n]);
+        assert.strictEqual(node.sends.length, 2);
+      }),
+    ),
+  );
+
+  it.effect("lost, and nothing has its nonce: it goes there, and no other send does", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.forget(0);
+        yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+        node.state.answersIn = 100;
+        const both = yield* Effect.forkChild(
+          Effect.all([Tx.speedUp(first, { fees }), send(set, 3n)], { concurrency: "unbounded" }),
+        );
+        yield* TestClock.adjust("5 seconds");
+        const [raised, other] = yield* Fiber.join(both);
+        assert.deepStrictEqual([raised.nonces, other.nonces], [[0], [1]]);
+        assert.deepStrictEqual(node.paid(), [7n, 3n]);
+      }),
+    ),
+  );
+
+  it.effect("the nonce is used: nothing is sent, whatever the words of the node", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const first = yield* send(set, 7n);
+        node.state.refuses = () => "nonce too low: next nonce 1, tx nonce 0";
+        assert.strictEqual(yield* Tx.speedUp(first, { fees }), first);
+        assert.strictEqual(yield* Tx.cancel(first, { fees }), first);
+      }),
+    ),
+  );
+});
+
+describe("Tx.speedUp and Tx.cancel of a list", () => {
+  it.effect("stopped half way: what was replaced is in the failure, and no call is left", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n), pay(bob.address, 3n)];
+        const first = yield* sent(alice.address, calls, { fields: set });
+        node.state.count = 0;
+        node.state.refuses = (raw) => (parseTransaction(raw).nonce === 1 ? underpriced : undefined);
+        const error = yield* Effect.flip(Tx.cancel(first, { fees }));
+        assert(error._tag === "TxPartial");
+        assert.deepStrictEqual(
+          error.sent.others?.map((others) => others.length),
+          [0, 0, 1],
+        );
+        assert.deepStrictEqual(error.sent.hashes, first.hashes);
+        // whoever sends the calls from there on sends nothing twice
+        assert.deepStrictEqual(calls.slice(error.failedAt), []);
+        assert.strictEqual(error.cause._tag, "SignerError");
+        assert.include(error.message, "Some of the transactions were replaced, and one was not");
+      }),
+    ),
+  );
+
+  it.effect("the first one refused: nothing was replaced, and it fails as it would alone", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        const first = yield* sent(alice.address, calls, { fields: set });
+        node.state.count = 0;
+        node.state.refuses = () => underpriced;
+        const error = yield* Effect.flip(Tx.speedUp(first, { fees }));
+        assert.strictEqual(error._tag, "SignerError");
+      }),
+    ),
+  );
+});
+
+describe("Tx.speedUp and Tx.cancel: who can", () => {
+  const whole: Tx.Transactions = {
+    _tag: "Transactions",
+    hashes: [`0x${"aa".repeat(32)}`],
+    nonces: [4],
+    fields: [{ nonce: 4, gas: 21_000n, gasPrice: 8n }],
+    calls: [pay(bob.address)],
+    from: alice.address,
+    chainId: ANVIL,
+  };
+
+  it.effect("a signer that does not say it can is asked nothing", () =>
+    Effect.gen(function* () {
+      const signer = scripted({ account: alice.address });
+      const { calls: _, ...noCalls } = whole;
+      const { fields: __, ...noFields } = whole;
+      const able = scripted({ replace: () => Effect.die("asked") });
+      const cases = [
+        [whole, signer],
+        [noCalls, able],
+        [noFields, able],
+        [{ ...whole, fields: [{ nonce: 4, gasPrice: 8n }] }, able],
+      ] as const;
+      for (const [pending, { provide }] of cases) {
+        const error = yield* Effect.flip(Tx.speedUp(pending).pipe(provide));
+        assert.instanceOf(error, Tx.Unsupported);
+        assert.strictEqual(error.reason, "replacement");
+      }
+    }).pipe(onChain(ANVIL)),
+  );
+
+  it.effect("a signer of your own says it with `replace`: it is given all it needs", () =>
+    Effect.gen(function* () {
+      const asked: Array<Parameters<NonNullable<Signer.Sender["Service"]["replace"]>>[0]> = [];
+      const hash = `0x${"bb".repeat(32)}` as const;
+      const signer = scripted({
+        replace: (request) => Effect.sync(() => (asked.push(request), hash)),
+      });
+      const next = yield* Tx.speedUp(whole, { fees: { gasPrice: 9n } }).pipe(signer.provide);
+      assert.deepStrictEqual([next.hashes, next.others], [[hash], [whole.hashes]]);
+      assert.deepInclude(asked[0], {
+        call: whole.calls![0]!,
+        from: alice.address,
+        chainId: ANVIL,
+        fields: { nonce: 4, gas: 21_000n, gasPrice: 9n },
+      });
+      // the same bytes again: nothing changed
+      const same = scripted({ replace: () => Effect.succeed(whole.hashes[0]!) });
+      assert.strictEqual(yield* Tx.speedUp(whole, { fees: {} }).pipe(same.provide), whole);
+    }).pipe(onChain(ANVIL)),
+  );
+});
+
+describe("the fees of a replacement", () => {
+  const gwei = 10n ** 9n;
+
+  /** What each client asks of a replacement: its source, read in December 2026. */
+  const tenth = (old: bigint, next: bigint) => next > old && next * 10n >= old * 11n;
+  const clients = {
+    // core/txpool/legacypool/list.go, Add
+    geth: tenth,
+    // crates/transaction-pool/src/config.rs: rounded up
+    reth: tenth,
+    // txnprovider/txpool/pool_replacement.go
+    erigon: tenth,
+    // TxPool/Comparison/CompareReplacedTxByFee.cs: a tenth that rounds to 0 is refused
+    nethermind: (old: bigint, next: bigint) => next - old >= old / 10n && next > old,
+  };
+  const small = Array.from({ length: 200 }, (_, index) => BigInt(index));
+  const olds = [...small, gwei - 1n, gwei, 37n * gwei + 3n, 10n ** 14n + 7n];
+
+  it.each(Object.entries(clients))(
+    "%s takes an eighth more, however small the fee is",
+    (_, takes) => {
+      for (const old of olds) assert.isTrue(takes(old, higher(old)), `${old}`);
+    },
+  );
+
+  it("the lowest one is a tenth more, and never what every client would not take", () => {
+    for (const old of olds) {
+      assert.isTrue(tenth(old, lowest(old)), `${old}`);
+      assert.isFalse(tenth(old, lowest(old) - 1n), `${old}`);
+      assert.isTrue(lowest(old) <= higher(old), `${old}`);
+    }
+  });
+
+  const market = (base: bigint, tip: bigint, price = base + tip): Market => ({
+    base: Effect.succeed(base),
+    tip: Effect.succeed(tip),
+    price: Effect.succeed(price),
+  });
+  const silent: Market = {
+    base: Effect.die("asked"),
+    tip: Effect.die("asked"),
+    price: Effect.die("asked"),
+  };
+  const was = { maxFeePerGas: 80n, maxPriorityFeePerGas: 8n };
+
+  it.effect.each([
+    ["an eighth more", was, {}, market(1n, 1n), [91n, 10n]],
+    ["what the node suggests, when that is more", was, {}, market(100n, 20n), [220n, 20n]],
+    ["each on its own", was, {}, market(10n, 30n), [91n, 30n]],
+    ["the limit, and a tip under it", was, { limit: 90n }, market(100n, 95n), [90n, 90n]],
+    ["a limit that is not reached", was, { limit: 91n }, market(1n, 1n), [91n, 10n]],
+    ["the lowest limit there is", was, { limit: 88n }, market(1n, 1n), [88n, 10n]],
+    [
+      "both given",
+      was,
+      { fees: { maxFeePerGas: 81n, maxPriorityFeePerGas: 9n } },
+      silent,
+      [81n, 9n],
+    ],
+    ["the cap given", was, { fees: { maxFeePerGas: 200n } }, silent, [200n, 10n]],
+    ["a cap given under the tip", was, { fees: { maxFeePerGas: 9n } }, silent, [9n, 9n]],
+    ["the tip given", was, { fees: { maxPriorityFeePerGas: 95n } }, silent, [95n, 95n]],
+    ["a gas price given, for both", was, { fees: { gasPrice: 99n } }, silent, [99n, 99n]],
+    ["given, and over the limit", was, { fees: { gasPrice: 99n }, limit: 92n }, silent, [92n, 92n]],
+  ] as const)("%s", ([, old, options, node, [maxFeePerGas, maxPriorityFeePerGas]]) =>
+    Effect.gen(function* () {
+      const next = yield* raise(old, options, node);
+      assert.deepStrictEqual(next, { maxFeePerGas, maxPriorityFeePerGas });
+    }).pipe(onChain(1)),
+  );
+
+  it.effect.each([
+    ["an eighth more", {}, market(1n, 1n), 91n],
+    ["what the node suggests", {}, market(1n, 1n, 400n), 400n],
+    ["given", { fees: { gasPrice: 100n } }, silent, 100n],
+    ["given as a cap", { fees: { maxFeePerGas: 100n } }, silent, 100n],
+  ] as const)("of a gas price: %s", ([, options, node, gasPrice]) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* raise({ gasPrice: 80n }, options, node), { gasPrice });
+    }).pipe(onChain(1)),
+  );
+
+  it.effect("a limit under a tenth more: refused here, as the node would", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(raise(was, { limit: 87n }, market(1n, 1n)));
+      assert(error._tag === "SignerError");
+      assert.strictEqual(error.reason, "ReplacementUnderpriced");
+      assert.include(error.message, "88 wei a unit of gas or more, and the limit is 87");
+    }).pipe(onChain(1)),
+  );
+});

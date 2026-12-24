@@ -273,6 +273,28 @@ expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
 expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
 export const again = (sent: Tx.Fields) => Tx.submit(deposit, { fields: sent });
 
+// --- speedUp and cancel: in the place of what is not mined yet --------------------------------
+export const faster = Tx.speedUp(transactions);
+expectType<
+  Same<
+    typeof faster,
+    Effect.Effect<
+      Tx.Transactions,
+      Signer.Rejected | Tx.Unsupported | Tx.Partial | Signer.Error | Node,
+      Env
+    >
+  >
+>();
+expectType<Same<typeof Tx.cancel, typeof Tx.speedUp>>();
+// what was stored, whoever sent it: a pending of a wallet is refused as it runs
+export const button = Effect.flatMap(Effect.fromOption(stored), (pending) => Tx.cancel(pending));
+Tx.speedUp(transactions, { limit: 200n * 10n ** 9n });
+Tx.speedUp(transactions, { fees: { maxFeePerGas: 90n, maxPriorityFeePerGas: 5n } });
+// @ts-expect-error the gas stays: only what is paid for it changes
+Tx.speedUp(transactions, { fees: { gas: 21_000n } });
+// @ts-expect-error a hash says neither its call nor its fees
+Tx.speedUp(hash);
+
 // --- receipt: where one transaction stands now, and nothing is waited for ----------------------
 export const now = Tx.receipt(hash);
 expectType<
