@@ -2,6 +2,7 @@ import { Effect, Schedule, Stream } from "effect";
 import {
   Abi,
   Address,
+  Amount,
   Block,
   Call,
   Connection,
@@ -11,7 +12,6 @@ import {
   Transport,
   Tx,
 } from "@ethect/core";
-import { show } from "./amounts.ts";
 
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 
@@ -83,15 +83,15 @@ const send = <A, E>(call: Call.Call<A, E>, say: (text: string) => void) =>
 export const wrap = (amount: bigint, say: (text: string) => void) =>
   Effect.gen(function* () {
     const { ether } = yield* balancesOf(yield* Signer.address);
-    if (amount > ether) return `You hold ${show(ether, DECIMALS)} ether only`;
+    if (amount > ether) return `You hold ${Amount.format(ether, DECIMALS)} ether only`;
     yield* send(Weth(WETH).deposit().pipe(Tx.value(amount)), say);
-    return `Wrapped ${show(amount, DECIMALS)} ether`;
+    return `Wrapped ${Amount.format(amount, DECIMALS)} ether`;
   });
 
 export const unwrap = (amount: bigint, say: (text: string) => void) =>
   Effect.gen(function* () {
     const { weth } = yield* balancesOf(yield* Signer.address);
-    if (amount > weth) return `You hold ${show(weth, DECIMALS)} wrapped ether only`;
+    if (amount > weth) return `You hold ${Amount.format(weth, DECIMALS)} wrapped ether only`;
     yield* send(Weth(WETH).withdraw(amount), say);
-    return `Unwrapped ${show(amount, DECIMALS)} ether`;
+    return `Unwrapped ${Amount.format(amount, DECIMALS)} ether`;
   });

@@ -1,12 +1,18 @@
 import { BigDecimal } from "effect";
-import { Address } from "@ethect/core";
-import { show } from "./amounts.ts";
+import { Address, Amount } from "@ethect/core";
 import type { Page } from "./page.ts";
 import type { Account, Holding } from "./portfolio.ts";
 import { priceKey } from "./prices.ts";
 
+/** Four digits after the point, or the first four of a small amount. Never rounded up. */
+const short = new Intl.NumberFormat("en", {
+  maximumFractionDigits: 4,
+  maximumSignificantDigits: 4,
+  roundingPriority: "morePrecision",
+  roundingMode: "trunc",
+});
 const amount = ({ units, decimals }: Holding) =>
-  decimals === undefined ? `${units} units` : show(units, decimals, 4);
+  decimals === undefined ? `${units} units` : short.format(Amount.format(units, decimals));
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 

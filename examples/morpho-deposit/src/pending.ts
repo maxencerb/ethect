@@ -1,5 +1,5 @@
 import { Effect, Option, Schedule, Schema } from "effect";
-import { Address, type Call, RpcError, Signer, TransportError, Tx } from "@ethect/core";
+import { Address, type Call, Signer, Tx } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 import { errors } from "./contracts.ts";
 
@@ -41,23 +41,16 @@ export type Progress =
 export type Tell = (progress: Progress) => void;
 
 /** Another wallet than the one that took the batch: it cannot say, and the batch may be mined. */
-export const isUnknown = (error: unknown) => {
-  if (!(error instanceof Signer.Error)) return false;
-  if (error.reason === "UnknownBatch") return true;
+export const isUnknown = (error: unknown) =>
+  error instanceof Signer.Error &&
   // Until a wallet that never heard of batches gives `UnknownBatch` too: it refuses the method.
-  return (
-    error.cause instanceof RpcError.RpcError &&
-    /^(MethodNotFound|MethodNotSupported|UnsupportedMethod)$/.test(error.cause.reason._tag)
-  );
-};
+  (error.reason === "UnknownBatch" || error.reason === "Unsupported");
 
 /** Failures that do not say whether a transaction counts: the user looks in their wallet. */
 export const isOpen = (error: unknown) => {
   if (error instanceof Tx.Dropped) return error.replacedBy === undefined;
-  if (!(error instanceof Signer.Error)) return error instanceof TransportError.TransportError;
-  // A wallet that refuses says so. One that is gone, or says nothing readable, may have sent it.
-  const isSilent = error.reason === "Unknown" && !(error.cause instanceof RpcError.RpcError);
-  return isSilent || error.reason === "Disconnected" || isUnknown(error);
+  if (!(error instanceof Signer.Error)) return false;
+  return error.reason === "Unknown" || error.reason === "Disconnected" || isUnknown(error);
 };
 
 /**

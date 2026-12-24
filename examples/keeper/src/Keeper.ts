@@ -1,5 +1,5 @@
 import { Data, Effect, Schedule, Stream } from "effect";
-import { Address, Block, Call, Erc20, Ev, Signer } from "@ethect/core";
+import { Address, Amount, Block, Call, Erc20, Ev, Signer } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { Alerts } from "./Alerts.ts";
 import { type DeliveryPolicy, makeDelivery } from "./deliver.ts";
@@ -67,22 +67,19 @@ export const run = Effect.fn("Keeper")(function* ({ market, delivery, minProfit 
     const underWay = yield* notes;
     const isUnderWay = (what: string) => underWay.some((note) => note.what === what);
     const accounts = [...borrowers].filter((borrower) => !isUnderWay(liquidationOf(borrower)));
-    const { price, totals, allowance, balance, positions } = yield* Effect.all(
-      {
-        price: Oracle(params.oracle).price(),
-        totals: morpho.market(market.id),
-        allowance: loan.allowance(me, market.morpho),
-        balance: loan.balanceOf(me),
-        positions: Call.all(accounts.map((borrower) => morpho.position(market.id, borrower))),
-      },
-      { concurrency: "unbounded" },
-    ).pipe(Call.block({ blockHash: head.hash }));
+    const { price, totals, allowance, balance, positions } = yield* Call.all({
+      price: Oracle(params.oracle).price(),
+      totals: morpho.market(market.id),
+      allowance: loan.allowance(me, market.morpho),
+      balance: loan.balanceOf(me),
+      positions: accounts.map((borrower) => morpho.position(market.id, borrower)),
+    }).pipe(Call.block({ blockHash: head.hash }));
     const baseFee = head.baseFeePerGas ?? 0n;
 
     // The market takes what is repaid from this wallet.
     if (allowance < 2n ** 128n) {
       if (isUnderWay(APPROVAL)) return;
-      const call = loan.approve(market.morpho, 2n ** 256n - 1n);
+      const call = loan.approve(market.morpho, Amount.maxUint256);
       return yield* start(APPROVAL, { call, repays: 0n }, baseFee);
     }
     if (price === 0n) {

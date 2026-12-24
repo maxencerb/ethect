@@ -52,11 +52,12 @@ export const inWords = (error: Failure): string => {
           return "Connect a wallet first";
         case "Unauthorized":
           return "Your wallet is on another account now. Try again";
+        case "InsufficientFunds":
+          return "You need some ether to pay for the gas";
+        case "RequestPending":
+          return "Your wallet has a request open. Answer it there, then try again";
         default:
-          // Until the library has a reason for it: most wallets say these words.
-          return /insufficient funds/i.test(error.message)
-            ? "You need some ether to pay for the gas"
-            : `Your wallet could not do it: ${error.message}`;
+          return `Your wallet could not do it: ${error.message}`;
       }
     case "TransportError":
     case "RpcError":

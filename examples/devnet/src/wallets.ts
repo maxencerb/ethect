@@ -10,17 +10,19 @@ export interface Announced {
   readonly id: string;
   readonly name: string;
   readonly account: string;
+  /** Whether it has `wallet_connect`, to connect and sign in with one prompt. */
+  readonly signIn: boolean;
 }
 
 /**
- * The two wallets of the devnet: one runs several calls as one transaction, the other has never
- * heard of it. They are made here, in Node, so a reload of the page forgets nothing of them. Each has
- * two accounts, and is on the first.
+ * The two wallets of the devnet: one runs several calls as one transaction, and connects and signs
+ * in with one prompt. The other has never heard of either. They are made here, in Node, so a reload
+ * of the page forgets nothing of them. Each has two accounts, and is on the first.
  */
 export const make = Effect.gen(function* () {
   const [alice, bob, carol, dave] = yield* Eth.accounts();
   return {
-    batching: yield* TestWallet.make({ accounts: [alice!, carol!] }),
+    batching: yield* TestWallet.make({ accounts: [alice!, carol!], signIn: true }),
     plain: yield* TestWallet.make({ accounts: [bob!, dave!], atomic: "none" }),
   };
 });
@@ -34,29 +36,10 @@ const names: Record<Id, string> = {
 
 const events = ["accountsChanged", "chainChanged", "connect", "disconnect"];
 
-interface Asked {
-  readonly method: string;
-  readonly params?: unknown;
-}
-
-// Until `TestWallet` gives gas a margin, as wallets do: a swap mined later may take a little more.
-const withMargin = async (provider: Wallets[Id]["provider"], asked: Asked): Promise<Asked> => {
-  if (asked.method !== "eth_sendTransaction") return asked;
-  const [sent] = asked.params as [object];
-  if ("gas" in sent) return asked;
-  return provider.request({ method: "eth_estimateGas", params: [sent] }).then(
-    (gas) => {
-      const more = (BigInt(gas as string) * 3n) / 2n;
-      return { ...asked, params: [{ ...sent, gas: `0x${more.toString(16)}` }] };
-    },
-    () => asked, // it would revert: the wallet says so itself
-  );
-};
-
 const body = async (request: IncomingMessage) => {
   let text = "";
   for await (const chunk of request) text += chunk;
-  return JSON.parse(text) as Asked;
+  return JSON.parse(text) as { readonly method: string; readonly params?: unknown };
 };
 
 /**
@@ -98,9 +81,7 @@ export const handler = (wallets: Wallets) => {
     const id = ids.find((id) => id === path);
     if (id !== undefined && request.method === "POST") {
       try {
-        const { provider } = wallets[id];
-        const asked = await withMargin(provider, await body(request));
-        return json({ result: await provider.request(asked) });
+        return json({ result: await wallets[id].provider.request(await body(request)) });
       } catch (error) {
         const { code, message, data } = error as { code: number; message: string; data?: unknown };
         return json({ error: { code, message, data } });
@@ -110,7 +91,7 @@ export const handler = (wallets: Wallets) => {
       const [account] = (await wallets[id].provider.request({ method: "eth_accounts" })) as [
         string,
       ];
-      return { id, name: names[id], account };
+      return { id, name: names[id], account, signIn: id === "batching" };
     });
     json(await Promise.all(announced));
   };

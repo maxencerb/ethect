@@ -95,14 +95,11 @@ const ODD = ["AbiError", "RevertReason", "RevertPanic", "RevertUnknown"] as cons
 
 /** One token, for every owner. */
 const readToken = (token: Address.Address, owners: ReadonlyArray<Address.Address>) =>
-  Effect.all(
-    {
-      symbol: symbolOf().at(token),
-      decimals: decimalsOf().at(token),
-      balances: Call.all(owners.map((owner) => Erc20(token).balanceOf(owner))),
-    },
-    together,
-  ).pipe(
+  Call.all({
+    symbol: symbolOf().at(token),
+    decimals: decimalsOf().at(token),
+    balances: owners.map((owner) => Erc20(token).balanceOf(owner)),
+  }).pipe(
     Effect.map(({ symbol, decimals, balances }) =>
       balances.map((units, i) => ({
         owner: owners[i]!,

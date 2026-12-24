@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { assert, layer } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Layer } from "effect";
-import { type Hex, Transport, TransportError } from "@ethect/core";
+import { Amount, type Hex, Transport, TransportError } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { eventually } from "@ethect/examples-devnet";
 import { Alerts } from "../src/Alerts.ts";
-import { node } from "../src/node.ts";
 import {
   ALICE,
   atRisk,
@@ -28,11 +27,9 @@ import {
   setUp,
 } from "./support.ts";
 
-const gwei = 10n ** 9n;
-
 /** A block with nothing in it: its base fee is over what the keeper has sent with. */
 const emptyBlock = Effect.gen(function* () {
-  yield* Anvil.setNextBlockBaseFeePerGas(50n * gwei);
+  yield* Anvil.setNextBlockBaseFeePerGas(50n * Amount.gwei);
   yield* Anvil.mine();
 });
 
@@ -54,7 +51,8 @@ const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
     message: "The answer was lost",
   });
   const network = Transport.layer(
-    node(anvil, httpUrl).pipe(
+    anvil.pipe(
+      Transport.http(httpUrl),
       Transport.wrap({
         request: (request, next) => {
           if (request.method !== "eth_sendRawTransaction") return next(request);

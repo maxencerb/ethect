@@ -10,6 +10,7 @@ const url = (window as { __wallets?: string }).__wallets ?? "/__wallets";
 
 const prompts: Record<string, string> = {
   eth_requestAccounts: "Connect to this site",
+  wallet_connect: "Connect and sign in",
   eth_sendTransaction: "Send a transaction",
   wallet_sendCalls: "Send several calls as one",
   personal_sign: "Sign a message",
@@ -84,19 +85,27 @@ const listening = (id: string, event: string) => {
   return found;
 };
 
-const provider = ({ id, name }: Announced) => ({
-  request: async (request: Request) => {
-    if (request.method in prompts && !(await ask(name, request))) {
-      throw Object.assign(new Error("User rejected the request."), { code: 4001 });
-    }
-    const response = await fetch(`${url}/${id}`, { method: "POST", body: JSON.stringify(request) });
-    const { result, error } = await response.json();
-    if (error) throw Object.assign(new Error(error.message), error);
-    return result;
-  },
-  on: (event: string, listener: Listener) => void listening(id, event).add(listener),
-  removeListener: (event: string, listener: Listener) => void listening(id, event).delete(listener),
-});
+const provider = ({ id, name, signIn }: Announced) => {
+  // Not asked: what the wallet does not have, and to connect once `wallet_connect` did.
+  const silent = new Set(signIn ? [] : ["wallet_connect"]);
+  return {
+    request: async (request: Request) => {
+      const { method } = request;
+      if (method in prompts && !silent.has(method) && !(await ask(name, request))) {
+        throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+      }
+      const body = JSON.stringify(request);
+      const response = await fetch(`${url}/${id}`, { method: "POST", body });
+      const { result, error } = await response.json();
+      if (error) throw Object.assign(new Error(error.message), error);
+      if (method === "wallet_connect") silent.add("eth_requestAccounts");
+      return result;
+    },
+    on: (event: string, listener: Listener) => void listening(id, event).add(listener),
+    removeListener: (event: string, listener: Listener) =>
+      void listening(id, event).delete(listener),
+  };
+};
 
 const wallets: ReadonlyArray<Announced> = await (await fetch(`${url}/`)).json();
 const details = wallets.map((wallet, index) =>

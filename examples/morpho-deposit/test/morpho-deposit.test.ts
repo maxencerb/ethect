@@ -160,14 +160,10 @@ describe.concurrent("morpho-deposit", () => {
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await app.approve();
     await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
-    // The wallet measures the gas at the time of the last block. In the block of the deposit no
-    // interest is due yet, and paying it out takes more gas than that.
-    await app.run(Anvil.mine());
     await submit(app, "Withdraw", STEAKHOUSE, "40");
     await app.approve();
     await expect(status(app)).toHaveText("Withdrew 40 USDC from Steakhouse USDC");
     await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(59\.99|60) USDC$/);
-    await app.run(Anvil.mine());
     await submit(app, "Withdraw", STEAKHOUSE, "Max");
     await app.approve();
     await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
@@ -203,7 +199,7 @@ describe.concurrent("morpho-deposit", () => {
       await expect(problem).toHaveText("This is not an amount of USDC");
     }
     await input.fill("10001");
-    await expect(problem).toHaveText("You have 10,000 USDC");
+    await expect(problem).toHaveText("You have 10000 USDC");
   });
 
   test.skipIf(fork)("says that a vault is full, and asks for no signature", async ({ app }) => {

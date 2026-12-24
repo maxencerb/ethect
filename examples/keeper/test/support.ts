@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer, Redacted, Ref } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Signer } from "@ethect/core";
+import { Address, Amount, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
@@ -10,7 +10,6 @@ import { createMarket, priceOf, usd, type World } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
 import { Morpho } from "../src/morpho.ts";
-import { node } from "../src/node.ts";
 import { State } from "../src/State.ts";
 
 /** The accounts of every anvil: the first ones borrow and lend, the last is the keeper. */
@@ -26,7 +25,7 @@ const KEEPER_KEY = Redacted.make(
 
 /** A fresh node, or a fork of mainnet. */
 export const local = (fork?: string) =>
-  Layer.mergeAll(Local.chain(anvil, { node, fork }), NodeServices.layer, FetchHttpClient.layer);
+  Layer.mergeAll(Local.chain(anvil, { fork }), NodeServices.layer, FetchHttpClient.layer);
 
 /** A market with a keeper that has dollars, and the file it keeps its state in. */
 export const setUp = Effect.fnUntraced(function* (dollars = 1_000_000) {
@@ -51,8 +50,6 @@ type Settings = Partial<Keeper.KeeperOptions["delivery"]> & {
   readonly alerts?: Layer.Layer<Alerts>;
 };
 
-const gwei = 10n ** 9n;
-
 type Kept = Pick<World, "market"> & { readonly file: string };
 
 /** The keeper on that market, until it ends. */
@@ -61,8 +58,8 @@ export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }:
     market: world.market,
     minProfit: minProfit ?? usd(1),
     delivery: {
-      maxFeePerGas: 100n * gwei,
-      tip: gwei,
+      maxFeePerGas: 100n * Amount.gwei,
+      tip: Amount.gwei,
       patience: "10 seconds",
       stopWithin: "5 seconds",
       ...delivery,
@@ -70,7 +67,7 @@ export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }:
   }).pipe(
     Effect.provide([
       alerts ?? Layer.succeed(Alerts)({ send: () => Effect.void }),
-      State.layer(world.file, gasPerDay ?? 10n ** 18n),
+      State.layer(world.file, gasPerDay ?? Amount.ether),
       Signer.privateKey(KEEPER_KEY),
     ]),
   );

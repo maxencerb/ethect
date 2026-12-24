@@ -1,7 +1,7 @@
+import { Result } from "effect";
 import { useState } from "react";
-import type { Address } from "@ethect/core";
+import { type Address, Amount } from "@ethect/core";
 import { start } from "./activity.ts";
-import { exact, parse, show } from "./amounts.ts";
 import { deposit, withdraw } from "./deposit.ts";
 import type { Position, VaultInfo } from "./vaults.ts";
 
@@ -12,6 +12,14 @@ type Props = {
   readonly position: Position | undefined;
   readonly busy: boolean;
 };
+
+/** Two digits after the point, or the first two of a small amount. Never rounded up. */
+const short = new Intl.NumberFormat("en", {
+  maximumFractionDigits: 2,
+  maximumSignificantDigits: 2,
+  roundingPriority: "morePrecision",
+  roundingMode: "trunc",
+});
 
 /** A rate as a percentage: `0.0533` is `5.33%`. */
 const percent = (rate: number) => `${(rate * 100).toFixed(2)}%`;
@@ -26,19 +34,20 @@ export function VaultCard({ vault, apy, account, position, busy }: Props) {
     setIsMax(isMax);
   };
 
-  const amount = parse(typed, decimals);
+  const show = (units: bigint) => `${short.format(Amount.format(units, decimals))} ${symbol}`;
+  const amount = Result.getOrElse(Amount.parseResult(typed, decimals), () => 0n);
   const most = action === "deposit" ? position?.wallet : position?.deposited;
   const problem =
     typed === ""
       ? undefined
-      : amount === undefined
+      : amount === 0n
         ? `This is not an amount of ${symbol}`
         : most !== undefined && amount > most
-          ? `You have ${show(most, decimals)} ${symbol}`
+          ? `You have ${Amount.format(most, decimals)} ${symbol}`
           : undefined;
 
   const submit = () => {
-    if (!account || !position || amount === undefined) return;
+    if (!account || !position || amount === 0n) return;
     start(account, (tell) =>
       action === "deposit"
         ? deposit(vault, amount, account, tell)
@@ -57,14 +66,12 @@ export function VaultCard({ vault, apy, account, position, busy }: Props) {
         </div>
         <div>
           <dt>Total deposits</dt>
-          <dd>
-            {show(totalAssets, decimals, 2)} {symbol}
-          </dd>
+          <dd>{show(totalAssets)}</dd>
         </div>
         {account && (
           <div>
             <dt>Your deposit</dt>
-            <dd>{position ? `${show(position.deposited, decimals, 2)} ${symbol}` : "…"}</dd>
+            <dd>{position ? show(position.deposited) : "…"}</dd>
           </div>
         )}
       </dl>
@@ -103,14 +110,14 @@ export function VaultCard({ vault, apy, account, position, busy }: Props) {
               <button
                 type="button"
                 disabled={!most}
-                onClick={() => type(exact(most ?? 0n, decimals), true)}
+                onClick={() => type(Amount.format(most ?? 0n, decimals), true)}
               >
                 Max
               </button>
             </span>
           </label>
           {problem && <p role="alert">{problem}</p>}
-          <button disabled={busy || !position || amount === undefined || problem !== undefined}>
+          <button disabled={busy || !position || amount === 0n || problem !== undefined}>
             {action === "deposit" ? `Deposit ${symbol}` : `Withdraw ${symbol}`}
           </button>
         </form>

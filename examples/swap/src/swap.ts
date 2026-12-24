@@ -1,19 +1,17 @@
 import { Data, Effect } from "effect";
-import { type Address, Call, Erc20, Ev, Tx } from "@ethect/core";
+import { type Address, Amount, Call, Erc20, Ev, Tx } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
-import { show } from "./amounts.ts";
-import { AnyToken, Permit2, PERMIT2, ROUTER, WETH } from "./contracts.ts";
+import { Permit2, PERMIT2, ROUTER, WETH } from "./contracts.ts";
 import { sign, type Tell } from "./pending.ts";
 import { type Order, swapCall } from "./router.ts";
 
-const MAX_UINT256 = 2n ** 256n - 1n;
 /** How long a swap may wait for its block, in seconds, from the click. */
 const TWENTY_MINUTES = 1200n;
 
 /** The calls that let the router take the token until the deadline, less those already made. */
 const allow = ({ from, quote }: Order, me: Address.Address, deadline: bigint) =>
   Effect.gen(function* () {
-    const token = AnyToken(from.address);
+    const token = Erc20(from.address);
     const permit2 = Permit2(PERMIT2);
     const { held, permitted } = yield* Call.all({
       held: token.allowance(me, PERMIT2),
@@ -23,7 +21,7 @@ const allow = ({ from, quote }: Order, me: Address.Address, deadline: bigint) =>
       doing: `Approving ${from.symbol}`,
       done: `${from.symbol} is approved. The swap is left to sign`,
     };
-    const approve = { call: token.approve(PERMIT2, MAX_UINT256), ...approving };
+    const approve = { call: token.approve(PERMIT2, Amount.maxUint256), ...approving };
     // A token like USDT refuses to change an allowance that is not zero.
     const reset = { call: token.approve(PERMIT2, 0n), ...approving };
     const isPermitted =
@@ -71,7 +69,7 @@ export const swap = (order: Order, me: Address.Address, tell: Tell) =>
     const { from, to, quote } = order;
     // The clock is the one of the chain.
     const deadline = (yield* Call.timestamp) + TWENTY_MINUTES;
-    const pair = `${show(quote.amountIn, from.decimals)} ${from.symbol} for ${to.symbol}`;
+    const pair = `${Amount.format(quote.amountIn, from.decimals)} ${from.symbol} for ${to.symbol}`;
     const swapping = {
       call: yield* swapCall(order, deadline),
       doing: `Swapping ${pair}`,
