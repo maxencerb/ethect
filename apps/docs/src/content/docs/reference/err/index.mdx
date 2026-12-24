@@ -34,6 +34,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | --- | --- | --- |
 | [`Err.make(name, fields)`](/reference/err/make/) | function | A custom error: a class to extend, whose instances hold the fields and have the name as `_tag`. |
 | [`Err.decode(errors, data)`](/reference/err/decode/) | function | Revert data as one of these errors, or as a plain [`Revert`](/reference/revert/). |
+| [`Err.encode(error)`](#encode) | function | The revert data of an error: `Err.decode` the other way. |
 | [`Err.of(calls)`](/reference/err/of/) | function | The errors that a set of calls declares. |
 | [`Err.schema(error)`](/reference/err/schema/) | function | The Schema of an error class, a custom error or one of the package's: to write a failure as JSON and read it back as its class. |
 | [`Err.is(definition)`](/reference/err/is/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |
@@ -65,3 +66,31 @@ an `address` is in EIP-55.
 
 In a send, the error is the `reason` of a `TxReverted`: list the errors it may be with
 [`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`](/reference/tx/failures/#txrevertedschema).
+
+## encode
+
+Gives the revert data of an error: `Err.decode` the other way. For a test whose node reverts, or
+a gateway of offchain lookups that answers with an error.
+
+```ts {7,9}
+import { Effect } from "effect";
+import { Abi, Err, Revert } from "@ethect/core";
+
+class NonexistentToken extends Err.make("ERC721NonexistentToken", { tokenId: Abi.uint256 }) {}
+
+const reverts = Effect.gen(function* () {
+  const missing = yield* Err.encode(new NonexistentToken({ tokenId: 7n })); // "0x7e273289…"
+  // require(…, "paused")
+  const paused = yield* Err.encode(new Revert.Reason({ message: "paused" })); // "0x08c379a0…"
+  return { missing, paused };
+});
+```
+
+- **Parameters:** `error`, an instance of a class of `Err.make`, or a plain
+  [`Revert`](/reference/revert/): what `Err.decode` gives.
+- **Returns:** `Effect<Hex.Hex, AbiError>`. It needs no service.
+- **An error of no contract fails**, such as an `RpcError`: it has no selector.
+- **A value its type refuses fails with an `AbiError`.** So does one a
+  [type of your own](/reference/abi/#abimaporfail) refuses: its reason is in the message.
+
+See [a mock whose call reverts](/reference/testing/mock-provider/#failing).
