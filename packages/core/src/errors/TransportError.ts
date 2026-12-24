@@ -24,7 +24,7 @@ export type Reason =
  * A transport failure, for `Effect.catchReason("TransportError", …)`.
  *
  * It is no Schema: `Err.schema(TransportError)` is its Schema. Its `cause` is never written:
- * it is the HTTP client's or the socket's own error, which may hold the URL. `new` checks
+ * it says what the client and the system said, an internal address included. `new` checks
  * nothing, and never throws.
  */
 export class TransportError extends Data.TaggedError("TransportError")<{

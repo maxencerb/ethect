@@ -11,28 +11,26 @@ export type { Url } from "./Transport.ts";
 export const reveal = <U extends string | URL>(url: U | Redacted.Redacted<string>): U | string =>
   Redacted.isRedacted(url) ? Redacted.value(url) : url;
 
-/** The URL as a failure names it: a secret one is `<redacted>`, with its label when it has one. */
-export const named = (url: Url | URL): string => {
-  if (!Redacted.isRedacted(url)) return String(url);
-  return url.label === undefined ? "<redacted>" : `<redacted:${url.label}>`;
-};
-
 const parsed = (url: string): ReadonlyArray<URL> => {
   try {
-    return [new URL(url)];
+    // in a page, `/rpc` is on the host of the page
+    return [new URL(url, globalThis.location?.href)];
   } catch {
     return [];
   }
 };
 
 /**
- * Where a URL goes, for a member of a merged transport to be told from the others: its host,
- * which holds no key. A secret URL is `<redacted>`: with some providers the key is the host.
+ * The URL as it is named, by a failure and by the member of a merged transport it is. A plain
+ * one is its host, since a key is most often in the path or in the query. One that cannot be
+ * read is not repeated: nobody knows what is in it. A secret one is `<redacted>`, with its
+ * label when it has one: with some providers the key is the host.
  */
-export const hostOf = (url: Url | URL): string => {
-  if (Redacted.isRedacted(url)) return named(url);
-  const [parts] = parsed(String(url));
-  return parts === undefined || parts.host === "" ? String(url) : parts.host;
+export const named = (url: Url | URL): string => {
+  if (Redacted.isRedacted(url)) {
+    return url.label === undefined ? "<redacted>" : `<redacted:${url.label}>`;
+  }
+  return parsed(String(url))[0]?.host || "an invalid URL";
 };
 
 // A key is long. A shorter piece of a path or of a query (`v2`, `rpc`) is a word of any text.
@@ -68,13 +66,32 @@ const spellings = (url: string): ReadonlyArray<string> =>
 const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Writes a text without a secret URL: wherever it is spelled, there is its name. The URL is
+ * The ways to write a URL that is no secret, whose name is its host: whole, and by its path
+ * and its query. A piece of them (`ethereum`) is a word of any text.
+ */
+const wholeSpellings = (url: string): ReadonlyArray<string> =>
+  [
+    url,
+    ...parsed(url).flatMap((parts) => [
+      parts.href,
+      ...[parts.pathname + parts.search, parts.pathname, parts.search].filter(
+        (piece) => piece.length >= longEnoughForAKey,
+      ),
+    ]),
+  ]
+    .filter((spelling) => spelling !== "")
+    .toSorted((a, b) => b.length - a.length);
+
+/**
+ * Writes a text without a URL: wherever it is spelled, there is its name. A secret URL is
  * unwrapped for the time of the writing, and not kept.
  */
 const withoutUrl =
-  (url: Redacted.Redacted<string>) =>
+  (url: Url | URL) =>
   (text: string): string => {
-    const spelled = spellings(Redacted.value(url)).map(literally);
+    const spelled = (
+      Redacted.isRedacted(url) ? spellings(Redacted.value(url)) : wholeSpellings(String(url))
+    ).map(literally);
     return spelled.length === 0
       ? text
       : text.replace(new RegExp(spelled.join("|"), "g"), named(url));
@@ -93,8 +110,8 @@ const throughout =
   };
 
 /**
- * What a failure keeps of an error met on the way to a secret URL: its tag, and what it says
- * without the URL. The error itself is left behind, since it holds the request it was for.
+ * What a failure keeps of an error met on the way to a URL: its tag, and what it says without
+ * the URL. The error itself is left behind, since it holds the request it was for.
  */
 class Kept extends globalThis.Error {
   readonly _tag: string;
@@ -140,16 +157,16 @@ const kept =
         );
 
 /**
- * Makes the failures of a transport safe to write, for a URL that is a secret. Nothing of the
- * URL is left in one: its message is written without it, and so is a body the server answered
- * with. Its `cause` is a plain error with the tag and the message of the one that was met.
+ * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
+ * none is left in a failure: its message is written with the name of the URL, and so is a body
+ * the server answered with. Its `cause` is a plain error with the tag and the message of the one that was met.
  * The `data` of a node's error is the one thing passed on untouched: it is the bytes of a
  * revert, which no text may be taken out of.
  *
- * A plain URL is not a secret: its failures are left as they are.
+ * Of a secret URL nothing is left, down to a long piece of its path said alone. Of a plain one
+ * the host is, which is its name.
  */
 export const sealing = (url: Url | URL): ((error: Error) => Error) => {
-  if (!Redacted.isRedacted(url)) return (error) => error;
   const write = withoutUrl(url);
   const keep = kept(write);
   return (error) => {

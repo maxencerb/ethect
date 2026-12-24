@@ -14,6 +14,10 @@ const path = `/v2/${marker}?apikey=${marker}`;
 const httpUrl = `http://${host}:8545${path}`;
 const wsUrl = `ws://${host}:8546${path}`;
 
+// The same, as a program that does not know better writes them: the key is in the path.
+const plainHttpUrl = `http://node.test:8545${path}`;
+const plainWsUrl = `ws://node.test:8546${path}`;
+
 // What a runtime fails a request with when nobody listens: the host is in its last cause.
 const nobodyListens = () =>
   new TypeError("fetch failed", {
@@ -141,17 +145,66 @@ describe("a secret URL stays secret, over HTTP", () => {
     }),
   );
 
-  it.effect("the same URL as a plain string is not a secret: it is written as before", () =>
+  it.effect.each(Object.entries(httpFailures))(
+    "a plain URL is its host, failed by %s",
+    ([, respond]) =>
+      Effect.gen(function* () {
+        const seen = yield* observed(Eth.chainId()).pipe(overHttp(plainHttpUrl, respond));
+        // neither the message nor the cause nor the body holds the path or the query
+        assert.notInclude(seen.written, path);
+        assert.notInclude(seen.logs, path);
+        // the client's span does: a URL with a key in it is a Redacted
+        assert.include(seen.spans, plainHttpUrl);
+      }),
+  );
+
+  it.effect("a plain URL is named by its host, in the message and in the cause", () =>
+    Effect.gen(function* () {
+      const refused = yield* observed(Eth.chainId()).pipe(
+        overHttp(plainHttpUrl, () => Effect.fail(new TypeError(`Failed to fetch ${plainHttpUrl}`))),
+      );
+      assert.strictEqual(refused.error.message, "The HTTP request to node.test:8545 failed");
+      assert.deepStrictEqual(JSON.parse(JSON.stringify(refused.error)).cause, {
+        _tag: "HttpClientError",
+        message: "Transport error (POST node.test:8545)",
+        cause: { _tag: "TypeError", message: "Failed to fetch node.test:8545" },
+      });
+
+      const status = yield* observed(Eth.chainId()).pipe(
+        overHttp(plainHttpUrl, httpFailures["a 500"]),
+      );
+      assert.strictEqual(status.error.message, "node.test:8545 answered with HTTP status 500");
+      assert.deepStrictEqual(status.error._tag === "TransportError" && status.error.reason, {
+        _tag: "HttpStatus",
+        status: 500,
+        body: "Cannot POST node.test:8545",
+      });
+    }),
+  );
+
+  it.effect("a word of the path of a plain URL is a word like another", () =>
+    Effect.gen(function* () {
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp("https://node.test/rpc/ethereum", (body) =>
+          Effect.succeed(MockHttp.json(MockHttp.error(body, -32000, "ethereum is syncing"))),
+        ),
+      );
+      assert.strictEqual(error.message, "ethereum is syncing");
+    }),
+  );
+
+  it.effect.each([
+    ["no scheme", `node.test:8545/v2/${marker}`],
+    ["no host", `/v2/${marker}`],
+    ["a port that is no number", `https://node.test:port/v2/${marker}`],
+  ] as const)("a URL that cannot be read is not repeated: %s", ([, url]) =>
     Effect.gen(function* () {
       const seen = yield* observed(Eth.chainId()).pipe(
-        overHttp(httpUrl, httpFailures["nobody listening"]),
+        Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer))),
       );
-      assert.strictEqual(seen.error.message, `The HTTP request to ${httpUrl} failed`);
-      // the client's own error is the cause, and its span is recorded: the test would see a leak
-      assert.include(seen.written, `POST ${httpUrl}`);
-      assert.include(seen.logs, marker);
-      assert.include(seen.spans, "http.request.method");
-      assert.include(seen.spans, marker);
+      assert.strictEqual(seen.error.message, "The HTTP request to an invalid URL failed");
+      assert.notInclude(seen.written, marker);
+      assert.notInclude(seen.logs, marker);
     }),
   );
 
@@ -191,18 +244,18 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
 
   it.effect("the cause of a transport failure is never written", () =>
     Effect.gen(function* () {
-      // a plain URL: the client's error is the cause as it is, the URL and the host in it
       const { error } = yield* observed(Eth.chainId()).pipe(
-        overHttp(httpUrl, httpFailures["nobody listening"]),
+        overHttp(plainHttpUrl, httpFailures["nobody listening"]),
       );
       assert.isTrue(error._tag === "TransportError");
-      assert.include(written((error as TransportError.TransportError).cause), marker);
-      const encoded = Schema.encodeUnknownSync(Transport.Error)(error);
-      assert.isFalse("cause" in encoded);
-      // the URL is in the message, as a plain URL is, and nowhere else
-      const { message, ...rest } = encoded as { readonly _tag: string; readonly message: string };
-      assert.include(message, marker);
-      assert.notInclude(JSON.stringify(rest), marker);
+      // the cause says the host the system looked for, and is left out
+      assert.include(written((error as TransportError.TransportError).cause), "ENOTFOUND");
+      const encoded: unknown = Schema.encodeUnknownSync(Transport.Error)(error);
+      assert.deepStrictEqual(encoded, {
+        _tag: "TransportError",
+        reason: { _tag: "Unreachable" },
+        message: "The HTTP request to node.test:8545 failed",
+      });
 
       // a cause that holds a secret, under a message that does not
       const planted = new TransportError.TransportError({
@@ -332,12 +385,14 @@ describe("a secret URL stays secret, over WebSocket", () => {
     }),
   );
 
-  it.effect("the same URL as a plain string is not a secret: its failures are the socket's", () =>
-    Effect.gen(function* () {
-      const seen = yield* observed(Eth.chainId()).pipe(overWebSocket(wsUrl, "drops"));
-      assert.include(seen.written, `No upstream for ${wsUrl}`);
-      assert.include(seen.logs, marker);
-    }),
+  it.effect.each(["drops", "throws"] as const)(
+    "a plain URL is its host, in the failure of a socket that %s",
+    (behaviour) =>
+      Effect.gen(function* () {
+        const seen = yield* observed(Eth.chainId()).pipe(overWebSocket(plainWsUrl, behaviour));
+        assertSealed(seen);
+        assert.include(seen.written, "node.test:8546");
+      }),
   );
 
   it.live("a real connection that nobody accepts", () =>

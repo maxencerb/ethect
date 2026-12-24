@@ -7,7 +7,7 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { type Connector, fromLayer, named as namedTransport } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
-import { hostOf, named, reveal, sealing, type Url } from "./url.ts";
+import { named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
@@ -165,4 +165,4 @@ export const layer = (
  * holds the URL.
  */
 export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
-  fromLayer(namedTransport(layer(url, options), hostOf(url)));
+  fromLayer(namedTransport(layer(url, options), named(url)));
