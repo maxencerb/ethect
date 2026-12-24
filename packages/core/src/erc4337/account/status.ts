@@ -9,7 +9,9 @@
  *   the bundler has no receipt, does not answer, or names a transaction that has nothing of it,
  *   and this program sent the operation:
  * node      operation/fate.ts                       its nonce is used by it: as above
- *                                                   by another one, or it can never run → dropped
+ *                                                   by another one: dropped, and which transaction
+ *                                                   has that one
+ *                                                   it can never run                    → dropped
  *                                                   nobody says                         → below
  *                                                   (the next look starts where this one ended)
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
@@ -41,7 +43,6 @@ import type { SmartAccount } from "../SmartAccount.ts";
 import type { Lanes } from "./lanes.ts";
 
 const pending: Tx.Handle.Status = { _tag: "pending" };
-const dropped: Tx.Handle.Status = { _tag: "dropped" };
 
 /**
  * What undid the calls of an operation, when that may be its paymaster: it takes its due after
@@ -134,8 +135,9 @@ export const statusOf: (
       const fate = yield* fateOf({ entryPoint, sender, hash, ...flight });
       if (fate._tag === "ran") status = yield* inside(account, fate.transaction, hash);
       if (fate._tag === "over") {
-        status = dropped;
-        spent = fate.spent;
+        const { by } = fate;
+        status = { _tag: "dropped", ...(by !== undefined && { replacedBy: by }) };
+        spent = by !== undefined;
       }
       if (fate._tag === "open" && fate.seen !== undefined) flight.since = fate.seen;
     }

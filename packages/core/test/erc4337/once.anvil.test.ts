@@ -24,7 +24,15 @@ import { fromLayer } from "../../src/transport/connector.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
-import { aheadOfTime, eventually, TWO_MINUTES } from "../tx/kit.ts";
+import {
+  aheadOfTime,
+  aLook,
+  eventually,
+  FIFTEEN_SECONDS,
+  onceReplaced,
+  quickly,
+  TWO_MINUTES,
+} from "../tx/kit.ts";
 import {
   arrived,
   between,
@@ -762,14 +770,47 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const me = yield* funded;
         const pending = yield* Tx.submit(giving(token, me));
         // the same account, through a bundler that was not given that operation
-        yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
+        const [other] = yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
         const looks = [1, 2, 3].map(() => statusOf(pending));
         assert.deepStrictEqual(yield* Effect.all(looks), Array(3).fill("dropped"));
         for (const _ of [1, 2]) {
-          assert.strictEqual((yield* Effect.flip(Tx.wait(pending)))._tag, "TxDropped");
+          const error = yield* onceReplaced(Effect.flip(Tx.wait(pending)));
+          assert.instanceOf(error, Tx.Dropped);
+          assert.strictEqual(error.replacedBy, other!.transactionHash);
         }
       }).pipe(Effect.provide(Mine()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and not before that one is as deep as asked: a reorganization may undo it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = yield* Transport.Transport;
+      const clock = aheadOfTime();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const pending = yield* Tx.submit(giving(token, me));
+        yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
+        assert.strictEqual(yield* statusOf(pending), "dropped");
+        const waiting = yield* Tx.wait(pending, { confirmations: 3 }).pipe(
+          quickly,
+          clock.provide,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* aLook;
+        yield* clock.skip(2 * FIFTEEN_SECONDS);
+        yield* Chain.mine();
+        yield* aLook;
+        assert.isUndefined(waiting.pollUnsafe());
+        // the other one is in no block any more, and the bundler still has this one
+        yield* node.request("anvil_rollback", [2]);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 0n);
+        yield* bundled;
+        yield* Chain.mine(3);
+        assert.lengthOf(yield* Fiber.join(waiting), 1);
+      }).pipe(Effect.provide(Mine()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(Manual)),
   );
 
@@ -804,7 +845,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         );
         // AA10, for as long as the account is there
         assert.strictEqual(yield* statusOf(pending), "dropped");
-        assert.strictEqual((yield* Effect.flip(Tx.wait(pending)))._tag, "TxDropped");
+        assert.strictEqual((yield* onceReplaced(Effect.flip(Tx.wait(pending))))._tag, "TxDropped");
       }).pipe(Effect.provide(Mine()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),

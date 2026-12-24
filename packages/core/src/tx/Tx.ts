@@ -330,6 +330,10 @@ export declare namespace Handle {
    * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
    * that only gave up on them fails with `SignerError` `UnknownBatch`: they may still be mined.
    *
+   * `replacedBy` is the transaction that took their place. A reorg can undo it, so `Tx.wait` asks
+   * the signer again for 15 seconds, and until that transaction is as deep as `confirmations`. A
+   * signer that names none, since its proof is no transaction, answers for the depth itself.
+   *
    * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
    * a transaction with those of others, as in the bundle of a smart account: from the index
    * `from` among the logs of that transaction, up to and without `to`. `Tx.wait` gives the
@@ -350,7 +354,7 @@ export declare namespace Handle {
         readonly undone?: string;
         readonly logs?: { readonly from: number; readonly to: number };
       }
-    | { readonly _tag: "dropped" };
+    | { readonly _tag: "dropped"; readonly replacedBy?: Hash.Hash };
 }
 
 /** The type of {@link pendingSchema}, under a name: the types built on it stay short. */

@@ -28,6 +28,7 @@ import {
   eventually,
   fees,
   more,
+  onceReplaced,
   quickly,
   scripted,
   setup,
@@ -221,6 +222,21 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       const signer = saying(() => Effect.succeed({ _tag: "reverted", hashes }));
       assert.deepStrictEqual(yield* Tx.wait(naming(...hashes)).pipe(signer.provide), [mined]);
     }).pipe(quickly),
+  );
+
+  it.effect(
+    "the signer says something took its nonce, and it is mined after all: its receipt",
+    () =>
+      Effect.gen(function* () {
+        const { hash } = yield* inThePool();
+        const signer = saying(() => Effect.succeed({ _tag: "dropped" }));
+        const { waiting } = yield* waitingOn(Tx.wait(naming(hash)).pipe(signer.provide));
+        yield* aLook;
+        assert.isFalse(isDone(waiting));
+        yield* Chain.mine();
+        const [receipt] = yield* Fiber.join(waiting);
+        assert.strictEqual(receipt!.transactionHash, hash);
+      }),
   );
 
   it.effect("one of several is in no block yet: both are waited for", () =>
@@ -747,13 +763,14 @@ anvil("Tx.wait: a handle that names its transactions, and a revert", (it) => {
     }).pipe(Effect.provide(TestSigner.layer())),
   );
 
-  it.effect("the signer proved that something else took the nonce: TxDropped, at once", () =>
+  it.effect("the signer proved that something else took the nonce: TxDropped, with what did", () =>
     Effect.gen(function* () {
-      const { hash } = yield* inThePool();
-      const signer = saying(() => Effect.succeed({ _tag: "dropped" }));
-      const error = yield* Tx.wait(naming(hash)).pipe(Effect.flip, signer.provide, quickly);
+      const { hash, request } = yield* inThePool();
+      const replacedBy = yield* Eth.sendTransaction({ ...request, value: 2n, ...more });
+      const signer = saying(() => Effect.succeed({ _tag: "dropped", replacedBy }));
+      const error = yield* onceReplaced(Effect.flip(Tx.wait(naming(hash)))).pipe(signer.provide);
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.reason._tag, "Replaced");
+      assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", replacedBy]);
     }),
   );
 });

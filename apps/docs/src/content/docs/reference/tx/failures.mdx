@@ -405,7 +405,7 @@ not show as a success.
 | --- | --- | --- |
 | `reason` | `{ _tag }` | why: see below |
 | `transaction` | [`Hash.Hash`](/reference/primitives/hash/), optional | the transaction that will not be mined. Absent for a handle |
-| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce. Absent for a handle |
+| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce. For a handle, when its signer names it |
 | `handle` | `{ kind, id }`, optional | what was submitted, when it is a handle: a wallet batch, a user operation |
 | `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait, those of a revert included |
 | `message` | `string` | built from the reason, and the two hashes or the handle |

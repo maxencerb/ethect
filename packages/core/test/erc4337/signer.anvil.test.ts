@@ -19,6 +19,7 @@ import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { mined } from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { onceReplaced } from "../tx/kit.ts";
 import {
   between,
   betweenNode,
@@ -285,7 +286,7 @@ anvil("A smart account: operations at the same time", (it) => {
         const two = yield* Effect.provide(give(2n), there);
         yield* TestBundler.bundle;
         yield* Effect.provide(Tx.wait(one), here);
-        const error = yield* Effect.provide(Effect.flip(Tx.wait(two)), there);
+        const error = yield* Effect.provide(onceReplaced(Effect.flip(Tx.wait(two))), there);
         assert.strictEqual(error._tag, "TxDropped");
       }).pipe(provide);
       assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 0n]);

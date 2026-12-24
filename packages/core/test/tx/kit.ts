@@ -1,6 +1,6 @@
 /** What the tests of sending share: a token and a vault on a fresh anvil, and a few calls. */
 import { Clock, Effect, Fiber } from "effect";
-import { type Address, Block, Call, Signer, Transport } from "../../src/index.ts";
+import { type Address, Block, Call, Signer, Transport, type Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -119,6 +119,31 @@ export const afterwards = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
     return yield* Fiber.join(waiting);
   });
 
+/**
+ * A wait whose signer says that something took the place of the calls: it has to say so again fifteen
+ * seconds later, at the next head, which is mined here.
+ */
+export const onceReplaced = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const clock = aheadOfTime();
+    let looks = 0;
+    const counted = Effect.updateService(Signer.Sender, (sender) => ({
+      ...sender,
+      status: (handle: Tx.Handle) =>
+        Effect.ensuring(
+          sender.status(handle),
+          Effect.sync(() => {
+            looks += 1;
+          }),
+        ),
+    }));
+    const waiting = yield* Effect.forkChild(wait.pipe(quickly, counted, clock.provide));
+    yield* eventually(() => looks > 0);
+    yield* clock.skip(FIFTEEN_SECONDS);
+    yield* Chain.mine();
+    return yield* Fiber.join(waiting);
+  });
+
 /** Fees a test sets, far above what an idle anvil asks, and a replacement's: twice as much. */
 export const fees = { maxFeePerGas: 20n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
 export const more = { maxFeePerGas: 40n * 10n ** 9n, maxPriorityFeePerGas: 2n * 10n ** 9n };
@@ -155,6 +180,9 @@ export const aheadOfTime = () => {
 
 /** How long a nonce is seen taken, with no receipt, before what took it is looked for. */
 export const TEN_SECONDS = 10_000;
+
+/** How long a signer says that something took the place of calls, before it is believed. */
+export const FIFTEEN_SECONDS = 15_000;
 
 /** How long a hash the node knows nothing of is waited for, whatever the heads: two minutes. */
 export const TWO_MINUTES = 120_000;

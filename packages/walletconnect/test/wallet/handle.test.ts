@@ -422,6 +422,33 @@ describe("several calls", () => {
     }),
   );
 
+  it.effect("are over once what took their place is 10 blocks deep: a reorg may undo it", () =>
+    Effect.gen(function* () {
+      const mined: Record<string, string> = {};
+      let head = 0x10;
+      const { ask } = yield* answering({
+        atomic: "ready",
+        submit: () => Effect.succeed(handle),
+        status: () => Effect.succeed({ _tag: "dropped", replacedBy: hash("8") }),
+        node: (method, params) =>
+          method === "eth_blockNumber" ? `0x${head.toString(16)}` : node(mined)(method, params),
+      });
+      yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+      const status = Effect.map(
+        ask("wallet_getCallsStatus", ["mine"]),
+        (answer: any) => [answer.status, answer.receipts] as const,
+      );
+      // the node of the wallet has not heard of it yet
+      assert.deepStrictEqual(yield* status, [100, []]);
+      mined[hash("8")] = "0x1";
+      assert.deepStrictEqual(yield* status, [100, []]);
+      head += 9;
+      assert.deepStrictEqual(yield* status, [100, []]);
+      head += 1;
+      assert.deepStrictEqual(yield* status, [400, []]);
+    }),
+  );
+
   it.effect("go one by one when the signer cannot and the app lets it", () =>
     Effect.gen(function* () {
       const mined: Record<string, string> = {};
