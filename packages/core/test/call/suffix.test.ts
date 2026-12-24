@@ -1,7 +1,18 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
-import { AbiError, type Address, Call, Fn, Hex, Signer, Tx } from "../../src/index.ts";
+import {
+  Abi,
+  AbiError,
+  type Address,
+  Call,
+  Deploy,
+  Fn,
+  Hash,
+  Hex,
+  Signer,
+  Tx,
+} from "../../src/index.ts";
 import { Probe, Token } from "../contract/definitions.ts";
 import { onChain, scripted } from "../tx/kit.ts";
 import * as FakeReader from "./fakeReader.ts";
@@ -119,6 +130,17 @@ describe("Call.suffix", () => {
     const deployment = { data: "0x6000" as Hex.Hex };
     assert.strictEqual(Call.suffix(BASEAPP)(deployment), deployment);
   });
+
+  it.effect("so is one through the factory: its address would be another one", () =>
+    Effect.gen(function* () {
+      const deployment = Deploy.make()("0x6001", { inputs: [Abi.uint256] })(5n).pipe(
+        Deploy.deterministic(Hash.keccak256Utf8("v1")),
+      );
+      const suffixed = deployment.pipe(Call.suffix(BASEAPP));
+      assert.strictEqual(suffixed, deployment);
+      assert.strictEqual(yield* Deploy.address(suffixed), yield* Deploy.address(deployment));
+    }),
+  );
 
   it.effect("the same codes twice are written once, on each kind of data", () =>
     Effect.gen(function* () {

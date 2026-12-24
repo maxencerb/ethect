@@ -28,13 +28,14 @@ const having = <T extends object>(of: T, fields: object): T =>
 /**
  * The call, with bytes after its calldata: `usdc.transfer(to, n).pipe(Call.suffix(code), Tx.send)`.
  * What it returns and what it reverts with are as they were. Ether alone gets data, these bytes.
- * A deployment is left as it is: what follows its code is read by its constructor.
+ * A deployment is left as it is, one through the factory too: what follows its code is read by its
+ * constructor, and is part of its address.
  */
 export const suffix =
   (bytes: Hex.Hex) =>
   <C extends Call<any, any, any>>(call: C): C => {
-    if (call.to === undefined) return call;
     const data: Fn.Data<any, any, any, any> | Hex.Hex = call.data ?? "0x";
+    if (call.to === undefined || (typeof data === "object" && "bytecode" in data)) return call;
     return having(call, {
       data:
         typeof data === "string"

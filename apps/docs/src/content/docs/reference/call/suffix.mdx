@@ -98,7 +98,8 @@ you do not know.
   lacks it, the code does not count.
 - **Use the suffix or the capability, not both.** With both, the bytes are paid for twice. They
   count once.
-- **A deployment is left as it is.** What follows its code is read by its constructor.
+- **A deployment is left as it is.** What follows its code is read by its constructor. With
+  [`Deploy.deterministic`](/reference/deploy/#deterministic), it would change the address too.
 - **The same codes are not added twice in a row.** Other codes go after the first ones, and only
   the last suffix is read: give all your codes to one `Call.attribution`.
 - **It goes before or after [`Tx.value`](/reference/tx/options/), and before the verb.** It
