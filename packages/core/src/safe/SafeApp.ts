@@ -32,6 +32,7 @@ import { around } from "./app/frame.ts";
 import { make } from "./app/messages.ts";
 import { SafeApp } from "./app/service.ts";
 import * as Status from "./app/status.ts";
+import { isOver } from "./growing.ts";
 import { hash as hashOf } from "./message.ts";
 import type * as Safe from "./Safe.ts";
 
@@ -132,7 +133,7 @@ export const changes = (
   Stream.fromEffectSchedule(
     Status.persistently(idOf(pending)),
     Schedule.spaced(options?.every ?? "5 seconds"),
-  ).pipe(Stream.changes, Stream.takeUntil(Status.isOver));
+  ).pipe(Stream.changes, Stream.takeUntil(isOver));
 
 /** The signature of a digest, which the Safe knows by a hash of its own. */
 const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }>) =>

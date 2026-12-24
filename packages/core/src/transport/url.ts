@@ -71,7 +71,7 @@ const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * Writes a text without a secret URL: wherever it is spelled, there is its name. The URL is
  * unwrapped for the time of the writing, and not kept.
  */
-const withoutUrl =
+export const withoutUrl =
   (url: Redacted.Redacted<string>) =>
   (text: string): string => {
     const spelled = spellings(Redacted.value(url)).map(literally);
@@ -81,7 +81,7 @@ const withoutUrl =
   };
 
 /** The same for what a server answered, read as JSON or not: every text in it. */
-const throughout =
+export const throughout =
   (write: (text: string) => string) =>
   (body: unknown): unknown => {
     if (typeof body === "string") return write(body);

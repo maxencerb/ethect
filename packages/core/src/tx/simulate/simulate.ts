@@ -114,7 +114,7 @@ const several = (simulated: Simulated) =>
  * other, or else with the first it serves. A lone call needs neither, and no
  * call needs no node.
  */
-const answerOf = (
+export const answerOf = (
   method: Method | undefined,
   simulated: Simulated,
 ): Effect.Effect<Answer, TxUnsupported | Transport.Error, Transport.Transport> => {

@@ -64,11 +64,12 @@ import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { Transport } from "../../transport/service.ts";
+import { isOver } from "../growing.ts";
 import { hash as messageHash } from "../message.ts";
 import type * as Safe from "../Safe.ts";
 import { asking, signed } from "./answers.ts";
 import { SafeApp } from "./service.ts";
-import { isOver, patiently, persistently } from "./status.ts";
+import { patiently, persistently } from "./status.ts";
 
 /** What a request is refused with, as a wallet rejects one. */
 interface Refusal {
