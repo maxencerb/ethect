@@ -82,7 +82,7 @@ const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
 };
 
 /** The block of a key: a tag as its word, a number in decimal, a hash as the hash. */
-export const blockKey = (block: BlockId.BlockId): string =>
+const blockKey = (block: BlockId.BlockId): string =>
   typeof block === "string"
     ? block
     : typeof block === "bigint"

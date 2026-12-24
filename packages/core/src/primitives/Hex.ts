@@ -21,7 +21,8 @@ export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
 }> {}
 
 // What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it.
+// build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
+// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
 const DIGITS = (() => {
   const digits = new Uint8Array(128).fill(16);
   for (let digit = 0; digit < 16; digit++) {

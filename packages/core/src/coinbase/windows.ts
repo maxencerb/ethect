@@ -31,8 +31,9 @@ import {
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { failureOf } from "../internal/rejection.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
-import { ended, type Failure, internal, Refused, rejected, unopened } from "./failures.ts";
+import { type Failure, internal, Refused, rejected, unopened } from "./failures.ts";
 import { type Page, Popup } from "./Popup.ts";
 import * as Protocol from "./protocol.ts";
 import * as Sealing from "./sealing.ts";
@@ -333,7 +334,7 @@ export const make = Effect.fnUntraced(function* (options: {
           Effect.onExit((exit) => {
             const left = --window.users;
             if (Exit.isSuccess(exit) || left > 0) return Effect.void;
-            const error = ended(exit.cause);
+            const error = failureOf(exit.cause, "The page failed while the wallet was asked");
             return error instanceof Refused ? Effect.void : window.end(error);
           }),
           Effect.mapError((error) => (error instanceof Refused ? error.failure : error)),

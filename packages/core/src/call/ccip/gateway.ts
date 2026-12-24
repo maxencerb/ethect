@@ -50,7 +50,8 @@ const MAX_TEXT = 200;
 
 /**
  * That text, as a message repeats it: cut when it is long, and with a space for each control
- * character, which a terminal would obey.
+ * character, which a terminal would obey. These are words to read, and no value that was refused:
+ * `quoted` of `internal/quoted.ts` would write their line breaks as codes.
  */
 const quoted = (text: string): string =>
   (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/\p{Cc}/gu, " ");

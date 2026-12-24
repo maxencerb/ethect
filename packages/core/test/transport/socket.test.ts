@@ -5,23 +5,8 @@ import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
+import { header, until } from "../harness/pushers.ts";
 import { alone } from "../harness/transports.ts";
-
-const header = (number: number) => ({
-  hash: null,
-  parentHash: `0x${"00".repeat(32)}`,
-  sha3Uncles: `0x${"00".repeat(32)}`,
-  miner: `0x${"00".repeat(20)}`,
-  stateRoot: `0x${"00".repeat(32)}`,
-  transactionsRoot: `0x${"00".repeat(32)}`,
-  receiptsRoot: `0x${"00".repeat(32)}`,
-  logsBloom: null,
-  number: `0x${number.toString(16)}`,
-  gasLimit: "0x0",
-  gasUsed: "0x0",
-  timestamp: "0x0",
-  extraData: "0x",
-});
 
 /** A node that answers calls with their id, and `eth_subscribe` with a new subscription id. */
 const node = (options?: { readonly silent?: ReadonlyArray<string> }) => {
@@ -37,10 +22,6 @@ const node = (options?: { readonly silent?: ReadonlyArray<string> }) => {
     return { jsonrpc: "2.0", id: message.id, result };
   });
 };
-
-/** Lets the other fibers run until `condition` holds. Everything here is in memory: no clock is involved. */
-const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
 
 const sent = (socket: MockSocket.MockSocket, method: string) =>
   until(() => socket.sent.some((message) => message.method === method));

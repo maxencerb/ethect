@@ -25,7 +25,7 @@ export const GasMargin: Context.Reference<number> = Context.Reference<number>(
 );
 
 /** The gas of a plain transfer to an account that exists and has no code. */
-export const TRANSFER = 21_000n;
+const TRANSFER = 21_000n;
 
 /** The most gas one transaction may ask for on Ethereum, since Osaka (EIP-7825). */
 const TRANSACTION = 2n ** 24n;

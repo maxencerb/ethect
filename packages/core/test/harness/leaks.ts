@@ -19,11 +19,8 @@ export const written = (error: unknown) =>
     inspect(error, { depth: Infinity, showHidden: true }),
   ].join("\n");
 
-/**
- * Runs an effect that fails, as an application that logs its failures and traces its calls
- * does. Gives the failure with all that was logged and every span that was recorded.
- */
-export const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+/** Runs an effect, and gives what it gave with all that was logged and every span it recorded. */
+export const recorded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const logs: Array<string> = [];
     const spans: Array<Tracer.Span> = [];
@@ -37,20 +34,34 @@ export const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     });
     const capture = (format: Logger.Logger<unknown, string>) =>
       Logger.map(format, (line) => void logs.push(line));
-    const error = yield* effect.pipe(
-      Effect.tapCause((cause) => Effect.logError("The call failed", cause)),
-      Effect.tapError((error) => Effect.logError(error)),
-      Effect.flip,
+    const value = yield* effect.pipe(
       Effect.provide(Logger.layer([capture(Logger.formatJson), capture(Logger.formatLogFmt)])),
       Effect.provideService(Tracer.Tracer, tracer),
     );
     return {
-      error,
-      written: written(error),
+      value,
       logs: logs.join("\n"),
       spans: spans.map((span) => inspect(span, { depth: Infinity, showHidden: true })).join("\n"),
     };
   });
+
+/**
+ * Runs an effect that fails, as an application that logs its failures and traces its calls
+ * does. Gives the failure with all that was logged and every span that was recorded.
+ */
+export const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.tapCause((cause) => Effect.logError("The call failed", cause)),
+    Effect.tapError((error) => Effect.logError(error)),
+    Effect.flip,
+    recorded,
+    Effect.map(({ value: error, logs, spans }) => ({
+      error,
+      written: written(error),
+      logs,
+      spans,
+    })),
+  );
 
 /** Nothing that was written, logged or recorded holds the marker. */
 export const assertSealed = (seen: {

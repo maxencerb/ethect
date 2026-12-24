@@ -308,6 +308,22 @@ describe("Hex", () => {
     }),
   );
 
+  it.effect("writes what does not show as its code: it adds no line, and turns no text", () =>
+    Effect.gen(function* () {
+      // a mark that turns the text around it, and the end of a line
+      const pasted = `12${String.fromCharCode(0x202e)}34\nX`;
+      const codes = "12<U+202E>34<U+000A>X";
+      const address = yield* Effect.flip(Address.make(pasted));
+      const hex = yield* Effect.flip(Hex.toBytes(pasted));
+      assert.strictEqual(
+        address.message,
+        `Expected a 0x-prefixed 20-byte hex address, got ${codes}`,
+      );
+      assert.strictEqual(hex.message, `Expected a 0x-prefixed hex string, got ${codes}`);
+      assert.strictEqual(address.value, pasted);
+    }),
+  );
+
   it.effect("says what it was given in a few words, whatever its size", () =>
     Effect.gen(function* () {
       const megabytes = `0x${"00".repeat(1_000_000)}zz` as const;

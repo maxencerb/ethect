@@ -17,11 +17,12 @@ import * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Bytes from "./bytes.ts";
-import { type SignatureError, TransactionError } from "./errors.ts";
+import type { SignatureError, TransactionError } from "./errors.ts";
 import * as Signature from "./Signature.ts";
 import { isUpper, refusedUpper } from "./signature/upper.ts";
 import * as Encode from "./transaction/encode.ts";
 import * as Parse from "./transaction/parse.ts";
+import { unreadable } from "./transaction/read.ts";
 
 export { TransactionError as Error } from "./errors.ts";
 
@@ -66,9 +67,6 @@ export const serialize = (
   signature?: Signature.Signature,
 ): Effect.Effect<Hex.Hex, TransactionError> =>
   Effect.fromResult(serializeResult(transaction, signature));
-
-const unreadable = (message: string) =>
-  Result.fail(new TransactionError({ reason: "InvalidBytes", message }));
 
 /** {@link parse} as a `Result`. */
 export const parseResult = (raw: Hex.Hex): Result.Result<Parsed, TransactionError> => {

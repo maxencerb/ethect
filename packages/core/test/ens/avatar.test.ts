@@ -348,6 +348,18 @@ describe("an avatar record that names a token", () => {
     }),
   );
 
+  it.effect("a chain that is not written in digits alone names no token", () =>
+    Effect.gen(function* () {
+      for (const chain of ["1abc", "0x1", "1.0", " 1", "", "9007199254740993"]) {
+        const record = `eip155:${chain}/erc721:${NFT}/42`;
+        const { avatar, reads } = yield* ours({ record, tokenUri: "https://api.test/42" });
+        assert.strictEqual(avatar, null, chain);
+        // the token is not asked
+        assert.strictEqual(reads.length, 1, chain);
+      }
+    }),
+  );
+
   it.effect("a contract address with a wrong checksum names no token", () =>
     Effect.gen(function* () {
       const record = `eip155:1/erc721:${NFT.replace("bc4ca", "BC4CA")}/42`;
