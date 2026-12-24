@@ -12,7 +12,7 @@ import {
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
 import { recoverable } from "../../src/crypto/signature/recoverable.ts";
-import type { Hash, Hex } from "../../src/index.ts";
+import { Hash, type Hex } from "../../src/index.ts";
 import * as Fixtures from "./typedData.fixtures.ts";
 import { Account, accounts, compact, Digest, mirrored, ok } from "./keys.ts";
 
@@ -198,6 +198,32 @@ describe("a compact signature", () => {
     assert.strictEqual(ok(Signature.recoverResult(digest, read)), address);
     // an s in the upper half has no room for the parity: the same signature is written low
     assert.strictEqual(Signature.toCompact(mirrored(signature)), written);
+  });
+
+  it("reads an s in the upper half as the same signature, written low", () => {
+    const { key } = accounts[0]!;
+    // the lowest there is: it leaves the first bit free for the parity
+    const s = Secp256k1.order / 2n + 1n;
+    const word = (scalar: bigint) => scalar.toString(16).padStart(64, "0");
+    const { r } = ok(Secp256k1.sign(Hash.keccak256Utf8("high"), key));
+    for (const [first, yParity] of [
+      [0n, 1],
+      [1n << 255n, 0],
+    ] as const) {
+      const compact = `0x${word(r)}${word(s | first)}` as const;
+      const read = ok(Signature.fromCompactResult(compact));
+      assert.deepStrictEqual(read, { r, s: Secp256k1.order - s, yParity });
+    }
+  });
+
+  it("gives 64 bytes of hex, and toHex 65, for numbers no signer gives", () => {
+    for (const s of [-1n, 0n, Secp256k1.order, Secp256k1.order + 1n, 2n ** 300n]) {
+      for (const yParity of [0, 1] as const) {
+        const odd = { r: s, s, yParity };
+        assert.match(Signature.toCompact(odd), /^0x[0-9a-f]{128}$/);
+        assert.match(Signature.toHex(odd), /^0x[0-9a-f]{130}$/);
+      }
+    }
   });
 
   it.each([

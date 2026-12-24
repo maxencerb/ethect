@@ -31,7 +31,8 @@ whose first bit is always zero, so the compact form puts that bit there.
 
 ## Returns
 
-[`Hex.Hex`](/reference/primitives/hex/): 64 bytes, `r` then `vs`. It cannot fail.
+[`Hex.Hex`](/reference/primitives/hex/): 64 bytes, `r` then `vs`. It cannot fail, and it does
+not check: a signature that a signer gave, or that `fromHex` read, is always in range.
 
 ## Parameters
 
@@ -70,7 +71,8 @@ The same as a `Result`, for code that is not inside an `Effect`.
 ## Behavior
 
 - **An `s` in the upper half of the order is flipped**, with its parity, as
-  [`toHex`](/reference/signature/from-hex/#tohex) does. The first bit is then free.
+  [`fromHex`](/reference/signature/from-hex/) does. The first bit is then free.
+  [`toHex`](/reference/signature/from-hex/#tohex) flips nothing: it writes the `s` it is given.
 - **`r` and `s` are checked** when they are read: above zero and below the order of the curve.
 
 ## Errors

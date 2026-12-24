@@ -22,8 +22,8 @@ const parities: Readonly<Record<string, 0 | 1>> = { "00": 0, "01": 1, "1b": 0, "
 
 export const fail = (message: string) => Result.fail(new SignatureError({ message }));
 
-/** 32 bytes as hex digits. */
-const digits = (scalar: bigint) => scalar.toString(16).padStart(64, "0");
+/** 32 bytes as hex digits, whatever the number: one written by hand may be out of the curve's range. */
+const digits = (scalar: bigint) => BigInt.asUintN(256, scalar).toString(16).padStart(64, "0");
 
 /**
  * The same signature with `s` in the lower half of the order, the only half a
@@ -31,7 +31,7 @@ const digits = (scalar: bigint) => scalar.toString(16).padStart(64, "0");
  * has the other parity.
  */
 const canonical = (signature: Signature): Signature =>
-  signature.s > Secp256k1.order / 2n
+  signature.s > Secp256k1.order / 2n && signature.s < Secp256k1.order
     ? {
         r: signature.r,
         s: Secp256k1.order - signature.s,
