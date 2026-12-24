@@ -3,7 +3,7 @@ import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { readFileSync } from "node:fs";
 import { base, optimism, unichain } from "../../src/chains.ts";
-import { type Hash, Transport } from "../../src/index.ts";
+import { type Hash, Transport, Tx } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
 import { Receipt } from "../../src/rpc.ts";
 import * as MockChain from "../harness/mockChain.ts";
@@ -84,6 +84,19 @@ describe("Deposit.erc20 and Withdrawal.erc20", () => {
     // target, gas, data
     assert.deepStrictEqual(argsOf(Withdrawal.ether(ether)), [token, 100_000n, "0x"]);
     assert.strictEqual(argsOf(Withdrawal.ether({ ...ether, gas: 5n }))[1], 5n);
+  });
+});
+
+describe("Tx.isOutcome", () => {
+  it("knows how a deposit ends, and not a node that does not answer", () => {
+    const messageHash = `0x${"11".repeat(32)}` as Hash.Hash;
+    assert.isTrue(Tx.isOutcome(new Deposit.Missing({ chainId: base.id })));
+    assert.isTrue(Tx.isOutcome(new Deposit.Undelivered({ messageHash, receipts: [] })));
+    // one that can be waited for again, once a newer claim came
+    const withdrawal = { withdrawal: messageHash, games: [] };
+    assert.isFalse(Tx.isOutcome(new Withdrawal.NoGame(withdrawal)));
+    assert.isFalse(Tx.isOutcome({ _tag: "RpcError" }));
+    assert.isFalse(Tx.isOutcome(undefined));
   });
 });
 

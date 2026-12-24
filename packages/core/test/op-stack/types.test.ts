@@ -68,6 +68,21 @@ describe("deposits", () => {
   });
 });
 
+describe("the end of a deposit", () => {
+  it("is told from a node that did not answer, with what each failure holds", () => {
+    const waiting = () => Deposit.wait({} as Tx.Transactions);
+    type Failure = Effect.Error<ReturnType<typeof waiting>>;
+    const over = (error: Failure) => (Tx.isOutcome(error) ? error : undefined);
+    expectTypeOf(over).returns.toEqualTypeOf<
+      Tx.Reverted<never> | Deposit.Missing | Deposit.Undelivered | undefined
+    >();
+    const open = (error: Failure) => (Tx.isOutcome(error) ? undefined : error);
+    expectTypeOf(open).returns.toEqualTypeOf<
+      Transport.UnknownChain | Transport.Error | undefined
+    >();
+  });
+});
+
 describe("withdrawals", () => {
   it("say what each step needs and fails with", () => {
     expectTypeOf(Withdrawal.status(withdrawal)).toEqualTypeOf<

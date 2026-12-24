@@ -230,6 +230,9 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  *   {@link retry} asks for it again. Once that worked, the same wait succeeds.
  * - `Deposit.Missing`: there is nothing to wait for, as after a deposit sent on the wrong chain.
  *
+ * `Tx.isOutcome` is true for the three. Any other failure means that the node did not answer: wait
+ * again.
+ *
  * ```text
  * service   Transport, of the L2
  * RPC       eth_getTransactionReceipt first, then at each head of Block.watch. eth_call when a

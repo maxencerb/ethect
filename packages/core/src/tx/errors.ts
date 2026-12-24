@@ -5,6 +5,7 @@ import type * as Revert from "../contract/Revert.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import * as Beside from "../internal/beside.ts";
 import { callAt } from "../internal/place.ts";
+import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { txRevertedOf } from "./schemas.ts";
@@ -122,12 +123,18 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 
 /**
  * Tells whether a failure of a wait says how it ended: reverted in a block (`TxReverted`), or never
- * to be in one (`TxDropped`). Anything else means nobody could tell: a node or a wallet that did
- * not answer, or a wallet that does not know the batch. What was sent may still be mined, and
- * waiting again can see it.
+ * to be in one (`TxDropped`). For a deposit to a chain of the OP Stack, that there is none
+ * (`DepositMissing`), or that its token was not given (`DepositUndelivered`). Anything else means
+ * nobody could tell: a node or a wallet that did not answer, or a wallet that does not know the
+ * batch. What was sent may still be mined, and waiting again can see it.
  */
-export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDropped =>
-  Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
+export const isOutcome = <E>(
+  error: E,
+): error is E & (TxReverted<unknown> | TxDropped | DepositMissing | DepositUndelivered) =>
+  Predicate.isTagged(error, "TxReverted") ||
+  Predicate.isTagged(error, "TxDropped") ||
+  Predicate.isTagged(error, "DepositMissing") ||
+  Predicate.isTagged(error, "DepositUndelivered");
 
 /**
  * Error: the signer cannot do what was asked, and nothing went out. It is no Schema:

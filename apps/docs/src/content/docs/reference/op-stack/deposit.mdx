@@ -140,6 +140,22 @@ A token that the L2 did not give is a failure, though its transaction succeeded 
 held by the bridge on Ethereum, and [`Deposit.retry`](#retry) asks for it again. Once that worked,
 the same wait succeeds.
 
+`Tx.isOutcome` tells a deposit that is over from a node that did not answer. So a page can ask again
+for as long as it takes:
+
+```ts {8}
+import { Effect, Schedule } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const patiently = (deposits: Tx.Transactions) =>
+  Deposit.wait(deposits).pipe(
+    Effect.retry({ while: (error) => !Tx.isOutcome(error), schedule: Schedule.spaced("3 seconds") }),
+    Transport.on(base),
+  );
+```
+
 ### Confirmations
 
 The hash of a deposit is computed from the hash of its Ethereum block. If Ethereum replaces that

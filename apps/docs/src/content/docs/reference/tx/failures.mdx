@@ -81,7 +81,9 @@ not the wallet that took the batch, or it has forgotten it, and neither says the
 
 `Tx.isOutcome(error)` is the first row of that table: `true` for `Tx.Reverted` and
 `Tx.Dropped`, which say how a wait ended. Anything else from a wait means nobody could tell,
-and waiting again may see what was sent mined.
+and waiting again may see what was sent mined. For a deposit to an L2 it is `true` too for the two
+other ends of [`Deposit.wait`](/reference/op-stack/deposit/#wait): `Deposit.Missing` and
+`Deposit.Undelivered`.
 
 ```ts {7-8}
 import { Effect, Schedule } from "effect";
@@ -97,12 +99,12 @@ const settled = (pending: Tx.Pending, step: Tx.Step) =>
   );
 ```
 
-It is a type guard: where it is `true`, the failure is a `Tx.Reverted` or a `Tx.Dropped`, with
-the errors the calls declare.
+It is a type guard: where it is `true`, the failure is one of these, with the errors the calls
+declare.
 
 | Signature | Gives |
 | --- | --- |
-| `(error: unknown) => error is Tx.Reverted<unknown> \| Tx.Dropped` | whether `error` is either of the two, by its `_tag` |
+| `<E>(error: E) => error is E & (Tx.Reverted<unknown> \| Tx.Dropped \| Deposit.Missing \| Deposit.Undelivered)` | whether `error` is one of them, by its `_tag` |
 
 `Tx.send` submits and waits. An `RpcError`, a `TransportError` or a `Signer.Error` from it does
 not say which half failed. A program that must not sign twice keeps the `Tx.Pending` of
