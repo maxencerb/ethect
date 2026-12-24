@@ -27,6 +27,8 @@ export function Account({ initial }: { initial: Connection.State }) {
           {connection.accounts[0] ? Address.checksum(connection.accounts[0]) : "…"}
         </p>
       );
+    case "connecting": // a wallet prompts: one the user picked, or the one the page is open in
+      return <p>Connecting…</p>;
     default:
       return <p>Not connected</p>;
   }
@@ -37,7 +39,7 @@ export const Page = ({ cookies }: { cookies: string | null }) => (
   <Account initial={Connection.fromCookie(cookies)} />
 );
 ```
-```tsx title="ethect.tsx" {7-8,11,36-43,45-49}
+```tsx title="ethect.tsx" {7-8,11,36-43,45-50}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -82,7 +84,8 @@ const persist = Connection.changes.pipe(
   ),
 );
 
-// 3. In the browser, once: the remembered wallet is asked for its accounts. No prompt.
+// 3. In the browser, once: the remembered wallet is asked, without a prompt.
+// A wallet's own browser may prompt.
 if (typeof document !== "undefined") {
   runtime.runFork(persist);
   runtime.runFork(Connection.reconnect);
@@ -111,7 +114,9 @@ None of the three needs a server. In a page that only the browser renders, the c
 | The state | The value of the `connection` cookie |
 | --- | --- |
 | `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
-| `disconnected`, `connecting` | `{"v":1}` |
+| `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
+| `disconnected` otherwise | `{"v":1}` |
+| `connecting` | that of `disconnected`: a prompt is no connection |
 
 The `id` of the wallet, its accounts and its chain. No provider, no permission, no key and no
 signature. [`Connection.toCookie`](/reference/connection/cookie/) writes it percent-encoded,
@@ -144,8 +149,10 @@ wallet can say that it is connected.
 - **`reconnect` waits for the wallet, and gives up.** A wallet announces itself a moment after
   the page loads. It is waited for two seconds, and its answer for two more: see
   [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional).
-- **A disconnection is stored too.** After `Connection.disconnect` the cookie is `{"v":1}`,
-  so the next visit does not connect the user again behind their back.
+- **A disconnection is stored too.** After `Connection.disconnect` the cookie names the wallet
+  the user left, so the next visit does not connect it again behind their back.
+- **A server does not know that a page opens inside a wallet.** On a first visit inside a wallet,
+  the server's HTML says `Not connected`. The browser then connects the wallet: see [Inside a wallet's browser](/guides/inside-a-wallet/).
 - **Nothing signs on a server.** A send or a signature fails at once with `SignerError`
   `"Disconnected"`. Reads work: they go to your node.
 
@@ -202,7 +209,7 @@ export const load = (request: Request) =>
   </Phase>
 </Requests>
 
-`eth_requestAccounts`, the request that prompts, is never sent here: only a click on a wallet
-sends it. See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
+`eth_requestAccounts`, the request that prompts, is sent only by a click on a wallet, or by a page
+that opens [inside a wallet](/guides/inside-a-wallet/). See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
 [`Connection.toCookie`](/reference/connection/cookie/) and
 [`Signer.connected`](/reference/signer/connected/#on-a-server).

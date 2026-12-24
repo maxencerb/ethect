@@ -5,6 +5,7 @@ const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
 
 const disconnected: Connection.State = { status: "disconnected" };
+const left: Connection.State = { status: "disconnected", left: "io.metamask" };
 const reconnecting: Connection.Reconnecting = {
   status: "reconnecting",
   wallet: "io.metamask",
@@ -29,6 +30,10 @@ describe("Connection.toJson", () => {
     assert.strictEqual(Connection.toJson(reconnecting), Connection.toJson(connected));
   });
 
+  it("stores the wallet the user left", () => {
+    assert.strictEqual(Connection.toJson(left), '{"v":1,"left":"io.metamask"}');
+  });
+
   it("stores nothing of any other state", () => {
     assert.strictEqual(Connection.toJson(disconnected), '{"v":1}');
     assert.strictEqual(
@@ -44,6 +49,7 @@ describe("Connection.fromJson", () => {
     assert.deepStrictEqual(back(connected), reconnecting);
     assert.deepStrictEqual(back(reconnecting), reconnecting);
     assert.deepStrictEqual(back(disconnected), disconnected);
+    assert.deepStrictEqual(back(left), left);
     assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), disconnected);
     // and what was read is stored as it was
     assert.strictEqual(Connection.toJson(back(connected)), Connection.toJson(connected));
@@ -88,6 +94,8 @@ describe("Connection.fromJson", () => {
     const garbage: ReadonlyArray<string | undefined> = [
       undefined,
       "",
+      '{"v":1,"left":1}',
+      '{"v":2,"left":"io.metamask"}',
       "connected",
       "{",
       "null",

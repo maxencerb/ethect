@@ -34,6 +34,12 @@ expectType<
 >();
 expectType<Same<Wallets.Wallet["provider"], Effect.Effect<Eip1193.Provider, Signer.Error>>>();
 
+// The wallet around the page, and what a wallet ends when the user leaves it: both can be left out.
+export const phone: Wallets.Wallet = { ...ledger, host: true, disconnect: Effect.void };
+expectType<Same<Wallets.Wallet["disconnect"], Effect.Effect<void> | undefined>>();
+// @ts-expect-error ending a session cannot fail: its source says what happens then
+export const failing: Wallets.Wallet = { ...ledger, disconnect: Effect.fail("offline") };
+
 // @ts-expect-error a source is a layer of wallets, not a list
 Wallets.all([ledger]);
 // @ts-expect-error a wallet has a name to show
@@ -104,6 +110,7 @@ expectType<
 export const shown = (state: Connection.State): Address.Address | string => {
   switch (state.status) {
     case "disconnected":
+      expectType<Same<typeof state.left, string | undefined>>();
       return "Connect";
     case "connecting":
       return `Confirm in ${state.wallet}`;

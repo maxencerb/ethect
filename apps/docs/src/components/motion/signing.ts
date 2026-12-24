@@ -2179,8 +2179,36 @@ export const signing = {
         ],
       },
       {
+        label: "Inside a wallet",
+        summary: "Connect the wallet the page runs inside, as the page opens.",
+        demo: {
+          api: "Connection.reconnect → host",
+          moves: [
+            ["select", ["host", "last wallet"], "Wallet", "host"],
+            ["Wallet", "eth_accounts", "Accounts", "[]"],
+            ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
+          ],
+        },
+        names: ["Find", "Ask", "Prompt", "Connect"],
+        steps: [
+          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          [
+            "Wallet",
+            "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
+            "eth_accounts → []",
+          ],
+          [
+            "Wallet",
+            "Prompt with `eth_requestAccounts`, and the user approves.",
+            "eth_requestAccounts",
+          ],
+          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+        ],
+      },
+      {
         label: "Access revoked",
-        summary: "Try to reconnect after the user revoked account access.",
+        summary: "Outside a wallet, try to reconnect after the user revoked account access.",
         demo: {
           api: "Connection.reconnect → access revoked",
           moves: [
@@ -2206,7 +2234,7 @@ export const signing = {
       },
       {
         label: "Disconnect",
-        summary: "Close the local session while leaving wallet permissions unchanged.",
+        summary: "Close the session, and leave the permissions of an installed wallet unchanged.",
         demo: {
           api: "Connection.disconnect",
           moves: [
@@ -2220,12 +2248,12 @@ export const signing = {
           ["Program", "Stop waiting for any open connection prompt.", "Cancel prompt"],
           [
             "Service",
-            "Set `disconnected` and close the session to remove its listeners.",
+            "Set `disconnected`, with the wallet as `left`, and remove the listeners.",
             "Close session",
           ],
           [
             "Program",
-            "Leave the wallet’s permissions intact without sending a request.",
+            "Send an installed wallet no request. It keeps the permission it gave.",
             "Access unchanged",
           ],
         ],
