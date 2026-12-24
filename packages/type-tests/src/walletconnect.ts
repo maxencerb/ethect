@@ -95,7 +95,12 @@ export const outcome = connect.pipe(
 
 // what went wrong inside a request, read from the failure of a signer
 declare const failed: Signer.Error;
-expectType<Same<ReturnType<typeof WalletConnect.reasonOf>, string | undefined>>();
+expectType<
+  Same<
+    ReturnType<typeof WalletConnect.reasonOf>,
+    WalletConnect.Error["reason"] | Relay.Error["reason"] | undefined
+  >
+>();
 export const reason = WalletConnect.reasonOf(failed);
 
 // --- as a wallet of the list ---------------------------------------------------

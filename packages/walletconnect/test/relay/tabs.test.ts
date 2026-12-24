@@ -416,19 +416,21 @@ describe("a session in two tabs", () => {
       const [other] = yield* two.sessions;
       assert.strictEqual(other?.topic, session.topic);
 
-      const signing = yield* Effect.forkChild(
-        Effect.all(
-          [session, other!].map((provider, index) =>
-            requested(provider, { method: "personal_sign", params: [`0x0${index}`, alice] }),
-          ),
-          { concurrency: "unbounded" },
-        ),
-      );
-      for (const asked of [yield* phone.next, yield* phone.next]) {
-        const [text] = asked.params as ReadonlyArray<string>;
-        yield* asked.succeed(`${text}ff`);
+      const signs = (provider: typeof session, text: string) =>
+        Effect.forkChild(
+          Effect.orDie(requested(provider, { method: "personal_sign", params: [text, alice] })),
+        );
+      const mine = yield* signs(session, "0x00");
+      const earlier = yield* phone.next;
+      // An id is the time and three digits. The clock of a test stands still: in the same
+      // millisecond, the two tabs would draw the same one now and then.
+      yield* TestClock.adjust("1 second");
+      const signing = [mine, yield* signs(other!, "0x01")];
+      for (const request of [yield* phone.next, earlier]) {
+        const [text] = request.params as ReadonlyArray<string>;
+        yield* request.succeed(`${text}ff`);
       }
-      assert.deepStrictEqual(yield* Effect.orDie(Fiber.join(signing)), ["0x00ff", "0x01ff"]);
+      assert.deepStrictEqual(yield* Effect.all(signing.map(Fiber.join)), ["0x00ff", "0x01ff"]);
 
       yield* Effect.orDie(phone.ask("wc_sessionUpdate", { namespaces: approving([1]) }));
       const chainsOf = (it: typeof session) =>

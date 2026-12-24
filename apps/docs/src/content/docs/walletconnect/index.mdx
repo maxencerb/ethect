@@ -139,7 +139,7 @@ What goes wrong between your app and the relay is a
 
 ### reasonOf
 
-- **Type:** `(error: Signer.Error) => string | undefined`
+- **Type:** `(error: Signer.Error) => WalletConnect.Error["reason"] | Relay.Error["reason"] | undefined`
 
 `Connection`, `Signer` and `Tx` fail with a `SignerError`, whatever the wallet is. `reasonOf` reads the
 reason of WalletConnect or of the relay out of it: `"NoAnswer"`, `"Unreachable"`, `"ProjectId"`. It
