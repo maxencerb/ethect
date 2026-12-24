@@ -1,0 +1,361 @@
+import { assert, describe, it, vi } from "@effect/vitest";
+import { Context, Effect, Exit, Fiber, Layer, Logger, References, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { CoinbaseWallet, Popup } from "../../src/coinbase.ts";
+import { Connection, Eip1193, Signer, type Transport, Wallets } from "../../src/index.ts";
+import { Eth, Wallet } from "../../src/rpc.ts";
+import * as Http from "../ens/fakeHttp.ts";
+import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import { alice, wire } from "../signer/wallet/scripted.ts";
+import { ask, codeOf, options, page, store, until, wallet } from "./app.ts";
+
+/** A popup a test plays by hand: what the page posts, and what it is told. */
+const played = () => {
+  const window = {
+    opened: [] as Array<URL>,
+    posted: [] as Array<any>,
+    closed: false,
+    tell: (_message: unknown) => {},
+  };
+  const layer = Layer.succeed(Popup.Popup)({
+    open: (url, receive) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          window.opened.push(url);
+          window.closed = false;
+          window.tell = receive;
+          return {
+            post: (message) => Effect.sync(() => void window.posted.push(message)),
+            focus: Effect.void,
+            closed: Effect.sync(() => window.closed),
+          };
+        }),
+        () => Effect.sync(() => void (window.closed = true)),
+      ),
+  });
+  return { window, layer };
+};
+
+const over = (
+  popup: Layer.Layer<Popup.Popup>,
+  http = Http.none,
+  more: Partial<CoinbaseWallet.Options> = {},
+) =>
+  Effect.map(
+    Layer.build(
+      CoinbaseWallet.onPopup({ ...options, ...more }).pipe(
+        Layer.provide([popup, http.layer, KeyValueStore.layerMemory]),
+      ),
+    ),
+    (context) => ask(Context.get(context, CoinbaseWallet.CoinbaseWallet).provider),
+  );
+
+/** The page at an address, served with these headers. */
+const served = (headers: Record<string, string>) =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.stubGlobal("location", new URL("https://example.com/swap?a=b#c"))),
+      () => Effect.sync(() => vi.unstubAllGlobals()),
+    );
+    return Http.make(() => new Response(null, { headers }));
+  });
+
+const refused = (
+  asked: Effect.Effect<unknown, { readonly code: unknown; readonly message: string }>,
+) => Effect.forkChild(Effect.flip(asked), { startImmediately: true });
+
+describe("CoinbaseWallet: a popup that goes wrong", () => {
+  it.effect("never loaded: the request fails after `loadTimeout`, and the window is closed", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const request = yield* over(layer, Http.none, { loadTimeout: "10 seconds" });
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      yield* TestClock.adjust("9 seconds");
+      assert.isFalse(window.closed);
+      yield* TestClock.adjust("1 seconds");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual(error.code, -32603);
+      assert.include(error.message, "did not load");
+      assert.isTrue(window.closed);
+      assert.deepStrictEqual(window.posted, []);
+    }),
+  );
+
+  it.effect("closed before it loaded: 4001", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const http = yield* served({});
+      const request = yield* over(layer, http);
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      window.closed = true;
+      yield* TestClock.adjust("1 seconds");
+      assert.strictEqual((yield* Fiber.join(fiber)).code, 4001);
+      // the page's own headers, and nothing of its query
+      assert.deepStrictEqual(
+        http.requests.map(({ method, url }) => [method, url]),
+        [["HEAD", "https://example.com/swap"]],
+      );
+      assert.notProperty(http.requests[0]!.headers, "traceparent");
+    }),
+  );
+
+  for (const policy of ["same-origin", `same-origin; report-to="coop"`, "noopener-allow-popups"]) {
+    it.effect(`cut off by the page's own policy, ${policy}: it is named, with its cure`, () =>
+      Effect.gen(function* () {
+        const { layer, window } = played();
+        const http = yield* served({ "cross-origin-opener-policy": policy });
+        const request = yield* over(layer, http);
+        const fiber = yield* refused(request("eth_requestAccounts"));
+        window.closed = true;
+        yield* TestClock.adjust("1 seconds");
+        const error = yield* Fiber.join(fiber);
+        assert.strictEqual(error.code, -32603);
+        assert.include(error.message, `Cross-Origin-Opener-Policy: ${policy.split(";")[0]}"`);
+        assert.include(error.message, `serve it with "same-origin-allow-popups"`);
+      }),
+    );
+  }
+
+  it.effect("closed once it is loaded: 4001, and no header is asked for", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      window.tell({ event: "PopupLoaded", id: "hello" });
+      window.closed = true;
+      yield* TestClock.adjust("1 seconds");
+      assert.strictEqual((yield* Fiber.join(fiber)).code, 4001);
+    }),
+  );
+
+  it.live("closed between the handshake and the request: 4001", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      window.tell({ event: "PopupLoaded", id: "hello" });
+      yield* until(() => window.posted.length === 2);
+      window.tell({ event: "PopupUnload" });
+      assert.strictEqual((yield* Fiber.join(fiber)).code, 4001);
+    }),
+  );
+
+  it.live("what is not of the protocol is no answer, and an answer to nobody is nothing", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      for (const stray of [null, "hello", { event: "Other" }, { requestId: 4 }]) window.tell(stray);
+      window.tell({ event: "PopupLoaded", id: "hello" });
+      yield* until(() => window.posted.length === 2);
+      const { id, sender } = window.posted[1];
+      window.tell({ requestId: "another", sender, content: { failure: { code: 1, message: "" } } });
+      window.tell({ requestId: id, sender, content: "nothing" });
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual(error.code, -32603);
+      assert.include(error.message, "not of its protocol");
+    }),
+  );
+
+  it.live("an answer sealed with other keys cannot be read", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      window.tell({ event: "PopupLoaded", id: "hello" });
+      yield* until(() => window.posted.length === 2);
+      const { id, sender } = window.posted[1];
+      const encrypted = { iv: new Uint8Array(12), cipherText: new Uint8Array(32).buffer };
+      window.tell({ requestId: id, sender, content: { encrypted } });
+      assert.include((yield* Fiber.join(fiber)).message, "cannot be read with the keys");
+    }),
+  );
+
+  it.effect("an address that is no URL is a failure of the request", () =>
+    Effect.gen(function* () {
+      const request = yield* over(played().layer, Http.none, { url: "nowhere" });
+      const error = yield* Effect.flip(request("eth_requestAccounts"));
+      assert.include(error.message, "is not a URL");
+    }),
+  );
+
+  it.effect("the layer goes: its window is closed, and what waits in it is 4900", () =>
+    Effect.gen(function* () {
+      const { layer, window } = played();
+      const scope = yield* Scope.make();
+      const request = yield* Scope.provide(over(layer), scope);
+      const fiber = yield* refused(request("eth_requestAccounts"));
+      yield* Scope.close(scope, Exit.void);
+      assert.strictEqual((yield* Fiber.join(fiber)).code, 4900);
+      assert.isTrue(window.closed);
+    }),
+  );
+});
+
+describe("CoinbaseWallet: in the click", () => {
+  /** An app over a popup that says when it is asked for. */
+  const App = (layer: Layer.Layer<Popup.Popup>, kept: Layer.Layer<KeyValueStore.KeyValueStore>) =>
+    Signer.connected().pipe(
+      Layer.provideMerge(Connection.layer()),
+      Layer.provideMerge(CoinbaseWallet.wallets),
+      Layer.provideMerge(CoinbaseWallet.onPopup(options)),
+      Layer.provide([layer, Http.none.layer, kept]),
+    );
+
+  it.live("the popup is asked for before `runFork` returns: to connect, and to sign", () =>
+    Effect.gen(function* () {
+      const kept = store();
+      yield* Effect.scoped(
+        Effect.flatMap(page(yield* wallet(), kept.layer), (app) => app.ask("eth_requestAccounts")),
+      );
+      for (const [connected, layer] of [
+        [false, KeyValueStore.layerMemory],
+        [true, kept.layer],
+      ] as const) {
+        const { layer: popup, window } = played();
+        const services = yield* Layer.build(App(popup, layer));
+        const run = Effect.runForkWith(services);
+        const [listed] = yield* Effect.provideContext(Wallets.get, services);
+        if (connected) {
+          yield* Effect.provideContext(Connection.connect(listed!), services);
+          assert.strictEqual(window.opened.length, 0);
+          run(Signer.signMessage("hello"));
+        } else {
+          run(Connection.connect(listed!));
+        }
+        // nothing was awaited since the click
+        assert.strictEqual(window.opened.length, 1);
+      }
+    }),
+  );
+});
+
+describe("CoinbaseWallet: its secrets", () => {
+  /** A store with a session whose private key and nodes are the marker. */
+  const marked = (keep: (session: object) => string = JSON.stringify) => {
+    const kept = store();
+    const session = {
+      keys: { private: marker, public: "30" },
+      wallet: "30",
+      accounts: [wire.alice],
+      chain: 8453,
+      chains: [{ id: 8453, url: `https://nodes.example.com/${marker}` }],
+      capabilities: {},
+    };
+    kept.values.set("coinbase/keys.coinbase.com", keep(session));
+    return kept.layer;
+  };
+
+  /** Runs a request that fails, and looks at all that came out of the page. */
+  const failing = (
+    kept: Layer.Layer<KeyValueStore.KeyValueStore>,
+    http: Http.FakeHttp,
+    request: Effect.Effect<unknown, unknown, Transport.Transport>,
+  ) =>
+    Effect.gen(function* () {
+      const coinbase = yield* wallet();
+      const popups = Layer.merge(coinbase.layer, http.layer);
+      const app = yield* page({ ...coinbase, layer: popups }, kept);
+      return yield* Effect.provide(request, Eip1193.bare(app.provider));
+    }).pipe(
+      Effect.withSpan("an app"),
+      Effect.provideService(References.MinimumLogLevel, "Debug"),
+      observed,
+      Effect.tap((seen) => Effect.sync(() => assertSealed(seen))),
+    );
+
+  it.live("the node the wallet named is in no failure, log or span", () =>
+    Effect.gen(function* () {
+      const answers = [
+        ({ url }: Http.Asked) => Effect.fail(new Error(`connect to ${url} failed`)),
+        ({ url }: Http.Asked) => new Response(`no ${url}`, { status: 502 }),
+        ({ url }: Http.Asked) =>
+          Http.json({ jsonrpc: "2.0", id: 0, error: { code: -32000, message: `no ${url}` } }),
+      ];
+      for (const answer of answers) {
+        const http = Http.make(answer);
+        yield* failing(marked(), http, Eth.blockNumber());
+        // it was asked, at the secret address
+        assert.include(http.requests[0]!.url, marker);
+        assert.notProperty(http.requests[0]!.headers, "traceparent");
+      }
+    }),
+  );
+
+  it.live("the private key is in no failure, log or span", () =>
+    Effect.gen(function* () {
+      const signing = Wallet.personalSign("0x00", alice);
+      // a key that is none, and a session that cannot be read
+      const { written } = yield* failing(marked(), Http.none, signing);
+      assert.include(written, "do not fit together");
+      const { logs } = yield* failing(
+        marked((session) => `${JSON.stringify(session)} broken`),
+        Http.none,
+        signing,
+      );
+      assert.include(logs, "is no session");
+    }),
+  );
+
+  it.live("the private key goes to the store, and nowhere else", () =>
+    Effect.gen(function* () {
+      const kept = store();
+      const { layer, window } = played();
+      const context = yield* Layer.build(
+        CoinbaseWallet.onPopup(options).pipe(Layer.provide([layer, Http.none.layer, kept.layer])),
+      );
+      const { provider } = Context.get(context, CoinbaseWallet.CoinbaseWallet);
+      const coinbase = yield* wallet();
+      const app = yield* page(coinbase, kept.layer);
+      yield* app.ask("eth_requestAccounts");
+      const session = kept.values.get("coinbase/keys.coinbase.com")!;
+      const { keys } = JSON.parse(session) as { readonly keys: { readonly private: string } };
+      const fiber = yield* Effect.forkChild(codeOf(ask(provider)("personal_sign", ["0x00"])));
+      yield* until(() => window.opened.length === 1);
+      window.tell({ event: "PopupLoaded", id: "hello" });
+      yield* until(() => window.posted.length === 2);
+      assert.notInclude(JSON.stringify(window.posted), keys.private);
+      assert.notInclude(String(window.opened[0]), keys.private);
+      window.tell({ event: "PopupUnload" });
+      yield* Fiber.join(fiber);
+    }),
+  );
+
+  it.live(
+    "a store that refuses is logged, without what it was given: the session is in memory",
+    () =>
+      Effect.gen(function* () {
+        const written: Array<unknown> = [];
+        const refusing = (method: string) => (key: string, value?: unknown) =>
+          Effect.fail(
+            new KeyValueStore.KeyValueStoreError({ message: `No ${String(value)}`, method, key }),
+          );
+        const Refusing = Layer.succeed(KeyValueStore.KeyValueStore)(
+          KeyValueStore.makeStringOnly({
+            get: () => Effect.undefined,
+            set: refusing("set"),
+            remove: refusing("remove"),
+            clear: Effect.void,
+            clearPrefix: () => Effect.void,
+            size: Effect.succeed(0),
+            keys: Effect.succeed([]),
+          }),
+        );
+        const logger = Logger.make((log) => void written.push(log.message));
+        yield* Effect.gen(function* () {
+          const app = yield* page(yield* wallet(), Refusing);
+          yield* app.ask("eth_requestAccounts");
+          assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+        }).pipe(Effect.provide(Logger.layer([logger])));
+        assert.isAbove(written.length, 0);
+        for (const message of written) {
+          assert.include(
+            String(message),
+            "The store cannot be written: the session with the wallet",
+          );
+          assert.notInclude(String(message), "private");
+        }
+      }),
+  );
+});

@@ -1,0 +1,134 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Context, Effect, Layer } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { CoinbaseWallet, Popup } from "../../src/coinbase.ts";
+import { Wallets } from "../../src/index.ts";
+import { MockProvider } from "../../src/testing.ts";
+import * as Http from "../ens/fakeHttp.ts";
+import { page as inPage } from "../wallets/page.ts";
+import { options } from "./app.ts";
+
+const url = new URL("https://keys.coinbase.com/connect?a=b");
+
+/** The window of a page, whose `open` gives `popup`, or refuses. */
+const browser = Effect.fnUntraced(function* (allowed = true) {
+  const page = yield* inPage;
+  const popup = {
+    closed: false,
+    focused: 0,
+    posted: [] as Array<readonly [unknown, string]>,
+    focus: () => void popup.focused++,
+    close: () => void (popup.closed = true),
+    postMessage: (message: unknown, origin: string) => void popup.posted.push([message, origin]),
+  };
+  const opened: Array<ReadonlyArray<unknown>> = [];
+  Object.assign(page, {
+    innerWidth: 1280,
+    innerHeight: 800,
+    screenX: 10,
+    screenY: 20,
+    open: (...args: ReadonlyArray<unknown>) => {
+      opened.push(args);
+      return allowed ? popup : null;
+    },
+  });
+  const say = (origin: string, data: unknown) =>
+    page.dispatchEvent(new MessageEvent("message", { origin, data }));
+  return { page, popup, opened, say };
+});
+
+const open = (receive: (message: unknown) => void) =>
+  Popup.Popup.use((popup) => popup.open(url, receive)).pipe(Effect.provide(Popup.browser));
+
+describe("Popup.browser", () => {
+  it.effect("opens a window in the middle of the page, and closes it with the scope", () =>
+    Effect.gen(function* () {
+      const { opened, page, popup } = yield* browser();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const window = yield* open(() => {});
+          const [address, name, features] = opened[0]!;
+          assert.strictEqual(String(address), url.href);
+          assert.match(String(name), /^wallet_/);
+          assert.strictEqual(features, "width=420, height=700, left=440, top=70");
+          assert.strictEqual(popup.focused, 1);
+          yield* window.focus;
+          assert.strictEqual(popup.focused, 2);
+          assert.isFalse(yield* window.closed);
+          assert.strictEqual(page.listenerCount("message"), 1);
+        }),
+      );
+      assert.isTrue(popup.closed);
+      assert.strictEqual(page.listenerCount("message"), 0);
+    }),
+  );
+
+  it.effect("hears the origin it opened, and no other, and posts to that one alone", () =>
+    Effect.gen(function* () {
+      const { popup, say } = yield* browser();
+      const heard: Array<unknown> = [];
+      const window = yield* open((message) => heard.push(message));
+      say("https://evil.example.com", "stolen");
+      say("https://keys.coinbase.com.example.com", "stolen");
+      say("https://keys.coinbase.com", "mine");
+      assert.deepStrictEqual(heard, ["mine"]);
+      yield* window.post({ hello: "there" });
+      assert.deepStrictEqual(popup.posted, [[{ hello: "there" }, "https://keys.coinbase.com"]]);
+    }),
+  );
+
+  it.effect("a browser that refuses is `Popup.Blocked`, and nothing listens any more", () =>
+    Effect.gen(function* () {
+      const { page } = yield* browser(false);
+      const error = yield* Effect.scoped(Effect.flip(open(() => {})));
+      assert.strictEqual(error._tag, "PopupBlocked");
+      assert.instanceOf(error, Popup.Blocked);
+      assert.strictEqual(page.listenerCount("message"), 0);
+    }),
+  );
+
+  it.effect("on a server it is refused too", () =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* Effect.flip(open(() => {})))._tag, "PopupBlocked");
+    }),
+  );
+});
+
+describe("CoinbaseWallet.wallets", () => {
+  const listed = Effect.flatMap(
+    Layer.build(
+      CoinbaseWallet.wallets.pipe(
+        Layer.provide(CoinbaseWallet.layer(options)),
+        Layer.provide([Http.none.layer, KeyValueStore.layerMemory]),
+      ),
+    ),
+    (context) => Context.get(context, Wallets.Wallets).get,
+  );
+
+  it.effect("is one wallet, in a browser", () =>
+    Effect.gen(function* () {
+      yield* browser();
+      const [wallet, ...others] = yield* listed;
+      assert.deepInclude(wallet, { id: "com.coinbase.keys", name: "Coinbase Wallet" });
+      assert.isUndefined(wallet!.host);
+      assert.deepStrictEqual(others, []);
+    }),
+  );
+
+  it.effect("is empty on a server, and nothing opens", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* listed, []);
+    }),
+  );
+
+  it.effect("is empty in the browser of Coinbase's own app, which is the host of the page", () =>
+    Effect.gen(function* () {
+      const { page } = yield* browser();
+      page.ethereum = Object.assign(MockProvider.make([]), { isCoinbaseBrowser: true });
+      assert.deepStrictEqual(yield* listed, []);
+      page.ethereum = undefined;
+      Object.assign(page, { navigator: { userAgent: "Mozilla/5.0 CoinbaseWalletRN/1.0" } });
+      assert.deepStrictEqual(yield* listed, []);
+    }),
+  );
+});
