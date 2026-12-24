@@ -113,11 +113,11 @@ describe.concurrent("every kind of wallet, in one list", () => {
       });
     });
     await page.reload();
-    await expect(account(page, "Browser wallet")).toBeVisible();
+    await expect(account(page, "Coinbase Wallet")).toBeVisible();
     await expect(button(page, "Change wallet")).toBeHidden();
     await button(page, "Disconnect").click();
     await button(page, "Connect a wallet").click();
-    await expect(list(page)).toHaveText(["Close", "Browser wallet"]);
+    await expect(list(page)).toHaveText(["Close", "Coinbase Wallet"]);
   });
 
   test("connects a key of the local node, with no prompt", async ({ app }) => {

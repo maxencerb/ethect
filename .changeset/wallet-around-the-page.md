@@ -9,7 +9,7 @@ A page opened in the browser of a wallet's app connects to that wallet as it loa
 runtime.runFork(Connection.reconnect);
 ```
 
-- `Wallet.host` is set for a page in an app made with React Native, in Coinbase Wallet, and in Trust Wallet on a phone.
+- `Wallet.host` is set for a page in an app made with React Native, in Coinbase Wallet, and in Trust Wallet on a phone. The last two are listed under their name when they say none.
 - `Wallets.map(change)` changes the wallets of a source: to mark another host, or none.
 - `Wallet.disconnect` ends what a wallet keeps open for the app, such as a session with a phone. `Connection.disconnect` runs it, for the connected wallet and for one that is still being asked. A `Connection.connect` to the same wallet waits for it to end.
 - `Wallet.cancel` gives up what a wallet shows for a connection nobody waits for any more, a popup or a code to scan. `Connection` runs it when a `connect` is interrupted, or when another wallet is picked.

@@ -260,8 +260,8 @@ describe("Wallets.browser: a page open in the app of a wallet", () => {
   const COMPUTER =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/127.0";
 
-  /** Whether the wallets of a page are hosts: `ethereum` has the flags, `page` what the app adds. */
-  const hosts = (options: {
+  /** The wallets of a page: `ethereum` has the flags, `page` what the app adds. */
+  const listed = (options: {
     readonly flags?: Record<string, unknown>;
     readonly agent?: string;
     readonly page?: Record<string, unknown>;
@@ -273,11 +273,12 @@ describe("Wallets.browser: a page open in the app of a wallet", () => {
       Object.assign(window, options.page, { navigator: { userAgent: options.agent ?? PHONE } });
       if (options.announced) window.install({ ...metamask, provider });
       else window.ethereum = provider;
-      return yield* Effect.andThen(turn, Wallets.get).pipe(
-        browser,
-        Effect.map((wallets) => wallets.map((wallet) => wallet.host === true)),
-      );
+      return yield* Effect.andThen(turn, Wallets.get).pipe(browser);
     }).pipe(Effect.scoped);
+
+  /** Whether each of them is the host of the page. */
+  const hosts = (options: Parameters<typeof listed>[0]) =>
+    Effect.map(listed(options), (wallets) => wallets.map((wallet) => wallet.host === true));
 
   it.effect("is told by the web view, by Coinbase Wallet and by Trust Wallet", () =>
     Effect.gen(function* () {
@@ -289,6 +290,28 @@ describe("Wallets.browser: a page open in the app of a wallet", () => {
         { flags: { isTrust: true } },
       ];
       for (const options of inside) assert.deepStrictEqual(yield* hosts(options), [true]);
+    }),
+  );
+
+  it.effect("has the name of its app, when it is known and says none itself", () =>
+    Effect.gen(function* () {
+      const web = { ReactNativeWebView: {} };
+      const named: ReadonlyArray<readonly [string, Parameters<typeof hosts>[0]]> = [
+        ["Coinbase Wallet", { flags: { isCoinbaseBrowser: true } }],
+        ["Coinbase Wallet", { page: web, agent: `${PHONE} CoinbaseWalletRN/1.0` }],
+        ["Trust Wallet", { flags: { isTrust: true } }],
+        ["Browser wallet", { page: web }],
+        ["Browser wallet", { page: web, flags: { isTrust: true } }],
+        ["Browser wallet", { flags: { isTrust: true }, agent: COMPUTER }],
+        ["Browser wallet", {}],
+      ];
+      for (const [name, options] of named) {
+        const [wallet] = yield* listed(options);
+        assert.deepInclude(wallet, { id: "injected", name });
+      }
+      // one that announces itself has the name it says
+      const [announced] = yield* listed({ flags: { isCoinbaseBrowser: true }, announced: true });
+      assert.strictEqual(announced?.name, metamask.info.name);
     }),
   );
 

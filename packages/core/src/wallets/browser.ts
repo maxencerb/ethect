@@ -9,7 +9,8 @@
  *                                           the same id again replaces it
  * after one turn of the event loop          `window.ethereum`, when no wallet announced that object:
  *                                           a wallet { id: "injected", name: "Browser wallet" }.
- *                                           At once when it is the host of the page
+ *                                           At once when it is the host of the page, and with the
+ *                                           name of its app when that is known
  * a wallet announces that object later      "injected" is gone
  * the scope closes                          the listener is removed
  * ```
@@ -17,10 +18,10 @@
  * A wallet has `host: true` when the page is open in the browser of its app:
  *
  * ```text
- * `window.ReactNativeWebView`               the web view of an app, where no extension exists:
- *                                           MetaMask, Rainbow, Rabby, Ledger Live
  * `isCoinbaseBrowser` on its provider,      Coinbase Wallet
  *   or CoinbaseWalletRN/ in the user agent
+ * `window.ReactNativeWebView`               the web view of an app, where no extension exists:
+ *                                           MetaMask, Rainbow, Rabby, Ledger Live. It says no name
  * `isTrust` on its provider, on a phone     Trust Wallet
  * ```
  */
@@ -35,22 +36,24 @@ const REQUEST = "eip6963:requestProvider";
 
 const has = (value: object, flag: string) => Reflect.get(value, flag) === true;
 
+/** What a wallet that says no name is called. */
+const NAMELESS = "Browser wallet";
+
 /**
- * Whether the page is open in the browser of this wallet's app. An extension on a phone is no
- * host: one taken for a host would prompt as the page loads, one that is missed costs a click.
+ * The name of the app this wallet is of, when the page is open in its browser. An extension on a
+ * phone is no host: one taken for a host would prompt as the page loads, one that is missed costs a
+ * click.
  */
-const hosts = (page: Window, provider: Eip1193.Provider): boolean =>
-  Option.getOrElse(
+const hostOf = (page: Window, provider: Eip1193.Provider): string | undefined =>
+  Option.getOrUndefined(
     // A getter of the page or of the wallet may throw: that wallet says nothing of itself.
     Option.liftThrowable(() => {
+      if (inApp(page, provider)) return "Coinbase Wallet";
+      if ("ReactNativeWebView" in page) return NAMELESS;
       const agent = page.navigator?.userAgent ?? "";
-      return (
-        "ReactNativeWebView" in page ||
-        inApp(page, provider) ||
-        (has(provider, "isTrust") && /Android|iPhone|iPad|iPod/.test(agent))
-      );
+      const onPhone = /Android|iPhone|iPad|iPod/.test(agent);
+      return has(provider, "isTrust") && onPhone ? "Trust Wallet" : undefined;
     })(),
-    () => false,
   );
 
 /** A wallet with the object it gave: the same object under two names is one wallet. */
@@ -62,17 +65,20 @@ interface Found {
 const found = (
   page: Window,
   provider: Eip1193.Provider,
-  info: { readonly id: string; readonly name: string; readonly icon?: unknown },
-): Found => ({
-  provider,
-  wallet: {
-    id: info.id,
-    name: info.name,
-    ...(Predicate.isString(info.icon) ? { icon: info.icon } : {}),
-    provider: Effect.succeed(provider),
-    ...(hosts(page, provider) ? { host: true } : {}),
-  },
-});
+  info: { readonly id: string; readonly name?: string; readonly icon?: unknown },
+): Found => {
+  const host = hostOf(page, provider);
+  return {
+    provider,
+    wallet: {
+      id: info.id,
+      name: info.name ?? host ?? NAMELESS,
+      ...(Predicate.isString(info.icon) ? { icon: info.icon } : {}),
+      provider: Effect.succeed(provider),
+      ...(host === undefined ? {} : { host: true }),
+    },
+  };
+};
 
 const isProvider = (value: unknown): value is Eip1193.Provider =>
   Predicate.hasProperty(value, "request") && Predicate.isFunction(value.request);
@@ -159,9 +165,7 @@ const listening = (page: Window): Layer.Layer<Wallets> =>
         reading(
           () => {
             const { ethereum } = page as { readonly ethereum?: unknown };
-            return isProvider(ethereum)
-              ? found(page, ethereum, { id: INJECTED, name: "Browser wallet" })
-              : undefined;
+            return isProvider(ethereum) ? found(page, ethereum, { id: INJECTED }) : undefined;
           },
           (known) =>
             known !== undefined && which(known.wallet) ? change(inject(known)) : Effect.void,
