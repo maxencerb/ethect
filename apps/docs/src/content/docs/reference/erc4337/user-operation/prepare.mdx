@@ -61,8 +61,11 @@ back its hash. It fails with [`UserOperation.Refused`](/reference/erc4337/user-o
 
 - **A failure says that nothing was sent.** When the bundler refuses, the node is asked whether
   this very operation ran before. If so, you get its hash.
-- **No answer is not a failure.** The bundler is given the same bytes again for two minutes. If
-  nobody can say in the end whether it has them, you get the hash, with a warning in the log.
+- **No answer is not a failure.** When the bundler does not answer in 30 seconds, it is given the
+  same bytes again, for two minutes in all. If nobody can say in the end whether it has them, you
+  get the hash, with a warning in the log.
+- **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing. If an answer
+  was lost before, you get the hash, as above.
 - **After that, do not prepare the same calls again** before you know what became of the first
   ones: both could run.
 
@@ -132,7 +135,7 @@ The limits you give are used as they are. With every limit given, the bundler is
 | `Signer.Rejected`, `Signer.Error` | `sign` | the owner did not sign |
 | `AbiError` | all | a call, or a value of the operation, does not encode |
 | `RpcError`, `TransportError` | `prepare` | the node, the bundler or the paymaster did not answer |
-| `RpcError`, `TransportError` | `send` | the bundler cannot be asked: a wrong URL, a method it does not have |
+| `RpcError`, `TransportError` | `send` | the bundler cannot be asked: a wrong URL, a method it does not have, HTTP 401 or 403 |
 
 ## Under the hood
 
@@ -153,10 +156,11 @@ The limits you give are used as they are. With every limit given, the bundler is
     <Request to="signer" label="the owner">signs the hash, or the typed data</Request>
   </Phase>
   <Phase when="`send`">
-    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="the hash">with no answer, the same bytes again for two minutes</Request>
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="the hash">with no answer in 30 seconds, the same bytes again, for two minutes in all</Request>
     <Case when="it is refused">
       <Request to="node" method="eth_call">was its nonce used?</Request>
-      <Request to="node" method="eth_getLogs">then by which operation. By this one: the hash all the same</Request>
+      <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
+      <Request to="node" method="eth_getLogs">by which operation: in the last 64 blocks, then 1,000, then 10,000. By this one: the hash all the same</Request>
     </Case>
   </Phase>
 </Requests>

@@ -44,6 +44,8 @@ export const accountOf = (passkey: Passkey.Credential) =>
   whether the bundler has the operation, you get its handle, and `Tx.wait` says what became of it.
   An operation is signed again, or said to be dropped, only when the chain proves that it cannot run.
 - The first operation of an account goes alone. The sends beside it wait for it, then go at once.
+- A server that answers a send with HTTP 401 or 403 did nothing: the send fails at once, for a key too.
+  Before, the same bytes were sent again for two minutes.
 
 **Nothing breaks in a program that sends.** `Signer.privateKey`, `Signer.fromSign` and their twins in
 `Signing` also give `Signer.Digests`. A layer you annotated without it still compiles: name it where a

@@ -90,7 +90,8 @@ The account: [`coinbase`](/reference/erc4337/smart-account/coinbase/),
 - **Default:** `0n`
 
 For two programs that send from one account at the same time. Give each a range of its own,
-`0n` and `1_000n`, and neither takes a nonce of the other.
+`0n` and `1_000n`, and neither takes a nonce of the other. With one range for both, the same calls
+sent by both can be the same operation, which runs once.
 
 ## Behavior
 
@@ -99,17 +100,19 @@ For two programs that send from one account at the same time. Give each a range 
 - **The first operation goes alone.** It deploys the account, and only one can. The sends beside it
   wait until it is in a block, before anybody is asked to sign them. After two minutes they are
   refused, as [`"Deployment"`](/reference/erc4337/user-operation/refused/#reasons): nothing of them
-  was sent.
+  was sent. When the bundler does not answer, the first one can take two minutes to be handed over.
+  Those behind it then wait up to four.
 - **Then sends run side by side.** A smart account has many series of nonces. Each operation takes
   a free one, so a slow operation does not hold the next.
 - **It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle)** of kind `"erc4337"`: its `id` is the
   hash of the operation. The hash of the transaction is known once a bundler has sent it.
 - **The receipts hold your logs only.** A bundle has the operations of several accounts in one
   transaction. A `Transfer` of somebody else is not among your logs.
-- **In doubt, nothing is signed again.** When the bundler does not answer, the same signed
-  operation is given to it again, for two minutes. If nobody can say in the end whether it has the
-  operation, `submit` gives the handle, with a warning in the log. The wait then says what became
-  of it.
+- **In doubt, nothing is signed again.** When the bundler does not answer in 30 seconds, the same
+  signed operation is given to it again, for two minutes in all. If nobody can say in the end
+  whether it has the operation, `submit` gives the handle, with a warning in the log. The wait then
+  says what became of it.
+- **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing.
 - **It signs again once, on a proof.** When the chain shows that another program used the nonce,
   or created the account first, the operation is prepared and signed again. With a passkey, a
   second dialog opens.
@@ -122,9 +125,14 @@ For two programs that send from one account at the same time. Give each a range 
 - **A wait may never end.** An operation is `dropped` once the chain shows that it can never run:
   another one used its nonce, or deployed its account. One that the bundler lost shows nothing,
   and stays pending. Give each wait an `Effect.timeout`.
+- **A first operation in doubt is given again.** Each send behind it first hands the bundler the
+  same signed operation. It has the same hash, so it runs once. If that is no use, the send is
+  refused, and the message says that nobody knows whether the first one is on its way.
 - **A first operation that is lost holds the next sends.** Each waits two minutes, and is refused.
   Look at the balance. If nothing moved, build the signer again and send again: a page that is
   reloaded does it. The new operation takes the same nonce, so the chain runs one of the two.
+- **After a refusal, the account is looked for again.** A reorganization can take away the block
+  that deployed it. The send then starts again, and deploys it.
 - **A signer built again knows none of its earlier operations.** Of a handle you kept, it has what
   the bundler says, and never answers `dropped`. Keep one signer for as long as a person is signed
   in.
@@ -144,7 +152,7 @@ Nothing was sent when `submit` fails, whatever the error. You can send again.
 | `Tx.Unsupported` | `"atomic"` | several sets of `fields`. `Tx.send` then sends the calls one by one |
 | `Tx.Unsupported` | `"signing"` | `Signer.signTransaction`, `Tx.delegate`, or a field an operation has no place for |
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability that is not `optional` |
-| `RpcError`, `TransportError` | | the node, the bundler or the paymaster did not answer, before the operation was sent |
+| `RpcError`, `TransportError` | | the node, the bundler or the paymaster did not answer before the operation was sent, or let nobody in: HTTP 401 or 403 |
 
 A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-failure). Only
 `TxReverted` and `TxDropped` say that the operation is over.
@@ -155,7 +163,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-fail
 
 <Requests>
   <Phase when="`submit({ calls, from, chainId })`">
-    <Case when="the operation that deploys the account is on its way">it waits for the end of that one, as `Tx.wait` does</Case>
+    <Case when="the operation that deploys the account is on its way">it waits for the end of that one, as `Tx.wait` does. When nobody can say whether the bundler has that one, it is given to it again first</Case>
     <Case when="together">
       <Request to="node" method="eth_getCode">until the account is there. For an account of a key, each time</Request>
       <Request to="node" method="eth_call">`getNonce(account, key)` of the entry point</Request>
@@ -167,10 +175,12 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-fail
     <Case when="the account cannot pay" fails="`Signer.Error`">it is asked once more, as if the account had ETH: the message says how much is missing</Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterData">with `sponsored`, unless the first answer was final</Request>
     <Request to="signer" label="the owner">signs the operation</Request>
-    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="a `Tx.Handle`">with no answer, the same bytes again for two minutes</Request>
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="a `Tx.Handle`">with no answer in 30 seconds, the same bytes again, for two minutes in all</Request>
     <Case when="it is refused">
       <Request to="node" method="eth_call">was its nonce used?</Request>
-      <Request to="node" method="eth_getLogs">then by which operation. By this one: a `Tx.Handle` all the same</Request>
+      <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
+      <Request to="node" method="eth_getLogs">by which operation: from 64 blocks before this one was prepared, then 1,000, then 10,000. By this one: a `Tx.Handle` all the same</Request>
+      <Request to="node" method="eth_getCode">is the account still there? If not, the send starts again and deploys it</Request>
     </Case>
     <Case when="another program used the nonce, or created the account">prepared and signed again, once, in another series</Case>
   </Phase>
@@ -178,7 +188,8 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-fail
     <Request to="other" label="the bundler" method="eth_getUserOperationReceipt">the transaction it is in</Request>
     <Case when="none, or no answer">
       <Request to="node" method="eth_call">is its nonce used?</Request>
-      <Request to="node" method="eth_getLogs">then by which operation: this one, or another, and it is `dropped`</Request>
+      <Request to="node" method="eth_blockNumber">if it is: up to which block the logs are read. The next look starts 64 blocks below it</Request>
+      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`. A node that refuses says nothing, and it stays pending</Request>
       <Request to="node" method="eth_getCode">if not, for one that deploys its account: when another one did, it is `dropped`</Request>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
