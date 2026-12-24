@@ -229,48 +229,6 @@ export const Direct = Layer.merge(Leans, Call.direct);
 The reader keeps no transport of its own: one reader serves every chain, each read on the
 transport of its `Transport.on`.
 
-## fromChains
-
-`Transport.fromChains(chain)` is the layer of one chain of the list, for a layer that takes a
-transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of an app are on
-mainnet: when the app reads mainnet too, both use one node.
-
-```ts {8-11}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { type Address, Call, Transport } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { Ens } from "@ethect/core/ens";
-
-const App = Ens.layer().pipe(
-  // the names, on the mainnet of the list below
-  Layer.provide(Transport.fromChains(mainnet)),
-  Layer.provideMerge(
-    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
-  ),
-  Layer.provide(FetchHttpClient.layer),
-);
-
-const profile = (user: Address.Address) =>
-  Effect.all(
-    {
-      name: Ens.name(user), // these two leave as one eth_call
-      onMainnet: Call.balance(user).pipe(Transport.on(mainnet)),
-      onBase: Call.balance(user).pipe(Transport.on(base)),
-    },
-    { concurrency: "unbounded" },
-  ).pipe(Effect.provide(App));
-```
-
-`Transport.on` is for an effect or a stream. `Transport.fromChains` is for a layer.
-
-- **Returns:** `Layer<Transport.Transport, Transport.UnknownChain, Transport.Chains>`. It is the
-  same transport that `Transport.on` gives: built once, with one HTTP client, and with its
-  [`Subscriptions`](/reference/transport/#subscriptions) when it can push.
-- **`chain`** is a `Chain.Any | number`, as for [`Transport.on`](#on): only the id is read.
-- **It fails the layer** with [`TransportUnknownChain`](#unknownchain) when the chain is not in the
-  list, or when nothing reaches it. No request is made when the layer is built.
-
 ## on
 
 Says which chain a part of a program is on: the node of that chain is the `Transport` of
@@ -313,6 +271,50 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `chain` | `Chain.Any \| number` | The chain, alone or with a transport, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
+
+## fromChains
+
+`Transport.on` puts an effect or a stream on a chain. `Transport.fromChains(chain)` does it for a
+layer that takes a transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of
+an app are on mainnet: when the app reads mainnet too, both use one node.
+
+```ts {8-11}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Call, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Ens.layer().pipe(
+  // the names, on the mainnet of the list below
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(
+    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const profile = (user: Address.Address) =>
+  Effect.all(
+    {
+      name: Ens.name(user), // these two leave as one eth_call
+      onMainnet: Call.balance(user).pipe(Transport.on(mainnet)),
+      onBase: Call.balance(user).pipe(Transport.on(base)),
+    },
+    { concurrency: "unbounded" },
+  ).pipe(Effect.provide(App));
+```
+
+- **Returns:** `Layer<Transport.Transport, Transport.UnknownChain, Transport.Chains>`. It is the
+  same transport that `Transport.on` gives: built once, with one HTTP client.
+- **Its type does not have [`Subscriptions`](/reference/transport/#subscriptions)**: whether a chain
+  can push is not known from its id. `Block.watch` finds them when it can, and polls when it cannot.
+- **Kept in a constant, it is one layer.** Effect builds a layer once in a build: one
+  `fromChains(1)` given to two `Transport.chains` in one build has the list that was built first.
+  Write the call at each place.
+- **`chain`** is a `Chain.Any | number`, as for [`Transport.on`](#on): only the id is read.
+- **It fails the layer** with [`TransportUnknownChain`](#unknownchain) when the chain is not in the
+  list, or when nothing reaches it. No request is made when the layer is built.
 
 ## chainId
 
@@ -391,7 +393,7 @@ in 0.1.0-alpha.0.
 
 | Error | From | When |
 | --- | --- | --- |
-| `TransportUnknownChain` | `Transport.on`, `Transport.fromChains` | the chain is not in the list, or it has nothing to reach it |
+| `TransportUnknownChain` | `Transport.on`, `Transport.fromChains` | the chain is not in the list, or nothing reaches it |
 | `TransportError`, reason `WrongChain` | every request on a chain | its node is on another chain. The reason has both ids |
 | `RpcError`, `TransportError` | `Transport.chainId` | a transport provided without a chain could not say its chain |
 
