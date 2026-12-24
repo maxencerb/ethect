@@ -15,7 +15,9 @@ import { Connection, Wallets } from "@ethect/core";
 
 // In a wallet's browser, it connects that wallet.
 // Elsewhere, it restores the last connection.
-export const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
+export const App = Connection.remembered().pipe(
+  Layer.provideMerge(Wallets.browser),
+);
 ```
 
 It runs [`Connection.reconnect`](/reference/connection/connect/#reconnect) once, which is what connects

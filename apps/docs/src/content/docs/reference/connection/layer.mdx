@@ -33,7 +33,7 @@ const wallet: Wallets.Wallet = {
   provider: Effect.succeed(provider),
 };
 
-// A test of what a page does with a wallet. Nothing is kept from one test to the next.
+// Nothing is kept from one test to the next.
 const App = Connection.layer().pipe(Layer.provide(Wallets.of([wallet])));
 
 it.effect("a refusal changes nothing", () =>
