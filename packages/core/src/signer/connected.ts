@@ -9,18 +9,22 @@
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
 import type * as Eip1193 from "../transport/Eip1193.ts";
+import { isOpen } from "../wallets/connection/kept.ts";
 import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
 import type { SignerError } from "./errors.ts";
 import { both, type Sender, Signer } from "./service.ts";
+import type { Told } from "./wallet/chain.ts";
 import { make, type Options, signer } from "./wallet/make.ts";
 
 /**
  * What a signer that follows the connection is made of: its accounts, those of the state, and
  * what `build` makes for the wallet connected now. That is built once per wallet, the first
  * time it is needed, in the scope of the connection: what it listens to goes with the wallet.
+ * The connection is told each chain that wallet answers with, for a wallet that says no
+ * `chainChanged` when a signature moves it.
  */
 const following = <A>(
-  build: (provider: Eip1193.Provider) => Effect.Effect<A, never, Scope.Scope>,
+  build: (provider: Eip1193.Provider, told?: Told) => Effect.Effect<A, never, Scope.Scope>,
 ) =>
   Effect.gen(function* () {
     const connection = yield* Connection;
@@ -31,7 +35,8 @@ const following = <A>(
       Effect.suspend(() => {
         const known = built.get(session);
         if (known !== undefined) return Effect.succeed(known);
-        return Scope.provide(build(session.provider), session.scope).pipe(
+        const told = isOpen(session) ? session.answered : undefined;
+        return Scope.provide(build(session.provider, told), session.scope).pipe(
           Effect.tap((made) => Effect.sync(() => built.set(session, made))),
         );
       }).pipe(Semaphore.withPermit(building)),
@@ -51,7 +56,7 @@ const following = <A>(
 export const connected = (options?: Options): Layer.Layer<Signer | Sender, never, Connection> =>
   both(
     Effect.map(
-      following((provider) => make(provider, options)),
+      following((provider, told) => make(provider, options, told)),
       ({ accounts, current }) => ({
         signer: {
           accounts,
@@ -82,7 +87,7 @@ export const signing = (
 ): Layer.Layer<Signer, never, Connection> =>
   Layer.effect(Signer)(
     Effect.map(
-      following((provider) => signer(provider, options)),
+      following((provider, told) => signer(provider, options, told)),
       ({ accounts, current }) => ({
         accounts,
         signMessage: (account, message) =>

@@ -115,6 +115,7 @@ nothing.
 | the wallet says it lost its chains, and gives no account or no answer | `disconnected` |
 | [`disconnect`](/reference/connection/connect/#disconnect) | `disconnected`, with `left` |
 | [`switchChain`](/reference/connection/switch-chain/) | `connected`, with the chain the wallet is on afterwards |
+| a signature with [`Signer.connected`](/reference/signer/connected/) or [`Signing.connected`](/reference/signing/connected/) | `connected`, with the chain the wallet answers it is on, before and after a switch |
 
 ## Behavior
 
@@ -126,7 +127,15 @@ nothing.
   asked, the wallet that was connected still is. What it says in the meantime is kept: when
   the new one refuses, the state is the one the old wallet has by then.
 - **The state has changed when the wallet has said so.** A change of account or of chain
-  changes the state before the wallet's own call returns.
+  changes the state before the wallet's own call returns. One case takes a request more: see the
+  next point.
+- **An event that may be late is checked.** MetaMask can say `chainChanged` up to a second after
+  a switch, and says nothing when it is brought back at once. While the state has a chain the
+  wallet answered with, and no event has said it yet, an event that says another chain has the
+  wallet asked where it is. With no answer in 3 seconds, the event is believed. Once the event
+  has come, the next one is believed at once.
+- **Answers are taken in the order they come.** A wallet that gives two of them out of order
+  leaves the older chain in the state, until its next event or the next signature.
 - **A `disconnect` event is checked before it is believed.** It says that the wallet lost its
   chains, not that the user took the accounts away, and a wallet says it on a blip of its own
   network. The wallet is asked for its accounts once: with accounts the connection stays.
@@ -138,12 +147,15 @@ nothing.
 <Trace />
 
 No request is sent to read the state: it is kept, and the connected wallet's events keep it
-true. One event asks the wallet something: `disconnect`.
+true. Two events can ask the wallet something: `disconnect`, and a `chainChanged` that may be late.
 
 <Requests>
   <Case when="`accountsChanged(list)`" gives="the accounts, the first being the active one" />
   <Case when="`accountsChanged([])`" gives="`disconnected`, and the wallet is no longer listened to" />
   <Case when="`chainChanged(id)`" gives="the chain" />
+  <Case when="`chainChanged(id)`, another chain than the one the wallet last answered, which no event has said yet">
+    <Request to="wallet" method="eth_chainId">once, for 3 seconds at most. With no answer, the chain is that of the event</Request>
+  </Case>
   <Case when="`disconnect`">
     <Request to="wallet" method="eth_accounts">once, whatever the code of the event</Request>
     <Case when="accounts" gives="the accounts" />
