@@ -5,6 +5,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { Batching, deployed } from "../delegation/kit.ts";
 import { anvil } from "../harness/anvil.ts";
+import { halting } from "../harness/transports.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { alice, bob, made } from "./simulate/kit.ts";
 
@@ -52,6 +53,34 @@ anvil("a call that burns all the gas is named before anything is sent", (it) => 
         assert.match(message, /reverted without data \(the node said: .*opcode/i);
       }
     }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("the test signer: among several, one by one and as one", () =>
+    Effect.gen(function* () {
+      yield* Anvil.setCode(burner, "0xfe");
+      const list = Tx.send([pays, burns]).pipe(Effect.provide(TestSigner.layer()));
+      const second = yield* Effect.flip(list);
+      assert.instanceOf(second, Tx.Reverted);
+      assert.strictEqual(second.call, 1);
+      assert.strictEqual(second.receipts.length, 1);
+      assert.match(second.message, /reverted without data \(the node said: .*opcode/i);
+      const { call } = yield* refused([pays, burns]).pipe(
+        Effect.provide(TestSigner.layer({ atomic: "supported" })),
+      );
+      assert.strictEqual(call, 1);
+    }),
+  );
+
+  it.effect("what the node says of a whole batch is told", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      for (const layer of [Batching, TestSigner.layer({ atomic: "supported" })]) {
+        const sent = Tx.send([pays, pays]).pipe(Effect.provide(layer), halting);
+        const error = yield* Effect.flip(sent);
+        assert.instanceOf(error, Tx.Reverted);
+        assert.strictEqual(error.cause?.message, "EVM error StackUnderflow");
+      }
+    }),
   );
 
   it.effect("a key: among several in one transaction", () =>

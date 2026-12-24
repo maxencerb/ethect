@@ -108,15 +108,21 @@ const node = (
 
 type Calls = ReturnType<typeof callsOf>;
 
-/** What runs several calls in one block. */
+/** What runs several calls in one block, and how many times it asks for all of it. */
 const ways = {
-  "Tx.simulate": (calls: Calls) =>
-    Effect.asVoid(Tx.simulate(calls, { from: alice, method: "simulateV1" })),
-  "Tx.estimate": (calls: Calls) => Effect.asVoid(Tx.estimate(calls, { from: alice })),
+  "Tx.simulate": {
+    run: (calls: Calls) => Effect.asVoid(Tx.simulate(calls, { from: alice, method: "simulateV1" })),
+    rounds: 1,
+  },
+  "Tx.estimate": {
+    run: (calls: Calls) => Effect.asVoid(Tx.estimate(calls, { from: alice })),
+    // the second time, with an account that can pay
+    rounds: 2,
+  },
 };
 
 describe("one of several calls burns all the gas", () => {
-  for (const [name, run] of Object.entries(ways)) {
+  for (const [name, { run, rounds }] of Object.entries(ways)) {
     it.effect(`${name} names it, wherever it is`, () =>
       Effect.gen(function* () {
         for (let count = 1; count <= 9; count++) {
@@ -137,7 +143,7 @@ describe("one of several calls burns all the gas", () => {
             assert.strictEqual(error.cause?.message, "invalid opcode: INVALID", which);
             assert.isAtMost(
               answering.times("eth_simulateV1"),
-              2 * (1 + Math.ceil(Math.log2(count))),
+              rounds * (1 + Math.ceil(Math.log2(count))),
               which,
             );
           }
@@ -147,13 +153,16 @@ describe("one of several calls burns all the gas", () => {
 
     it.effect(`${name} names one that reverts before it`, () =>
       Effect.gen(function* () {
-        const answering = node();
-        const error = yield* Effect.flip(run(callsOf("pays", "reverts", "burns", "pays"))).pipe(
-          answering.provide,
-        );
-        assert.instanceOf(error, Tx.Reverted);
-        assert.strictEqual(error.call, 1);
-        assert.isUndefined(error.cause);
+        for (const [calls, call] of [
+          [callsOf("pays", "reverts", "burns", "pays"), 1],
+          // the half that is asked for ends with a call that succeeds
+          [callsOf("reverts", "pays", "burns", "pays"), 0],
+        ] as const) {
+          const error = yield* Effect.flip(run(calls)).pipe(node().provide);
+          assert.instanceOf(error, Tx.Reverted);
+          assert.strictEqual(error.call, call);
+          assert.isUndefined(error.cause);
+        }
       }),
     );
 
@@ -189,7 +198,18 @@ describe("one of several calls burns all the gas", () => {
 });
 
 describe("nobody burnt the gas", () => {
-  for (const [name, run] of Object.entries(ways)) {
+  it.effect(
+    "Tx.estimate does not say that the last one failed, when the others left it too little",
+    () =>
+      Effect.gen(function* () {
+        const estimated = Tx.estimate(callsOf("fills", "fills"), { from: alice });
+        const error = yield* Effect.flip(estimated).pipe(node().provide);
+        assert.strictEqual(error._tag, "RpcError");
+        assert.strictEqual(error.message, "out of gas");
+      }),
+  );
+
+  for (const [name, { run, rounds }] of Object.entries(ways)) {
     it.effect(`${name} gives the words of the node when the calls need more than a block`, () =>
       Effect.gen(function* () {
         for (const calls of [
@@ -224,6 +244,8 @@ describe("nobody burnt the gas", () => {
           answering.provide,
         );
         assert.include(error.message, refusal);
+        // the whole list, then half of it
+        assert.strictEqual(answering.times("eth_simulateV1"), rounds * 2);
       }),
     );
   }
@@ -260,6 +282,22 @@ describe("one call burns all the gas", () => {
       }),
     );
   }
+
+  it.effect("an account that cannot pay is no call that failed", () =>
+    Effect.gen(function* () {
+      const words = "EVM error OutOfFunds";
+      const { provide } = node({
+        eth_call: () => fails(-32003, words),
+        eth_estimateGas: () => fails(-32003, words),
+      });
+      const call = { to: bob, value: 1n };
+      const simulated = yield* Effect.flip(Tx.simulate(call, { from: alice })).pipe(provide);
+      assert.strictEqual(simulated._tag, "RpcError");
+      const estimated = yield* Effect.flip(Tx.estimate(call, { from: alice })).pipe(provide);
+      assert(estimated._tag === "SignerError");
+      assert.strictEqual(estimated.reason._tag, "InsufficientFunds");
+    }),
+  );
 
   it.effect("one that runs out of gas while it is measured is not said to fail", () =>
     Effect.gen(function* () {
