@@ -23,11 +23,15 @@ export const EXECUTE_BATCH = "0x34fcd5be";
 const EXECUTE = "0xe9ae5c53";
 /** The mode of ERC-7821 for calls that all succeed or all fail. */
 const TOGETHER = "01".padEnd(64, "0");
-/** What a contract of ERC-7821 is asked before it is sent a batch: `supportsExecutionMode(bytes32)`. */
+/**
+ * What a contract of ERC-7821 is asked before it is sent a batch: `supportsExecutionMode(bytes32)`.
+ */
 export const SUPPORTS = { function: EXECUTE, data: `0xd03c7914${TOGETHER}` } as const;
 /** `true`, as a contract answers it. */
 export const YES = `0x${"1".padStart(64, "0")}`;
-/** `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur. */
+/**
+ * `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur.
+ */
 const EXECUTE_CALIBUR = "0x99e1d016";
 /** `ExecuteError(uint256 index, bytes error)`. */
 const EXECUTE_ERROR = "0x5a154675";
@@ -67,7 +71,10 @@ export const execute = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex => {
   return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}`;
 };
 
-/** The word at `index` of what follows a selector, as a number. `undefined` for one too large to be an index. */
+/**
+ * The word at `index` of what follows a selector, as a number. `undefined` for one too large to be
+ * an index.
+ */
 const numberAt = (data: Hex.Hex, index: number): number | undefined => {
   const start = 10 + index * WORD;
   const digits = data.slice(start, start + WORD);

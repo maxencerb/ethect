@@ -1,4 +1,6 @@
-/** A signer for tests of sending, over the accounts a node has unlocked: no key, no signing code. */
+/**
+ * A signer for tests of sending, over the accounts a node has unlocked: no key, no signing code.
+ */
 import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
@@ -67,7 +69,10 @@ export const accounts: readonly [
   "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
 ] satisfies ReadonlyArray<Hex.Hex> as never;
 
-/** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
+/**
+ * The kind of the handles it gives: the id of one is the hash of the transaction that ran the
+ * calls.
+ */
 const KIND = "batch";
 
 /**
@@ -144,7 +149,8 @@ const service = (
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
         const hash = yield* one(from, call, fields[index], calls.length === 1).pipe(
-          // nobody has the hash of this one, so it is no `TxPartial`: that says which calls are left
+          // nobody has the hash of this one, so it is no `TxPartial`: that says which calls are
+          // left
           Effect.catchTag("TxLost", (lost) =>
             Effect.flatMap(minedOf(hashes), (receipts) => Effect.fail(changed(lost, { receipts }))),
           ),

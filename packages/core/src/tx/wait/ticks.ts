@@ -1,7 +1,7 @@
 /**
- * When a wait looks again: at the heads of `Block.watch`, and once more when none comes for a while.
- * A development node mines a block for a transaction, and none after it: a wait that looked at new
- * heads alone would never learn there what changed since.
+ * When a wait looks again: at the heads of `Block.watch`, and once more when none comes for a
+ * while. A development node mines a block for a transaction, and none after it: a wait that looked
+ * at new heads alone would never learn there what changed since.
  */
 import { type Duration, Effect, Option, Stream } from "effect";
 import * as Block from "../../chain/Block.ts";

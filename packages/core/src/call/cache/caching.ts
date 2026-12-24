@@ -37,7 +37,10 @@ import {
 } from "./configuration.ts";
 import { isForever, keyOf as keyIn, memoryOf, ruled, ruleOf } from "./memory.ts";
 
-/** The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching` lists. */
+/**
+ * The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching`
+ * lists.
+ */
 export interface Rule {
   /** The function: its rules object says which memory the rule is for. */
   readonly fn: Fn.Any;
@@ -224,7 +227,10 @@ export const cacheOf = <A, E, F>(
     return Effect.succeed(memory.cache as never);
   });
 
-/** The request a key stands for, with its function's weight: at the latest block for a key without one. */
+/**
+ * The request a key stands for, with its function's weight: at the latest block for a key without
+ * one.
+ */
 const requestOf = (blockless: boolean, key: string, weight: bigint | undefined): Request => {
   const parts = key.split(":");
   const block = blockless ? "latest" : parts.shift()!;

@@ -44,7 +44,10 @@ import { Delegating, Options } from "./options.ts";
 import type { Cost, EstimatedFields, EstimateOptions, Fields } from "./Tx.ts";
 import { measured } from "./why.ts";
 
-/** What a node says of an account it would not run the calls for: a refusal, or a revert that says nothing. */
+/**
+ * What a node says of an account it would not run the calls for: a refusal, or a revert that says
+ * nothing.
+ */
 const mayBeFunds = (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
   error._tag === "RpcError" || (error._tag === "EstimateReverted" && (error.data ?? "0x") === "0x");
 
@@ -149,8 +152,8 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
  * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
- * calls is in neither. Several calls are priced as a transaction each. For a batch from a key, price
- * the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
+ * calls is in neither. Several calls are priced as a transaction each. For a batch from a key,
+ * price the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
  *
  * On a chain of the OP Stack it is the cost of the gas alone: `Fee.estimate` of
  * `@ethect/core/op-stack` counts the rest too. The gas limit alone, for one call:

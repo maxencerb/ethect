@@ -85,7 +85,10 @@ export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("revers
 /** A resolver's address record, for Ethereum. */
 export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], output: Abi.address });
 
-/** A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain writes it. */
+/**
+ * A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain
+ * writes it.
+ */
 export const addrOf = Fn.view<[node: _, coinType: _]>()("addr", {
   inputs: [Abi.bytes32, Abi.uint256],
   output: Abi.bytes,

@@ -33,7 +33,10 @@ const OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
 const IPV4 = whole(`${OCTET}(?:\\.${OCTET}){3}`);
 const GROUP = whole("[0-9A-Fa-f]{1,4}");
 
-/** An IPv6 address: eight groups, or fewer around one `::`. The last two can be written as an IPv4 address. */
+/**
+ * An IPv6 address: eight groups, or fewer around one `::`. The last two can be written as an IPv4
+ * address.
+ */
 const isIpv6 = (text: string): boolean => {
   const sides = text.split("::");
   const groups = sides.flatMap((side) => (side === "" ? [] : side.split(":")));
@@ -53,7 +56,10 @@ const reads = (rule: RegExp) => (text: string) => {
   return read !== null && (read[1] === undefined || isIpLiteral(read[1]));
 };
 
-/** A host, with a port or without, and never an empty one: `app.example.com`, `localhost:3000`, `[::1]:3000`. */
+/**
+ * A host, with a port or without, and never an empty one: `app.example.com`, `localhost:3000`,
+ * `[::1]:3000`.
+ */
 export const isAuthority = reads(AUTHORITY);
 
 /** An absolute URI: `https://example.com/login`, `did:key:z6Mk…`, `urn:recap:…`. */

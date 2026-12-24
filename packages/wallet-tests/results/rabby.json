@@ -91,6 +91,10 @@
     "lockedReturn": {
       "comesBack": "disconnected"
     },
+    "late": {
+      "moved": true,
+      "sent": "sent on the first chain"
+    },
     "answers": {
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
@@ -102,7 +106,8 @@
       "callsStatus": "refused: -32601",
       "unknownBatch": "refused: -32601",
       "batchElsewhere": "refused: -32601",
-      "unknownCapability": "refused: -32601"
+      "unknownCapability": "refused: -32601",
+      "transactionElsewhere": "refused: -32602"
     }
   },
   "because": {

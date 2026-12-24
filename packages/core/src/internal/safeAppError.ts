@@ -9,8 +9,8 @@ import type { CodecError } from "../errors/CodecError.ts";
 /**
  * The page around did not give what it was asked for.
  *
- * - `"Outside"`: the page is in no Safe, as far as is known, or in another one than the account that
- *   sent what it was asked about.
+ * - `"Outside"`: the page is in no Safe, as far as is known, or in another one than the account
+ *   that sent what it was asked about.
  * - `"NoAnswer"`: it is, and this question was not answered in time.
  * - `"Refused"`: the answer is an error, whose text is `answer`.
  * - `"Unreadable"`: the answer has another shape. The `CodecError` holds it, as its `value`.

@@ -25,10 +25,16 @@ interface Fees {
 const most = (a: bigint, b: bigint) => (a > b ? a : b);
 const least = (a: bigint, b: bigint) => (a < b ? a : b);
 
-/** What a fee is raised to when nobody says: an eighth more, and 1 wei. Above {@link lowest}, always. */
+/**
+ * What a fee is raised to when nobody says: an eighth more, and 1 wei. Above {@link lowest},
+ * always.
+ */
 export const higher = (fee: bigint): bigint => fee + fee / 8n + 1n;
 
-/** What a `limit` has to allow: the least a node takes in the place of a fee, a tenth more, rounded up. */
+/**
+ * What a `limit` has to allow: the least a node takes in the place of a fee, a tenth more, rounded
+ * up.
+ */
 export const lowest = (fee: bigint): bigint => most((fee * 11n + 9n) / 10n, fee + 1n);
 
 /** What the node suggests for a transaction of the same kind. */

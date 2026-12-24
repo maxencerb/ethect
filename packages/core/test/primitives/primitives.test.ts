@@ -47,6 +47,8 @@ describe("Address", () => {
     Effect.gen(function* () {
       const right = checksummed[0];
       const hidden = String.fromCharCode(0x200b);
+      // no-break space, the Cyrillic letters that look like a and x, and an accent for the letter before
+      const [nbsp, a, x, accent] = [0xa0, 0x430, 0x445, 0x301].map((it) => String.fromCharCode(it));
       const letters = "An address has the digits 0 to 9 and the letters a to f after 0x, and";
       const start = "An address starts with 0x, and";
       const refused: ReadonlyArray<readonly [string, string, string]> = [
@@ -62,7 +64,20 @@ describe("Address", () => {
         // a letter O for a zero, and what a page or a file adds and does not show
         ["0x12O4", "Characters", `${letters} 0x12O4 has “O”`],
         [`${right} `, "Characters", `${letters} ${right}  has a space`],
-        [`${right}${hidden}`, "Characters", `${letters} ${right}<U+200B> has “<U+200B>”`],
+        // one that is not of ASCII is named by its number, beside itself when it can be seen
+        [`${right}${hidden}`, "Characters", `${letters} ${right}<U+200B> has U+200B`],
+        [`${right}${nbsp}`, "Characters", `${letters} ${right}${nbsp} has U+00A0`],
+        [`0x12${a}4`, "Characters", `${letters} 0x12${a}4 has “${a}” (U+0430)`],
+        [`0x12a${accent}4`, "Characters", `${letters} 0x12a${accent}4 has U+0301`],
+        ["0x12😀4", "Characters", `${letters} 0x12😀4 has “😀” (U+1F600)`],
+        [
+          `0${x}${right.slice(2)}`,
+          "Characters",
+          `${start} 0${x}${right.slice(2)} does not: it has “${x}” (U+0445)`,
+        ],
+        [`${nbsp}${right}`, "Characters", `${start} ${nbsp}${right} does not: it has U+00A0`],
+        // a name is no address in disguise
+        [`${a}da.eth`, "Characters", `${start} ${a}da.eth does not`],
         [`0x${"g".repeat(200)}`, "Characters", `${letters} 0x${"g".repeat(98)}… has “g”`],
         [
           right.replace("B", "b"),

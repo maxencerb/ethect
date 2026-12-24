@@ -64,7 +64,9 @@ export const funding = (
 /** Whether a call reads the base fee: the call that carries it has to offer a fee. */
 export const readsFee = ({ state }: Request) => state?._tag === "baseFee";
 
-/** The outcome of each call, or nothing where no Multicall3 answered. `placed` puts its code there. */
+/**
+ * The outcome of each call, or nothing where no Multicall3 answered. `placed` puts its code there.
+ */
 const aggregated = Effect.fnUntraced(function* (
   address: Address.Address,
   requests: ReadonlyArray<Request>,

@@ -122,7 +122,9 @@ export const cached = (configuration: Configuration, fn: Fn.Any, atHash: boolean
   );
 };
 
-/** The rule a function has in a program, from the program's rule, its definition, then the defaults. */
+/**
+ * The rule a function has in a program, from the program's rule, its definition, then the defaults.
+ */
 export const ruleOf = (configuration: Configuration, fn: Fn.Any) => {
   const rules: Rules = fn[TypeId].rules;
   const own = configuration.functions.get(rules);

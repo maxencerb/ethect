@@ -198,9 +198,10 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * The transport is the one of the L2: `Transport.on(base)`.
  *
  * It is `Tx.wait` without `Tx.Dropped` and `Tx.Lost`. A deposit is in a block of the L1: the L2
- * has to include it, however long its node says nothing of the hash. That holds as long as the block does. If
- * the L1 replaces it, the hash is another one and this waits for ever: ask for 5 confirmations
- * of the deposit first. The L2 takes the blocks of the L1 later than that, so no time is lost.
+ * has to include it, however long its node says nothing of the hash. That holds as long as the
+ * block does. If the L1 replaces it, the hash is another one and this waits for ever: ask for 5
+ * confirmations of the deposit first. The L2 takes the blocks of the L1 later than that, so no time
+ * is lost.
  *
  * It fails when the deposit did not do what it was for:
  *
@@ -210,9 +211,9 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  *   it again. Once that worked, the same wait succeeds.
  * - `Deposit.Missing`: there is nothing to wait for.
  *
- * `Tx.isOutcome` is true for the three. After any other failure, wait again: the node did not answer.
- * `Transport.UnknownChain` is the exception. The program runs this on another chain than the L2, and
- * no waiting ends that.
+ * `Tx.isOutcome` is true for the three. After any other failure, wait again: the node did not
+ * answer. `Transport.UnknownChain` is the exception. The program runs this on another chain than
+ * the L2, and no waiting ends that.
  *
  * ```text
  * service   Transport, of the L2

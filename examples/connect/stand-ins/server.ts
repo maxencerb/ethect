@@ -122,7 +122,7 @@ const people = (chain: Chain.Chain, relay: string) =>
  * The stand-ins over the node at `url`, on a port of their own: `HttpServer` says which. A relay lets
  * in who names it as it is known: `knownAs` is for a test that brings the page to it by itself.
  */
-export const layer = (url: string, knownAs?: string) => {
+export const layer = (url: string, knownAs?: `ws://${string}`) => {
   const chain = Chain.make({ ...anvil, rpc: { http: [url] } });
   const node = chain.pipe(Transport.http(url));
   const Safe = Layer.unwrap(Effect.map(StandIns, ({ safe }) => safe.layer));

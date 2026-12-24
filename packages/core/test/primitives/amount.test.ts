@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Config, ConfigProvider, Effect, Result, Schema } from "effect";
+import { Cause, Config, ConfigProvider, Effect, Logger, Result, Schema } from "effect";
 import { formatUnits, maxUint256, parseUnits } from "viem";
 import { Amount } from "../../src/index.ts";
 
@@ -12,6 +12,12 @@ const Decimals = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 40 }))
 const Units = Schema.BigInt.check(
   Schema.isBetweenBigInt({ minimum: -(2n ** 128n), maximum: 2n ** 256n }),
 );
+
+// the first key of anvil, and the phrase it comes from
+const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const PHRASE = "test test test test test test test test test test test junk";
+const DIGITS = "7".repeat(64);
+const NOT_A_NUMBER = "Expected an amount such as 1250.5, got ";
 
 describe("Amount", () => {
   it("has the units Solidity has, and the largest uint256", () => {
@@ -158,15 +164,61 @@ describe("Amount", () => {
     }
   });
 
-  it("quotes the start of a long text, and names what does not show", () => {
-    const long = refused("9".repeat(1_000_000) + "x", 6);
-    assert.isBelow(long.message.length, 100);
-    assert.include(long.message, `${"9".repeat(40)}…`);
+  it("quotes a short text whole, and names what does not show", () => {
     // pasted with a space of no width at its end, which `trim` leaves
     const pasted = refused(`1.5${String.fromCodePoint(0x200b)}`, 6);
     assert.strictEqual(pasted.message, "Expected an amount such as 1250.5, got 1.5<U+200B>");
     assert.strictEqual(refused("1.55", 1).message, "Expected 1 decimal at most, got 1.55");
+    const most = "x".repeat(24);
+    assert.strictEqual(refused(` ${most} `, 6).message, `${NOT_A_NUMBER}${most}`);
   });
+
+  it("quotes nothing of a text of more than 24 characters: it can be a secret", () => {
+    for (const [text, decimals, message] of [
+      ["x".repeat(25), 6, `${NOT_A_NUMBER}a text of 25 characters`],
+      [KEY, 9, `${NOT_A_NUMBER}a text of 66 characters`],
+      [KEY.slice(2), 9, `${NOT_A_NUMBER}a text of 64 characters`],
+      [PHRASE, 18, `${NOT_A_NUMBER}a text of ${PHRASE.length} characters`],
+      // the two other sentences are for digits alone, which a key can be as well
+      [`-${DIGITS}`, 9, "Expected an amount with no minus sign, got a text of 65 characters"],
+      [`0.${DIGITS}`, 9, "Expected 9 decimals at most, got a text of 66 characters"],
+    ] as const) {
+      const error = refused(text, decimals);
+      assert.strictEqual(error.message, message);
+      // a form shows what was typed: the field keeps it
+      assert.strictEqual(error.value, text);
+    }
+  });
+
+  it.effect("a secret in the variable of an amount is in no failure, and in no log", () =>
+    Effect.gen(function* () {
+      const fee = Amount.schema(9);
+      for (const secret of [KEY, PHRASE]) {
+        const env = ConfigProvider.fromUnknown({ MAX_FEE_GWEI: secret });
+        const readings: ReadonlyArray<Effect.Effect<unknown, Error>> = [
+          Amount.parse(secret, 9),
+          Schema.decodeUnknownEffect(fee)(secret),
+          Config.schema(fee, "MAX_FEE_GWEI").parse(env),
+          Config.schema(Schema.RedactedFromValue(fee), "MAX_FEE_GWEI").parse(env),
+        ];
+        for (const reading of readings) {
+          const cause = yield* Effect.flip(Effect.sandbox(reading));
+          const written: Array<string> = [Cause.pretty(cause), String(Cause.squash(cause))];
+          const kept = Logger.make((entry) => {
+            written.push(Logger.formatLogFmt.log(entry));
+            written.push(JSON.stringify(Logger.formatStructured.log(entry)));
+          });
+          yield* Effect.logError("No fee", cause).pipe(Effect.provide(Logger.layer([kept])));
+          assert.lengthOf(written, 4);
+          const all = written.join("\n");
+          assert.include(all, `a text of ${secret.length} characters`);
+          // the first characters are what the message quoted
+          assert.notInclude(all, secret.slice(0, 8));
+          assert.notInclude(all, secret.slice(-8));
+        }
+      }
+    }),
+  );
 
   it("reads a text of a million digits in no time", () => {
     // the slow part was quadratic: a hundred thousand zeros took three seconds

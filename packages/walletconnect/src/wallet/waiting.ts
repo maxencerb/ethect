@@ -24,8 +24,8 @@ export const make = <A extends object>(): Effect.Effect<Waiting<A>> =>
       all: Stream.suspend(() => {
         const given = new WeakSet<A>();
         return SubscriptionRef.changes(list).pipe(
-          // One at a time: whoever reads the list may take minutes over each, and one that is over by
-          // then is not worth a question any more.
+          // One at a time: whoever reads the list may take minutes over each, and one that is over
+          // by then is not worth a question any more.
           Stream.flatMap((all) => Stream.fromIterable(all, { chunkSize: 1 })),
           Stream.filter((one) => {
             if (given.has(one) || !has(one)) return false;

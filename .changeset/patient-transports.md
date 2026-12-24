@@ -63,5 +63,6 @@ Smaller changes:
 - A node on another chain is no longer subscribed to.
 - A WebSocket is kept open while a call that may take longer waits on it.
 - An HTTP batch is aborted once none of its calls is waited for.
+- With `batch`, the `eth_chainId` that checks the node leaves in an HTTP request of its own, beside the first batch: a long first call has all of its `Transport.Timeout`.
 - The message of a `MalformedResponse` ends with the first 100 characters of the answer.
 - `Transport.isTransient` is the default `when` of `Transport.Retries`.

@@ -17,8 +17,8 @@ export class Wallet extends Context.Service<
     /** The list now, and again each time a session is made, changed or ended. */
     readonly changes: Stream.Stream<ReadonlyArray<Session>>;
     /**
-     * The batches of calls sent for the app of a session, until it ends: what an app that asks where
-     * its calls stand is answered from.
+     * The batches of calls sent for the app of a session, until it ends: what an app that asks
+     * where its calls stand is answered from.
      */
     readonly batches: {
       readonly get: (

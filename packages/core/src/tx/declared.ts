@@ -21,7 +21,10 @@ export interface Known {
   readonly call?: number | undefined;
   readonly alone?: boolean;
   readonly data?: Hex.Hex | undefined;
-  /** What undid the calls, when none is known to have reverted. `data` is of that, and no call is named. */
+  /**
+   * What undid the calls, when none is known to have reverted. `data` is of that, and no call is
+   * named.
+   */
   readonly undone?: string | undefined;
   /** Why its data is likely and not certain, or why there is none. */
   readonly unsure?: Unsure;

@@ -62,9 +62,7 @@ export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["sign
     const chainId = yield* chainOfTransport;
     const raw = yield* chain.on(
       chainId,
-      wallet(
-        Wallet.signTransaction({ ...Request.transaction(account, call, fields), chainId }),
-      ).pipe(
+      wallet(Wallet.signTransaction(Request.transaction(account, chainId, call, fields))).pipe(
         Effect.mapError(
           (error) =>
             refusedToSend(TRANSACTION, error) ??

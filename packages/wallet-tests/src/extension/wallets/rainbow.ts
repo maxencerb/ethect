@@ -245,10 +245,16 @@ export const rainbow: Extension = {
       because: "It answers for its account while it is locked.",
       facts: { comesBack: "connected" },
     },
+    late: {
+      because:
+        "It sends a transaction on the chain it is on when the user approves, whatever chain the transaction names.",
+      facts: { sent: "sent on the other chain" },
+    },
     answers: {
       because:
-        "It asks its user to sign for an account it does not hold. The id of a batch is a hash.",
+        "It asks its user to sign for an account it does not hold. The id of a batch is a hash. It does not read the chain of a transaction, and sends it on the chain it is on.",
       facts: {
+        transactionElsewhere: "sent on the first chain",
         anotherAccount: "refused: 4001",
         typedElsewhere: "refused: -32600",
         unknownChain: "refused: -32600",

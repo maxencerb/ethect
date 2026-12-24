@@ -531,7 +531,7 @@ What each answers, and the files it was read in: [Profiles](/reference/testing/p
 | `wallet_getPermissions` | `eth_accounts`, with the accounts, while the page may read them. |
 | `wallet_requestPermissions` | Asks `approve`, then answers as `wallet_getPermissions`. |
 | `wallet_revokePermissions` | With `eth_accounts`: the page reads no account and signs nothing, until `eth_requestAccounts` or `wallet_requestPermissions` is approved. Emits `accountsChanged` with none. |
-| `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
+| `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. With a `chainId` that is not the chain it is on, `-32602`, and nobody is asked. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
 | `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. The chain it is on: answers without asking. |
 | `wallet_addEthereumChain` | Asks `approve`, then knows the chain. It does not switch to it. A chain it knows already: does what `wallet_switchEthereumChain` does. |

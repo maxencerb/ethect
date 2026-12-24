@@ -36,7 +36,9 @@ type Question =
 
 type Problem = { readonly reason: RelayError["reason"]; readonly message: string };
 
-/** What the tabs say to each other. `from` and `to` are tabs, and `call` counts a tab's questions. */
+/**
+ * What the tabs say to each other. `from` and `to` are tabs, and `call` counts a tab's questions.
+ */
 type Said =
   | { readonly _tag: "Ask"; readonly from: string; readonly call: number; readonly ask: Question }
   | { readonly _tag: "Heard"; readonly to: string; readonly call: number }
@@ -220,7 +222,8 @@ export const make = (
       return Effect.forkIn(Scope.close(followed.scope, Exit.void), scope);
     };
 
-    // --- every tab --------------------------------------------------------------------------------
+    // --- every tab
+    // --------------------------------------------------------------------------------
 
     const hear = (what: Said): Effect.Effect<unknown> => {
       switch (what._tag) {
@@ -322,7 +325,8 @@ export const make = (
       Effect.forkScoped,
     );
 
-    // --- who is first -----------------------------------------------------------------------------
+    // --- who is first
+    // -----------------------------------------------------------------------------
 
     /** Waits for the lock, or takes it, and is the first tab until it is taken in turn. */
     const lead = (steal: boolean) =>

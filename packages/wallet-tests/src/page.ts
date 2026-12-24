@@ -61,6 +61,21 @@ const rows: ReadonlyArray<readonly [what: string, how: (facts: Facts) => string]
   ],
   ["A transaction that reverts", ({ transaction }) => say(reverted, transaction.reverts)],
   [
+    "A switch, while a transaction waits for its user",
+    ({ late }) => say({ true: "at once", false: "not answered" }, late.moved),
+  ],
+  [
+    "That transaction, approved after the switch was asked for",
+    ({ late }) =>
+      say(
+        {
+          "sent on the first chain": "sent on the chain it is for",
+          "sent on the other chain": "**sent on the other chain**",
+        },
+        late.sent,
+      ),
+  ],
+  [
     "A batch that reverts",
     ({ batch, batchReverts }) =>
       batch.signatures === 1 ? say(reverted, batchReverts.ended) : "no batch",
@@ -93,12 +108,20 @@ const refused = (answer: string) => {
 const byItself = (answer: string) =>
   answer === "refused: 4001" ? "asks the user" : refused(answer);
 
+/** What it does with a transaction for another chain: it sends it where it is, or refuses it. */
+const elsewhere = (answer: string) =>
+  answer === "sent on the first chain" ? "sends it on its own chain" : refused(answer);
+
 /** The code each wallet refuses with, where it is the wallet that refuses. */
 const codes: ReadonlyArray<readonly [what: string, answer: (facts: Facts["answers"]) => string]> = [
   ["a signature the user refuses", (it) => refused(it.refusedSignature)],
   ["a transaction the user refuses", (it) => refused(it.refusedTransaction)],
   ["a signature of an account it does not hold", (it) => byItself(it.anotherAccount)],
   ["typed data for another chain than the one it is on", (it) => byItself(it.typedElsewhere)],
+  [
+    "a transaction for another chain than the one it is on",
+    (it) => elsewhere(it.transactionElsewhere),
+  ],
   ["a switch to a chain it does not know", (it) => refused(it.unknownChain)],
   ["a method it does not have", (it) => refused(it.unknownMethod)],
   ["the status of a batch it does not know", (it) => refused(it.unknownBatch)],
@@ -116,6 +139,7 @@ const about: Readonly<Partial<Record<Name, string>>> = {
   elsewhere: "A chain your app added",
   locked: "Locked",
   lockedReturn: "Locked, after a reload",
+  late: "A switch while a request is open",
   answers: "Direct requests",
 };
 

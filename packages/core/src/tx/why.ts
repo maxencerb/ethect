@@ -31,7 +31,9 @@ export const why = (
   });
 };
 
-/** The failure of calls that were measured on the latest block, and not sent: one of them reverts. */
+/**
+ * The failure of calls that were measured on the latest block, and not sent: one of them reverts.
+ */
 export const measured = (
   { call, data, cause }: Pick<Declared.Known, "call" | "data" | "cause">,
   calls: Calls,

@@ -76,7 +76,9 @@ export interface Followed {
   readonly forgotten?: Sign | undefined;
   /** The heads in a row at which its nonce was taken, and it had no receipt. */
   readonly taken?: Sign | undefined;
-  /** What would settle it, and could not be read. `inBlock`: its receipt, the node having its block. */
+  /**
+   * What would settle it, and could not be read. `inBlock`: its receipt, the node having its block.
+   */
   readonly unread?: { readonly sign: Sign; readonly inBlock: boolean } | undefined;
   /** The looks in a row at which the chain did not have the block of its receipt: `proof.ts`. */
   readonly misplaced?: Sign | undefined;
@@ -102,7 +104,10 @@ export interface Look {
 
 type Standing = Effect.fn.Return<Followed, Error, Transport>;
 
-/** Whether two transactions of an account do the same. Not known when one may carry more than it says. */
+/**
+ * Whether two transactions of an account do the same. Not known when one may carry more than it
+ * says.
+ */
 const compare = (one: Content, other: Content): "same" | "other" | "unknown" => {
   if (!(one.whole && other.whole)) return "unknown";
   return one.hash === other.hash ? "same" : "other";
@@ -134,7 +139,8 @@ export const advance = Effect.fnUntraced(function* (
   const { misplaced } = tx;
   const mined: Followed = { hash, sent, receipt, instead, heard: look.waited, misplaced };
   if (!(yield* deep(receipt, look.head))) return mined;
-  // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken it.
+  // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken
+  // it.
   const still = held === undefined || fresh ? receipt : yield* Receipts.of(hash);
   return { ...mined, receipt: still, settled: still?.blockHash === receipt.blockHash };
 });
@@ -202,7 +208,9 @@ const noReceipt = (hash: Hash.Hash, block: bigint) =>
     message: `The node says that the transaction ${hash} is in block ${block}, and has no receipt of it. It may no longer have the receipts of that block: ask another node`,
   });
 
-/** The node says it is in a block, and gives no receipt of it. The next block is not where to look. */
+/**
+ * The node says it is in a block, and gives no receipt of it. The next block is not where to look.
+ */
 const withoutReceipt = (tx: Followed, block: bigint, look: Look) =>
   unread(tx, look, { inBlock: true, error: noReceipt(tx.hash, block) });
 
@@ -277,7 +285,10 @@ interface By {
   readonly sent: Known["sent"];
 }
 
-/** Another transaction took its nonce: the same call with other fees, a cancellation, or another call. */
+/**
+ * Another transaction took its nonce: the same call with other fees, a cancellation, or another
+ * call.
+ */
 const takenBy = Effect.fnUntraced(function* (
   tx: Followed & { readonly sent: Sent },
   by: By,

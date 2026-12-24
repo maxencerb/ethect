@@ -80,7 +80,10 @@ export const look = (account: Address.Address): Effect.Effect<void, never, Trans
     Effect.asVoid,
   );
 
-/** The lookout of `account`, or all when nobody said who sent a transaction: its hash says whose it is. */
+/**
+ * The lookout of `account`, or all when nobody said who sent a transaction: its hash says whose it
+ * is.
+ */
 const of = (account: Address.Address | undefined) =>
   Effect.map(here, (known) =>
     known.filter((one) => account === undefined || account === one.account),

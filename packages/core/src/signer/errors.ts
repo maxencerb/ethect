@@ -28,7 +28,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    * Why. The reasons of a refused transaction are the same for a wallet and for a key, and are
    * here: a send never fails with the `RpcError` of the same name.
    *
-   * - `"Unauthorized"`: the signer does not hold the account, or the wallet does not let the app use it
+   * - `"Unauthorized"`: the signer does not hold the account, or the wallet does not let the app
+   *   use it
    * - `"ChainMismatch"`: the calls are for another chain than the one the signer is on
    * - `"UnknownChain"`: the wallet does not know the chain
    * - `"Disconnected"`: no wallet is connected, or the wallet is not connected to its chain

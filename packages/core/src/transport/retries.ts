@@ -32,8 +32,8 @@ export interface Retries {
 }
 
 /**
- * Reference: which failed requests the layer of a chain sends again, and after which pauses. It is read
- * where the request is made: for one call, a part of a program, or all of it.
+ * Reference: which failed requests the layer of a chain sends again, and after which pauses. It is
+ * read where the request is made: for one call, a part of a program, or all of it.
  *
  * ```ts
  * quote.pipe(Effect.provideService(Transport.Retries, { when: () => false })); // asked once

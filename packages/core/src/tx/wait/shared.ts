@@ -19,7 +19,9 @@ export interface Shared {
   blockReceipts: boolean;
 }
 
-/** The heads whose answers are kept: a wait that is slower than the others is a few heads behind. */
+/**
+ * The heads whose answers are kept: a wait that is slower than the others is a few heads behind.
+ */
 const KEPT = 4;
 
 /** The state of each transport: made by its first wait, and gone with the transport. */

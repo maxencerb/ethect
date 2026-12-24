@@ -26,7 +26,10 @@ export const kzg = <E, R>(
     })),
   );
 
-/** A library that answers with a promise is no `KzgLibrary`, and a program without types may give one. */
+/**
+ * A library that answers with a promise is no `KzgLibrary`, and a program without types may give
+ * one.
+ */
 const later = (name: string, given: unknown): string | undefined =>
   Predicate.isPromiseLike(given)
     ? `${name} is a promise, and Blob.kzg takes a library that answers at once: wrap this one as a Blob.Kzg of your own`

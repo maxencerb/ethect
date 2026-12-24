@@ -83,7 +83,9 @@ const settled = (
   return { _tag: "reverted", hashes, logs, data, ...opened };
 };
 
-/** What the operation did in a transaction. `undefined` when it is not in it, or it is in no block. */
+/**
+ * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block.
+ */
 const inside = Effect.fnUntraced(function* (
   account: SmartAccount,
   transaction: Hash.Hash,

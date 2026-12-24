@@ -21,7 +21,9 @@ export const maxUint256: bigint = (1n << 256n) - 1n;
 /** The most decimals a token can say it has: `decimals()` is a `uint8`. */
 const MOST_DECIMALS = 255;
 
-/** Whether a token can have that many decimals. One that comes from data may be missing, or a text. */
+/**
+ * Whether a token can have that many decimals. One that comes from data may be missing, or a text.
+ */
 const isDecimals = (decimals: number): boolean =>
   Number.isInteger(decimals) && decimals >= 0 && decimals <= MOST_DECIMALS;
 
@@ -38,8 +40,12 @@ const trimmedEnd = (digits: string): string => {
   return digits.slice(0, end);
 };
 
-/** How much of a text a message quotes. */
-const QUOTED = 40;
+/** The longest text a message quotes. */
+const QUOTED = 24;
+
+/** A text, for a message. A long one can be a private key in the wrong field: none of it is quoted. */
+const shown = (text: string): string =>
+  text.length > QUOTED ? `a text of ${text.length} characters` : quoted(text);
 
 // digits, with one point at most: `1`, `1.5`, `1.` and `.5`. A point alone is told apart after
 const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;
@@ -53,22 +59,16 @@ export const parseResult = (text: string, decimals: number): Result.Result<bigin
   if (trimmed === "") return refused("Empty", "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
   if (whole === "" && written === "") {
-    return refused(
-      "NotANumber",
-      `Expected an amount such as 1250.5, got ${quoted(trimmed, QUOTED)}`,
-    );
+    return refused("NotANumber", `Expected an amount such as 1250.5, got ${shown(trimmed)}`);
   }
   if (sign === "-")
-    return refused(
-      "Negative",
-      `Expected an amount with no minus sign, got ${quoted(trimmed, QUOTED)}`,
-    );
+    return refused("Negative", `Expected an amount with no minus sign, got ${shown(trimmed)}`);
   // zeros at the end take no place: 1.50 is an amount of a token of one decimal
   const fraction = trimmedEnd(written);
   return fraction.length > decimals
     ? refused(
         "TooManyDecimals",
-        `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${quoted(trimmed, QUOTED)}`,
+        `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${shown(trimmed)}`,
       )
     : Result.succeed(BigInt(`${whole}${fraction.padEnd(decimals, "0")}`));
 };
@@ -131,8 +131,8 @@ export interface schema extends Schema.decodeTo<Schema.BigInt, Schema.String> {}
  * Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // Config<bigint>
  * ```
  *
- * It reads what {@link parse} reads, and its failure says the `message` of that one. What has no text
- * that is read back is not written: a negative amount, or any with decimals that no token has.
+ * It reads what {@link parse} reads, and its failure says the `message` of that one. What has no
+ * text that is read back is not written: a negative amount, or any with decimals that no token has.
  */
 export const schema = (decimals: number): schema =>
   Schema.String.pipe(

@@ -6,8 +6,8 @@ import type { NodeWallet } from "../../src/node/Wallet.ts";
 import * as Expected from "../../src/suite/expected.ts";
 import { type Name, scenarios } from "../../src/suite/scenarios.ts";
 
-/** What takes a browser: a page that finds the wallet, and a wallet with a password. */
-const IN_A_BROWSER: ReadonlyArray<Name> = ["discovery", "locked", "lockedReturn"];
+/** What takes a browser: a page that finds the wallet, one with a password, and a window left open. */
+const IN_A_BROWSER: ReadonlyArray<Name> = ["discovery", "locked", "lockedReturn", "late"];
 
 export const names = (Object.keys(scenarios) as ReadonlyArray<Name>).filter(
   (name) => !IN_A_BROWSER.includes(name),

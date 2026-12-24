@@ -63,8 +63,9 @@ const attempt = <A, E, R>(
 
 /**
  * Sends an empty transaction at each nonce given back that accepted
- * transactions wait behind, or at each one below `held`, which a node takes nothing above. A hole that cannot be filled stays one: that is
- * logged, and is not the failure of the send that found it.
+ * transactions wait behind, or at each one below `held`, which a node takes nothing above. A hole
+ * that cannot be filled stays one: that is logged, and is not the failure of the send that found
+ * it.
  */
 const fill = Effect.fnUntraced(
   function* (counter: Counter.Counter, chainId: number, held?: number) {

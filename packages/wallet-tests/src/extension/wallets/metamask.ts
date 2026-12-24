@@ -96,9 +96,15 @@ export const metamask: Extension = {
       because: "It gives its accounts to a page it knows, locked or not.",
       facts: { comesBack: "connected" },
     },
+    late: {
+      because: "It does not answer a switch while it shows a request.",
+      facts: { moved: false },
+    },
     answers: {
-      because: "It refuses a batch for another chain than the one it is on.",
+      because:
+        "It refuses a batch for another chain than the one it is on. It does not read the chain of a transaction, and sends it on the chain it is on.",
       facts: {
+        transactionElsewhere: "sent on the first chain",
         typedElsewhere: "refused: -32603",
         unknownMethod: "refused: -32601",
         batchElsewhere: "refused: -32602",
@@ -181,7 +187,8 @@ export const metamask: Extension = {
           await byTestId(prompts, "connect-more-accounts-button").click();
           both = true;
         }
-        // The window that connects may come between the look above and this one: it is for the next.
+        // The window that connects may come between the look above and this one: it is for the
+        // next.
         const yes = both ? YES : YES.filter((id) => id !== CONNECT);
         await clickAny(prompts, answer === "yes" ? yes : NO);
       },

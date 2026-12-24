@@ -15,14 +15,15 @@
  * | anything else                                      | -32603, with `{ sent: false }`          |
  * | `Tx.Lost`                                          | -32603, and that it may have been sent  |
  *
- * All rows but the last one say that nothing was sent: that is what a failure of `Sender.submit` means.
- * Nobody can say it of the last one, and an app that reads "refused" has its user pay again.
+ * All rows but the last one say that nothing was sent: that is what a failure of `Sender.submit`
+ * means. Nobody can say it of the last one, and an app that reads "refused" has its user pay again.
  *
- * An app takes -32603 for no answer, and is right to: most wallets say it of a transaction that is out.
- * An app of this library knows by `{ sent: false }` that it can ask again.
+ * An app takes -32603 for no answer, and is right to: most wallets say it of a transaction that is
+ * out. An app of this library knows by `{ sent: false }` that it can ask again.
  *
- * An app is a stranger, and it shows what it is told: it gets a sentence of this file. What the signer
- * or the node said is for the log: it may name the address of the node, which may hold a key.
+ * An app is a stranger, and it shows what it is told: it gets a sentence of this file. What the
+ * signer or the node said is for the log: it may name the address of the node, which may hold a
+ * key.
  */
 import { Effect } from "effect";
 import type * as Signer from "@ethect/core/Signer";

@@ -33,7 +33,9 @@ import { definitionOf } from "./error.ts";
 import * as Known from "./known.ts";
 import { written } from "./written.ts";
 
-/** An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's. */
+/**
+ * An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's.
+ */
 export type Schemable =
   | Err.Declared<any>
   | typeof AbiError

@@ -103,7 +103,9 @@ const encoded = (types: Parameters<typeof encodeParameters>[0], values: Readonly
     { readonly message: string }
   >;
 
-/** An owner as the account keeps it. What can own nothing is refused, before there is an address. */
+/**
+ * An owner as the account keeps it. What can own nothing is refused, before there is an address.
+ */
 const ownerBytes = (owner: CoinbaseOwner): Result.Result<Hex.Hex, { readonly message: string }> => {
   if (typeof owner === "string") {
     return Result.map(

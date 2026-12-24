@@ -31,7 +31,10 @@ const invalid = (message: string) => new SafeError({ reason: "Signature", messag
 /** What `personal_sign` adds to `v` for the contract to know its signatures: 4. */
 const PERSONAL = 4;
 
-/** The owner whose key made a signature of what `bytes` hashes to, and the signature as the contract takes it. */
+/**
+ * The owner whose key made a signature of what `bytes` hashes to, and the signature as the contract
+ * takes it.
+ */
 const ofKey = (
   bytes: Hex.Hex,
   signature: Hex.Hex,
@@ -111,12 +114,17 @@ export const valid = (
     (each) => each.flat(),
   );
 
-/** An owner who approves: with a signature, or by a hash approved on chain or the sending itself. */
+/**
+ * An owner who approves: with a signature, or by a hash approved on chain or the sending itself.
+ */
 export type Approval =
   | Safe.Confirmation
   | { readonly owner: Address.Address; readonly approved: true };
 
-/** The bytes of a signature that a contract reads at its place: the length of the others is `offset`. */
+/**
+ * The bytes of a signature that a contract reads at its place: the length of the others is
+ * `offset`.
+ */
 const placed = (approval: Approval, offset: number): readonly [fixed: string, end: string] => {
   const owner = word(approval.owner.slice(2));
   if ("approved" in approval) return [`${owner}${word("")}01`, ""];

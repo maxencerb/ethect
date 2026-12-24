@@ -24,9 +24,9 @@ const because = ({ selector, data }: Revert.Unknown, cause: Error) =>
 type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
 
 /**
- * Layer: CCIP read (EIP-3668), a reader that follows the offchain lookups of the reader it is given. A
- * contract that keeps its data on a server reverts with `OffchainLookup`. The read then asks the
- * server the contract names, and calls the contract back with the answer, which it checks.
+ * Layer: CCIP read (EIP-3668), a reader that follows the offchain lookups of the reader it is
+ * given. A contract that keeps its data on a server reverts with `OffchainLookup`. The read then
+ * asks the server the contract names, and calls the contract back with the answer, which it checks.
  *
  * It is never on by default: the contract chooses the server, and the server is sent the address
  * of the contract, the data it asks with, and the IP address of the program. `hosts` lists the

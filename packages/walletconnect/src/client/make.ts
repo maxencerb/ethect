@@ -75,7 +75,10 @@ const PROPOSING = "10 seconds";
 
 /** What a code that waits for a wallet is listened to with. */
 const Waiting = Schema.Struct({
-  /** The pairing's key, which the code has in it, and the secret this side answers the wallet's with. */
+  /**
+   * The pairing's key, which the code has in it, and the secret this side answers the wallet's
+   * with.
+   */
   key: Store.Key,
   secret: Store.Key,
   /** The identity at the relay it was made under. */
@@ -312,8 +315,9 @@ export const make = (
     });
 
     /**
-     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to the
-     * proposal: a code that was given up is waited for all the same, to tell a wallet that comes.
+     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to
+     * the proposal: a code that was given up is waited for all the same, to tell a wallet that
+     * comes.
      */
     const follow = (
       waiting: Waiting,

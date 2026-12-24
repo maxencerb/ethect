@@ -93,6 +93,10 @@
     "lockedReturn": {
       "comesBack": "connected"
     },
+    "late": {
+      "moved": true,
+      "sent": "sent on the other chain"
+    },
     "answers": {
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
@@ -104,7 +108,8 @@
       "callsStatus": "{ atomic: true, chainId: hex, id: 32 bytes, receipts: [{ blockHash: 32 bytes, blockNumber: hex, gasUsed: hex, logs: [], status: hex, transactionHash: 32 bytes }], status: number, version: string }",
       "unknownBatch": "refused: 5730",
       "batchElsewhere": "refused: 5710",
-      "unknownCapability": "refused: 5700"
+      "unknownCapability": "refused: 5700",
+      "transactionElsewhere": "sent on the first chain"
     }
   },
   "because": {
@@ -115,6 +120,7 @@
     "elsewhere": "It batches on the chains it has a contract on, and on no other.",
     "locked": "It answers for its account while it is locked, and a request to sign waits for the password.",
     "lockedReturn": "It answers for its account while it is locked.",
-    "answers": "It asks its user to sign for an account it does not hold. The id of a batch is a hash."
+    "late": "It sends a transaction on the chain it is on when the user approves, whatever chain the transaction names.",
+    "answers": "It asks its user to sign for an account it does not hold. The id of a batch is a hash. It does not read the chain of a transaction, and sends it on the chain it is on."
   }
 }

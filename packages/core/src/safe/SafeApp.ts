@@ -40,7 +40,10 @@ export { SafeAppError as Error } from "../internal/safeAppError.ts";
 export { type Around, SafeApp } from "./app/service.ts";
 export { id, wallets } from "./app/wallets.ts";
 
-/** Who may be the page around, and how long one that the browser does not name has to say that it is a Safe. */
+/**
+ * Who may be the page around, and how long one that the browser does not name has to say that it is
+ * a Safe.
+ */
 export interface Options {
   /**
    * The sites that may be the page around, each with its scheme. Default:
@@ -49,15 +52,18 @@ export interface Options {
    */
   readonly origins?: ReadonlyArray<`https://${string}` | `http://${string}`>;
   /**
-   * How long the page around has to answer, in a browser that does not say which site it is. Default:
-   * 2 seconds. Chrome, Safari and Firefox 148 say it: when it is one of `origins`, there is nothing to
-   * give up, and the Safe has the time it takes. Nothing but what needs the Safe waits for it, and
-   * nothing waits at all when the page is not in a frame.
+   * How long the page around has to answer, in a browser that does not say which site it is.
+   * Default: 2 seconds. Chrome, Safari and Firefox 148 say it: when it is one of `origins`, there
+   * is nothing to give up, and the Safe has the time it takes. Nothing but what needs the Safe
+   * waits for it, and nothing waits at all when the page is not in a frame.
    */
   readonly timeout?: Duration.Input;
 }
 
-/** Connects the page to the Safe{Wallet} page that shows it in a frame. On a server or in a page of its own, it does nothing. */
+/**
+ * Connects the page to the Safe{Wallet} page that shows it in a frame. On a server or in a page of
+ * its own, it does nothing.
+ */
 export const layer = (options?: Options): Layer.Layer<SafeApp> =>
   Layer.effect(SafeApp)(Effect.suspend(() => make(around(), options)));
 
@@ -125,8 +131,8 @@ export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppE
  *
  * It goes on when Safe{Wallet} cannot say, and asks less and less often, down to once a minute: an
  * outage of its service passes. It says the same of a transaction an owner deleted, which has no
- * last state. So it fails when the page is in no Safe, when another account sent it, or when an answer
- * cannot be read.
+ * last state. So it fails when the page is in no Safe, when another account sent it, or when an
+ * answer cannot be read.
  */
 export const changes = (
   pending: Tx.Pending,

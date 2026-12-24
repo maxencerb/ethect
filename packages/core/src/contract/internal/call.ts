@@ -1,4 +1,7 @@
-/** A call as plain data: how it is encoded, what the bytes it returned hold, and what it reverts with. */
+/**
+ * A call as plain data: how it is encoded, what the bytes it returned hold, and what it reverts
+ * with.
+ */
 import { Result } from "effect";
 import type { Failed } from "../../abi/codec/parameters.ts";
 import type * as Call from "../../call/Call.ts";

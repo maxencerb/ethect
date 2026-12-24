@@ -1,4 +1,6 @@
-/** A program of seed phrases alone: it imports `@ethect/core/mnemonic`, and never `@ethect/core`. */
+/**
+ * A program of seed phrases alone: it imports `@ethect/core/mnemonic`, and never `@ethect/core`.
+ */
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 

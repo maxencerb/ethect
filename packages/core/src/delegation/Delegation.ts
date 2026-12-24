@@ -35,7 +35,9 @@ import { check as checkOf } from "./check.ts";
 import * as Code from "./code.ts";
 import type { DelegationSkipped } from "./errors.ts";
 
-/** What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`. */
+/**
+ * What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`.
+ */
 export { TransactionError as Error } from "../crypto/errors.ts";
 export { DelegationSkipped as Skipped } from "./errors.ts";
 
@@ -55,7 +57,9 @@ export const of = (
     Effect.map(ask(getCode(account, block)), Code.fromCode),
   );
 
-/** The contract that the code of an account names: `0xef0100 ‖ address`. Any other code names none. */
+/**
+ * The contract that the code of an account names: `0xef0100 ‖ address`. Any other code names none.
+ */
 export const fromCode = (code: Hex.Hex): Option.Option<Address.Address> => Code.fromCode(code);
 
 /**
@@ -125,8 +129,8 @@ export interface Delegate {
 }
 
 /**
- * What {@link simple7702} is. Its address is in its type, for `AnvilNode.placeDelegate`: the code of
- * that contract is there, and of no other.
+ * What {@link simple7702} is. Its address is in its type, for `AnvilNode.placeDelegate`: the code
+ * of that contract is there, and of no other.
  */
 export interface Simple7702 extends Delegate {
   readonly address: Address.Address & "0xe6cae83bde06e4c305530e199d7217f42808555b";

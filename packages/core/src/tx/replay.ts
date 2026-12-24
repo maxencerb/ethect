@@ -84,7 +84,10 @@ export interface Gas {
   readonly authorizes: boolean;
 }
 
-/** Whether a run can be what its receipt says. What halts uses all its gas, what reverts leaves some. */
+/**
+ * Whether a run can be what its receipt says. What halts uses all its gas, what reverts leaves
+ * some.
+ */
 export const fits =
   ({ gas, gasUsed, chargesLimit, authorizes }: Gas) =>
   ({ data, halted }: Ran): boolean => {

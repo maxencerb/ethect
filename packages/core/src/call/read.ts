@@ -103,7 +103,9 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
     };
   });
 
-/** A call as a failure of it is told: of the function that failed, one of `Fn.firstOf`'s among them. */
+/**
+ * A call as a failure of it is told: of the function that failed, one of `Fn.firstOf`'s among them.
+ */
 const failing = (call: Internal.Any, failure: object): Internal.Any => {
   const fn = functionOf(failure);
   return fn === undefined || typeof call.data !== "object"

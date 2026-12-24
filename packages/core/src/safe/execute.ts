@@ -13,8 +13,8 @@
  *     its calls are run as the Safe, to say which one reverts, and why
  * ```
  *
- * For the contract, an owner who sends it approves it. That is said here before it is used: a program
- * that pays for the transactions of others would approve them unseen.
+ * For the contract, an owner who sends it approves it. That is said here before it is used: a
+ * program that pays for the transactions of others would approve them unseen.
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -67,8 +67,8 @@ const running = ({ safe, fields }: Safe.Transaction, signatures: Hex.Hex) =>
 
 /**
  * Which call of a transaction reverts when the Safe runs them, and with what. A Safe before 1.5.0
- * says of a call that failed only that it did. Nothing when none does alone, or when the node cannot
- * run them this way.
+ * says of a call that failed only that it did. Nothing when none does alone, or when the node
+ * cannot run them this way.
  */
 const inner = ({
   safe,

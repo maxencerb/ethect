@@ -2,8 +2,9 @@ import { Data } from "effect";
 
 /**
  * Text that is no amount of a token, or decimals no token has. Exported as `Amount.Error`.
- * `message` can be shown beside the field the text was typed in: a long text is cut there, and a
- * character that does not show is written as its code.
+ * `message` can be shown beside the field the text was typed in, and logged: it quotes a text of 24
+ * characters at most, and says the length of a longer one, which can be a private key in the wrong
+ * field. A character that does not show is written as its code.
  */
 export class AmountError extends Data.TaggedError("AmountError")<{
   /**
@@ -14,7 +15,10 @@ export class AmountError extends Data.TaggedError("AmountError")<{
    * - `"InvalidDecimals"`: decimals that are no whole number from 0 to 255, whatever the text
    */
   readonly reason: "Empty" | "NotANumber" | "Negative" | "TooManyDecimals" | "InvalidDecimals";
-  /** The text, as it was given. */
+  /**
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake, such
+   * as a private key, so do not log it.
+   */
   readonly value: string;
   readonly message: string;
 }> {}

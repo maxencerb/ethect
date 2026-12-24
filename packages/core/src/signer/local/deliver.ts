@@ -151,7 +151,8 @@ export interface Delivered {
 
 /**
  * Sends signed bytes through `Tx.Broadcast`, and gives the hash of the transaction once a node has
- * it, or may have it. A broadcast that answers with no hash gave no answer: its `CodecError` is read as one.
+ * it, or may have it. A broadcast that answers with no hash gave no answer: its `CodecError` is
+ * read as one.
  *
  * "already known" is not believed at once. Nethermind says it, until the next block, of what it
  * has just refused. A private relay says it of what it hides, which is why the hash is given in

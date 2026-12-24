@@ -62,15 +62,16 @@ const heard = <R>(
   );
 
 /**
- * Runs a wallet: `onProposal` for each app that asks for a session, and `onRequest` for each thing one
- * asks, the first one first. Each has the person asked, then answers. It runs until it is interrupted.
+ * Runs a wallet: `onProposal` for each app that asks for a session, and `onRequest` for each thing
+ * one asks, the first one first. Each has the person asked, then answers. It runs until it is
+ * interrupted.
  *
  * One question of each kind is open at a time. A handler is interrupted once nobody waits for its
  * answer: the app is gone, the time is over, or another tab answered. What only reads the wallet is
  * answered at once, and is no question.
  *
- * A handler that fails is logged, and the next question comes. What it did not answer is not refused:
- * it waits until its time is over, and is asked again when the wallet next starts.
+ * A handler that fails is logged, and the next question comes. What it did not answer is not
+ * refused: it waits until its time is over, and is asked again when the wallet next starts.
  */
 export const run = <R1, R2>(handlers: {
   readonly onProposal: (proposal: Proposal) => Effect.Effect<unknown, unknown, R1>;

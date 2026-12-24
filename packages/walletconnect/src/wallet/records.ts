@@ -29,7 +29,10 @@ export type Written = typeof Written.Type;
 export const nameOf = (topic: string, id: Messages.Id): string =>
   typeof id === "number" ? `${topic}/${id}` : nameIn(topic, id);
 
-/** How long a request that names no time is good for, in seconds. No request is for longer than a week. */
+/**
+ * How long a request that names no time is good for, in seconds. No request is for longer than a
+ * week.
+ */
 const UNTIMED = 24 * 60 * 60;
 const LONGEST = 7 * UNTIMED;
 /** How long after its time an answer is still sent, in seconds: it may say what was paid. */
@@ -38,8 +41,8 @@ export const LATE = 60;
 /**
  * When a request is over, in seconds. One that names no time counts from its id, which holds the
  * milliseconds it was made at: counted from now, a relay that gives an old one again would have the
- * person asked twice. The specification asks for five minutes at least: the SDK takes any time that is
- * not over, and so does this.
+ * person asked twice. The specification asks for five minutes at least: the SDK takes any time that
+ * is not over, and so does this.
  */
 export const expiryOf = (
   request: { readonly [key: string]: unknown },

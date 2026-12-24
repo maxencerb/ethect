@@ -66,7 +66,9 @@ const said = (json: boolean, body: string): string => {
   return typeof message === "string" ? `: ${quoted(message)}` : "";
 };
 
-/** The bytes a gateway answered: `{ "data": "0x…" }`, or the hex alone when the body is not JSON. */
+/**
+ * The bytes a gateway answered: `{ "data": "0x…" }`, or the hex alone when the body is not JSON.
+ */
 const dataOf = (json: boolean, body: string): Hex.Hex | undefined => {
   const parsed = json ? jsonOf(body) : { data: body };
   const data = Predicate.hasProperty(parsed, "data") ? parsed.data : undefined;

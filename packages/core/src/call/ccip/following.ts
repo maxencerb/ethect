@@ -41,7 +41,10 @@ export interface Following {
   readonly follow: (request: Request, revert: Revert.Unknown) => Read;
 }
 
-/** What the servers of a lookup answered: one batch answered here, or the first gateway that answers. */
+/**
+ * What the servers of a lookup answered: one batch answered here, or the first gateway that
+ * answers.
+ */
 const answered = (http: Http, lookup: OffchainLookup): Effect.Effect<Batch.Answered, Unanswered> =>
   lookup.urls.includes(Batch.LOCAL_BATCH)
     ? Batch.answer(http, lookup.callData)

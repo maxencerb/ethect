@@ -95,7 +95,9 @@ export interface Game {
   readonly address: Address.Address;
   /** Its kind. Open: a chain may move to another one. */
   readonly type: number;
-  /** The output root it claims for the chain of the withdrawal. Nothing says yet that it is true. */
+  /**
+   * The output root it claims for the chain of the withdrawal. Nothing says yet that it is true.
+   */
   readonly root: Hash.Hash;
   /** What the claim is about: a block of the L2, or its last block at a time in Unix seconds. */
   readonly at:
@@ -155,7 +157,9 @@ export declare namespace Status {
      */
     readonly readAt: DateTime.Utc;
   }
-  /** There is no dispute game to prove it with yet: the L1 has most often not heard of its block. */
+  /**
+   * There is no dispute game to prove it with yet: the L1 has most often not heard of its block.
+   */
   interface WaitingToProve extends Read {
     readonly _tag: "WaitingToProve";
     /** When there should be one, from the pace of the last ones. Absent when they do not say. */
@@ -174,7 +178,10 @@ export declare namespace Status {
      */
     readonly refused?: Proof;
   }
-  /** It was proved, and the claim it was proved with can still be disputed, or was settled a moment ago. */
+  /**
+   * It was proved, and the claim it was proved with can still be disputed, or was settled a moment
+   * ago.
+   */
   interface ChallengePeriod extends Read {
     readonly _tag: "ChallengePeriod";
     readonly proof: Proof;
@@ -204,10 +211,10 @@ export declare namespace Status {
      * the messenger is a message, which it keeps when it fails: a token, and ether sent over the
      * bridge. Absent once a retry worked.
      *
-     * Its absence says nothing of what the messenger does not keep: a withdrawal that is no message,
-     * as one of `Withdrawal.ether`, and a message to the portal or to the messenger itself, which it
-     * refuses. Only the event `WithdrawalFinalized` tells that their call failed, and nothing makes
-     * it again.
+     * Its absence says nothing of what the messenger does not keep: a withdrawal that is no
+     * message, as one of `Withdrawal.ether`, and a message to the portal or to the messenger
+     * itself, which it refuses. Only the event `WithdrawalFinalized` tells that their call failed,
+     * and nothing makes it again.
      */
     readonly undelivered?: Undelivered;
   }
@@ -399,8 +406,8 @@ const lasting = (status: Status) => ({
 
 /**
  * The status of a withdrawal, asked again and again: the first one, then each that differs from
- * the one before. It ends after `Finalized`. `readAt` and the `finalizableAt` of the games move with
- * the clock, and are no difference.
+ * the one before. It ends after `Finalized`. `readAt` and the `finalizableAt` of the games move
+ * with the clock, and are no difference.
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
@@ -478,8 +485,9 @@ export const finalize = (
  * withdrawal was for: a token, or ether sent over the bridge.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
- * what the withdrawal asked for, up to the most a transaction may have on Ethereum. With too little, the messenger succeeds and the message fails
- * again, so that no estimate finds it. `status` says whether it worked.
+ * what the withdrawal asked for, up to the most a transaction may have on Ethereum. With too
+ * little, the messenger succeeds and the message fails again, so that no estimate finds it.
+ * `status` says whether it worked.
  *
  * ```text
  * service   none: `Tx.send` sends it, on the L1
@@ -498,12 +506,16 @@ export declare namespace schema {
   };
 }
 
-/** A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own. */
+/**
+ * A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own.
+ */
 export const schema: schema = stored;
 
 /** A withdrawal as text. It cannot fail. */
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
-/** The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none. */
+/**
+ * The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none.
+ */
 export const fromJson = (stored: string | null | undefined): Option.Option<Withdrawal> =>
   text.fromJson(stored);

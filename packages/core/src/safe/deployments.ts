@@ -38,7 +38,10 @@ export interface Deployment {
   readonly factory: Address.Address;
   /** The code every Safe of the version runs, until `toL2` replaces it. */
   readonly singleton: Address.Address;
-  /** The same with one more event per transaction, which Safe's own service reads on other chains than Ethereum. */
+  /**
+   * The same with one more event per transaction, which Safe's own service reads on other chains
+   * than Ethereum.
+   */
   readonly singletonL2: Address.Address;
   /** Run once by a new Safe: on any chain but Ethereum, it takes the code of `singletonL2`. */
   readonly toL2: Address.Address;

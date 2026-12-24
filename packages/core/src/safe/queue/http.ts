@@ -23,10 +23,11 @@
  * ```
  *
  * A post that is asked again may have arrived the first time: the service then says that it has it,
- * and that is what was asked. Once one answer was lost, whatever comes after it, a failure says that
- * the service may have the transaction (`mayHaveIt`). The API key goes to Safe's own hosts, over https, and nowhere else. It
- * is in no failure, and neither is a secret URL. No trace header is added: it would tell the service
- * about the program, and a browser refuses a request that has one.
+ * and that is what was asked. Once one answer was lost, whatever comes after it, a failure says
+ * that the service may have the transaction (`mayHaveIt`). The API key goes to Safe's own hosts,
+ * over https, and nowhere else. It is in no failure, and neither is a secret URL. No trace header
+ * is added: it would tell the service about the program, and a browser refuses a request that has
+ * one.
  */
 import {
   DateTime,
@@ -182,15 +183,19 @@ interface Answer {
   readonly reset: number | undefined;
 }
 
-/** The most a failure says of a text that is not the service's own, and of what it says of the fields. */
+/**
+ * The most a failure says of a text that is not the service's own, and of what it says of the
+ * fields.
+ */
 const WORDS = 200;
 const DETAILS = 1000;
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
 
 /**
- * What the service says went wrong: a text, or one per field. A proxy before it answers with a page.
- * `hide` takes what is secret out before the text is cut: a part of a key is not found any more.
+ * What the service says went wrong: a text, or one per field. A proxy before it answers with a
+ * page. `hide` takes what is secret out before the text is cut: a part of a key is not found any
+ * more.
  */
 const wordsOf = (body: unknown, hide: (text: string) => string): string => {
   const said = ["detail", "error_msg"].flatMap((name) =>
@@ -252,7 +257,9 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     more: { readonly retryAt?: DateTime.Utc; readonly cause?: CodecError } = {},
   ) => new SafeQueueError({ reason, message: hidden(message), ...more });
 
-  /** One request. `onLost` is told that no answer came, or one that says nothing of what was done. */
+  /**
+   * One request. `onLost` is told that no answer came, or one that says nothing of what was done.
+   */
   const once = (request: HttpClientRequest.HttpClientRequest, onLost: () => void) =>
     execute(key === undefined ? request : HttpClientRequest.bearerToken(request, key)).pipe(
       Effect.flatMap((response) =>

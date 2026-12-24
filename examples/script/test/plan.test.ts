@@ -48,6 +48,18 @@ bob.eth,1,USDC
     }),
   );
 
+  it.effect("does not show a private key that is in the column of the amounts", () =>
+    Effect.gen(function* () {
+      const key = `0x${"ac09".repeat(16)}`;
+      const { start } = yield* setUp(`${HEADER}alice.eth,${key},USDC\n`);
+      const run = yield* start();
+      assert.strictEqual(yield* run.ended, 1);
+      assert.include(run.output(), "line 2: ");
+      assert.include(run.output(), "a text of 66 characters");
+      assert.notInclude(run.output(), "ac09");
+    }),
+  );
+
   it.effect("shows who gets what, and stops there with --dry-run", () =>
     Effect.gen(function* () {
       const { unlock, record } = yield* setUp(

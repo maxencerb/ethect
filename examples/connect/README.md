@@ -9,7 +9,8 @@ cd examples/connect && vp run dev
 ```
 
 You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain, and
-someone to play each wallet. No account, no phone and no project id is needed.
+someone to play each wallet. No account, no phone and no project id is needed. Open it on this machine: a
+phone on your network gets the page with `--host`, but neither the chain nor the relay behind it.
 
 | Pick                          | What answers                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------------ |

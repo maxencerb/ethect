@@ -120,7 +120,8 @@ const nodeOf = (
     ? groupFor(Memory.make(since))
     : (keyed ?? ((fresh) => (requests) => fresh(Memory.make(undefined))(requests)))(groupFor);
   // Without a window, a read waits for those issued with it, till the code that issued them
-  // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock too.
+  // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock
+  // too.
   return {
     group,
     wait: Duration.isZero(window)
@@ -198,7 +199,7 @@ export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"
 };
 
 /**
- * The reader that batches, untuned: reads merged into multicalls, as `Call.batching()` does. The one
- * `Transport.layer`, `Transport.chains` and `Eip1193.layer` give.
+ * The reader that batches, untuned: reads merged into multicalls, as `Call.batching()` does. The
+ * one `Transport.layer`, `Transport.chains` and `Eip1193.layer` give.
  */
 export const reader: Omit<Reader, "read"> = make();

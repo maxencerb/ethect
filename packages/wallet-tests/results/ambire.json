@@ -96,6 +96,10 @@
     "lockedReturn": {
       "comesBack": "disconnected"
     },
+    "late": {
+      "moved": true,
+      "sent": "sent on the first chain"
+    },
     "answers": {
       "refusedSignature": "refused: 4001",
       "refusedTransaction": "refused: 4001",
@@ -107,7 +111,8 @@
       "callsStatus": "{ atomic: true, id: { bundler: undefined, identifier: 32 bytes, type: string }, receipts: [{ blockHash: 32 bytes, blockNumber: number, chainId: hex, gasUsed: hex, logs: [], status: hex, transactionHash: 32 bytes }], status: number, version: string }",
       "unknownBatch": "refused: -32602",
       "batchElsewhere": "refused: 4901",
-      "unknownCapability": "refused: 4001"
+      "unknownCapability": "refused: 4001",
+      "transactionElsewhere": "sent on the first chain"
     }
   },
   "because": {
@@ -116,6 +121,6 @@
     "capabilities": "It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.",
     "batchReverts": "It runs a batch first, and does not let the user sign one that would revert.",
     "elsewhere": "On a chain it was just given it has no batch: each call is a transaction.",
-    "answers": "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch."
+    "answers": "The id of a batch is a string, `Transaction:0x…`. Its status has that id in parts, no chain at the top, and block numbers that are not hex. It does not refuse a capability it does not have: the user sees the batch. It does not read the chain of a transaction, and sends it on the chain it is on."
   }
 }

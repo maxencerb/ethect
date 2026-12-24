@@ -16,8 +16,8 @@
  *                              that took this nonce is among them, 10 blocks deep
  * ```
  *
- * "Replaced" lets a program send again. A node whose logs are late, or a transaction that says it was
- * made at another block than it was, never has the count: nothing is said then, however long it
+ * "Replaced" lets a program send again. A node whose logs are late, or a transaction that says it
+ * was made at another block than it was, never has the count: nothing is said then, however long it
  * takes. The 10 blocks are for a reorg, which could put this transaction in the place of the other.
  *
  * One that its owner executed at once is first looked for in the receipt of that transaction. When
@@ -51,7 +51,10 @@ type Undone = { readonly _tag: "Failed" | "Reverted"; readonly hash: Hash.Hash }
 export type Outcome =
   | {
       readonly _tag: "Open";
-      /** What was sent at once, and came to nothing. Someone can still execute it with its signature. */
+      /**
+       * What was sent at once, and came to nothing. Someone can still execute it with its
+       * signature.
+       */
       readonly sent?: Undone;
     }
   | { readonly _tag: "Executed"; readonly hash: Hash.Hash }
@@ -136,9 +139,9 @@ const undone = (of: Sent, sent: Outcome): Asked =>
 
 /**
  * What became of a transaction executed at once, in the transaction its owner sent. When sending it
- * was the approval, that one may run at a later nonce than the one it was made for, when another got
- * in before it: its receipt says it, and the hash does not. With no receipt, the owner may have sent
- * it again with more fees: the logs have it, or nothing is said of it.
+ * was the approval, that one may run at a later nonce than the one it was made for, when another
+ * got in before it: its receipt says it, and the hash does not. With no receipt, the owner may have
+ * sent it again with more fees: the logs have it, or nothing is said of it.
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
   const receipt = yield* ask(getTransactionReceipt(hash));
