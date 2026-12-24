@@ -44,7 +44,8 @@
  * `"atomic"` when each call may go alone with them. It is `"signing"` when a call is a batch alone
  * too: one of a contract account, or one that asks for a capability.
  */
-import { Effect, Predicate, Random } from "effect";
+import { Effect, Predicate } from "effect";
+import { randomBytes } from "../../crypto/random.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -122,11 +123,11 @@ const refused = (error: Method.Error): Failure => {
     : unsupported(reason, `${explained[reason]}: ${error.message}`);
 };
 
-/** An id for a batch: 32 random bytes in hex, as the hash a wallet would give. */
-const randomId = Effect.map(
-  Effect.all(Array.from({ length: 32 }, () => Random.nextIntBetween(0, 255))),
-  (bytes) => Hex.fromBytes(Uint8Array.from(bytes)),
-);
+/**
+ * An id for a batch: 32 random bytes in hex, as the hash a wallet would give. Whoever guesses one
+ * can use it first, and the wallet refuses the batch: the bytes are those a key can be made of.
+ */
+const randomId = Effect.map(randomBytes(32), Hex.fromBytes);
 
 /** The transaction fields of each call. A list has one set per call. */
 const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | undefined> =>

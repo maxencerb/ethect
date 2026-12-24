@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Random } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { type Hex, RpcError, Signer, Tx } from "../../../src/index.ts";
+import { drawing } from "../../harness/random.ts";
 import { beyond, parsed } from "../parsed.ts";
 import {
   alice,
@@ -325,12 +326,11 @@ describe("Signer.wallet: several calls, or capabilities", () => {
       );
       assert.match(sent[0], /^0x[0-9a-f]{64}$/);
       assert.notStrictEqual(sent[0], sent[1]);
-      // the id comes from the `Random` in context: a seed fixes it
-      const seeded = (seed: string) =>
-        Effect.map(signer.submit(several).pipe(Random.withSeed(seed)), (pending) =>
-          pending._tag === "Handle" ? pending.id : undefined,
-        );
-      assert.strictEqual(yield* seeded("a seed"), yield* seeded("a seed"));
+      // from the source of a key, and not from the `Random` in context, whose next draw can be told
+      const asked: Array<number> = [];
+      const drawn = yield* signer.submit(several).pipe(drawing(new Uint8Array(32).fill(7), asked));
+      assert.strictEqual(drawn._tag === "Handle" && drawn.id, `0x${"07".repeat(32)}`);
+      assert.deepStrictEqual(asked, [32]);
     }).pipe(node()),
   );
 
