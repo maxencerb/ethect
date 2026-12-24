@@ -48,13 +48,15 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`. It is what a stored connection remembers. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
-| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
+| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
 
-An injected wallet's `provider` is already there. A wallet that loads an SDK or opens a
-session does it in that effect, so nothing is loaded for a wallet nobody picks.
+An injected wallet's `provider` is already there. A wallet that needs an SDK loads it in that
+effect, so nothing is loaded for a wallet nobody picks. It opens nothing: `Connection.reconnect`
+runs it too, as the page loads. What the user has to agree to is asked by the provider, when it is
+sent `eth_requestAccounts`.
 
 ```ts {11-14}
 import { Effect } from "effect";
@@ -237,11 +239,13 @@ const Sources = Wallets.browser.pipe(Wallets.map(Wallets.revoking));
 
 - **It never fails.** A wallet that does not know the request, or answers an error, is disconnected
   all the same, and may keep the permission.
-- **It takes one second at most.** The state is `disconnected` before the wallet is asked. The
-  wallet's own `disconnect` runs after, when it has one.
+- **The wallet has one second to answer.** The state is `disconnected` before it is asked. The
+  wallet's own `disconnect`, when it has one, runs at the same time.
+- **Only the wallet the user leaves forgets the page.** One they replaced by picking another keeps
+  its permission.
+- **A prompt that is still open can still be approved.** The wallet then knows the page, and the
+  page is not connected.
 - **Every tab of the site is disconnected.** The permission is the site's, and not the tab's.
-- **A wallet is asked once the page has its provider.** Disconnecting before that, right after a
-  reload, leaves the permission as it is.
 
 | Wallet, in December 2026 | Forgets the page |
 | --- | --- |
@@ -313,8 +317,8 @@ Listing wallets asks them nothing. Only `Wallets.revoking` sends a request, when
     <Request to="program">the listener is removed</Request>
   </Phase>
   <Phase when="`Wallets.revoking`, at `Connection.disconnect`">
-    <Request to="wallet" method="wallet_revokePermissions({ eth_accounts: {} })">one second at most</Request>
+    <Request to="wallet" method="wallet_revokePermissions({ eth_accounts: {} })">one second to answer. The wallet's `provider` runs first if this page has not asked for it</Request>
     <Case when="an error, or no answer">it is ignored</Case>
-    <Request to="program">the wallet's own `disconnect`, if it has one</Request>
+    <Request to="program">at the same time, the wallet's own `disconnect`, if it has one</Request>
   </Phase>
 </Requests>
