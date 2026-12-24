@@ -393,4 +393,47 @@ anvil("A smart account: what is refused", (it) => {
       );
     }).pipe(Effect.provide(Owned())),
   );
+
+  it.effect("a list with one of those as a whole: no call of it goes out", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const calls = giving(token, me);
+        const paid = { paymasterService: { url: "https://example.com" } };
+        const refused = [
+          yield* Effect.flip(Tx.send([...calls, { data: "0x00" }])),
+          yield* Effect.flip(Tx.send(calls, { fields: { nonce: 4 } })),
+          yield* Effect.flip(Tx.send(calls, { fields: [{}, { nonce: 4 }] as never })),
+          yield* Effect.flip(Tx.send(calls, { capabilities: paid })),
+        ];
+        assert.deepStrictEqual(
+          refused.map((error) => error._tag === "TxUnsupported" && error.reason),
+          ["creation", "signing", "signing", "capability"],
+        );
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.strictEqual(operations.length, 0);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 0n);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("fields for each call: the calls go one by one, each with its own", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const calls = giving(token, yield* funded);
+        const fields = [{ gas: 111_111n }, { gas: 222_222n }];
+        yield* Tx.send(calls, { fields });
+        const error = yield* Effect.flip(Tx.send(calls, { fields, batch: "atomic" }));
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.deepStrictEqual(
+        operations.map(({ callGasLimit }) => Number(callGasLimit)),
+        [111_111, 222_222],
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
 });

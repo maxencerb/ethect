@@ -16,7 +16,7 @@ import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { set } from "../../internal/fields.ts";
+import { beyond, set } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -59,22 +59,31 @@ const unsupported = (reason: TxUnsupported["reason"], message: string) =>
 /** The fields of a transaction that an operation has too: `gas` is the limit of its calls. */
 type Given = Pick<Tx.Fields, "gas" | "maxFeePerGas" | "maxPriorityFeePerGas">;
 
-/** What a transaction field is in an operation, and the ones that are nothing in it. */
-const fieldsOf = (fields: Submission["fields"]) => {
-  const one = Array.isArray(fields) ? (fields.length === 1 ? fields[0] : undefined) : fields;
-  if (fields !== undefined && one === undefined) {
+/** The field of a transaction that is nothing in an operation, if there is one. */
+const strayOf = (fields: Tx.Fields): string | undefined => {
+  const { gas: _, maxFeePerGas: __, maxPriorityFeePerGas: ___, ...rest } = set(fields);
+  return Object.keys(rest)[0] ?? (beyond(fields) === undefined ? undefined : "blobs");
+};
+
+/**
+ * What the fields of a transaction are in an operation. One it has no place for is refused first,
+ * whichever call it is for: calls that go one by one would leave without the one that has it.
+ */
+const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUnsupported> => {
+  const all = Array.isArray(fields) ? (fields as ReadonlyArray<Tx.Fields>) : [fields as Tx.Fields];
+  const stray = all.map(strayOf).find((name) => name !== undefined);
+  if (stray !== undefined) {
     return unsupported(
       "signing",
-      "The calls of a user operation are one: it has one set of fields, and not one per call",
+      `A user operation has no place for the field ${stray}: gas, maxFeePerGas and maxPriorityFeePerGas are those it takes`,
     );
   }
-  const { gas, maxFeePerGas, maxPriorityFeePerGas, ...rest } = set(one as Tx.Fields | undefined);
-  const [stray] = Object.keys(rest);
-  return stray === undefined
-    ? Effect.succeed({ gas, maxFeePerGas, maxPriorityFeePerGas })
+  const [one = {}, ...others] = all;
+  return others.length === 0
+    ? Effect.succeed(set(one))
     : unsupported(
-        "signing",
-        `A user operation has no place for the field ${stray}: gas, maxFeePerGas and maxPriorityFeePerGas are those it takes`,
+        "atomic",
+        "The calls of a user operation are one: it has one set of fields, and not one per call",
       );
 };
 
