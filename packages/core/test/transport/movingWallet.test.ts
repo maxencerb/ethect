@@ -79,9 +79,10 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
 
         // sent on the chain the wallet is on: it was never asked to go back to chain 1
         assert.notInclude(methodsOf(provider), "wallet_switchEthereumChain");
-        assert.deepStrictEqual(methodsOf(provider).slice(-2), [
+        assert.deepStrictEqual(methodsOf(provider).slice(-3), [
           "eth_chainId",
           "eth_sendTransaction",
+          "eth_getTransactionByHash", // its nonce, which a wallet does not say
         ]);
       }).pipe(Effect.scoped),
   );
