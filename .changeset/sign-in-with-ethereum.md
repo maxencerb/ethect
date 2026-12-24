@@ -7,26 +7,29 @@
 ```ts
 import { Siwe } from "@ethect/core/siwe";
 
-// in the browser, with the signer in context
+// on the server, before the user signs
+const nonce = yield* Siwe.nonce;
+
+// in the browser: the connected wallet signs
 const signed = yield* Siwe.signIn({ domain: location.host, uri: location.origin, chainId: 1, nonce });
 
-// on the server: a nonce, and the check of what came back
-const nonce = yield* Siwe.nonce;
+// on the server: who signed in
 const { address } = yield* Siwe.verify(signed, { domain: "app.example.com" });
 ```
 
 - `Siwe.connect(wallet, fields)` connects a wallet and signs in: one prompt on a wallet with ERC-7846, two on any other.
 - `Siwe.make` and `Siwe.parse` write and read the message of EIP-4361, strictly by its grammar. What they refuse is a `SiweMalformed` with the field that is wrong.
-- `Siwe.verify` fails with a `SiweRefused` whose `reason` is the rule: `"Domain"`, `"Uri"`, `"Expired"`, `"Signature"`, `"Nonce"` and the others. Accounts that are contracts are asked on the node, deployed (ERC-1271) or not yet (ERC-6492).
+- `Siwe.verify` fails with a `SiweRefused` whose `reason` is the rule: `"Domain"`, `"Statement"`, `"Expired"`, `"Signature"`, `"Nonce"` and the others. Accounts that are contracts are asked on the node, deployed (ERC-1271) or not yet (ERC-6492).
 - `Siwe.Nonces` keeps the nonces: `Siwe.noncesInMemory()`, `Siwe.noncesInKeyValueStore()`, or a layer of your own.
 - `Recap` writes and reads ReCaps, ERC-5573: what a sign-in grants, as data and as the sentences the user reads.
 
-**Breaking, for code that takes the `provider` of a `Wallets.Wallet` itself:** it can now fail with `Signer.Rejected`, for a wallet whose user closes the window it opens to connect. `Connection.connect` could fail with it already, and does not change. A wallet you build is still accepted as it is.
+**Breaking, for code that reads the capabilities `Wallet.connect` answers** (`@ethect/core/rpc`): each one is `unknown`, where it was `Record<string, unknown>`. A wallet can answer anything there: check it before you read inside.
 
 ```ts
 // before
-wallet.provider; // Effect<Eip1193.Provider, Signer.Error>
+capabilities?.["signInWithEthereum"]?.["signature"]; // unknown
 
 // after
-wallet.provider; // Effect<Eip1193.Provider, Signer.Rejected | Signer.Error>
+const answer = capabilities?.["signInWithEthereum"]; // unknown
+if (Predicate.hasProperty(answer, "signature")) answer.signature; // unknown
 ```
