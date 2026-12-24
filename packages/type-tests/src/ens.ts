@@ -37,6 +37,9 @@ expectType<Same<typeof Names, Layer.Layer<Ens.Ens, Transport.UnknownChain>>>();
 
 // another chain's resolver, or a test's
 export const elsewhere = Ens.layer({ resolver: user });
+export const named = Ens.layer({ hosts: ["api.coinbase.com"] });
+// @ts-expect-error a list of hosts, not one
+Ens.layer({ hosts: "api.coinbase.com" });
 
 // --- the lookups: an option, and failures that are values ---
 expectType<Same<ReturnType<typeof Ens.address>, Lookup<Address.Address>>>();
