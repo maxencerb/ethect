@@ -13,6 +13,7 @@ import {
 } from "../../src/index.ts";
 import { contentOf } from "../../src/internal/content.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
+import { within } from "../../src/transport/timeout.ts";
 import { once } from "../../src/tx/wait/shared.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import { scripted } from "./kit.ts";
@@ -2199,6 +2200,23 @@ describe("Tx.wait: what the waits of a transport ask once", () => {
         assert.strictEqual(yield* ask, 2);
         assert.strictEqual(yield* ask, 2);
       }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("is asked with the time of nobody: a first wait in a hurry fails no other", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const ask = once(
+        node.chain.at(),
+        "count",
+        within("The node", "eth_getTransactionCount", Effect.as(Effect.sleep("300 millis"), 7)),
+      ).pipe(node.provide);
+      const first = yield* Effect.forkChild(
+        Effect.provideService(ask, Transport.Timeout, "50 millis"),
+      );
+      const second = yield* Effect.forkChild(ask);
+      yield* TestClock.adjust("300 millis");
+      assert.deepStrictEqual([yield* Fiber.join(first), yield* Fiber.join(second)], [7, 7]);
     }),
   );
 });
