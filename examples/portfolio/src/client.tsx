@@ -1,14 +1,14 @@
-import { StrictMode, useEffect, useState } from "react";
 import { Effect, Fiber, ManagedRuntime, Schedule, Schema } from "effect";
+import { StrictMode, useEffect, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { Call } from "@ethect/core";
 import { App } from "./App.tsx";
-import { layers } from "./layers.ts";
+import { ethect } from "./ethect.ts";
 import { Page, read } from "./page.ts";
 import "./style.css";
 
 const page = Schema.decodeUnknownSync(Page)(document.getElementById("data")!.textContent);
-const runtime = ManagedRuntime.make(layers(page.settings));
+const runtime = ManagedRuntime.make(ethect(page.settings));
 await runtime.runPromise(Call.hydrate(page.cache as Call.Dehydrated));
 
 /** The page the server rendered, read again every fifteen seconds. */

@@ -2,7 +2,7 @@ import { Effect, ManagedRuntime, Schema } from "effect";
 import { renderToString } from "react-dom/server";
 import { Call } from "@ethect/core";
 import { App } from "./App.tsx";
-import { layers } from "./layers.ts";
+import { ethect } from "./ethect.ts";
 import { Page, read } from "./page.ts";
 import { fakePrices } from "./prices.ts";
 import type { Settings } from "./settings.ts";
@@ -15,16 +15,17 @@ const typedOf = (url: URL) => {
 
 /**
  * The server of the page. Its nodes serve every request, so a symbol is asked once: nothing here
- * is about one visitor.
+ * is about one visitor. `origin` is where it is, for the prices that it asks itself: what the
+ * visitor says of it, in the header `Host`, is not trusted.
  */
-export const makeServer = (settings: Settings) => {
-  const runtime = ManagedRuntime.make(layers(settings));
+export const makeServer = (settings: Settings, origin: string) => {
+  const runtime = ManagedRuntime.make(ethect(settings));
 
   /** The page, with what it shows already read. */
   const page = (url: URL, template: string) =>
     Effect.gen(function* () {
       const typed = typedOf(url);
-      const here = { ...settings, prices: new URL(settings.prices, url).href };
+      const here = { ...settings, prices: new URL(settings.prices, origin).href };
       const [cache, shown] = yield* read(here, typed).pipe(Call.recorded);
       const data = yield* Schema.encodeEffect(Page)({ typed, shown, settings, cache });
       return (
@@ -36,8 +37,9 @@ export const makeServer = (settings: Settings) => {
     });
 
   return {
-    respond: async (request: Request, template: string) => {
-      const url = new URL(request.url);
+    /** Answers a path, its query with it. */
+    respond: async (path: string, template: string) => {
+      const url = new URL(path, origin);
       if (url.pathname === "/api/prices") {
         return Response.json(fakePrices((url.searchParams.get("symbols") ?? "").split(",")));
       }

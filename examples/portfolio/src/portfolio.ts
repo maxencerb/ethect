@@ -51,6 +51,9 @@ const short = (address: Address.Address) => {
   return `${text.slice(0, 6)}…${text.slice(-4)}`;
 };
 
+/** What a visitor waits for a name or a chain, whatever is asked for it. */
+const PATIENCE = "4 seconds";
+
 /** Several effects at once: their reads leave as one request per chain. */
 const together = { concurrency: "unbounded" } as const;
 
@@ -59,6 +62,7 @@ const findAccount = (typed: string): Effect.Effect<Account, never, Ens.Ens> =>
   Result.match(Address.makeResult(typed), {
     onSuccess: (address) =>
       Ens.name(address).pipe(
+        Effect.timeout(PATIENCE),
         Effect.map((name) => ({
           typed,
           address,
@@ -68,6 +72,7 @@ const findAccount = (typed: string): Effect.Effect<Account, never, Ens.Ens> =>
       ),
     onFailure: () =>
       Ens.address(typed).pipe(
+        Effect.timeout(PATIENCE),
         Effect.map((address) =>
           Option.isSome(address)
             ? { typed, address: address.value, name: typed }
@@ -143,7 +148,7 @@ const readChain = (
       silent: tokens.filter((token) => typeof token === "string"),
     })),
     Transport.on(settings.id),
-    Effect.timeout("4 seconds"),
+    Effect.timeout(PATIENCE),
     Effect.catch((error) =>
       Effect.succeed({
         id: settings.id,

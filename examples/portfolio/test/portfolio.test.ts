@@ -1,10 +1,52 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { assert, layer } from "@effect/vitest";
-import { Effect } from "effect";
+import { assert, describe, it, layer } from "@effect/vitest";
+import { Context, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call } from "@ethect/core";
-import { portfolio } from "../src/portfolio.ts";
-import { ALICE, type Asked, BOB, Chains, fresh, held, Local } from "./local.ts";
+import { startChains } from "../contracts/deploy.ts";
+import { ethect } from "../src/ethect.ts";
+import { type Portfolio, portfolio } from "../src/portfolio.ts";
+import { defaults, type Settings } from "../src/settings.ts";
+
+/** Three chains with something in them, started once for the file. */
+class Local extends Context.Service<Local, Settings>()("test/Local") {}
+const Chains = Layer.effect(
+  Local,
+  Effect.map(startChains, (chains) => ({ chains, prices: "http://127.0.0.1:1/prices" })),
+);
+
+const ALICE = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+/** What was asked of each node, by its URL: each request, as it was sent. */
+type Asked = Record<string, Array<string>>;
+
+/** Runs a program as a new process would: with memories of its own, and what it asked noted. */
+const fresh =
+  (settings: Settings, asked: Asked = {}) =>
+  <A, E>(program: Effect.Effect<A, E, Layer.Success<ReturnType<typeof ethect>>>) => {
+    const noted: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") {
+        (asked[request.url.replace(/\/$/, "")] ??= []).push(await request.clone().text());
+      }
+      return fetch(request);
+    };
+    return program.pipe(
+      Effect.provide(ethect(settings)),
+      Effect.provide(Call.caching({ capacity: 1000 })),
+      Effect.provideService(FetchHttpClient.Fetch, noted),
+    );
+  };
+
+/** What an account holds on a chain, as `symbol: units`. */
+const held = ({ chains }: Portfolio, id: number, owner: string) =>
+  Object.fromEntries(
+    (chains.find((chain) => chain.id === id)?.holdings ?? [])
+      .filter((holding) => holding.owner === owner.toLowerCase())
+      .map(({ symbol, units }) => [symbol, units]),
+  );
 
 layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio", (it) => {
   it.effect("finds accounts by name and by address, and what each holds on every chain", () =>
@@ -82,15 +124,22 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
         ...local,
         chains: [ethereum!, { ...base!, url: silent }, { ...optimism!, url: base!.url }],
       };
-      const found = yield* portfolio(settings, [ALICE]).pipe(fresh(settings));
+      const nameless = { ...local, chains: [{ ...ethereum!, url: silent }] };
+      const down = { ...local, chains: [ethereum!, { ...base!, url: "http://127.0.0.1:1" }] };
+      const [found, unnamed, other] = yield* Effect.all(
+        [
+          portfolio(settings, [ALICE]).pipe(fresh(settings)),
+          portfolio(nameless, ["alice.eth"]).pipe(fresh(nameless)),
+          portfolio(down, [ALICE]).pipe(fresh(down)),
+        ],
+        { concurrency: "unbounded" },
+      );
       assert.deepStrictEqual(
         found.chains.map(({ problem }) => problem),
         [undefined, "Base does not answer.", "OP Mainnet is not where its node is."],
       );
       assert.strictEqual(held(found, 1, ALICE)["USDC"], 2_501_000_000n);
-
-      const down = { ...local, chains: [ethereum!, { ...base!, url: "http://127.0.0.1:1" }] };
-      const other = yield* portfolio(down, [ALICE]).pipe(fresh(down));
+      assert.strictEqual(unnamed.accounts[0]!.problem, "This name cannot be looked up now.");
       assert.strictEqual(other.chains[1]!.problem, "Base does not answer.");
     }),
   );
@@ -111,6 +160,20 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
       assert.strictEqual(symbols(onServer), 8);
       // The token without one is asked again: it could have one tomorrow.
       assert.strictEqual(symbols(inBrowser), 1);
+    }),
+  );
+});
+
+const mainnet = process.env["MAINNET_RPC_URL"];
+
+describe.skipIf(!mainnet)("Ethereum, as it is", () => {
+  it.live("finds a real name, and reads tokens that say their symbol in two ways", () =>
+    Effect.gen(function* () {
+      const settings = { ...defaults, chains: [{ ...defaults.chains[0]!, url: mainnet! }] };
+      const found = yield* portfolio(settings, ["vitalik.eth"]).pipe(fresh(settings));
+      assert.strictEqual(found.accounts[0]!.address, "0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
+      assert.isUndefined(found.chains[0]!.problem);
+      assert.deepStrictEqual(found.chains[0]!.silent, []);
     }),
   );
 });

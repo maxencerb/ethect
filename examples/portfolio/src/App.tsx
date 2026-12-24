@@ -1,15 +1,11 @@
 import { BigDecimal } from "effect";
 import { Address } from "@ethect/core";
+import { show } from "./amounts.ts";
 import type { Shown } from "./page.ts";
 import type { Account, Holding } from "./portfolio.ts";
 
-/** Units to text: four digits after the point at most, never rounded up. */
 const amount = ({ units, decimals }: Holding) =>
-  decimals === undefined
-    ? `${units} units`
-    : BigDecimal.format(
-        BigDecimal.round(BigDecimal.make(units, decimals), { scale: 4, mode: "floor" }),
-      );
+  decimals === undefined ? `${units} units` : show(units, decimals);
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
