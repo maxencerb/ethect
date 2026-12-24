@@ -37,6 +37,7 @@ import { heldBy, isDeployed, nonceOf } from "./reads.ts";
 import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
 
+/** What preparing an operation fails with. */
 export type Failure =
   | UserOperationRefused
   | Reverted
@@ -127,11 +128,11 @@ const isWhole = (gas: Partial<Gas>, sponsored: boolean, { version }: On["entryPo
     (gas.paymasterVerificationGasLimit !== undefined && gas.paymasterPostOpGasLimit !== undefined));
 
 /** What an operation is made of, once it is known which nonce it takes. */
-export interface Parts<R> {
+export interface Parts<E, R> {
   readonly account: SmartAccount;
   readonly calls: ReadonlyArray<Execution>;
   readonly nonce: Effect.Effect<bigint, Failure, R>;
-  readonly arrival: Effect.Effect<Arrival, Failure, R>;
+  readonly arrival: Effect.Effect<Arrival, Failure | E, R>;
   /** Left out, those of the bundler. */
   readonly fees?: Effect.Effect<Fees, Failure, R> | undefined;
   readonly gas?: Partial<Gas> | undefined;
@@ -188,9 +189,9 @@ const estimate = Effect.fnUntraced(function* (
   );
 });
 
-export const prepared: <R>(
-  parts: Parts<R>,
-) => Effect.Effect<Unsigned, Failure, R | Bundler | Transport.Transport> = Effect.fnUntraced(
+export const prepared: <E = never, R = never>(
+  parts: Parts<E, R>,
+) => Effect.Effect<Unsigned, Failure | E, R | Bundler | Transport.Transport> = Effect.fnUntraced(
   function* (parts) {
     const { account, calls, paymaster, gas: given = {} } = parts;
     const { entryPoint, address: sender } = account;

@@ -3,6 +3,7 @@
  *
  * ```text
  * Tx.send(calls)     one operation of all the calls: they succeed or fail as one
+ *   in turn          the operation that puts the account on the chain goes alone  account/first.ts
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
  *   sent             the hash of the operation is the handle Tx.wait is given
@@ -25,16 +26,11 @@ import { type Both, both, type Capabilities, Sender, type Signer } from "../../s
 import * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { settled } from "../../tx/wait.ts";
 import { ask } from "../../internal/ask.ts";
 import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
-import {
-  type Arrival,
-  arrivalOf,
-  executions,
-  type Failure,
-  prepared,
-} from "../operation/prepare.ts";
+import { arrivalOf, executions, type Failure, prepared } from "../operation/prepare.ts";
 import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
 import { sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
@@ -42,8 +38,12 @@ import { Paymaster } from "../Paymaster.ts";
 import type { Execution, Options, SmartAccount } from "../SmartAccount.ts";
 import type { Fees } from "../UserOperation.ts";
 import { wrapped } from "./erc6492.ts";
+import * as First from "./first.ts";
 import * as Lanes from "./lanes.ts";
 import { statusOf } from "./status.ts";
+
+/** How long a send waits for the first operation of its account, as long as one is given again. */
+const PATIENCE = "2 minutes";
 
 /** The kind of the handles it gives: the id of one is the hash of an operation. */
 const KIND = "erc4337";
@@ -140,18 +140,33 @@ const make = Effect.fnUntraced(function* (
   const held = holds(address);
   const lanes = Lanes.make(account, firstNonceKey);
 
-  // A contract that is deployed stays: it is looked for until it is there. An account that
-  // delegates may stop, or take the code of another contract: it is looked at each time.
-  let arrived = false;
-  const arrival = Effect.suspend(() =>
-    arrived
-      ? Effect.succeed<Arrival>({})
-      : Effect.tap(arrivalOf(account, bundler.chainId), ({ factory }) =>
-          Effect.sync(() => {
-            arrived = deployment !== undefined && factory === undefined;
-          }),
-        ),
-  );
+  const handleOf = (id: Hash.Hash): Tx.Handle => ({
+    _tag: "Handle",
+    kind: KIND,
+    id,
+    from: address,
+    chainId: bundler.chainId,
+  });
+
+  const { arrival, inTurn, over } = First.make({
+    read: arrivalOf(account, bundler.chainId),
+    stays: deployment !== undefined,
+    ended: (hash) =>
+      settled(handleOf(hash), { errors: [] }, {}).pipe(
+        Effect.catchTags({ TxReverted: () => Effect.void, TxDropped: () => Effect.void }),
+        Effect.timeoutOrElse({
+          duration: PATIENCE,
+          orElse: () =>
+            Effect.fail(
+              new UserOperationRefused({
+                reason: "Deployment",
+                message: `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
+              }),
+            ),
+        }),
+        Effect.provideService(Sender, sender),
+      ),
+  });
 
   /** The calls as an operation on its way, by its hash. */
   const operate = (
@@ -160,8 +175,8 @@ const make = Effect.fnUntraced(function* (
     passing?: Lanes.Lane,
   ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
-    return lanes
-      .on(
+    return inTurn((arrival) =>
+      lanes.on(
         Effect.fnUntraced(function* (lane) {
           tried = lane;
           const { operation: unsigned, since } = yield* Effect.all(
@@ -185,16 +200,16 @@ const make = Effect.fnUntraced(function* (
           return hash;
         }),
         passing,
-      )
-      .pipe(
-        Effect.catchTag("UserOperationRefused", (refusal) => {
-          if (refusal.reason !== "Nonce" || tried === undefined) return Effect.fail(refusal);
-          lanes.refused(tried);
-          // The chain says that an operation of another program used the nonce: this one can never
-          // run, and is prepared again, once, where that other one is not.
-          return passing === undefined ? operate(calls, given, tried) : Effect.fail(refusal);
-        }),
-      );
+      ),
+    ).pipe(
+      Effect.catchTag("UserOperationRefused", (refusal) => {
+        if (refusal.reason !== "Nonce" || tried === undefined) return Effect.fail(refusal);
+        lanes.refused(tried);
+        // The chain says that an operation of another program used the nonce: this one can never
+        // run, and is prepared again, once, where that other one is not.
+        return passing === undefined ? operate(calls, given, tried) : Effect.fail(refusal);
+      }),
+    );
   };
 
   /** A signature of the account, as `isValidSignature` takes it whether there is code or not. */
@@ -252,7 +267,7 @@ const make = Effect.fnUntraced(function* (
         asSigner,
         Effect.provideService(Bundler, bundler),
       );
-      return { _tag: "Handle", kind: KIND, id, from, chainId: bundler.chainId };
+      return handleOf(id);
     }),
     status: (handle) =>
       handle.kind !== KIND
@@ -263,6 +278,11 @@ const make = Effect.fnUntraced(function* (
             ),
           )
         : statusOf(account, lanes, handle.id as Hash.Hash).pipe(
+            Effect.tap(({ _tag }) =>
+              Effect.sync(() => {
+                if (_tag !== "pending") over(handle.id as Hash.Hash, _tag !== "dropped");
+              }),
+            ),
             Effect.provideService(Bundler, bundler),
             Effect.mapError((error) =>
               error._tag === "AbiError" ? failed("Unknown", error.message) : unanswered(error),

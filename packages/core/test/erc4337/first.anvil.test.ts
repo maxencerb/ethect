@@ -1,0 +1,179 @@
+/** The operation that puts an account on the chain goes alone, and the others wait for it. */
+import { assert } from "@effect/vitest";
+import { Effect, Fiber, Layer, Option } from "effect";
+import { Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { Delegation, Signer, Tx } from "../../src/index.ts";
+import { TestBundler, TestPasskey } from "../../src/testing.ts";
+import { InsufficientBalance, Token } from "../contract/definitions.ts";
+import { accounts } from "../crypto/keys.ts";
+import { anvil } from "../harness/anvil.ts";
+import { chain } from "./delegated.ts";
+import { bob, funded, giving, hurried, key, Mine, recorded, setup } from "./kit.ts";
+
+const Manual = TestBundler.layer({ manual: true });
+const together = { concurrency: "unbounded" } as const;
+
+/** Whether each operation deploys the account, in the order the bundler was given them. */
+const deploying = (operations: ReadonlyArray<Record<string, string>>) =>
+  operations.map(({ initCode }) => initCode !== "0x");
+
+/** Long enough for a send that does not wait to be with the bundler. */
+const moment = Effect.sleep(400);
+
+anvil("The first operation of an account", (it) => {
+  it.effect("goes alone when several are sent at once, and all of them run", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const mint = Tx.send(Token(token).mint(me, 10n));
+        yield* Effect.all([mint, mint, mint, mint], together);
+        assert.strictEqual(yield* Token(token).balanceOf(me), 40n);
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.deepStrictEqual(deploying(operations), [true, false, false, false]);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("is waited for before a person is asked for the next one", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const passkey = yield* Passkey.Passkey;
+        let dialogs = 0;
+        const Counted = Layer.succeed(Passkey.Passkey)({
+          create: passkey.create,
+          sign: (credential, challenge) =>
+            Effect.suspend(() => {
+              dialogs += 1;
+              return passkey.sign(credential, challenge);
+            }),
+        });
+        const saved = yield* Passkey.create({ name: "Ada" });
+        const App = SmartAccount.signer(SmartAccount.coinbasePasskey(saved)).pipe(
+          Layer.provide(Counted),
+        );
+        yield* Effect.gen(function* () {
+          const mint = Token(token).mint(yield* funded, 10n);
+          const first = yield* Tx.submit(mint);
+          const second = yield* Effect.forkChild(Tx.submit(mint));
+          yield* moment;
+          assert.deepStrictEqual([dialogs, operations.length], [1, 1]);
+          yield* TestBundler.bundle;
+          const next = yield* Fiber.join(second);
+          assert.deepStrictEqual([dialogs, operations.length], [2, 2]);
+          yield* TestBundler.bundle;
+          yield* Effect.all([Tx.wait(first), Tx.wait(next)]);
+        }).pipe(Effect.provide(App));
+      }).pipe(Effect.provide(TestPasskey.layer()), provide);
+      assert.deepStrictEqual(deploying(operations), [true, false]);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("puts the account there when its calls revert too: the next one goes", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const Ada = Signer.privateKey(key(6));
+      const ada = accounts[6]!.address;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* Tx.send(Token(token).mint(ada, 10n)).pipe(Effect.provide(Ada));
+        yield* Tx.send(Token(token).approve(me, 10n)).pipe(Effect.provide(Ada));
+        const first = yield* Tx.submit(Token(token).transferFrom(ada, bob, 10n));
+        const second = yield* Effect.forkChild(Tx.submit(Token(token).mint(bob, 1n)));
+        yield* moment;
+        // Ada has spent the tokens when the first operation runs
+        yield* Tx.send(Token(token).transfer(accounts[7]!.address, 10n)).pipe(Effect.provide(Ada));
+        yield* TestBundler.bundle;
+        const next = yield* Fiber.join(second);
+        yield* TestBundler.bundle;
+        const error = yield* Effect.flip(Tx.wait(first, { errors: [InsufficientBalance] }));
+        assert.strictEqual(error._tag, "TxReverted");
+        yield* Tx.wait(next);
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.deepStrictEqual(deploying(operations), [true, false]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("leaves its place when it is dropped, or refused", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        // refused as it is prepared: the one that waits behind it is the first
+        const [bad, good] = yield* Effect.all(
+          [Effect.result(Tx.submit(Token(token).transfer(bob, 1n))), Tx.submit(giving(token, me))],
+          together,
+        );
+        assert.strictEqual(bad._tag === "Failure" && bad.failure._tag, "TxReverted");
+        const third = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
+        yield* moment;
+        // another program deploys the account, on a lane of its own
+        const There = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 9n }).pipe(
+          Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
+        );
+        yield* Tx.send(giving(token, me, 0n)).pipe(Effect.provide(There));
+        const next = yield* Fiber.join(third);
+        assert.strictEqual((yield* Effect.flip(Tx.wait(good)))._tag, "TxDropped");
+        yield* TestBundler.bundle;
+        yield* Tx.wait(next);
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.deepStrictEqual(deploying(operations), [true, false]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("is waited for two minutes: the next one is then refused, and was not sent", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const first = yield* Tx.submit(giving(token, me));
+        assert(first._tag === "Handle");
+        const error = yield* Effect.flip(hurried(Tx.submit(Token(token).mint(me, 1n))));
+        assert(error._tag === "SignerError");
+        assert.strictEqual(Option.getOrThrow(UserOperation.refused(error)).reason, "Deployment");
+        assert.strictEqual(
+          error.message,
+          `The account ${me} is not there yet: its first operation, ${first.id}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
+        );
+        assert.strictEqual(operations.length, 1);
+        // the first one may still run, and the account is there for the next
+        yield* TestBundler.bundle;
+        const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
+        yield* TestBundler.bundle;
+        yield* Effect.all([Tx.wait(first), Tx.wait(next)]);
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("goes alone when it delegates the account of a key too", () =>
+    Effect.gen(function* () {
+      const { token, delegate } = yield* chain();
+      const { operations, provide } = recorded();
+      const App = SmartAccount.signer(SmartAccount.simple7702()).pipe(
+        Layer.provide(Signer.privateKey(key(0))),
+      );
+      yield* Effect.gen(function* () {
+        const me = yield* Signer.address;
+        const mint = Tx.send(Token(token).mint(bob, 1n));
+        yield* Effect.all([mint, mint, mint], together);
+        assert.deepStrictEqual(yield* Delegation.of(me), Option.some(delegate));
+        // and again, once somebody took the code away
+        yield* Delegation.revoke.pipe(Effect.provide(Signer.privateKey(key(0))));
+        yield* Effect.all([mint, mint], together);
+      }).pipe(Effect.provide(App), provide);
+      assert.deepStrictEqual(
+        operations.map(({ eip7702Auth }) => eip7702Auth !== undefined),
+        [true, false, false, true, false],
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+});
