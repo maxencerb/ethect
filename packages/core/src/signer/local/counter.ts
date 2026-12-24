@@ -90,6 +90,8 @@ interface Cut {
   /** How many nonces it takes: its own, and those of its authorizations. */
   readonly count: number;
   readonly hash: Hash.Hash;
+  /** What it does, when the program has its pending: what was cut was to replace it. */
+  readonly content?: Hash.Hash;
   /** When it was cut, in milliseconds. */
   readonly at: number;
 }
@@ -220,9 +222,13 @@ const past = (counter: Counter) =>
     ? ask(getTransactionCount(counter.account, "latest"))
     : Effect.succeed(0);
 
+/** What was cut and may be at a nonce. */
+const cutAt = ({ cut }: Pick<Counter, "cut">, nonce: number): ReadonlyArray<Cut> =>
+  cut.filter((each) => nonce >= each.nonce && nonce < each.nonce + each.count);
+
 /** Whether something that was cut may be at a nonce. */
-export const isCut = ({ cut }: Pick<Counter, "cut">, nonce: number): boolean =>
-  cut.some((each) => nonce >= each.nonce && nonce < each.nonce + each.count);
+export const isCut = (counter: Pick<Counter, "cut">, nonce: number): boolean =>
+  cutAt(counter, nonce).length > 0;
 
 /** Whether nothing that is known of is at a nonce, or on its way there. */
 const isNobodys = (counter: Counter, nonce: number): boolean =>
@@ -395,7 +401,7 @@ const authorizedIn = ({ sent }: Counter, nonce: number): ReadonlyArray<number> =
   [...sent].flatMap(([at, kept]) => ("of" in kept && kept.of === nonce ? [at] : []));
 
 /** Gives back the nonces of the authorizations that went with a transaction, from `from` on. */
-const unauthorize = (counter: Counter, nonce: number, from = nonce): void => {
+export const unauthorize = (counter: Counter, nonce: number, from = nonce): void => {
   for (const at of authorizedIn(counter, nonce)) {
     if (at < from) continue;
     counter.sent.delete(at);
@@ -634,11 +640,14 @@ const place = <A extends Kept, E, R>(
             // not: the program wanted this one in its place.
             for (const [at, kept] of before) if (kept !== undefined) counter.sent.set(at, kept);
             const old = nonces.flatMap((at): ReadonlyArray<Cut> => {
-              const hash = counter.sent.get(at)?.hash;
+              const { hash, content } = counter.sent.get(at) ?? {};
               if (hash === undefined) return [];
               const authorized = authorizedIn(counter, at);
               for (const nonce of [at, ...authorized]) counter.sent.delete(nonce);
-              return [{ nonce: at, count: 1 + authorized.length, hash, at: now }];
+              const count = 1 + authorized.length;
+              return [
+                { nonce: at, count, hash, at: now, ...(content !== undefined && { content }) },
+              ];
             });
             const { hash } = signed;
             const cut = hash === undefined ? [] : [{ nonce, count, hash, at: now }];
@@ -688,6 +697,7 @@ export const inHole = <A extends Kept, E, R>(
  *
  * ```text
  * something was mined there once           the program may have signed the payment again
+ * something was cut there                  it may be another payment, that nobody waits for
  * another send has the nonce               it is that one's, whatever was there before
  * what is there is not what it `replaces`  this program sent something else since
  * ```
@@ -708,10 +718,13 @@ export const instead = <A extends Kept, E, R>(
     sending,
     (kept, at) => {
       if (at < counter.closed || counter.taken.has(at)) return false;
-      if (kept === undefined) return true;
-      if (at !== nonce) return "of" in kept && kept.of === nonce;
-      // a program that sent something itself said nothing of what it is
-      return kept.content !== undefined && replaces.includes(kept.content);
+      // a program that sent something itself said nothing of what it is, nor has it what was cut
+      const isIts = ({ content }: { readonly content?: Hash.Hash }) =>
+        content !== undefined && replaces.includes(content);
+      if (kept === undefined) {
+        return cutAt(counter, at).every((cut) => cut.nonce === nonce && isIts(cut));
+      }
+      return at === nonce ? isIts(kept) : "of" in kept && kept.of === nonce;
     },
     true,
   );
@@ -773,7 +786,8 @@ export const delegates = (counter: Counter): Effect.Effect<boolean, Error, Trans
   Effect.suspend(() => {
     const { doubts } = counter;
     const waiting = () =>
-      [...counter.sent].some(([nonce, kept]) => "of" in kept && nonce >= counter.floor);
+      [...counter.sent].some(([nonce, kept]) => "of" in kept && nonce >= counter.floor) ||
+      counter.cut.some(({ nonce, count }) => count > 1 && nonce + count > counter.floor);
     if (!waiting()) return Effect.succeed(false);
     return Effect.map(ask(getTransactionCount(counter.account, "latest")), (count) => {
       if (counter.doubts === doubts) mined(counter, count - 1);

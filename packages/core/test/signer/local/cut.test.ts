@@ -68,6 +68,9 @@ const cut = Effect.fnUntraced(function* <A, E, R>(
   for (const [nonce, raw] of had) node.has.set(nonce, raw);
 });
 
+/** Enough to take the place of anything here. */
+const more = { maxFeePerGas: 2n * 10n ** 12n, maxPriorityFeePerGas: 2n * 10n ** 11n };
+
 /** Pays, and gives the nonce. */
 const pays = (value: bigint, fields: Tx.Fields = open) =>
   Effect.map(go(send(fields, value)), ({ nonces }) => nonces?.[0]);
@@ -260,6 +263,34 @@ describe("a send that is cut", () => {
       assert.deepStrictEqual(node.paid(), [2n, 3n, 1n]);
     }),
   );
+
+  for (const [verb, press] of [
+    ["Tx.speedUp", Tx.speedUp],
+    ["Tx.cancel", Tx.cancel],
+  ] as const) {
+    on(false, `is not replaced by ${verb} of a payment that had its nonce before`, (node) =>
+      Effect.gen(function* () {
+        const lost = yield* go(send(set, 1n));
+        node.has.clear();
+        yield* Lookout.tell({ hash: lost.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
+        yield* cut(node, send(set, 2n));
+        assert.strictEqual(yield* go(press(lost, { fees: more })), lost);
+        assert.deepStrictEqual(node.paid(), [2n]);
+      }),
+    );
+
+    on(false, `was to replace a payment, and never arrived: ${verb} finds that one`, (node) =>
+      Effect.gen(function* () {
+        const first = yield* go(send(set, 1n));
+        yield* cut(node, send(instead(0), 2n), true);
+        // nobody knows yet whether the other one is there
+        assert.strictEqual(yield* go(press(first, { fees: more })), first);
+        assert.strictEqual(yield* pays(3n, set), 1);
+        assert.notStrictEqual(yield* go(press(first, { fees: more })), first);
+        assert.deepStrictEqual(node.paid(), [press === Tx.cancel ? 0n : 1n, 3n]);
+      }),
+    );
+  }
 
   on(false, "is not asked about once it is mined: the count is past it", (node) =>
     Effect.gen(function* () {

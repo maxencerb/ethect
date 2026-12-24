@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
-import { Address, Call, Delegation, Signer, Signing, Tx } from "../../src/index.ts";
+import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { Address, Call, Delegation, Signer, Signing, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { ExceededMaxDeposit, Probe, Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -732,6 +732,44 @@ anvil("a batch behind a delegation that is on its way", (it) => {
       // all of it is mined: the next one is an ordinary transaction
       const next = yield* submitted(Tx.submit(stepOf(pay)));
       assert.strictEqual((yield* found(next))[0]!.type, "eip1559");
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("after a revoke that was cut, and that the node has", () =>
+    Effect.gen(function* () {
+      const arrived = yield* Deferred.make<void>();
+      let isSilent = false;
+      yield* Effect.gen(function* () {
+        const kit = yield* chain;
+        yield* Tx.send(pay, { batch: "atomic" });
+        const before = yield* paid;
+        yield* Chain.automine(false);
+        isSilent = true;
+        const revoking = yield* Tx.submit({ to: Address.zero }).pipe(
+          Tx.delegate(Address.zero),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(arrived);
+        yield* Fiber.interrupt(revoking);
+        isSilent = false;
+        const batch = yield* submitted(Tx.submit(stepOf(pay)));
+        yield* mineBehind(batch);
+        yield* Tx.wait(batch);
+        assert.strictEqual((yield* paid) - before, 3n);
+        assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
+      }).pipe(
+        // one transport for all of it: the node has the revoke, and its answer does not come
+        Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) => {
+              const answer = inner.request(method, params);
+              if (!isSilent || method !== "eth_sendRawTransaction") return answer;
+              const heard = Effect.andThen(answer, Deferred.succeed(arrived, undefined));
+              return Effect.andThen(heard, Effect.never);
+            },
+          }),
+        ),
+      );
     }).pipe(Effect.provide(Batching), quickly),
   );
 
