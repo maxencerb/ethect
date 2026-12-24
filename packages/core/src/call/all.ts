@@ -97,9 +97,9 @@ const outcomesOf = (
 /**
  * Reads several calls together: a tuple or a record of them. Each is a call that reads,
  * `Erc20(USDC).balanceOf(owner)`, raw bytes (`Call.raw`), or a state read (`Call.blockNumber`).
- * A value of a record may be a list of them, which gives a list: one level deep; an effect in
- * it does not compile. Its options are those of a read, as a second argument or piped
- * (`Call.block(n)`); its key wins.
+ * A value of a record may be a list of them, which gives a list, one level deep: a `Call.all`,
+ * or an effect that is not a call, does not compile in it. Its options are those of a read, as a
+ * second argument or piped (`Call.block(n)`); its key wins.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that

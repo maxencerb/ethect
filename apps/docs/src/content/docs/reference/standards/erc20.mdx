@@ -194,8 +194,9 @@ const approval = (me: Address.Address, amount: bigint) =>
 - **`Tx.send` does not check.** A transfer sent to an address with no contract succeeds and moves
   nothing. Simulate first.
 - **`false` stays `false`.** A token that returns `false` and does not revert gives `false`.
-- **No other function is read this way.** For `balanceOf`, or `deposit` of
-  [`Erc4626`](/reference/standards/erc4626/), no data is an `AbiError`.
+- **The shares of a vault are read this way too.** [`Erc4626`](/reference/standards/erc4626/) has
+  the same three functions.
+- **No other function is.** For `balanceOf`, or `deposit` of `Erc4626`, no data is an `AbiError`.
 - **[`Fn.decode`](/reference/fn/decode/) reads as the function is declared.** It has no address to
   ask about, so no data is an `AbiError` for these three too.
 - **An ABI of your own is read as it is written.** If it says `approve` returns `bool`, USDT fails

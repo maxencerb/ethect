@@ -141,7 +141,7 @@ const holdings = (token: Address.Address, users: ReadonlyArray<Address.Address>)
 ```
 
 The list is read with the other calls, as if each had its own key. It holds calls only: a list,
-a `Call.all` or another effect inside it does not compile.
+a `Call.all`, or an effect that is not a call, does not compile in it.
 
 ### Each call with its own outcome
 
