@@ -6,7 +6,7 @@ import * as Parse from "../crypto/transaction/parse.ts";
 import { quoted } from "../internal/quoted.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { BlobError } from "./errors.ts";
-import { ENVELOPE, Sidecar, VERSION } from "./sidecar.ts";
+import { encodable, ENVELOPE, Sidecar, VERSION } from "./sidecar.ts";
 
 const failed = (reason: BlobError["reason"], message: string) =>
   Result.fail(new BlobError({ reason, message }));
@@ -84,7 +84,7 @@ export const detach = (
         `What is beside the transaction is not of the form ${VERSION}, the only one that is read: ${quoted(Hex.fromBytes(version))}`,
       );
     }
-    const signed = Rlp.encode(body, Uint8Array.of(ENVELOPE));
+    const signed = Rlp.encode(yield* encodable(body), Uint8Array.of(ENVELOPE));
     const sidecar = new Sidecar({
       blobs: hexes(blobs!),
       commitments: hexes(commitments!),

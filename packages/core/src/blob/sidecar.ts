@@ -78,6 +78,27 @@ export const countOf = (blobs: ReadonlyArray<unknown>): string | undefined =>
     ? undefined
     : `A transaction carries from 1 to ${MOST} blobs, and these are ${blobs.length}`;
 
+/** The lists inside of each other in a transaction: itself, its access list, an entry, its keys. */
+const DEPTH = 4;
+
+const isDeeper = (item: Rlp.Item, levels: number): boolean =>
+  !(item instanceof Uint8Array) &&
+  (levels === 0 || item.some((inner) => isDeeper(inner, levels - 1)));
+
+/**
+ * A signed transaction that was decoded, to encode it again. `Rlp.encode` calls itself for a list
+ * in a list, and bytes that somebody else wrote may nest them deeper than a stack goes.
+ */
+export const encodable = (signed: Rlp.Item): Result.Result<Rlp.Item, BlobError> =>
+  isDeeper(signed, DEPTH)
+    ? Result.fail(
+        new BlobError({
+          reason: "InvalidBytes",
+          message: `The bytes are no transaction: their lists nest more than ${DEPTH} deep`,
+        }),
+      )
+    : Result.succeed(signed);
+
 /**
  * What travels beside a transaction that carries blobs: the blobs, a commitment to each, and the
  * 128 cell proofs of each. `Blob.sidecar` makes one. `new` takes the parts of one that was stored,
@@ -192,7 +213,8 @@ export class Sidecar {
     const lists = [this.blobs, this.commitments, this.proofs].map((list) =>
       Result.all(list.map((hex) => Hex.toBytesResult(hex))),
     );
-    return Result.all([Rlp.decode(signed.subarray(1)), ...lists]).pipe(
+    const transaction = Result.flatMap(Rlp.decode(signed.subarray(1)), encodable);
+    return Result.all([transaction, ...lists]).pipe(
       Result.map(([body, ...parts]) =>
         Hex.fromBytes(
           Rlp.encode([body, Uint8Array.of(VERSION), ...parts], Uint8Array.of(ENVELOPE)),

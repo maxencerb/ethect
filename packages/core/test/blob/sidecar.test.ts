@@ -184,6 +184,8 @@ describe("the bytes a node takes", () => {
       value: 1n,
       data: "0x",
       gas: 21_000n,
+      // the deepest lists of a transaction are the keys of an entry
+      accessList: [{ address: alice.address, storageKeys: [`0x${"01".repeat(32)}`] }],
       maxFeePerGas: 2n,
       maxPriorityFeePerGas: 1n,
       maxFeePerBlobGas: 3n,
@@ -316,6 +318,41 @@ describe("the bytes a node takes", () => {
       // and the right one is what `attach` writes
       const whole = written([body, Uint8Array.of(1), ...beside]);
       assert.strictEqual(whole, yield* Blob.attach(raw, sidecar));
+    }),
+  );
+
+  it.effect("are refused when their lists nest deeper than a stack goes", () =>
+    Effect.gen(function* () {
+      /** A list of what was written, whose size is said in two bytes. */
+      const list = (...items: ReadonlyArray<Uint8Array>) => {
+        const size = items.reduce((sum, { length }) => sum + length, 0);
+        return [Uint8Array.of(0xf9, size >> 8, size & 0xff), ...items];
+      };
+      const joined = (parts: ReadonlyArray<Uint8Array>) =>
+        Uint8Array.from(parts.flatMap((part) => [...part]));
+      const [levels, held] = [10_000, 256];
+      // the innermost holds 256 bytes, so that each level takes the same three
+      const heads = Array.from({ length: levels }, (_, level) => {
+        const size = held + 3 * (levels - 1 - level);
+        return Uint8Array.of(0xf9, size >> 8, size & 0xff);
+      });
+      const deep = joined([...heads, new Uint8Array(held)]);
+      const none = Uint8Array.of(0xc0);
+      const raw = Hex.fromBytes(
+        joined([Uint8Array.of(3), ...list(deep, Uint8Array.of(1), none, none, none)]),
+      );
+      const result = Blob.detachResult(raw);
+      const errors = [
+        yield* Effect.flip(Blob.detach(raw)),
+        Result.isFailure(result) ? result.failure : undefined,
+      ];
+      for (const error of errors) {
+        assert.strictEqual(error?.reason, "InvalidBytes");
+        assert.include(error?.message, "their lists nest more than 4 deep");
+      }
+      // a signer of one's own gives a sidecar the bytes it signed
+      const attached = (yield* sidecarOf(first)).attach(joined([Uint8Array.of(3), deep]));
+      assert.isTrue(Result.isFailure(attached));
     }),
   );
 });
