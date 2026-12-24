@@ -15,6 +15,7 @@
 import { Effect, Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
+import * as Trie from "../../crypto/Trie.ts";
 import { ask } from "../../internal/ask.ts";
 import { onChain } from "../../internal/onChain.ts";
 import * as Hash from "../../primitives/Hash.ts";
@@ -28,7 +29,6 @@ import { MESSAGE_PASSER } from "../predeploys.ts";
 import type { Game, Withdrawal } from "../Withdrawal.ts";
 import { lastBlockAt } from "./blocks.ts";
 import { WithdrawalNoGame } from "./errors.ts";
-import { unfolded } from "./proof.ts";
 
 /** 32 zero bytes: the version of an output root, and the place of the mapping of withdrawals. */
 const ZERO: Hex.Hex = `0x${"00".repeat(32)}`;
@@ -68,9 +68,14 @@ const attempt = Effect.fnUntraced(function* (withdrawal: Withdrawal, { at, index
     state.latestBlockhash,
   );
   const [stored] = proof.storageProof;
-  if (claimed !== root || stored?.value !== 1n) return undefined;
-  const nodes = unfolded(slot, stored.proof);
-  return proveWithdrawalTransaction(withdrawal, index, state, nodes).at(portal);
+  if (claimed !== root || stored === undefined) return undefined;
+  // what the proof holds is read, and not what the node wrote beside it. The portal reads the same
+  // nodes, with those that are inside of another one as entries of their own: as they are given here
+  const found = Result.getOrUndefined(
+    Trie.slot(proof.storageHash, Bytes.fromDigits(slot, 2), stored.proof),
+  );
+  if (found?.value !== 1n) return undefined;
+  return proveWithdrawalTransaction(withdrawal, index, state, found.nodes).at(portal);
 });
 
 export const prove: (

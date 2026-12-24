@@ -1,22 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
-  concat,
   createPublicClient,
   custom,
   encodeAbiParameters,
-  type Hex as Digits,
   keccak256,
   parseAbiParameters,
-  toRlp,
 } from "viem";
 import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
-import { Address, type Hash, type Hex, Transport } from "../../src/index.ts";
+import { Address, type Hash, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
 import { lastBlockAt } from "../../src/op-stack/withdrawal/blocks.ts";
-import { unfolded } from "../../src/op-stack/withdrawal/proof.ts";
+import * as Bytes from "../../src/crypto/bytes.ts";
+import * as Trie from "../../src/crypto/Trie.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import { pathOf, trie } from "../harness/trie.ts";
 
 const withdrawal: Withdrawal.Withdrawal = {
   chainId: 8453,
@@ -165,52 +164,30 @@ describe("the block of the L2 at a time", () => {
   );
 });
 
-/**
- * A trie with two values, whose paths part after `shared` digits: an extension over what they
- * share, then a branch. The leaf of `path` is short enough to be written inside of the branch
- * when 8 digits or more are shared. `eth_getProof` gives these two nodes.
- */
-const trieOf = (path: string, shared: number) => {
-  /** The digits of a path in bytes, with the first digit of a leaf or of an extension before them. */
-  const packed = (digits: string, leaf: boolean): Digits => {
-    const mark = (leaf ? 2 : 0) + (digits.length % 2);
-    return `0x${mark.toString(16)}${digits.length % 2 === 1 ? "" : "0"}${digits}`;
-  };
-  const leaf = [packed(path.slice(shared + 1), true), "0x01"] as const;
-  const other = (Number.parseInt(path[shared]!, 16) + 5) % 16;
-  const branch = Array.from({ length: 17 }, (_, digit) => {
-    if (digit === 16) return "0x" as const;
-    if (digit === other) return [packed("7".repeat(63 - shared), true), "0x01"] as const;
-    return digit === Number.parseInt(path[shared]!, 16) ? leaf : ("0x" as const);
-  });
-  const last = toRlp(branch as never);
-  const first = toRlp([packed(path.slice(0, shared), false), keccak256(last)]);
-  return { proof: [first, last] as ReadonlyArray<Hex.Hex>, leaf: toRlp([...leaf]) };
-};
-
 describe("a storage proof whose leaf is inside of its last branch", () => {
-  const slot = `0x${"5a".repeat(32)}` as Hex.Hex;
-  const path = keccak256(slot).slice(2);
-
-  // Both parities: an even path has a zero after its mark, which is no digit of it
-  it.each([8, 9, 10, 11, 20, 21])("gets the leaf as an entry, %i digits down", (shared) => {
-    const { proof, leaf } = trieOf(path, shared);
-    assert.deepStrictEqual(unfolded(slot, proof), [...proof, leaf]);
-  });
+  /** The trie of a value and of another one, whose path parts from its after `shared` digits. */
+  const trieOf = (path: string, shared: number) => {
+    const other = ((Number.parseInt(path[shared]!, 16) + 5) % 16).toString(16);
+    return trie([
+      [path, Uint8Array.of(1)],
+      [path.slice(0, shared) + other + "7".repeat(63 - shared), Uint8Array.of(1)],
+    ]);
+  };
 
   // viem compares the path with its filler zero, and finds a leaf whose digits are odd in number
   it.effect("gets the entry viem adds", () =>
     Effect.gen(function* () {
       const withdrawalHash = `0x${"bb".repeat(32)}` as const;
       const key = getWithdrawalHashStorageSlot({ withdrawalHash });
-      const { proof } = trieOf(keccak256(key).slice(2), 20);
+      const { root, prove } = trieOf(pathOf(key), 20);
+      const proof = prove(pathOf(key));
       const block = MockChain.make().wireAt(0);
       const client = createPublicClient({
         transport: custom({
           request: ({ method }) =>
             Promise.resolve(
               method === "eth_getProof"
-                ? { storageHash: slot, storageProof: [{ key: slot, value: "0x1", proof }] }
+                ? { storageHash: root, storageProof: [{ key, value: "0x1", proof }] }
                 : block,
             ),
         }),
@@ -223,18 +200,9 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
         } as never),
       );
       assert.strictEqual(built.withdrawalProof.length, 3);
-      assert.deepStrictEqual(built.withdrawalProof, unfolded(key, proof));
+      const found = Result.getOrThrow(Trie.slot(root, Bytes.fromDigits(key, 2), proof));
+      assert.deepStrictEqual(built.withdrawalProof, found.nodes);
+      assert.strictEqual(found.value, 1n);
     }),
   );
-
-  it("is left as it is when the leaf is a node of its own, or another one is inside", () => {
-    const { proof } = trieOf(path, 10);
-    // the proof of another slot, which this branch has no leaf for
-    const elsewhere = `0x${"5b".repeat(32)}` as Hex.Hex;
-    assert.deepStrictEqual(unfolded(elsewhere, proof), proof);
-    const alone = [toRlp(["0x3123", "0x01"])];
-    assert.deepStrictEqual(unfolded(slot, alone), alone);
-    assert.deepStrictEqual(unfolded(slot, []), []);
-    assert.deepStrictEqual(unfolded(slot, [concat(["0xff"])]), ["0xff"]);
-  });
 });
