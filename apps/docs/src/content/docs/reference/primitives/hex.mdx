@@ -394,7 +394,7 @@ The error `toBytes`, `toUtf8` and their `Result` forms fail with.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_tag` | `"InvalidHexError"` | the tag `Effect.catchTag` matches |
-| `value` | `string` | the input |
+| `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it |
 
 The messages, for `0xzz`, and for the text of `0xff`:
@@ -403,6 +403,11 @@ The messages, for `0xzz`, and for the text of `0xff`:
 Expected a 0x-prefixed hex string, got 0xzz
 Expected UTF-8 bytes, got 0xff
 ```
+
+A message quotes a text of 42 characters at most. Of a longer one it says the length alone, since
+it can be a private key in the wrong field: `got a text of 64 characters`. `value` holds the whole
+text, and so does the error printed as an object, with `console.log` or `JSON.stringify`. Log
+`message`.
 
 ## Behavior
 

@@ -191,9 +191,7 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
             ...call,
             capabilities: undefined,
           }));
-          const sent = yield* wallet.standard("wallet_sendCalls", [
-            { ...request, calls, chainId: hex(yield* wallet.chain) },
-          ]);
+          const sent = yield* wallet.standard("wallet_sendCalls", [{ ...request, calls }]);
           const hash = (sent as { readonly id: string }).id;
           ops.set(hash, { from, chainId });
           return { id: `Transaction:${hash}` };
@@ -608,6 +606,18 @@ const permissions = (
   };
 };
 
+/** What Rabby answers when what it is asked to sign names another chain than the one it is on. */
+export const ELSEWHERE = "chainId should be same as current chainId";
+
+/** Those that do not read the chain of a transaction: they send it on the chain they are on. */
+const heedless: ReadonlySet<Profile["_tag"]> = new Set(["Ambire", "MetaMask", "Rainbow"]);
+
+/** A transaction without the chain it names. */
+const withoutChain = (params: unknown) => {
+  const { chainId: _, ...transaction } = sendCallsOf(params);
+  return [transaction];
+};
+
 /**
  * How each refuses typed data for another chain than the one it is on. EIP-712 says to refuse it,
  * and with no code. Safe{Wallet} does not look: it hands the data to its owners.
@@ -628,7 +638,7 @@ const mismatches: Readonly<
     (asked, on) => `Provided chainId "${asked}" must match the active chainId "${on}"`,
   ],
   Rainbow: [-32600, () => "Chain Id mismatch"],
-  Rabby: [-32602, () => "chainId should be same as current chainId"],
+  Rabby: [-32602, () => ELSEWHERE],
 };
 
 /** The chain of the typed data in a request, when it can be read. */
@@ -671,17 +681,57 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
         ? wallet.standard(typedData, params)
         : refusal(code, message(asked, on));
     });
+  const transaction = "eth_sendTransaction";
+  const send = (params: unknown) =>
+    wallet.standard(transaction, heedless.has(profile._tag) ? withoutChain(params) : params);
   const standard: Wallet["standard"] = (method, params) =>
-    method === typedData ? sign(params) : wallet.standard(method, params);
+    method === typedData
+      ? sign(params)
+      : method === transaction
+        ? send(params)
+        : wallet.standard(method, params);
   return [
     ...allowed,
     ...handlers(profile._tag, profile, { ...wallet, standard }),
     { method: typedData, respond: sign },
+    { method: transaction, respond: send },
   ];
 };
 
 /** The codes that are not -32601. Safe{Wallet} asks its node, and gives what that says no code. */
 const missingIn: Partial<Record<Profile["_tag"], number>> = { Rainbow: -32004, Safe: -32000 };
+
+/**
+ * What becomes of a request to connect while the window of another one is open. `first` ends as
+ * that window does. `next` is a window of its own, once the other is closed.
+ *
+ * | Wallet             | The second request                                       |
+ * | ------------------ | -------------------------------------------------------- |
+ * | MetaMask, and none | is refused at once: -32002                               |
+ * | Rabby              | is refused at once: -32001, and its words                |
+ * | Ambire             | gets the answer of the first: there is one window        |
+ * | Rainbow            | waits, then its user is asked again                      |
+ */
+export const connectingTwice = (
+  profile: Profile | undefined,
+  first: Effect.Effect<void, Failure>,
+  next: Effect.Effect<void, Failure>,
+): Effect.Effect<void, Failure> => {
+  switch (profile?._tag) {
+    case "Ambire":
+      return first;
+    case "Rainbow":
+      return next;
+    case "Rabby":
+      return refusal(-32001, "Already processing connect. Please wait.");
+    default:
+      return refusal(-32002, "The wallet is already asking its user to connect this page");
+  }
+};
+
+/** Whether a batch runs on the chain it names while the page is on another one. */
+export const batchesElsewhere = (profile: Profile | undefined): boolean =>
+  profile?._tag === "Ambire";
 
 /** The code a method the wallet does not have is refused with. */
 export const missing = (profile: Profile | undefined): number =>

@@ -102,8 +102,9 @@ export const gasOf = (
     (estimate) => added(estimate, blockGas),
   );
 
-/** An account with `Batch.sol`'s code, as it is written down: see {@link Batches.placed}. */
+/** An account with `Batch.sol`'s code, and its node: see {@link Batches.placed}. */
 export interface Lent {
+  readonly transport: Transport["Service"];
   readonly account: Address.Address;
   readonly own: Hex.Hex;
   readonly pending: ReadonlyArray<Hash.Hash>;
@@ -159,15 +160,12 @@ export interface Batches {
  */
 export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.suspend(() => over([]));
 
-/** The same, over accounts of the node in context that `Batches.placed` said have the code. */
-export const resume = (
-  lent: ReadonlyArray<Lent>,
-): Effect.Effect<Batches, never, Scope.Scope | Transport> =>
-  Transport.use((transport) =>
+/** The same, over accounts that `Batches.placed` said have the code. */
+export const resume = (lent: ReadonlyArray<Lent>): Effect.Effect<Batches, never, Scope.Scope> =>
+  Effect.suspend(() =>
     over(
       lent.map((entry) => ({
         ...entry,
-        transport,
         pending: new Set(entry.pending),
         held: false,
         remembered: true,
@@ -299,7 +297,12 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
     Effect.forEach([...placed], (entry) => Effect.ignore(restore(entry)), { discard: true }),
   );
   const lent = Effect.sync(() =>
-    [...placed].map(({ account, own, pending }) => ({ account, own, pending: [...pending] })),
+    [...placed].map(({ transport, account, own, pending }) => ({
+      transport,
+      account,
+      own,
+      pending: [...pending],
+    })),
   );
   return { send, settle, hold, placed: lent } satisfies Batches;
 });

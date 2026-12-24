@@ -7,6 +7,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
 import { callAt, placeOf } from "../internal/place.ts";
+import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -107,6 +108,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly call?: number;
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   readonly outOfGas?: true;
+  readonly undone?: string;
   readonly cause?: Error;
 }> {
   /** Why, as one of the errors given, as a plain revert, or that it is not sure. */
@@ -122,6 +124,12 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
    */
   declare readonly outOfGas?: true;
   /**
+   * Set when the calls were undone and none is known to have reverted: what undid them, in a
+   * sentence. The paymaster of a smart account may fail to take its due after the calls. `reason`
+   * is then what that reverted with, and `call` is absent.
+   */
+  declare readonly undone?: string;
+  /**
    * What the node said of a call that failed and did not revert, such as one
    * that ran out of gas, of a revert in words and no data, or why a transaction could not be run
    * again.
@@ -133,12 +141,20 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     readonly call?: number;
     readonly receipts: ReadonlyArray<Receipt.Receipt>;
     readonly outOfGas?: true;
+    readonly undone?: string;
     readonly cause?: Error;
   }) {
     super(fields);
   }
 
   override get message(): string {
+    if (this.undone !== undefined) {
+      const { reason } = this;
+      const isEmpty = Predicate.isTagged(reason, "RevertUnknown") && "data" in reason;
+      return isEmpty && reason.data === "0x"
+        ? this.undone
+        : `${this.undone}. It reverted${named(reason)}`;
+    }
     const call = callOf(this);
     const which =
       call === undefined
@@ -312,11 +328,19 @@ export class TxLost extends Data.TaggedError("TxLost")<{
  * to be in one (`TxDropped`). Then nothing is on its way. Several transactions may have ended each
  * in its own way: sign again only what `receipts` does not show as a success.
  *
+ * For a deposit to a chain of the OP Stack, also that there is none (`DepositMissing`), or that its
+ * token was not given (`DepositUndelivered`): `Deposit.retry` asks for it, and no other deposit.
+ *
  * Anything else is no end. After `TxLost` nobody knows, and the person looks in their wallet.
  * After any other failure nobody answered: waiting again can see it.
  */
-export const isOutcome = <E>(error: E): error is E & (TxReverted<unknown> | TxDropped) =>
-  Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
+export const isOutcome = <E>(
+  error: E,
+): error is E & (TxReverted<unknown> | TxDropped | DepositMissing | DepositUndelivered) =>
+  Predicate.isTagged(error, "TxReverted") ||
+  Predicate.isTagged(error, "TxDropped") ||
+  Predicate.isTagged(error, "DepositMissing") ||
+  Predicate.isTagged(error, "DepositUndelivered");
 
 /**
  * Error: the signer cannot do what was asked, and nothing went out. It is no Schema:

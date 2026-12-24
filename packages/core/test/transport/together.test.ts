@@ -22,10 +22,8 @@ const refusals = [
 ] as const;
 
 /** A server that says its chain, and refuses every other batch. */
-const refusing = (refuse: (batch: ReadonlyArray<any>) => Response) => (batch: ReadonlyArray<any>) =>
-  batch[0].method === "eth_chainId"
-    ? MockHttp.json([MockHttp.result(batch[0], "0x1")])
-    : refuse(batch);
+const refusing = (refuse: (batch: ReadonlyArray<any>) => Response) => (body: any) =>
+  body.method === "eth_chainId" ? MockHttp.json(MockHttp.result(body, "0x1")) : refuse(body);
 
 /** Two reads and a transaction, started together. The transaction is sent once. */
 const three = Effect.andThen(
@@ -52,10 +50,7 @@ const fiveSeconds = Effect.forEach(
 
 /** The size of each batch a server received after the question that asks its chain. */
 const sizes = (bodies: ReadonlyArray<any>) => {
-  assert.deepStrictEqual(
-    bodies[0].map((request: any) => request.method),
-    ["eth_chainId"],
-  );
+  assert.strictEqual(bodies[0].method, "eth_chainId");
   return bodies.slice(1).map((batch) => batch.length);
 };
 
@@ -138,9 +133,9 @@ describe("a batch that is under way", () => {
   it.effect("is aborted once nobody waits for any of its calls", () =>
     Effect.gen(function* () {
       let aborted = 0;
-      const server = MockHttp.make((batch) =>
-        batch.some((request: any) => request.method === "eth_chainId")
-          ? Effect.succeed(MockHttp.json([MockHttp.result(batch[0], "0x1")]))
+      const server = MockHttp.make((body) =>
+        body.method === "eth_chainId"
+          ? Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1")))
           : Effect.onInterrupt(Effect.never, () => Effect.sync(() => void aborted++)),
       );
       yield* Effect.gen(function* () {

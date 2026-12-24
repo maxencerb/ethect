@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { createPublicClient, http } from "viem";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { anvil as viemAnvil } from "viem/chains";
-import { Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { type Bundler, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import {
   type _,
   Abi,
@@ -14,13 +14,13 @@ import {
   type Transport,
   Tx,
 } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestBundler, TestPasskey } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import { programs } from "../harness/page.ts";
-import { bob, funded, giving, key, Owned, setup } from "./kit.ts";
+import { bob, ether, funded, giving, key, Owned, setup } from "./kit.ts";
 
 const [alice, carol] = [accounts[0]!, accounts[1]!];
 const CHAIN = 31337;
@@ -208,16 +208,52 @@ anvil("A second passkey, added as the page of the account says", (it) => {
             Layer.provide(TestBundler.layer()),
           );
         const existing = yield* Effect.gen(function* () {
-          yield* Tx.send(giving(token, yield* funded, 1n));
-          return yield* addPasskey(two);
+          const me = yield* funded;
+          // the account is not there: the operation that adds the second passkey creates it
+          assert.strictEqual(yield* Eth.getCode(me), "0x");
+          const existing = yield* addPasskey(two);
+          assert.deepStrictEqual(existing, { address: me, ownerIndex: 1 });
+          // and it is there for a third one
+          const three = yield* addPasskey(yield* Passkey.create({ name: "Ada, on her tablet" }));
+          assert.strictEqual(three.ownerIndex, 2);
+          yield* Tx.send(giving(token, me, 1n));
+          return existing;
         }).pipe(Effect.provide(by(one)));
-        assert.strictEqual(existing.ownerIndex, 1);
         yield* Effect.gen(function* () {
           assert.strictEqual(yield* Signer.address, existing.address);
           yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
         }).pipe(Effect.provide(by(two, { existing })));
       }).pipe(Effect.provide(TestPasskey.layer()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 2n);
+    }).pipe(Effect.scoped),
+  );
+});
+
+anvil("An operation sent by hand, as the page of its steps says", (it) => {
+  it.effect("is waited for with a handle written around its hash", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { settle } = yield* programs<{
+        readonly settle: (
+          account: SmartAccount.SmartAccount,
+          signed: UserOperation.UserOperation,
+        ) => Effect.Effect<
+          ReadonlyArray<Tx.Receipt>,
+          unknown,
+          Bundler.Bundler | Transport.Transport
+        >;
+      }>("reference/erc4337/user-operation/prepare", ["settle.ts"]);
+      const receipts = yield* Effect.gen(function* () {
+        const account = yield* SmartAccount.coinbase();
+        yield* Anvil.setBalance(account.address, ether);
+        const operation = yield* UserOperation.prepare(account, giving(token, account.address));
+        return yield* settle(account, yield* UserOperation.sign(account, operation));
+      }).pipe(Effect.provide([Signer.privateKey(key(0)), TestBundler.layer()]));
+      assert.deepStrictEqual(
+        receipts.map(({ status }) => status),
+        ["success"],
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.scoped),
   );
 });

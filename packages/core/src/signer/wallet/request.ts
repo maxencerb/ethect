@@ -13,14 +13,18 @@ export const call = ({ to, data, value }: Call.Encoded) => ({
 });
 
 /**
- * A call as the transaction a wallet is asked for: the sender, the call, and
- * the fields that were set. The wallet estimates everything else.
+ * A call as the transaction a wallet is asked for: the sender, the chain, the call, and the
+ * fields that were set. The wallet estimates everything else.
+ *
+ * The chain is there for a wallet that moved meanwhile to refuse it. Rabby does. MetaMask,
+ * Rainbow and Ambire do not read it, and send on the chain they are on.
  */
 export const transaction = (
   from: Address.Address,
+  chainId: number,
   encoded: Call.Encoded,
   fields?: Tx.Fields,
-): TransactionRequest.TransactionRequest => ({ from, ...call(encoded), ...set(fields) });
+): TransactionRequest.TransactionRequest => ({ from, chainId, ...call(encoded), ...set(fields) });
 
 /**
  * What a wallet is not asked: it signs no authorization a page suggests, and may drop one in

@@ -49,7 +49,7 @@ describe("Signer.wallet: one call", () => {
       assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
       // the wallet estimates gas and fees itself: nothing is sent that was not given
       assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
-        [{ from: wire.alice, to: wire.bob, data: "0x", value: "0x1" }],
+        [{ from: wire.alice, chainId: "0x1", to: wire.bob, data: "0x", value: "0x1" }],
       ]);
     }).pipe(node()),
   );
@@ -68,6 +68,7 @@ describe("Signer.wallet: one call", () => {
         [
           {
             from: wire.alice,
+            chainId: "0x1",
             to: wire.bob,
             data: "0x",
             value: "0x1",
@@ -76,7 +77,16 @@ describe("Signer.wallet: one call", () => {
             type: "0x2",
           },
         ],
-        [{ from: wire.alice, to: wire.bob, data: "0x", value: "0x1", gasPrice: "0x5" }],
+        [
+          {
+            from: wire.alice,
+            chainId: "0x1",
+            to: wire.bob,
+            data: "0x",
+            value: "0x1",
+            gasPrice: "0x5",
+          },
+        ],
       ]);
     }).pipe(node()),
   );
@@ -118,7 +128,7 @@ describe("Signer.wallet: one call", () => {
       const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
       yield* signer.submit({ ...submission, calls: [creation] });
       assert.deepStrictEqual(paramsOf(provider, "eth_sendTransaction"), [
-        [{ from: wire.alice, data: "0x6000", value: "0x0" }],
+        [{ from: wire.alice, chainId: "0x1", data: "0x6000", value: "0x0" }],
       ]);
     }).pipe(node()),
   );
@@ -416,6 +426,7 @@ describe("Signer.wallet: a transaction that was read, given whole as the fields"
         [
           {
             from: wire.alice,
+            chainId: "0x1",
             to: wire.bob,
             data: "0x",
             value: "0x1",

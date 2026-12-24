@@ -193,7 +193,7 @@ at once, and each part of the program says which chain it is on.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Transport.Retries`](/reference/transport/retries/) | reference | Which failed requests are sent again, and after which pauses. A read is. What sends or signs never is, to the same node. |
-| [`Transport.Timeout`](/reference/transport/retries/#timeout) | reference | How long a node has to answer one request. |
+| [`Transport.Timeout`](/reference/transport/retries/#timeout) | reference | How long a node has to answer the requests it is provided to. For every request of a node, give [`timeout`](/reference/transport/http/#less-time-or-more) to its transport. |
 | [`Transport.isTransient`](/reference/transport/retries/#istransient) | function | Whether the same request may be answered in a moment: the default `when` of `Transport.Retries`. |
 | [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | function | Whether another node may answer: the default `when` of `Transport.fallback` and `Transport.weighted`. |
 

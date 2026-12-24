@@ -2,7 +2,7 @@
  * Signing and sending.
  *
  * ```text
- * one call, no capabilities      eth_sendTransaction({ from, to, data, value, …the fields set })
+ * one call, no capabilities      eth_sendTransaction({ from, chainId, to, data, value, …the fields set })
  *                                → the hash of the transaction
  * several calls, or capabilities wallet_sendCalls({ version: "2.0.0", id, from, chainId,
  *                                                   atomicRequired: true, calls, capabilities })
@@ -248,7 +248,7 @@ export const make = (
   /** One call as a transaction of its own: its hash. */
   const one = (request: Submission): Effect.Effect<Tx.Transactions, Failure> => {
     const { calls, chainId, from } = request;
-    const transaction = Request.transaction(from, calls[0]!, fieldsOf(request)[0]);
+    const transaction = Request.transaction(from, chainId, calls[0]!, fieldsOf(request)[0]);
     return chain
       .on(
         chainId,

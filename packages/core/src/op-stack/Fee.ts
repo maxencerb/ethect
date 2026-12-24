@@ -4,113 +4,166 @@
  */
 import { Effect, Option } from "effect";
 import * as Call from "../call/Call.ts";
-import { failureOf } from "../call/read.ts";
 import * as Fn from "../contract/Fn.ts";
-import { unknown } from "../contract/internal/revert.ts";
 import * as Transaction from "../crypto/Transaction.ts";
+import type { AbiError } from "../errors/AbiError.ts";
 import { ask } from "../internal/ask.ts";
+import type { Input } from "../internal/calls.ts";
 import { chainId } from "../internal/chainId.ts";
-import type * as Address from "../primitives/Address.ts";
 import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import * as Fees from "../signer/local/fees.ts";
-import { single } from "../signer/local/gas.ts";
+import type { SignerError } from "../signer/errors.ts";
+import { carrying, unsigned } from "../signer/local/authorizations.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { TxUnsupported } from "../tx/errors.ts";
+import { costs, summed } from "../tx/estimate.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { GasPriceOracle, getOperatorFee } from "./GasPriceOracle.ts";
 import { GAS_PRICE_ORACLE } from "./predeploys.ts";
 
 /** What a transaction costs, in wei. */
 export interface Fee {
+  /** All of it: the three parts below. The ether the transaction sends is not in it. */
+  readonly fee: bigint;
   /** Its gas, at the price of the chain. */
   readonly execution: bigint;
   /** Its bytes, published on the L1. */
   readonly l1: bigint;
   /** What the operator of the chain adds. Many ask for nothing. */
   readonly operator: bigint;
-  /** The three together. The ether the transaction sends is not in it. */
-  readonly total: bigint;
 }
 
-/** What a transaction would cost, and the gas it would use. */
-export interface Estimate extends Fee {
-  readonly gas: bigint;
-}
+/**
+ * What calls would cost, as `Tx.estimate` says it: `fee` now, `maxFee` at most, and the `fields` a
+ * send needs. The parts are those of `fee`.
+ *
+ * `maxFee` is the gas limits at the fee caps, the fee of the operator for that gas, and twice the
+ * `l1` of now. The chain has no cap for that part, and takes what the L1 costs when the
+ * transaction is in a block: twice holds for five blocks of the L1, each with the most its price
+ * can rise.
+ */
+export interface Estimate<
+  out F extends ReadonlyArray<Tx.EstimatedFields> = ReadonlyArray<Tx.EstimatedFields>,
+>
+  extends Fee, Tx.Cost<F> {}
 
 const feeOf = (execution: bigint, l1: bigint, operator: bigint): Fee => ({
+  fee: execution + l1 + operator,
   execution,
   l1,
   operator,
-  total: execution + l1 + operator,
 });
-
-/** The price of a unit of gas now, under these fees. */
-const priceOf = (fees: Fees.Fees, base: bigint): bigint => {
-  if (fees.gasPrice !== undefined) return fees.gasPrice;
-  const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
-  return base + tip < cap ? base + tip : cap;
-};
 
 /** The oracles made before a chain could have a fee of its operator do not have this. */
 const operatorFee = Fn.optional(getOperatorFee);
 
+/** What the L1 may cost more before the transaction is in a block: twice. */
+const RISE = 2n;
+
 /**
- * What a call would cost, sent now from an account. A call that would revert fails with its
- * revert, as it does when it is read.
+ * As long as a signature, and as hard to compress: the authorization that `Tx.delegate` adds is not
+ * signed yet, and its bytes are charged as those of the signed one.
+ */
+const SIGNATURE = {
+  r: "0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+  s: "0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+} as const;
+
+const sum = (parts: ReadonlyArray<bigint>): bigint =>
+  parts.reduce((total, part) => total + part, 0n);
+
+/**
+ * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
+ * an L2. Sends nothing, needs no signer, and works even when the account cannot pay. `Tx.delegate`
+ * and `Call.stateOverride` piped around it hold. `Tx.delegate` asks for the key of the account, and
+ * nothing is signed with it here.
  *
  * ```text
  * service   Call.Reader, Transport
- * RPC       together: eth_estimateGas, eth_getTransactionCount, eth_getBlockByNumber and
- *           eth_maxPriorityFeePerGas, but for what `fields` sets. Then one eth_call for both
- *           fees of the GasPriceOracle
+ * RPC       those of `Tx.estimate`, eth_chainId once when the transport is given for no chain,
+ *           and eth_getTransactionCount but for a nonce that is set. Then one eth_call for the
+ *           fees of the GasPriceOracle, whatever the number of calls
  * ```
  */
-export const estimate: <A, E, F>(
-  call: Call.Call<A, E, F>,
-  options: {
-    /** The account that would send it. */
-    readonly from: Address.Address;
-    /** Transaction fields: what is set is not asked for. */
-    readonly fields?: Tx.Fields;
-  },
+export const estimate: <
+  const I extends
+    | Call.Call<any, any, any>
+    | Call.Write<any, any, any, any>
+    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
+>(
+  calls: I,
+  options?: Tx.EstimateOptions,
 ) => Effect.Effect<
-  Estimate,
-  E | F | Tx.Unsupported | Call.Error,
+  // one call has one set of fields, as in `Tx.estimate`
+  Estimate<
+    I extends ReadonlyArray<any> ? ReadonlyArray<Tx.EstimatedFields> : readonly [Tx.EstimatedFields]
+  >,
+  // the errors the calls declare
+  | Tx.Reverted<
+      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+          ? E
+          : never
+        : never
+    >
+  // what a type of your own in the calls fails with
+  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
+      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+        ? F
+        : never
+      : never)
+  | Tx.Unsupported
+  | SignerError
+  | AbiError
+  | Call.Error,
   Call.Reader | Transport.Transport
-> = Effect.fnUntraced(function* (call: Call.Call<any, any, any>, { from, fields = {} }) {
-  const encoded = yield* Call.encode(call);
-  const market = yield* Fees.market;
-  const asked = yield* Effect.all(
+> = Effect.fnUntraced(function* (input: Input, options?: Tx.EstimateOptions) {
+  const { from, each, delegate } = yield* costs(input, options);
+  const isNumbered = each.every(({ fields }) => fields.nonce !== undefined);
+  const { chain, first } = yield* Effect.all(
     {
-      chainId,
-      gas: single(from, encoded, fields).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-          Effect.fail(failureOf(call as never, unknown(data ?? "0x"))),
-        ),
-      ),
-      fees: Fees.of(fields, market),
-      base: market.base,
-      nonce:
-        fields.nonce === undefined
-          ? ask(getTransactionCount(from, "pending"))
-          : Effect.succeed(fields.nonce),
+      chain: chainId,
+      first: isNumbered ? Effect.succeed(0) : ask(getTransactionCount(from, "pending")),
     },
     { concurrency: "unbounded" },
   );
-  const { base = 0n, fees, ...transaction } = asked;
-  // The oracle is given the transaction as it would be signed: its size is what is charged.
-  const serialized = yield* Effect.mapError(
-    Transaction.serialize({ ...encoded, ...fields, ...fees, ...transaction }),
-    ({ message }) => new TxUnsupported({ reason: "signing", message }),
-  );
-  const { l1, operator } = yield* Call.all({
-    l1: GasPriceOracle.getL1Fee(serialized),
-    operator: operatorFee(asked.gas).at(GAS_PRICE_ORACLE),
+  // The oracle is given the transactions as they would be signed: their size is what is charged.
+  const serialized = yield* Effect.forEach(each, ({ call, fields }, index) => {
+    const sent =
+      delegate === undefined || index > 0
+        ? fields
+        : carrying(fields, { ...unsigned(delegate, chain), ...SIGNATURE });
+    return Effect.mapError(
+      Transaction.serialize({ ...call, nonce: first + index, ...sent, chainId: chain }),
+      ({ message }) => new TxUnsupported({ reason: "signing", message }),
+    );
   });
-  const asks = Option.getOrElse(operator, () => 0n);
-  return { gas: asked.gas, ...feeOf(asked.gas * priceOf(fees, base), l1, asks) };
-});
+  const chargedFor = (gas: bigint) =>
+    Effect.map(
+      operatorFee(gas).at(GAS_PRICE_ORACLE),
+      Option.getOrElse(() => 0n),
+    );
+  const read = yield* Effect.forEach(
+    each,
+    ({ used, fields }, index) =>
+      Effect.all(
+        {
+          l1: GasPriceOracle.getL1Fee(serialized[index]!),
+          operator: chargedFor(used),
+          most: chargedFor(fields.gas),
+        },
+        { concurrency: "unbounded" },
+      ),
+    { concurrency: "unbounded" },
+  );
+  const gas = summed(each);
+  const l1 = sum(read.map((one) => one.l1));
+  return {
+    ...feeOf(gas.fee, l1, sum(read.map(({ operator }) => operator))),
+    maxFee: gas.maxFee + RISE * l1 + sum(read.map(({ most }) => most)),
+    fields: gas.fields,
+  } satisfies Estimate;
+}) as never;
 
 /**
  * The transactions that pay for nothing: a deposit (`0x7e`), whose gas was bought on the L1, and

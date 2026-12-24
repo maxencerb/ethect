@@ -133,7 +133,8 @@ export const cancel: Effect.Effect<void, never, Connection> = Connection.use(
  * remembered wallet waits: it is asked once that ended without a connection.
  *
  * The remembered wallet is asked without a prompt, and given up when it does not show up in
- * time. A wallet that hosts the page prompts when it has no account to give yet.
+ * time. A wallet that hosts the page prompts when it has no account to give yet. One that is late
+ * is connected when it answers, unless the user connected or disconnected a wallet meanwhile.
  */
 export const reconnect: Effect.Effect<State, never, Connection> = Connection.use(
   (connection) => connection.reconnect,

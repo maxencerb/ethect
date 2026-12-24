@@ -49,6 +49,18 @@ const Safe = SafeApp.wallets.pipe(
 | is a Safe, or has not said yet | `[{ id: "safe", name: "Safe", host: true, provider }]` |
 | is anything else, or there is none | `[]` |
 
+### Its id
+
+`SafeApp.id` is `"safe"`: to know the Safe in a list, or in the state of a connection.
+
+```ts {5}
+import type { Connection } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+const sent = (connection: Connection.Connected) =>
+  connection.wallet === SafeApp.id ? "Waiting for the owners…" : "Sent";
+```
+
 ## What it answers
 
 The wallet says what [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) says, so the rest of the
@@ -75,11 +87,12 @@ library works with it unchanged.
   and the others have not. That signature is kept:
   [`SafeApp.signedMessage`](/reference/safe/app/signed-message/) finds it.
 - **One prompt at a time.** Safe\{Wallet} has one window. With one open, the next prompt fails
-  with `SignerError`, and says to finish or close the first. `Tx.submit` waits for its turn when
-  the one before it is a `Tx.submit` too.
+  with `SignerError` `"RequestPending"`: nothing was sent, and the message says to finish or close
+  the first. `Tx.submit` waits for its turn when the one before it is a `Tx.submit` too.
 - **Two windows close without a word:** the one of a signature made with a transaction, and one
   whose owner chose "Add to batch". What was asked goes on waiting: give it an `Effect.timeout`, or
-  let the user cancel. After a minute, the next prompt is shown all the same.
+  let the user cancel. After a minute, the next prompt is shown all the same, and the one before it
+  fails with a message that says to look in the Safe first.
 - **A failure that says "may have been signed" is no refusal.** It comes when the window before had
   no answer: Safe\{Wallet} does not say which of the two was closed. Look at its queue before you
   submit again.
@@ -93,8 +106,9 @@ library works with it unchanged.
   [`SafeApp.changes`](/reference/safe/app/status/#changes): `Tx.wait` asks the wallet connected now,
   which does not know it.
 - **A user who leaves takes the window along.** The tab they close or reload holds Safe\{Wallet} too:
-  what they had not signed is gone. What they had signed is in the queue. Keep its handle to find it
-  again, as [the guide](/guides/inside-a-safe/) does.
+  what they had not signed is gone. What they had signed is in the queue, where
+  [`Safe.waiting`](/reference/safe/waiting/) finds it: see
+  [the guide](/guides/inside-a-safe/#show-who-has-signed).
 
 ### What was signed
 
@@ -125,7 +139,7 @@ library works with it unchanged.
     <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">is the Safe on the chain? Asked until it is</Request>
     <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="`safeTxHash`">the owner signs</Request>
     <Case when='"Transaction was rejected"' fails="`SignerRejected`" />
-    <Case when="another prompt is open" fails="`SignerError`">nothing is sent</Case>
+    <Case when="another prompt is open, for less than a minute" fails='`SignerError` `"RequestPending"`'>nothing is sent</Case>
   </Phase>
   <Phase when="`Tx.wait(handle)`, at each new block">
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most">where it stands</Request>

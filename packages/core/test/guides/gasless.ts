@@ -73,7 +73,7 @@ const service = Effect.gen(function* () {
 export type Post = (request: Request) => Promise<Response>;
 
 /** What the service was asked. */
-interface Asked {
+export interface Asked {
   readonly method: string;
   readonly params: ReadonlyArray<unknown>;
 }

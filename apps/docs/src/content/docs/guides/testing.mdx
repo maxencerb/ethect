@@ -251,6 +251,8 @@ export const staged = (bytecode: string, owner: Address.Address) =>
 - **Each test deploys what it needs.** With a node per test, there is nothing to clean up.
 - **A fresh anvil has no Multicall3.** To assert that merged reads are one `eth_call`, put it
   there first: [`AnvilNode.placeMulticall3`](/reference/testing/place-multicall3/).
+- **Nor has it a contract to delegate to.** For [a batch from a key](/guides/batch-from-a-key/), put it
+  there first: [`AnvilNode.placeDelegate`](/reference/testing/place-delegate/).
 
 ## What a test keeps
 
@@ -326,6 +328,7 @@ What a test sends goes to the anvil of the test, and nowhere else.
   <Request to="node" method="eth_estimateGas">`TestSigner`: then `eth_sendTransaction`, the node signs</Request>
   <Request to="node" method="anvil_rollback">`AnvilNode.reorg(depth)`: then `anvil_setNextBlockTimestamp`, `anvil_mine`</Request>
   <Request to="node" method="anvil_setCode">`AnvilNode.placeMulticall3()`: Multicall3, where every chain has it</Request>
+  <Request to="node" method="anvil_setCode">`AnvilNode.placeDelegate(Delegation.simple7702)`: the contract a key batches through</Request>
   <Request to="program">`anvil`, a local chain: a memory per transport, so per test. No request</Request>
 </Requests>
 

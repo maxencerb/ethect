@@ -8,4 +8,4 @@ import { Timeout } from "../transport/timeout.ts";
  * request.
  */
 export const patienceOf = (context: Context.Context<never>) =>
-  [Context.get(context, Timeout), Context.get(context, Retries)] as const;
+  [Context.getOrUndefined(context, Timeout), Context.get(context, Retries)] as const;

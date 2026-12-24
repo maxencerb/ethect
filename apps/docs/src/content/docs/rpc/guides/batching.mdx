@@ -35,6 +35,9 @@ The request body is one array:
 
 Each call still returns its own result, and the program does not change.
 
+The first time, `eth_chainId` is not in the array. It leaves in a request of its own, beside the
+batch: the transport [checks the chain of its node](/reference/transport/layer/) with it, once.
+
 ## What "together" means
 
 By default a batch collects the calls that start in the same tick. Calls that run one after
@@ -67,6 +70,9 @@ const inTurn = Effect.gen(function* () {
 | two fibers that call in the same tick | one batch |
 
 With batching on, a lone call is sent as an array of one.
+
+A batch is answered once each of its calls is. Run a call that takes long, such as a trace, apart
+from the others: they would wait for it, and run out of [their time](/reference/transport/http/#less-time-or-more).
 
 ## A wider window
 

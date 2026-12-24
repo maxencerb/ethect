@@ -11,7 +11,7 @@ import {
 } from "../../src/index.ts";
 import {
   Deposit,
-  type Fee,
+  Fee,
   type MintableErc20,
   type OptimismPortal,
   Withdrawal,
@@ -68,6 +68,21 @@ describe("deposits", () => {
   });
 });
 
+describe("the end of a deposit", () => {
+  it("is told from a node that did not answer, with what each failure holds", () => {
+    const waiting = () => Deposit.wait({} as Tx.Transactions);
+    type Failure = Effect.Error<ReturnType<typeof waiting>>;
+    const over = (error: Failure) => (Tx.isOutcome(error) ? error : undefined);
+    expectTypeOf(over).returns.toEqualTypeOf<
+      Tx.Reverted<never> | Deposit.Missing | Deposit.Undelivered | undefined
+    >();
+    const open = (error: Failure) => (Tx.isOutcome(error) ? undefined : error);
+    expectTypeOf(open).returns.toEqualTypeOf<
+      Transport.UnknownChain | Transport.Error | undefined
+    >();
+  });
+});
+
 describe("withdrawals", () => {
   it("say what each step needs and fails with", () => {
     expectTypeOf(Withdrawal.status(withdrawal)).toEqualTypeOf<
@@ -100,7 +115,11 @@ describe("withdrawals", () => {
     expectTypeOf(prove).toEqualTypeOf<
       Effect.Effect<
         Call.Write<void, ProveError>,
-        Withdrawal.NoGame | Proof.Invalid | Transport.UnknownChain | Transport.Error,
+        | Withdrawal.NoGame
+        | Withdrawal.Undone
+        | Proof.Invalid
+        | Transport.UnknownChain
+        | Transport.Error,
         Transport.Transport
       >
     >();
@@ -117,6 +136,7 @@ describe("withdrawals", () => {
   });
 
   it("have a status that a switch goes through, each with what it holds", () => {
+    expectTypeOf<Withdrawal.Status["readAt"]>().toEqualTypeOf<DateTime.Utc>();
     const said = (status: Withdrawal.Status): DateTime.Utc | string | undefined => {
       switch (status._tag) {
         case "WaitingToProve":
@@ -137,10 +157,16 @@ describe("withdrawals", () => {
 
 describe("fees", () => {
   it("fail with the errors of the call that was estimated", () => {
-    type Estimate = ReturnType<typeof Fee.estimate<void, ProveError, never>>;
-    expectTypeOf<Estimate>().toEqualTypeOf<
-      Effect.Effect<Fee.Estimate, ProveError | Tx.Unsupported | Call.Error, Reads>
+    const estimate = (call: Call.Write<void, ProveError>) => Fee.estimate(call, { from: to });
+    type Estimate = ReturnType<typeof estimate>;
+    expectTypeOf<Effect.Success<Estimate>>().toEqualTypeOf<
+      Fee.Estimate<readonly [Tx.EstimatedFields]>
     >();
+    expectTypeOf<Effect.Services<Estimate>>().toEqualTypeOf<Reads>();
+    // those of `Tx.estimate`: what handles one handles the other
+    type Cost = ReturnType<typeof Tx.estimate<Call.Write<void, ProveError>>>;
+    expectTypeOf<Effect.Error<Estimate>>().toEqualTypeOf<Effect.Error<Cost> | Call.Error>();
+    expectTypeOf<Fee.Estimate>().toExtend<Tx.Cost>();
   });
 });
 

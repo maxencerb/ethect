@@ -9,6 +9,7 @@
  * on the L1   status, changes   where it stands
  * on the L2   prove             the call that proves it, for the L1
  * on no chain finalize          the call that finalises it, for the L1
+ *             retry             the call that asks again for a token that did not come out
  * ```
  *
  * Each step says the chain it is asked on, `Transport.on(base)`. `of`, `status`, `changes` and
@@ -31,6 +32,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
+import { TRANSACTION } from "../signer/local/gasMargin.ts";
 import { value as sending } from "../tx/options.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
@@ -38,17 +40,26 @@ import {
   finalizeWithdrawalTransactionExternalProof,
   type ProveError,
 } from "./OptimismPortal.ts";
+import { again, type Retry } from "./messenger.ts";
+import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
 import { pointAt } from "./withdrawal/blocks.ts";
-import { WithdrawalNoGame, WithdrawalUnsupported } from "./withdrawal/errors.ts";
+import { delays as delaysOf } from "./withdrawal/delays.ts";
+import { describe as described } from "./withdrawal/describe.ts";
+import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
 import type { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
 import { status as statusOf } from "./withdrawal/status.ts";
 
-export { WithdrawalNoGame as NoGame, WithdrawalUnsupported as Unsupported };
+export {
+  WithdrawalNoGame as NoGame,
+  WithdrawalUndone as Undone,
+  WithdrawalUnsupported as Unsupported,
+};
 // `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
 export type { ProofInvalid };
+export type { Moved, Retry };
 
 /** A withdrawal that was started. */
 export interface Withdrawal {
@@ -107,6 +118,27 @@ export interface Proof {
   readonly provenAt: DateTime.Utc;
 }
 
+/** A message that came out on the L1 and failed there: a token or ether that was not given. */
+export interface Undelivered {
+  /** What the messenger of the L1 knows the message by. It is the hash of no transaction. */
+  readonly messageHash: Hash.Hash;
+  /** The messenger of the L1, which keeps it. */
+  readonly messenger: Address.Address;
+  /** The call that runs it. */
+  readonly data: Hex.Hex;
+  /** The least gas it had. */
+  readonly gas: bigint;
+}
+
+/** How long the withdrawals of a chain take. */
+export interface Delays {
+  /**
+   * How long after its proof a withdrawal can be finalised, at most, when nobody disputes the claim
+   * and somebody settles it at its end. Absent when the last games do not say when they end.
+   */
+  readonly afterProof?: Duration.Duration;
+}
+
 /** Where a withdrawal stands. */
 export type Status =
   | Status.WaitingToProve
@@ -117,24 +149,40 @@ export type Status =
   | Status.Finalized;
 
 export declare namespace Status {
+  /** What every status has. */
+  interface Read {
+    /**
+     * The time of the block of the L1 it was read in. The moments of a status are on that clock:
+     * `until` is this long after `readAt`, whatever the clock of the device says.
+     */
+    readonly readAt: DateTime.Utc;
+  }
   /**
    * There is no dispute game to prove it with yet: the L1 has most often not heard of its block.
    */
-  interface WaitingToProve {
+  interface WaitingToProve extends Read {
     readonly _tag: "WaitingToProve";
     /** When there should be one, from the pace of the last ones. Absent when they do not say. */
     readonly until?: DateTime.Utc;
+    /** As for `ReadyToProve`. */
+    readonly refused?: Proof;
   }
   /** It can be proved, with any of these games. The one that lets it end first is in front. */
-  interface ReadyToProve {
+  interface ReadyToProve extends Read {
     readonly _tag: "ReadyToProve";
     readonly games: readonly [Game, ...Array<Game>];
+    /**
+     * The proof that was made for it and fell with its game: it has to be proved again. The latest
+     * one, or the one of the `submitter` that was named. Absent when nobody proved it yet, and
+     * when the proof was deleted since, which anyone can do once its game was lost.
+     */
+    readonly refused?: Proof;
   }
   /**
    * It was proved, and the claim it was proved with can still be disputed, or was settled a moment
    * ago.
    */
-  interface ChallengePeriod {
+  interface ChallengePeriod extends Read {
     readonly _tag: "ChallengePeriod";
     readonly proof: Proof;
     /**
@@ -147,17 +195,28 @@ export declare namespace Status {
     readonly resolved: boolean;
   }
   /** It can be finalised, with this proof. */
-  interface ReadyToFinalize {
+  interface ReadyToFinalize extends Read {
     readonly _tag: "ReadyToFinalize";
     readonly proof: Proof;
   }
   /** The portal is paused: nothing is proved nor finalised until it is not. */
-  interface Paused {
+  interface Paused extends Read {
     readonly _tag: "Paused";
   }
-  /** Done, whether or not the call to its target succeeded. */
-  interface Finalized {
+  /** Over: the portal made the call to its target, once. */
+  interface Finalized extends Read {
     readonly _tag: "Finalized";
+    /**
+     * There when the call failed, and can be made again: `Withdrawal.retry`. All that goes through
+     * the messenger is a message, which it keeps when it fails: a token, and ether sent over the
+     * bridge. Absent once a retry worked.
+     *
+     * Its absence says nothing of what the messenger does not keep: a withdrawal that is no
+     * message, as one of `Withdrawal.ether`, and a message to the portal or to the messenger
+     * itself, which it refuses. Only the event `WithdrawalFinalized` tells that their call failed,
+     * and nothing makes it again.
+     */
+    readonly undelivered?: Undelivered;
   }
 }
 
@@ -275,6 +334,38 @@ export const of: (
 });
 
 /**
+ * How long the withdrawals of `chain` take, for a page that says it before one is started. It is
+ * what the portal and its last five games say now. A dispute makes one longer, and once there is a
+ * withdrawal {@link status} gives the moment itself.
+ *
+ * ```text
+ * service   Call.Reader, Transport, of the L1
+ * RPC       eth_call, several reads in each: 4
+ * ```
+ */
+export const delays: (
+  chain: Chain.OpStack,
+) => Effect.Effect<
+  Delays,
+  WithdrawalUnsupported | Transport.UnknownChain | Call.Error,
+  Call.Reader | Transport.Transport
+> = delaysOf;
+
+/**
+ * What a withdrawal moves: ether, a token, or a message. A token is a call in the call of the
+ * withdrawal, whose `sender`, `target` and `value` say nothing of it.
+ *
+ * Who sent it chose both addresses of a token: anyone can start one that names USDC and never gives
+ * any. Compare both with the tokens you know before you show a name.
+ *
+ * ```text
+ * service   none
+ * RPC       none: it is read in the withdrawal
+ * ```
+ */
+export const describe: (withdrawal: Withdrawal) => Moved = described;
+
+/**
  * Where a withdrawal stands, as the contracts of the L1 say.
  *
  * Every proof made for it is looked at, whoever made it: the one that ends first counts. When
@@ -283,9 +374,12 @@ export const of: (
  * A proof of a stranger saves a transaction, and they can start its wait again by proving again.
  * With `submitter`, only the proof of that account counts.
  *
+ * It reads the L1 alone, which does not know what the L2 undid: a withdrawal the L2 took back in
+ * a reorganization is still `ReadyToProve` here. `prove` reads the L2, and fails with `Undone`.
+ *
  * ```text
  * service   Call.Reader, Transport, of the L1
- * RPC       eth_call, several reads in each: 1 when it is finalised, 4 with one proof, and 5 to 11
+ * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token, 4 with one proof, and 5 to 11
  *           when claims are looked for, 11 being for a withdrawal of months ago on Base
  * ```
  */
@@ -302,15 +396,18 @@ export const status: (
 > = statusOf;
 
 /** A status without what moves with the clock alone. */
-const lasting = (status: Status) =>
-  status._tag === "ReadyToProve"
-    ? { ...status, games: status.games.map((game) => ({ ...game, finalizableAt: undefined })) }
-    : status;
+const lasting = (status: Status) => ({
+  ...status,
+  readAt: undefined,
+  ...(status._tag === "ReadyToProve" && {
+    games: status.games.map((game) => ({ ...game, finalizableAt: undefined })),
+  }),
+});
 
 /**
  * The status of a withdrawal, asked again and again: the first one, then each that differs from
- * the one before. It ends after `Finalized`. The `finalizableAt` of the games moves with the
- * clock, and is no difference.
+ * the one before. It ends after `Finalized`. `readAt` and the `finalizableAt` of the games move
+ * with the clock, and are no difference.
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
@@ -348,10 +445,14 @@ export const changes = (
  * fails with what the node answered. It fails with `Proof.Invalid` when a game claims the state
  * of the node, and the proof the node gave does not hold there: ask another node.
  *
+ * It is also what finds a withdrawal the L2 undid, which Ethereum knows nothing of: a claim that
+ * is true of a later block, without the withdrawal, is a failure of its own, `Undone`.
+ *
  * ```text
  * service   Transport, of the L2
  * RPC       eth_getBlockByNumber and eth_getProof for each game tried. For a game about a time,
- *           a few eth_getBlockByNumber first
+ *           a few eth_getBlockByNumber first. eth_getStorageAt once, when the state of a game
+ *           that should have the withdrawal is without it
  * ```
  */
 export const prove: (
@@ -359,7 +460,7 @@ export const prove: (
   games: readonly [Game, ...Array<Game>],
 ) => Effect.Effect<
   Call.Write<void, ProveError>,
-  WithdrawalNoGame | ProofInvalid | Transport.UnknownChain | Transport.Error,
+  WithdrawalNoGame | WithdrawalUndone | ProofInvalid | Transport.UnknownChain | Transport.Error,
   Transport.Transport
 > = proveWith;
 
@@ -377,6 +478,24 @@ export const finalize = (
   { submitter }: Pick<Proof, "submitter">,
 ): Call.Write<void, FinalizeError> =>
   finalizeWithdrawalTransactionExternalProof(withdrawal, submitter).at(withdrawal.portal);
+
+/**
+ * The call that runs again the message of a withdrawal that failed on the L1, for the L1: what a
+ * `Finalized` status holds as `undelivered`. Anyone can send it, and what it gives goes to who the
+ * withdrawal was for: a token, or ether sent over the bridge.
+ *
+ * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
+ * what the withdrawal asked for, up to the most a transaction may have on Ethereum. With too
+ * little, the messenger succeeds and the message fails again, so that no estimate finds it.
+ * `status` says whether it worked.
+ *
+ * ```text
+ * service   none: `Tx.send` sends it, on the L1
+ * RPC       none
+ * ```
+ */
+export const retry = ({ messenger, data, gas }: Undelivered): Retry =>
+  again(messenger, data, gas, TRANSACTION);
 
 /** The type of {@link schema}, under a name: the types built on it stay short. */
 export interface schema extends Schema.Codec<Withdrawal, schema.Encoded> {}

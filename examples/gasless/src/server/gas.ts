@@ -1,0 +1,144 @@
+import { Context, Data, Effect, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Address, Erc20, Fn, type Hex } from "@ethect/core";
+import { EntryPoint } from "@ethect/core/erc4337";
+import { Account, USDC, Vault, VAULT } from "../contracts.ts";
+import { Store } from "./Store.ts";
+
+/** The service that sends operations and pays for them, and what the app gives. */
+export class Gas extends Context.Service<
+  Gas,
+  {
+    /** Its URL, with your key in it: it stays on the server. */
+    readonly url: string | Redacted.Redacted<string>;
+    /** What it asks to pay in the name of the app, such as `{ sponsorshipPolicyId: "sp_…" }`. */
+    readonly policy: { readonly [name: string]: string };
+    readonly chainId: number;
+    /** How many operations the app pays a day, for each account. */
+    readonly perDay: number;
+  }
+>()("gasless/Gas") {}
+
+/** What the app does not pay for, in words. */
+class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}
+
+const Asked = Schema.Struct({
+  id: Schema.Union([Schema.Number, Schema.String]),
+  method: Schema.String,
+  params: Schema.Array(Schema.Unknown),
+});
+const Operation = Schema.Struct({
+  sender: Address.wireSchema,
+  nonce: Schema.String,
+  callData: Schema.String,
+});
+const PaidInToken = Schema.Struct({ token: Address.wireSchema });
+
+// What a page may ask with an operation, and without one.
+const operations = new Set([
+  "eth_estimateUserOperationGas",
+  "eth_sendUserOperation",
+  "pm_getPaymasterStubData",
+  "pm_getPaymasterData",
+]);
+const questions = new Set([
+  "eth_chainId",
+  "eth_getUserOperationReceipt",
+  "eth_getUserOperationByHash",
+  "pimlico_getUserOperationGasPrice",
+  "rundler_getUserOperationGasPrice",
+  "pimlico_getTokenQuotes",
+]);
+
+const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The calls an account makes in an operation: one, or a list. */
+const callsOf = (data: Hex.Hex) =>
+  Effect.map(Fn.decodeCall([Account.execute, Account.executeBatch], data), (call) => {
+    if (call.name === "executeBatch") return call.args[0];
+    const [target, value, data] = call.args;
+    return [{ target, value, data }];
+  });
+
+/** What the app pays for: what its page does, and nothing else a passkey can sign. */
+const isOurs =
+  (account: Address.Address) => (call: { target: string; value: bigint; data: Hex.Hex }) =>
+    Effect.gen(function* () {
+      if (call.value !== 0n) return false;
+      if (isSame(call.target, USDC)) {
+        const { name, args } = yield* Fn.decodeCall([Erc20.approve, Erc20.transfer], call.data);
+        return name === "transfer" || isSame(args[0], VAULT);
+      }
+      if (isSame(call.target, VAULT)) {
+        yield* Fn.decodeCall([Vault.deposit, Vault.withdraw, Vault.redeem], call.data);
+        return true;
+      }
+      yield* Fn.decodeCall([Account.addOwnerPublicKey], call.data);
+      return isSame(call.target, account);
+    }).pipe(Effect.catchTag("AbiError", () => Effect.succeed(false)));
+
+/**
+ * The gas service, as the page is given it: the key is added here, and what the app pays for is
+ * decided here. A page can say anything.
+ */
+export const gas = Effect.gen(function* () {
+  const { url, policy, chainId, perDay } = yield* Gas;
+  const store = yield* Store;
+  const { id, method, params: asked } = yield* HttpServerRequest.schemaBodyJson(Asked);
+
+  const params = Effect.gen(function* () {
+    if (questions.has(method)) return asked;
+    if (!operations.has(method)) return yield* new Refused({ message: `Not served: ${method}` });
+    const operation = yield* Schema.decodeUnknownEffect(Operation)(asked[0]);
+    const { sender, nonce, callData } = operation;
+    if (!(yield* store.isAccount(sender))) {
+      return yield* new Refused({ message: "This account was not made here" });
+    }
+    const entryPoint = EntryPoint.v06.address;
+    if (!method.startsWith("pm_")) return [asked[0], entryPoint];
+
+    const terms = (context: object) => [asked[0], entryPoint, `0x${chainId.toString(16)}`, context];
+    // The person pays, in a token: they may do what they like.
+    const paidIn = Schema.decodeUnknownOption(PaidInToken)(asked[3]);
+    if (paidIn._tag === "Some" && isSame(paidIn.value.token, USDC)) return terms({ token: USDC });
+
+    const calls = yield* callsOf(callData as Hex.Hex);
+    const ours = yield* Effect.forEach(calls, isOurs(sender));
+    if (ours.includes(false)) {
+      return yield* new Refused({ message: "The app does not pay for this" });
+    }
+    // The estimate is free. The signature that follows it is what costs.
+    if (method === "pm_getPaymasterData" && !(yield* store.pay(sender, nonce, perDay))) {
+      return yield* new Refused({ message: `The app pays for ${perDay} operations a day` });
+    }
+    return terms(policy);
+  }).pipe(
+    Effect.catchTags({
+      AbiError: () => new Refused({ message: "The app does not pay for this" }),
+      SchemaError: () => new Refused({ message: "This is no operation" }),
+    }),
+  );
+
+  return yield* params.pipe(
+    Effect.flatMap((params) =>
+      HttpClientRequest.post(typeof url === "string" ? url : Redacted.value(url)).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ jsonrpc: "2.0", id, method, params }),
+        HttpClient.execute,
+        Effect.flatMap((answer) =>
+          Effect.map(answer.text, (text) =>
+            HttpServerResponse.text(text, {
+              status: answer.status,
+              contentType: "application/json",
+            }),
+          ),
+        ),
+        // The URL holds the key: what failed is not said to the page.
+        Effect.catch(() => HttpServerResponse.json({}, { status: 502 })),
+      ),
+    ),
+    // -32501: "rejected by the paymaster", as bundlers say it (ERC-7769).
+    Effect.catchTag("Refused", ({ message }) =>
+      HttpServerResponse.json({ jsonrpc: "2.0", id, error: { code: -32501, message } }),
+    ),
+  );
+}).pipe(Effect.catchTag("SchemaError", () => HttpServerResponse.json({}, { status: 400 })));

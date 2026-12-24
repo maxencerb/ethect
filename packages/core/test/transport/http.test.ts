@@ -4,6 +4,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -286,6 +287,37 @@ describe("http batching", () => {
       assert.deepStrictEqual(
         server.bodies[0].map((request: any) => request.method),
         ["eth_blockNumber", "eth_gasPrice", "eth_chainId"],
+      );
+    }),
+  );
+
+  it.effect("asks the chain of a node once beside the first batch, and batches it after that", () =>
+    Effect.gen(function* () {
+      const server = MockHttp.make((body) =>
+        Effect.succeed(
+          MockHttp.json(
+            Array.isArray(body)
+              ? body.map((request: any) => MockHttp.result(request, "0x1"))
+              : MockHttp.result(body, "0x1"),
+          ),
+        ),
+      );
+      const three = Effect.all([Eth.blockNumber(), Eth.gasPrice(), Eth.chainId()], {
+        concurrency: "unbounded",
+      });
+      yield* Effect.andThen(three, three).pipe(
+        Effect.provide(Transport.bare(chain(1).pipe(Transport.http(url, { batch: {} })))),
+        Effect.provide(server.layer),
+      );
+      assert.deepStrictEqual(
+        server.bodies.map((body) =>
+          Array.isArray(body) ? body.map((request: any) => request.method) : body.method,
+        ),
+        [
+          "eth_chainId",
+          ["eth_blockNumber", "eth_gasPrice"],
+          ["eth_blockNumber", "eth_gasPrice", "eth_chainId"],
+        ],
       );
     }),
   );

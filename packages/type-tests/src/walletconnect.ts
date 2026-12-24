@@ -115,6 +115,7 @@ export const reason = WalletConnect.reasonOf(failed);
 
 // --- as a wallet of the list ---------------------------------------------------
 
+expectType<Same<typeof WalletConnect.id, "walletConnect">>();
 expectType<
   Same<
     typeof WalletConnect.wallets,

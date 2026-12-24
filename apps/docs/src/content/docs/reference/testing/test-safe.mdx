@@ -17,8 +17,8 @@ import { TestSafe } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`TestSafe.make(options?)`](#returns) | function | Opens a Safe\{Wallet} page over the node of the transport in context. |
-| [`TestSafe.TestSafe`](#returns) | type | The page: its `layer`, what waits for the owners, and what they do. |
-| [`TestSafe.Options`](#parameters) | type | `address`, `owners`, `threshold`, `readOnly` and `signsOnChain`, all optional. |
+| [`TestSafe.TestSafe`](#returns) | type | The page: its `layer`, its `queue`, what waits for the owners, and what they do. |
+| [`TestSafe.Options`](#parameters) | type | `owners`, `threshold`, `address`, `app`, `tokens`, `readOnly` and `signsOnChain`, all optional. |
 | [`TestSafe.Signing`](#testsafesigning) | type | A message that waits for an owner. |
 | [`TestSafe.Error`](#errors) | error | A mistake of the test, or a node that does not answer. |
 
@@ -93,6 +93,37 @@ const paying = Effect.fn(function* (page: TestSafe.TestSafe, bob: Address.Addres
 });
 ```
 
+### The next owner opens the app
+
+`page.as(bob)` is the same Safe in bob's browser, and `page.queue` is what Safe's service has of it:
+give it in place of [`SafeQueue.layer()`](/reference/safe/queue/). This is the test of a page that
+shows [what waits for the owners](/guides/inside-a-safe/).
+
+```ts {15,20}
+import { Effect, Layer } from "effect";
+import { Connection, Signer, Tx } from "@ethect/core";
+import type { Address } from "@ethect/core";
+import { Safe, SafeApp } from "@ethect/core/safe";
+import type { TestSafe } from "@ethect/core/testing";
+
+// The app, in the browser of whoever looks at this page.
+const opened = (page: TestSafe.TestSafe) =>
+  Signer.connected().pipe(
+    Layer.provideMerge(Connection.layer()),
+    Layer.provideMerge(SafeApp.wallets),
+    Layer.provideMerge(Layer.merge(page.layer, page.queue)),
+  );
+
+const handedOver = Effect.fn(function* (page: TestSafe.TestSafe, bob: Address.Address) {
+  // alice looks at the page, and signs
+  yield* Effect.andThen(Connection.reconnect, Tx.submit({ to: bob })).pipe(
+    Effect.provide(opened(page)),
+  );
+  const [waiting] = yield* Safe.waiting(page.address).pipe(Effect.provide(opened(page.as(bob))));
+  return waiting!.confirmations; // alice's
+});
+```
+
 ### One owner
 
 With no option, the first account of the node is the only owner. A transaction is executed as soon
@@ -117,11 +148,14 @@ Each of these is what a page has to show one day.
 | --- | --- |
 | `page.refuseNext`, before a submit | `SignerRejected` |
 | `page.leaveNext`, before a submit | the window stays open, until `page.sign` or `page.close` |
+| `page.batchNext`, before a submit | nothing: the user chose "Add to batch", and the window closes without a word |
 | `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxLost` |
 | `page.fail(id)` | `Failed`, and `Tx.wait` fails with `TxLost` |
 | `page.execute(id)`, when a call reverts | still `Confirmed`: a Safe can try again |
 | `TestSafe.make({ readOnly: true })` | [`SafeApp.info`](/reference/safe/app/info/) says so, and every submit is refused |
 | `page.layer`, provided again | the page is opened again: what waits is still there |
+| `page.as(bob).layer` | the page in bob's browser: what it submits has bob's signature first |
+| `page.as(anybody).layer`, for an address that is no owner | the same as with `readOnly: true` |
 
 ## Returns
 
@@ -131,14 +165,17 @@ Each of these is what a page has to show one day.
 | --- | --- | --- |
 | `layer` | `Layer<SafeApp.SafeApp>` | [`SafeApp`](/reference/safe/app/), with this page around. |
 | `address` | `Address.Address` | The Safe. |
+| `queue` | `Layer<SafeQueue.SafeQueue>` | What Safe's service has of the Safe, for [`Safe.waiting`](/reference/safe/waiting/) and [`Safe.changes`](/reference/safe/status/#changes). It takes no transaction from a program. |
+| `as(user)` | `TestSafe.TestSafe` | The same Safe, looked at by another owner in a browser of their own. `refuseNext`, `sign` and the others are theirs there. |
 | `waiting` | `Effect<ReadonlyArray<Safe.Status>, TestSafe.Error>` | The transactions that wait for an owner, the oldest first. |
 | `messages` | `Effect<ReadonlyArray<TestSafe.Signing>>` | The messages that wait for an owner. |
 | `confirm(id, owner)` | `Effect<void, TestSafe.Error>` | An owner signs a transaction, by its `safeTxHash`, or a message, by its `id`. |
 | `execute(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The last owner who signed executes a transaction. It gives the hash of the one that ran it, once that one is in a block. |
 | `fail(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The same, and its calls revert while its nonce is used. |
-| `reject(id)` | `Effect<void, TestSafe.Error>` | The owners execute another transaction with its nonce. |
+| `reject(id)` | `Effect<void, TestSafe.Error>` | The owners execute an empty transaction with its nonce. |
 | `refuseNext` | `Effect<void>` | The user closes the next prompt. |
 | `leaveNext` | `Effect<void>` | The user leaves the next prompt open. |
+| `batchNext` | `Effect<void>` | The user chooses "Add to batch" for the next transaction. The calls are in no transaction of the Safe. |
 | `sign`, `close` | `Effect<void>` | The user signs in the window that is open, or closes it. With none open, they wait for the next one. |
 
 ### TestSafe.Signing
@@ -170,9 +207,24 @@ How many of them have to sign.
 ### options.address (optional)
 
 - **Type:** `Address.Address`
-- **Default:** `0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe`
+- **Default:** an address that starts with `0x5afe`, made from the owners and the threshold
 
-Where the Safe is. Two Safes of one test need two addresses.
+Where the Safe is. Two Safes of one test have two addresses, with the same owners too.
+
+### options.app (optional)
+
+- **Type:** [`SafeQueue.Origin`](/reference/safe/queue/)
+- **Default:** `{ name: "App", url: location.origin }`, without the `url` where a test runs in no page
+
+The app, as `queue` names it beside each transaction it submitted: `transaction.origin`.
+
+### options.tokens (optional)
+
+- **Type:** `ReadonlyArray<Address.Address>`
+- **Default:** none
+
+The tokens [`SafeApp.balances`](/reference/safe/app/info/) gives beside ether. Each is read on the
+node, and is left out while the Safe has none of it: `Anvil.dealERC20` gives it some.
 
 ### options.readOnly (optional)
 
@@ -191,12 +243,19 @@ signature is `"0x"`, once that transaction is executed.
 
 ## Behavior
 
+- **It plays the page around in the process of the test.** For a page in a real browser,
+  [`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) puts `TestSafe`
+  behind a real frame: copy its `stand-ins`.
 - **The calls run for real.** They come from the Safe, in one transaction that an owner pays for:
   all of them, or none.
-- **The signatures are not the owners'.** The contract at the address of the Safe says that they
-  are good, so [`Signature.verifyMessage`](/reference/signature/verify-message/) does too. It is
-  not Safe's own code: test a contract that reads a Safe against the real one. The page is not
+- **It is not Safe's own code.** The contract says the owners, the threshold and the nonce, and runs
+  what the page tells it to. It has no `execTransaction`: test a contract that reads a Safe, or a
+  program that [sends from one](/guides/send-from-a-safe/), against the real one. The page is not
   Safe\{Wallet} either: open your app there once before you ship it.
+- **A transaction has the hash of a real Safe**, and the signature of each owner whose key the node
+  has. For any other owner, the contract says that they approved it on chain.
+- **The signature of a message is not the owners'.** The contract says that it is good, so
+  [`Signature.verifyMessage`](/reference/signature/verify-message/) does too.
 - **It has one window, as the real page.** A prompt that comes while it is open closes the first
   and hears "Transaction was rejected" itself. With `SafeApp.wallets`
   that second prompt is [refused](/reference/safe/app/wallets/#the-window-of-safewallet) before it is sent.
@@ -206,7 +265,20 @@ signature is `"0x"`, once that transaction is executed.
 - **It executes in the order of the nonces.** `execute` fails for a transaction while one before it
   waits.
 - **The address has its own code back when the scope closes.** What the calls did stays on the
-  node.
+  node, and the nonce goes on from there in a later Safe of the same address.
+
+### In a real browser
+
+`TestSafe` runs in the program of the test, with no browser. To click through your app inside a
+frame, see `examples/treasury/safe` in the repository of the library: a page that plays Safe\{Wallet}
+around an app, for a node on your computer.
+
+Chromium asks its user before a page of an `https` site may load one of `localhost`. In Playwright,
+say yes before you open the page:
+
+```js
+await context.grantPermissions(["local-network-access"]);
+```
 
 ## Errors
 
@@ -232,8 +304,11 @@ the test did wrong.
     <Request to="node" method="eth_accounts">the owner, when none is given</Request>
     <Request to="node" method="eth_chainId">the chain of the Safe</Request>
     <Request to="node" method="eth_getCode, anvil_setCode">the code of the Safe, at its address</Request>
+    <Request to="node" method="anvil_setStorageAt">its owners and its threshold</Request>
   </Phase>
   <Phase when="the app submits, by `sendTransactions`">
+    <Request to="node" method="eth_signTypedData_v4">the signature of the owner who looks at the page</Request>
+    <Case when="the node has no key of theirs"><Request to="node" method="anvil_setStorageAt">the Safe says that they approved it</Request></Case>
     <Case when="one signature is enough">it is executed at once, as below</Case>
     <Case when="more are needed">it waits. The app has its `safeTxHash`</Case>
   </Phase>

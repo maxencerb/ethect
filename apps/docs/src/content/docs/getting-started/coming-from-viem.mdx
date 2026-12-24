@@ -134,7 +134,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
 | `estimateGas` or `estimateContractGas`, then `estimateFeesPerGas` | [`Tx.estimate(calls)`](/reference/tx/estimate/) | The cost in wei, and the `fields` to send with. It takes several calls, and works when the account cannot pay |
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |
-| `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | |
+| `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | Send its `raw` when you want, and wait for [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) |
 | `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | |
 | `types: { … } as const`, `primaryType` | [`TypedData.make("Order", { … })`](/reference/signer/typed-data/) | A struct is a value. It writes the data to sign, and encodes the same struct for a contract |
 | `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/) | A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false` |
@@ -340,8 +340,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
 | `http(url)`, where `url` may be `undefined` | [the chain with `url`, or alone](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | Calls made together leave as one JSON-RPC batch |
-| `http(url, { retryCount })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
-| `http(url, { timeout })` | [`Transport.Timeout`](/reference/transport/retries/#timeout) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again |
+| `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
+| `http(url, { timeout: 10_000 })` | [`Transport.http(url, { timeout: "10 seconds" })`](/reference/transport/http/#less-time-or-more) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again. For one call: [`Transport.Timeout`](/reference/transport/retries/#timeout) |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |
 | `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
@@ -367,7 +367,7 @@ functions, at `@ethect/core/op-stack`. See [Bridge to an L2](/guides/bridge/).
 | `getWithdrawalStatus`, `waitToProve`, `waitToFinalize`, `getTimeToProve`, `getTimeToFinalize`, `getGame`, `getGames` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/), [`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes) | One answer, with the games, the proof or the moment to come back |
 | `buildProveWithdrawal`, `proveWithdrawal` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | A claim is checked against your node before it is used |
 | `finalizeWithdrawal` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize) | |
-| `estimateL1Fee`, `estimateOperatorFee`, `estimateTotalFee` | [`Fee.estimate`](/reference/op-stack/fee/#estimate) | The parts and their total, in one answer |
+| `estimateL1Fee`, `estimateOperatorFee`, `estimateTotalFee` | [`Fee.estimate`](/reference/op-stack/fee/#estimate) | The parts, their sum and the most it can be, in one answer |
 | the `l1Fee` of a receipt | the same field, and [`Fee.paid(receipt)`](/reference/op-stack/fee/#paid) | |
 | `chain.contracts.portal`, `chain.contracts.l1StandardBridge` | [`chain.opStack`](/reference/chain/#opstack) | |
 

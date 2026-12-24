@@ -181,6 +181,14 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
       const slot = Hex.padStart("0x00", 32);
       const stateOverride = { [probe]: { stateDiff: { [slot]: Hex.padStart("0x28", 32) } } };
       assert.deepStrictEqual(yield* Effect.forEach(refused, mostOf({ stateOverride })), [40n, 40n]);
+      // an estimate reads it there too, for an account that cannot pay
+      const poor = { from: `0x${"9d".repeat(20)}` as Address.Address };
+      const error = yield* Tx.estimate([pay, capped(50n, probe)], poor).pipe(
+        Call.stateOverride(stateOverride),
+        Effect.flip,
+      );
+      assert.propertyVal(reasonOf(error), "_tag", "CapTooHigh");
+      assert.propertyVal(reasonOf(error), "most", 40n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

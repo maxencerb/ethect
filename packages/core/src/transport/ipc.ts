@@ -15,4 +15,9 @@ import * as SocketTransport from "./socket.ts";
 export const ipc = (
   options?: SocketTransport.Options,
 ): Connector<Socket.Socket, Transport | Subscriptions> =>
-  fromLayer(named(SocketTransport.layer(Framing.stream, "The node", options), "ipc"));
+  fromLayer(
+    named(SocketTransport.layer(Framing.stream, "The node", options), {
+      name: "ipc",
+      timeout: options?.timeout,
+    }),
+  );

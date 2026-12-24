@@ -62,9 +62,9 @@ class Silent extends EventTarget {
   }
 }
 
-const webSocket = (opens: boolean) =>
+const webSocket = (opens: boolean, options?: Transport.SocketOptions) =>
   Transport.bare(
-    chain(1).pipe(Transport.webSocket("wss://node.test/k3y", { keepAlive: false })),
+    chain(1).pipe(Transport.webSocket("wss://node.test/k3y", { keepAlive: false, ...options })),
   ).pipe(
     Layer.provide(
       Layer.succeed(Socket.WebSocketConstructor)(
@@ -97,6 +97,111 @@ const late = (where: string, time = "30s") => [
   "Timeout",
   `${where} did not answer eth_blockNumber within ${time}`,
 ];
+
+describe("the timeout of a transport", () => {
+  const wrap = Transport.wrap({ request: (request, next) => next(request) });
+  const lateToSay = (time: string) => [
+    "Timeout",
+    `node.test did not answer eth_chainId within ${time}`,
+  ];
+
+  it.effect("is the time a node has when nothing is said, over HTTP, a WebSocket and IPC", () =>
+    Effect.gen(function* () {
+      const node = MockSocket.make((message) =>
+        message.method === "eth_chainId" ? MockHttp.result(message, "0x1") : undefined,
+      );
+      const options = { timeout: "10 seconds" } as const;
+      const ipc = Transport.bare(chain(1).pipe(Transport.ipc(options)));
+      for (const [layer, where] of [
+        [http(() => Effect.never, options), "node.test"],
+        [webSocket(true, options), "node.test"],
+        [ipc.pipe(Layer.provide(node.layer)), "The node"],
+      ] as const) {
+        const reading = Eth.blockNumber().pipe(Effect.provide(layer));
+        assert.strictEqual(yield* ended(reading, "9 seconds"), undefined);
+        assert.deepStrictEqual(messageOf(yield* ended(reading, "10 seconds")), late(where, "10s"));
+      }
+    }),
+  );
+
+  it.effect("holds for the question of its chain, shorter or longer than 30 seconds", () =>
+    Effect.gen(function* () {
+      for (const [timeout, before, time] of [
+        ["10 seconds", "9 seconds", "10s"],
+        ["2 minutes", "119 seconds", "2m"],
+      ] as const) {
+        const node = chain(1).pipe(Transport.http("https://node.test", { timeout }));
+        for (const given of [node, node.pipe(wrap)]) {
+          // what sends waits for the chain: the question is all the node is asked
+          const asking: ReadonlyArray<Effect.Effect<unknown, unknown, Transport.Transport>> = [
+            Eth.chainId(),
+            Eth.sendRawTransaction("0x02"),
+          ];
+          for (const asked of asking) {
+            const program = asked.pipe(
+              Effect.provide(Transport.bare(given)),
+              Effect.provide(nodes(() => false)),
+            );
+            assert.strictEqual(yield* ended(program, before), undefined);
+            assert.deepStrictEqual(messageOf(yield* ended(program, timeout)), lateToSay(time));
+          }
+        }
+      }
+    }),
+  );
+
+  it.effect("the reference comes before it, for the call it is provided to", () =>
+    Effect.gen(function* () {
+      const layer = http(() => Effect.never, { timeout: "10 seconds" });
+      const reading = (time: "30 seconds" | "2 seconds") =>
+        Eth.blockNumber().pipe(
+          Effect.provideService(Transport.Timeout, time),
+          Effect.provide(layer),
+        );
+      assert.strictEqual(yield* ended(reading("30 seconds"), "29 seconds"), undefined);
+      assert.deepStrictEqual(
+        messageOf(yield* ended(reading("30 seconds"), "30 seconds")),
+        late("node.test"),
+      );
+      assert.deepStrictEqual(
+        messageOf(yield* ended(reading("2 seconds"), "2 seconds")),
+        late("node.test", "2s"),
+      );
+    }),
+  );
+
+  it.effect("each member of a fallback has its own", () =>
+    Effect.gen(function* () {
+      const members = [
+        Transport.http("https://silent.test", { timeout: "2 seconds" }),
+        Transport.http("https://other.test"),
+      ];
+      const layer = Transport.bare(chain(1).pipe(Transport.fallback(members))).pipe(
+        Layer.provide(nodes((host) => host === "other.test")),
+      );
+      const reading = Eth.blockNumber().pipe(Effect.provide(layer));
+      assert.strictEqual(yield* ended(reading, "1 second"), undefined);
+      assert.deepStrictEqual(yield* ended(reading, "2 seconds"), Exit.succeed(1n));
+    }),
+  );
+
+  it.effect("a member that says more than 30 seconds has them for the question of its chain", () =>
+    Effect.gen(function* () {
+      const slow = Transport.http("https://slow.test", { timeout: "2 minutes" });
+      const node = MockHttp.make((body) =>
+        Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1"))).pipe(
+          Effect.delay(body.method === "eth_chainId" ? "1 minute" : 0),
+        ),
+      );
+      const reading = Eth.blockNumber().pipe(
+        Effect.provide(Transport.bare(chain(1).pipe(Transport.fallback([slow])))),
+        Effect.provide(node.layer),
+      );
+      assert.strictEqual(yield* ended(reading, "59 seconds"), undefined);
+      assert.deepStrictEqual(yield* ended(reading, "1 minute"), Exit.succeed(1n));
+    }),
+  );
+});
 
 describe("Transport.Timeout", () => {
   it.effect("a node has 30 seconds to answer, and is not asked again", () =>
@@ -173,6 +278,69 @@ describe("Transport.Timeout", () => {
       assert.deepStrictEqual(messageOf(second), late("node.test", "1s"));
     }),
   );
+
+  describe("of a first call that is long, over a node that batches", () => {
+    /** A node on chain 1 that gives the block after 600 ms: a batch is answered once it is whole. */
+    const slow = () =>
+      MockHttp.make((body) => {
+        const calls: ReadonlyArray<any> = [body].flat();
+        const answers = calls.map((call) => MockHttp.result(call, "0x1"));
+        const isLong = calls.some(({ method }) => method === "eth_blockNumber");
+        return Effect.succeed(MockHttp.json(Array.isArray(body) ? answers : answers[0])).pipe(
+          Effect.delay(isLong ? "600 millis" : "10 millis"),
+        );
+      });
+    const batching = Transport.http("https://node.test", { timeout: "200 millis", batch: {} });
+    const wrap = Transport.wrap({ request: (request, next) => next(request) });
+    const patient = Effect.provideService(Transport.Timeout, "5 seconds");
+
+    it.effect.each([
+      ["alone", batching],
+      [
+        "with a window",
+        Transport.http("https://node.test", {
+          timeout: "200 millis",
+          batch: { window: "10 millis" },
+        }),
+      ],
+      ["in a fallback", Transport.fallback([batching, batching])],
+      ["wrapped", (on: Parameters<typeof batching>[0]) => wrap(batching(on))],
+    ] as const)("has the time it was given: the node, %s", ([, connector]) =>
+      Effect.gen(function* () {
+        const node = slow();
+        const layer = Transport.bare(chain(1).pipe(connector as typeof batching)).pipe(
+          Layer.provide(node.layer),
+        );
+        const reading = Eth.blockNumber().pipe(patient, Effect.provide(layer));
+        const exit = yield* ended(reading, "1 second");
+        assert.deepStrictEqual(messageOf(exit), []);
+        assert.deepStrictEqual(exit, Exit.succeed(1n));
+        assert.deepStrictEqual(
+          node.bodies.map((body) => [body].flat().map(({ method }: any) => method)),
+          [["eth_chainId"], ["eth_blockNumber"]],
+        );
+      }),
+    );
+
+    it.effect("takes no time from the calls beside it", () =>
+      Effect.gen(function* () {
+        const node = slow();
+        const layer = Transport.bare(chain(1).pipe(batching)).pipe(Layer.provide(node.layer));
+        const running = yield* Effect.all(
+          [Eth.blockNumber().pipe(patient), Effect.exit(Eth.gasPrice())],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.provide(layer), Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        const [block, price] = yield* Fiber.join(running);
+        assert.strictEqual(block, 1n);
+        // the price is in the batch of the long call, and keeps the time of the node
+        assert.deepStrictEqual(messageOf(price), [
+          "Timeout",
+          "node.test did not answer eth_gasPrice within 200ms",
+        ]);
+      }),
+    );
+  });
 
   it.effect("holds over a WebSocket, and over IPC", () =>
     Effect.gen(function* () {

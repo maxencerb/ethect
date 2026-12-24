@@ -1,0 +1,6 @@
+/*
+  Content-Security-Policy: frame-ancestors 'self' https://app.safe.global
+/manifest.json
+  Access-Control-Allow-Origin: *
+/logo.svg
+  Access-Control-Allow-Origin: *

@@ -1,9 +1,16 @@
 import { assert, it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { ConfigProvider, Effect, Layer, ManagedRuntime, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
-import { Bundler, EntryPoint, type Passkey, Paymaster, SmartAccount } from "../../src/erc4337.ts";
+import {
+  Bundler,
+  EntryPoint,
+  type Passkey,
+  Paymaster,
+  SmartAccount,
+  type UserOperation,
+} from "../../src/erc4337.ts";
 import { Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
@@ -13,7 +20,7 @@ import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { page } from "../harness/browser.ts";
 import { deploy } from "../harness/deploy.ts";
 import { between, bob, funded, giving, hurried, key, setup } from "../erc4337/kit.ts";
-import { guide, paid, type Post, served, USDC, usdc, World } from "./gasless.ts";
+import { type Asked, guide, paid, type Post, served, USDC, usdc, World } from "./gasless.ts";
 
 // The programs of `guides/smart-accounts`, taken from the page: from an empty page to the deposit.
 // What surrounds them is what a person has: a browser with a passkey, the server of the app with
@@ -54,7 +61,30 @@ interface Guide {
     calls: ReadonlyArray<Call.Call<any, any>>,
   ) => Effect.Effect<string, never, Signer.Sender | Transport.Transport>;
   readonly Treasury: Layer.Layer<Signer.Signer | Signer.Sender | Transport.Transport, unknown>;
+  readonly accountOf: (passkey: Passkey.Credential) => Layer.Layer<Visit, unknown>;
+  readonly review: (
+    passkey: Passkey.Credential,
+    calls: ReadonlyArray<Call.Call<any, any>>,
+  ) => Effect.Effect<
+    { readonly operation: UserOperation.Unsigned; readonly most: bigint },
+    unknown,
+    Visit
+  >;
+  readonly confirm: (
+    passkey: Passkey.Credential,
+    operation: UserOperation.Unsigned,
+  ) => Effect.Effect<void, unknown, Visit>;
+  readonly follow: Effect.Effect<void, unknown, Visit>;
 }
+
+/** What a page of the guide runs with. */
+type Visit =
+  | Signer.Signer
+  | Signer.Sender
+  | Passkey.Passkey
+  | Bundler.Bundler
+  | Paymaster.Paymaster
+  | Transport.Transport;
 
 /** Sends a text to the route, and gives the status of its answer. */
 const statusOf = (origin: string, body: string, headers: Record<string, string> = {}) =>
@@ -106,6 +136,96 @@ it.live("the page: a person with a passkey and no ether deposits, twice at once"
     assert.deepStrictEqual(dialogs, ["create", "get", "get"]);
     assert.strictEqual(yield* Eth.getBalance(ada), 0n);
     assert.strictEqual(asked.filter(({ method }) => method === "eth_sendUserOperation").length, 2);
+  }).pipe(Effect.scoped, Effect.provide(World)),
+);
+
+it.live("the steps: the cost before the passkey, and a page that is closed in the middle", () =>
+  Effect.gen(function* () {
+    yield* markets;
+    const { origin, asked, routes } = yield* served;
+    const { dialogs } = yield* page(origin);
+    vi.stubGlobal("SERVICE_URL", `${origin}/service`);
+    vi.stubGlobal("save", () => Effect.void);
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, text: string) => void kept.set(key, text),
+      removeItem: (key: string) => void kept.delete(key),
+    });
+    const files = ["gas.ts", "deposit.ts", "account.ts", "page.ts", "review.ts", "kept.ts"];
+    const { POST, signUp, addressOf, accountOf, review, confirm, follow } = yield* guide<Guide>(
+      GUIDE,
+      ...files,
+    );
+    const passkey = yield* Effect.promise(() => signUp("ada@example.com"));
+    const ada = yield* Effect.promise(() => addressOf(passkey));
+    vi.stubGlobal("accountOfSession", async () => ada);
+    yield* paid(ada, 9n);
+    const calls = [Token(USDC).approve(VAULT, 3n), Vault(VAULT).deposit(3n, ada)];
+    const sends = () => asked.filter(({ method }) => method === "eth_sendUserOperation").length;
+    const visit = Effect.acquireRelease(
+      Effect.sync(() => ManagedRuntime.make(accountOf(passkey))),
+      (app) => Effect.promise(() => app.dispose()),
+    );
+
+    /** Deposits, and closes the page once the operation left: with or without the service having it. */
+    const closed = Effect.fnUntraced(function* (isTaken: boolean) {
+      const app = yield* visit;
+      routes["/api/gas"] = POST;
+      const { operation, most } = yield* Effect.promise(() =>
+        app.runPromise(review(passkey, calls)),
+      );
+      assert.isAbove(Number(most), 0);
+      yield* Effect.promise(
+        () =>
+          new Promise<void>((left) => {
+            routes["/api/gas"] = async (request) => {
+              const { method } = (await request.clone().json()) as Asked;
+              if (method !== "eth_sendUserOperation") return POST(request);
+              if (isTaken) await POST(request);
+              left();
+              return new Promise<never>(() => {}); // the page never hears of it
+            };
+            app.runFork(confirm(passkey, operation));
+          }),
+      );
+      yield* Effect.promise(() => app.dispose());
+      routes["/api/gas"] = POST;
+    }, Effect.scoped);
+    const back = Effect.scoped(
+      Effect.flatMap(visit, (app) => Effect.promise(() => app.runPromise(follow))),
+    );
+
+    let deposited = 0n;
+    for (const isTaken of [false, true]) {
+      const before = dialogs.length;
+      yield* closed(isTaken);
+      assert.strictEqual(sends(), isTaken ? 2 : 0);
+      assert.deepStrictEqual([...kept.keys()], [`signed:${ada}`]);
+      yield* back;
+      // it went through once, and the passkey was asked once
+      deposited += 3n;
+      assert.strictEqual(yield* Vault(VAULT).balanceOf(ada), deposited);
+      assert.strictEqual(dialogs.length, before + 1);
+      assert.strictEqual(kept.size, 0);
+    }
+    // nothing is kept: nothing is sent
+    const before = sends();
+    yield* back;
+    assert.strictEqual(sends(), before);
+
+    // two that were prepared together: the second is refused, and is not kept
+    const app = yield* visit;
+    const run = <A>(effect: Effect.Effect<A, unknown, Visit>) =>
+      Effect.promise(() => app.runPromise(effect));
+    const [one, two] = yield* run(
+      Effect.all([review(passkey, calls), review(passkey, [Token(USDC).transfer(bob, 1n)])]),
+    );
+    yield* run(confirm(passkey, one.operation));
+    const refused = yield* run(Effect.flip(confirm(passkey, two.operation)));
+    assert.strictEqual((refused as { readonly _tag: string })._tag, "UserOperationRefused");
+    assert.strictEqual(kept.size, 0);
+    assert.strictEqual(yield* Token(USDC).balanceOf(bob), 0n);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );
 

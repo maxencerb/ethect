@@ -122,7 +122,7 @@ Whether the same request may be answered in a moment, by the same node.
 ## Timeout
 
 - **Type:** `Context.Reference<Duration.Input>`
-- **Default:** 30 seconds
+- **Default:** the `timeout` of the transport, and 30 seconds where it has none
 
 How long a node has to answer one request, its body included. A request that runs out of it
 fails with the reason [`Timeout`](/reference/errors/transport-error/#reasons), and over HTTP it
@@ -138,6 +138,13 @@ const trace = (hash: Hash.Hash) =>
     Effect.provideService(Transport.Timeout, "5 minutes"),
   );
 ```
+
+There are two places to say it:
+
+| You want | Write |
+| --- | --- |
+| a page that gives up sooner, or a node that is slow | `timeout` where the node is named: [`Transport.http(url, { timeout: "10 seconds" })`](/reference/transport/http/#less-time-or-more), and the same for `webSocket` and `ipc`. It holds for every request to that node |
+| more or less time for one call, or a part of a program | this reference. It comes before `timeout` |
 
 | Over | The time |
 | --- | --- |
@@ -162,8 +169,9 @@ It is for one request to one node. Tries and nodes add up: for a limit on the wh
   with a `Timeout` of its own leaves in a request of its own.
 - **A batch comes back as a batch.** The calls of one [JSON-RPC batch](/rpc/guides/batching/)
   that the server refused make the same pause, and leave together again.
-- **The question of the chain has the defaults.** The `eth_chainId` that goes with the first
-  request is asked for everyone: the settings of who asks first do not change it.
+- **The question of the chain is nobody's own.** The `eth_chainId` that goes with the first
+  request is asked for everyone: it has the `timeout` of the transport and the default tries,
+  whatever the settings of who asks first.
 - **The failure is the last one.** When the tries end, the program gets it as it is.
 - **A transport given for no chain does none of it.** `Eip1193.layer(provider)`, or a
   `Transport` you provide yourself, sends each request once.
@@ -186,7 +194,7 @@ It is for one request to one node. Tries and nodes add up: for a limit on the wh
     <Request to="node" method="eth_sendRawTransaction">once to each node, then the failure</Request>
   </Phase>
   <Phase when="a node that is silent">
-    <Request to="node" method="eth_call">given up after 30 seconds</Request>
+    <Request to="node" method="eth_call">given up after 30 seconds, or its `timeout`</Request>
     <Case when="another node was given">it is asked</Case>
     <Case when="it is the only one" fails="`TransportError`, reason `Timeout`" />
   </Phase>

@@ -1,0 +1,5 @@
+{
+  "name": "Pay a list",
+  "description": "Pays several people in one transaction of your Safe",
+  "iconPath": "logo.svg"
+}

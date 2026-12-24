@@ -13,7 +13,6 @@ import { SafeApp } from "@ethect/core/safe";
 import { Siwe } from "@ethect/core/siwe";
 import { AnvilNode, TestSafe } from "@ethect/core/testing";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
-import { node } from "../src/node.ts";
 import { Api } from "../src/server/api.ts";
 import { Store } from "../src/server/Store.ts";
 
@@ -67,7 +66,7 @@ const sign = (ask: Ask, fields: Partial<Siwe.Fields> = {}) =>
   });
 
 /** No key needs a node: this one does not answer. */
-const NoNode = Transport.layer(node(anvil, "http://127.0.0.1:1")).pipe(
+const NoNode = Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:1"))).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -215,7 +214,7 @@ layer(NoNode)("a key", (it) => {
   );
 });
 
-layer(Local.chain(anvil, { node }), { excludeTestServices: true })("a contract account", (it) => {
+layer(Local.chain(anvil), { excludeTestServices: true })("a contract account", (it) => {
   it.effect("signs in when its code says that it signed", () =>
     Effect.gen(function* () {
       const ask = yield* start(yield* database);
@@ -288,7 +287,7 @@ layer(Local.chain(anvil, { node }), { excludeTestServices: true })("a contract a
   );
 });
 
-layer(Local.chain(mainnet, { node }), { excludeTestServices: true })("in production", (it) => {
+layer(Local.chain(mainnet), { excludeTestServices: true })("in production", (it) => {
   it.effect("opens one session for one message, with two processes over one file", () =>
     Effect.gen(function* () {
       const { httpUrl } = yield* AnvilNode.AnvilNode;

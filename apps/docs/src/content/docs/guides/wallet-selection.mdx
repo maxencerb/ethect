@@ -117,7 +117,8 @@ that nothing asks for until the app connects to that wallet.
 - **A user may have no wallet installed.** [Coinbase's passkey wallet](/guides/coinbase-wallet/)
   needs none: it opens in a popup. List it after the installed ones.
 - **Wallets on a phone can be in the list too.**
-  [WalletConnect](/guides/walletconnect/#in-a-wallet-picker) adds one entry.
+  [WalletConnect](/guides/walletconnect/#in-a-wallet-picker) adds one entry. See
+  [Every kind of wallet in one list](#every-kind-of-wallet-in-one-list).
 
 ## Connecting
 
@@ -220,6 +221,155 @@ const pickAccounts = Effect.gen(function* () {
 ```
 
 Rabby and Ambire answer this request without asking the user, and Rainbow does not have it.
+
+## Every kind of wallet in one list
+
+A phone, a passkey and the Safe around the page are sources of wallets too.
+[`Wallets.all`](/reference/wallets/#all) puts them in one list. This setup takes the place of
+`ethect.tsx` above, and the picker stays as it is:
+
+<Files>
+```tsx title="setup.tsx" {20-25,31-37}
+import { useEffect, useState } from "react";
+import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { SafeApp } from "@ethect/core/safe";
+import { WalletConnect } from "@ethect/walletconnect";
+
+// What a phone and Coinbase Wallet show of your site.
+const metadata = {
+  name: "Example",
+  description: "An example",
+  url: "https://example.com",
+  icons: ["https://example.com/icon.png"],
+};
+const app = { metadata, chains: [mainnet] } as const;
+
+const Every = Wallets.all(
+  SafeApp.wallets, // the Safe around the page
+  Wallets.browser, // the extensions, or the app the page is open in
+  CoinbaseWallet.wallets, // a passkey, in a popup
+  WalletConnect.wallets, // a phone
+);
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Every),
+  // Below them, so that a component can read what the wallet it asks waits for.
+  Layer.provideMerge(
+    Layer.mergeAll(
+      SafeApp.layer(),
+      CoinbaseWallet.layer(app),
+      WalletConnect.layer({ ...app, projectId: "…" }),
+    ),
+  ),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
+);
+type Services = Layer.Success<typeof App>;
+
+// The same as above from here.
+export const runtime = ManagedRuntime.make(App);
+
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+
+export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    const fiber = runtime.runFork(
+      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
+    );
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [stream]);
+  return value;
+}
+
+export const useWallets = () => useStream(Wallets.changes, []);
+export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+```
+```tsx title="Asking.tsx"
+import type { ReactNode } from "react";
+import type { Wallets } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { WalletConnect } from "@ethect/walletconnect";
+import { run, useStream } from "./setup";
+
+// The one of `qrcode.react`, or any component that draws a QR code.
+declare const QRCodeSVG: (props: { value: string; size?: number }) => ReactNode;
+
+const isPhone = matchMedia("(pointer: coarse)").matches;
+
+export function Asking({ wallet, connecting }: { wallet: Wallets.Wallet; connecting: boolean }) {
+  const code = useStream(WalletConnect.code, undefined);
+  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+
+  // A phone cannot scan its own screen: a link opens the app of a wallet.
+  if (code && isPhone) {
+    return <a href={WalletConnect.link("https://metamask.app.link", code.uri)}>Open MetaMask</a>;
+  }
+  if (code) return <QRCodeSVG value={code.uri} size={256} />;
+  // The browser blocked the popup: it lets one through from a click.
+  if (blocked) return <button onClick={() => void run(blocked.open)}>Open Coinbase Wallet</button>;
+  // The code takes a moment to be made.
+  if (connecting && wallet.id === WalletConnect.id) return <p>One moment…</p>;
+  return <p>Confirm in {wallet.name}</p>;
+}
+```
+</Files>
+
+A dialog for all of them has three things more to do.
+
+**List the wallet around the page alone.** Inside a Safe, or in the browser of a wallet, it is the only
+one that can sign there. It has `host: true`:
+
+```ts
+import type { Wallets } from "@ethect/core";
+
+const toList = (wallets: ReadonlyArray<Wallets.Wallet>) => {
+  const hosts = wallets.filter((wallet) => wallet.host);
+  return hosts.length > 0 ? hosts : wallets;
+};
+```
+
+**Give an icon of your own.** WalletConnect and the passkey come without one. `Wallets.map` changes
+whatever the list shows, a name too:
+
+```ts
+import { Wallets } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+// In the place of `CoinbaseWallet.wallets`.
+const Passkey = CoinbaseWallet.wallets.pipe(
+  Wallets.map((wallet) => ({ ...wallet, icon: "/coinbase.svg" })),
+);
+```
+
+**Say what to do while a wallet is asked.** `Asking.tsx`, the second tab, is shown while the state is
+`connecting`, and beside a button that signs. It draws the code for a phone, and "One moment…" until
+there is one. On a phone, which cannot scan its own screen,
+[`WalletConnect.link`](/walletconnect/wallets/#link) opens the app of a wallet. After a blocked popup, it is a
+button that opens it.
+
+A **Back** button runs [`Connection.cancel`](/reference/connection/connect/#cancel): the code or the popup
+goes, and the list is there again. While another wallet is asked, `replaces` in the
+[state](/reference/connection/state/) is the account to go on showing.
+
+Each kind of wallet is in your build only if you list it. What it adds to a page in React that connects
+extensions, minified and gzipped:
+
+| To list | Adds |
+| --- | --- |
+| the Safe around the page | 4 kB |
+| Coinbase Wallet with a passkey | 6 kB |
+| a phone, by WalletConnect | 40 kB, and 6 kB for `qrcode.react` |
+
+[`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) is the whole page,
+with [a key of the local node](/reference/eip1193/make/#the-accounts-of-a-local-node) for development.
+It runs with no account anywhere: a phone, a popup and a Safe that approve by themselves come with it.
 
 ## A value that follows the chain
 

@@ -5,14 +5,13 @@ import {
   type Call,
   Connection,
   Erc20,
-  Err,
   Signature,
   Signer,
   Tx,
   Wallets,
 } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
-import { type Safe, SafeApp } from "../../src/safe.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { Safe, SafeApp, SafeQueue } from "../../src/safe.ts";
 import { TestSafe, TestWallet } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -21,132 +20,133 @@ import { deploy } from "../harness/deploy.ts";
 import { sendNow } from "../tx/kit.ts";
 import { type Ethect, ethect, eventually, last } from "./ethect.ts";
 
-// The guide `guides/inside-a-safe`, run without React and without a browser: the two layers of its
-// `ethect.tsx`, its `pending.ts`, its `Payroll.tsx` and its `sign-in.ts`, as the page has them. The
-// page around is a `TestSafe` over the anvil of the harness, and `localStorage` is a map.
+// The guide `guides/inside-a-safe`, run without React and without a browser: the layers of its
+// `ethect.tsx`, its `payments.ts`, its `Payroll.tsx` and its `sign-in.ts`, as the page has them. The
+// page around is a `TestSafe` over the anvil of the harness, and Safe's service is its `queue`.
 //
-// Two things differ: `SafeApp.changes` asks every 10 ms, so that a test does not wait 5 seconds for
-// each owner, and `settled` is `Tx.wait`: what it adds is tested with the guide it comes from.
+// One thing differs: what the page asks every minute, or every 5 seconds, is asked every 10 ms.
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 
-const storage = () => {
-  const items = new Map<string, string>();
-  return {
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-    removeItem: (key: string) => void items.delete(key),
-  };
-};
-type Storage = ReturnType<typeof storage>;
+const location = { origin: "https://payroll.example" };
+const app = { name: "Payroll", url: `${location.origin}/safe/` };
 
-// --- `pending.ts` ----------------------------------------------------------------------------
+// --- `payments.ts` ---------------------------------------------------------------------------
 
-const key = (account: Address.Address) => `pending:${account}`;
+const EACH = "10 millis";
 
-const pendings = (localStorage: Storage) => {
-  const settled = (pending: Tx.Pending) =>
-    Tx.wait(pending, { errors: Err.of([]) }).pipe(Effect.tap(forget(pending.from)));
+const isOurs = ({ origin }: Safe.Transaction) =>
+  URL.parse(origin?.url ?? "")?.origin === location.origin;
 
-  const stored = (safe: Address.Address) =>
-    Tx.fromJson(Result.getOrNull(Result.try(() => localStorage.getItem(key(safe)))));
+const waiting = (safe: Address.Address) =>
+  Safe.waiting(safe).pipe(
+    Effect.map((transactions) => transactions.filter(isOurs)),
+    Effect.result,
+    (asked) => Stream.fromEffectSchedule(asked, Schedule.spaced(EACH)),
+    Stream.takeUntil(Result.isSuccess),
+  );
 
-  const keep = (pending: Tx.Pending) =>
-    Effect.ignore(Effect.try(() => localStorage.setItem(key(pending.from), Tx.toJson(pending))));
+const followed = (transaction: Safe.Transaction) =>
+  sentences(Safe.changes(transaction, { interval: EACH }));
 
-  const forget = (safe: Address.Address) =>
-    Effect.ignore(Effect.try(() => localStorage.removeItem(key(safe))));
+const submitted = (pending: Tx.Pending) => sentences(SafeApp.changes(pending, { interval: EACH }));
 
-  const submit = (calls: Calls) => Effect.tap(Tx.submit(calls), keep);
+const sentences = <E extends { readonly message: string }, R>(
+  changes: Stream.Stream<Safe.Status | Safe.Missing, E, R>,
+) =>
+  changes.pipe(
+    Stream.map(sentence),
+    Stream.catch(({ message }) => Stream.make(message)),
+  );
 
-  const sentence = (status: Safe.Status): string => {
-    switch (status._tag) {
-      case "Confirming": {
-        const { confirmedBy, notYet, required } = status;
-        const owners = notYet.map((owner) => Address.checksum(owner)).join(", ");
-        const missing = required - confirmedBy.length;
-        return `${confirmedBy.length} of ${required} signed. ${missing} more needed, from: ${owners}`;
-      }
-      case "Confirmed":
-        return "Signed. An owner has to execute it";
-      case "Executed":
-        return "Paid";
-      case "Failed":
-        return "The payment reverted, and nobody was paid";
-      case "Replaced":
-        return "The owners did something else instead";
+const sentence = (status: Safe.Status | Safe.Missing): string => {
+  switch (status._tag) {
+    case "Confirming": {
+      const { confirmedBy, notYet, required } = status;
+      const owners = notYet.map((owner) => Address.checksum(owner)).join(", ");
+      const missing = required - confirmedBy.length;
+      return `${confirmedBy.length} of ${required} signed. ${missing} more needed, from: ${owners}`;
     }
-  };
-
-  const progress = (pending: Tx.Pending) =>
-    SafeApp.changes(pending, { interval: "10 millis" }).pipe(
-      Stream.map(sentence),
-      Stream.onEnd(forget(pending.from)),
-      Stream.catch(({ message, reason }) =>
-        reason === "Outside" ? Stream.fromEffect(paid(pending)) : Stream.make(message),
-      ),
-    );
-
-  const paid = (pending: Tx.Pending) =>
-    Effect.match(settled(pending), {
-      onSuccess: () => "Paid",
-      onFailure: ({ message }) => message,
-    });
-
-  return { forget, stored, submit, progress };
+    case "Confirmed":
+      return "Signed. An owner has to execute it";
+    case "Executed":
+      return "Paid";
+    case "Failed":
+      return "The payment reverted, and nobody was paid";
+    case "Replaced":
+      return "The owners did something else instead";
+    case "Missing":
+      return "The owners were not asked for this payment";
+  }
 };
 
 // --- the page, loaded ------------------------------------------------------------------------
 
+/** What is around the app: Safe{Wallet}, and the service that keeps what its owners are asked. */
+type Around = Layer.Layer<SafeApp.SafeApp | SafeQueue.SafeQueue>;
+
+const around = (page: TestSafe.TestSafe, queue = page.queue): Around =>
+  Layer.merge(page.layer, queue);
+
+const connected = (renders: ReadonlyArray<Connection.State>) =>
+  eventually(() => last(renders).status === "connected");
+
 /** The app, with this page around it, once it has run the last line of its `ethect.tsx`. */
-const loaded = (
-  around: Layer.Layer<SafeApp.SafeApp>,
-  browser: Layer.Layer<Wallets.Wallets> = Wallets.of([]),
-) =>
+const opened = (page: Around, browser: Layer.Layer<Wallets.Wallets> = Wallets.of([])) =>
   Effect.gen(function* () {
-    const app = yield* ethect(
-      Wallets.all(SafeApp.wallets, browser).pipe(Layer.provideMerge(around)),
-    );
+    const app = yield* ethect(Wallets.all(SafeApp.wallets, browser).pipe(Layer.provideMerge(page)));
     app.fork(Connection.reconnect);
-    const connection = app.useConnection({ status: "disconnected" });
-    return { app, connection };
+    return { app, connection: app.useConnection({ status: "disconnected" }) };
   });
 
-type App = Ethect<SafeApp.SafeApp>;
+/** The same, once the Safe is connected. */
+const loaded = (page: Around) =>
+  Effect.tap(opened(page), ({ connection }) => connected(connection.renders));
 
-/** `Payroll`, mounted: the button, or the sentences. */
-const payroll = (
-  app: App,
-  localStorage: Storage,
-  props: { readonly safe: Address.Address; readonly calls: Calls },
-) => {
-  const { forget, progress, stored, submit } = pendings(localStorage);
-  let pending = Option.getOrUndefined(stored(props.safe));
+type App = Ethect<SafeApp.SafeApp | SafeQueue.SafeQueue>;
+
+/** `Payroll`, mounted. */
+const payroll = (app: App, props: { readonly safe: Address.Address; readonly calls: Calls }) => {
+  const { renders } = app.useStream(waiting(props.safe), undefined);
+  let mine: Tx.Pending | undefined;
   let paying = false;
   let error = "";
   return {
-    /** What it renders: the button, its state and the message under it, or the sentences. */
-    view: () => ({ pending, paying, error }),
+    /** What it renders. */
+    view: () => {
+      const asked = last(renders);
+      if (mine !== undefined) return { mine };
+      if (asked === undefined) return "Asking the Safe…";
+      if (Result.isSuccess(asked) && asked.success.length > 0) return { waiting: asked.success };
+      return { paying, error, unknown: Result.isFailure(asked) ? asked.failure.message : "" };
+    },
     /** A click on the button. */
     pay: Effect.gen(function* () {
       paying = true;
       error = "";
-      const submitted = Effect.match(submit(props.calls), {
-        onSuccess: (value) => void (pending = value),
-        onFailure: ({ message }) => void (error = message),
-      });
-      yield* app.click(submitted);
+      yield* app.click(
+        Effect.match(Tx.submit(props.calls), {
+          onSuccess: (pending) => void (mine = pending),
+          onFailure: ({ message }) => void (error = message),
+        }),
+      );
       paying = false;
     }),
-    /** `Progress`. */
-    show: (pending: Tx.Pending) => app.useStream(progress(pending), "…"),
-    /** A click on "Forget this payment". */
-    forgetIt: Effect.andThen(
-      app.click(forget(props.safe)),
-      Effect.sync(() => (pending = undefined)),
-    ),
+    /** `Progress`, of what was submitted here, or of one that waits. */
+    show: (sentences: ReturnType<typeof submitted> | ReturnType<typeof followed>) =>
+      app.useStream(sentences, "…").renders,
   };
 };
+
+type View = ReturnType<ReturnType<typeof payroll>["view"]>;
+const button = { paying: false, error: "", unknown: "" };
+
+/** The payments it shows, once it has asked. */
+const shown = Effect.fnUntraced(function* (component: { readonly view: () => View }) {
+  yield* eventually(() => component.view() !== "Asking the Safe…");
+  const view = component.view();
+  return typeof view === "object" && "waiting" in view ? view.waiting! : [];
+});
 
 const [bob, carol, dave] = [
   "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -158,24 +158,24 @@ const [bob, carol, dave] = [
   Address.Address,
 ];
 
-const connected = (renders: ReadonlyArray<Connection.State>) =>
-  eventually(() => last(renders).status === "connected");
+/** A Safe of alice, bob and carol with some USDC, where two sign. */
+const team = Effect.gen(function* () {
+  const [alice] = (yield* Eth.accounts()) as [Address.Address];
+  const usdc = yield* deploy(TokenCode);
+  const page = yield* TestSafe.make({ owners: [alice, bob, carol], threshold: 2, app });
+  yield* sendNow(alice, { to: usdc, data: Token.mint(page.address, 1_000n) });
+  const calls = [Erc20(usdc).transfer(carol, 100n), Erc20(usdc).transfer(dave, 200n)];
+  return { page, usdc, props: { safe: page.address, calls } };
+});
 
 anvil("guides/inside-a-safe", (it) => {
-  it.effect("pays the team once its owners have signed, whenever they do", () =>
+  it.effect("shows what waits to the next owner, in their own browser", () =>
     Effect.gen(function* () {
-      const [alice] = (yield* Eth.accounts()) as [Address.Address];
-      const usdc = yield* deploy(TokenCode);
-      const page = yield* TestSafe.make({ owners: [alice, bob, carol], threshold: 2 });
-      yield* sendNow(alice, { to: usdc, data: Token.mint(page.address, 1_000n) });
-      const localStorage = storage();
-      const calls = [Erc20(usdc).transfer(carol, 100n), Erc20(usdc).transfer(dave, 200n)];
-      const props = { safe: page.address, calls };
+      const { page, usdc, props } = yield* team;
 
-      // the first visit: alice pays, and closes the page
+      // alice pays, sees who has to sign, and closes the page
       yield* Effect.gen(function* () {
-        const { app, connection } = yield* loaded(page.layer);
-        yield* connected(connection.renders);
+        const { app, connection } = yield* loaded(around(page));
         assert.deepStrictEqual(last(connection.renders), {
           status: "connected",
           wallet: "safe",
@@ -183,124 +183,130 @@ anvil("guides/inside-a-safe", (it) => {
           chainId: 31337,
           host: true,
         });
-        const component = payroll(app, localStorage, props);
-        assert.isUndefined(component.view().pending);
+        const component = payroll(app, props);
+        assert.deepStrictEqual(yield* shown(component), []);
+        assert.deepStrictEqual(component.view(), button);
         yield* component.pay;
-        const { renders } = component.show(component.view().pending!);
+        const view = component.view();
+        assert.property(view, "mine");
+        const renders = component.show(submitted((view as { mine: Tx.Pending }).mine));
         const owners = [bob, carol].map((owner) => Address.checksum(owner)).join(", ");
         yield* eventually(() => last(renders) === `1 of 2 signed. 1 more needed, from: ${owners}`);
       }).pipe(Effect.scoped);
 
-      // the next day
-      const [waiting] = yield* page.waiting;
-      const { app, connection } = yield* loaded(page.layer);
-      yield* connected(connection.renders);
-      const component = payroll(app, localStorage, props);
-      const { renders } = component.show(component.view().pending!);
+      // the next day, bob opens the app
+      const bobs = page.as(bob);
+      const { app } = yield* loaded(around(bobs));
+      const component = payroll(app, props);
+      const [payment, ...others] = yield* shown(component);
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(payment!.calls.length, 2);
+      const renders = component.show(followed(payment!));
       yield* eventually(() => last(renders).startsWith("1 of 2 signed"));
-      yield* page.confirm(waiting!.safeTxHash, bob);
+      yield* page.confirm(payment!.safeTxHash, bob);
       yield* eventually(() => last(renders) === "Signed. An owner has to execute it");
-      yield* page.execute(waiting!.safeTxHash);
+      yield* page.execute(payment!.safeTxHash);
       yield* eventually(() => last(renders) === "Paid");
       assert.strictEqual(yield* Erc20(usdc).balanceOf(carol), 100n);
       assert.strictEqual(yield* Erc20(usdc).balanceOf(dave), 200n);
+
       // it is over: the next visit has the button again
-      yield* eventually(() => localStorage.getItem(key(page.address)) === null);
+      const next = payroll((yield* loaded(around(bobs))).app, props);
+      assert.deepStrictEqual(yield* shown(next), []);
+      assert.deepStrictEqual(next.view(), button);
+    }),
+  );
+
+  it.effect("shows what this app asked for, and no other", () =>
+    Effect.gen(function* () {
+      const [alice] = (yield* Eth.accounts()) as [Address.Address];
+      const asked = Effect.fnUntraced(function* (of: SafeQueue.Origin) {
+        const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2, app: of });
+        const { app } = yield* loaded(around(page));
+        const component = payroll(app, { safe: page.address, calls: [{ to: bob }] });
+        yield* component.pay;
+        const again = payroll(app, { safe: page.address, calls: [{ to: bob }] });
+        return (yield* shown(again)).length;
+      });
+      assert.strictEqual(yield* asked(app), 1);
+      assert.strictEqual(yield* asked({ name: "Payroll" }), 0);
+      assert.strictEqual(yield* asked({ name: "Payroll", url: "none" }), 0);
+      assert.strictEqual(yield* asked({ name: "P", url: `${location.origin}.other.example` }), 0);
     }),
   );
 
   it.effect("says that the owners did something else", () =>
     Effect.gen(function* () {
-      const [alice] = (yield* Eth.accounts()) as [Address.Address];
-      const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
-      const { app, connection } = yield* loaded(page.layer);
-      yield* connected(connection.renders);
-      const usdc = yield* deploy(TokenCode);
-      const calls = [Erc20(usdc).transfer(carol, 100n)];
-      const component = payroll(app, storage(), { safe: page.address, calls });
+      const { page, props } = yield* team;
+      const { app } = yield* loaded(around(page));
+      const component = payroll(app, props);
       yield* component.pay;
-      const { renders } = component.show(component.view().pending!);
-      const [waiting] = yield* page.waiting;
-      yield* page.reject(waiting!.safeTxHash);
-      yield* eventually(() => last(renders) === "The owners did something else instead");
+      const [payment] = yield* shown(payroll(app, props));
+      const { mine } = component.view() as { readonly mine: Tx.Pending };
+      const here = component.show(submitted(mine));
+      const there = component.show(followed(payment!));
+      yield* page.reject(payment!.safeTxHash);
+      yield* eventually(() => last(here) === "The owners did something else instead");
+      // the node says it alone: once no reorg can bring the payment back
+      yield* Anvil.mine(10);
+      yield* eventually(() => last(there) === "The owners did something else instead");
     }),
   );
 
   it.effect("says why a payment was not made, and has the button again", () =>
     Effect.gen(function* () {
-      const page = yield* TestSafe.make();
-      const { app, connection } = yield* loaded(page.layer);
-      yield* connected(connection.renders);
-      const calls = [Erc20(yield* deploy(TokenCode)).transfer(carol, 100n)];
-      const component = payroll(app, storage(), { safe: page.address, calls });
+      const { page, props } = yield* team;
+      const { app } = yield* loaded(around(page));
+      const component = payroll(app, props);
+      yield* shown(component);
       yield* page.leaveNext;
       const paying = yield* Effect.forkChild(component.pay, { startImmediately: true });
-      assert.deepInclude(component.view(), { paying: true, error: "" });
+      assert.deepStrictEqual(component.view(), { ...button, paying: true });
       yield* page.close;
       yield* Fiber.join(paying);
-      const { error, ...view } = component.view();
-      assert.deepStrictEqual(view, { pending: undefined, paying: false });
-      assert.include(error, "The user refused");
+      const view = component.view();
+      assert.deepInclude(view, { paying: false });
+      assert.include((view as typeof button).error, "The user refused");
     }),
   );
 
-  it.effect("loses nothing but the memory of it when the browser blocks the storage", () =>
+  it.effect("says that the queue is away, pays all the same, and finds it when it is back", () =>
     Effect.gen(function* () {
-      const blocked = () => {
-        throw new Error("Access is denied for this document");
-      };
-      const localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
-      const usdc = yield* deploy(TokenCode);
-      const [alice] = (yield* Eth.accounts()) as [Address.Address];
-      const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
-      yield* sendNow(alice, { to: usdc, data: Token.mint(page.address, 1_000n) });
-      const { app, connection } = yield* loaded(page.layer);
-      yield* connected(connection.renders);
-      const calls = [Erc20(usdc).transfer(carol, 100n)];
-      const component = payroll(app, localStorage, { safe: page.address, calls });
-      assert.isUndefined(component.view().pending);
+      const { page, props } = yield* team;
+      let isAway = true;
+      const away = new SafeQueue.Error({ reason: "Unavailable", message: "No answer" });
+      const queue = Layer.effect(SafeQueue.SafeQueue)(
+        Effect.map(SafeQueue.SafeQueue, (queue) => ({
+          ...queue,
+          waiting: (of) => Effect.suspend(() => (isAway ? Effect.fail(away) : queue.waiting(of))),
+        })),
+      ).pipe(Layer.provide(page.queue));
+      const { app } = yield* loaded(around(page, queue));
+      const component = payroll(app, props);
+      assert.deepStrictEqual(yield* shown(component), []);
+      assert.deepStrictEqual(component.view(), { ...button, unknown: "No answer" });
       yield* component.pay;
-      assert.strictEqual(component.view().error, "");
-      const { renders } = component.show(component.view().pending!);
-      const [waiting] = yield* page.waiting;
-      yield* page.confirm(waiting!.safeTxHash, bob);
-      yield* page.execute(waiting!.safeTxHash);
-      yield* eventually(() => last(renders) === "Paid");
-      yield* component.forgetIt;
-      assert.isUndefined(component.view().pending);
-    }),
-  );
-
-  it.effect("says that it is paid, when the visitor of a Safe pays with another wallet", () =>
-    Effect.gen(function* () {
-      const usdc = yield* deploy(TokenCode);
-      const [alice] = (yield* Eth.accounts()) as [Address.Address];
-      yield* sendNow(alice, { to: usdc, data: Token.mint(alice, 1_000n) });
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
-      const { app, connection } = yield* loaded(page.layer, Wallets.of([wallet.wallet]));
-      yield* connected(connection.renders);
-      yield* app.click(Connection.connect(wallet.wallet));
-      const localStorage = storage();
-      const calls = [Erc20(usdc).transfer(carol, 100n), Erc20(usdc).transfer(dave, 200n)];
-      const component = payroll(app, localStorage, { safe: alice, calls });
-      yield* component.pay;
-      const { renders } = component.show(component.view().pending!);
-      yield* eventually(() => last(renders) === "Paid");
-      assert.deepStrictEqual(renders, ["…", "Paid"]);
-      assert.deepStrictEqual(yield* page.waiting, []);
-      assert.isNull(localStorage.getItem(key(alice)));
+      // Safe{Wallet} says where it stands
+      const { mine } = component.view() as { readonly mine: Tx.Pending };
+      const renders = component.show(submitted(mine));
+      yield* eventually(() => last(renders).startsWith("1 of 2 signed"));
+      // another owner has the page open since before
+      const other = payroll(app, props);
+      yield* eventually(() => typeof other.view() === "object");
+      isAway = false;
+      yield* eventually(() => "waiting" in (other.view() as object));
     }),
   );
 
   it.effect("is the same app in a tab of its own", () =>
     Effect.gen(function* () {
-      const usdc = yield* deploy(TokenCode);
       const [alice] = (yield* Eth.accounts()) as [Address.Address];
-      yield* sendNow(alice, { to: usdc, data: Token.mint(alice, 1_000n) });
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       // a test runs in no frame: this is `SafeApp.layer()` in a tab
-      const { app } = yield* loaded(SafeApp.layer(), Wallets.of([wallet.wallet]));
+      const { app, connection } = yield* opened(
+        Layer.merge(SafeApp.layer(), SafeQueue.memory),
+        Wallets.of([wallet.wallet]),
+      );
       const wallets = app.useWallets();
       yield* eventually(() => last(wallets.renders).length > 0);
       assert.deepStrictEqual(
@@ -308,14 +314,8 @@ anvil("guides/inside-a-safe", (it) => {
         [wallet.wallet.id],
       );
       yield* app.click(Connection.connect(wallet.wallet));
-      const calls = [Erc20(usdc).transfer(carol, 100n), Erc20(usdc).transfer(dave, 200n)];
-      const localStorage = storage();
-      const component = payroll(app, localStorage, { safe: alice, calls });
-      yield* component.pay;
-      const { renders } = component.show(component.view().pending!);
-      yield* eventually(() => last(renders) === "Paid");
-      assert.deepStrictEqual(renders, ["…", "Paid"]);
-      assert.isNull(localStorage.getItem(key(alice)));
+      yield* connected(connection.renders);
+      assert.isTrue(Exit.isSuccess(yield* app.click(Tx.send({ to: bob, value: 1n }))));
     }),
   );
 
@@ -336,8 +336,7 @@ anvil("guides/inside-a-safe", (it) => {
       const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
       // alice signs, and closes the page before bob has
       const [asked] = yield* Effect.gen(function* () {
-        const { app, connection } = yield* loaded(page.layer);
-        yield* connected(connection.renders);
+        const { app } = yield* loaded(around(page));
         app.fork(Signer.signMessage(message));
         return yield* page.messages.pipe(
           Effect.repeat({
@@ -348,8 +347,7 @@ anvil("guides/inside-a-safe", (it) => {
       }).pipe(Effect.scoped);
       yield* page.confirm(asked!.id, bob);
 
-      const { app, connection } = yield* loaded(page.layer);
-      yield* connected(connection.renders);
+      const { app } = yield* loaded(around(page));
       yield* page.refuseNext; // a prompt would fail
       const found = yield* app.click(signIn(message));
       const signature = Exit.isSuccess(found) ? found.value : "0x";

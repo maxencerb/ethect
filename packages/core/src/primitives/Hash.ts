@@ -2,7 +2,8 @@
  * 32-byte hashes (blocks, transactions, storage roots, topics) and Keccak-256.
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
+import { typed } from "../internal/quoted.ts";
 import * as Hex from "./Hex.ts";
 
 /** A 32-byte hash as hex. */
@@ -13,6 +14,27 @@ export interface schema extends Hex.schema {}
 
 /** Schema for a 32-byte hash. It decodes to lowercase, so hashes compare with `===`. */
 export const schema: schema = Hex.sized(32);
+
+/**
+ * Whether `u` is a 32-byte hash, in any case. A hash is compared in lowercase: {@link make}
+ * turns what passes into one.
+ */
+export const isHash = (u: unknown): u is Hash => Hex.isHex(u) && u.length === 66;
+
+/** Pure variant of {@link make}, for callers that compose `Result`s. */
+export const makeResult = (value: string): Result.Result<Hash, Hex.InvalidHexError> =>
+  isHash(value)
+    ? Result.succeed(value.toLowerCase() as Hash)
+    : Result.fail(
+        new Hex.InvalidHexError({
+          value,
+          message: `Expected a 0x-prefixed 32-byte hash, got ${typed(value)}`,
+        }),
+      );
+
+/** Validates a hash, one that a person pasted for example, and gives it in lowercase. */
+export const make = (value: string): Effect.Effect<Hash, Hex.InvalidHexError> =>
+  Effect.fromResult(makeResult(value));
 
 /**
  * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes. Those of a hex

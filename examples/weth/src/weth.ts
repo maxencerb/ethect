@@ -2,6 +2,7 @@ import { Effect, Schedule, Stream } from "effect";
 import {
   Abi,
   Address,
+  Amount,
   Block,
   Call,
   Connection,
@@ -11,7 +12,6 @@ import {
   Transport,
   Tx,
 } from "@ethect/core";
-import { show } from "./amounts.ts";
 
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 
@@ -37,7 +37,10 @@ export interface Holdings {
 
 /** The connected account and its balances, at each block. */
 export const holdings = Connection.changes.pipe(
-  Stream.map((state) => (state.status === "connected" ? state.accounts[0] : undefined)),
+  Stream.map((state) =>
+    // At a visit, the account of the last one is there before its wallet answers.
+    state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined,
+  ),
   Stream.changes, // a wallet that changes chain keeps its account
   Stream.switchMap((account): ReturnType<typeof follow> => {
     if (account === undefined) return Stream.succeed({ isOffline: false });
@@ -74,7 +77,7 @@ const send = <A, E>(call: Call.Call<A, E>, say: (text: string) => void) =>
     say("Sent. Waiting for its block…");
     yield* Tx.wait(pending).pipe(
       Effect.retry({
-        while: (error) => !Tx.isOutcome(error),
+        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
         schedule: Schedule.spaced("3 seconds"),
       }),
     );
@@ -83,15 +86,15 @@ const send = <A, E>(call: Call.Call<A, E>, say: (text: string) => void) =>
 export const wrap = (amount: bigint, say: (text: string) => void) =>
   Effect.gen(function* () {
     const { ether } = yield* balancesOf(yield* Signer.address);
-    if (amount > ether) return `You hold ${show(ether, DECIMALS)} ether only`;
+    if (amount > ether) return `You hold ${Amount.format(ether, DECIMALS)} ether only`;
     yield* send(Weth(WETH).deposit().pipe(Tx.value(amount)), say);
-    return `Wrapped ${show(amount, DECIMALS)} ether`;
+    return `Wrapped ${Amount.format(amount, DECIMALS)} ether`;
   });
 
 export const unwrap = (amount: bigint, say: (text: string) => void) =>
   Effect.gen(function* () {
     const { weth } = yield* balancesOf(yield* Signer.address);
-    if (amount > weth) return `You hold ${show(weth, DECIMALS)} wrapped ether only`;
+    if (amount > weth) return `You hold ${Amount.format(weth, DECIMALS)} wrapped ether only`;
     yield* send(Weth(WETH).withdraw(amount), say);
-    return `Unwrapped ${show(amount, DECIMALS)} ether`;
+    return `Unwrapped ${Amount.format(amount, DECIMALS)} ether`;
   });

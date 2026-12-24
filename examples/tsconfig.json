@@ -21,7 +21,9 @@
     "skipLibCheck": true,
     "paths": {
       "@ethect/core": ["../packages/core/src/index.ts"],
-      "@ethect/core/*": ["../packages/core/src/*.ts"]
+      "@ethect/core/*": ["../packages/core/src/*.ts"],
+      "@ethect/walletconnect": ["../packages/walletconnect/src/index.ts"],
+      "@ethect/walletconnect/*": ["../packages/walletconnect/src/*.ts"]
     }
   },
   "files": []

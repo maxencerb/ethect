@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Stream } from "effect";
+import { DateTime, Duration, Effect, Fiber, Stream } from "effect";
 import { createPublicClient, custom, encodeFunctionData, parseAbi } from "viem";
 import { base as viemBase } from "viem/chains";
 import { buildProveWithdrawal } from "viem/op-stack";
@@ -29,6 +29,7 @@ import {
   impersonating,
   recorded,
   proven,
+  settled,
   START,
   started,
   statusOf,
@@ -76,16 +77,8 @@ const guardianOf = (chain: typeof base) =>
     };
   }).pipe(Transport.on(mainnet));
 
-/** The first slot of a game: when it was made, when it ended, then what came out of it. */
-const FIRST = `0x${"00".repeat(32)}` as const;
-
-/** Writes the end of a game: 1 for a false claim, and 2 for a true one. */
-const settled = (game: Address.Address, status: 1 | 2, when: bigint) =>
-  Effect.gen(function* () {
-    const slot = BigInt(yield* Eth.getStorageAt(game, FIRST, "latest"));
-    const ended = slot | (BigInt(status) << 128n) | (when << 64n);
-    yield* Anvil.setStorageAt(game, FIRST, `0x${ended.toString(16).padStart(64, "0")}`);
-  }).pipe(Transport.on(mainnet));
+/** 32 bytes of zeros. */
+const ZEROS = `0x${"00".repeat(32)}` as const;
 
 const seconds = (moment: DateTime.Utc | undefined) =>
   moment === undefined ? undefined : BigInt(DateTime.toEpochMillis(moment)) / 1000n;
@@ -106,6 +99,9 @@ recorded(
   "a withdrawal of OP Mainnet: proved with a game about a time, and finalised seven days later",
   Effect.gen(function* () {
     const withdrawal = yield* started(optimism, ON_OPTIMISM);
+    const owner = "0xe049a640a4c62093dd77084a4b0901fece52ff9d" as Address.Address;
+    const ether = { from: owner, to: owner, amount: 150_706_268_649_742_632n };
+    assert.deepStrictEqual(Withdrawal.describe(withdrawal), { _tag: "Ether", ...ether });
     const games = gamesOf(yield* statusOf(withdrawal));
     const [first] = games;
     assert.strictEqual(first.type, 9);
@@ -138,10 +134,13 @@ recorded(
     const until = resolved.until!;
     assert.isAbove(Number(until), Number(START + 7n * DAY));
     yield* at(until - 1n);
-    assert.strictEqual((yield* statusOf(withdrawal))._tag, "ChallengePeriod");
+    const early = waitOf(yield* statusOf(withdrawal));
+    // a second is left, on the clock of the chain
+    assert.strictEqual(early.until! - seconds(early.readAt)!, 1n);
     yield* at(until);
     const ready = yield* statusOf(withdrawal);
     assert(ready._tag === "ReadyToFinalize");
+    assert.strictEqual(seconds(ready.readAt), until);
     assert.strictEqual(ready.proof.submitter, alice.address);
 
     // anyone finalises it, with the proof of Alice: what it carries goes to who it is for
@@ -154,7 +153,9 @@ recorded(
       })),
       [{ withdrawalHash: withdrawal.hash, success: true }],
     );
-    assert.deepStrictEqual(yield* statusOf(withdrawal), { _tag: "Finalized" });
+    const over = yield* statusOf(withdrawal);
+    assert.strictEqual(over._tag, "Finalized");
+    assert.isAtLeast(Number(seconds(over.readAt)), Number(until));
 
     const again = yield* Effect.flip(Tx.send(finalize).pipe(Transport.on(mainnet)));
     assert(again._tag === "TxReverted");
@@ -169,6 +170,15 @@ recorded(
   "a withdrawal of Base: the game that ends first is in front, and its end is what is waited for",
   Effect.gen(function* () {
     const withdrawal = yield* started(base, ON_BASE);
+    // UNI, by its address on Base and the one it has on Ethereum
+    assert.deepStrictEqual(Withdrawal.describe(withdrawal), {
+      _tag: "Token",
+      token: "0xc3de830ea07524a0761646a6a4e4be0e114a3c83" as Address.Address,
+      remoteToken: "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984" as Address.Address,
+      from: "0xff77c0ed0b6b13a20446969107e5867abc46f53a" as Address.Address,
+      to: "0x000000000000000000000000000000000000dead" as Address.Address,
+      amount: 2_000n * 10n ** 18n,
+    });
     const games = gamesOf(yield* statusOf(withdrawal));
     const [first] = games;
     assert.strictEqual(first.type, 621);
@@ -257,6 +267,9 @@ recorded(
       left.map(({ address }) => address),
       games.slice(1).map(({ address }) => address),
     );
+    const refused = yield* statusOf(withdrawal);
+    assert(refused._tag === "ReadyToProve");
+    assert.deepInclude(refused.refused, { submitter: alice.address, game: games[0].address });
     yield* proven(withdrawal, left);
     const again = waitOf(yield* statusOf(withdrawal));
     assert.strictEqual(again.proof.game, left[0].address);
@@ -324,7 +337,7 @@ recorded(
     const games = gamesOf(yield* statusOf(withdrawal));
     const { guardian, superchain } = yield* guardianOf(optimism);
     yield* impersonating(mainnet, guardian, Config(superchain).pause(Address.zero));
-    assert.deepStrictEqual(yield* statusOf(withdrawal), { _tag: "Paused" });
+    assert.strictEqual((yield* statusOf(withdrawal))._tag, "Paused");
     const refused = yield* Effect.flip(proven(withdrawal, games));
     assert(refused._tag === "TxReverted");
     assert.strictEqual(
@@ -392,6 +405,21 @@ recorded(
 );
 
 recorded(
+  "the delays are those the status says of a withdrawal proved at once",
+  Effect.gen(function* () {
+    const delaysOf = (chain: typeof base) =>
+      Effect.map(Withdrawal.delays(chain).pipe(Transport.on(mainnet)), ({ afterProof }) =>
+        afterProof === undefined ? undefined : Duration.toSeconds(afterProof),
+      );
+    // the age of the proof on OP Mainnet, and the clock of the game on Base
+    assert.strictEqual(yield* delaysOf(optimism), Number(7n * DAY) + 1);
+    assert.strictEqual(yield* delaysOf(base), Number(5n * DAY) + 1);
+    const elsewhere = yield* Effect.flip(Withdrawal.delays(base).pipe(Transport.on(base)));
+    assert.strictEqual(elsewhere._tag, "TransportUnknownChain");
+  }),
+);
+
+recorded(
   "a portal older than the games fails with Unsupported, and a finalised withdrawal there is still told",
   Effect.gen(function* () {
     const withdrawal = yield* started(base, ON_BASE);
@@ -405,6 +433,9 @@ recorded(
     assert(error._tag === "WithdrawalUnsupported");
     assert.strictEqual(error.portal, portal);
     assert.include(error.message, portal);
+    const old = { ...base, opStack: { ...base.opStack, portal } };
+    const unsaid = yield* Withdrawal.delays(old).pipe(Transport.on(mainnet), Effect.flip);
+    assert.strictEqual(unsaid._tag, "WithdrawalUnsupported");
     // PUSH1 1 PUSH0 MSTORE PUSH1 20 PUSH0 RETURN: true to everything
     yield* Anvil.setCode(portal, "0x60015f5260205ff3").pipe(Transport.on(mainnet));
     assert.strictEqual((yield* statusOf({ ...withdrawal, portal }))._tag, "Finalized");
@@ -452,6 +483,7 @@ recorded(
           ...inner,
           request: (method, params) => {
             if (method === "eth_chainId") return Effect.succeed("0x2105");
+            if (method === "eth_getStorageAt") return Effect.succeed(ZEROS);
             const answer = inner.request(method, params);
             return method === "eth_getProof"
               ? Effect.map(answer, (proof) => change(proof as Wire))
@@ -469,7 +501,7 @@ recorded(
     const { hash, stateRoot } = (yield* Eth.getBlockByNumber(game.at.number, false).pipe(
       Transport.on(base),
     ))!;
-    const claim = [FIRST, stateRoot, other.root, hash!].map((word) => word.slice(2)).join("");
+    const claim = [ZEROS, stateRoot, other.root, hash!].map((word) => word.slice(2)).join("");
     const lie = { ...game, root: Hash.keccak256(Bytes.fromDigits(claim)) };
     const without = answering((proof) => ({
       ...slotsOf(proof, { value: "0x1", proof: other.prove("0".repeat(64)) }),
@@ -478,7 +510,7 @@ recorded(
     const none = yield* Effect.flip(
       Withdrawal.prove(withdrawal, [lie]).pipe(without, Transport.on(base)),
     );
-    assert.strictEqual(none._tag, "WithdrawalNoGame");
+    assert.strictEqual(none._tag, "WithdrawalUndone");
 
     // the storage of the game, and a proof that does not hold there
     const short = answering((proof) =>
@@ -492,8 +524,9 @@ recorded(
     assert.include(cut.message, "does not hold: it stops before its end");
     // it is said whatever the other games fail with, and stops nothing when one of them is right
     const elsewhere = { ...game, at: { _tag: "Block", number: 1n } as const };
+    const refuted = { ...game, root: `0x${"de".repeat(32)}` as Hash.Hash };
     for (const games of [
-      [game, lie],
+      [game, refuted],
       [game, elsewhere],
       [elsewhere, game],
     ] as const) {

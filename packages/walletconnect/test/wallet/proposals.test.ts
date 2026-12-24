@@ -60,6 +60,65 @@ describe("a code", () => {
     }),
   );
 
+  /** A wallet whose relay has nothing to listen with, until it is back. */
+  const cut = Effect.gen(function* () {
+    const relay = yield* memory;
+    const back = yield* Deferred.make<void>();
+    const late: typeof relay = {
+      ...relay,
+      subscribe: (topic, receive) =>
+        Effect.andThen(Deferred.await(back), relay.subscribe(topic, receive)),
+    };
+    const store = yield* App.store;
+    const wallet = yield* Phone.open(late, store);
+    return { back: Deferred.succeed(back, undefined), relay, store, wallet };
+  });
+
+  it.effect("is not blamed for a relay that is away, and is good once it is back", () =>
+    Effect.gen(function* () {
+      const { back, relay, store, wallet } = yield* cut;
+      const { uri } = yield* Dapp.show(relay);
+      const first = yield* Effect.forkChild(Effect.exit(wallet.pair(uri)));
+      yield* TestClock.adjust("5 seconds");
+      const second = yield* Effect.forkChild(Effect.exit(wallet.pair(uri)));
+      yield* TestClock.adjust("4 seconds");
+      assert.isUndefined(first.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      for (const pairing of [first, second]) {
+        const error = refusalOf(yield* Fiber.join(pairing));
+        assert.strictEqual(error._tag, "RelayError");
+        assert.strictEqual(error.reason, "Unreachable");
+        assert.notInclude(error.message, "new code");
+      }
+      assert.deepStrictEqual(
+        (yield* store.keys).filter((key) => key.includes("/code/")),
+        [],
+      );
+      yield* back;
+      yield* wallet.pair(uri);
+      assert.deepStrictEqual((yield* Phone.next(wallet.proposals)).app, App.metadata);
+    }),
+  );
+
+  it.effect("gives its app ten seconds from when the relay listens", () =>
+    Effect.gen(function* () {
+      const { back, wallet } = yield* cut;
+      const { uri } = yield* Dapp.show(yield* memory);
+      const first = yield* Effect.forkChild(Effect.exit(wallet.pair(uri)));
+      yield* TestClock.adjust("5 seconds");
+      const second = yield* Effect.forkChild(Effect.exit(wallet.pair(uri)));
+      yield* TestClock.adjust("4 seconds");
+      yield* back;
+      // ten seconds after the second reading, and seven after the relay is there
+      yield* TestClock.adjust("7 seconds");
+      assert.isUndefined(first.pollUnsafe());
+      assert.isUndefined(second.pollUnsafe());
+      yield* TestClock.adjust("3 seconds");
+      assert.strictEqual(refusalOf(yield* Fiber.join(first)).reason, "NoAnswer");
+      assert.strictEqual(refusalOf(yield* Fiber.join(second)).reason, "NoAnswer");
+    }),
+  );
+
   it.effect("that is no code, or an old one, is refused without a word to the relay", () =>
     Effect.gen(function* () {
       const { published, relay, wallet } = yield* setUp;

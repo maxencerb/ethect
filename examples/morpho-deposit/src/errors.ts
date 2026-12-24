@@ -1,6 +1,5 @@
 import type { Call, Signer, Transport, Tx } from "@ethect/core";
 import type { ContractError } from "./contracts.ts";
-import { isUnknown } from "./pending.ts";
 
 /** What an action of the page fails with. */
 export type Failure =
@@ -35,9 +34,6 @@ const reverted = (reason: Tx.Reverted<ContractError>["reason"]): string => {
 
 /** A failure, for the person in front of the page. */
 export const inWords = (error: Failure): string => {
-  if (isUnknown(error)) {
-    return "This wallet does not know the transaction. Connect the one that signed it";
-  }
   switch (error._tag) {
     case "SignerRejected":
       return "You refused in your wallet. Nothing was moved";
@@ -46,7 +42,9 @@ export const inWords = (error: Failure): string => {
     case "TxDropped":
       return "You replaced the transaction in your wallet. Nothing was moved";
     case "TxLost":
-      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
+      return error.reason === "unknownBatch"
+        ? "This wallet does not know the transaction. Connect the one that signed it"
+        : "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "SignerError":
       switch (error.reason) {
         case "ChainMismatch":
@@ -56,11 +54,12 @@ export const inWords = (error: Failure): string => {
           return "Connect a wallet first";
         case "Unauthorized":
           return "Your wallet is on another account now. Try again";
+        case "InsufficientFunds":
+          return "You need some ether to pay for the gas";
+        case "RequestPending":
+          return "Your wallet has a request open. Answer it there, then try again";
         default:
-          // Until the library has a reason for it: most wallets say these words.
-          return /insufficient funds/i.test(error.message)
-            ? "You need some ether to pay for the gas"
-            : `Your wallet could not do it: ${error.message}`;
+          return `Your wallet could not do it: ${error.message}`;
       }
     case "TxNoContract":
       return "This does not exist on the network you are on. Nothing was sent";

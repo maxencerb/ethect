@@ -1,10 +1,13 @@
 import { Effect, Fiber } from "effect";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Address, Connection, type Signer } from "@ethect/core";
+import { Address, Connection, type Signer, Wallets } from "@ethect/core";
 import type { Siwe } from "@ethect/core/siwe";
-import { run, type Services, useConnection, useWallets } from "./ethect.ts";
+import { run, type Services } from "./ethect.ts";
+import { useStream } from "./hooks.ts";
 import * as Server from "./session.ts";
 import type { Session } from "./shared.ts";
+
+const remembered = Connection.fromCookie(document.cookie);
 
 type Failure = Server.ServerError | Siwe.Malformed | Signer.Rejected | Signer.Error;
 
@@ -54,7 +57,7 @@ function useSession() {
 }
 
 export function App() {
-  const connection = useConnection();
+  const connection = useStream<Connection.State>(Connection.changes, remembered);
   const account = connection.status === "connected" ? connection.accounts[0] : undefined;
   const { session, status, busy, act, cancel } = useSession();
 
@@ -90,7 +93,7 @@ const ASKING = "Confirm in your wallet…";
 /** The wallets, or one button when a wallet is connected and has not signed. */
 function SignIn(props: { connection: Connection.State; busy: boolean; act: Act }) {
   const { connection, busy, act } = props;
-  const wallets = useWallets();
+  const wallets = useStream(Wallets.changes, []);
   if (connection.status === "connected") {
     return (
       <div className="wallets">

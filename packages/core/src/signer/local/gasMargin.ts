@@ -28,7 +28,7 @@ export const GasMargin: Context.Reference<number> = Context.Reference<number>(
 const TRANSFER = 21_000n;
 
 /** The most gas one transaction may ask for on Ethereum, since Osaka (EIP-7825). */
-const TRANSACTION = 2n ** 24n;
+export const TRANSACTION = 2n ** 24n;
 
 /** A margin is counted in parts of ten thousand. */
 const WHOLE = 10_000n;

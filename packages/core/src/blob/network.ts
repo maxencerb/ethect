@@ -64,8 +64,9 @@ export const detach = (
       Rlp.decode((yield* bytesOf(raw)).subarray(1)),
       ({ message }) => new BlobError({ reason: "InvalidBytes", message }),
     );
-    const [body, version, blobs, commitments, proofs, ...rest] = isBytes(list) ? [] : list;
-    if (body === undefined || isBytes(body)) {
+    const signed = Parse.alone(list);
+    const [, version, blobs, commitments, proofs, ...rest] = isBytes(list) ? [] : list;
+    if (signed === undefined) {
       return yield* failed("InvalidBytes", "The transaction is alone: no blobs are beside it");
     }
     if (version === undefined) {
@@ -86,7 +87,6 @@ export const detach = (
         `What is beside the transaction is not of the form ${VERSION}, the only one that is read: ${quoted(Hex.fromBytes(version))}`,
       );
     }
-    const signed = Rlp.encode(body, Uint8Array.of(ENVELOPE));
     const sidecar = new Sidecar({
       blobs: hexes(blobs!),
       commitments: hexes(commitments!),

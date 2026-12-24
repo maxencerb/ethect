@@ -228,7 +228,7 @@ export const payout = (db: Payouts, id: string, call: Call.Call<unknown>) =>
         // "already known", or "nonce too low" once mined: the wait says which
         Effect.catchTag("RpcError", (error) => Effect.logDebug(error.message)),
       );
-      return signed.hash;
+      return Tx.fromSigned(signed);
     });
     return yield* Tx.wait(yield* db.locked(send));
   });
@@ -238,8 +238,8 @@ export const payout = (db: Payouts, id: string, call: Call.Call<unknown>) =>
   payouts signed at the same moment would carry the same one, and only one would be mined.
 - **`save` ends before the send starts.** A crash between the two leaves bytes that were never sent,
   and the next run sends them.
-- **A `TxLost` is for a person.** Something else took the nonce, or the node refuses the bytes. Look
-  at the account before you delete the row.
+- **A `TxDropped` or a `TxLost` is for a person.** Something else took the nonce, or the node refuses
+  the bytes. Look at the account before you delete the row.
 
 With one process and no crash to survive, [`Tx.send`](/reference/tx/send/) is enough: the signer
 [never uses a nonce again on a guess](/reference/signer/nonces/#what-the-node-answered). For several

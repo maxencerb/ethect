@@ -31,10 +31,16 @@ export const deposit = (to: Address.Address, value: bigint) =>
 | [`Deposit.ether(chain, options)`](#ether) | function | The call that deposits ether, or that makes a call on the L2. |
 | [`Deposit.erc20(chain, options)`](#erc20) | function | The call that deposits a token. |
 | [`Deposit.of(chain, receipt)`](#of) | function | The transactions of the L2 a receipt creates. |
+| [`Deposit.describe(chain, receipt)`](#describe) | function | What each deposit of a receipt moves. |
+| [`Deposit.transactions(chain, receipt)`](#transactions) | function | The same transactions in full. |
 | [`Deposit.wait(deposits, options?)`](#wait) | function | Waits for them on the L2. |
+| [`Deposit.retry(undelivered)`](#retry) | function | The call that asks again for what the L2 did not give. |
 | [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
 | [`Deposit.Message`](#a-call-on-the-l2) | type | The options of a call to make on the L2. |
 | [`Deposit.Token`](#erc20) | type | The options of a deposit of a token. |
+| [`Deposit.Moved`](#describe) | type | Ether, a token or a message. |
+| [`Deposit.Transaction`](#transactions) | type | A transaction of the L2 that comes from a deposit. |
+| [`Deposit.Retry`](#retry) | type | The call of a retry, and the fields to send it with. |
 | [`Deposit.Missing`](#errors), [`Deposit.Undelivered`](#errors) | error | What `wait` fails with. |
 
 ## ether
@@ -124,6 +130,79 @@ export const resume = Effect.gen(function* () {
 A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) fails with
 `DepositMissing`.
 
+## describe
+
+- **Type:** `(chain: Chain.OpStack, from: { logs }) => ReadonlyArray<Deposit.Moved>`
+
+What each deposit of a receipt moves, in the order of the hashes of [`of`](#of). No node is asked.
+With it a page shows a deposit that was started on another device, from its hash alone:
+
+```ts {9}
+import { Effect } from "effect";
+import { type Hash, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const find = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.wait(hash);
+    return { moved: Deposit.describe(base, receipt), deposits: Deposit.of(base, receipt) };
+  }).pipe(Transport.on(mainnet));
+```
+
+A `Moved` is one of three, told apart by `_tag`.
+
+| `_tag` | Fields | Is |
+| --- | --- | --- |
+| `"Ether"` | `from`, `to`, `amount` | ether, sent at once or over the bridge |
+| `"Token"` | `token`, `remoteToken`, `from`, `to`, `amount` | a token of the standard bridge. `token` is the one that leaves Ethereum, and `remoteToken` the one that arrives on the L2 |
+| `"Message"` | `from`, `to`, `value`, `data` | a call on the L2, with the ether that crosses with it. `to` is absent when it creates a contract. A token with a bridge of its own is one |
+
+A message sent with the messenger of Ethereum has for `from` the address of that messenger on the L2,
+and for `to` the messenger there: its own sender and target are in `data`, unlike what
+[`Withdrawal.describe`](/reference/op-stack/withdrawal/#describe) gives.
+
+A token is what the bridge of the chain wrote in its events. So a deposit that only looks like one
+of the bridge is a `Message`: the L2 refuses it. Compare `token` and `remoteToken` with the tokens
+you know before you show a name, since the sender chose both.
+
+## transactions
+
+- **Type:** `(chain: Chain.OpStack, from: { logs }) => ReadonlyArray<Deposit.Transaction>`
+
+The transactions of [`of`](#of) in full, in the same order. They are what the node of the L2 gives
+once they are there. No node is asked.
+
+An L2 derives them itself, so a page rarely needs them. A local chain that plays the L2 does. It is
+given the bytes, as an anvil started with `--network optimism` takes them:
+
+```ts {8-10}
+import { Effect } from "effect";
+import type { Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+import { Eth } from "@ethect/core/rpc";
+
+/** Has a local Base take the deposits of a receipt of a local Ethereum. */
+export const carry = (receipt: Tx.Receipt) =>
+  Effect.forEach(Deposit.transactions(base, receipt), ({ serialized }) =>
+    Eth.sendRawTransaction(serialized),
+  );
+```
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `type` | `"0x7e"` | the type of a deposit |
+| `hash` | [`Hash`](/reference/primitives/hash/) | its hash on the L2 |
+| `sourceHash` | `Hash` | what tells it from any other deposit, made of the block of Ethereum and the place of its log |
+| `from` | `Address` | who sends it. A contract of Ethereum has another address here |
+| `to` (optional) | `Address` | what it calls. Absent when it creates a contract |
+| `mint` | `bigint` | the ether that comes from Ethereum. `from` gets it, whatever the call does |
+| `value` | `bigint` | the ether `from` sends to `to` |
+| `gas` | `bigint` | the gas that was bought on Ethereum |
+| `input` | `Hex` | the data of the call |
+| `serialized` | `Hex` | the bytes the hash is of |
+
 ## wait
 
 - **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Deposit.Missing | Deposit.Undelivered | Transport.UnknownChain | Transport.Error, Transport>`
@@ -131,13 +210,32 @@ A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) 
 Waits for the deposits to be in a block of the L2, and gives their receipts. The options are
 those of [`Tx.wait`](/reference/tx/wait/#parameters): `confirmations` and `errors`.
 
-It works as `Tx.wait`, and never fails with `TxDropped`: a deposit is in a block of Ethereum, so
-the L2 includes it, however long its node says nothing of the hash.
+It works as `Tx.wait`, and never fails with `TxDropped` nor `TxLost`: a deposit is in a block of
+Ethereum, so the L2 includes it, however long its node says nothing of the hash.
 
-A token that the L2 did not give is a failure, though its transaction succeeded there. It is still
-held by the bridge on Ethereum. When the message only lacked gas, anyone can run it again on the
-messenger of the L2, `0x4200…0007`, with `relayMessage`. With two addresses that are not the same
-token it fails each time.
+A token, or ether sent over the bridge, that the L2 did not give is a failure, though its transaction
+succeeded there. The bridge on Ethereum still holds the token, and the messenger of the L2 the ether.
+[`Deposit.retry`](#retry) asks for it again. Once that worked, the same wait succeeds.
+
+`Tx.isOutcome` tells a deposit that is over from a node that did not answer. So a page can ask again
+for as long as it takes. `TransportUnknownChain` is of the program, which waits on another chain
+than the L2: no loop ends it.
+
+```ts {8-12}
+import { Effect, Schedule } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const patiently = (deposits: Tx.Transactions) =>
+  Deposit.wait(deposits).pipe(
+    Effect.retry({
+      while: (error) => !Tx.isOutcome(error) && error._tag !== "TransportUnknownChain",
+      schedule: Schedule.spaced("3 seconds"),
+    }),
+    Transport.on(base),
+  );
+```
 
 ### Confirmations
 
@@ -147,6 +245,47 @@ block, the deposit has another hash, and the wait never ends. So send with
 
 It costs no time: an L2 takes the blocks of Ethereum later than that. In 24 readings on 24 December
 2026, Base was 14 to 15 blocks behind the last one, and OP Mainnet and Unichain 5 to 7.
+
+## retry
+
+- **Type:** `(undelivered: Deposit.Undelivered) => Effect<Deposit.Retry, Transport.Error, Transport>`
+
+The call that asks again for what the L2 did not give, for the L2: a token, or ether sent over the
+bridge. It takes the failure of [`Deposit.wait`](#wait), and reads on the L2 the transaction that
+failed. Anyone can send the call, and what it gives goes to who the deposit was for.
+
+```ts {10-11}
+import { Effect } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const receive = (deposits: Tx.Transactions) =>
+  Deposit.wait(deposits).pipe(
+    Effect.catchTag("DepositUndelivered", (error) =>
+      Effect.gen(function* () {
+        const { call, fields } = yield* Deposit.retry(error);
+        yield* Tx.send(call, { fields });
+        // fails again if nothing was given this time either
+        return yield* Deposit.wait(deposits);
+      }),
+    ),
+    Transport.on(base),
+  );
+```
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `call` | [`Call.Call`](/reference/call/) | the message, for the messenger of the L2, `0x4200…0007` |
+| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the deposit had |
+
+:::caution[Send it with its `fields`]
+With too little gas the messenger succeeds, and gives nothing. So a wallet or a node that
+estimates the gas finds too little.
+:::
+
+It helps when the message lacked gas, or when the token or the receiver refused for a while. With two addresses that
+are not the same token it fails each time.
 
 ## Behavior
 
@@ -164,10 +303,10 @@ It costs no time: an L2 takes the blocks of Ethereum later than that. In 24 read
 | --- | --- | --- |
 | `TxReverted` | `Tx.send` | the portal refused the deposit. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors), as `GasLimitTooLow` |
 | `DepositMissing` (`Deposit.Missing`) | `Deposit.wait` | the receipt holds no deposit to the chain. It has `chainId` |
-| `DepositUndelivered` (`Deposit.Undelivered`) | `Deposit.wait` | the message of a token failed on the L2. It has `messageHash`, what the messenger knows it by, and `receipts` |
+| `DepositUndelivered` (`Deposit.Undelivered`) | `Deposit.wait` | the message of a token, or of ether sent over the bridge, failed on the L2. It has `messageHash`, what the messenger knows it by, and `receipts`. [`Deposit.retry`](#retry) takes it |
 | `TxReverted` | `Deposit.wait` | the transaction reverted on the L2. Its ether is then on the L2, at the address that sent it |
 | `TransportUnknownChain` | `Deposit.wait` | the program is not on the L2. Nothing was asked |
-| [`Transport.Error`](/reference/transport/) | `Deposit.wait` | the node did not answer, or answered an error |
+| [`Transport.Error`](/reference/transport/) | `Deposit.wait`, `Deposit.retry` | the node did not answer, or answered an error |
 
 ## Under the hood
 
@@ -177,11 +316,18 @@ It costs no time: an L2 takes the blocks of Ethereum later than that. In 24 read
   <Phase when="`Deposit.ether(base, { to, value })`">
     <Request to="program">no request: the call `depositTransaction(to, value, gas, false, data)`, at the portal of Base</Request>
   </Phase>
-  <Phase when="`Deposit.of(base, receipt)`">
+  <Phase when="`Deposit.describe(base, receipt)`">
+    <Request to="program">no request: the events of the bridge and of the portal are read in the logs</Request>
+  </Phase>
+  <Phase when="`Deposit.of(base, receipt)`, `Deposit.transactions(base, receipt)`">
     <Request to="program">no request: the event `TransactionDeposited` of the portal is written as a transaction of type `0x7e`, and hashed</Request>
   </Phase>
   <Phase when="`Deposit.wait(deposits)`">
     <Request to="node" label="node of the L2" method="eth_getTransactionReceipt" repeat="then at each new block of the L2, until it is in one">asked first</Request>
+    <Request to="node" label="node of the L2" method="eth_call">only when a message failed there: `successfulMessages(hash)` of the messenger, whether it went through since</Request>
+  </Phase>
+  <Phase when="`Deposit.retry(undelivered)`">
+    <Request to="node" label="node of the L2" method="eth_getTransactionByHash">the transaction that failed: its message, and its gas</Request>
   </Phase>
 </Requests>
 

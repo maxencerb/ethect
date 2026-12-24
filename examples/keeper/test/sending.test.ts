@@ -7,7 +7,6 @@ import { AnvilNode } from "@ethect/core/testing";
 import { eventually } from "@ethect/examples-devnet";
 import { incentive } from "../src/health.ts";
 import { Morpho } from "../src/morpho.ts";
-import { node } from "../src/node.ts";
 import {
   ALICE,
   atRisk,
@@ -130,7 +129,8 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
       });
       const { httpUrl } = yield* AnvilNode.AnvilNode;
       const Unsteady = Transport.layer(
-        node(anvil, httpUrl).pipe(
+        anvil.pipe(
+          Transport.http(httpUrl),
           Transport.wrap({
             request: (request, next) =>
               Effect.suspend(() => (isDown ? Effect.fail(down) : next(request))).pipe(

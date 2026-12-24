@@ -72,6 +72,9 @@ refused. Every lookup that takes a name normalises it before it is hashed, by th
 - **A name that is refused fails** with an `EnsError` whose reason is `"InvalidName"`. Its
   message is `Not a valid name: `, then the reason in the words of the reference
   implementation. Nothing is sent.
+- **64 hex digits are no name**, with `0x` or without it. A name is sent to the node as it is
+  written, and this may be a private key. The message does not quote it. `<64 digits>.eth` is a
+  name.
 
 ## No answer is not a failure
 
@@ -84,7 +87,7 @@ A lookup gives an `Option`. `EnsError` is for what went wrong, never for what is
 | the resolver of the name reverts | `Option.none` |
 | a gateway of an offchain name refuses the lookup, with a 4xx | `Option.none` |
 | the primary name of an address does not point back to it | `Option.none` |
-| the name does not normalise | `EnsError`, `"InvalidName"` |
+| the name does not normalise, or is 64 hex digits | `EnsError`, `"InvalidName"` |
 | the chain asked for is no chain id | `EnsError`, `"Resolver"` |
 | a gateway of an offchain name does not answer | `EnsError`, `"Gateway"` |
 | the Universal Resolver reverts, or an answer does not decode | `EnsError`, `"Resolver"` |
@@ -124,7 +127,7 @@ const recipient = (typed: string) =>
 
 | `reason` | When | `message` |
 | --- | --- | --- |
-| `"InvalidName"` | the name does not normalise | `Not a valid name: `, then the reason ENSIP-15 gives |
+| `"InvalidName"` | the name does not normalise, or is 64 hex digits | `Not a valid name: `, then the reason |
 | `"Gateway"` | a server an offchain name sent the lookup to did not answer | which gateway, and what it did |
 | `"Resolver"` | a contract reverted where it may not, answered what does not decode, or asked for a lookup it may not ask for | what it did |
 | `"Resolver"` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id | what was given |

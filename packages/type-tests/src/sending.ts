@@ -181,6 +181,14 @@ expectType<
     Tx.Reverted<InsufficientAllowance>
   >
 >();
+// one call has one set of fields, and its gas limit is there: nothing to assert
+export const limit = Effect.map(costPiped, ({ fields: [{ gas }] }) => gas);
+expectType<Same<Effect.Success<typeof limit>, bigint>>();
+// several have a set each. A label takes the cost of either
+export const limits = Effect.map(cost, ({ fields }) => fields.map(({ gas }) => gas));
+expectType<Same<Effect.Success<typeof limits>, Array<bigint>>>();
+export const label = ({ fee }: Tx.Cost) => `${fee} wei`;
+export const labels = [Effect.map(cost, label), Effect.map(costPiped, label)];
 // @ts-expect-error it sends nothing: there is no depth to wait for
 Tx.estimate(calls, { confirmations: 2 });
 // @ts-expect-error `deposit` is not payable: it takes no value

@@ -218,6 +218,24 @@ layer(Fork)("deposit", (it) =>
 The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by step, and
 [ethect.dev](https://ethect.dev) has a guide for each of these.
 
+## Examples
+
+Thirteen [apps](examples) to run on a local chain, and to copy to start your own:
+
+- [`weth`](examples/weth): wrap ether, in a page with no framework
+- [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
+- [`swap`](examples/swap): swap tokens on Uniswap, in React
+- [`connect`](examples/connect): connect every kind of wallet, in React
+- [`bridge`](examples/bridge): move ether and tokens to an L2 and back, in React
+- [`sign-in`](examples/sign-in): sign in with a wallet, with its server
+- [`treasury`](examples/treasury): pay a list of people from a Safe, in React
+- [`gasless`](examples/gasless): deposit with a passkey, no wallet and no ether, in React with its server
+- [`wallet`](examples/wallet): a wallet that apps connect to over WalletConnect, in React
+- [`portfolio`](examples/portfolio): what accounts hold on three chains, rendered on a server
+- [`indexer`](examples/indexer): events of several chains in SQLite, with an HTTP API
+- [`keeper`](examples/keeper): a bot that liquidates positions of a Morpho market
+- [`script`](examples/script): a payroll paid from the terminal, in one transaction
+
 ## Packages
 
 | Package                                           | What it is                                                                                                                                      |
@@ -225,7 +243,7 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 | [`@ethect/core`](packages/core)                   | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
 | [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
 | [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`examples`](examples)                            | Seven apps to run and to copy: three pages with a wallet, a sign-in, a portfolio rendered on a server, an indexer, a keeper                     |
+| [`examples`](examples)                            | The apps above, and the local chain they run on                                                                                                 |
 | [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
 
 ## Development

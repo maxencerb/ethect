@@ -200,8 +200,9 @@ export const make: (
     const prompt = Effect.fnUntraced(function* <A>(
       question: Effect.Effect<A, SafeAppError, SafeApp>,
     ): Effect.fn.Return<A, Refusal, SafeApp> {
-      yield* ready;
+      // From when it is asked for, as whoever asks counts it.
       const since = yield* Clock.currentTimeMillis;
+      yield* ready;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
         return yield* Effect.fail<Refusal>({
@@ -430,8 +431,13 @@ export const make: (
         }),
       ),
       serve(Wallet.getCallsStatus, callsStatus),
-      serve(Wallet.sendTransaction, ({ data, from, to, value }) =>
-        Effect.andThen(isSafe(from), send([{ to, data, value }])),
+      serve(Wallet.sendTransaction, ({ chainId = safe.chainId, data, from, to, value }) =>
+        chainId === safe.chainId
+          ? Effect.andThen(isSafe(from), send([{ to, data, value }]))
+          : refuse(
+              codes.InvalidParams,
+              `The Safe is on chain ${safe.chainId}, and the transaction is for chain ${chainId}`,
+            ),
       ),
       serve(Wallet.personalSign, (message, account) =>
         Effect.andThen(isSafe(account), personalSign(message)),

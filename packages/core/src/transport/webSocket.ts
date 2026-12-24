@@ -77,7 +77,7 @@ export const webSocket = (
   url: Url,
   options?: SocketTransport.Options,
 ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  connector(url, layer(url, options));
+  connector(url, layer(url, options), options?.timeout);
 
 const connector = located({
   verb: "Transport.webSocket",

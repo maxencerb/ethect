@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { useMemo } from "react";
 import { type Address, Call, Erc20 } from "@ethect/core";
 import type { Token } from "./contracts.ts";
-import { useLive } from "./ethect.ts";
+import { useLive } from "./live.ts";
 import { bestQuote, type Quote } from "./quote.ts";
 
 export type Price =
@@ -10,11 +10,11 @@ export type Price =
   | { readonly status: "ready"; readonly quote: Quote };
 
 /** The best price for an amount, asked again at each block. */
-export const usePrice = (from: Token, to: Token, amountIn: bigint | undefined): Price => {
+export const usePrice = (from: Token, to: Token, amountIn: bigint): Price => {
   const live = useLive(
     useMemo(
       () =>
-        amountIn === undefined
+        amountIn === 0n
           ? Effect.succeed<Price>({ status: "idle" })
           : bestQuote(from, to, amountIn).pipe(
               Effect.delay("250 millis"), // the user is still typing
@@ -25,7 +25,7 @@ export const usePrice = (from: Token, to: Token, amountIn: bigint | undefined): 
       [from, to, amountIn],
     ),
   );
-  if (amountIn === undefined) return { status: "idle" };
+  if (amountIn === 0n) return { status: "idle" };
   // What the price was before the node went silent is not what it is now.
   return live.offline ? { status: "offline" } : (live.value ?? { status: "loading" });
 };

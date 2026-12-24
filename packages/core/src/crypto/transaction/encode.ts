@@ -9,7 +9,7 @@ import type { TransactionError } from "../errors.ts";
 import * as Rlp from "../Rlp.ts";
 import type { Signature } from "../Signature.ts";
 import type { Unsigned } from "../Transaction.ts";
-import { layouts, problemOf, type Type, typeOf } from "./layouts.ts";
+import { layouts, type Type, typeOf } from "./layouts.ts";
 import * as V from "./v.ts";
 import { empty, invalid, item, quantity } from "./write.ts";
 
@@ -53,8 +53,6 @@ export const encode = (
 ): Result.Result<Uint8Array, TransactionError> => {
   const type = typeOf(transaction);
   if (Result.isFailure(type)) return Result.fail(type.failure);
-  const problem = problemOf(type.success, transaction);
-  if (problem !== undefined) return invalid(problem);
   const { envelope, fields } = layouts[type.success];
   const items: Array<Rlp.Item> = [];
   for (const field of fields) {

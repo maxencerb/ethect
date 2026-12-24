@@ -120,6 +120,11 @@ export interface HttpOptions {
    * its first call. From a page, many nodes refuse a request that has them.
    */
   readonly traceHeaders?: boolean;
+  /**
+   * How long the node has to answer one request, its body included. 30 seconds by default, and
+   * `"Infinity"` for no limit. The reference `Transport.Timeout` comes before it, for one call.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** How a socket transport behaves over the life of its connection. */
@@ -137,6 +142,12 @@ export interface SocketOptions {
    * when the node does not answer before the next one is due.
    */
   readonly keepAlive?: Duration.Input | false;
+  /**
+   * How long the node has to answer one request, the wait for a connection included. 30 seconds
+   * by default, and `"Infinity"` for no limit. The reference `Transport.Timeout` comes before it,
+   * for one call.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** An item a node pushed, under the id of the subscription it is for. */

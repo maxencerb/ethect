@@ -972,6 +972,25 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.strictEqual(back.message, reverted.message);
   });
 
+  it("one that undid the calls without a revert of theirs is read back as one", () => {
+    const undone =
+      "The calls ran, and were undone: the paymaster could not take its due after them";
+    const reverted = new Tx.Reverted({
+      reason: new Revert.Reason({ message: "the token refused" }),
+      receipts: [],
+      undone,
+    });
+    assert.strictEqual(reverted.message, `${undone}. It reverted: the token refused`);
+    const written = writtenJson(Err.schema(Tx.Reverted), reverted);
+    assert.deepInclude(written, { _tag: "TxReverted", undone });
+    const back = acrossJson(Err.schema(Tx.Reverted), reverted) as Tx.Reverted;
+    assert.isTrue(Equal.equals(back, reverted));
+    assert.strictEqual(back.message, reverted.message);
+    // nothing to read: the sentence alone
+    const silent = new Revert.Unknown({ selector: "0x", data: "0x" });
+    assert.strictEqual(new Tx.Reverted({ reason: silent, receipts: [], undone }).message, undone);
+  });
+
   it("the errors of calls are listed with Err.of", () => {
     const calls = [{ to: Address.makeUnsafe(TOKEN), data: deposit(1n, Address.makeUnsafe(BOB)) }];
     const schema = Tx.Reverted.schema(Err.of(calls).map(Err.schema));

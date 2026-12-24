@@ -132,6 +132,12 @@ anvil("TestSafe, asked by the SDK of Safe", (it) => {
       assert.isUndefined(first.answer);
       assert.strictEqual(second.answer, REJECTED);
       assert.strictEqual((yield* page.waiting).length, 2);
+      // the node has the key of the owner, and its window is open until it has signed
+      yield* turn.pipe(
+        Effect.andThen(page.waiting),
+        Effect.repeat({ until: ([, last]) => last?.confirmedBy.length === 1 }),
+      );
+      yield* turn;
 
       // No: the first is signed, and neither is told
       yield* page.leaveNext;

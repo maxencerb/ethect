@@ -70,14 +70,14 @@ const timestamp = Eth.getBlockByNumber("latest", false).pipe(
 );
 
 const later = Effect.gen(function* () {
-  yield* Anvil.increaseTime(3600n);
+  yield* Anvil.increaseTime(3600);
   yield* Anvil.mine();
   return yield* timestamp; // at least an hour after the block before
 });
 ```
 
 - **JSON-RPC:** `anvil_increaseTime`
-- **Parameters:** `seconds` (`bigint`).
+- **Parameters:** `seconds` (`number`).
 - **Returns:** `number`. How many seconds the chain's clock is now ahead of the real one,
   negative when it is behind. It is `3600` after the first call on a fresh node and `7200`
   after a second one, or [one second less](/rpc/evm/#increasetime) on a node that has just
@@ -150,14 +150,14 @@ const timestamp = Eth.getBlockByNumber("latest", false).pipe(
 
 const spaced = Effect.gen(function* () {
   yield* Anvil.setNextBlockTimestamp(2_000_000_000n);
-  yield* Anvil.setBlockTimestampInterval(10n);
+  yield* Anvil.setBlockTimestampInterval(10);
   yield* Anvil.mine(3);
   return yield* timestamp; // 2000000020n
 });
 ```
 
 - **JSON-RPC:** `anvil_setBlockTimestampInterval`
-- **Parameters:** `seconds` (`bigint`).
+- **Parameters:** `seconds` (`number`).
 - **Returns:** `null`.
 
 ## removeBlockTimestampInterval
@@ -169,7 +169,7 @@ import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
 const removed = Effect.gen(function* () {
-  yield* Anvil.setBlockTimestampInterval(10n);
+  yield* Anvil.setBlockTimestampInterval(10);
   const first = yield* Anvil.removeBlockTimestampInterval(); // true
   const second = yield* Anvil.removeBlockTimestampInterval(); // false
   return { first, second };
@@ -184,7 +184,7 @@ const removed = Effect.gen(function* () {
 
 - **Two clocks.** The chain's clock gives blocks their `timestamp`. It starts at the real time
   and these methods move it. `getLastBlockWallTime` reads the real one.
-- **Seconds and timestamps are `bigint`s.** Every method here takes one. The two results that
-  count seconds, of `increaseTime` and `setTime`, are `number`s, as is the wall time.
+- **A timestamp is a `bigint`, a number of seconds is a `number`.** The `timestamp` of a block is
+  a `bigint`, so the one you set is too. The wall time, in milliseconds, is a `number`.
 - **Undone by a revert.** [`Anvil.revert`](/rpc/anvil/history/#revert) also brings the
   clock back to where it was when the snapshot was taken.

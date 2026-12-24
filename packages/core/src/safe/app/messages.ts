@@ -13,7 +13,10 @@
  *                        then after twice as long each time, up to 5 s: a page that is loading
  *                        drops what it is sent
  *   an answer            "safe". Everything after it goes to that origin, and is taken from it alone
- *   none in `timeout`    "other". The questions go on: an answer that comes later makes it "safe"
+ *   none in `timeout`    "other", in a browser that does not say who is around the page. The questions
+ *                        go on: an answer that comes later makes it "safe"
+ *                        Where the browser named a trusted site, there is no other one it could be:
+ *                        "asking" until it answers
  *
  * a request              waits for the handshake
  *   "other"              SafeAppError "Outside"
@@ -40,7 +43,10 @@ import { SafeAppError } from "../../internal/safeAppError.ts";
 import type { Frame } from "./frame.ts";
 import type { Around, SafeApp } from "./service.ts";
 
-/** Who may be the page around, and how long it has to say that it is a Safe. */
+/**
+ * Who may be the page around, and how long one that the browser does not name has to say that it is
+ * a Safe.
+ */
 export interface Options {
   readonly origins?: ReadonlyArray<string>;
   readonly timeout?: Duration.Input;
@@ -187,13 +193,16 @@ export const make: (
     Effect.andThen(Deferred.succeed(known, undefined)),
     Effect.forkScoped({ startImmediately: true }),
   );
-  yield* Effect.sleep(timeout).pipe(
-    Effect.andThen(
-      SubscriptionRef.update(state, (around) => (around === "asking" ? "other" : around)),
-    ),
-    Effect.andThen(Deferred.succeed(known, undefined)),
-    Effect.forkScoped,
-  );
+  // The browser named a site that is trusted: it is late, and it is no other.
+  if (frame.parent === undefined) {
+    yield* Effect.sleep(timeout).pipe(
+      Effect.andThen(
+        SubscriptionRef.update(state, (around) => (around === "asking" ? "other" : around)),
+      ),
+      Effect.andThen(Deferred.succeed(known, undefined)),
+      Effect.forkScoped,
+    );
+  }
 
   const inside = Effect.andThen(
     Deferred.await(known),

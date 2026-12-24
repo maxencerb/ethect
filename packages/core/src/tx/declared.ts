@@ -21,6 +21,11 @@ export interface Known {
   readonly call?: number | undefined;
   readonly alone?: boolean;
   readonly data?: Hex.Hex | undefined;
+  /**
+   * What undid the calls, when none is known to have reverted. `data` is of that, and no call is
+   * named.
+   */
+  readonly undone?: string | undefined;
   /** Why its data is likely and not certain, or why there is none. */
   readonly unsure?: Unsure;
   /** What the node said of a run that failed and did not revert, or why it could not be run. */
@@ -38,7 +43,8 @@ export interface Why {
 }
 
 /** The place of the call that reverted, among those of its signature, when it is known. */
-export const placeOf = ({ call }: Known, source: Source): number | undefined => {
+export const placeOf = ({ call, undone }: Known, source: Source): number | undefined => {
+  if (undone !== undefined) return undefined;
   if ("errors" in source) {
     return call !== undefined && Number.isInteger(call) && call >= 0 ? call : undefined;
   }
@@ -84,6 +90,7 @@ export const reverted = (
     ...(call !== undefined && { call }),
     ...(cause && { cause }),
     ...(outOfGas && { outOfGas }),
+    ...(known.undone !== undefined && { undone: known.undone }),
   });
   return about(
     lone(failure, calls === undefined ? (known.alone ?? false) : calls.length === 1),

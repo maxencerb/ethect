@@ -2373,7 +2373,11 @@ describe("Tx.wait: what the waits of a transport ask once", () => {
       const ask = once(
         node.chain.at(),
         "count",
-        within("The node", "eth_getTransactionCount", Effect.as(Effect.sleep("300 millis"), 7)),
+        within(
+          { name: "The node" },
+          "eth_getTransactionCount",
+          Effect.as(Effect.sleep("300 millis"), 7),
+        ),
       ).pipe(node.provide);
       const first = yield* Effect.forkChild(
         Effect.provideService(ask, Transport.Timeout, "50 millis"),

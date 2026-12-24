@@ -243,7 +243,7 @@ const settledAs = Effect.fnUntraced(function* (
 ) {
   // Its transactions are not one per call: which call reverted is the signer's to say, or that of
   // the account that ran them.
-  const { call, data } = status._tag === "reverted" ? status : {};
+  const { call, data, undone } = status._tag === "reverted" ? status : {};
   // The logs of others in the same transaction are not those of these calls.
   const { logs } = status;
   const found =
@@ -260,7 +260,7 @@ const settledAs = Effect.fnUntraced(function* (
   if (status._tag === "included") return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);
-  return yield* reverted({ call, data }, source, receipts);
+  return yield* reverted({ call, data, undone }, source, receipts);
 });
 
 /** How long a signer has to name another transaction, once the nonce of one it named is taken. */

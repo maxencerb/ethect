@@ -39,10 +39,22 @@ with [`Transport.chains`](/reference/transport/chains/), and put each step on it
 check the chain they run on: on another one they fail with
 [`TransportUnknownChain`](/reference/transport/chains/), and ask nothing.
 
-A send looks for a contract at the address of its first call: on the wrong chain it fails with
-[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing is sent. It does not look at the
-calls after it.
-[`Transport.chainId`](/reference/transport/chains/#chainid) says which one a program is on.
+### A send on the wrong chain
+
+A send looks for a contract at the address of its first call, before it signs. OP Mainnet and
+Unichain have none at the address of their portal, and Ethereum has none at the address of the
+messenger. A deposit sent on the L2, or a withdrawal sent on Ethereum, fails there with
+[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing leaves the account.
+
+- **Base has another contract at the address of its portal**, and of its bridge on Ethereum. It
+  reverted a deposit when we tried, in December 2026. With a key, that is a `TxReverted` before
+  anything is signed. A browser wallet may still ask for a signature.
+- **The calls after the first are not looked at.** Where there is no contract, such a deposit
+  succeeds and its ether is lost.
+- **Every L2 has its messenger at the same address.** A withdrawal sent on another L2 than you
+  meant starts there, with the ether you have there.
+
+[`Transport.chainId`](/reference/transport/chains/#chainid) says which chain a program is on.
 
 ## The chains it takes
 

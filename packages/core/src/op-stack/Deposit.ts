@@ -14,25 +14,31 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
-import { bytes32 } from "../abi/types/fixedBytes.ts";
-import { indexed } from "../abi/types/indexed.ts";
 import * as Ev from "../contract/Ev.ts";
-import * as Bytes from "../crypto/bytes.ts";
-import * as Rlp from "../crypto/Rlp.ts";
+import * as Fn from "../contract/Fn.ts";
+import { TransportError } from "../errors/TransportError.ts";
+import { ask } from "../internal/ask.ts";
 import type * as Address from "../primitives/Address.ts";
-import * as Hash from "../primitives/Hash.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
+import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { wait as waitFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
+import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
+import { type Transaction, transactions as derived } from "./deposit/transactions.ts";
+import { again, FailedRelayedMessage, type Retry, successfulMessages } from "./messenger.ts";
+import type { Moved } from "./moved.ts";
 import * as Portal from "./OptimismPortal.ts";
 import { L2_MESSENGER } from "./predeploys.ts";
 
 export { DepositMissing as Missing, DepositUndelivered as Undelivered };
+export type { Moved, Retry, Transaction };
 
 /** Ether to deposit. */
 export interface Ether {
@@ -108,57 +114,6 @@ export const erc20 = (
 ): Call.Write<void> =>
   bridgeERC20To(token, remoteToken, to, amount, gas, data).at(chain.opStack.l1StandardBridge);
 
-/** What a hash is made of, so that no two kinds of deposit share one. Zero is a user's. */
-const USER_DEPOSIT = new Uint8Array(32);
-
-/** The byte a deposit transaction starts with. */
-const DEPOSIT_TYPE = Uint8Array.of(0x7e);
-
-const none = Uint8Array.of();
-
-/** 32 bytes that hold an integer, as Solidity packs one. */
-const word = (value: number): Uint8Array => Bytes.fromDigits(value.toString(16).padStart(64, "0"));
-
-/**
- * The hash of the L2 transaction a deposit becomes. The L2 derives the transaction from the log
- * and from nothing else, so its hash is known before the L2 has it. `opaqueData` packs the
- * ether that came in (32 bytes), the ether sent on (32), the gas (8), whether it creates a
- * contract (1), then the data.
- */
-const hashOf = ({
-  from,
-  to,
-  opaqueData,
-  log,
-}: InstanceType<typeof Portal.TransactionDeposited>) => {
-  const packed = Bytes.fromDigits(opaqueData, 2);
-  const integer = (start: number, end: number) => {
-    const first = packed.subarray(start, end).findIndex((byte) => byte !== 0);
-    return first === -1 ? none : packed.subarray(start + first, end);
-  };
-  const place = Hash.keccak256(
-    Bytes.concat([Bytes.fromDigits(log.blockHash, 2), word(log.logIndex)]),
-  );
-  const source = Hash.keccak256(Bytes.concat([USER_DEPOSIT, Bytes.fromDigits(place, 2)]));
-  const isCreation = packed[72] === 1;
-  return Hash.keccak256(
-    Rlp.encode(
-      [
-        Bytes.fromDigits(source, 2),
-        Bytes.fromDigits(from, 2),
-        isCreation ? none : Bytes.fromDigits(to, 2),
-        integer(0, 32),
-        integer(32, 64),
-        integer(64, 72),
-        // not a transaction of the system
-        none,
-        packed.subarray(73),
-      ],
-      DEPOSIT_TYPE,
-    ),
-  );
-};
-
 /**
  * The transactions of `chain` that a receipt of the L1 creates, those of ERC-20 tokens included.
  * They are the `Tx.Transactions` of the L2: `Deposit.wait` waits for them, and `Tx.toJson`
@@ -171,54 +126,99 @@ const hashOf = ({
  * ```
  */
 export const of = (chain: Chain.OpStack, receipt: Receipt.Receipt): Tx.Transactions => {
-  const deposits = Ev.decode(
-    Portal.TransactionDeposited,
-    receipt.logs.filter(({ address }) => address === chain.opStack.portal),
-  ).filter(({ version }) => version === 0n);
+  const deposits = transactions(chain, receipt);
   return {
     _tag: "Transactions",
-    hashes: deposits.map(hashOf),
+    hashes: deposits.map(({ hash }) => hash),
     // on the L2 a deposit of a contract comes from another address than the contract's
     from: deposits[0]?.from ?? receipt.from,
     chainId: chain.id,
   };
 };
 
-/** The messenger of the L2 keeps a message that fails, and its transaction succeeds. */
-const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
+/**
+ * The same transactions in full, as the node of the L2 gives them once they are there. For what
+ * derives an L2 itself, as a local one that takes its deposits from a fork, and for a page that
+ * shows one before it arrives. `serialized` holds the bytes the hash is of.
+ *
+ * ```text
+ * service   none
+ * RPC       none: they are computed from the logs
+ * ```
+ */
+export const transactions: (
+  chain: Chain.OpStack,
+  from: { readonly logs: Receipt.Receipt["logs"] },
+) => ReadonlyArray<Transaction> = derived;
 
-/** Fails when a message that came with a deposit failed on the L2. */
-const delivered = (
-  receipts: ReadonlyArray<Receipt.Receipt>,
-): Effect.Effect<void, DepositUndelivered> => {
-  const logs = receipts.flatMap((receipt) => receipt.logs);
-  const [failed] = Ev.decode(
+/**
+ * What each deposit of a receipt moves: ether, a token, or a message. It is in the order of the
+ * hashes of {@link of}, and says who a transfer started elsewhere was for.
+ *
+ * A token and its amount are what the bridge of `chain` wrote in its events. A message that only
+ * looks like one of the bridge is a `Message`.
+ *
+ * ```text
+ * service   none
+ * RPC       none: it is read in the logs
+ * ```
+ */
+export const describe: (
+  chain: Chain.OpStack,
+  from: { readonly logs: Receipt.Receipt["logs"] },
+) => ReadonlyArray<Moved> = described;
+
+/** The messages that failed in a transaction of the L2. */
+const failedIn = ({ logs }: Receipt.Receipt) =>
+  Ev.decode(
     FailedRelayedMessage,
     logs.filter(({ address }) => address === L2_MESSENGER),
   );
-  return failed === undefined
-    ? Effect.void
-    : Effect.fail(new DepositUndelivered({ messageHash: failed.msgHash, receipts }));
-};
+
+/** Whether a message was run again since it failed, and succeeded. */
+const wentThrough = (messageHash: Hash.Hash) =>
+  Fn.encode(successfulMessages(messageHash)).pipe(
+    // a hash that came from a log is one that can be written
+    Effect.orDie,
+    Effect.flatMap((input) => ask(ethCall({ to: L2_MESSENGER, input }, "latest"))),
+    // a word that holds a boolean
+    Effect.map((answer) => answer.endsWith("1")),
+  );
+
+/** Fails when a message that came with a deposit failed on the L2, and did not go through since. */
+const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.Receipt>) {
+  for (const { msgHash: messageHash } of receipts.flatMap(failedIn)) {
+    if (yield* wentThrough(messageHash)) continue;
+    return yield* new DepositUndelivered({ messageHash, receipts });
+  }
+});
 
 /**
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
  * The transport is the one of the L2: `Transport.on(base)`.
  *
- * It is `Tx.wait` without `Tx.Dropped`. A deposit is in a block of the L1: the L2 has to include
- * it, however long its node says nothing of the hash. That holds as long as the block does. If
- * the L1 replaces it, the hash is another one and this waits for ever: ask for 5 confirmations
- * of the deposit first. The L2 takes the blocks of the L1 later than that, so no time is lost.
+ * It is `Tx.wait` without `Tx.Dropped` and `Tx.Lost`. A deposit is in a block of the L1: the L2
+ * has to include it, however long its node says nothing of the hash. That holds as long as the
+ * block does. If the L1 replaces it, the hash is another one and this waits for ever: ask for 5
+ * confirmations of the deposit first. The L2 takes the blocks of the L1 later than that, so no time
+ * is lost.
  *
  * It fails when the deposit did not do what it was for:
  *
  * - `Tx.Reverted`: the call reverted on the L2. Its ether is there, at the address that sent it.
- * - `Deposit.Undelivered`: a token was not given on the L2. The bridge of the L1 holds it.
+ * - `Deposit.Undelivered`: a token, or ether sent over the bridge, was not given on the L2. The
+ *   bridge of the L1 holds the token, and the messenger of the L2 the ether: {@link retry} asks for
+ *   it again. Once that worked, the same wait succeeds.
  * - `Deposit.Missing`: there is nothing to wait for.
+ *
+ * `Tx.isOutcome` is true for the three. After any other failure, wait again: the node did not
+ * answer. `Transport.UnknownChain` is the exception. The program runs this on another chain than
+ * the L2, and no waiting ends that.
  *
  * ```text
  * service   Transport, of the L2
- * RPC       eth_getTransactionReceipt first, then at each head of Block.watch
+ * RPC       eth_getTransactionReceipt first, then at each head of Block.watch. eth_call when a
+ *           message failed there: whether it went through since
  * ```
  */
 export const wait = <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
@@ -241,3 +241,37 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
           Effect.suspend(() => wait(deposits, options)),
         ),
       );
+
+/**
+ * The call that runs again the message of a deposit that failed on the L2, for the L2: the
+ * transaction that failed is read there, and its message is given to the messenger as it was.
+ * Anyone can send it, and what it gives goes to who the deposit was for.
+ *
+ * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
+ * what the deposit bought. With too little, the messenger succeeds and the message fails again,
+ * so that no estimate finds it. {@link wait} says whether it worked.
+ *
+ * ```text
+ * service   Transport, of the L2
+ * RPC       eth_getTransactionByHash
+ * ```
+ */
+export const retry: (
+  undelivered: DepositUndelivered,
+) => Effect.Effect<Retry, Transport.Error, Transport.Transport> = Effect.fnUntraced(function* ({
+  messageHash,
+  receipts,
+}) {
+  const failed = receipts.find((receipt) =>
+    failedIn(receipt).some(({ msgHash }) => msgHash === messageHash),
+  );
+  const hash = failed?.transactionHash;
+  const found = hash === undefined ? null : yield* ask(getTransactionByHash(hash));
+  if (!found?.to || !found.input || !found.gas) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node has no transaction ${hash}, in which the message ${messageHash} failed: ask a node of the L2 the deposit went to`,
+    });
+  }
+  return again(found.to, found.input, found.gas);
+});

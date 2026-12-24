@@ -50,6 +50,24 @@ const signature = Signer.signMessage("Sign in to Example").pipe(Effect.provide(T
 | `seed` | `Redacted<Uint8Array>` | 16 to 64 bytes: what `toSeed` gives, or a seed of your own. |
 | `path` | `string` | `m`, then indexes below 2^31, a hardened one with `'` after it: `m/44'/60'/0'/0/0`. |
 
+It takes a seed, and not the phrase. From a phrase to the key of an account is two lines:
+
+```ts {7-8}
+import { Effect } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+
+/** `account` counts from 0. */
+const keyOf = (phrase: Mnemonic.Mnemonic, account: number) =>
+  Effect.gen(function* () {
+    const seed = yield* Mnemonic.toSeed(phrase);
+    return yield* Mnemonic.privateKey(seed, Mnemonic.path(account));
+  });
+```
+
+A program that takes a key or a phrase finds its key first, and then makes one
+[`Signer.privateKey`](/reference/signer/private-key/). What is piped on the signer, such as
+[`Delegation.batching`](/reference/delegation/batching/), is then written once.
+
 ## toSeed
 
 `Mnemonic.toSeed(mnemonic, { passphrase? })` gives `Effect<Redacted<Uint8Array>>`: the 64 bytes

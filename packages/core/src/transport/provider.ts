@@ -145,4 +145,4 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
  * do, provide `Eip1193.layer(provider)`, or `Eip1193.bare(provider)` for the transport alone.
  */
 export const eip1193 = (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
-  fromLayer(named(layer(provider), "eip1193"));
+  fromLayer(named(layer(provider), { name: "eip1193" }));

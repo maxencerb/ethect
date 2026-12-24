@@ -17,7 +17,7 @@ const echo = Fn.view<[value: bigint]>()("echo", {
 /** A node that takes 300 ms, and gives each request the time of whoever made it. */
 const slow = () =>
   FakeNode.make({
-    before: (method) => within("The node", method, Effect.sleep("300 millis")),
+    before: (method) => within({ name: "The node" }, method, Effect.sleep("300 millis")),
   });
 
 const read = (node: ReturnType<typeof slow>) => echo(7n).at(TOKEN).pipe(node.provide);
