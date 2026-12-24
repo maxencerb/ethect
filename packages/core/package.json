@@ -57,6 +57,7 @@
     "./ens/Ens": "./dist/ens/Ens.mjs",
     "./safe/Safe": "./dist/safe/Safe.mjs",
     "./safe/SafeApp": "./dist/safe/SafeApp.mjs",
+    "./safe/SafeQueue": "./dist/safe/SafeQueue.mjs",
     "./rpc/Method": "./dist/rpc/Method.mjs",
     "./rpc/Subscription": "./dist/rpc/Subscription.mjs",
     "./rpc/Eth": "./dist/rpc/namespaces/Eth.mjs",

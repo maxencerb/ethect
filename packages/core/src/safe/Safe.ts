@@ -1,9 +1,46 @@
 /**
- * A Safe: an account that is a contract, for which several owners sign. What is true of one
- * wherever it is read from.
+ * A Safe: an account that is a contract, for which several owners sign.
+ *
+ * Its owners sign one after the other, and what waits for them is in a `SafeQueue`:
+ *
+ * | The step            | Needs                  | Does                                                   |
+ * | ------------------- | ---------------------- | ------------------------------------------------------ |
+ * | `prepare`           | the node               | calls become a transaction, at a nonce of the Safe     |
+ * | `describe`          | nothing                | what it does, with the names of the contracts it calls |
+ * | `sign`              | an owner, the node     | hashes its fields again, then asks for a signature     |
+ * | `propose`           | the queue              | leaves it to the other owners                          |
+ * | `waiting`           | the queue, the node    | what the owners still have to sign or execute          |
+ * | `execute`           | whoever pays, the node | runs it, with the signatures it has                    |
  */
+import { type DateTime, Effect, type Option } from "effect";
+import type * as Call from "../call/Call.ts";
+import type * as Contracts from "../contract/Contract.ts";
+import type * as Fn from "../contract/Fn.ts";
+import type * as AbiError from "../errors/AbiError.ts";
+import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
+// What a signature names is taken through its public module, so that a declaration that names it
+// finds the module with it.
+import type * as Signer from "../signer/Signer.ts";
+import type * as Transport from "../transport/Transport.ts";
+import type * as Tx from "../tx/Tx.ts";
+import * as Account from "./account.ts";
+import type { Contract as SafeContract } from "./contract.ts";
+import * as Describe from "./describe.ts";
+import * as Execute from "./execute.ts";
+import * as Handle from "./handle.ts";
+import * as Hashes from "./hash.ts";
+import * as Json from "./json.ts";
+import * as Propose from "./propose.ts";
+import type * as SafeQueue from "./SafeQueue.ts";
+import * as Sign from "./sign.ts";
+import * as Signatures from "./signatures.ts";
+import * as Transactions from "./transaction.ts";
+
+export { SafeError, SafeError as Error } from "../internal/safeError.ts";
+export { Contract } from "./contract.ts";
 
 /** A Safe, as it is on its chain. */
 export interface Info {
@@ -50,3 +87,260 @@ export type Status =
   | (Progress & { readonly _tag: "Failed"; readonly hash: Hash.Hash })
   /** The owners executed another transaction with its nonce: this one never will be. */
   | (Progress & { readonly _tag: "Replaced" });
+
+// --- a transaction --------------------------------------------------------------
+
+/** One thing a Safe does: a call to a contract, ether sent, or the code of a contract run as the Safe. */
+export interface Action {
+  readonly to: Address.Address;
+  readonly value: bigint;
+  readonly data: Hex.Hex;
+  /**
+   * `"delegatecall"`: the code of `to` runs as the Safe itself, and can do anything with it. A
+   * transaction of several calls is one, to a contract of Safe that runs them.
+   */
+  readonly operation: "call" | "delegatecall";
+}
+
+/** What the owners sign: the ten fields of a transaction. */
+export interface Fields extends Action {
+  /** Gas set aside for the calls. When it is not 0, calls that fail use up the nonce. */
+  readonly safeTxGas: bigint;
+  /** The next four pay back who executes it, from the Safe. {@link prepare} pays nobody. */
+  readonly baseGas: bigint;
+  readonly gasPrice: bigint;
+  readonly gasToken: Address.Address;
+  readonly refundReceiver: Address.Address;
+  readonly nonce: number;
+}
+
+/** The signature of an owner. */
+export interface Confirmation {
+  readonly owner: Address.Address;
+  /** 65 bytes of a key, or whatever a contract takes. */
+  readonly signature: Hex.Hex;
+  /** The owner is a contract, and says itself what it signed (ERC-1271). */
+  readonly contract?: boolean;
+}
+
+/** A transaction of a Safe, with the signatures it has so far. */
+export interface Transaction {
+  readonly safe: Address.Address;
+  readonly chainId: number;
+  /** The hash of `fields`, for this Safe on this chain: what the owners sign. */
+  readonly safeTxHash: Hash.Hash;
+  readonly fields: Fields;
+  /** What it does, read from `fields`: each call of a batch, or the one call it is. */
+  readonly calls: ReadonlyArray<Action>;
+  readonly confirmations: ReadonlyArray<Confirmation>;
+  /** The block from which its execution is looked for. */
+  readonly since: bigint;
+  /** A line for the owners. Nobody signs it. */
+  readonly note?: string;
+  /** The app that asked for it, as it says. Nobody signs it. */
+  readonly origin?: SafeQueue.Origin;
+  readonly proposedBy?: Address.Address;
+  readonly proposedAt?: DateTime.Utc;
+}
+
+/** Calls as a transaction of a Safe. It signs nothing, and stores nothing. */
+export const prepare: <const Calls extends ReadonlyArray<Call.Call<any, any, any>>>(
+  safe: Address.Address,
+  calls: Calls,
+  options?: {
+    /** Its place in the queue. Default: the next one the Safe executes. */
+    readonly nonce?: number;
+    /** A line the other owners read beside it. */
+    readonly note?: string;
+  },
+) => Effect.Effect<
+  Transaction,
+  // what a type of your own in the calls fails with
+  | (Calls[number] extends infer C
+      ? C extends { readonly data: Fn.Data<any, any, any, infer F> }
+        ? F
+        : never
+      : never)
+  | AbiError.AbiError
+  | SafeError
+  | Tx.Unsupported
+  | Transport.Error,
+  Call.Reader | Transport.Transport
+> = Transactions.prepare as never;
+
+/** An empty transaction with the nonce of another: executed first, it takes its place for good. */
+export const rejection: (transaction: Transaction) => Effect.Effect<Transaction, SafeError> =
+  Transactions.rejection;
+
+/**
+ * What a transaction does, with the names of the functions it calls: those of the contracts given,
+ * each at its address, and those of the Safe itself. A call to anything else has no `name`.
+ *
+ * It asks nothing, and never fails: a call whose bytes are not exactly what its function writes
+ * has no name either.
+ */
+export const describe: <const Known extends ReadonlyArray<object> = readonly []>(
+  transaction: Pick<Transaction, "safe" | "calls">,
+  contracts?: Known,
+) => ReadonlyArray<Described<Known[number] | Contracts.Bound<typeof SafeContract>>> =
+  Describe.describe as never;
+
+/** A call of a transaction: with the `name` of its function and its `args` when its contract is known. */
+export type Described<Known> =
+  | (Action & { readonly name?: undefined; readonly args?: undefined })
+  | (Known extends unknown
+      ? {
+          [K in keyof Known & string]: Known[K] extends (
+            ...args: infer Args
+          ) => Call.Call<any, any, any>
+            ? // a name that several functions share: each of them is under its signature
+              Extract<keyof Known, `${K}(${string}`> extends never
+              ? Action & { readonly name: K; readonly args: Readonly<Args> }
+              : never
+            : never;
+        }[keyof Known & string]
+      : never);
+
+// --- its owners -----------------------------------------------------------------
+
+/** A Safe, read from its chain, all of it at one block. */
+export const info: (
+  safe: Address.Address,
+) => Effect.Effect<Info, SafeError | Transport.Error, Call.Reader | Transport.Transport> =
+  Account.info;
+
+/**
+ * Signs a transaction as an owner, and gives it with that signature. Its fields are hashed here:
+ * when the hash or the calls it came with are not theirs, nothing is signed.
+ */
+export const sign: (
+  transaction: Transaction,
+  options?: {
+    /** Which account of the signer. Default: its first one that owns the Safe. */
+    readonly owner?: Address.Address;
+  },
+) => Effect.Effect<
+  Transaction,
+  SafeError | Signer.Rejected | Signer.Error | Transport.UnknownChain | Transport.Error,
+  Signer.Signer | Call.Reader | Transport.Transport
+> = Sign.sign;
+
+/**
+ * Leaves a transaction and its signatures to the other owners. One that the queue has already gets
+ * the signatures that are new. It gives what `Tx.wait` takes.
+ */
+export const propose: (
+  transaction: Transaction,
+) => Effect.Effect<Tx.Handle, SafeError | SafeQueueError, SafeQueue.SafeQueue> = Propose.propose;
+
+/**
+ * What the owners of a Safe still have to sign or execute, by nonce. Each is hashed again: a queue
+ * that gives another transaction than the hash it names fails with `"Mismatch"`. A signature that
+ * is not of an owner is left out.
+ */
+export const waiting: (
+  safe: Address.Address,
+) => Effect.Effect<
+  ReadonlyArray<Transaction>,
+  SafeError | SafeQueueError | Transport.Error,
+  SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Propose.waiting;
+
+/** The nonce after the last transaction that waits. */
+export const nextNonce: (
+  safe: Address.Address,
+) => Effect.Effect<
+  number,
+  SafeError | SafeQueueError | Transport.Error,
+  SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Propose.nextNonce;
+
+/**
+ * Runs a transaction that enough owners signed. Any account may: whoever sends it pays. Hashes
+ * approved on chain count, and so does the sender, when it is an owner. It gives what the sender
+ * answered, for `Tx.wait`.
+ */
+export const execute: (
+  transaction: Transaction,
+  options?: {
+    /** Which account of the sender. Default: its first one. */
+    readonly from?: Address.Address;
+  },
+) => Effect.Effect<
+  Tx.Pending,
+  | SafeError
+  | Tx.Reverted<never>
+  | Tx.Unsupported
+  | Tx.Partial
+  | Signer.Rejected
+  | Signer.Error
+  | AbiError.AbiError
+  | Transport.UnknownChain
+  | Transport.Error,
+  Signer.Sender | Call.Reader | Transport.Transport
+> = Execute.execute;
+
+// --- where it stands --------------------------------------------------------------
+
+/** What the handle of a transaction says without asking anything. */
+export interface Submitted {
+  readonly safe: Address.Address;
+  readonly chainId: number;
+  /** What the owners sign: for a link to Safe{Wallet}, or to find it in the queue. */
+  readonly safeTxHash: Hash.Hash;
+  readonly nonce: number;
+  /** The block from which its execution is looked for. */
+  readonly since: bigint;
+  /** What the owner sent, when one signature was enough: its hash is the transaction's. */
+  readonly execution?: Tx.Pending;
+}
+
+/** What the handle of a transaction says. None for the pending of another signer. */
+export const submitted: (pending: Tx.Pending) => Option.Option<Submitted> = Handle.submitted;
+
+// --- by hand ------------------------------------------------------------------------
+
+/** The hash the owners sign, of the fields alone. */
+export const hash = (
+  transaction: Pick<Transaction, "safe" | "chainId" | "fields">,
+): Effect.Effect<Hash.Hash, SafeError> =>
+  Effect.suspend(() => Effect.fromResult(Hashes.hash(transaction)));
+
+/** A transaction as the typed data its owners sign, for a signer that is not of this library. */
+export const typedData: (
+  transaction: Pick<Transaction, "safe" | "chainId" | "fields">,
+) => Signer.TypedData = Hashes.typedData;
+
+/**
+ * What the owners sign so that the Safe has signed a message, or typed data: `digest` is its hash.
+ * {@link pack} makes one signature of theirs, which `Signature.verifyMessage` takes.
+ */
+export const messageTypedData: (message: {
+  readonly safe: Address.Address;
+  readonly chainId: number;
+  readonly digest: Hash.Hash;
+}) => Signer.TypedData = Hashes.messageTypedData;
+
+/** The signatures of the owners as one, in the order the contract of a Safe reads them. */
+export const pack = (
+  confirmations: ReadonlyArray<Confirmation>,
+): Effect.Effect<Hex.Hex, SafeError> =>
+  Effect.suspend(() => Effect.fromResult(Signatures.pack(confirmations)));
+
+/**
+ * What comes before an address in a list of the contract: `removeOwner`, `swapOwner` and
+ * `disableModule` ask for it. The list is `owners` or `modules` of {@link info}.
+ */
+export const previous: (
+  list: ReadonlyArray<Address.Address>,
+  address: Address.Address,
+) => Effect.Effect<Address.Address, SafeError> = Account.previous;
+
+/** A transaction as text, with its signatures: to pass to the next owner with no queue. */
+export const toJson: (transaction: Transaction) => string = Json.toJson;
+
+/**
+ * Reads the text of {@link toJson}. Its fields are hashed again and the signatures of keys are
+ * checked: a text that says another transaction than the one it holds is refused.
+ */
+export const fromJson: (text: string) => Effect.Effect<Transaction, SafeError> = Json.fromJson;
