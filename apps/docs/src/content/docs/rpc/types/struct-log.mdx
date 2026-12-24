@@ -14,7 +14,9 @@ import type { TransactionRequest } from "@ethect/core/rpc";
 const writes = (request: TransactionRequest.TransactionRequest) =>
   Debug.traceCall(request, "latest").pipe(
     // trace: StructLog.Trace
-    Effect.map((trace) => trace.structLogs.filter((log) => log.op === "SSTORE")),
+    Effect.map((trace) =>
+      trace.structLogs.filter((log) => log.op === "SSTORE"),
+    ),
   );
 ```
 

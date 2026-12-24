@@ -6,12 +6,14 @@ description: How a call names the block it is about. A block number, a tag such 
 How a call names the block it is about: a block number, a tag such as `"latest"`, or an object
 that names the block by number or by hash (EIP-1898).
 
-```ts {8-10}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const balances = Effect.all([
   Eth.getBalance(ADDRESS, 19_000_000n),

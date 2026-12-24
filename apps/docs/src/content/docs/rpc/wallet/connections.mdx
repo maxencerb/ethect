@@ -116,7 +116,7 @@ The `type` of `account` selects its shape.
 
 An account the app created and has not deployed yet goes with what deploys it.
 
-```ts {9-12}
+```ts {9-18}
 import { type Address, type Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -127,7 +127,13 @@ const track = (
 ) =>
   Wallet.addSubAccount({
     version: "1",
-    account: { type: "undeployed", address, chainId: 8453, factory, factoryData },
+    account: {
+      type: "undeployed",
+      address,
+      chainId: 8453,
+      factory,
+      factoryData,
+    },
   });
 ```
 

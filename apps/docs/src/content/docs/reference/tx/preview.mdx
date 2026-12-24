@@ -65,11 +65,13 @@ An approval moves nothing, and lets somebody else take the tokens later. `approv
 are there after the calls and were not before. A program that decides by it refuses what could not
 be read: the approval of a stranger may be in `unread`.
 
-```ts {13-14}
+```ts {15-16}
 import { Data, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
-class NotRead extends Data.TaggedError("NotRead")<{ unread: ReadonlyArray<Tx.Unread> }> {}
+class NotRead extends Data.TaggedError("NotRead")<{
+  unread: ReadonlyArray<Tx.Unread>;
+}> {}
 
 /** Who may take something after the calls, and is no contract of the app. */
 const strangers = (
@@ -91,19 +93,26 @@ or take back, is not in the list.
 
 `metadata: true` also reads the `symbol` and the `decimals` of each token, in the same request.
 
-```ts {6}
+```ts {9}
 import { BigDecimal, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
 /** What the tokens of an account change by: "-100 USDC", "86.947 steakUSDC". */
-const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
+const lines = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  user: Address.Address,
+) =>
   Tx.preview(calls, { from: user, metadata: true }).pipe(
     Effect.map(({ changes }) =>
       changes
         .filter((change) => change._tag === "Token")
         .map(({ diff, decimals = 0, symbol, token }) => {
-          // six digits to read: what is given is rounded up, what is received down
-          const amount = BigDecimal.round(BigDecimal.make(diff, decimals), { scale: 6, mode: "floor" });
+          // six digits to read: what is given
+          // is rounded up, what is received down
+          const amount = BigDecimal.round(BigDecimal.make(diff, decimals), {
+            scale: 6,
+            mode: "floor",
+          });
           return `${BigDecimal.format(amount)} ${symbol ?? token}`;
         }),
     ),
@@ -123,18 +132,31 @@ deploy a token whose symbol is `USDC`**: show the address too, or compare it wit
 The tokens are found in the events of the calls, which takes a second request when one was not
 read by the first. Name the ones you expect, and there is one request.
 
-```ts {9-10}
+```ts {17-21}
 import { Data, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
-class NotRead extends Data.TaggedError("NotRead")<{ unread: ReadonlyArray<Tx.Unread> }> {}
+class NotRead extends Data.TaggedError("NotRead")<{
+  unread: ReadonlyArray<Tx.Unread>;
+}> {}
 
-/** What a swap gives of a token. It fails when that is not known, which is no 0. */
-const received = (swap: Call.Call<unknown, unknown>, weth: Address.Address, user: Address.Address) =>
+/**
+ * What a swap gives of a token. It fails when that is not known, which is no 0.
+ */
+const received = (
+  swap: Call.Call<unknown, unknown>,
+  weth: Address.Address,
+  user: Address.Address,
+) =>
   Effect.gen(function* () {
-    const { changes, unread } = yield* Tx.preview(swap, { from: user, tokens: [weth] });
+    const { changes, unread } = yield* Tx.preview(swap, {
+      from: user,
+      tokens: [weth],
+    });
     if (unread.length > 0) return yield* new NotRead({ unread });
-    const change = changes.find((change) => change._tag === "Token" && change.token === weth);
+    const change = changes.find(
+      (change) => change._tag === "Token" && change.token === weth,
+    );
     return change?.diff ?? 0n;
   });
 ```
@@ -146,11 +168,15 @@ Name a token that moves with no event too.
 `account` says whose balances are read, when it is not the sender: here, what a shop receives of
 a token that may keep a fee.
 
-```ts {5}
+```ts {9}
 import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
 // What is piped around `Tx.simulate` holds here too.
-const received = (token: Address.Address, shop: Address.Address, user: Address.Address) =>
+const received = (
+  token: Address.Address,
+  shop: Address.Address,
+  user: Address.Address,
+) =>
   Tx.preview(Erc20(token).transfer(shop, 100n), { account: shop }).pipe(
     Tx.from(user),
     Call.block("finalized"),

@@ -23,7 +23,9 @@ const refused = Effect.gen(function* () {
   const wallet = yield* TestWallet.make({ accounts: [alice], approve });
   return yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
     Effect.as("sent"),
-    Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed("refused")),
+    Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+      Effect.succeed("refused"),
+    ),
     Effect.provide(Eip1193.layer(wallet.provider)),
   );
 }); // "refused"

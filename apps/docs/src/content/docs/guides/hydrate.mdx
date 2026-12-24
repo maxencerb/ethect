@@ -12,23 +12,33 @@ first read.
 With React, start at [With React](#with-react).
 
 <Files>
-```ts title="contracts.ts" {6-8}
+```ts title="contracts.ts" {10-14}
 import { Address, Contract, Erc20 } from "@ethect/core";
 
-export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
+export const MORPHO = Address.makeUnsafe(
+  "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+);
 
 // A standard under the program's rules: `allowance` kept a minute.
 // `symbol` and `decimals` are kept for good by the standard itself.
-export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+export const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
 ```
-```ts title="card.ts" {9-12}
+```ts title="card.ts" {13-16}
 import { Effect } from "effect";
 import { Amount, Call, type Address } from "@ethect/core";
 import { Token } from "./contracts";
 
 // One program for the page: the server runs it, then the browser.
-export const card = (token: Address.Address, spender: Address.Address, me: Address.Address) =>
+export const card = (
+  token: Address.Address,
+  spender: Address.Address,
+  me: Address.Address,
+) =>
   Effect.gen(function* () {
     const [symbol, decimals, allowance, balance] = yield* Call.all([
       Token(token).symbol(), // kept for good
@@ -40,20 +50,21 @@ export const card = (token: Address.Address, spender: Address.Address, me: Addre
     return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
   });
 ```
-```ts title="server.ts" {9}
+```ts title="server.ts" {10}
 import { Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 import { card } from "./card";
 import { MORPHO, USDC } from "./contracts";
 
-// The page, and what this render read and kept, as JSON: nothing another visitor read.
+// The page, and what this render read and kept,
+// as JSON: nothing another visitor read.
 export const render = (me: Address.Address) =>
   Effect.gen(function* () {
     const [cache, html] = yield* card(USDC, MORPHO, me).pipe(Call.recorded);
     return JSON.stringify({ html, cache });
   });
 ```
-```ts title="client.ts" {9}
+```ts title="client.ts" {9-11}
 import { Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 import { card } from "./card";
@@ -62,8 +73,11 @@ import { MORPHO, USDC } from "./contracts";
 // The page's script: what the server sent, taken before the first read.
 export const start = (sent: string, me: Address.Address) =>
   Effect.gen(function* () {
-    yield* Call.hydrate((JSON.parse(sent) as { readonly cache: Call.Dehydrated }).cache);
-    return yield* card(USDC, MORPHO, me); // symbol, decimals, allowance: from what was sent
+    yield* Call.hydrate(
+      (JSON.parse(sent) as { readonly cache: Call.Dehydrated }).cache,
+    );
+    // symbol, decimals, allowance: from what was sent
+    return yield* card(USDC, MORPHO, me);
   });
 ```
 </Files>
@@ -96,17 +110,23 @@ The framework writes the HTML and carries the data: `load` runs on the server, a
 what it returns.
 
 <Files>
-```ts title="contracts.ts" {6-8}
+```ts title="contracts.ts" {10-14}
 import { Address, Contract, Erc20 } from "@ethect/core";
 
-export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
+export const MORPHO = Address.makeUnsafe(
+  "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+);
 
 // A standard under the program's rules: `allowance` kept a minute.
 // `symbol` and `decimals` are kept for good by the standard itself.
-export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+export const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
 ```
-```ts title="page.ts" {6-10,14-24}
+```ts title="page.ts" {6-10,17-30}
 import { BigDecimal, Effect, Schema } from "effect";
 import { type Address, Call } from "@ethect/core";
 import { MORPHO, Token, USDC } from "./contracts";
@@ -119,14 +139,20 @@ export const Shown = Schema.Struct({
 });
 export type Shown = typeof Shown.Type;
 
-/** What the server sends beside the HTML, and nothing else: text on the wire, values here. */
+/**
+ * What the server sends beside the HTML,
+ * and nothing else: text on the wire, values here.
+ */
 export const Page = Schema.fromJsonString(
   Schema.toCodecJson(
     Schema.Struct({
       shown: Shown,
       cache: Schema.Record(
         Schema.String,
-        Schema.Struct({ answer: Schema.String, until: Schema.optionalKey(Schema.Number) }),
+        Schema.Struct({
+          answer: Schema.String,
+          until: Schema.optionalKey(Schema.Number),
+        }),
       ),
     }),
   ),
@@ -154,19 +180,24 @@ export const App = ({ shown }: { readonly shown: Shown | undefined }) =>
     <p>Reading…</p>
   ) : (
     <p>
-      {BigDecimal.format(shown.balance)} {shown.symbol}, {BigDecimal.format(shown.approved)}{" "}
-      approved
+      {BigDecimal.format(shown.balance)} {shown.symbol},{" "}
+      {BigDecimal.format(shown.approved)} approved
     </p>
   );
 ```
 ```ts title="account.ts"
 import type { Connection } from "@ethect/core";
 
-/** Who is connected: what the wallet says or, before it answers, what the cookie said. */
+/**
+ * Who is connected: what the wallet says or,
+ * before it answers, what the cookie said.
+ */
 export const accountOf = (state: Connection.State) =>
-  state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined;
+  state.status === "connected" || state.status === "reconnecting"
+    ? state.accounts[0]
+    : undefined;
 ```
-```ts title="load.ts" {19-20,24-25,27-28}
+```ts title="load.ts" {22-23,27-28,30-32}
 import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport } from "@ethect/core";
@@ -174,14 +205,17 @@ import { mainnet } from "@ethect/core/chains";
 import { accountOf } from "./account";
 import { Page, read } from "./page";
 
-// The server's node, for as long as the server. Its URL holds a key, and stays here.
+// The server's node, for as long as the server.
+// Its URL holds a key, and stays here.
 const Node = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("MAINNET_RPC_URL");
     return Transport.layer(mainnet.pipe(Transport.http(url)));
   }),
 );
-const server = ManagedRuntime.make(Node.pipe(Layer.provide(FetchHttpClient.layer)));
+const server = ManagedRuntime.make(
+  Node.pipe(Layer.provide(FetchHttpClient.layer)),
+);
 
 /** What `Card` starts from, for the visitor these cookies are of. */
 export const load = async (cookies: string | null) => {
@@ -194,13 +228,14 @@ export const load = async (cookies: string | null) => {
       return yield* Schema.encodeEffect(Page)({ shown, cache });
     }).pipe(
       Effect.timeout("1 second"),
-      Effect.orElseSucceed(() => undefined), // no answer: the browser reads for itself
+      // no answer: the browser reads for itself
+      Effect.orElseSucceed(() => undefined),
     ),
   );
   return { initial, sent };
 };
 ```
-```tsx title="Card.tsx" {15,21,26,40-41}
+```tsx title="Card.tsx" {16,28,34,58-61}
 "use client";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
 import { useEffect, useState } from "react";
@@ -210,7 +245,8 @@ import { App } from "./App";
 import { runtime, useConnection } from "./ethect";
 import { Page, read } from "./page";
 
-// What the server sent, or `undefined` when there is none or it does not decode.
+// What the server sent, or `undefined`
+// when there is none or it does not decode.
 const open = (sent: string | undefined) =>
   Effect.gen(function* () {
     const { shown, cache } = yield* Schema.decodeUnknownEffect(Page)(sent);
@@ -219,16 +255,26 @@ const open = (sent: string | undefined) =>
     return shown;
   }).pipe(Effect.option, Effect.map(Option.getOrUndefined), Effect.runSync);
 
-function Live({ account, sent }: { account: Address.Address; sent: string | undefined }) {
+function Live({
+  account,
+  sent,
+}: {
+  account: Address.Address;
+  sent: string | undefined;
+}) {
   const [first] = useState(() => open(sent));
   const [shown, setShown] = useState(first);
   useEffect(() => {
     const fiber = runtime.runFork(
       Block.watch.pipe(
-        // The page already shows the first block: it reads from the next one on.
+        // The page already shows the first block:
+        // it reads from the next one on.
         Stream.drop(first === undefined ? 0 : 1),
-        // a read that fails leaves what is shown, and the next block reads again
-        Stream.runForEach(() => read(account).pipe(Effect.map(setShown), Effect.ignore)),
+        // a read that fails leaves what is shown,
+        // and the next block reads again
+        Stream.runForEach(() =>
+          read(account).pipe(Effect.map(setShown), Effect.ignore),
+        ),
       ),
     );
     return () => void runtime.runFork(Fiber.interrupt(fiber));
@@ -236,15 +282,24 @@ function Live({ account, sent }: { account: Address.Address; sent: string | unde
   return <App shown={shown} />;
 }
 
-export function Card({ initial, sent }: { initial: Connection.State; sent?: string | undefined }) {
+export function Card({
+  initial,
+  sent,
+}: {
+  initial: Connection.State;
+  sent?: string | undefined;
+}) {
   const account = accountOf(useConnection(initial));
   if (account === undefined) return <p>Not connected</p>;
-  // Another account than the cookie's is read by the browser: nothing was sent for it.
+  // Another account than the cookie's is read
+  // by the browser: nothing was sent for it.
   const isSent = account === accountOf(initial);
-  return <Live key={account} account={account} sent={isSent ? sent : undefined} />;
+  return (
+    <Live key={account} account={account} sent={isSent ? sent : undefined} />
+  );
 }
 ```
-```tsx title="ethect.tsx" {7-8,11,36-43,45-49}
+```tsx title="ethect.tsx" {7-8,11-13,43-51,53-58}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -255,7 +310,9 @@ import { mainnet } from "@ethect/core/chains";
 const cookies = typeof document === "undefined" ? undefined : document.cookie;
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
+  Layer.provideMerge(
+    Connection.layer({ initial: Connection.fromCookie(cookies) }),
+  ),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
@@ -264,9 +321,13 @@ type Services = Layer.Success<typeof App>;
 
 export const runtime = ManagedRuntime.make(App);
 
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -278,9 +339,11 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
 
-// 2. Whatever changes (account, chain, wallet, disconnection), the cookie follows.
+// 2. Whatever changes (account, chain,
+// wallet, disconnection), the cookie follows.
 const persist = Connection.changes.pipe(
   Stream.runForEach((state) =>
     Effect.sync(() => {
@@ -289,7 +352,8 @@ const persist = Connection.changes.pipe(
   ),
 );
 
-// 3. In the browser, once: the remembered wallet is asked for its accounts. No prompt.
+// 3. In the browser, once: the remembered
+// wallet is asked for its accounts. No prompt.
 if (typeof document !== "undefined") {
   runtime.runFork(persist);
   runtime.runFork(Connection.reconnect);
@@ -316,7 +380,9 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { Card } from "../Card";
 import { load } from "../load";
 
-const loaded = createServerFn().handler(() => load(getRequestHeader("cookie") ?? null));
+const loaded = createServerFn().handler(() =>
+  load(getRequestHeader("cookie") ?? null),
+);
 
 export const Route = createFileRoute("/")({
   loader: () => loaded(),
@@ -352,7 +418,10 @@ URL, `/?of=0x…`. Its `contracts.ts`, `page.ts` and `App.tsx` are those above.
 import { Effect, Option } from "effect";
 import { Address } from "@ethect/core";
 
-/** The account a page is about, `/?of=0x…`, or `undefined` when its URL names none. */
+/**
+ * The account a page is about, `/?of=0x…`,
+ * or `undefined` when its URL names none.
+ */
 export const accountIn = (url: string) =>
   Address.make(new URL(url).searchParams.get("of") ?? "").pipe(
     Effect.option,
@@ -360,7 +429,7 @@ export const accountIn = (url: string) =>
     Effect.runSync,
   );
 ```
-```tsx title="render.tsx" {23-27,33,38-39}
+```tsx title="render.tsx" {26-30,39,44-45}
 import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { renderToString } from "react-dom/server";
@@ -377,22 +446,28 @@ const Node = Layer.unwrap(
     return Transport.layer(mainnet.pipe(Transport.http(url)));
   }),
 );
-const server = ManagedRuntime.make(Node.pipe(Layer.provide(FetchHttpClient.layer)));
+const server = ManagedRuntime.make(
+  Node.pipe(Layer.provide(FetchHttpClient.layer)),
+);
 
 const page = (url: string) =>
   Effect.gen(function* () {
     const account = accountIn(url);
-    if (account === undefined) return `<p>Whose balance? Add ?of=0x… to the URL.</p>`;
+    if (account === undefined)
+      return `<p>Whose balance? Add ?of=0x… to the URL.</p>`;
     const [cache, shown] = yield* read(account).pipe(
       Call.recorded,
       Effect.timeout("1 second"),
       // no answer: the browser reads for itself
       Effect.orElseSucceed(() => [{}, undefined] as const),
     );
-    const sent = shown ? yield* Schema.encodeEffect(Page)({ shown, cache }) : "";
+    const sent = shown
+      ? yield* Schema.encodeEffect(Page)({ shown, cache })
+      : "";
     return [
       `<div id="root">${renderToString(<App shown={shown} />)}</div>`,
-      // A symbol is whatever a contract says: `<` is written so that it closes no tag.
+      // A symbol is whatever a contract says:
+      // `<` is written so that it closes no tag.
       `<script id="page" type="application/json">${sent.replaceAll("<", "\\u003c")}</script>`,
       `<script type="module" src="/browser.js"></script>`,
     ].join("\n");
@@ -401,8 +476,16 @@ const page = (url: string) =>
 export const load = (request: Request) =>
   server.runPromise(page(request.url), { signal: request.signal });
 ```
-```tsx title="browser.tsx" {17-22,32,43-46}
-import { Effect, Fiber, Layer, ManagedRuntime, Option, Schema, Stream } from "effect";
+```tsx title="browser.tsx" {25-30,41,55-58}
+import {
+  Effect,
+  Fiber,
+  Layer,
+  ManagedRuntime,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { useEffect, useState } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
@@ -432,10 +515,14 @@ function Live({ first }: { readonly first: Shown | undefined }) {
     if (account === undefined) return;
     const fiber = runtime.runFork(
       Block.watch.pipe(
-        // The page already shows the first block: it reads from the next one on.
+        // The page already shows the first block:
+        // it reads from the next one on.
         Stream.drop(first === undefined ? 0 : 1),
-        // a read that fails leaves what is shown, and the next block reads again
-        Stream.runForEach(() => read(account).pipe(Effect.map(setShown), Effect.ignore)),
+        // a read that fails leaves what is shown,
+        // and the next block reads again
+        Stream.runForEach(() =>
+          read(account).pipe(Effect.map(setShown), Effect.ignore),
+        ),
       ),
     );
     return () => void runtime.runFork(Fiber.interrupt(fiber));
@@ -517,13 +604,17 @@ A running server that sends its tokens' metadata alone gives those reads a `Call
 their own. `Call.dehydrate` then sends what they kept, whatever the process read before. The cost:
 those reads use their own memories, so the process's do not hold them.
 
-```ts {8}
+```ts {12}
 import { Effect } from "effect";
 import { Call, Erc20 } from "@ethect/core";
 import { USDC } from "./contracts";
 
 export const metadata = Effect.gen(function* () {
-  yield* Call.all([Erc20(USDC).symbol(), Erc20(USDC).name(), Erc20(USDC).decimals()]);
+  yield* Call.all([
+    Erc20(USDC).symbol(),
+    Erc20(USDC).name(),
+    Erc20(USDC).decimals(),
+  ]);
   return yield* Call.dehydrate;
 }).pipe(Effect.provide(Call.caching({})));
 ```

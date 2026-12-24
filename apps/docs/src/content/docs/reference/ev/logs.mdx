@@ -27,7 +27,11 @@ const program = Effect.gen(function* () {
     fromBlock: 19_000_000n,
     toBlock: 19_000_099n,
   });
-  return transfers.map((transfer) => [transfer.from, transfer.to, transfer.value]);
+  return transfers.map((transfer) => [
+    transfer.from,
+    transfer.to,
+    transfer.value,
+  ]);
 });
 
 const moved = await program.pipe(
@@ -45,17 +49,25 @@ it comes from. The examples below leave the transport out.
 `args` takes the fields the event declares `indexed`, and no other: a node can only be asked
 to match what is in a topic. Give one value, or several as alternatives.
 
-```ts {7,13}
+```ts {7-11,21}
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
 
 // what one account received
 const received = (token: Address.Address, user: Address.Address) =>
-  Ev.logs(Transfer, { address: token, args: { to: user }, fromBlock: 19_000_000n });
+  Ev.logs(Transfer, {
+    address: token,
+    args: { to: user },
+    fromBlock: 19_000_000n,
+  });
 
 // what either of two accounts sent to a third
-const sent = (token: Address.Address, senders: ReadonlyArray<Address.Address>, to: Address.Address) =>
+const sent = (
+  token: Address.Address,
+  senders: ReadonlyArray<Address.Address>,
+  to: Address.Address,
+) =>
   Ev.logs(Transfer, {
     address: token,
     args: { from: senders, to },
@@ -81,15 +93,19 @@ const large = Ev.logs(Transfer, {
 Give an array. The logs of all of them are asked for in one request, and come in the order of
 the chain. `_tag` tells them apart.
 
-```ts {6-7}
+```ts {6-9}
 import { Effect } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Approval, Transfer } = Erc20;
 
 const activity = (token: Address.Address) =>
-  Effect.map(Ev.logs([Transfer, Approval], { address: token, fromBlock: 19_000_000n }), (events) =>
-    events.map((event) => (event._tag === "Transfer" ? event.to : event.spender)),
+  Effect.map(
+    Ev.logs([Transfer, Approval], { address: token, fromBlock: 19_000_000n }),
+    (events) =>
+      events.map((event) =>
+        event._tag === "Transfer" ? event.to : event.spender,
+      ),
   );
 ```
 
@@ -100,14 +116,18 @@ const activity = (token: Address.Address) =>
 Most nodes refuse a range that is too wide. You write the range you want, and it is read in
 pieces.
 
-```ts {7}
+```ts {7-11}
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
 
 // every transfer since the first block, however many requests that takes
 const history = (token: Address.Address) =>
-  Ev.logs(Transfer, { address: token, fromBlock: "earliest", toBlock: "latest" });
+  Ev.logs(Transfer, {
+    address: token,
+    fromBlock: "earliest",
+    toBlock: "latest",
+  });
 ```
 
 When you know how many blocks your node reads at once, say it: no request is refused to find

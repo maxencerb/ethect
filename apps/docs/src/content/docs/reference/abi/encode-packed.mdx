@@ -8,14 +8,17 @@ it to compute a hash that a contract computes from packed values.
 
 ## Usage
 
-```ts {7}
+```ts {7-10}
 import { Effect } from "effect";
 import { Abi, Hash, type Address } from "@ethect/core";
 
 // keccak256(abi.encodePacked(account, amount)): the leaf of an airdrop
 const leaf = (account: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    const packed = yield* Abi.encodePacked([Abi.address, Abi.uint256], [account, amount]);
+    const packed = yield* Abi.encodePacked(
+      [Abi.address, Abi.uint256],
+      [account, amount],
+    );
     return yield* Hash.keccak256Hex(packed);
   });
 ```

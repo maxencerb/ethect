@@ -28,10 +28,14 @@ It is still `{ to, data }`, so [`Call.all`](/reference/call/all/) takes it besid
 contracts: in one `eth_call` on the reader that batches. A raw read with no `to` is never put in
 a batch. Options are piped as for any read.
 
-```ts {6,9}
+```ts {10,13}
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
-const finalized = (token: Address.Address, user: Address.Address, calldata: Hex.Hex) =>
+const finalized = (
+  token: Address.Address,
+  user: Address.Address,
+  calldata: Hex.Hex,
+) =>
   Call.all([
     Erc20(token).balanceOf(user), // bigint
     Call.raw({ to: token, data: calldata }), // Hex

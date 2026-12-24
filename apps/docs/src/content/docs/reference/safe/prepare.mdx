@@ -11,18 +11,26 @@ before it is signed, or to give it a note.
 
 ## Usage
 
-```ts {7-11}
+```ts {11-19}
 import { Effect } from "effect";
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-const invoice = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
+const invoice = (
+  safe: Address.Address,
+  usdc: Address.Address,
+  to: Address.Address,
+) =>
   Effect.gen(function* () {
     const nonce = yield* Safe.nextNonce(safe); // after everything that waits
-    const transaction = yield* Safe.prepare(safe, [Erc20(usdc).transfer(to, 2_000_000_000n)], {
-      nonce,
-      note: "Invoice 1207", // the other owners read it beside the transaction
-    });
+    const transaction = yield* Safe.prepare(
+      safe,
+      [Erc20(usdc).transfer(to, 2_000_000_000n)],
+      {
+        nonce,
+        note: "Invoice 1207", // the other owners read it beside the transaction
+      },
+    );
     const signed = yield* Safe.sign(transaction); // as one owner
     return yield* Safe.propose(signed); // left to the others
   });

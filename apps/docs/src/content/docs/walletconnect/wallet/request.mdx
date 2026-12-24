@@ -10,11 +10,14 @@ answer it or its time is over, even if the wallet closes meanwhile.
 
 ## Usage
 
-```ts {7,9}
+```ts {10,12}
 import { Effect } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-declare const confirm: (app: string, question: Wallet.Ask) => Effect.Effect<boolean>;
+declare const confirm: (
+  app: string,
+  question: Wallet.Ask,
+) => Effect.Effect<boolean>;
 
 const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
   const { ask, session } = request;

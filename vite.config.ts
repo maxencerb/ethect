@@ -7,8 +7,8 @@ export default defineConfig({
   },
   fmt: {
     ignorePatterns: [
-      // The documentation pages are MDX: their code fences are typechecked by the docs app's
-      // snippet gate, and the prose is wrapped by hand.
+      // The documentation pages are MDX: their code fences are formatted and typechecked by two
+      // scripts of the docs app, and the prose is wrapped by hand.
       "apps/docs/src/content/**",
       "**/.astro/**",
       "**/.cloudflare/**",

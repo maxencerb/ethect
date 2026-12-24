@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {11-15,22,31,42}
+```ts title="pay.test.ts" {11-15,23,36,52}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -25,39 +25,52 @@ const pay = (to: Address.Address) =>
     Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
   );
 
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
-// its own answers: a node made for one test is not the node of the next.
+// A fresh anvil, and an HTTP transport that reaches it
+// wherever it listens. Each test keeps its own answers:
+// a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
 );
-const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+const Chain = Layer.provideMerge(Http, Node).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("a payment", (it) => {
-  it.effect("is sent when the user approves", () =>
-    Effect.gen(function* () {
-      const [alice, bob] = TestSigner.accounts;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const outcome = yield* pay(bob).pipe(Effect.provide(Signer.wallet(wallet.provider)));
-      assert.strictEqual(outcome, "paid");
-      assert.strictEqual(yield* Eth.getBalance(bob, "latest"), 10n ** 22n + 1n);
-    }),
-  );
-  it.effect("is not sent when the user refuses", () =>
-    Effect.gen(function* () {
-      const [alice, bob] = TestSigner.accounts;
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        approve: () => Effect.succeed(false),
-      });
-      const outcome = yield* pay(bob).pipe(Effect.provide(Signer.wallet(wallet.provider)));
-      assert.strictEqual(outcome, "refused");
-      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
-    }),
-  );
-});
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "a payment",
+  (it) => {
+    it.effect("is sent when the user approves", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = TestSigner.accounts;
+        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        const outcome = yield* pay(bob).pipe(
+          Effect.provide(Signer.wallet(wallet.provider)),
+        );
+        assert.strictEqual(outcome, "paid");
+        assert.strictEqual(
+          yield* Eth.getBalance(bob, "latest"),
+          10n ** 22n + 1n,
+        );
+      }),
+    );
+    it.effect("is not sent when the user refuses", () =>
+      Effect.gen(function* () {
+        const [alice, bob] = TestSigner.accounts;
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          approve: () => Effect.succeed(false),
+        });
+        const outcome = yield* pay(bob).pipe(
+          Effect.provide(Signer.wallet(wallet.provider)),
+        );
+        assert.strictEqual(outcome, "refused");
+        assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      }),
+    );
+  },
+);
 ```
 
 ```sh
@@ -145,7 +158,7 @@ asked. For what a wallet over a node does not cover:
 with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
 wallet answers as Ambire does, read in its source.
 
-```ts title="split.test.ts" collapse={1-16} {32,45-46,48}
+```ts title="split.test.ts" collapse={1-18} {37,55-57,59-61}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -161,45 +174,62 @@ const Http = Layer.unwrap(
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
 );
-const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+const Chain = Layer.provideMerge(Http, Node).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // What the button does: plan, then a signature and a wait for each step.
 const split = (friends: ReadonlyArray<Address.Address>) =>
   Effect.gen(function* () {
     const calls = friends.map((to) => ({ to, value: 1n }));
     for (const step of yield* Tx.plan(calls)) {
-      yield* Tx.wait(yield* Tx.submit(step)); // the wallet prompts at the submit
+      // the wallet prompts at the submit
+      yield* Tx.wait(yield* Tx.submit(step));
     }
   });
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("the split button", (it) => {
-  it.effect("works with each wallet", () =>
-    Effect.gen(function* () {
-      for (const like of Object.values(TestWallet.profiles)) {
-        const [alice, bob, carol] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({ accounts: [alice], like });
-        const before = yield* Eth.getBalance(carol, "latest");
-        yield* split([bob, carol]).pipe(Effect.provide(Signer.wallet(wallet.provider)));
-        assert.strictEqual(yield* Eth.getBalance(carol, "latest"), before + 1n);
-      }
-    }),
-  );
+layer(Chain, { buildPerTest: true, excludeTestServices: true })(
+  "the split button",
+  (it) => {
+    it.effect("works with each wallet", () =>
+      Effect.gen(function* () {
+        for (const like of Object.values(TestWallet.profiles)) {
+          const [alice, bob, carol] = TestSigner.accounts;
+          const wallet = yield* TestWallet.make({ accounts: [alice], like });
+          const before = yield* Eth.getBalance(carol, "latest");
+          yield* split([bob, carol]).pipe(
+            Effect.provide(Signer.wallet(wallet.provider)),
+          );
+          assert.strictEqual(
+            yield* Eth.getBalance(carol, "latest"),
+            before + 1n,
+          );
+        }
+      }),
+    );
 
-  it.effect("works with an Ambire that is locked", () =>
-    Effect.gen(function* () {
-      const [alice, bob, carol] = TestSigner.accounts;
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        like: TestWallet.profiles.ambire,
-        silent: ["wallet_getCapabilities"], // it waits for a password nobody types
-      });
-      const signer = Signer.wallet(wallet.provider, { capabilitiesRequestTimeout: "1 second" });
-      // no answer within 1 s: one signature per payment
-      yield* split([bob, carol]).pipe(Effect.provide(signer));
-      assert.strictEqual(yield* Eth.getBalance(carol, "latest"), 10n ** 22n + 1n);
-    }),
-  );
-});
+    it.effect("works with an Ambire that is locked", () =>
+      Effect.gen(function* () {
+        const [alice, bob, carol] = TestSigner.accounts;
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          like: TestWallet.profiles.ambire,
+          // it waits for a password nobody types
+          silent: ["wallet_getCapabilities"],
+        });
+        const signer = Signer.wallet(wallet.provider, {
+          capabilitiesRequestTimeout: "1 second",
+        });
+        // no answer within 1 s: one signature per payment
+        yield* split([bob, carol]).pipe(Effect.provide(signer));
+        assert.strictEqual(
+          yield* Eth.getBalance(carol, "latest"),
+          10n ** 22n + 1n,
+        );
+      }),
+    );
+  },
+);
 ```
 
 - **The button is the same for every wallet.** `Tx.plan` asks what the wallet can do: one
@@ -223,22 +253,29 @@ no extension: it is in the page's list, and asks with the browser's own `confirm
 [`Deploy`](/guides/deploy/) makes a function of a contract's constructor. Give it the bytecode
 your compiler wrote.
 
-```ts title="token.ts" {14-15}
+```ts title="token.ts" {18-22}
 import { Effect } from "effect";
 import { Abi, type Address, Contract, Deploy, Erc20, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
 
-// ERC-20 is built in. This adds what the token of the test has more: anyone mints.
+// ERC-20 is built in. This adds what the
+// token of the test has more: anyone mints.
 export const Token = Contract.extend(
   Erc20,
   Abi.parse(["function mint(address to, uint256 value)"]),
 );
 
-/** In a test: a token of its own on the test's chain, with five units for `owner`. */
+/**
+ * In a test: a token of its own on the
+ * test's chain, with five units for `owner`.
+ */
 export const staged = (bytecode: string, owner: Address.Address) =>
   Effect.gen(function* () {
     const deployToken = Deploy.parse(["constructor()"], bytecode);
-    const token = yield* deployToken().pipe(Tx.send, Effect.flatMap(Deploy.deployed));
+    const token = yield* deployToken().pipe(
+      Tx.send,
+      Effect.flatMap(Deploy.deployed),
+    );
     yield* Token(token).mint(owner, 5n).pipe(Tx.send);
     return token; // its address: `Token(token).balanceOf(owner)` is 5n
   }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
@@ -285,13 +322,16 @@ the second test reads its own token. Nothing is added beside the transport for t
 A reorg replaces the last blocks of the chain by others. On the anvil of a test,
 [`AnvilNode.reorg`](/reference/testing/reorg/) rolls the chain back and mines as many empty blocks.
 
-```ts title="reorg.ts" {10}
+```ts title="reorg.ts" {13}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 
-/** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
+/**
+ * A payment, then a reorg that takes it back.
+ * Gives what the node says of it afterwards.
+ */
 export const takenBack = (to: Address.Address) =>
   Effect.gen(function* () {
     const receipt = yield* Tx.send({ to, value: 1n });

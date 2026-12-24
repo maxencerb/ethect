@@ -8,11 +8,12 @@ functions that check a value and write it, with no Schema and no effect inside. 
 events and errors are defined with these types, and a whole contract can come from signatures
 or from a JSON ABI.
 
-```ts {5-10,16-17}
+```ts {6-11,22-25}
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
-// struct Order { address maker; uint256 amount; uint48 deadline; bytes32[] proof; }
+// struct Order { address maker; uint256 amount;
+// uint48 deadline; bytes32[] proof; }
 const Order = Abi.struct({
   maker: Abi.address,
   amount: Abi.uint256,
@@ -23,8 +24,15 @@ const Order = Abi.struct({
 const MAKER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const program = Effect.gen(function* () {
-  const order = { maker: MAKER, amount: 10n ** 18n, deadline: 1_900_000_000, proof: [] };
-  const data = yield* Abi.encode(Order, order); // "0x0000…": the bytes `abi.encode` gives
+  const order = {
+    maker: MAKER,
+    amount: 10n ** 18n,
+    deadline: 1_900_000_000,
+    proof: [],
+  };
+  const data = yield* Abi.encode(Order, order);
+  // "0x0000…": the bytes `abi.encode` gives
+
   return yield* Abi.decode(Order, data); // the same order
 });
 ```
@@ -118,14 +126,15 @@ Two plain functions: `decode` makes your value of what the type decodes to, `enc
 what it encodes. Here an amount of USDC, stored as a `uint256` of its smallest unit, is used as
 a decimal.
 
-```ts {5-8}
+```ts {5-9}
 import { BigDecimal, Effect } from "effect";
 import { Abi } from "@ethect/core";
 
 const Usdc = Abi.uint256.pipe(
   Abi.map({
     decode: (raw: bigint) => BigDecimal.make(raw, 6),
-    encode: (amount: BigDecimal.BigDecimal) => BigDecimal.scale(amount, 6).value,
+    encode: (amount: BigDecimal.BigDecimal) =>
+      BigDecimal.scale(amount, 6).value,
   }),
 );
 
@@ -152,11 +161,13 @@ Each function gives a `Result`: the value, or an error of yours. Encoding or dec
 it refuses fails with that error, beside an `AbiError` and not inside it, and the type says
 so: `Abi.Type<B, E>`.
 
-```ts {7-15}
+```ts {9-17}
 import { Data, Result } from "effect";
 import { Abi } from "@ethect/core";
 
-class OverHundred extends Data.TaggedError("OverHundred")<{ readonly percent: number }> {}
+class OverHundred extends Data.TaggedError("OverHundred")<{
+  readonly percent: number;
+}> {}
 
 // A share in percent, stored as a uint16 of basis points.
 const Percent = Abi.uint16.pipe(
@@ -174,11 +185,13 @@ Every struct, tuple, array, function, event and error built on such a type carri
 and so does everything that encodes or decodes one: a read fails with it among its errors, and
 `Effect.catchTag` catches it.
 
-```ts {16,18,22}
+```ts {18-21,23,29-31}
 import { Data, Effect, Result } from "effect";
 import { Abi, Fn, type Address, type _ } from "@ethect/core";
 
-class OverHundred extends Data.TaggedError("OverHundred")<{ readonly percent: number }> {}
+class OverHundred extends Data.TaggedError("OverHundred")<{
+  readonly percent: number;
+}> {}
 
 const Percent = Abi.uint16.pipe(
   Abi.mapOrFail({
@@ -190,14 +203,21 @@ const Percent = Abi.uint16.pipe(
   }),
 );
 
-const quote = Fn.view<[fee: _]>()("quote", { inputs: [Percent], output: Abi.uint256 });
+const quote = Fn.view<[fee: _]>()("quote", {
+  inputs: [Percent],
+  output: Abi.uint256,
+});
 
 const data = Fn.encode(quote(120)); // Effect<Hex, AbiError | OverHundred>
 
 const read = (pool: Address.Address) =>
-  quote(120).at(pool).pipe(
-    Effect.catchTag("OverHundred", (error) => Effect.succeed(BigInt(error.percent))),
-  );
+  quote(120)
+    .at(pool)
+    .pipe(
+      Effect.catchTag("OverHundred", (error) =>
+        Effect.succeed(BigInt(error.percent)),
+      ),
+    );
 ```
 
 - **When the error is `never`, nothing changes.** A type of `Abi`, or one made with `Abi.map`,
@@ -220,28 +240,39 @@ encoded side the plain ABI value. It is built the first time you ask for it, the
 type goes wherever a schema goes: in a `Schema.Struct` of your own, in a form, in a property
 test.
 
-```ts {4,5}
+```ts {5-9}
 import { Schema } from "effect";
 import { Abi } from "@ethect/core";
 
-const isFee = Schema.is(Abi.schema(Abi.uint24)); // a whole number from 0 to 16777215
-const Pool = Schema.Struct({ name: Schema.String, fee: Abi.schema(Abi.uint24) });
+// a whole number from 0 to 16777215
+const isFee = Schema.is(Abi.schema(Abi.uint24));
+const Pool = Schema.Struct({
+  name: Schema.String,
+  fee: Abi.schema(Abi.uint24),
+});
 ```
 
 `Abi.fromSchema(schema)` is the way back: a type of a Schema built on the Schema of a type. A
 brand, a check or a transformation of Schema is then a Solidity type, laid out as the type it
 is built on.
 
-```ts {5,9,18-25}
+```ts {5-9,14-16,25-32}
 import { type Brand, Schema, SchemaGetter } from "effect";
 import { Abi } from "@ethect/core";
 
 // An amount that cannot be taken for another number.
-const Amount = Abi.uint256.pipe(Abi.schema, Schema.brand("Amount"), Abi.fromSchema);
+const Amount = Abi.uint256.pipe(
+  Abi.schema,
+  Schema.brand("Amount"),
+  Abi.fromSchema,
+);
 type Amount = bigint & Brand.Brand<"Amount">;
 
-// A fee of at most 1%, in hundredths of a basis point: refused when encoding and decoding.
-const Fee = Abi.fromSchema(Abi.schema(Abi.uint24).check(Schema.isLessThanOrEqualTo(10_000)));
+// A fee of at most 1%, in hundredths of a basis point:
+// refused when encoding and decoding.
+const Fee = Abi.fromSchema(
+  Abi.schema(Abi.uint24).check(Schema.isLessThanOrEqualTo(10_000)),
+);
 
 class Wei {
   readonly value: bigint;

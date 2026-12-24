@@ -10,7 +10,7 @@ signs, and the first is the default.
 
 ## Usage
 
-```ts title="accounts.ts" {10,17,18}
+```ts title="accounts.ts" {13-15,22-25}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 import { Mnemonic } from "@ethect/core/mnemonic";
@@ -19,8 +19,13 @@ import { english } from "@ethect/core/mnemonic/english";
 // The phrase is read from the environment as a secret, and checked.
 const Accounts = Layer.unwrap(
   Effect.gen(function* () {
-    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
-    return Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] });
+    const phrase = yield* Mnemonic.make(
+      yield* Config.Redacted("MNEMONIC"),
+      english,
+    );
+    return Mnemonic.signer(phrase, {
+      paths: [Mnemonic.path(0), Mnemonic.path(1)],
+    });
   }),
 );
 
@@ -28,7 +33,9 @@ const program = Effect.gen(function* () {
   const [first, second] = yield* Signer.accounts;
   // the first account signs when nothing says
   const mine = yield* Signer.signMessage("from the first");
-  const theirs = yield* Signer.signMessage("from the second", { from: second! });
+  const theirs = yield* Signer.signMessage("from the second", {
+    from: second!,
+  });
   return { first, mine, theirs };
 }).pipe(Effect.provide(Accounts));
 ```
@@ -42,14 +49,17 @@ combine them with [`Signer.all`](/reference/signer/all/).
 The passphrase of BIP-39, the "25th word", is part of what the keys are derived from. Another
 one gives other accounts, and nothing can say that it is wrong: check the address.
 
-```ts {9}
+```ts {12}
 import { Config, Effect, Layer } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
 const Accounts = Layer.unwrap(
   Effect.gen(function* () {
-    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    const phrase = yield* Mnemonic.make(
+      yield* Config.Redacted("MNEMONIC"),
+      english,
+    );
     return Mnemonic.signer(phrase, {
       passphrase: yield* Config.Redacted("MNEMONIC_PASSPHRASE"),
     });

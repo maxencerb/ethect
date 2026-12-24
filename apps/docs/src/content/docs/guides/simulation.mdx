@@ -9,19 +9,31 @@ Show what a transaction would do before anyone signs it. Here: the shares a depo
 give, with the approval it needs run first.
 
 <Files>
-```ts title="preview.ts" {11-12}
+```ts title="preview.ts" {19-24}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { depositCalls } from "./vault";
 
-/** The shares a deposit would give, approval included. Nothing is signed, nothing is sent. */
-export const preview = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+/**
+ * The shares a deposit would give, approval included.
+ * Nothing is signed, nothing is sent.
+ */
+export const preview = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     // The deposit sees the approval, which no block holds.
-    const { results } = yield* Tx.simulate(depositCalls(usdc, vault, user, amount), { from: user });
-    const [approved, shares] = results; // a boolean and a bigint: what each function returns
+    const { results } = yield* Tx.simulate(
+      depositCalls(usdc, vault, user, amount),
+      { from: user },
+    );
+    // a boolean and a bigint: what each function returns
+    const [approved, shares] = results;
     return { approved, shares };
   });
 
@@ -42,11 +54,18 @@ import { Abi, Contract, Erc20, Erc4626, type Address } from "@ethect/core";
 // ERC-4626 declares no error. This adds the one the vault reverts with.
 export const Vault = Contract.extend(
   Erc4626,
-  Abi.parse(["error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)"]),
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
 );
 
 /** The two calls of a deposit: the approval, then the deposit that needs it. */
-export const depositCalls = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+export const depositCalls = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
   [
     Erc20(usdc).approve(vault, amount),
     Vault(vault).deposit(amount, user),
@@ -85,19 +104,28 @@ With viem, `simulateContract` runs one call: a deposit that needs an approval re
 The simulation fails with `TxReverted`. `call` says which call, and `reason` is the error of
 the contract, typed by the errors the contracts of the calls declare.
 
-```ts {9-15}
+```ts {17-24}
 import { Effect } from "effect";
 import { type Address } from "@ethect/core";
 import { preview } from "./preview";
 
-/** What to show before the user signs: the shares, or why the deposit would fail. */
-export const quote = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+/**
+ * What to show before the user signs:
+ * the shares, or why the deposit would fail.
+ */
+export const quote = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
   preview(usdc, vault, user, amount).pipe(
     Effect.map(({ shares }) => `You get ${shares} shares`),
     Effect.catchTag("TxReverted", (error) =>
       Effect.succeed(
         error.reason._tag === "ERC4626ExceededMaxDeposit"
-          ? `The vault takes ${error.reason.max} more` // the vault's own error, typed
+          ? // the vault's own error, typed
+            `The vault takes ${error.reason.max} more`
           : `Call ${error.call} would revert: ${error.reason.message}`,
       ),
     ),
@@ -128,38 +156,55 @@ calls the same way, and reads both before them and after them.
 No line does not mean the calls are safe: a signature can give a right too. See [what is not
 seen](/reference/tx/preview/#what-is-not-seen).
 
-```ts title="changes.ts" {32-35}
+```ts title="changes.ts" {49-52}
 import { BigDecimal, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// 1234567000000n of a token with 6 decimals: "1,234,567". Six digits after the point are enough.
+// 1234567000000n of a token with 6 decimals: "1,234,567".
+// Six digits after the point are enough.
 const written = new Intl.NumberFormat("en", { maximumFractionDigits: 6 });
 const amountOf = (value: bigint, decimals: number, mode: "floor" | "ceil") => {
-  const amount = BigDecimal.round(BigDecimal.make(value, decimals), { scale: 6, mode });
+  const amount = BigDecimal.round(BigDecimal.make(value, decimals), {
+    scale: 6,
+    mode,
+  });
   return written.format(BigDecimal.format(amount) as `${number}`);
 };
 
-// What is received is rounded down, and what is given, or may be taken, is rounded up.
+// What is received is rounded down,
+// and what is given, or may be taken, is rounded up.
 const signed = (diff: bigint, decimals: number) =>
   `${diff > 0n ? "+" : ""}${amountOf(diff, decimals, "floor")}`;
 const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
-  amount > 2n ** 255n ? "any amount of" : `up to ${amountOf(amount, decimals, "ceil")}`;
+  amount > 2n ** 255n
+    ? "any amount of"
+    : `up to ${amountOf(amount, decimals, "ceil")}`;
 
-// Anyone can deploy a token whose symbol is "USDC": its address is always there.
-const named = ({ symbol, token }: { symbol: string | undefined; token: Address.Address }) =>
-  `${symbol ?? "unknown token"} (${token})`;
+// Anyone can deploy a token whose symbol
+// is "USDC": its address is always there.
+const named = ({
+  symbol,
+  token,
+}: {
+  symbol: string | undefined;
+  token: Address.Address;
+}) => `${symbol ?? "unknown token"} (${token})`;
 
 // The coin of the chain: "ETH", "POL".
 const coin = mainnet.nativeCurrency.symbol;
 
 /**
- * A line for all that changes: "-100 USDC (0xa0b8…)", "+86.947 steakUSDC (0xbeef…)",
- * "0x1111… may take up to 50 USDC (0xa0b8…)".
+ * A line for all that changes: "-100 USDC (0xa0b8…)",
+ * "+86.947 steakUSDC (0xbeef…)", "0x1111… may take up to 50 USDC (0xa0b8…)".
  */
-export const lines = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, user: Address.Address) =>
+export const lines = (
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  user: Address.Address,
+) =>
   Effect.gen(function* () {
-    // `metadata`: the symbol and the decimals of each token too, in the same request.
+    // `metadata`: the symbol and the decimals
+    // of each token too, in the same request.
     const { changes, approvals, unread } = yield* Tx.preview(calls, {
       from: user,
       metadata: true,
@@ -220,16 +265,22 @@ one.
 | A sender with code: a contract, a smart account, an account that delegates | its code is replaced: a contract that calls it back reaches the executor, and may revert | its code runs |
 | A node that does not serve it | the other method is tried, unless you named this one | `TxUnsupported` |
 
-```ts title="limits.ts" {7}
+```ts title="limits.ts" {12-15}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { depositCalls } from "./vault";
 
 /** A gas limit for each call as its own transaction. */
-export const limits = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
-  Tx.simulate(depositCalls(usdc, vault, user, amount), { from: user, method: "simulateV1" }).pipe(
-    Effect.map(({ gas }) => gas),
-  );
+export const limits = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
+  Tx.simulate(depositCalls(usdc, vault, user, amount), {
+    from: user,
+    method: "simulateV1",
+  }).pipe(Effect.map(({ gas }) => gas));
 ```
 
 Name `"simulateV1"` in three cases:
@@ -243,17 +294,23 @@ Name `"simulateV1"` in three cases:
 
 The calls that were simulated are the calls to send.
 
-```ts {8-11}
+```ts {13-17}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { depositCalls } from "./vault";
 import { limits } from "./limits";
 
-export const send = (usdc: Address.Address, vault: Address.Address, user: Address.Address, amount: bigint) =>
+export const send = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const gas = yield* limits(usdc, vault, user, amount);
     return yield* Tx.send(depositCalls(usdc, vault, user, amount), {
-      fields: gas.map((limit) => ({ gas: limit })), // one set of fields per call
+      // one set of fields per call
+      fields: gas.map((limit) => ({ gas: limit })),
     });
   });
 ```

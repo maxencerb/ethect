@@ -46,6 +46,8 @@ From `apps/docs`:
 
 ```bash
 bun run dev                              # the site, with reload
+bun run format:code                      # formats every ts and tsx fence at 80 characters
+bun run check:format                     # fails if a fence is not formatted. It needs no build
 bun run check:snippets                   # typechecks every ts and tsx fence, and the READMEs
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:coverage                   # every export of the entry points has a page
@@ -82,6 +84,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/[...slug].md.ts` | serves every page as Markdown at `<path>.md` (the conversion is `src/lib/page-markdown.ts`)  |
 | `src/pages/llms*.txt.ts`    | `/llms.txt`, `/llms-full.txt` and `/llms-small.txt`, assembled from that Markdown            |
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
+| `scripts/format-code.ts`    | the code of the pages at 80 characters, with the lines a fence marks moved along             |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
 | `cloudflare.config.ts`      | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |

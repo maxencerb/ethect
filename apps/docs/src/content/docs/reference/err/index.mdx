@@ -7,7 +7,7 @@ Custom errors of a contract. Each one is a tagged error class, decoded from reve
 caught by its tag. A function that declares an error fails with it as a typed failure, in a
 read and in a send.
 
-```ts {5-7,13,19}
+```ts {5-7,13,21-23}
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -24,10 +24,14 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
 });
 
 const owner = (nft: Address.Address, tokenId: bigint) =>
-  ownerOf(tokenId).at(nft).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(Option.none())),
-  );
+  ownerOf(tokenId)
+    .at(nft)
+    .pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("ERC721NonexistentToken", () =>
+        Effect.succeed(Option.none()),
+      ),
+    );
 ```
 
 | Export | Kind | Description |

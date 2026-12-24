@@ -12,7 +12,7 @@ its functions bound to the address of a token: `Erc1155(ITEMS).uri(id)` is a rea
 `Erc1155(ITEMS).setApprovalForAll(operator, true)` a call to send. `Erc1155.balanceOfBatch` is
 the function itself, and `Erc1155.TransferBatch` an event.
 
-```ts {10,12,14}
+```ts {10,12-15,17-19}
 import { Effect } from "effect";
 import { Address, Erc1155, Signer, Tx } from "@ethect/core";
 
@@ -24,9 +24,14 @@ const give = (ids: ReadonlyArray<bigint>) =>
     const me = yield* Signer.address;
     const items = Erc1155(ITEMS);
     // one read for the balances of several ids
-    const balances = yield* items.balanceOfBatch(ids.map(() => me), ids);
+    const balances = yield* items.balanceOfBatch(
+      ids.map(() => me),
+      ids,
+    );
     // and one transaction that moves them all
-    return yield* items.safeBatchTransferFrom(me, TO, ids, balances, "0x").pipe(Tx.send);
+    return yield* items
+      .safeBatchTransferFrom(me, TO, ids, balances, "0x")
+      .pipe(Tx.send);
   });
 ```
 
@@ -118,7 +123,7 @@ const moved = (logs: ReadonlyArray<Log.Log>) =>
 [`Contract.extend(Erc1155, more)`](/reference/contract/extend/) gives ERC-1155 and what a token
 adds to it, in one contract: a contract too, called with an address as `Erc1155` is.
 
-```ts {4-11,17-18}
+```ts {4-11,24-25}
 import { Effect } from "effect";
 import { Abi, Contract, Erc1155, Tx, type Address } from "@ethect/core";
 
@@ -132,13 +137,20 @@ const Items = Contract.extend(
 );
 
 // an operator moves an item: without the owner's approval, the token reverts
-const move = (items: Address.Address, from: Address.Address, to: Address.Address, id: bigint) =>
-  Items(items).safeTransferFrom(from, to, id, 1n, "0x").pipe(
-    Tx.send,
-    Effect.catchReason("TxReverted", "ERC1155MissingApprovalForAll", () =>
-      Effect.succeed("Ask the owner to approve the operator first"),
-    ),
-  );
+const move = (
+  items: Address.Address,
+  from: Address.Address,
+  to: Address.Address,
+  id: bigint,
+) =>
+  Items(items)
+    .safeTransferFrom(from, to, id, 1n, "0x")
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ERC1155MissingApprovalForAll", () =>
+        Effect.succeed("Ask the owner to approve the operator first"),
+      ),
+    );
 ```
 
 The errors are failures of every function. A function, an event or an error of a name the

@@ -86,7 +86,7 @@ const pending = Effect.gen(function* () {
 Returns what a filter collected since it was last polled: logs for a log filter, hashes for a
 block filter or a pending transaction filter.
 
-```ts {9-15}
+```ts {9-17}
 import { Effect, Schedule } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -99,7 +99,9 @@ const watch = Effect.gen(function* () {
     Effect.tap((changes) =>
       Effect.forEach(changes, (change) =>
         // a log filter collects logs, the two others collect hashes
-        typeof change === "string" ? Effect.void : Effect.log(change.transactionHash),
+        typeof change === "string"
+          ? Effect.void
+          : Effect.log(change.transactionHash),
       ),
     ),
     Effect.repeat(Schedule.spaced("2 seconds")),

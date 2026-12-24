@@ -12,15 +12,18 @@ says what a refusal means.
 
 ## Usage
 
-```ts {12-15}
+```ts {15-18}
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const ADDRESS = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 const program = Effect.gen(function* () {
   // USDC on Ethereum mainnet
@@ -44,11 +47,13 @@ below leave the transport out.
 
 `image` is the URL of the token's logo, for the wallet to show.
 
-```ts {11}
+```ts {13}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const ADDRESS = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 const watch = Wallet.watchAsset({
   type: "ERC20",
@@ -66,12 +71,14 @@ const watch = Wallet.watchAsset({
 `type` names the standard the token implements, and decides which options the wallet reads. An
 NFT is named by its `tokenId`.
 
-```ts {10-11}
+```ts {12-13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
+const ADDRESS = Address.makeUnsafe(
+  "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D",
+);
 
 const watch = Effect.gen(function* () {
   // the Bored Ape Yacht Club collection
@@ -86,11 +93,13 @@ const watch = Effect.gen(function* () {
 
 `chainId` names the chain of the token. Left out, the wallet uses its current chain.
 
-```ts {8}
+```ts {10}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const ADDRESS = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 const watch = Wallet.watchAsset({
   type: "ERC20",
@@ -122,11 +131,13 @@ The token to watch, as one object.
 | `options.image` | `string` (optional) | the URL of the token's logo |
 | `options.tokenId` | `string` (optional) | the id of an NFT |
 
-```ts {7-10}
+```ts {9-12}
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const ADDRESS = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 const watch = Wallet.watchAsset({
   // the standard, then what the wallet needs to show the token

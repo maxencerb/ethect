@@ -10,12 +10,13 @@ signs with the wallet that is connected, whichever it is at the time, and sends 
 
 ## Usage
 
-```ts {5-7,13-14}
+```ts {5-8,14-16}
 import { Effect, Layer } from "effect";
 import { Connection, Signer, Signing, Wallets } from "@ethect/core";
 
 // The layers of an app that signs in, read from the bottom up.
-const App = Signing.connected().pipe( // 3. signs with the connected wallet
+const App = Signing.connected().pipe(
+  // 3. signs with the connected wallet
   Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
 );
@@ -24,7 +25,8 @@ const App = Signing.connected().pipe( // 3. signs with the connected wallet
 const signIn = (wallet: Wallets.Wallet) =>
   Effect.gen(function* () {
     yield* Connection.connect(wallet); // the wallet prompts
-    return yield* Signer.signMessage("Sign in to Example"); // the active account signs
+    // the active account signs
+    return yield* Signer.signMessage("Sign in to Example");
   }).pipe(
     Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
     Effect.provide(App),

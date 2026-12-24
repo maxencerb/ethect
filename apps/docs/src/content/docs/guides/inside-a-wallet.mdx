@@ -29,7 +29,7 @@ The `ethect.tsx` of [Let the user pick a wallet](/guides/wallet-selection/#the-s
 `Account` then shows the connection. Its `WalletPicker.tsx` is the one of
 [Let the user pick a wallet](/guides/wallet-selection/).
 
-```tsx title="Account.tsx" {8,17,21-28} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
+```tsx title="Account.tsx" {8,20-22,26-33} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
 import { Address, Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
 import { WalletPicker } from "./WalletPicker";
@@ -39,14 +39,19 @@ export function Account() {
   // The wallet the page runs inside, if there is one.
   const host = useWallets().find((wallet) => wallet.host);
 
-  if (connection.status === "connecting" || connection.status === "reconnecting") {
+  if (
+    connection.status === "connecting" ||
+    connection.status === "reconnecting"
+  ) {
     return <p>Connecting…</p>;
   }
   if (connection.status === "connected") {
     return (
       <p>
         {Address.checksum(connection.accounts[0])}{" "}
-        <button onClick={() => void run(Connection.disconnect)}>Disconnect</button>
+        <button onClick={() => void run(Connection.disconnect)}>
+          Disconnect
+        </button>
       </p>
     );
   }
@@ -116,12 +121,13 @@ Safe\{Wallet} opens your page in a frame, and takes two layers of its own:
 [`Wallets.map`](/reference/wallets/#map) changes the wallets of a list. In `ethect.tsx`, write
 `Layer.provideMerge(Sources)` where it has `Layer.provideMerge(Wallets.browser)`.
 
-```ts {4-8}
+```ts {4-9}
 import { Wallets } from "@ethect/core";
 
 const Sources = Wallets.browser.pipe(
   Wallets.map((wallet) =>
-    wallet.id === "com.example.wallet" && navigator.userAgent.includes("ExampleWallet/")
+    wallet.id === "com.example.wallet" &&
+    navigator.userAgent.includes("ExampleWallet/")
       ? { ...wallet, host: true }
       : wallet,
   ),
@@ -145,7 +151,7 @@ const Sources = Wallets.browser.pipe(
 A [`MockProvider`](/reference/testing/mock-provider/) plays the wallet's app. This one does not
 know the page yet, and its user says no.
 
-```ts title="host.test.ts" {17,24,26-29}
+```ts title="host.test.ts" {17,24-27,29-32}
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
@@ -169,7 +175,10 @@ const App = Connection.layer().pipe(Layer.provide(Wallets.of([host])));
 it.effect("a user who refuses is not asked again", () =>
   Effect.gen(function* () {
     const refused = yield* Connection.reconnect;
-    assert.deepStrictEqual(refused, { status: "disconnected", left: "com.example.wallet" });
+    assert.deepStrictEqual(refused, {
+      status: "disconnected",
+      left: "com.example.wallet",
+    });
     yield* Connection.reconnect;
     assert.deepStrictEqual(
       provider.requests.map((request) => request.method),

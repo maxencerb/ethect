@@ -24,11 +24,13 @@ const program = Effect.gen(function* () {
 
 An array is a type, so it is an item too. Read it inside out, as Solidity does.
 
-```ts {3,4}
+```ts {4,6}
 import { Abi } from "@ethect/core";
 
-const Grid = Abi.array(Abi.array(Abi.bool, 3)); // bool[3][]: any number of rows of three
-const Paths = Abi.array(Abi.array(Abi.address), 2); // address[][2]: two lists of any length
+// bool[3][]: any number of rows of three
+const Grid = Abi.array(Abi.array(Abi.bool, 3));
+// address[][2]: two lists of any length
+const Paths = Abi.array(Abi.array(Abi.address), 2);
 ```
 
 ### Arrays of structs
@@ -63,12 +65,13 @@ The type of every item: an elementary type, a struct, a tuple, another array, or
 
 The number of items, for `T[length]`. Left out, the array is `T[]` and takes any number.
 
-```ts {5}
+```ts {6}
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
 const Pair = Abi.array(Abi.uint8, 2);
-const failure = Effect.flip(Abi.encode(Pair, [1])); // an AbiError: two items are expected
+// an AbiError: two items are expected
+const failure = Effect.flip(Abi.encode(Pair, [1]));
 ```
 
 ## Behavior

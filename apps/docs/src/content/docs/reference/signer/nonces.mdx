@@ -10,7 +10,7 @@ way at once.
 
 ## Usage
 
-```ts {7,12}
+```ts {7,12-14}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -22,7 +22,9 @@ const Script = Layer.unwrap(Effect.map(key, (key) => Signer.privateKey(key)));
 // Up to sixteen on their way at once.
 const Bot = Layer.unwrap(
   Effect.map(key, (key) =>
-    Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) }),
+    Signer.privateKey(key, {
+      nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+    }),
   ),
 );
 ```
@@ -171,13 +173,15 @@ const payAll = (recipients: ReadonlyArray<Address.Address>) =>
 `Signer.Nonces.pipelined(options)` gives a strategy that lets up to `inFlight` sends of an
 account run at once. The lock covers only taking the number.
 
-```ts {6}
+```ts {6-8}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
 const Fast = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }) }),
+    Signer.privateKey(key, {
+      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+    }),
   ),
 );
 ```
@@ -219,17 +223,21 @@ was cancelled: the cancel takes `n`, and the authorization is for `n + 1`.
 sent for an account, on the chain of the transport in context. The next nonce is the node's count,
 even below what was handed out.
 
-```ts {8}
+```ts {11}
 import { Effect } from "effect";
 import { type Address, type Hex, Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
 
-/** Before each test: the chain as it was saved, and a signer that sent nothing yet. */
+/**
+ * Before each test: the chain as it was saved,
+ * and a signer that sent nothing yet.
+ */
 const startOver = (id: Hex.Hex, me: Address.Address) =>
   Effect.gen(function* () {
     yield* Anvil.revert(id);
     yield* Signer.Nonces.reset(me);
-    return yield* Anvil.snapshot(); // a revert spends its snapshot: the next test has this one
+    // a revert spends its snapshot: the next test has this one
+    return yield* Anvil.snapshot();
   });
 ```
 
@@ -279,13 +287,13 @@ Two processes on one key each have a counter. A send that asks for its fees sees
 one sent, and goes on after it. Two sends at the same moment take the same nonce. Write a
 strategy that shares one counter: a row lock in a database does it.
 
-```ts {14-16,19}
+```ts {14-17,20-22}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
 /**
- * Yours: locks the row of `key`, runs `use` with the number in it, and writes the number
- * plus `count` when `use` succeeded.
+ * Yours: locks the row of `key`, runs `use` with the number in it,
+ * and writes the number plus `count` when `use` succeeded.
  */
 declare const withRow: <A, E, R>(
   key: string,
@@ -294,11 +302,14 @@ declare const withRow: <A, E, R>(
 ) => Effect.Effect<A, E, R>;
 
 const shared: Signer.Nonces = {
-  use: (account, chainId, send, count = 1) => withRow(`${chainId}:${account}`, count, send),
+  use: (account, chainId, send, count = 1) =>
+    withRow(`${chainId}:${account}`, count, send),
 };
 
 const Worker = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => Signer.privateKey(key, { nonces: shared })),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Signer.privateKey(key, { nonces: shared }),
+  ),
 );
 ```
 

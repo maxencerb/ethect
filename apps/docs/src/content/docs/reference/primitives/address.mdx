@@ -15,7 +15,8 @@ const B = Address.makeUnsafe("0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266");
 
 const address = A; // "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
 const same = A === B; // true
-const display = Address.checksum(A); // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+const display = Address.checksum(A);
+// "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ```
 
 Every method that takes an account takes an `Address.Address`, and every address in a result is
@@ -85,7 +86,7 @@ starts with `0x`. Its digits are read when the program asks, with
 Validates a string and returns it as an `Address`, in lowercase. It is for an address your
 program is given: what a user typed, what a request carries, what a file holds.
 
-```ts {8}
+```ts {8-10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -93,7 +94,9 @@ import { Eth } from "@ethect/core/rpc";
 // On a server: the account is whatever the request says.
 const balanceOf = (request: Request) =>
   Effect.gen(function* () {
-    const address = yield* Address.make(new URL(request.url).searchParams.get("account") ?? "");
+    const address = yield* Address.make(
+      new URL(request.url).searchParams.get("account") ?? "",
+    );
     return yield* Eth.getBalance(address, "latest");
   });
 ```
@@ -143,11 +146,12 @@ The address of a constant written in the source, with no effect to run. It valid
 [`make`](#make) does and returns the address in lowercase. **It throws** when the text is no
 address: a typo stops the program when the file loads, before anything is sent to it.
 
-```ts {5}
+```ts {6}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-// At the top of a file. The literal is checked when the module loads, checksum included.
+// At the top of a file. The literal is checked
+// when the module loads, checksum included.
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 // "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", an `Address.Address`
 
@@ -161,17 +165,20 @@ It is for that one case, and for no other. It is the only function of ethect tha
 | written in your source: a token, a contract of yours | `Address.makeUnsafe` | an `InvalidAddressError` thrown when the file loads: a bug to fix |
 | typed by a user, sent by a server, read from a file | [`Address.make`](#make) | a failure in the error channel: an answer to give |
 
-```ts {5,9-11}
+```ts {6,10-14}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 
-// Yours: a wrong character is a mistake in the code, and the program should not start.
+// Yours: a wrong character is a mistake in the code,
+// and the program should not start.
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 
 // Theirs: a wrong character is something to tell them.
 const recipient = (typed: string) =>
   Address.make(typed).pipe(
-    Effect.catchTag("InvalidAddressError", (error) => Effect.succeed(error.message)),
+    Effect.catchTag("InvalidAddressError", (error) =>
+      Effect.succeed(error.message),
+    ),
   );
 ```
 
@@ -190,11 +197,14 @@ The name ends in `Unsafe` as Effect's own functions that throw do: `DateTime.mak
 
 Tells whether a value is a valid address string.
 
-```ts {3-4}
+```ts {3-6}
 import { Address } from "@ethect/core";
 
-const valid = Address.isAddress("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"); // true
-const typo = Address.isAddress("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266"); // false
+const valid = Address.isAddress("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+// true
+
+const typo = Address.isAddress("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+// false
 ```
 
 - **Parameters:** `u` (`unknown`).
@@ -205,11 +215,14 @@ const typo = Address.isAddress("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266"); //
 
 Returns the EIP-55 form of an address: the mixed-case form to show to a user.
 
-```ts {4}
+```ts {6}
 import { Address } from "@ethect/core";
 
-const ACCOUNT = Address.makeUnsafe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
-const display = Address.checksum(ACCOUNT); // "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+const ACCOUNT = Address.makeUnsafe(
+  "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+);
+const display = Address.checksum(ACCOUNT);
+// "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ```
 
 - **Parameters:** `address` (`Address.Address`).
@@ -373,10 +386,11 @@ const row = Schema.decodeUnknownEffect(Row)({
 
 The type of a validated address: `Hex.Hex & Brand<"Address">`.
 
-```ts {3}
+```ts {3-4}
 import type { Address } from "@ethect/core";
 
-const isOwner = (owner: Address.Address, caller: Address.Address) => owner === caller;
+const isOwner = (owner: Address.Address, caller: Address.Address) =>
+  owner === caller;
 ```
 
 - **Branded.** The brand is what stops a plain string from being passed as an account. You get
@@ -414,11 +428,14 @@ wrong, and `message` says it in words that can go beside the field where the add
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it, for the person who typed it |
 
-```ts {6-10,16}
+```ts {9-13,19}
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
-/** The two that are a slip of the hand have words of your own. The others have those of ethect. */
+/**
+ * The two that are a slip of the hand have words
+ * of your own. The others have those of ethect.
+ */
 const wrong = ({ reason, message }: Address.InvalidAddressError) => {
   switch (reason) {
     case "Checksum":
@@ -431,7 +448,10 @@ const wrong = ({ reason, message }: Address.InvalidAddressError) => {
 };
 
 const problem = (typed: string) =>
-  Result.match(Address.makeResult(typed), { onFailure: wrong, onSuccess: () => undefined });
+  Result.match(Address.makeResult(typed), {
+    onFailure: wrong,
+    onSuccess: () => undefined,
+  });
 ```
 
 The messages of ethect:

@@ -12,13 +12,16 @@ results follow the order of your token list.
 
 This example reads USDC, USDT and DAI on mainnet. Each balance is in the token’s smallest unit.
 
-```ts title="portfolio.ts" collapse={15-20} {8-11}
+```ts title="portfolio.ts" collapse={18-23} {11-14}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const portfolio = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
+const portfolio = (
+  tokens: ReadonlyArray<Address.Address>,
+  user: Address.Address,
+) =>
   Effect.gen(function* () {
     const [block, ...balances] = yield* Call.all([
       Call.blockNumber,
@@ -106,18 +109,25 @@ You do not have to gather the calls yourself. By default, compatible reads issue
 before the program yields control can share a request. Each component or loader can read
 on its own.
 
-```ts {6,7,13,14}
+```ts {9-10,20-21}
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
 // One request: the twenty reads are issued together.
-const together = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
+const together = (
+  tokens: ReadonlyArray<Address.Address>,
+  user: Address.Address,
+) =>
   Effect.forEach(tokens, (token) => Erc20(token).balanceOf(user), {
     concurrency: "unbounded",
   });
 
 // Two requests: the second read is issued when the first has answered.
-const inARow = (a: Address.Address, b: Address.Address, user: Address.Address) =>
+const inARow = (
+  a: Address.Address,
+  b: Address.Address,
+  user: Address.Address,
+) =>
   Effect.gen(function* () {
     const first = yield* Erc20(a).balanceOf(user);
     const second = yield* Erc20(b).balanceOf(user);
@@ -152,13 +162,17 @@ The merged request is one `eth_call` to Multicall3. So inside it, the contract y
 Multicall3 as `msg.sender`. A view that depends on who asks is piped with
 [`Call.from`](/reference/call/options/#from):
 
-```ts {12}
+```ts {16}
 import { Effect } from "effect";
 import { Abi, Call, Erc4626, type Address } from "@ethect/core";
 
 const Gated = Abi.parse(["function myLimit() view returns (uint256)"]);
 
-const limits = (vault: Address.Address, gated: Address.Address, user: Address.Address) =>
+const limits = (
+  vault: Address.Address,
+  gated: Address.Address,
+  user: Address.Address,
+) =>
   Effect.all(
     {
       // takes the account as an argument: it merges
@@ -244,18 +258,23 @@ By default, one failed read fails the whole `Call.all`. With `mode: "result"`, e
 has its own outcome. A token that reverts doesn’t cost you the other balances. A transport
 error can still fail the group.
 
-```ts {8,11}
+```ts {11,14-16}
 import { Effect, Result } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
 // A list anyone can add to: one address may be no token at all.
-const listed = (tokens: ReadonlyArray<Address.Address>, user: Address.Address) =>
+const listed = (
+  tokens: ReadonlyArray<Address.Address>,
+  user: Address.Address,
+) =>
   Call.all(
     tokens.map((token) => Erc20(token).balanceOf(user)),
     { mode: "result" },
   ).pipe(
     // `undefined` for the reads that failed, a balance for the others
-    Effect.map((outcomes) => outcomes.map((outcome) => Result.getOrUndefined(outcome))),
+    Effect.map((outcomes) =>
+      outcomes.map((outcome) => Result.getOrUndefined(outcome)),
+    ),
   );
 ```
 

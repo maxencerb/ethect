@@ -20,7 +20,8 @@ const receipts = await Eth.getBlockReceipts("latest").pipe(
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
-// receipts?.map((receipt) => receipt.status): ["success", "success", "reverted"]
+// receipts?.map((receipt) => receipt.status):
+// ["success", "success", "reverted"]
 ```
 
 The call works over every [transport](/guides/transports/). The examples below leave the
@@ -62,12 +63,13 @@ const logs = Effect.gen(function* () {
 
 Name the block by its hash to read the receipts of that exact block.
 
-```ts {4-6}
+```ts {4-7}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const receipts = Eth.getBlockReceipts({
-  blockHash: "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa",
+  blockHash:
+    "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa",
 });
 ```
 

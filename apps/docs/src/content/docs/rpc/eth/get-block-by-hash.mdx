@@ -34,11 +34,12 @@ transport out.
 Pass `true` and `transactions` holds [`Transaction`](/rpc/types/transaction/) objects
 instead of hashes.
 
-```ts {7,9}
+```ts {8,10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const blockHash = "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa";
+const blockHash =
+  "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa";
 
 const senders = Effect.gen(function* () {
   const block = yield* Eth.getBlockByHash(blockHash, true);
@@ -51,11 +52,12 @@ const senders = Effect.gen(function* () {
 
 A receipt names its block by hash. Read that block to know when the transaction was mined.
 
-```ts {9-10}
+```ts {10-11}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const hash = "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
+const hash =
+  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
 
 const minedAt = Effect.gen(function* () {
   const receipt = yield* Eth.getTransactionReceipt(hash);

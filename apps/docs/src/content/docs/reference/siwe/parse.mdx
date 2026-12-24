@@ -17,7 +17,8 @@ import { Siwe } from "@ethect/core/siwe";
 const chainOf = (signed: Siwe.Signed) =>
   Effect.gen(function* () {
     const message = yield* Siwe.parse(signed.message);
-    return message.chainId; // which node to ask, on a server with several chains
+    // which node to ask, on a server with several chains
+    return message.chainId;
   });
 ```
 

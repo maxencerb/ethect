@@ -22,7 +22,9 @@ export const bridge = Effect.gen(function* () {
     // how old a proof has to be
     seconds: portal.proofMaturityDelaySeconds(),
   });
-  return paused ? "The bridge is paused" : `A proof waits ${seconds / 3_600n} hours at least`;
+  return paused
+    ? "The bridge is paused"
+    : `A proof waits ${seconds / 3_600n} hours at least`;
 }).pipe(Transport.on(mainnet));
 ```
 

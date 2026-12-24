@@ -8,7 +8,7 @@ signed, or to read one that was sent.
 
 ## Usage
 
-```ts {10}
+```ts {10-13}
 import { Effect } from "effect";
 import { Erc20, Fn, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -18,7 +18,10 @@ const describe = (hash: Hash.Hash) =>
     const transaction = yield* Eth.getTransactionByHash(hash);
     // no such transaction, or one that is a list of calls and has no `input`
     if (transaction?.input === undefined) return "No calldata to read";
-    const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.approve], transaction.input);
+    const call = yield* Fn.decodeCall(
+      [Erc20.transfer, Erc20.approve],
+      transaction.input,
+    );
     return `${call.name}: ${call.args[0]}`; // "transfer: 0x7099…"
   });
 ```
@@ -30,18 +33,23 @@ a contract of your own.
 
 `name` tells the functions apart, and the arguments have the types of that function.
 
-```ts {7,11}
+```ts {10,14}
 import { Effect } from "effect";
 import { Amount, Erc20, Fn, type Hex } from "@ethect/core";
 
 const sentence = (data: Hex.Hex, decimals: number) =>
   Effect.gen(function* () {
-    const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.transferFrom], data);
+    const call = yield* Fn.decodeCall(
+      [Erc20.transfer, Erc20.transferFrom],
+      data,
+    );
     if (call.name === "transfer") {
       const [to, value] = call.args; // [to: Address, value: bigint]
       return `Send ${Amount.format(value, decimals)} to ${to}`;
     }
-    const [from, to, value] = call.args; // [from: Address, to: Address, value: bigint]
+    const [from, to, value] = call.args;
+    // [from: Address, to: Address, value: bigint]
+
     return `Move ${Amount.format(value, decimals)} from ${from} to ${to}`;
   });
 ```

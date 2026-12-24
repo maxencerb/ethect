@@ -7,14 +7,16 @@ Returns the value of one storage slot of a contract, as a 32-byte word.
 
 ## Usage
 
-```ts {11}
+```ts {13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const program = Effect.gen(function* () {
   // a contract deployed on the local node, with 7 stored in slot 0
@@ -36,12 +38,14 @@ transport out.
 
 The result is hex. `BigInt` reads a word that holds an unsigned integer.
 
-```ts {8-9}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const stored = Effect.gen(function* () {
   const word = yield* Eth.getStorageAt(ADDRESS, "0x0", "latest");
@@ -53,11 +57,13 @@ const stored = Effect.gen(function* () {
 
 Pass a block number to read the value the slot had at that block.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const before = Eth.getStorageAt(ADDRESS, "0x0", 1n);
 // "0x0000000000000000000000000000000000000000000000000000000000000000"
@@ -82,11 +88,13 @@ The contract. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const word = Eth.getStorageAt(ADDRESS, "0x0", "latest");
 ```
@@ -98,12 +106,14 @@ const word = Eth.getStorageAt(ADDRESS, "0x0", "latest");
 The position of the slot, as hex. The short form and the 32-byte form name the same slot:
 either way it is sent as 32 bytes.
 
-```ts {8,11}
+```ts {10,13}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const words = Effect.all([
   Eth.getStorageAt(ADDRESS, "0x0", "latest"),
@@ -122,12 +132,14 @@ const words = Effect.all([
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {8-10}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const words = Effect.all([
   Eth.getStorageAt(ADDRESS, "0x0", "finalized"),

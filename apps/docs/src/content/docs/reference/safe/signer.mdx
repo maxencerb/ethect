@@ -11,7 +11,7 @@ A Safe as the signer of a program. `Signer.address` is the Safe, and
 
 ## Usage
 
-```ts {7-9,16}
+```ts {7-11,18}
 import { Layer, type Redacted } from "effect";
 import { type Address, Erc20, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -19,8 +19,10 @@ import { Safe, SafeQueue } from "@ethect/core/safe";
 // Under it: a `Transport`, on the chain of the Safe, and an HTTP client.
 const treasury = (safe: Address.Address, owner: Redacted.Redacted<string>) =>
   Safe.signer(safe).pipe(
-    Layer.provide(Signer.privateKey(owner)), // one of its owners: a key, a KMS, a wallet
-    Layer.provideMerge(SafeQueue.layer()), // where the transaction waits for the others
+    // one of its owners: a key, a KMS, a wallet
+    Layer.provide(Signer.privateKey(owner)),
+    // where the transaction waits for the others
+    Layer.provideMerge(SafeQueue.layer()),
   );
 
 declare const usdc: Address.Address;
@@ -73,13 +75,17 @@ const payFrom = (safe: Address.Address, call: Call.Call<unknown, unknown>) =>
 
 The owner is a signer like any other, so it can be a Safe too.
 
-```ts {7}
+```ts {11}
 import { Layer, type Redacted } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 // `key` owns `parent`, and `parent` owns `child`.
-const nested = (child: Address.Address, parent: Address.Address, key: Redacted.Redacted<string>) =>
+const nested = (
+  child: Address.Address,
+  parent: Address.Address,
+  key: Redacted.Redacted<string>,
+) =>
   Safe.signer(child).pipe(
     Layer.provide(Safe.signer(parent)),
     Layer.provide(Signer.privateKey(key)),
@@ -156,7 +162,9 @@ import { Safe } from "@ethect/core/safe";
 // The hash to show before the block, if there is a transaction already.
 const hashOf = (pending: Tx.Pending) =>
   Option.flatMap(Safe.submitted(pending), ({ execution }) =>
-    execution?._tag === "Transactions" ? Option.some(execution.hashes[0]) : Option.none(),
+    execution?._tag === "Transactions"
+      ? Option.some(execution.hashes[0])
+      : Option.none(),
   );
 ```
 

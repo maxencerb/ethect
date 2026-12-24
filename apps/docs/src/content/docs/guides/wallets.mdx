@@ -15,7 +15,8 @@ import { Effect } from "effect";
 import { Eip1193, Hex } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const optimism = {
@@ -40,11 +41,16 @@ const signIn = Effect.gen(function* () {
     );
   }
   // the message as bytes, then the account
-  const signature = yield* Wallet.personalSign(Hex.fromUtf8("Sign in to Example"), account);
+  const signature = yield* Wallet.personalSign(
+    Hex.fromUtf8("Sign in to Example"),
+    account,
+  );
   return { account, signature };
 }).pipe(
   // the user closed a prompt: that is an answer, not a failure of the program
-  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(undefined)),
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(undefined),
+  ),
   Effect.provide(Eip1193.layer(provider)),
 );
 ```
@@ -99,7 +105,7 @@ row, and when you hold one provider and want no state.
 The two layers work on the same wallet. An app that connects with `Connection` asks for the
 provider of the connected wallet, and uses it for the last row.
 
-```ts {7-8}
+```ts {7-10}
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -107,7 +113,9 @@ import { Wallet } from "@ethect/core/rpc";
 // What the user lets this page do in the connected wallet.
 const permissions = Effect.gen(function* () {
   const { provider } = yield* Connection.session;
-  return yield* Wallet.getPermissions().pipe(Effect.provide(Eip1193.layer(provider)));
+  return yield* Wallet.getPermissions().pipe(
+    Effect.provide(Eip1193.layer(provider)),
+  );
 });
 ```
 
@@ -116,11 +124,12 @@ const permissions = Effect.gen(function* () {
 The user changes account or chain in the wallet at any time. The provider's events are
 streams, and each one registers its listener when it starts to run.
 
-```ts {7-10}
+```ts {8-11}
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const followWallet = Stream.merge(
@@ -166,12 +175,13 @@ whenever it is unambiguous, and an answer it cannot read fails with a
 A wallet's requests never show in the Network tab of a browser. Each one is logged at the
 Debug level, with its params and the raw answer:
 
-```ts {11}
+```ts {12}
 import { Effect, References } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const accounts = Wallet.requestAccounts().pipe(

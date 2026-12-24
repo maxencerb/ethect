@@ -10,7 +10,7 @@ given one of these profiles answers as that wallet does, read in its source.
 
 ## Usage
 
-```ts {8,10-13}
+```ts {8-11,13-16}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -18,7 +18,10 @@ import { TestWallet } from "@ethect/core/testing";
 const wallets = (alice: Address.Address) =>
   Effect.gen(function* () {
     // an Ambire
-    const ambire = yield* TestWallet.make({ accounts: [alice], like: TestWallet.profiles.ambire });
+    const ambire = yield* TestWallet.make({
+      accounts: [alice],
+      like: TestWallet.profiles.ambire,
+    });
     // a MetaMask whose list has the chain of the test: it batches there
     const metamask = yield* TestWallet.make({
       accounts: [alice],

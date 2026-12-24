@@ -70,7 +70,7 @@ Every function of the module that can fail does so with `Blob.Error`. It has a `
 | `"NotFound"` | the source does not have the blob, or not any more |
 | `"Unreachable"` | the source gave no answer that can be read |
 
-```ts {7-9}
+```ts {7-11}
 import { Effect } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
@@ -78,7 +78,9 @@ const read = (hash: Hash.Hash) =>
   Blob.ofTransaction(hash).pipe(
     Effect.flatMap(Blob.toBytes),
     Effect.catchTag("BlobError", (error) =>
-      error.reason === "NotFound" ? Effect.succeed(undefined) : Effect.fail(error),
+      error.reason === "NotFound"
+        ? Effect.succeed(undefined)
+        : Effect.fail(error),
     ),
   );
 ```

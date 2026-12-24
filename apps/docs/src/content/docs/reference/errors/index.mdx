@@ -7,7 +7,7 @@ A call fails with one of three tagged errors: `RpcError` when the node answered 
 `TransportError` when no answer came back, `CodecError` when a value does not match its schema.
 They are values in the error channel of the `Effect`. No effect throws.
 
-```ts {6-10}
+```ts {6-11}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -15,7 +15,8 @@ const head = Eth.blockNumber().pipe(
   Effect.map((number) => `block ${number}`),
   Effect.catchTags({
     RpcError: (error) => Effect.succeed(`the node refused: ${error.code}`),
-    TransportError: (error) => Effect.succeed(`no answer: ${error.reason._tag}`),
+    TransportError: (error) =>
+      Effect.succeed(`no answer: ${error.reason._tag}`),
     CodecError: (error) => Effect.succeed(`unexpected ${error.on}`),
   }),
 );

@@ -10,15 +10,17 @@ on.
 
 ## Usage
 
-```ts {5,16}
+```ts {5-7,18}
 import { Effect } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
 // an allowance a minute old is fine on this screen
-const allowance = Fn.rules(Erc20.allowance, { cache: { timeToLive: "1 minute" } });
+const allowance = Fn.rules(Erc20.allowance, {
+  cache: { timeToLive: "1 minute" },
+});
 
-// Read at each render of the pay button: the first read asks the node, the next ones
-// within the minute come from memory.
+// Read at each render of the pay button: the first read asks
+// the node, the next ones within the minute come from memory.
 const needsApproval = (
   token: Address.Address,
   owner: Address.Address,
@@ -44,7 +46,7 @@ catches, and returns the amounts. Read off
 that ABI, its call is a write, and `yield*` does not compile. Said to have no side effects, its
 call is a read: an effect, batched, merged and kept like a view's.
 
-```ts {11-14,17-23}
+```ts {12-15,18-24}
 import { Abi, Address, Fn } from "@ethect/core";
 
 const QuoterV2 = Abi.parse([
@@ -54,7 +56,8 @@ const QuoterV2 = Abi.parse([
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-// no side effects: its call is a read. `gas` bounds one quote, for the reader that batches
+// no side effects: its call is a read.
+// `gas` bounds one quote, for the reader that batches
 export const quoteExactInputSingle = Fn.rules(QuoterV2.quoteExactInputSingle, {
   sideEffects: false,
   gas: 500_000n,
@@ -86,7 +89,7 @@ To say it of a function inside its contract, so that `Quoter(quoter).quoteExactI
 reads, use [`Contract.rules`](/reference/contract/rules/#a-function-that-writes-and-leaves-nothing-behind).
 [Read many things at once](/guides/reading/#quotes) reads a hundred quotes in one request.
 
-```ts {6,8,10}
+```ts {6,8,11}
 import { Fn, Erc20 } from "@ethect/core";
 
 const deposit = Fn.payable()("deposit", { inputs: [] });
@@ -95,7 +98,8 @@ const deposit = Fn.payable()("deposit", { inputs: [] });
 Fn.rules(Erc20.balanceOf, { sideEffects: false });
 // @ts-expect-error a payable function sends ether: it is no read
 Fn.rules(deposit, { sideEffects: false });
-// @ts-expect-error a read rule on a nonpayable function says it has no side effects first
+// @ts-expect-error a read rule on a nonpayable
+// function says it has no side effects first
 Fn.rules(Erc20.transfer, { cache: { timeToLive: 0 } });
 ```
 
@@ -112,19 +116,21 @@ what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the loo
 | `"Infinity"` | The answer holds at every block. The key of such a function has no block |
 | `(exit) => …` | Decided by the answer, a revert included: a pool once made, a market that exists |
 
-```ts {5-10,13-15}
+```ts {5-11,15-17}
 import { Exit } from "effect";
 import { Erc4626, Fn } from "@ethect/core";
 
 // ten seconds while the vault holds something, not kept while it is empty
 const totalAssets = Fn.rules(Erc4626.totalAssets, {
   cache: {
-    timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value > 0n ? "10 seconds" : 0),
+    timeToLive: (exit) =>
+      Exit.isSuccess(exit) && exit.value > 0n ? "10 seconds" : 0,
     capacity: 100,
   },
 });
 
-// a contract without `version()` reverts, and always will: the revert is kept too
+// a contract without `version()` reverts,
+// and always will: the revert is kept too
 const version = Fn.rules(Fn.parse("function version() view returns (string)"), {
   cache: { timeToLive: () => "1 day" },
 });
@@ -153,11 +159,19 @@ function said to have no side effects.
 [`Fn.RulesBy`](#types) and [`Fn.ReadAs`](#types). So passed bare to a function of your own, it
 keeps its types. A function that names its return type writes `Fn.ReadAs<M>[M]`:
 
-```ts {6}
+```ts {14}
 import { Fn } from "@ethect/core";
 
-// a minute, for any function that reads: a view stays a view, a pure function pure
-export const forAMinute = <Name extends string, Args extends ReadonlyArray<unknown>, A, E, M extends Fn.Reading, T>(
+// a minute, for any function that reads:
+// a view stays a view, a pure function pure
+export const forAMinute = <
+  Name extends string,
+  Args extends ReadonlyArray<unknown>,
+  A,
+  E,
+  M extends Fn.Reading,
+  T,
+>(
   fn: Fn.Fn<Name, Args, A, E, M, T>,
 ): Fn.Fn<Name, Args, A, E, Fn.ReadAs<M>[M], T> =>
   Fn.rules(fn, { cache: { timeToLive: "1 minute" } });
@@ -178,11 +192,16 @@ it is not read, so a read rule means nothing for it.
 
 A function generic over the function it takes can call it:
 
-```ts {6}
+```ts {11}
 import { Fn } from "@ethect/core";
 
 // a minute, for any function that reads and answers a bigint
-const aMinute = <Name extends string, Args extends ReadonlyArray<unknown>, E, T>(
+const aMinute = <
+  Name extends string,
+  Args extends ReadonlyArray<unknown>,
+  E,
+  T,
+>(
   fn: Fn.Fn<Name, Args, bigint, E, Fn.Reading, T>,
 ) => Fn.rules(fn, { cache: { timeToLive: "1 minute" } });
 ```
@@ -227,10 +246,11 @@ says nothing of the cache.
 | `timeToLive` | `Duration.Input \| ((exit: Exit<A, E>) => Duration.Input)` | how long an answer holds after it is read. Without one, nothing is kept: a `cache` that says only `capacity` is still a rule, and shares a read on its way |
 | `capacity` | `number` | answers kept, per chain. Past it, the answer read the longest ago leaves first. Default 1,000. `0` keeps none in memory, and reads on their way are still shared |
 
-```ts {4}
+```ts {5}
 import type { Erc20, Fn } from "@ethect/core";
 
-// the rules `Erc20.balanceOf` takes: its answer is a bigint, and it declares no error
+// the rules `Erc20.balanceOf` takes:
+// its answer is a bigint, and it declares no error
 type BalanceRules = Fn.RulesOf<typeof Erc20.balanceOf>;
 type Same = Fn.Rules<bigint, Fn.Failure<never>>;
 ```

@@ -10,12 +10,13 @@ account pays the gas.
 
 ## Usage
 
-```ts {10,12}
+```ts {11,13}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// Executes the first transaction that waits, once its owners signed it. The signer in context pays.
+// Executes the first transaction that waits,
+// once its owners signed it. The signer in context pays.
 const next = (safe: Address.Address) =>
   Effect.gen(function* () {
     const [first] = yield* Safe.waiting(safe);
@@ -34,12 +35,14 @@ runs them succeeds: `Tx.wait` gives its receipt, and `Safe.status` says `Failed`
 It sends through [`Tx.submit`](/reference/tx/submit/), so the [options](/reference/tx/options/) piped
 after it are for the transaction that is sent.
 
-```ts {5}
+```ts {5-7}
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 const urgent = (transaction: Safe.Transaction) =>
-  Safe.execute(transaction).pipe(Tx.fields({ maxPriorityFeePerGas: 2_000_000_000n }));
+  Safe.execute(transaction).pipe(
+    Tx.fields({ maxPriorityFeePerGas: 2_000_000_000n }),
+  );
 ```
 
 ## Returns

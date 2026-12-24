@@ -23,13 +23,15 @@ exchange [`Permission`](/rpc/types/permission/) values, and `grantPermissions` a
 
 Returns the permissions the user gave the app (EIP-2255).
 
-```ts {4-8}
+```ts {4-10}
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
 const canReadAccounts = Wallet.getPermissions().pipe(
   Effect.map((permissions) =>
-    permissions.some(({ parentCapability }) => parentCapability === "eth_accounts"),
+    permissions.some(
+      ({ parentCapability }) => parentCapability === "eth_accounts",
+    ),
   ),
 );
 ```

@@ -27,14 +27,22 @@ const { topics, data } = await Effect.runPromise(
 
 A log also says where it is: the token, the block, the transaction. The test decides.
 
-```ts {8,12,13}
+```ts {16,20-21}
 import { Effect } from "effect";
 import { type Address, Erc20, Ev, Hash } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
-const transferLog = (token: Address.Address, from: Address.Address, to: Address.Address) =>
+const transferLog = (
+  token: Address.Address,
+  from: Address.Address,
+  to: Address.Address,
+) =>
   Effect.gen(function* () {
-    const { topics, data } = yield* Ev.encode(Erc20.Transfer, { from, to, value: 7n });
+    const { topics, data } = yield* Ev.encode(Erc20.Transfer, {
+      from,
+      to,
+      value: 7n,
+    });
     const log: Log.Log = {
       address: token,
       topics,
@@ -46,7 +54,8 @@ const transferLog = (token: Address.Address, from: Address.Address, to: Address.
       logIndex: 0,
       removed: false,
     };
-    return log; // Ev.decode(Erc20.Transfer, [log]) gives one Transfer, with `value: 7n`
+    return log;
+    // Ev.decode(Erc20.Transfer, [log]) gives one Transfer, with `value: 7n`
   });
 ```
 

@@ -5,12 +5,15 @@ description: What to mine on a test node. How many blocks, and the timestamp of 
 
 What to mine on a test node: how many blocks, and the timestamp of the first.
 
-```ts {5,6}
+```ts {5-9}
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 import type { MineOptions } from "@ethect/core/rpc";
 
-const options: MineOptions.MineOptions = { timestamp: 2_000_000_000n, blocks: 2 };
+const options: MineOptions.MineOptions = {
+  timestamp: 2_000_000_000n,
+  blocks: 2,
+};
 const timestamps = Anvil.mineDetailed(options).pipe(
   Effect.map((blocks) => blocks.map((block) => block.timestamp)),
 );

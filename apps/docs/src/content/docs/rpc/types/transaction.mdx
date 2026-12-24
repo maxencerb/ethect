@@ -124,13 +124,14 @@ is an `Address` and never `null`: neither type can create a contract.
 `Transaction.Unsigned` is what [`Eth.fillTransaction`](/rpc/eth/fill-transaction/)
 returns as `tx`: one of the five named types, without what signing and mining add.
 
-```ts {7-8}
+```ts {8-9}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const filled = Effect.gen(function* () {
   const [from, to] = yield* Eth.accounts();
-  if (from === undefined || to === undefined) return yield* Effect.fail("no account");
+  if (from === undefined || to === undefined)
+    return yield* Effect.fail("no account");
   const { tx } = yield* Eth.fillTransaction({ from, to, value: 1n });
   // tx: Transaction.Unsigned
   return { type: tx.type, nonce: tx.nonce, gas: tx.gas };

@@ -58,7 +58,7 @@ The name of a kind is the param of its `eth_subscribe` request.
 
 A subscription runs like a method, with a transport that can push in place of HTTP.
 
-```ts {13-14}
+```ts {13-16}
 import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -71,7 +71,9 @@ const program = Eth.subscribe.newHeads().pipe(
 );
 
 await program.pipe(
-  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")))),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
+  ),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );

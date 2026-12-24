@@ -21,7 +21,7 @@ subscriptions of the library: two counters.
 
 ## Usage
 
-```ts {7-14,17}
+```ts {7-16,19}
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
@@ -32,7 +32,9 @@ const watched = Transport.wrapSubscriptions({
   subscribe: (params, next, { chain, transport }) =>
     next(params).pipe(
       Stream.tap((opened) =>
-        Effect.log(`${chain.name} ${transport} ${String(params[0])} as ${opened.id}`),
+        Effect.log(
+          `${chain.name} ${transport} ${String(params[0])} as ${opened.id}`,
+        ),
       ),
     ),
 });
@@ -41,7 +43,11 @@ const Base = Transport.layer(
   base.pipe(Transport.webSocket("wss://base.example"), watched),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
-const head = await Block.watch.pipe(Stream.runHead, Effect.provide(Base), Effect.runPromise);
+const head = await Block.watch.pipe(
+  Stream.runHead,
+  Effect.provide(Base),
+  Effect.runPromise,
+);
 // Base base.example newHeads as 0x9ce59a13059e417087c02d3236a0b1cc
 ```
 
@@ -82,7 +88,7 @@ An item is what the node pushed, undecoded: [`Block.watch`](/reference/block/),
 
 `params` are those of `eth_subscribe`, and `next` takes the ones to send.
 
-```ts {5-11}
+```ts {5-14}
 import { Transport } from "@ethect/core";
 
 /** Every subscription to logs is to the logs of one pool. */
@@ -91,7 +97,10 @@ const onlyPool = Transport.wrapSubscriptions({
     params[0] === "logs"
       ? next([
           "logs",
-          { ...(params[1] as object), address: "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640" },
+          {
+            ...(params[1] as object),
+            address: "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640",
+          },
         ])
       : next(params),
 });
@@ -102,7 +111,7 @@ const onlyPool = Transport.wrapSubscriptions({
 `init` is the one of [`Transport.wrap`](/reference/transport/wrap/#keep-a-model): it is told
 `{ chain, transport }`, and what its effect makes is the `model` of `subscribe`.
 
-```ts {6-21}
+```ts {6-26}
 import { Effect, Ref, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -113,7 +122,9 @@ const reported = Transport.wrapSubscriptions({
       const count = yield* Ref.make(0);
       yield* Effect.forkScoped(
         Ref.get(count).pipe(
-          Effect.flatMap((open) => Effect.log(`${chain.name} ${transport}: ${open} open`)),
+          Effect.flatMap((open) =>
+            Effect.log(`${chain.name} ${transport}: ${open} open`),
+          ),
           Effect.delay("1 minute"),
           Effect.forever,
         ),
@@ -121,9 +132,12 @@ const reported = Transport.wrapSubscriptions({
       return count;
     }),
   subscribe: (params, next, { model: count }) =>
-    Stream.unwrap(Effect.as(Ref.update(count, (open) => open + 1), next(params))).pipe(
-      Stream.ensuring(Ref.update(count, (open) => open - 1)),
-    ),
+    Stream.unwrap(
+      Effect.as(
+        Ref.update(count, (open) => open + 1),
+        next(params),
+      ),
+    ).pipe(Stream.ensuring(Ref.update(count, (open) => open - 1))),
 });
 ```
 
@@ -131,7 +145,7 @@ const reported = Transport.wrapSubscriptions({
 
 It pipes as a wrap of requests does, and with one.
 
-```ts {12,15,18-25,28}
+```ts {12,15,18-25,29}
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -158,7 +172,8 @@ const whole = base.pipe(
   watched,
 );
 
-// on a transport that does not push: it compiles, and `subscribe` is never called
+// on a transport that does not push:
+// it compiles, and `subscribe` is never called
 const never = mainnet.pipe(Transport.http(main), watched);
 ```
 

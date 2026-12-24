@@ -31,13 +31,15 @@ Ethereum node does not keep blobs, and a beacon node keeps them for 18 days.
 The source is trusted for what is in the blobs. `Blob.checked(source)` compares each one with its
 name on chain, and fails with `"InvalidBlob"` when it is another blob.
 
-```ts {6}
+```ts {6-8}
 import { Layer } from "effect";
 import { Blob } from "@ethect/core";
 
 declare const Kzg: Layer.Layer<Blob.Kzg>;
 
-const Beacon = Blob.checked(Blob.beacon("https://beacon.example")).pipe(Layer.provide(Kzg));
+const Beacon = Blob.checked(Blob.beacon("https://beacon.example")).pipe(
+  Layer.provide(Kzg),
+);
 ```
 
 - **Parameters:** `source`, a `Layer.Layer<Blob.Source, E, R>`: `Blob.beacon(url)`, or your own.
@@ -113,7 +115,7 @@ Each request has 30 seconds to be answered. After that, the read fails with `"Un
 The service that has the blobs of mined transactions. Provide your own for an archive, or for a
 test. Here it is over [anvil](/rpc/anvil/blobs/), which keeps the blobs it was sent:
 
-```ts {8-12}
+```ts {8-14}
 import { Effect, Layer } from "effect";
 import { Blob, Transport } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -125,7 +127,9 @@ const OfAnvil = Layer.effect(Blob.Source)(
       blobs: ({ transaction }) =>
         Anvil.getBlobsByTransactionHash(transaction).pipe(
           Effect.provideService(Transport.Transport, node),
-          Effect.mapError(({ message }) => new Blob.Error({ reason: "Unreachable", message })),
+          Effect.mapError(
+            ({ message }) => new Blob.Error({ reason: "Unreachable", message }),
+          ),
           Effect.map((blobs) => blobs ?? []),
         ),
     };

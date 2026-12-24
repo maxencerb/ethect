@@ -17,7 +17,10 @@ import { SafeApp } from "@ethect/core/safe";
 // The header of the app, and whether its buttons can be used.
 const header = Effect.gen(function* () {
   const { owners, readOnly, threshold } = yield* SafeApp.info;
-  return { title: `Safe, ${threshold} of ${owners.length}`, disabled: readOnly };
+  return {
+    title: `Safe, ${threshold} of ${owners.length}`,
+    disabled: readOnly,
+  };
 });
 ```
 
@@ -40,18 +43,16 @@ It is asked each time. The nonce moves as the Safe executes transactions.
 What the Safe holds, as Safe\{Wallet} shows it: its coin and its tokens, and what each is worth.
 `currency` is `"USD"` when none is given.
 
-```ts {6}
+```ts {5}
 import { BigDecimal, Effect } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
 // "1.25 ETH, 4120.5 EUR"
-const holdings = Effect.map(
-  SafeApp.balances({ currency: "EUR" }),
-  (balances) =>
-    balances.map(({ amount, decimals, symbol, worth }) => {
-      const units = BigDecimal.format(BigDecimal.make(amount, decimals));
-      return `${units} ${symbol}, ${worth} EUR`;
-    }),
+const holdings = Effect.map(SafeApp.balances({ currency: "EUR" }), (balances) =>
+  balances.map(({ amount, decimals, symbol, worth }) => {
+    const units = BigDecimal.format(BigDecimal.make(amount, decimals));
+    return `${units} ${symbol}, ${worth} EUR`;
+  }),
 );
 ```
 

@@ -19,7 +19,10 @@ const Ipc = Transport.layer(anvil.pipe(Transport.ipc())).pipe(
   Layer.provide(NodeSocket.layerNet({ path: "/tmp/anvil.ipc" })),
 );
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Ipc), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(Ipc),
+  Effect.runPromise,
+);
 ```
 
 `Transport.ipc()` is the way to reach a node, for a chain to come. A

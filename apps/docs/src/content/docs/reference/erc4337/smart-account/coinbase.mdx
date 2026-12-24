@@ -111,15 +111,14 @@ example does it, with `codeOf` in
 
 What `addPasskey` gives is the option `existing`. The second passkey then opens the same account:
 
-```ts {8}
+```ts {7}
 import type { Address } from "@ethect/core";
 import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
 
 const opened = (
   second: Passkey.Credential,
   existing: { address: Address.Address; ownerIndex: number },
-) =>
-  SmartAccount.sponsored(SmartAccount.coinbasePasskey(second, { existing }));
+) => SmartAccount.sponsored(SmartAccount.coinbasePasskey(second, { existing }));
 ```
 
 ## Returns

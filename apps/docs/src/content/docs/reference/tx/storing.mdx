@@ -116,23 +116,30 @@ message, the state of a store. A framework that keeps all of it as encoded data,
 `effect/ui`, takes it as any other field. It decodes JSON data to a [`Tx.Pending`](/reference/tx/wait/#txpending),
 and encodes one to the data `Tx.toJson` writes as text.
 
-```ts {5}
+```ts {5-8}
 import { Effect, Schema } from "effect";
 import { Tx } from "@ethect/core";
 
 // The message that says a deposit went out.
-const Submitted = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.pendingSchema });
+const Submitted = Schema.Struct({
+  amount: Schema.BigIntFromString,
+  pending: Tx.pendingSchema,
+});
 
 // {
 //   amount: "100",
-//   pending: { _tag: "Transactions", hashes: ["0x5e…"], from: "0xf39F…", chainId: 1 },
+//   pending: { _tag: "Transactions", hashes:
+//   ["0x5e…"], from: "0xf39F…", chainId: 1 },
 // }
 const message = (amount: bigint, pending: Tx.Pending) =>
   Schema.encodeEffect(Submitted)({ amount, pending });
 
 // After a reload, or on another side of the app.
 const received = (data: unknown) =>
-  Effect.map(Schema.decodeUnknownEffect(Submitted)(data), ({ pending }) => pending);
+  Effect.map(
+    Schema.decodeUnknownEffect(Submitted)(data),
+    ({ pending }) => pending,
+  );
 ```
 
 - **Type:** `Tx.Pending`. **Encoded:** `Tx.pendingSchema.Encoded`, plain JSON data.

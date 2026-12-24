@@ -33,7 +33,7 @@ export const accountOf = (passkey: Passkey.Credential) => {
   );
 };
 ```
-```ts title="page.ts" {16,31,34-35}
+```ts title="page.ts" {16,31,34}
 import { Effect, ManagedRuntime } from "effect";
 import { Address } from "@ethect/core";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
@@ -67,8 +67,7 @@ export const open = (passkey: Passkey.Credential) => {
   const app = ManagedRuntime.make(accountOf(passkey));
   return {
     // "Deposit"
-    deposit: (amount: bigint) =>
-      app.runPromise(deposit(USDC, VAULT, amount)),
+    deposit: (amount: bigint) => app.runPromise(deposit(USDC, VAULT, amount)),
     signOut: () => app.dispose(),
   };
 };

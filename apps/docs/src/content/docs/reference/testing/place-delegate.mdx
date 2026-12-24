@@ -10,18 +10,25 @@ calls from a key are then one transaction in a test too.
 
 ## Usage
 
-```ts {9}
+```ts {12}
 import { Effect, type Redacted } from "effect";
 import { type Call, Delegation, Signer, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
 
 /** In a test: the calls as one transaction, from a key of the test. */
-const batched = (key: Redacted.Redacted, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+const batched = (
+  key: Redacted.Redacted,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
   Effect.gen(function* () {
     // a fresh anvil has no contract: without this line the batch is refused
     yield* AnvilNode.placeDelegate(Delegation.simple7702);
-    const Payer = Signer.privateKey(key).pipe(Delegation.batching(Delegation.simple7702));
-    return yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.provide(Payer));
+    const Payer = Signer.privateKey(key).pipe(
+      Delegation.batching(Delegation.simple7702),
+    );
+    return yield* Tx.send(calls, { batch: "atomic" }).pipe(
+      Effect.provide(Payer),
+    );
   });
 ```
 

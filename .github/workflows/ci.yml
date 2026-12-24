@@ -73,6 +73,8 @@ jobs:
 
       - name: Format, lint and type check
         run: vp check
+      - name: The code of the documentation fits its box
+        run: vp run @ethect/docs#check:format
       - name: Build the packages, then the documentation site
         run: vp run -r build
       # the packages, their tests and the fixtures of packages/type-tests, under each checker

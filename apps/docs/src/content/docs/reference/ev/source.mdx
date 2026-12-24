@@ -9,7 +9,7 @@ How the logs of [`Ev.watch`](/reference/ev/watch/) arrive: pushed by the node, c
 filter of the node, or read block by block. The default picks from what the transport can do,
 and you can force one.
 
-```ts {8}
+```ts {8-10}
 import { Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
@@ -17,7 +17,9 @@ const { Transfer } = Erc20;
 
 // read block by block, whatever the transport can do
 const transfers = (token: Address.Address) =>
-  Ev.watch(Transfer, { address: token }).pipe(Stream.provideService(Ev.Source, Ev.polling));
+  Ev.watch(Transfer, { address: token }).pipe(
+    Stream.provideService(Ev.Source, Ev.polling),
+  );
 ```
 
 | Export | Kind | How the logs arrive |
@@ -95,16 +97,20 @@ const withFilters = Effect.provideService(Ev.Source, Ev.filter);
 A source gives the [logs](/rpc/types/log/) of the blocks from `fromBlock` on, the past ones
 first, each once. A log the chain took back is given again with `removed`.
 
-```ts {6-12}
+```ts {7-16}
 import { Stream } from "effect";
 import { Ev } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-// the logs there are now, and none after: for a test, or a chain that is at rest
+// the logs there are now, and none after:
+// for a test, or a chain that is at rest
 const once: Ev.Source = {
   logs: ({ fromBlock, ...criteria }) =>
-    Stream.fromIterableEffect(Eth.getLogs({ ...criteria, fromBlock, toBlock: "latest" })).pipe(
-      // a source fails as a transport does: a log that does not read is a defect
+    Stream.fromIterableEffect(
+      Eth.getLogs({ ...criteria, fromBlock, toBlock: "latest" }),
+    ).pipe(
+      // a source fails as a transport does:
+      // a log that does not read is a defect
       Stream.catchTag("CodecError", (error) => Stream.die(error)),
     ),
 };

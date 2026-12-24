@@ -33,14 +33,17 @@ transport out.
 Pass `true` and `transactions` holds [`Transaction`](/rpc/types/transaction/) objects
 instead of hashes.
 
-```ts {5,7}
+```ts {5,7-10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const moved = Effect.gen(function* () {
   const block = yield* Eth.getBlockByNumber("latest", true);
   if (block === null) return 0n;
-  return block.transactions.reduce((sum, transaction) => sum + (transaction.value ?? 0n), 0n);
+  return block.transactions.reduce(
+    (sum, transaction) => sum + (transaction.value ?? 0n),
+    0n,
+  );
 });
 ```
 
@@ -65,11 +68,13 @@ const outcome = Eth.getBlockByNumber(1_000_000_000n, false).pipe(
 Pass a `boolean` when the program only learns which form it wants as it runs. The block is
 then a `Block.Any`: one shape or the other.
 
-```ts {6,9-11}
+```ts {8,11-13}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-/** The hashes of the latest block's transactions, whichever form was asked for. */
+/**
+ * The hashes of the latest block's transactions, whichever form was asked for.
+ */
 const hashes = (full: boolean) =>
   Eth.getBlockByNumber("latest", full).pipe(
     // block: Block.Any | null
