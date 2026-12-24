@@ -8,6 +8,7 @@
  * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
  *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
+ * the first call is looked at, beside the capabilities: is its contract there, contract.ts
  *
  *                                  "auto"          "atomic"         "never"
  * atomic "supported" or "ready"    one step        one step         one per call
@@ -35,10 +36,11 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import * as Account from "../signer/wallet/account.ts";
 import type * as Transport from "../transport/service.ts";
-import { creation, TxUnsupported } from "./errors.ts";
+import { deployed, looked } from "./contract.ts";
+import { creation, type TxNoContract, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
-import type { PlanOptions, Step } from "./Tx.ts";
+import type { PlanOptions, SendOptions, Step } from "./Tx.ts";
 
 /** Whether several calls were given, and not one. */
 export const isCalls = (input: Input): input is Calls => Array.isArray(input);
@@ -107,10 +109,10 @@ export const plan: <
         : never
     >
   >,
-  TxUnsupported | SignerError | Transport.Error,
+  TxUnsupported | TxNoContract | SignerError | Transport.Error,
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (input: Input, given?: PlanOptions) {
-  const { batch = "auto", from: asked } = merge(yield* Options, given);
+  const { batch = "auto", from: asked, fields }: SendOptions = merge(yield* Options, given);
   const calls = isCalls(input) ? input : [input];
   const { from, chainId } = yield* origin(asked);
   const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({
@@ -121,23 +123,31 @@ export const plan: <
     chainId,
   });
   const each = calls.map((call) => step([call], true));
-  const deploys = calls.some(creates);
-  // One call is one signature, and so is each call when none may go together: nothing to ask,
-  // but of a deployment, which would be refused once the calls before it went out.
-  if (calls.length < 2 || (batch === "never" && !deploys)) return each;
-  const signer = yield* Sender;
-  const can = yield* signer.capabilities(from, chainId);
-  if (deploys) {
-    const nothing =
-      can.creates === false ||
-      (can.atomic === "supported" && !can.unattended && (yield* Account.make()(from, chainId)));
-    if (nothing) return yield* createsNothing();
-  }
-  if (batch === "never") return each;
-  if (can.atomic !== "unsupported") {
-    if (batch === "atomic" && deploys) return yield* creation();
-    return apart(calls).map((group) => step(group, true));
-  }
-  if (batch === "atomic") return yield* notAsOne();
-  return can.unattended ? [step(calls, false)] : each;
+  const split = Effect.gen(function* () {
+    const deploys = calls.some(creates);
+    // One call is one signature, and so is each call when none may go together: nothing to ask,
+    // but of a deployment, which would be refused once the calls before it went out.
+    if (calls.length < 2 || (batch === "never" && !deploys)) return each;
+    const signer = yield* Sender;
+    const can = yield* signer.capabilities(from, chainId);
+    if (deploys) {
+      const nothing =
+        can.creates === false ||
+        (can.atomic === "supported" && !can.unattended && (yield* Account.make()(from, chainId)));
+      if (nothing) return yield* createsNothing();
+    }
+    if (batch === "never") return each;
+    if (can.atomic !== "unsupported") {
+      if (batch === "atomic" && deploys) return yield* creation();
+      return apart(calls).map((group) => step(group, true));
+    }
+    if (batch === "atomic") return yield* notAsOne();
+    return can.unattended ? [step(calls, false)] : each;
+  });
+  const [steps] = yield* Effect.all([split, deployed({ calls, from, chainId }, fields)], {
+    concurrency: "unbounded",
+  });
+  // looked at here, so not once more when it is submitted: a click waits for no node
+  if (steps[0] !== undefined) looked(steps[0]);
+  return steps;
 }) as never;

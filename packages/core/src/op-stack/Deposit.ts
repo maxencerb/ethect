@@ -118,7 +118,7 @@ export const erc20 = (
  * The transactions of `chain` that a receipt of the L1 creates, those of ERC-20 tokens included.
  * They are the `Tx.Transactions` of the L2: `Deposit.wait` waits for them, and `Tx.toJson`
  * stores them. A receipt with no deposit to `chain` gives no hash, and the wait for none fails:
- * a deposit sent on another chain than the L1 looks like this.
+ * a transaction that deposited nothing looks like this.
  *
  * ```text
  * service   none
@@ -207,7 +207,7 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * - `Tx.Reverted`: the call reverted on the L2. Its ether is there, at the address that sent it.
  * - `Deposit.Undelivered`: a token was not given on the L2. The bridge of the L1 holds it, and
  *   {@link retry} asks for it again. Once that worked, the same wait succeeds.
- * - `Deposit.Missing`: there is nothing to wait for, as after a deposit sent on the wrong chain.
+ * - `Deposit.Missing`: there is nothing to wait for.
  *
  * `Tx.isOutcome` is true for the three. Any other failure means that the node did not answer: wait
  * again.

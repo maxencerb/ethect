@@ -215,6 +215,8 @@ describe("Tx options piped on Tx.send", () => {
             switch (method) {
               case "eth_chainId":
                 return Effect.succeed("0x1");
+              case "eth_getCode":
+                return Effect.succeed("0xfe");
               case "eth_getTransactionReceipt":
                 return Effect.succeed(receipt);
               case "eth_blockNumber":

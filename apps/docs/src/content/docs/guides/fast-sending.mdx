@@ -1,6 +1,6 @@
 ---
 title: Send fast
-description: A bot that reacts to a block with a transaction in the next one. Set every field so that nothing is asked before the send, sign everything first, and send through a relay.
+description: A bot that reacts to a block with a transaction in the next one. Set every field so that a send is one request, sign everything first, and send through a relay.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
@@ -30,7 +30,7 @@ const Bot = Layer.unwrap(
   }),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
-// Every field set: nothing is estimated, so nothing is asked before the send.
+// Every field set: nothing is estimated. After the first send, nothing is asked.
 const fields = {
   gas: 200_000n,
   maxFeePerGas: 50n * 10n ** 9n, // the most you pay per gas, base fee included
@@ -39,7 +39,7 @@ const fields = {
 
 let sentAt: Hash.Hash | undefined;
 
-// One request per block: eth_sendRawTransaction.
+// From the second block on, one request: eth_sendRawTransaction.
 const bot = Block.refresh((head) =>
   Effect.gen(function* () {
     // the same block may come again after a failure: send once for it
@@ -83,12 +83,13 @@ set is a request less.
 | --- | --- | --- |
 | the chain | `eth_chainId`, once per node | the transport was given for a chain, with [`Transport.layer`](/reference/transport/layer/) or under [`Transport.on`](/reference/transport/chains/#on) |
 | the fees | `eth_getBlockByNumber("latest")` and `eth_maxPriorityFeePerGas` | `maxFeePerGas` and `maxPriorityFeePerGas` are set |
+| the contract | `eth_getCode`, once per contract | it was called before, or the call is raw bytes: see below |
 | the gas | `eth_estimateGas`. For several calls, one `eth_simulateV1`, and one more or a few on a chain that runs the Glamsterdam fork | `gas` is set |
 | the nonce | `eth_getTransactionCount` | the fees and the gas are set, and the account sent before: the signer counts |
 | the send | `eth_sendRawTransaction` | never: it is the one request left |
 
-With nothing set, a send is five requests, and six the first time. With the gas and the fees
-set it is one.
+With nothing set, a send is five requests, and seven the first time. With the gas and the fees
+set it is one, and four the first time.
 
 - **`maxFeePerGas` is a cap, not a price.** You pay the base fee of the block plus your tip,
   and never more than the cap. A cap below the base fee leaves the transaction
@@ -102,6 +103,8 @@ set it is one.
 - **What the node forgot is found after a send.** Every ten seconds at most, the count is read
   once the transaction is out: a reorg may have lost an earlier one, and yours waits behind it.
   The signer [sends it again](/reference/signer/nonces/#what-the-node-forgets).
+- **The first send to a contract asks whether it is there.** If your first send has to be fast,
+  submit the bytes that `Call.encode(call)` gives: they are not checked.
 - **A gas limit that is set is not checked.** A call that would revert is no longer found
   before it is sent: it is mined, reverts, and costs its gas.
 - **Leave room in a limit you write.** On Ethereum, what is not used is not paid, but the account
@@ -195,6 +198,10 @@ The nonce is still counted on your node, and the receipt is still awaited there.
 bytes go to the relay. A relay may give up on a transaction and not say so: give the wait
 [a timeout](/reference/tx/broadcast/#when-the-relay-gives-up), then send again at its nonce.
 
+**Your node learns which contract you call.** It is asked for the code of that contract before the
+first send, and the relay does not have the transaction yet. To keep it to yourself, submit the
+bytes that `Call.encode(call)` gives.
+
 A relay that takes a bundle wants the signed transactions, not a send.
 `Signer.signTransaction` signs and sends nothing.
 
@@ -231,6 +238,7 @@ and takes the bytes unless `Tx.Broadcast` says otherwise.
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>
   </Phase>
   <Phase when="`Tx.submit(call, { fields: { gas, maxFeePerGas, maxPriorityFeePerGas } })`">
+    <Request to="node" method='eth_getCode(ORACLE, "pending")'>the first time: is there a contract?</Request>
     <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time</Request>
     <Request to="program">the transaction is signed, in your program</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)">through `Tx.Broadcast`</Request>

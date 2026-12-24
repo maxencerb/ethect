@@ -46,6 +46,7 @@ const say = (error: Failure): string => {
     case "RpcError":
     case "TransportError":
       return "We could not reach the network. Nothing was sent. Try again";
+    case "TxNoContract":
     case "AbiError":
       return "Something went wrong on our side. Nothing was sent";
     default:
@@ -227,6 +228,21 @@ anvil("guide: when a send fails", (it) => {
       }),
     );
   }
+
+  it.effect("nothing was sent: there is no vault at the address of the page", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* setup;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const app = yield* ethect(Wallets.of([wallet.wallet]));
+      yield* app.click(Connection.connect(wallet.wallet));
+      const before = yield* Eth.getTransactionCount(alice, "pending");
+      const vault = `0x${"9b".repeat(20)}` as Address.Address;
+      const { texts, deposit } = depositButton({ vault, me: alice, amount: 40n });
+      yield* app.click(deposit);
+      assert.strictEqual(last(texts), "Something went wrong on our side. Nothing was sent");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
+    }),
+  );
 
   it.effect("a wallet that never answers gives the button back", () =>
     Effect.gen(function* () {

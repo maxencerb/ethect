@@ -86,6 +86,7 @@ expectType<
     | Tx.Dropped
     | Tx.Lost
     | Tx.Unsupported
+    | Tx.NoContract
     | Tx.Partial
     | AbiError.AbiError
     | Signer.Error
@@ -210,7 +211,10 @@ expectType<
 
 // a plan signs nothing: it fails with what a signer and a node can say, and no more
 expectType<
-  Same<Effect.Error<ReturnType<typeof Tx.plan<typeof calls>>>, Tx.Unsupported | Signer.Error | Node>
+  Same<
+    Effect.Error<ReturnType<typeof Tx.plan<typeof calls>>>,
+    Tx.Unsupported | Tx.NoContract | Signer.Error | Node
+  >
 >();
 // a submit waits for nothing: no transaction was dropped yet
 type Submitted = Effect.Error<ReturnType<typeof Tx.submit<typeof deposit>>>;

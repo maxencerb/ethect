@@ -62,9 +62,8 @@ of Safe, which has to be on that chain. A second one, for a Safe that is there a
 ## Behavior
 
 - **It does not look at the chain.** It gives the address also for a chain where Safe published
-  nothing. `Safe.deploy` goes to an empty address there: its transaction succeeds, and makes no Safe.
-- **On a chain you have not used, read [`Safe.info`](/reference/safe/info/) after the deployment.** Without
-  the factory, `Tx.send` succeeds all the same.
+  nothing. Sending `Safe.deploy` there fails with [`TxNoContract`](/reference/tx/failures/#txnocontract),
+  and nothing is sent.
 - **It is the address other tools of Safe give** for the same setup and the same salt: the tests hold it
   to what Safe's `protocol-kit` 9 gives. Safe\{Wallet} adds a mark of its own to the Safes it makes, so its
   addresses differ.

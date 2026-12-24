@@ -103,11 +103,14 @@ anvil("a signer that batches", (it) => {
           "eth_getBlockByNumber",
           "eth_getCode",
           "eth_getCode",
+          "eth_getCode",
           "eth_getTransactionCount",
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
         ]);
         assert.deepStrictEqual(paramsOf(first, "eth_getCode"), [
+          // the contract of the first call: once for the three
+          [Address.checksum(kit.token), "pending"],
           [Address.checksum(kit.alice), "latest"],
           [Address.checksum(simple7702.address), "latest"],
         ]);
@@ -141,7 +144,12 @@ anvil("a signer that batches", (it) => {
         receipts.map(({ to }) => to),
         [kit.token, kit.vault],
       );
-      assert.strictEqual(counter.count("eth_getCode"), 0);
+      // the contracts of the calls, and never the code of the account
+      const looked = paramsOf(counter.requests, "eth_getCode").map(([address]) => address);
+      assert.deepStrictEqual(
+        new Set(looked),
+        new Set([kit.token, kit.vault].map((address) => Address.checksum(address))),
+      );
       assert.strictEqual(yield* delegateOf(kit.alice), undefined);
     }).pipe(Effect.provide(Batching), quickly),
   );
