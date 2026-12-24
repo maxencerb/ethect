@@ -2979,6 +2979,26 @@ export const signing = {
           ],
         ],
       },
+      {
+        label: "Revoking",
+        summary: "Have the wallet forget the page when the user disconnects.",
+        demo: {
+          api: "Wallets.map(Wallets.revoking)",
+          moves: [
+            ["store", "left", "State", "Left"],
+            ["Wallet", "revoke eth_accounts", "Access", "None"],
+          ],
+        },
+        names: ["Leave", "Forget"],
+        steps: [
+          ["Program", "Run `Connection.disconnect`: the state changes first.", "disconnected"],
+          [
+            "Wallet",
+            "Give up the page’s permission on `eth_accounts`, within one second.",
+            "Revoke permission",
+          ],
+        ],
+      },
     ],
   },
 } satisfies Record<string, Trace>;

@@ -1,7 +1,7 @@
 /**
  * What each profile of `TestWallet` answers in its own way, as read in the
  * files `profiles.ts` cites: handlers put before those of a wallet that answers
- * as EIP-5792 writes it, which answers everything else.
+ * as the EIPs write it, which answers everything else.
  *
  * Params come as the app sent them, and answers go as the wallet sends them:
  * nothing here is written through ethect's schemas.
@@ -20,7 +20,7 @@ type Atomic = NonNullable<Options["atomic"]>;
 export interface Wallet {
   /** What `atomic` says, for the wallet as a whole. */
   readonly atomic: Atomic;
-  /** The accounts it holds now, the first being the one the app is connected with. */
+  /** The accounts the page may read now, the first being the one the app is connected with. */
   readonly accounts: () => ReadonlyArray<Address.Address>;
   /** The chain it is on. */
   readonly chain: Effect.Effect<number, Failure>;
@@ -277,8 +277,85 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
 /** Rabby (rpcFlow.ts): a method with no handler is not found, and EIP-5792 has none. */
 const rabby = without(-32601, (method) => `method [${method}] doesn't has corresponding handler`);
 
+/** The permissions of a wallet that asks nothing of a page that may read its accounts already. */
+const unasked = (
+  wallet: Wallet,
+  answer: (permissions: unknown) => unknown,
+): MockProvider.Handler => ({
+  method: "wallet_requestPermissions",
+  respond: (params) =>
+    Effect.map(
+      wallet.accounts().length > 0
+        ? wallet.standard("wallet_getPermissions", [])
+        : wallet.standard("wallet_requestPermissions", params),
+      answer,
+    ),
+});
+
+/**
+ * What each says of permissions (EIP-2255). MetaMask answers as the EIP writes it, and asks its
+ * user each time a page wants them.
+ */
+const permissions = (
+  wallet: Wallet,
+): Readonly<Record<Profile["_tag"], ReadonlyArray<MockProvider.Handler>>> => {
+  const named = (list: unknown) =>
+    Array.isArray(list) && list.length > 0 ? [{ parentCapability: "eth_accounts" }] : [];
+  let requested = false;
+  return {
+    MetaMask: [],
+    // It lists what a page asked for by this method, and not what a connection gave (ProviderController.ts).
+    Ambire: [
+      unasked(wallet, (list) => {
+        requested = true;
+        return list;
+      }),
+      {
+        method: "wallet_getPermissions",
+        respond: (params) =>
+          requested ? wallet.standard("wallet_getPermissions", params) : Effect.succeed([]),
+      },
+      {
+        method: "wallet_revokePermissions",
+        respond: (params) => {
+          requested = false;
+          return wallet.standard("wallet_revokePermissions", params);
+        },
+      },
+    ],
+    // Only the name of the method (controller.ts).
+    Rabby: [
+      unasked(wallet, named),
+      {
+        method: "wallet_getPermissions",
+        respond: (params) => Effect.map(wallet.standard("wallet_getPermissions", params), named),
+      },
+    ],
+    // It gives the permission back, then answers an error (handleProviderRequest.ts).
+    Rainbow: [
+      ...["wallet_getPermissions", "wallet_requestPermissions"].map((method) => ({
+        method,
+        respond: () => refusal(-32004, "Method not supported"),
+      })),
+      {
+        method: "wallet_revokePermissions",
+        respond: (params) =>
+          Effect.andThen(
+            wallet.standard("wallet_revokePermissions", params),
+            refusal(-32603, "next"),
+          ),
+      },
+    ],
+  };
+};
+
 /** The handlers of a profile, to put before those of the wallet it changes. */
-export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
+export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
+  ...permissions(wallet)[profile._tag],
+  ...batching(profile, wallet),
+];
+
+const batching = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   switch (profile._tag) {
     case "Ambire":
       // with `atomic: "none"`, a wallet with no EIP-5792 at all

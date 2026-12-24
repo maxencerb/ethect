@@ -160,7 +160,7 @@ a picker with the ethect side of this table.
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
 | wagmi `useAccount`, `watchAccount` | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
-| wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
+| wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect). wagmi also has the wallet forget the page: [`Wallets.revoking`](/reference/wallets/#revoking) does |
 | wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/guides/inside-a-wallet/), even on a first visit |
 | wagmi `shimDisconnect` | nothing to set: the state you store names the wallet the user [`left`](/reference/connection/state/#the-four-states) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |

@@ -10,6 +10,7 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import { Wallets } from "./service.ts";
 
 export { browser } from "./browser.ts";
+export { revoking } from "./revoking.ts";
 export { Wallets } from "./service.ts";
 export { all, map, of } from "./sources.ts";
 export { storage } from "./storage.ts";
@@ -20,7 +21,11 @@ export interface Wallet {
   readonly id: string;
   readonly name: string;
   readonly icon?: string;
-  /** Asked for when connecting: a wallet that loads an SDK or opens a session does it then. */
+  /**
+   * Asked for when connecting and when reconnecting, which happens as the page loads: load an
+   * SDK here, and open nothing. What the user has to agree to is asked by the provider, when it
+   * is sent `eth_requestAccounts`.
+   */
   readonly provider: Effect.Effect<Eip1193.Provider, Signer.Error>;
   /**
    * The page runs inside this wallet: in the browser of its app, or in a frame it opened.

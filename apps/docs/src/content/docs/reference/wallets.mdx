@@ -33,11 +33,12 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 | [`Wallets.of(wallets)`](#of) | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
 | [`Wallets.all(...sources)`](#all) | layer | Several sources as one list. |
 | [`Wallets.map(change)`](#map) | function | The wallets of a source, each changed: another name, a host, a `disconnect`. |
+| [`Wallets.revoking`](#revoking) | function | The same wallet, which also forgets the page when the user disconnects. For `Wallets.map`. |
 | [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
-| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting, whether it is the `host` of the page, and its own `disconnect` and `cancel`. |
+| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect` and `cancel`. |
 
 ## Wallet
 
@@ -48,13 +49,15 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`. It is what a stored connection remembers. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
-| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
+| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
 
-An injected wallet's `provider` is already there. A wallet that loads an SDK or opens a
-session does it in that effect, so nothing is loaded for a wallet nobody picks.
+An injected wallet's `provider` is already there. A wallet that needs an SDK loads it in that
+effect, so nothing is loaded for a wallet nobody picks. It opens nothing: `Connection.reconnect`
+runs it too, as the page loads. What the user has to agree to is asked by the provider, when it is
+sent `eth_requestAccounts`.
 
 ```ts {11-14}
 import { Effect } from "effect";
@@ -66,7 +69,7 @@ declare const loadSdk: () => Promise<{ readonly provider: Eip1193.Provider }>;
 const ledger: Wallets.Wallet = {
   id: "com.ledger",
   name: "Ledger",
-  // Run by `Connection.connect`. What it fails with is what `connect` fails with.
+  // Run by `Connection.connect` and `reconnect`. What it fails with, `connect` fails with.
   provider: Effect.tryPromise({
     try: () => loadSdk().then((sdk) => sdk.provider),
     catch: () => new Signer.Error({ reason: "Unknown", message: "The Ledger SDK did not load" }),
@@ -256,6 +259,34 @@ const Sources = Wallets.browser.pipe(
 - **Keep the `id`** of a wallet a visitor may have connected: it is what a stored connection
   remembers.
 
+## revoking
+
+A wallet remembers the pages it gave its accounts to. After `Connection.disconnect`, the next
+click on it connects at once, with no prompt. With `revoking`, the wallet forgets the page, and the
+next click asks the user again.
+
+```ts {4}
+import { Wallets } from "@ethect/core";
+
+// `Connection.disconnect` also gives the permission back.
+const Sources = Wallets.browser.pipe(Wallets.map(Wallets.revoking));
+```
+
+- **It never fails.** A wallet that does not know the request, or answers an error, is disconnected
+  all the same, and may keep the permission.
+- **The wallet has one second to answer.** The state is `disconnected` before it is asked. The
+  wallet's own `disconnect`, when it has one, runs at the same time.
+- **Only the wallet the user leaves forgets the page.** One they replaced by picking another keeps
+  its permission.
+- **A prompt that is still open can still be approved.** The wallet then knows the page, and the
+  page is not connected.
+- **Every tab of the site is disconnected.** The permission is the site's, and not the tab's.
+
+| Wallet, in December 2026 | Forgets the page |
+| --- | --- |
+| MetaMask 13.61.1, Ambire 7.3.2, Rainbow 1.6.11 | yes, locked or not |
+| Rabby 0.94.21 | yes. While it is locked it does nothing, and says it did |
+
 ## storage
 
 - **Type:** `Layer<KeyValueStore>`
@@ -330,7 +361,7 @@ const Sources = Wallets.all(Wallets.browser, Paired);
 
 <Trace />
 
-No request is sent to any wallet: listing wallets asks them nothing.
+Listing wallets asks them nothing. Only `Wallets.revoking` sends a request, when the user leaves.
 
 <Requests>
   <Phase when="`Wallets.browser`, when the layer is built">
@@ -349,5 +380,10 @@ No request is sent to any wallet: listing wallets asks them nothing.
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>
+  </Phase>
+  <Phase when="`Wallets.revoking`, at `Connection.disconnect`">
+    <Request to="wallet" method="wallet_revokePermissions({ eth_accounts: {} })">one second to answer. The wallet's `provider` runs first if this page has not asked for it</Request>
+    <Case when="an error, or no answer">it is ignored</Case>
+    <Request to="program">at the same time, the wallet's own `disconnect`, if it has one</Request>
   </Phase>
 </Requests>

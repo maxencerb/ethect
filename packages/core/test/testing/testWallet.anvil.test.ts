@@ -154,6 +154,63 @@ anvil("TestWallet: accounts and chain", (it) => {
   );
 });
 
+anvil("TestWallet: permissions", (it) => {
+  const eth_accounts = {};
+  const accountsOnly = (value: ReadonlyArray<Address.Address>) => [
+    { parentCapability: "eth_accounts", caveats: [{ type: "restrictReturnedAccounts", value }] },
+  ];
+
+  it.effect("are given back by the page, which then reads no account and signs nothing", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const told: Array<unknown> = [];
+      wallet.provider.on("accountsChanged", (accounts) => void told.push(accounts));
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Wallet.getPermissions(), accountsOnly([alice]));
+        // another permission is not that one
+        yield* Wallet.revokePermissions({ "endowment:permitted-chains": {} });
+        assert.deepStrictEqual(yield* Wallet.accounts(), [alice]);
+
+        yield* Wallet.revokePermissions({ eth_accounts });
+        yield* Wallet.revokePermissions({ eth_accounts });
+        assert.deepStrictEqual(told, [[]]);
+        assert.deepStrictEqual(yield* Wallet.accounts(), []);
+        assert.deepStrictEqual(yield* Wallet.getPermissions(), []);
+        assert.strictEqual(yield* refusal(Wallet.personalSign("0x00", alice)), 4100);
+        const transfer = Wallet.sendTransaction({ from: alice, to: bob, value: 1n });
+        assert.strictEqual(yield* refusal(transfer), 4100);
+        // the user changes account in the wallet: the page has no business with it
+        yield* wallet.setAccounts([alice]);
+        assert.deepStrictEqual(told, [[]]);
+
+        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [alice]);
+        assert.deepStrictEqual(yield* Wallet.accounts(), [alice]);
+      }).pipe(through(wallet));
+    }),
+  );
+
+  it.effect("are asked of the user, each time", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const asking = user();
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asking.approve });
+      const request = Wallet.requestPermissions({ eth_accounts }).pipe(through(wallet));
+      assert.deepStrictEqual(yield* request, accountsOnly([alice]));
+      assert.deepStrictEqual(yield* request, accountsOnly([alice]));
+      assert.strictEqual(asking.prompts.length, 2);
+      // one more permission takes none away
+      const chains = Wallet.requestPermissions({ "endowment:permitted-chains": {} });
+      yield* chains.pipe(through(wallet));
+      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+      const refusing = user("wallet_requestPermissions");
+      const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      const refused = refusal(Wallet.requestPermissions({ eth_accounts })).pipe(through(closed));
+      assert.strictEqual(yield* refused, 4001);
+    }),
+  );
+});
+
 anvil("TestWallet: signing and sending", (it) => {
   it.effect("sends a transaction the user approves", () =>
     Effect.gen(function* () {

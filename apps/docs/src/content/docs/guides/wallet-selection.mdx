@@ -171,6 +171,47 @@ the state changes, and every component that calls `useConnection` renders again.
 - **Signing names no wallet.** `run(Tx.send(call))` goes to the connected one: see
   [A button with steps](/guides/transaction-button/).
 
+## Leaving, or picking another account
+
+**Disconnect** ends the connection in your page. The wallet still knows the page: the next click on
+it connects at once, with no prompt. To have the wallet forget the page, change the second line of
+`App` in `ethect.tsx`:
+
+```ts {8}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Wallets.browser.pipe(Wallets.map(Wallets.revoking))), // 2. the wallets
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+[`Wallets.revoking`](/reference/wallets/#revoking) says which wallets do it.
+
+**Another account** is picked in the wallet, and your page follows. Say so beside the address.
+MetaMask can also open its list of accounts from your page:
+
+```ts {8}
+import { Effect } from "effect";
+import { Connection, Eip1193 } from "@ethect/core";
+import { Wallet } from "@ethect/core/rpc";
+
+// For the wallet "io.metamask". The state follows what the user picks.
+const pickAccounts = Effect.gen(function* () {
+  const { provider } = yield* Connection.session;
+  yield* Wallet.requestPermissions({ eth_accounts: {} }).pipe(
+    Effect.provide(Eip1193.layer(provider)),
+  );
+}).pipe(Effect.ignore); // closed, or not a wallet that has it: nothing changed
+```
+
+Rabby and Ambire answer this request without asking the user, and Rainbow does not have it.
+
 ## Under the hood
 
 <Trace />
@@ -181,7 +222,7 @@ the state changes, and every component that calls `useConnection` renders again.
   <Request to="wallet" method="eth_chainId">then</Request>
   <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect` on it</Request>
   <Request to="program">a change in a wallet: no request, the event carries the accounts or the chain</Request>
-  <Request to="program">Disconnect: no request, the listeners are removed, and the wallet keeps its permission</Request>
+  <Request to="program">Disconnect: no request, the listeners are removed, and the wallet keeps its permission. With `Wallets.revoking`, `wallet_revokePermissions`</Request>
 </Requests>
 
 Your node is never asked. See [`Wallets`](/reference/wallets/#under-the-hood),
