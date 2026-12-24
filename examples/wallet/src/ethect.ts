@@ -6,7 +6,6 @@ import { type Chain, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, base, mainnet } from "@ethect/core/chains";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Wallet } from "@ethect/walletconnect/wallet";
-import { nonces } from "./nonces.ts";
 
 const { DEV, VITE_RPC_URL, VITE_BASE_RPC_URL, VITE_RELAY_URL, VITE_REOWN_PROJECT_ID } = import.meta
   .env as { readonly DEV: boolean } & Record<string, string | undefined>;
@@ -37,7 +36,7 @@ const Apps = DEV
 
 /** The wallet, once its key is known. */
 const layer = (key: Redacted.Redacted<string>) =>
-  Layer.mergeAll(Apps, Signer.privateKey(key, { nonces }), Transport.chains(chains)).pipe(
+  Layer.mergeAll(Apps, Signer.privateKey(key), Transport.chains(chains)).pipe(
     Layer.provide([
       Wallets.storage, // where the sessions are, and what was asked and is not answered
       Socket.layerWebSocketConstructorGlobal,
