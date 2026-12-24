@@ -153,9 +153,9 @@ export class InstallError extends Data.TaggedError("InstallError")<{ readonly me
 
 const folder = fileURLToPath(new URL("../../handlers/", import.meta.url));
 
-/** What was installed is known by what asks for it. */
+/** What was installed is known by what asks for it, and by this file, which builds it. */
 const key = () => {
-  const hash = createHash("sha256");
+  const hash = createHash("sha256").update(readFileSync(fileURLToPath(import.meta.url)));
   for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" }).sort())
     if (/\.js(on)?$/.test(file)) hash.update(file).update(readFileSync(join(folder, file)));
   return hash.digest("hex").slice(0, 16);

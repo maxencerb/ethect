@@ -1,12 +1,14 @@
 /**
  * What the tests download, kept outside the repository: `~/.cache/ethect-wallet-tests`, or
- * `WALLET_TESTS_CACHE`. Everything is pinned with its SHA-256: a file that is not the one
- * expected fails the tests, and is not kept.
+ * `WALLET_TESTS_CACHE`. Everything is pinned with its SHA-256, and compared with it when it is
+ * downloaded: a file that is not the one expected fails the tests, and is not kept. What is in the
+ * folder is trusted from then on: whoever can write there can change the tests too.
  *
  * ```text
  * releases/<name>-<sha256>/       the archive of a wallet, unpacked
  * code/<sha256>                   the code of a contract
  * profiles/<name>-<key>/          a browser profile with the wallet set up in it
+ * making-<pid>-<random>/          what a run is making
  * ```
  */
 import { createHash } from "node:crypto";
@@ -18,6 +20,9 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 export const root =
   process.env["WALLET_TESTS_CACHE"] ?? join(homedir(), ".cache/ethect-wallet-tests");
+
+/** What a folder is called while a process makes it. */
+export const MAKING = "making-";
 
 export class DownloadError extends Data.TaggedError("DownloadError")<{
   readonly message: string;
@@ -41,7 +46,8 @@ export const folder = <E, R>(
       const place = join(root, path);
       if (yield* fs.exists(place)) return place;
       yield* fs.makeDirectory(join(place, ".."), { recursive: true });
-      const aside = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "making-" });
+      const prefix = `${MAKING}${process.pid}-`;
+      const aside = yield* fs.makeTempDirectoryScoped({ directory: root, prefix });
       const made = join(aside, "made");
       yield* fs.makeDirectory(made);
       yield* fill(made);

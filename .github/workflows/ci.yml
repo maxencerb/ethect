@@ -47,6 +47,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job runs the packages of MetaMask and Rainbow
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/foundry
         with:
@@ -54,7 +56,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ethect-wallet-tests/handlers
-          key: wallet-handlers-${{ hashFiles('packages/wallet-tests/handlers/**') }}
+          key: wallet-handlers-${{ hashFiles('packages/wallet-tests/handlers/**', 'packages/wallet-tests/src/node/handlers.ts') }}
       - name: Tests
         run: vp run @ethect/wallet-tests#test:node
 

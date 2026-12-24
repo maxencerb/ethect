@@ -1,10 +1,11 @@
 /**
  * One folder for all a run writes for itself: the profiles, and what Playwright and Chromium keep
  * beside them. It goes when the run ends. A run that is stopped may not get there, so each run
- * also removes the folders of those that are gone.
+ * also removes the folders of those that are gone, and what they were making in the cache.
  */
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import * as Cache from "../src/extension/Cache.ts";
 
 // Not the folder of the system, whose path is long on a Mac: Chromium opens a socket in here, and
 // the path of a socket is a hundred characters at most.
@@ -29,10 +30,16 @@ const remove = (folder: string) => {
   }
 };
 
+/** Removes the folders that start with a prefix and the id of a process, once it is gone. */
+const sweep = (parent: string, prefix: string) => {
+  for (const name of readdirSync(parent))
+    if (name.startsWith(prefix) && !runs(Number.parseInt(name.slice(prefix.length))))
+      remove(join(parent, name));
+};
+
 export default () => {
-  for (const name of readdirSync(PARENT))
-    if (name.startsWith(PREFIX) && !runs(Number(name.slice(PREFIX.length))))
-      remove(join(PARENT, name));
+  sweep(PARENT, PREFIX);
+  if (existsSync(Cache.root)) sweep(Cache.root, Cache.MAKING);
   const folder = join(PARENT, `${PREFIX}${process.pid}`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   // The tests run in processes started after this one, which have it from here.

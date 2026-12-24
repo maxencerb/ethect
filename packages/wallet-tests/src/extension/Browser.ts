@@ -50,14 +50,21 @@ const recorded = (context: BrowserContext, directory: string) =>
     );
   });
 
+/** The whole Chromium, without a window: the smaller headless one loads no extension. */
+export const chrome = {
+  channel: "chromium",
+  headless: true,
+  // The code of a wallet is someone else's. A runner of GitHub has no sandbox to give: its Ubuntu
+  // refuses the namespaces it is made of to a program that is not root.
+  chromiumSandbox: process.env["GITHUB_ACTIONS"] === undefined,
+} as const;
+
 const launch = ({ extension, profile, switches, name }: Options) =>
   Effect.gen(function* () {
     const context = yield* Effect.acquireRelease(
       promise(() =>
         chromium.launchPersistentContext(profile, {
-          // The whole Chromium, without a window: the smaller headless one loads no extension.
-          channel: "chromium",
-          headless: true,
+          ...chrome,
           viewport: { width: 420, height: 800 },
           args: [
             `--disable-extensions-except=${extension}`,

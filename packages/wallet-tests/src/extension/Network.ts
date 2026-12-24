@@ -10,6 +10,7 @@
  * a node of the wallet          the chain it is a node of, as the wallet reaches it
  * what the wallet's driver serves
  * anything else                 404
+ * another port than 80 and 443  no such host
  * ```
  */
 import {
@@ -98,7 +99,10 @@ export const certificate = Effect.gen(function* () {
   return { key: yield* fs.readFileString(key), cert: yield* fs.readFileString(cert) };
 });
 
-/** Starts the server. Gives the switches of Chromium that lead every host name to it. */
+/**
+ * Starts the server. Gives the switches of Chromium that lead every host name to it, and nothing
+ * anywhere else: a proxy the machine is set up with would be asked for the names first.
+ */
 export const serve = (options: {
   readonly certificate: { readonly key: string; readonly cert: string };
   /** The chains of the test: where each listens, by id. */
@@ -175,6 +179,11 @@ export const serve = (options: {
       );
     const secure = yield* listening(createHttpsServer(options.certificate));
     const plain = yield* listening(createHttpServer());
-    const rules = `MAP *:443 127.0.0.1:${secure},MAP *:80 127.0.0.1:${plain}`;
-    return { log, switches: [`--host-resolver-rules=${rules}`, "--ignore-certificate-errors"] };
+    const rules = `MAP *:443 127.0.0.1:${secure},MAP *:80 127.0.0.1:${plain},MAP * ~NOTFOUND`;
+    const switches = [
+      `--host-resolver-rules=${rules}`,
+      "--no-proxy-server",
+      "--ignore-certificate-errors",
+    ];
+    return { log, switches };
   });

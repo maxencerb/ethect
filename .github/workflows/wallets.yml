@@ -48,8 +48,8 @@ jobs:
       - name: Chromium
         run: vp exec playwright install --with-deps chromium
         working-directory: packages/wallet-tests
-      - name: Every scenario, on the extension
-        run: vp test run test/extensions/${{ matrix.wallet }}.test.ts
+      - name: The closed network, then every scenario on the extension
+        run: vp test run test/extensions/network.test.ts test/extensions/${{ matrix.wallet }}.test.ts
         working-directory: packages/wallet-tests
       # What the browser did: `playwright show-trace` opens the traces.
       - name: Keep what a failure left
