@@ -18,6 +18,7 @@ A failed wait says whether to sign again, wait again, or look in the wallet. Bef
 - A wait no longer hangs on a chain that makes a block only for a transaction: a signer is asked again after 4 seconds without a block, a node after 15.
 - A transaction whose block the node has, without the receipt, fails the wait with a `TransportError` after a minute.
 - A signer that cannot say where a batch stands is asked for a minute, and three times at least. It was three blocks, less than a second on some chains.
+- One question several waits ask at once, such as the chain id, is answered to all of them even when the first is interrupted as it asks. The others could wait for ever.
 
 **Breaking.** `Tx.Lost` is in `Tx.Failure` and in what `Tx.wait` fails with. These were a `TxDropped` and are now a `TxLost`: a hash the node does not know, a nonce whose taker was not found or does not say what it carries, and a batch the wallet gave up on.
 
