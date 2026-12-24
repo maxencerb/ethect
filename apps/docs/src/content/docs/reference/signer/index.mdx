@@ -105,6 +105,9 @@ wait asks.
   [`TxLost`](/reference/tx/failures/#txlost).
 - **Name the transactions.** With no hash, `"included"` and `"reverted"` are asked about again. After
   three answers and 10 seconds the wait fails with `SignerError` `"Unknown"`.
+- **Give `hashes` in the handle only when the account sends the transaction itself.** A bundle can
+  succeed while your calls failed. A wait does not believe the receipt of another account, and asks
+  you.
 - **Name the new transaction when you send the calls again.** When the one you named loses its
   nonce, the wait asks you once more.
 

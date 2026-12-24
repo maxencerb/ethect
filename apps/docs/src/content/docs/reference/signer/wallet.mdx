@@ -75,7 +75,8 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, id?: string
     // `id` is yours, to ask about the batch after a reload
     const pending = yield* Tx.submit(calls, id === undefined ? {} : { id });
     // { _tag: "Handle", kind: "eip5792", id, from, chainId }
-    return yield* Tx.wait(pending); // asks the wallet about the batch: first, then at each block
+    // asks the wallet, and your node when the wallet named the transactions
+    return yield* Tx.wait(pending);
   });
 ```
 
@@ -249,21 +250,35 @@ receipt has the same shape whatever sent the transaction.
 An answer is read as [`CallsStatus`](/rpc/types/calls-status/#behavior) reads it, whenever
 what the wallet means is unambiguous: `"PENDING"` and `"CONFIRMED"` are 100 and 200, an `id`
 that is not a string and a missing `chainId` are not needed, and block numbers may be JSON
-numbers. Only an answer without a `status`, or with a receipt that has no 32-byte
-`transactionHash`, cannot be read.
+numbers. An answer without a `status`, or with a receipt that lacks one of
+[its fields](/rpc/types/calls-status/#receipt-fields), cannot be read.
 
-Some wallets, such as Uniswap Wallet, name the transactions of a batch as they take it, under
-`capabilities.caip345` in the answer of `wallet_sendCalls`. They are the `hashes` of the
-[handle](/reference/tx/wait/#txhandle), when they are on the chain of the calls. Once they are in a
-block, `Tx.wait` needs no answer of the wallet.
-
-A wallet that does not know the batch says nothing of it: it is not the wallet that took it,
+A wallet that does not know the batch proves nothing: it is not the wallet that took it,
 or it has forgotten it, and the batch may still be mined.
 
 A wallet that says it gave up proves nothing either. Ambire answers 400 for a batch that was not
 mined in 30 minutes. MetaMask answers 500 for one whose transaction was sped up, and mined under
 another hash. A person who signs again on that answer may pay twice. See
 [After a failure](/reference/tx/failures/#after-a-failure).
+
+### The transactions of a batch
+
+WalletConnect asks wallets to
+[name the transactions of a batch](https://docs.walletconnect.com/wallets/web/eip5792) as they take
+it, in a field called `caip345`. Uniswap Wallet does, except for a batch somebody else pays for.
+
+```json
+{ "id": "0x…", "capabilities": { "caip345": { "caip2": "eip155:8453", "transactionHashes": ["0x…"] } } }
+```
+
+They are the `hashes` of the [handle](/reference/tx/wait/#txhandle). Your node then
+[looks for them](/reference/tx/wait/#a-batch-with-its-transactions-named), and a wallet on a closed
+phone does not hold the wait up.
+
+- **Only those on the chain of the calls are kept.** With another chain, or something that is no
+  hash, the handle has no `hashes`, and the wallet is asked.
+- **What is beside the id never costs the id.** The wallet has the batch: a capability that cannot
+  be read is left out.
 
 ## Behavior
 
