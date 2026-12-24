@@ -48,10 +48,14 @@ Ev.polling
 | `Ev.polling` | the blocks that were missed are read | it finds them in the hashes of the blocks, and gives their logs again as `removed` |
 
 What is read is read one way by all three, which is the way of [`Ev.pages`](/reference/ev/pages/):
-ranges up to 8 blocks before the head, then each block by its hash. A node that is a block or two
+ranges up to 16 blocks before the head, then each block by its hash. A node that is a few blocks
 behind answers a range with fewer logs and no error, and refuses a hash it does not have. Each
 range follows the one before it by its hash: where it does not, a reorg replaced blocks, and the
-reading goes back to the last one that still stands.
+reading goes back to the last one that still stands. A range that lacks an event that was given is
+read again while the block of that event stands.
+
+The logs given in the last 256 blocks are remembered, and up to 320. A reorg deeper than that is
+not followed: what it replaced further down is not taken back.
 
 Forcing a source chooses where that chain starts. `Ev.filter` never subscribes, and
 `Ev.polling` neither subscribes nor installs a filter.
@@ -117,10 +121,10 @@ The node pushes each log as its block is added: `eth_subscribe("logs")`.
 - **The read comes once the node has the subscription.** The node is subscribed to first, and
   read when it has answered `eth_subscribe`: no log is mined between the two without being
   read or pushed, so none waits for the next one.
-- **What is next to the head is read once more, 16 blocks later.** Behind one URL, the node that
+- **What is next to the head is read once more, 32 blocks later.** Behind one URL, the node that
   pushes may be ahead of the one that was read: it does not push a block it had already. It is
-  one request, for the 8 blocks before that head and the 8 after it. Until then the
-  heads are followed too, with `eth_subscribe("newHeads")`.
+  one request, for the 16 blocks before that head and the 16 after it, and from the lowest block
+  whose events were taken back. Until then the heads are followed too, with `eth_subscribe("newHeads")`.
 - **No log is given twice**, whether it was read or pushed.
 - **A reorg is the node's to tell**: it pushes the lost logs again with `removed`. Only a log
   that was given is taken back.
@@ -148,7 +152,7 @@ The node collects the logs in a filter, and is asked for them at every interval:
 - **A filter the node forgot is replaced.** A node drops a filter that is not asked for a few
   minutes, and loses them all when it restarts. A new one is installed, and what was missed is
   read, as on a new connection of a subscription: a reorg meanwhile is found, and the blocks next
-  to the head are read once more 16 blocks later.
+  to the head are read once more 32 blocks later.
 - **The filter is removed when the stream ends**: `eth_uninstallFilter`. The stream does not
   wait for the answer.
 - **A reorg is the node's to tell**: the lost logs come again with `removed` among the
@@ -165,11 +169,10 @@ The logs of each new block are read by the hash of the block: `eth_getLogs({ blo
 with each head of [`Block.watch`](/reference/block/#watch).
 
 - **One request per block**, whether or not it holds a log.
-- **The past is read first**, in ranges up to 8 blocks before the head.
-- **It tells the reorgs itself.** The logs given for the last 256 blocks are remembered. When a
-  head replaces blocks, their logs are given again with `removed`, oldest first, then the logs
+- **The past is read first**, in ranges up to 16 blocks before the head.
+- **It tells the reorgs itself.** When a head replaces blocks, their logs are given again with `removed`, oldest first, then the logs
   of the new blocks.
-- **For 8 blocks after a reorg, the last 64 are read by their hash**: a node that is behind may
+- **For 16 blocks after a reorg, the last 64 are read by their hash**: a node that is behind may
   still answer a range with the logs that were there.
 - **When it cannot tell where a reorg starts, it asks for the blocks it read**, from the last one
   back, until one is still on the chain. What is no longer there is taken back, and what still is
@@ -188,10 +191,10 @@ The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
   <Phase when="`Ev.subscription`, on each connection">
     <Request to="node" method='eth_subscribe("logs", { address, topics })' />
     <Case when="when the node has answered">
-      <Request to="node" method="Ev.pages">from the last block that still stands, up to the head</Request>
+      <Request to="node" label="Ev.pages">from the last block that still stands, up to the head</Request>
     </Case>
-    <Case when="16 blocks after that head">
-      <Request to="node" method="eth_getLogs({ address, topics, fromBlock: head - 7, toBlock: head + 8 })" />
+    <Case when="32 blocks after that head">
+      <Request to="node" method="eth_getLogs({ address, topics, fromBlock: head - 15, toBlock: head + 16 })" />
     </Case>
     <Case when="the stream ends">
       <Request to="node" method="eth_unsubscribe(id)" />
@@ -199,10 +202,10 @@ The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
   </Phase>
   <Phase when="`Ev.filter`">
     <Request to="node" method="eth_newFilter({ address, topics })" />
-    <Request to="node" method="Ev.pages">from the last block that still stands, up to the head</Request>
+    <Request to="node" label="Ev.pages">from the last block that still stands, up to the head</Request>
     <Request to="node" method="eth_getFilterChanges(id)" repeat="with each new block, or at every interval" />
-    <Case when="16 blocks after that head">
-      <Request to="node" method="eth_getLogs({ address, topics, fromBlock: head - 7, toBlock: head + 8 })" />
+    <Case when="32 blocks after that head">
+      <Request to="node" method="eth_getLogs({ address, topics, fromBlock: head - 15, toBlock: head + 16 })" />
     </Case>
     <Case when="the node answers it with an error">a new filter, from the top</Case>
     <Case when="the stream ends">
@@ -212,7 +215,7 @@ The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
   <Phase when="`Ev.polling`, on every head of `Block.watch`">
     <Request to="node" method="eth_getLogs({ address, topics, blockHash })" />
     <Case when="the first head, or a head whose parent was never given">
-      <Request to="node" method="Ev.pages">from the last block that still stands</Request>
+      <Request to="node" label="Ev.pages">from the last block that still stands</Request>
     </Case>
   </Phase>
 </Requests>

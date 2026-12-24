@@ -76,7 +76,8 @@ describe("what a source remembers of the logs it gave", () => {
     take(log(100));
     take(log(356));
     // still known, as far back as a reorg is followed
-    assert.deepStrictEqual(take(log(100)), []);
+    assert.deepStrictEqual(take(removed(log(100))), ["-100/0"]);
+    assert.deepStrictEqual(take(log(100)), ["+100/0"]);
     take(log(500));
     // forgotten
     assert.deepStrictEqual(take(removed(log(100))), []);
@@ -130,7 +131,7 @@ describe("what a source remembers of the logs it gave", () => {
 
   it("goes on from well before when a reading was not over", () => {
     const given = Given.from(0n);
-    given.take(range(0, 90, [log(50), log(85)]));
+    given.take(range(0, 90, [log(50), log(75)]));
     const over = given.ends();
     given.take(log(120));
     // the node may be ahead of the one that is read: what is between them was not given
@@ -139,10 +140,10 @@ describe("what a source remembers of the logs it gave", () => {
       [50n],
     );
     // a reading that was left says nothing: another one is under way
-    given.take({ fromBlock: 83n, toBlock: 98n, logs: [log(85), log(95)], over });
+    given.take({ fromBlock: 75n, toBlock: 106n, logs: [log(75), log(95)], over });
     assert.deepStrictEqual(
       given.ends().map(({ number }) => number),
-      [90n, 50n, 85n],
+      [90n, 50n, 75n],
     );
   });
 
@@ -169,6 +170,28 @@ describe("what a source remembers of the logs it gave", () => {
       { number: 88n, hash: hashOf(88, 1) },
       { number: 95n, hash: hashOf(95, 1) },
     ]);
+  });
+
+  it("does not give again a log it forgot when a node that is far behind tells of it", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 600, [log(10), log(590)]));
+    assert.deepStrictEqual(given.take(log(10)), []);
+  });
+
+  it("says the lowest block that a range lacks, and the lowest it took back", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 90, [log(50), log(70), log(80), log(90)]));
+    const lacked = (logs: ReadonlyArray<Log.Log>) =>
+      given.lacked({ fromBlock: 60n, toBlock: 85n, logs });
+    assert.deepStrictEqual(lacked([]), { number: 70n, hash: hashOf(70) });
+    assert.deepStrictEqual(lacked([log(80)]), { number: 70n, hash: hashOf(70) });
+    assert.deepStrictEqual(lacked([log(70)]), { number: 80n, hash: hashOf(80) });
+    assert.deepStrictEqual(lacked([log(70), log(80)]), undefined);
+    assert.strictEqual(given.lowest(), undefined);
+    given.take(range(60, 90, [log(90)]));
+    assert.strictEqual(given.lowest(), 70n);
+    given.ends();
+    assert.strictEqual(given.lowest(), undefined);
   });
 
   it("does not give again the logs it forgot when their blocks are read again", () => {
