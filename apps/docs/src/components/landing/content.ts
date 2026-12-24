@@ -101,6 +101,13 @@ export const entries = [
     href: "/reference/ens/",
   },
   {
+    path: `${pkg.name}/mnemonic`,
+    title: "Seed phrases",
+    detail: "Make a phrase, check one a user types, and send from its accounts.",
+    names: "Mnemonic · english · nine more word lists",
+    href: "/reference/mnemonic/",
+  },
+  {
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
@@ -189,7 +196,7 @@ export const landingMarkdown: Record<string, () => string[]> = {
     ]),
   ],
   Entries: () => [
-    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (Keccak-256). Peer dependency: \`${peers.join(", ")}\`.`,
+    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (hashes). Peer dependency: \`${peers.join(", ")}\`.`,
     "",
     ...entries.map(
       (entry) =>

@@ -38,7 +38,7 @@ signer is decided where the program runs.
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
-  and `@noble/hashes` for keccak-256. `effect` is its one peer dependency. Nothing else is
+  and `@noble/hashes` for the hashes. `effect` is its one peer dependency. Nothing else is
   installed with it.
 
 ## Install
@@ -90,17 +90,18 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 
 ## What is in the box
 
-| Import from            | Holds                                                                                               |
-| ---------------------- | --------------------------------------------------------------------------------------------------- |
-| `@ethect/core`         | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`        |
-|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
-|                        | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
-|                        | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |
-| `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
-| `@ethect/core/ens`     | `Ens`: names                                                                                        |
-| `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
-| `@ethect/core/siwe`    | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
+| Import from             | Holds                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `@ethect/core`          | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`        |
+|                         | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
+|                         | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
+|                         | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |
+| `@ethect/core/chains`   | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
+| `@ethect/core/ens`      | `Ens`: names                                                                                        |
+| `@ethect/core/mnemonic` | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                             |
+| `@ethect/core/rpc`      | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
+| `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
+| `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
 
 ## Documentation
 

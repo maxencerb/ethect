@@ -1957,4 +1957,53 @@ export const guides = {
       },
     ],
   },
+  "guides/seed-phrases": {
+    question: "How do twelve words become two accounts that send?",
+    paths: [
+      {
+        label: "Two accounts",
+        summary: "Check the phrase, derive two keys, and send from each account.",
+        demo: {
+          api: "Mnemonic.signer → Tx.send",
+          moves: [
+            ["test", ["12 words", "checksum"], "Phrase", "Checked"],
+            ["hash", "2048 rounds", "Derived", "64-byte seed"],
+            ["hash", ["path(0)", "path(1)"], "Derived", "2 accounts"],
+            ["Node", "0xf39f… sends", "Receipt", "Mined #105"],
+            ["Node", "0x7099… sends", "Receipt", "Mined #106"],
+          ],
+        },
+        names: ["Check", "Seed", "Derive", "First", "Second"],
+        steps: [
+          ["Program", "Look up each word in the list and compare the checksum.", "Mnemonic.make"],
+          ["Program", "Make the seed once, when the layer is built.", "BIP-39 seed"],
+          ["Program", "Derive a key and its address at each path.", "BIP-32 keys"],
+          [
+            "Signer",
+            "With no `from`, the key of the first account signs and the node mines it.",
+            "Default: first",
+          ],
+          ["Signer", "`from` picks the second account, with a nonce of its own.", "from: second"],
+        ],
+      },
+      {
+        label: "Mistyped word",
+        summary: "Stop at the phrase, before any key is derived.",
+        demo: {
+          api: "Mnemonic.make → MnemonicError",
+          moves: [
+            ["test", "12 words", "Count", "12 ✓"],
+            ["test", ["word 3", "English list"], "Word", "Not in it", true],
+            ["store", "word 3 of 12", "Failure", "UnknownWord", true],
+          ],
+        },
+        names: ["Count", "Look up", "Fail"],
+        steps: [
+          ["Program", "Count the words: 12, 15, 18, 21 or 24.", "Word count"],
+          ["Program", "Look each one up. The third is not in the English list.", "Look up words"],
+          ["Program", "Fail with the place of the word, and never the word itself.", "UnknownWord"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

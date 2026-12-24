@@ -113,6 +113,10 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | viem | ethect | What differs |
 | --- | --- | --- |
 | `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
+| `generatePrivateKey()` | [`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) | An effect, and the key is a `Redacted` |
+| `mnemonicToAccount(phrase, { addressIndex })` | [`Mnemonic.signer(phrase, { paths: [Mnemonic.path(n)] })`](/reference/mnemonic/signer/) | From `@ethect/core/mnemonic`. One signer, one account per path. Check the phrase first with [`Mnemonic.make`](/reference/mnemonic/make/) |
+| `accountIndex`, `changeIndex`, `path` | the path as a string: `"m/44'/60'/1'/0/0"` | [Which account is at which path](/guides/seed-phrases/#which-account-is-at-which-path) |
+| `generateMnemonic(english)` | [`Mnemonic.generate(english)`](/reference/mnemonic/generate/) | `{ words: 24 }` where viem takes 256 bits. Ten lists, [each an import](/reference/mnemonic/#the-word-lists) |
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
@@ -136,6 +140,10 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
+
+viem derives from the text of a seed phrase as it is given: a line break at the end, a capital
+letter or a wrong checksum each opens another account there. `Mnemonic.make` puts the first two
+right and refuses the third, so an account viem opened from such a text is not found here.
 
 See [Send transactions](/guides/transactions/).
 
@@ -311,7 +319,7 @@ that request.
 | the retries of a transport, and its timeout | none: `Effect.retry` and `Effect.timeout` on a call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
 | most of `viem/chains` | ten chains at [`@ethect/core/chains`](/reference/chains/). Any other is a [`Chain.make`](/reference/chain/) you write |
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
-| `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
+| `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
 | blob and EIP-7702 transactions signed with a key | none: `TxUnsupported`, with the reason `"signing"` |
 | account abstraction, OP Stack and ZKsync extensions | none |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |

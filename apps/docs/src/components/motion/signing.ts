@@ -3346,4 +3346,169 @@ export const signing = {
       },
     ],
   },
+  "reference/mnemonic": {
+    question: "What is derived from a phrase, and when?",
+    paths: [
+      {
+        label: "Accounts",
+        summary: "Turn a phrase from the environment into a signer with two accounts.",
+        demo: {
+          api: "Mnemonic.make → Mnemonic.signer",
+          moves: [
+            ["test", ["12 words", "checksum"], "Phrase", "Checked"],
+            ["hash", "2048 rounds", "Seed", "64 bytes"],
+            ["hash", ["seed", "path(0)"], "Accounts", "0xf39f…2266"],
+            ["hash", ["seed", "path(1)"], "Accounts", "0x7099…79C8"],
+          ],
+        },
+        names: ["Check", "Seed", "First", "Second"],
+        steps: [
+          ["Program", "Check the words against the list, and their checksum.", "Mnemonic.make"],
+          ["Program", "Make the seed of the phrase, once for every path.", "One seed"],
+          ["Program", "Derive the first key: its account signs by default.", "m/44'/60'/0'/0/0"],
+          ["Program", "Derive the second one from the same seed.", "m/44'/60'/0'/0/1"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/signer": {
+    question: "Which key of the phrase signs?",
+    paths: [
+      {
+        label: "Second account",
+        summary: "Derive both keys once, then sign with the one `from` names.",
+        demo: {
+          api: "Mnemonic.signer → from: second",
+          moves: [
+            ["hash", ["phrase", "passphrase"], "Seed", "64 bytes"],
+            ["hash", ["path(0)", "path(1)"], "Accounts", "2 accounts"],
+            ["select", ["0xf39f…", "0x7099…"], "Accounts", "0x7099…"],
+            ["sign", "from the second", "Signature", "65 bytes"],
+          ],
+        },
+        names: ["Seed", "Derive", "Select", "Sign"],
+        steps: [
+          ["Program", "Make the seed when the layer is built.", "One seed"],
+          ["Program", "Derive a key per path, in the order of `paths`.", "One key per path"],
+          ["Signer", "Find the account `from` names. With none, take the first.", "from: second"],
+          ["Signer", "Sign with its key, here. Nothing is asked.", "Second signature"],
+        ],
+      },
+      {
+        label: "Wrong path",
+        summary: "Fail the layer before anything can be signed.",
+        demo: {
+          api: 'paths: ["44/60/0"]',
+          moves: [
+            ["hash", "phrase", "Seed", "64 bytes"],
+            ["test", ["44/60/0", "m/…"], "Path", "Not a path", true],
+            ["store", "InvalidPath", "Layer", "Not built", true],
+          ],
+        },
+        names: ["Seed", "Read", "Fail"],
+        steps: [
+          ["Program", "Make the seed of the phrase.", "One seed"],
+          ["Program", "Read the path: it does not start at `m`.", "Read the path"],
+          ["Program", "Fail with `InvalidPath`. The layer is not built.", "InvalidPath"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/generate": {
+    question: "Where do the twelve words come from?",
+    paths: [
+      {
+        label: "12 words",
+        summary: "Turn 16 random bytes and four bits of checksum into words.",
+        demo: {
+          api: "Mnemonic.generate(english)",
+          moves: [
+            ["store", "getRandomValues", "Bits", "128 random"],
+            ["hash", "128 random", "Bits", "128 + 4"],
+            ["select", ["word 0", "word 1427", "word 2047"], "Word", "word 1427"],
+            ["pack", "12 words", "Phrase", "Redacted"],
+          ],
+        },
+        names: ["Random", "Checksum", "Words", "Return"],
+        steps: [
+          ["Program", "Take 16 bytes from the platform's `crypto`.", "getRandomValues"],
+          ["Program", "Add the first four bits of their SHA-256.", "SHA-256 checksum"],
+          ["Program", "Read 11 bits at a time: each is the place of a word.", "11 bits a word"],
+          ["Program", "Join the words, in a `Redacted`.", "Redacted phrase"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/make": {
+    question: "What stops a phrase with a mistake in it?",
+    paths: [
+      {
+        label: "Valid phrase",
+        summary: "Put the spaces right, look up each word and compare the checksum.",
+        demo: {
+          api: "Mnemonic.make(typed, english)",
+          moves: [
+            ["decode", "typed text", "Words", "12 words"],
+            ["test", ["12 words", "English list"], "Words", "All found"],
+            ["test", ["4 bits", "SHA-256"], "Checksum", "Equal"],
+            ["pack", "12 words", "Phrase", "Redacted"],
+          ],
+        },
+        names: ["Read", "Look up", "Checksum", "Return"],
+        steps: [
+          ["Program", "Put capitals and spaces right, then count the words.", "Count the words"],
+          ["Program", "Find the place of each word in the list.", "Look up words"],
+          ["Program", "Make the checksum again and compare it.", "SHA-256 checksum"],
+          ["Program", "Give the phrase, marked as checked.", "Mnemonic.Mnemonic"],
+        ],
+      },
+      {
+        label: "Swapped words",
+        summary: "Every word is in the list, and the checksum says they are no phrase.",
+        demo: {
+          api: "Mnemonic.make → Checksum",
+          moves: [
+            ["test", ["12 words", "English list"], "Words", "All found"],
+            ["test", ["4 bits", "SHA-256"], "Checksum", "Different", true],
+            ["store", "Checksum", "Failure", "MnemonicError", true],
+          ],
+        },
+        names: ["Look up", "Checksum", "Fail"],
+        steps: [
+          ["Program", "Find every word in the list.", "Look up words"],
+          ["Program", "The checksum of these words in this order is another.", "SHA-256 checksum"],
+          ["Program", "Fail with `Checksum`. No key is derived.", "Checksum"],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/private-key": {
+    question: "How does one seed give the key at a path?",
+    paths: [
+      {
+        label: "Third account",
+        summary: "Walk from the root of the seed to the key at `Mnemonic.path(2)`.",
+        demo: {
+          api: "toSeed → privateKey(path(2))",
+          moves: [
+            ["hash", "2048 rounds", "Seed", "64 bytes"],
+            ["hash", "64 bytes", "Key", "root m"],
+            ["hash", ["root m", "44' 60' 0'"], "Key", "m/44'/60'/0'"],
+            ["hash", ["m/44'/60'/0'", "0", "2"], "Key", "<redacted>"],
+          ],
+        },
+        names: ["Seed", "Root", "Hardened", "Account"],
+        steps: [
+          ["Program", "Make the seed of the phrase: the slow part, done once.", "PBKDF2"],
+          ["Program", "One HMAC-SHA512 of the seed gives the root key.", "Root key"],
+          ["Program", "One more per hardened index, from the private key.", "44' / 60' / 0'"],
+          [
+            "Program",
+            "The last two are derived from the public key. The result is `Redacted`.",
+            "0 / 2",
+          ],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

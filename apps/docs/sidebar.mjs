@@ -99,6 +99,7 @@ export const parts = [
           {
             label: "Scripts and bots",
             items: [
+              { label: "Use a seed phrase", slug: "guides/seed-phrases" },
               { label: "How nonces are managed", slug: "guides/nonces" },
               { label: "An indexer that survives reorgs", slug: "guides/indexer" },
               { label: "Simulate before sending", slug: "guides/simulation" },
@@ -264,7 +265,7 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/signer" },
-              { label: "privateKey", slug: "reference/signer/private-key" },
+              { label: "privateKey, generatePrivateKey", slug: "reference/signer/private-key" },
               { label: "fromSign", slug: "reference/signer/from-sign" },
               { label: "make", slug: "reference/signer/make" },
               { label: "all", slug: "reference/signer/all" },
@@ -275,6 +276,18 @@ export const parts = [
               { label: "signMessage", slug: "reference/signer/sign-message" },
               { label: "signTypedData", slug: "reference/signer/sign-typed-data" },
               { label: "signTransaction", slug: "reference/signer/sign-transaction" },
+            ],
+          },
+          {
+            label: "Seed phrases",
+            badge: "Mnemonic",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/mnemonic" },
+              { label: "signer", slug: "reference/mnemonic/signer" },
+              { label: "generate", slug: "reference/mnemonic/generate" },
+              { label: "make", slug: "reference/mnemonic/make" },
+              { label: "privateKey, toSeed, path", slug: "reference/mnemonic/private-key" },
             ],
           },
           {

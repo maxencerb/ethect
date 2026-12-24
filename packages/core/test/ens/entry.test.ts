@@ -27,7 +27,7 @@ const reachedFrom = (entry: string): ReadonlySet<string> => {
 
 // A bundler cannot ship what no import leads to: this holds whatever it shakes off.
 describe("the entry points", () => {
-  it.each(["index.ts", "rpc.ts", "siwe.ts", "testing.ts"])(
+  it.each(["index.ts", "mnemonic.ts", "rpc.ts", "siwe.ts", "testing.ts"])(
     "%s reaches nothing of the names: neither the tables nor the lookups",
     (entry) => {
       const reached = [...reachedFrom(entry)];
