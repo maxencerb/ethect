@@ -17,20 +17,24 @@ const PATIENCE = "1 second";
  *
  * ```text
  * service   none
- * RPC       wallet_revokePermissions({ eth_accounts: {} }), one second at most, then the wallet's
- *           own `disconnect`
+ * RPC       wallet_revokePermissions({ eth_accounts: {} }), one second to answer. The wallet's own
+ *           `disconnect` runs at the same time
  * ```
  *
  * It never fails. A wallet that does not know the method, that answers an error or that does not
- * answer is disconnected all the same, and may keep the permission. Only a wallet this page has
- * asked for its provider is asked: one that opens a session for it opens none to end it.
+ * answer is disconnected all the same, and may keep the permission. A connection stored by an
+ * earlier visit can be left before its wallet was asked anything: the wallet's `provider` is then
+ * run for the request, within the same second.
  */
 export const revoking = (wallet: Wallet): Wallet => {
   let given: Eip1193.Provider | undefined;
   const revoke = Effect.suspend(() =>
-    given === undefined
-      ? Effect.void
-      : over(given)(RpcWallet.revokePermissions({ eth_accounts: {} })),
+    given === undefined ? wallet.provider : Effect.succeed(given),
+  ).pipe(
+    Effect.flatMap((provider) => over(provider)(RpcWallet.revokePermissions({ eth_accounts: {} }))),
+    Effect.timeout(PATIENCE),
+    // Rainbow gives the permission back and answers an error: what comes back says nothing.
+    Effect.ignoreCause,
   );
   return {
     ...wallet,
@@ -39,10 +43,10 @@ export const revoking = (wallet: Wallet): Wallet => {
         given = provider;
       }),
     ),
-    // Rainbow gives the permission back and answers an error: what comes back says nothing.
-    disconnect: Effect.andThen(
-      Effect.ignoreCause(Effect.timeout(revoke, PATIENCE)),
-      wallet.disconnect ?? Effect.void,
-    ),
+    // At once: a page that goes away within the second has ended the wallet's session too.
+    disconnect: Effect.all([revoke, wallet.disconnect ?? Effect.void], {
+      concurrency: "unbounded",
+      discard: true,
+    }),
   };
 };

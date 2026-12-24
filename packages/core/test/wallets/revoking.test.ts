@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { Connection, Wallets } from "../../src/index.ts";
+import { Connection, Signer, Wallets } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { alice, gives, node, on, refuses } from "../signer/wallet/scripted.ts";
 import { app, listed, turn, user, watched } from "./app.ts";
@@ -54,56 +54,91 @@ describe("Wallets.revoking", () => {
   );
 
   it.effect(
-    "waits one second for a wallet that never answers, then runs its own `disconnect`",
+    "waits one second for a wallet that never answers, and runs its own `disconnect` meanwhile",
     () =>
       Effect.gen(function* () {
-        let ended = 0;
+        const order: Array<string> = [];
         const { provider } = on(1, {
           eth_requestAccounts: gives([alice]),
-          [REVOKE]: () => Effect.never,
+          [REVOKE]: () => {
+            order.push("revoke");
+            return Effect.never;
+          },
         });
         yield* Connection.connect(
           Wallets.revoking({
             ...listed("mute.wallet", provider),
-            disconnect: Effect.sync(() => void ended++),
+            disconnect: Effect.sync(() => void order.push("own")),
           }),
         );
         const leaving = yield* Effect.forkChild(Connection.disconnect);
         yield* turn;
         // the app has the state at once
         assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.deepStrictEqual(order, ["revoke", "own"]);
         yield* TestClock.adjust("999 millis");
         assert.isUndefined(leaving.pollUnsafe());
-        assert.strictEqual(ended, 0);
         yield* TestClock.adjust("1 millis");
         yield* Fiber.join(leaving);
-        assert.strictEqual(ended, 1);
       }).pipe(app()),
   );
 
-  it.effect("asks no provider for it: a wallet that opens a session for one opens none", () => {
-    let opened = 0;
-    let ended = 0;
-    const phone = Wallets.revoking({
-      id: "phone",
-      name: "Phone",
-      provider: Effect.suspend(() => {
-        opened++;
-        return Effect.never;
-      }),
-      disconnect: Effect.sync(() => void ended++),
-    });
-    const stored = {
-      status: "reconnecting",
-      wallet: "phone",
-      accounts: [alice],
-      chainId: 1,
-    } as const;
-    return Effect.gen(function* () {
-      yield* Connection.disconnect;
-      assert.deepStrictEqual([opened, ended], [0, 1]);
-    }).pipe(app({ initial: stored }, Wallets.of([phone])));
-  });
+  /** The connection an earlier visit stored: this page has asked the wallet nothing yet. */
+  const stored = {
+    status: "reconnecting",
+    wallet: "stored.wallet",
+    accounts: [alice],
+    chainId: 1,
+  } as const;
+
+  it.effect(
+    "has a wallet forget the page when the user leaves before it was asked anything",
+    () => {
+      const { provider } = on(1, { eth_requestAccounts: gives([alice]), [REVOKE]: gives(null) });
+      let loaded = 0;
+      const wallet = Wallets.revoking({
+        ...listed("stored.wallet", provider),
+        provider: Effect.sync(() => {
+          loaded++;
+          return provider;
+        }),
+      });
+      return Effect.gen(function* () {
+        yield* Connection.disconnect;
+        assert.strictEqual(loaded, 1);
+        assert.deepStrictEqual(provider.requests, [
+          { method: REVOKE, params: [{ eth_accounts: {} }] },
+        ]);
+        // the provider of a connection is the one that is asked: it is not loaded again
+        yield* Connection.connect(wallet);
+        yield* Connection.disconnect;
+        assert.strictEqual(loaded, 2);
+      }).pipe(app({ initial: stored }, Wallets.of([wallet])));
+    },
+  );
+
+  it.effect("gives a wallet that loads one second in all, whether it loads or not", () =>
+    Effect.gen(function* () {
+      for (const provider of [
+        Effect.never,
+        Effect.fail(new Signer.Error({ reason: "Unknown", message: "The SDK did not load" })),
+      ]) {
+        let ended = 0;
+        const wallet = Wallets.revoking({
+          id: "stored.wallet",
+          name: "Stored",
+          provider,
+          disconnect: Effect.sync(() => void ended++),
+        });
+        yield* Effect.gen(function* () {
+          const leaving = yield* Effect.forkChild(Connection.disconnect);
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.join(leaving);
+          assert.strictEqual(ended, 1);
+        }).pipe(app({ initial: stored }, Wallets.of([wallet])));
+      }
+    }),
+  );
 
   it.effect(
     "changes nothing else: another wallet picked, or the page that goes, revokes nothing",
