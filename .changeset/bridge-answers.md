@@ -8,3 +8,4 @@ A page of a bridge can say more, and needs less code of its own.
 - `Withdrawal.Status` has `refused` on `ReadyToProve` and `WaitingToProve`: the proof that was made and fell with its claim. Such a status looked like the one before the first proof.
 - Every `Withdrawal.Status` has `readAt`, the time of the block it was read in. `until` is on the same clock: the time between the two is what is left, whatever the clock of the device says.
 - `Deposit.retry(undelivered)` gives the call that asks again for a token the L2 did not give, and the gas to send it with: `Tx.send(call, { fields })`. `Deposit.wait` succeeds once a retry worked. It failed for ever.
+- A `Finalized` status has `undelivered` when a token did not come out on Ethereum, and `Withdrawal.retry(undelivered)` gives the call that asks for it again. For ether, the event `WithdrawalFinalized` is still the only thing that tells.

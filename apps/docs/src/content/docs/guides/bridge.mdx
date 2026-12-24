@@ -192,7 +192,7 @@ const sentence = (status: Withdrawal.Status): string => {
     case "Paused":
       return "The bridge is paused. Come back later";
     case "Finalized":
-      return "Finished";
+      return status.undelivered ? "Your token did not come out" : "Finished";
   }
 };
 
@@ -229,14 +229,14 @@ export const next = (withdrawal: Withdrawal.Withdrawal) =>
 | `ReadyToProve` | Prove your withdrawal, or prove it again when there is a `refused` | Prove, on Ethereum |
 | `ChallengePeriod` | Ready to finish on {`until`} | none |
 | `ReadyToFinalize` | Finish your withdrawal | Finish, on Ethereum |
-| `Finalized` | Finished | none |
+| `Finalized` | Finished, or that the token did not come out when there is an `undelivered` | none, or [ask again](/reference/op-stack/withdrawal/#retry) |
 | `Paused` | The bridge is paused. Come back later | none |
 
 `until` can be absent, for instance during a dispute. Say that there is no date yet.
 
-`Finalized` says that the last step ran.
-[Whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived) is in the
-receipt of that step.
+`Finalized` says that the last step ran. For a token it says when it did not come out.
+[Whether ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived) is in the receipt
+of that step.
 
 - **`until` is the earliest moment.** It is read from the contracts, and a dispute moves it: ask
   for the status again instead of trusting the first answer.
@@ -333,6 +333,7 @@ To send all the ether of an account, leave `total` behind. See
 | the node of the L2 gives a proof that does not hold | `ProofInvalid`, from `prove` | use another node of the L2. A newer claim does not help |
 | the node keeps too little of the past | the `RpcError` it answered, from `prove` | use another node of the L2 |
 | the claim is proved false after your proof | `ReadyToProve` again, or `WaitingToProve`, with your proof in `refused` | prove once more, with a new claim |
+| the token refuses at the end of a withdrawal | `Finalized`, with `undelivered` | the messenger of Ethereum keeps it: [ask again](/reference/op-stack/withdrawal/#retry) |
 | the call at the end of an ether withdrawal reverts | `Finalized` all the same | the call is not made twice, and its ether is lost. Send ether to an address that takes it |
 
 ## Under the hood

@@ -14,7 +14,7 @@ import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
 import * as Token from "../fixtures/contracts/Token.ts";
 import { Token as Minting } from "../contract/definitions.ts";
 import { deploy } from "../harness/deploy.ts";
-import { alice, answering, as, bob, local } from "./kit.ts";
+import { alice, answering, as, bob, CBETH, local, paired } from "./kit.ts";
 
 // Deposits through the real portal and the real bridge of Base, on an anvil that stands for
 // Ethereum. The anvil that stands for Base runs as a chain of the OP Stack: it takes the
@@ -117,17 +117,6 @@ local(
     assert.include(failed.message, log!.address);
   }),
 );
-
-/** cbETH of the recorded Base. The token it stands for is put at its address of Ethereum, for Alice. */
-const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
-const paired = Effect.gen(function* () {
-  const token = yield* MintableErc20(CBETH).remoteToken().pipe(Transport.on(base));
-  yield* Effect.gen(function* () {
-    yield* Anvil.setCode(token, yield* Eth.getCode(yield* deploy(Token), "latest"));
-    yield* Tx.send(Minting(token).mint(alice.address, 1_000n));
-  }).pipe(Transport.on(mainnet));
-  return token;
-});
 
 local(
   "a token that was not given is asked for again by anyone, and the wait for the deposit succeeds then",

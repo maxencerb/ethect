@@ -34,7 +34,7 @@ const sentence = (status: Withdrawal.Status): string => {
     case "Paused":
       return "The bridge is paused. Come back later";
     case "Finalized":
-      return "Finished";
+      return status.undelivered ? "Your token did not come out" : "Finished";
   }
 };
 
@@ -79,7 +79,7 @@ Each has `readAt`, the time of the block of Ethereum it was read in.
 | `"ChallengePeriod"` | `proof`, `until?`, `resolved` | it is proved, and has to wait. `until` is absent while the claim is disputed |
 | `"ReadyToFinalize"` | `proof` | it can be finalised, with [this proof](#proof) |
 | `"Paused"` | | the portal is paused: nothing is proved nor finalised |
-| `"Finalized"` | | it is over, whether or not the call to its target succeeded |
+| `"Finalized"` | `undelivered?` | it is over: the call to its target was made. [`undelivered`](#undelivered) is there when a token did not come out |
 
 `until` is a `DateTime.Utc` of Effect. Do not come back before it:
 
@@ -139,6 +139,26 @@ An account can prove again, and its wait starts over. So a stranger whose proof 
 counts can push `until` back. Compare `proof.submitter` with your account to see it, and use
 [`submitter`](#optionssubmitter-optional) to count on your own proof alone.
 
+## Undelivered
+
+A token comes out through the messenger of Ethereum, which keeps the messages that fail. Then a
+`Finalized` status has `undelivered`, until the message is run again. Give it to
+[`Withdrawal.retry`](/reference/op-stack/withdrawal/#retry).
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `messageHash` | `Hash` | what the messenger knows the message by |
+| `messenger` | `Address` | the messenger on Ethereum |
+| `data` | `Hex` | the call that runs the message |
+| `gas` | `bigint` | the least gas it had |
+
+:::caution[Ether is told by an event alone]
+Its absence says nothing of a withdrawal of [`Withdrawal.ether`](/reference/op-stack/withdrawal/#ether).
+The portal makes that call itself, once, and keeps no trace when it fails. The receipt of the last
+step has the event: see
+[whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived).
+:::
+
 ## changes
 
 - **Type:** `(withdrawal: Withdrawal.Withdrawal, options?: { interval?: Duration.Input; submitter?: Address }) => Stream<Withdrawal.Status, …>`
@@ -177,9 +197,6 @@ It fails with what `status` fails with.
 - **Somebody has to settle the game** once its time is over. Whoever runs the chain does, and
   anyone can. Until then the status stays `ChallengePeriod`, and `until` moves on with the clock.
 - **The clock is the one of Ethereum**: the time of its last block, which is `readAt`.
-- **`Finalized` does not say that the call to the target succeeded.** The event
-  `WithdrawalFinalized` does: see
-  [whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived).
 
 ## Errors
 
@@ -194,12 +211,12 @@ It fails with what `status` fails with.
 <Trace />
 
 Every read goes through [`Call.Reader`](/reference/call/reader/), so the reads of one row are one
-request. A withdrawal that is over takes 1, and a proved one 4. While claims are looked for it takes
+request. A withdrawal that is over takes 1, or 2 for a token, and a proved one 4. While claims are looked for it takes
 5 to 11: the most is for a withdrawal of months ago on Base.
 
 <Requests>
   <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs</Request>
-  <Case when="finalised, or paused">the status, after this one request</Case>
+  <Case when="finalised, or paused">the status, after this one request. For a token that is over, one more: whether the messenger of Ethereum keeps its message as failed</Case>
   <Request to="node" label="node of Ethereum" method="eth_call">the kind of game that is trusted, and who made the proofs, by a hundred</Request>
   <Case when="there are proofs">
     <Request to="node" label="node of Ethereum" method="eth_call">each proof</Request>

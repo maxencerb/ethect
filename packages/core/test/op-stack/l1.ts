@@ -62,6 +62,8 @@ export interface State {
   readonly type: number;
   /** Whether the withdrawal is finalised. Default no. */
   readonly finalized?: () => boolean;
+  /** What the messenger says of a message, asked by its hash: whether it failed, and succeeded. */
+  readonly message?: (hash: string) => { readonly failed: boolean; readonly succeeded: boolean };
   readonly games: ReadonlyArray<Game>;
   /** Each account that proved the withdrawal, as often as it did, and the place of its game. */
   readonly proofs: ReadonlyArray<{
@@ -83,6 +85,8 @@ const uint = "view returns (uint256)";
 const abi = parseAbi([
   `function finalizedWithdrawals(bytes32) ${bool}`,
   `function paused() ${bool}`,
+  `function failedMessages(bytes32) ${bool}`,
+  `function successfulMessages(bytes32) ${bool}`,
   "function anchorStateRegistry() view returns (address)",
   "function disputeGameFactory() view returns (address)",
   `function proofMaturityDelaySeconds() ${uint}`,
@@ -154,6 +158,10 @@ export const make = (state: State) => {
         return finalized();
       case "paused":
         return false;
+      case "failedMessages":
+        return state.message!(args[0]).failed;
+      case "successfulMessages":
+        return state.message!(args[0]).succeeded;
       case "anchorStateRegistry":
         return REGISTRY;
       case "disputeGameFactory":

@@ -9,6 +9,7 @@
  * on the L1   status, changes   where it stands
  * on the L2   prove             the call that proves it, for the L1
  * on no chain finalize          the call that finalises it, for the L1
+ *             retry             the call that asks again for a token that did not come out
  * ```
  *
  * Each step says the chain it is asked on, `Transport.on(base)`. `of`, `status`, `changes` and
@@ -38,6 +39,7 @@ import {
   finalizeWithdrawalTransactionExternalProof,
   type ProveError,
 } from "./OptimismPortal.ts";
+import { again, type Retry } from "./messenger.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
 import { pointAt } from "./withdrawal/blocks.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
@@ -53,6 +55,7 @@ export {
 };
 // `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
 export type { ProofInvalid };
+export type { Retry };
 
 /** A withdrawal that was started. */
 export interface Withdrawal {
@@ -107,6 +110,18 @@ export interface Proof {
   readonly submitter: Address.Address;
   readonly game: Address.Address;
   readonly provenAt: DateTime.Utc;
+}
+
+/** A message that came out on the L1 and failed there: a token that was not given. */
+export interface Undelivered {
+  /** What the messenger of the L1 knows the message by. It is the hash of no transaction. */
+  readonly messageHash: Hash.Hash;
+  /** The messenger of the L1, which keeps it. */
+  readonly messenger: Address.Address;
+  /** The call that runs it. */
+  readonly data: Hex.Hex;
+  /** The least gas it had. */
+  readonly gas: bigint;
 }
 
 /** Where a withdrawal stands. */
@@ -168,9 +183,17 @@ export declare namespace Status {
   interface Paused extends Read {
     readonly _tag: "Paused";
   }
-  /** Done, whether or not the call to its target succeeded. */
+  /** Over: the portal made the call to its target, once. */
   interface Finalized extends Read {
     readonly _tag: "Finalized";
+    /**
+     * There when the call failed, and can be made again: `Withdrawal.retry`. A token is a message
+     * of the messenger, which keeps the ones that fail. Absent once a retry worked.
+     *
+     * Its absence says nothing of a withdrawal that is no message, as one of `Withdrawal.ether`:
+     * the portal keeps no trace of a call that failed, but in the event `WithdrawalFinalized`.
+     */
+    readonly undelivered?: Undelivered;
   }
 }
 
@@ -301,7 +324,7 @@ export const of: (
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
- * RPC       eth_call, several reads in each: 1 when it is finalised, 4 with one proof, and 5 to 11
+ * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token, 4 with one proof, and 5 to 11
  *           when claims are looked for, 11 being for a withdrawal of months ago on Base
  * ```
  */
@@ -400,6 +423,22 @@ export const finalize = (
   { submitter }: Pick<Proof, "submitter">,
 ): Call.Write<void, FinalizeError> =>
   finalizeWithdrawalTransactionExternalProof(withdrawal, submitter).at(withdrawal.portal);
+
+/**
+ * The call that runs again the message of a withdrawal that failed on the L1, for the L1: what a
+ * `Finalized` status holds as `undelivered`. Anyone can send it, and what it gives goes to who the
+ * withdrawal was for. A token that refused for a while is given then.
+ *
+ * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
+ * what the withdrawal asked for. With too little, the messenger succeeds and the message fails
+ * again, so that no estimate finds it. `status` says whether it worked.
+ *
+ * ```text
+ * service   none: `Tx.send` sends it, on the L1
+ * RPC       none
+ * ```
+ */
+export const retry = ({ messenger, data, gas }: Undelivered): Retry => again(messenger, data, gas);
 
 /** The type of {@link schema}, under a name: the types built on it stay short. */
 export interface schema extends Schema.Codec<Withdrawal, schema.Encoded> {}

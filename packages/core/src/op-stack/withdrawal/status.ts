@@ -2,7 +2,8 @@
  * Where a withdrawal stands, read on the L1 from the contracts that decide.
  *
  * ```text
- * the portal                       finalised?  → Finalized
+ * the portal                       finalised?  → Finalized. For a message of the messenger of the L2,
+ *                                              a token's, the one of the L1 says if it failed
  *                                  paused?     → Paused
  *                                  no AnchorStateRegistry → WithdrawalUnsupported
  * the proofs made for it           of one account when it is named, else of all that made one
@@ -22,11 +23,15 @@ import { all } from "../../call/all.ts";
 import type * as Call from "../../call/Call.ts";
 import { timestamp } from "../../call/state.ts";
 import * as Fn from "../../contract/Fn.ts";
+import * as Bytes from "../../crypto/bytes.ts";
 import { onChain } from "../../internal/onChain.ts";
 import type * as Address from "../../primitives/Address.ts";
+import * as Hash from "../../primitives/Hash.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
+import { failedMessages, successfulMessages } from "../messenger.ts";
 import * as Definitions from "../OptimismPortal.ts";
+import { L2_MESSENGER } from "../predeploys.ts";
 import type { Status, Withdrawal } from "../Withdrawal.ts";
 import { candidates, finalizableAt, type Portal, soonest } from "./candidates.ts";
 import { WithdrawalUnsupported } from "./errors.ts";
@@ -96,6 +101,24 @@ const proofOf = Effect.fnUntraced(function* (
   };
 });
 
+/**
+ * What is left of a finalised withdrawal: the message that failed on the L1 and did not go through
+ * since. The portal tells nothing of the call it made. The messenger keeps what became of its own
+ * messages, by the hash of the call that runs them, which is the data of the withdrawal.
+ */
+const finalized = Effect.fnUntraced(function* (withdrawal: Withdrawal, readAt: DateTime.Utc) {
+  const over: Status.Finalized = { _tag: "Finalized", readAt };
+  const { sender, target: messenger, data, gasLimit: gas } = withdrawal;
+  if (sender !== L2_MESSENGER) return over;
+  const messageHash = Hash.keccak256(Bytes.fromDigits(data, 2));
+  const { failed, succeeded } = yield* all({
+    failed: failedMessages(messageHash).at(messenger),
+    succeeded: successfulMessages(messageHash).at(messenger),
+  });
+  if (!failed || succeeded) return over;
+  return { ...over, undelivered: { messageHash, messenger, data, gas } };
+});
+
 export const status: (
   withdrawal: Withdrawal,
   options?: { readonly submitter?: Address.Address },
@@ -117,7 +140,7 @@ export const status: (
     proofs: settings.proofs(hash).at(address),
   });
   const readAt = at(read.now);
-  if (read.finalized) return { _tag: "Finalized", readAt };
+  if (read.finalized) return yield* finalized(withdrawal, readAt);
   const { registry, factory, maturity, finality, proofs } = read;
   const said = Option.all({ registry, factory, maturity, finality, proofs });
   if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal: address });
@@ -138,7 +161,7 @@ export const status: (
     (account) => proofOf(withdrawal, portal, account),
     { concurrency: PAGE },
   )).filter((one) => one !== undefined);
-  if (made.some((one) => one.finalized)) return { _tag: "Finalized", readAt };
+  if (made.some((one) => one.finalized)) return yield* finalized(withdrawal, readAt);
   const taken = made.find((one) => one.taken);
   if (taken !== undefined) return { _tag: "ReadyToFinalize", readAt, proof: taken.proof };
   const [first] = made

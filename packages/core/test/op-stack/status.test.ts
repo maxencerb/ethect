@@ -336,6 +336,65 @@ describe("a proof that fell with its claim", () => {
   );
 });
 
+describe("a withdrawal that is over", () => {
+  const messenger = "0x4200000000000000000000000000000000000007" as Withdrawal.Withdrawal["sender"];
+  const token = { ...withdrawal, sender: messenger, data: "0x1234" as const };
+  /** keccak256(0x1234) */
+  const HASH = "0x56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432";
+  const over = (message: { readonly failed: boolean; readonly succeeded: boolean }) =>
+    L1.make({
+      type: SUPER,
+      games: [],
+      proofs: [],
+      finalized: () => true,
+      message: (hash) => {
+        assert.strictEqual(hash, HASH);
+        return message;
+      },
+    });
+  const undelivered = { messageHash: HASH, messenger: account(1), data: "0x1234", gas: 100_000n };
+
+  it.effect("says that its message failed, until it is run again", () =>
+    Effect.gen(function* () {
+      const failed = yield* over({ failed: true, succeeded: false }).status(token);
+      assert.deepStrictEqual(failed as object, { _tag: "Finalized", readAt: READ_AT, undelivered });
+      for (const message of [
+        { failed: true, succeeded: true },
+        { failed: false, succeeded: true },
+        { failed: false, succeeded: false },
+      ]) {
+        assert.notProperty(yield* over(message).status(token), "undelivered");
+      }
+    }),
+  );
+
+  it.effect("is asked for no message when it is none", () =>
+    Effect.gen(function* () {
+      const l1 = over({ failed: true, succeeded: false });
+      assert.notProperty(yield* l1.status(withdrawal), "undelivered");
+      assert.deepStrictEqual(
+        l1.asked.filter((name) => name.endsWith("Messages")),
+        [],
+      );
+    }),
+  );
+
+  it.effect("says it too when it was finalised between two reads", () =>
+    Effect.gen(function* () {
+      const l1: ReturnType<typeof L1.make> = L1.make({
+        type: SUPER,
+        games: [{ status: 2, resolvedAt: NOW - 5n * DAY }],
+        proofs: [{ by: account(1), game: 0, at: NOW - 8n * DAY }],
+        finalized: () => l1.asked.includes("provenWithdrawals"),
+        message: () => ({ failed: true, succeeded: false }),
+      });
+      const status = yield* l1.status(token);
+      assert(status._tag === "Finalized");
+      assert.deepStrictEqual(status.undelivered as object, undelivered);
+    }),
+  );
+});
+
 describe("changes", () => {
   it.effect("gives a status once, though the end of the games moves with the clock", () =>
     Effect.gen(function* () {
