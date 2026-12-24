@@ -37,6 +37,8 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
     contracts: new Set(contracts),
     /** The accounts of a key that run a contract (EIP-7702), for as long as their owner likes. */
     delegating: new Set<Address.Address>(),
+    /** The contract they run. */
+    delegate: TOKEN,
     asked: [] as Array<string>,
     /** What the next questions for a code are answered, before whether there is a contract. */
     next: [] as Array<Code>,
@@ -57,7 +59,7 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
               state.next.shift() ??
               Effect.succeed(
                 state.delegating.has(first as never)
-                  ? Delegation.toCode(TOKEN)
+                  ? Delegation.toCode(state.delegate)
                   : state.contracts.has(first as never)
                     ? "0xfe"
                     : "0x",
@@ -341,13 +343,14 @@ describe("a call to the account that sends", () => {
     Effect.gen(function* () {
       const other = { to: at("0b"), data: transfer.data };
       for (const call of [itself, other]) {
-        const [signer, running] = [signing(), node()];
+        const [signer, running] = [signing(), node(TOKEN)];
         const send = Tx.send(call).pipe(signer.provide, running.provide);
         running.state.delegating.add(call.to);
         yield* send;
         yield* send;
         const code = `eth_getCode ${call.to} pending`;
-        assert.deepStrictEqual(running.codes(), [code, code]);
+        // and once for the contract it runs
+        assert.deepStrictEqual(running.codes(), [code, `eth_getCode ${TOKEN} pending`, code]);
         assert.lengthOf(signer.asked.submits, 2);
         running.state.delegating.delete(call.to);
         assert.strictEqual(refused(yield* later(send)).to, call.to);
@@ -367,9 +370,23 @@ describe("a call to the account that sends", () => {
     }),
   );
 
+  it.effect("behind ether or bytes to itself: neither says that the account runs something", () =>
+    Effect.gen(function* () {
+      const [signer, empty] = [signing(), node()];
+      for (const first of [
+        { to: account, value: 1n },
+        { to: account, data: "0x676d" },
+      ] as const) {
+        const send = Tx.send([first, itself]).pipe(signer.provide, empty.provide);
+        assert.strictEqual(refused(yield* later(send)).to, account);
+      }
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+
   it.effect("is sent when the send gives the account its contract", () =>
     Effect.gen(function* () {
-      const empty = node();
+      const empty = node(TOKEN);
       const authorizationList = [
         { chainId: 1n, address: TOKEN, nonce: 0n, yParity: 0, r: "0x1", s: "0x2" },
       ] as const;
@@ -385,7 +402,8 @@ describe("a call to the account that sends", () => {
       }
       const planned = Tx.plan(itself).pipe(Tx.delegate(TOKEN), holding);
       assert.lengthOf(yield* planned.pipe(signing().provide, empty.provide), 1);
-      assert.deepStrictEqual(empty.codes(), []);
+      // the account is not asked about: the contract it takes is
+      assert.deepStrictEqual(empty.codes(), [`eth_getCode ${TOKEN} pending`]);
     }),
   );
 
@@ -579,6 +597,108 @@ describe("before a click", () => {
         });
         refused(yield* later(verb).pipe(signer.provide, chain.provide));
       }
+    }),
+  );
+});
+
+describe("an account that delegates to an address with no contract", () => {
+  const owner = at("0b");
+
+  it.effect("runs nothing: the call is refused, and the message names the one missing", () =>
+    Effect.gen(function* () {
+      const itself = { to: account, data: transfer.data };
+      for (const call of [{ to: owner, data: Probe.pay(), value: 1n }, itself]) {
+        const [signer, broken] = [signing(), node()];
+        register(broken.service, chain(1, { name: "Ethereum" }));
+        broken.state.delegating.add(call.to);
+        const failure = refused(yield* later(Tx.send(call)).pipe(signer.provide, broken.provide));
+        assert.deepStrictEqual([failure.to, failure.chainId], [TOKEN, 1]);
+        const rest =
+          call === itself
+            ? "Tx.delegate(contract), piped after the send, gives the account a contract in the same transaction. It takes a signer with a key."
+            : "The address would have kept the ether.";
+        assert.strictEqual(
+          failure.message,
+          `${call.to} is an account that delegates to ${TOKEN}, and there is no contract at ${TOKEN} on chain 1 (Ethereum): the call would have succeeded and done nothing, so it was not sent. ${rest}`,
+        );
+        assert.deepStrictEqual(signer.asked.submits, []);
+        // the contract is deployed: the account runs it from then on
+        broken.state.contracts.add(TOKEN);
+        yield* Tx.send(call).pipe(signer.provide, broken.provide);
+        assert.lengthOf(signer.asked.submits, 1);
+      }
+    }),
+  );
+
+  it.effect("or to another account that delegates: the chain follows one and no more", () =>
+    Effect.gen(function* () {
+      const [signer, chained] = [signing(), node(TOKEN)];
+      chained.state.delegating.add(owner);
+      chained.state.delegating.add(bob);
+      chained.state.delegate = bob;
+      const send = Tx.send({ ...transfer, to: owner }).pipe(signer.provide, chained.provide);
+      assert.strictEqual(refused(yield* later(send)).to, bob);
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+});
+
+describe("the contract that Tx.delegate names", () => {
+  const holding = Effect.provideService(Signer.Authorizer, {
+    accounts: Effect.succeed([account]),
+    signAuthorization: () => Effect.die(new Error("An authorization was asked for")),
+  });
+  const pay = { to: bob, value: 1n };
+
+  it.effect("is looked at whatever the call is, and by every verb", () =>
+    Effect.gen(function* () {
+      const [signer, empty] = [signing(), node(VAULT)];
+      register(empty.service, chain(1, { name: "Ethereum" }));
+      const itself = { to: account, data: transfer.data };
+      for (const [, verb] of verbs) {
+        for (const call of [pay, deposit, itself]) {
+          const failure = refused(
+            yield* later(verb(call).pipe(Tx.delegate(TOKEN), holding)).pipe(
+              signer.provide,
+              empty.provide,
+            ),
+          );
+          assert.deepStrictEqual([failure.to, failure.chainId], [TOKEN, 1]);
+          assert.strictEqual(
+            failure.message,
+            `There is no contract at ${TOKEN} on chain 1 (Ethereum): an account that delegates to it runs nothing, and loses the contract it runs now. Nothing was sent. Deploy the contract on this chain first, or check the address and the chain of the transport.`,
+          );
+        }
+      }
+      refused(
+        yield* later(Delegation.set(TOKEN).pipe(holding)).pipe(signer.provide, empty.provide),
+      );
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+
+  it.effect("of a step that was planned without it is looked at when it is submitted", () =>
+    Effect.gen(function* () {
+      const [signer, empty] = [signing(), node()];
+      const [planned] = yield* Tx.plan(pay).pipe(signer.provide, empty.provide);
+      const submit = Tx.submit(planned!).pipe(Tx.delegate(TOKEN), holding);
+      refused(yield* later(submit).pipe(signer.provide, empty.provide));
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+
+  it.effect("is asked for once when it is there, and never for the zero address", () =>
+    Effect.gen(function* () {
+      const [signer, full] = [signing(), node(TOKEN)];
+      const send = Tx.send([pay, pay, pay]).pipe(Tx.delegate(TOKEN), holding);
+      yield* send.pipe(signer.provide, full.provide);
+      yield* send.pipe(signer.provide, full.provide);
+      yield* Delegation.revoke.pipe(holding, signer.provide, full.provide);
+      assert.deepStrictEqual(full.codes(), [`eth_getCode ${TOKEN} pending`]);
+      // nor for a send that has nothing to send
+      const [unsigned, empty] = [signing(), node()];
+      yield* Tx.send([]).pipe(Tx.delegate(TOKEN), holding, unsigned.provide, empty.provide);
+      assert.deepStrictEqual(empty.codes(), []);
     }),
   );
 });

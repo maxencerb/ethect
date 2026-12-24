@@ -299,6 +299,7 @@ anvil("The account of a key that runs a contract", (it) => {
   it.effect("delegates to nothing else as it sends, and carries no authorization of others", () =>
     Effect.gen(function* () {
       yield* chain();
+      yield* Anvil.setCode(basic.address, basic.code);
       const call = Tx.send({ to: bob });
       const Both = Layer.merge(Signer.privateKey(key(0)), Bundled);
       const [one, two] = yield* Effect.all([

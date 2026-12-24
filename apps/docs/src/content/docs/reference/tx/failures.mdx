@@ -48,7 +48,7 @@ The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected
 | [`Tx.Partial`](#txpartial) | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `submit`, `wait`, `send` | nobody knows how it ended |
 | [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
-| [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call |
+| [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call, or where `Tx.delegate` says |
 | [`Signer.Rejected`](/reference/signer/) | `submit`, `send`, `speedUp`, `cancel` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
 | [`AbiError`](/reference/errors/abi-error/) | `submit`, `send` | an argument is no value of its type |
@@ -537,12 +537,14 @@ There is no contract at the address of a call. That call was not signed.
 A chain accepts such a call: it succeeds, does nothing, and the address keeps the ether. The
 usual causes are a transport on another chain, a wrong address, or a contract deployed a moment
 ago that the node does not have yet. Or an account that ran a contract, and whose owner stopped it.
+[`Tx.delegate`](/reference/tx/options/#delegate) to an address with no contract is refused too: the
+account would run nothing.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `to` | [`Address.Address`](/reference/primitives/address/) | the address with no code |
+| `to` | [`Address.Address`](/reference/primitives/address/) | the address with no code: the one called, the one it delegates to, or the one `Tx.delegate` names |
 | `chainId` | `number` | the chain the call was for |
-| `message` | `string` | both, with the name of the chain when the transport was given for one, and what to check |
+| `message` | `string` | both, with the name of the chain when the transport was given for one, and what to check. When the account that is called delegates to `to`, that account too |
 
 ```text wrap
 There is no contract at 0x… on chain 1 (Ethereum), so the call was not sent. Check the address and the chain of the transport. If it was just deployed, the node may not have it yet.

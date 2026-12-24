@@ -14,6 +14,7 @@ import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
+import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
@@ -585,11 +586,12 @@ anvil("Safe.signer", (it) => {
   it.effect("refuses Tx.delegate: neither the Safe nor its owner takes the code", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Anvil.setCode(simple7702.address, simple7702.code);
       const owner = counted(alice);
       // the key of the owner is the one that would sign the authorization
       for (const make of [Safe.signer, Safe.proposer]) {
         const refused = yield* Tx.submit([pay(1n)]).pipe(
-          Tx.delegate(Delegation.simple7702.address),
+          Tx.delegate(simple7702.address),
           Effect.provide(make(safe).pipe(Layer.provideMerge(owner.layer))),
           Effect.flip,
         );
