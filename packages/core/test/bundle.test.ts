@@ -16,16 +16,22 @@ const served = (name: string) => `/virtual/src/${name}.ts`;
 /**
  * What a bundler keeps of a program: the sources go through the marks the build puts on what
  * a module defines as it loads, so this is what an application gets of the built package.
- * `modules` are more modules of the package, by name, written for a test.
+ * `modules` are more modules of the package, by name, written for a test. `dev` is the flag Vite
+ * sets for a page in development.
  */
 const bundled = async (
   program: string,
-  { modules = {}, external = true }: { modules?: Record<string, string>; external?: boolean } = {},
+  {
+    modules = {},
+    external = true,
+    dev = false,
+  }: { modules?: Record<string, string>; external?: boolean; dev?: boolean } = {},
 ): Promise<string> => {
   const sources = new Map(Object.entries(modules).map(([name, code]) => [served(name), code]));
   const result = await build({
     configFile: false,
     logLevel: "silent",
+    define: { "import.meta.env.DEV": JSON.stringify(dev) },
     plugins: [
       effectByModule,
       pureDefinitions,
@@ -548,5 +554,24 @@ describe("bundle", { timeout: 60_000 }, () => {
       );
     assert.notInclude(await program("Transport.bare(mainnet)"), `"aggregate3"`);
     assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
+  });
+
+  it("a page that loads the test wallet in development has none of it in production", async () => {
+    // `main.tsx` and `dev/wallet.ts` of the guide `guides/browser-wallet`, without React
+    const page = `if (import.meta.env.DEV) void import("dev/wallet"); console.log("the page");`;
+    const modules = {
+      "dev/wallet": `import { Effect } from "effect";
+        import { TestSigner, TestWallet } from ${entry("testing")};
+        import { Transport } from ${entry("index")};
+        import { anvil } from ${entry("chains")};
+        globalThis.wallet = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({ accounts: TestSigner.accounts });
+          yield* TestWallet.announce(wallet, { name: "Local wallet" });
+          return yield* Effect.never;
+        }).pipe(Effect.scoped, Effect.provide(Transport.layer(anvil)), Effect.runFork);`,
+    };
+    assert.include(await bundled(page, { modules, dev: true }), "eip6963:announceProvider");
+    const production = await bundled(page, { modules });
+    assert.strictEqual(production.replace(/^\/\/.*\n/gm, "").trim(), `console.log("the page");`);
   });
 });
