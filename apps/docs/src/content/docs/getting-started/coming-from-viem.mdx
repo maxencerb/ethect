@@ -249,7 +249,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | `fallback([…])` | [`Transport.fallback([…])`](/reference/transport/fallback/) | It moves on from a failure of the node, and never from a revert. A member that failed is asked after the others for 30 seconds |
 | `fallback([…], { shouldThrow })` | the `when` of `Transport.fallback` | The opposite question: whether another node is worth asking |
 | `fallback([…], { rank })` | none | No member is pinged. [`Transport.weighted`](/reference/transport/fallback/#weighted) shares the requests by weights you write |
-| `viem/chains` | [`@ethect/core/chains`](/reference/chains/) | Ten chains. [`Chain.make`](/reference/chain/) writes another, as `defineChain` does |
+| `viem/chains` | [`@ethect/core/chains`](/reference/chains/) | Twelve chains. [`Chain.make`](/reference/chain/) writes another, as `defineChain` does |
 | `chain.contracts.multicall3`, `chain.blockTime` | the same fields of a [`Chain`](/reference/chain/) | Read by the transport of the chain: [what the chain sets](/reference/transport/layer/#what-the-chain-sets) |
 
 ## OP Stack
@@ -302,7 +302,7 @@ that request.
 | viem or wagmi | Status in ethect |
 | --- | --- |
 | the retries of a transport, and its timeout | none: `Effect.retry` and `Effect.timeout` on a call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
-| most of `viem/chains` | ten chains at [`@ethect/core/chains`](/reference/chains/). Any other is a [`Chain.make`](/reference/chain/) you write |
+| most of `viem/chains` | twelve chains at [`@ethect/core/chains`](/reference/chains/). Any other is a [`Chain.make`](/reference/chain/) you write |
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
