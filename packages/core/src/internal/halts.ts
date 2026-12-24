@@ -13,13 +13,14 @@ export const cannotPay = ({ message }: Error): boolean =>
 
 /**
  * Whether a run failed and did not revert. reth and anvil say "EVM error" before most of their
- * words, and Geth's words are those of the other clients. `eth_simulateV1` has a code for it.
+ * words, Besu a sentence of its own, and Geth's words are those of the other clients.
+ * `eth_simulateV1` has a code for it.
  */
 export const halts = (error: RpcError): boolean =>
   error.reason._tag !== "ExecutionReverted" &&
   !cannotPay(error) &&
   (error.reason._tag === "ExecutionError" ||
-    /^EVM error|out of gas|gas uint64 overflow|invalid (opcode|jump|code:)|stack (underflow|overflow|limit)|return data out of bounds|code size/i.test(
+    /^EVM error|out of gas|gas uint64 overflow|invalid (opcode|jump|code:)|stack (underflow|overflow|limit)|return data out of bounds|code size|not be completed due to an exception/i.test(
       error.message,
     ));
 

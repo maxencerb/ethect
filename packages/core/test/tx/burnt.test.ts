@@ -260,6 +260,11 @@ describe("one call burns all the gas", () => {
     ["Geth, for a stack", -32000, "stack overflow"],
     ["Geth, for a memory that nobody can pay", -32000, "gas uint64 overflow"],
     ["Geth, for code that no contract can have", -32000, "invalid code: must not begin with 0xef"],
+    [
+      "Besu",
+      -32000,
+      "Transaction processing could not be completed due to an exception (Bad jump destination)",
+    ],
   ] as const) {
     it.effect(`${client}: it is the call that failed`, () =>
       Effect.gen(function* () {

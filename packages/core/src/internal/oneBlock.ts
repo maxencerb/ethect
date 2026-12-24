@@ -4,7 +4,7 @@
  *
  * A call has the gas that is left in the block. One that burns it, as an invalid opcode does, leaves
  * none to the next, and the node then refuses all of them, for a call that did nothing wrong. So the
- * one that burnt it is looked for:
+ * first one that failed is looked for: the one that burnt it, or one that reverted before it.
  *
  * ```text
  * all the calls                      an outcome for each
@@ -28,7 +28,11 @@ export type Asked = Omit<Simulate.Payload["blockStateCalls"][number], "calls"> &
   readonly calls: ReadonlyArray<TransactionRequest.TransactionRequest>;
 };
 
-/** The most gas that one transaction can have on Ethereum (EIP-7825). */
+/**
+ * The most gas that one transaction can have on Ethereum (EIP-7825). Where a chain allows more, a
+ * call that had this much and needed more is said to have failed: a node gives the calls of a
+ * request less than a block of Ethereum has, and one that never ends would not be named otherwise.
+ */
 const MOST = 2n ** 24n;
 
 /**
@@ -46,7 +50,7 @@ const isWithoutGas = (error: Error): boolean =>
   error._tag === "RpcError" &&
   (error.reason._tag === "IntrinsicGasTooLow" || error.reason._tag === "BlockGasLimitExceeded");
 
-/** The block that the calls make: an outcome for each, or up to the one that burnt the gas. */
+/** The block that the calls make: an outcome for each, or up to the first one that failed. */
 export const run = (
   { calls, ...pretended }: Asked,
   block?: BlockId.BlockId,
