@@ -10,16 +10,15 @@ waits for the wallet's answer.
 
 ## Usage
 
-```ts {9,13}
+```ts {8,12}
 import { Effect } from "effect";
-import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
 // Draws a text as a QR code.
 declare const showQrCode: (text: string) => void;
 
 const program = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
+  const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
 
   // The user scans the code, and approves on the phone.
@@ -29,20 +28,35 @@ const program = Effect.gen(function* () {
 });
 ```
 
+The wallet is asked for the `chains` and the `methods` of
+[`WalletConnect.layer`](/walletconnect/#layer).
+
+### Ask for something else
+
+What you give to `connect` takes the place of what the layer says, this once.
+
+```ts {5}
+import { optimism } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const onOptimism = WalletConnect.connect({
+  chains: [optimism],
+});
+```
+
 ### Give up a code
 
 Interrupt `approval`, and the code is over. A wallet that approves it later is told that nobody waits
 any more. If several fibers wait for `approval`, the last one to leave gives the code up.
 
-```ts {10}
+```ts {9}
 import { Effect } from "effect";
-import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
 declare const showQrCode: (text: string) => void;
 
 const program = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet] });
+  const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
   return yield* approval.pipe(Effect.timeoutOption("1 minute"));
 });
@@ -60,12 +74,10 @@ approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#s
 [CAIP-25](https://chainagnostic.org/CAIPs/caip-25) defines them. A wallet ignores what it does not
 know.
 
-```ts {6-7}
-import { base } from "@ethect/core/chains";
+```ts {4-5}
 import { WalletConnect } from "@ethect/walletconnect";
 
 const connected = WalletConnect.connect({
-  chains: [base],
   sessionProperties: { theme: "dark" },
   scopedProperties: { "eip155:8453": { paymasterService: { url: "https://example.com" } } },
 });
@@ -88,20 +100,24 @@ than 10 seconds it fails with `Unreachable`, and there is no code to show.
 
 ### options
 
-- **Type:** `WalletConnect.ConnectOptions`
+- **Type:** `WalletConnect.ConnectOptions`, optional
 
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `chains` | at least one [chain](/reference/chains/) | | The chains your app works on. The session starts on the first one the wallet approves. |
-| `methods` | `ReadonlyArray<string>` | [what ethect sends to a wallet](#the-default-methods) | The methods your app calls. |
-| `sessionProperties` | `Record<string, string>`, optional | | Told to the wallet as they are. |
-| `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
+Each field that is left out is the one of the [layer](/walletconnect/#layer).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `chains` | at least one [chain](/reference/chains/) | The session starts on the first one the wallet approves. |
+| `methods` | `ReadonlyArray<string>` | The methods your app calls. |
+| `sessionProperties` | `Record<string, string>` | Told to the wallet as they are. |
+| `scopedProperties` | `Record<string, unknown>` | The same, by chain. |
 
 The wallet must approve an account on one of your chains. It may leave the others out, and it may
 approve chains and methods you did not ask for, then or later. Read
 [`session.get`](/walletconnect/session/#approved) for what it approved.
 
 ### The default methods
+
+What a wallet is asked for when neither the layer nor `connect` says `methods`.
 
 | For | Methods |
 | --- | --- |
@@ -113,12 +129,14 @@ approve chains and methods you did not ask for, then or later. Read
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerRejected` | | the user refused, or the code was [closed](/walletconnect/wallets/#code) |
+| `SignerRejected` | | the user refused on the phone |
 | `WalletConnectError` | `NoAnswer` | no wallet approved in five minutes, or a wallet approved, and never sent its accounts |
 | `WalletConnectError` | `Unsupported` | no account on a chain that was asked, a session that is over already, or the wallet refused for a reason of its own |
 | `WalletConnectError` | `Closed` | the layer was closed first. The code goes on at the next start |
 | `WalletConnectError` | `Storage` | the session could not be kept |
 | `RelayError` | [any](/walletconnect/relay/#errors) | the relay cannot be reached, or refuses |
+
+A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` is interrupted.
 
 ## Under the hood
 

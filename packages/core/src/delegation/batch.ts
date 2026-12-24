@@ -17,7 +17,7 @@ import type * as Call from "../call/Call.ts";
 import type * as Hex from "../primitives/Hex.ts";
 
 /** `executeBatch((address target, uint256 value, bytes data)[])`, of `Simple7702Account`. */
-const EXECUTE_BATCH = "0x34fcd5be";
+export const EXECUTE_BATCH = "0x34fcd5be";
 /** `execute(bytes32 mode, bytes executionData)`, of ERC-7821. */
 const EXECUTE = "0xe9ae5c53";
 /** The mode of ERC-7821 for calls that all succeed or all fail. */

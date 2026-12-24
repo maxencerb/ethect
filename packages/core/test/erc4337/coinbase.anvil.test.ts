@@ -1,0 +1,258 @@
+import { assert } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { createPublicClient, http } from "viem";
+import { toCoinbaseSmartAccount } from "viem/account-abstraction";
+import { anvil as viemAnvil } from "viem/chains";
+import { Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import {
+  type _,
+  Abi,
+  Contract,
+  Fn,
+  Signature,
+  Signer,
+  type Transport,
+  Tx,
+} from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { AnvilNode, TestBundler, TestPasskey } from "../../src/testing.ts";
+import { Token } from "../contract/definitions.ts";
+import { accounts } from "../crypto/keys.ts";
+import { anvil } from "../harness/anvil.ts";
+import { programs } from "../harness/page.ts";
+import { bob, funded, giving, key, Owned, setup } from "./kit.ts";
+
+const [alice, carol] = [accounts[0]!, accounts[1]!];
+const CHAIN = 31337;
+
+/** viem writes the address of an owner as it was given: with its checksum. */
+const lowercase = (hex: string) => hex.toLowerCase();
+
+const AddOwner = Contract.make({
+  addOwnerAddress: Fn.nonpayable<[owner: _]>()("addOwnerAddress", { inputs: [Abi.address] }),
+});
+
+const mail = {
+  domain: { name: "Mail", version: "1", chainId: CHAIN },
+  types: { Mail: [{ name: "contents", type: "string" }] },
+  primaryType: "Mail",
+  message: { contents: "hello" },
+} as const;
+
+anvil("Coinbase Smart Wallet, beside viem", (it) => {
+  for (const version of ["1", "1.1"] as const) {
+    it.effect(`version ${version}: the same address, calls and signatures`, () =>
+      Effect.gen(function* () {
+        yield* setup;
+        const node = yield* AnvilNode.AnvilNode;
+        const client = createPublicClient({ chain: viemAnvil, transport: http(node.httpUrl) });
+        const owners = [carol.address, alice.address];
+        const theirs = yield* Effect.promise(() =>
+          toCoinbaseSmartAccount({
+            client,
+            owners: [carol.address, alice.viem],
+            ownerIndex: 1,
+            nonce: 3n,
+            version,
+          }),
+        );
+        const ours = yield* SmartAccount.coinbase({ owners, nonce: 3n, version }).pipe(
+          Effect.provide(Signer.privateKey(key(0))),
+        );
+        const on = { entryPoint: ours.entryPoint, chainId: CHAIN };
+        // the forms of an operation have tests of their own: this one deploys nothing
+        const unsigned: UserOperation.Unsigned = {
+          sender: ours.address,
+          nonce: 7n,
+          callData: "0xdeadbeef",
+          callGasLimit: 1n,
+          verificationGasLimit: 2n,
+          preVerificationGas: 3n,
+          maxFeePerGas: 4n,
+          maxPriorityFeePerGas: 5n,
+        };
+        const calls = [
+          { to: bob, value: 1n, data: "0x" },
+          { to: carol.address, value: 0n, data: "0xdeadbeef" },
+        ] as const;
+
+        // viem asks the factory for it
+        assert.strictEqual(
+          ours.address,
+          lowercase(yield* Effect.promise(() => theirs.getAddress())),
+        );
+        assert.deepStrictEqual(
+          [
+            ours.deployment!.factoryData,
+            ours.stubSignature,
+            yield* ours.encodeCalls(calls.slice(0, 1)),
+            yield* ours.encodeCalls(calls),
+            yield* ours.signUserOperation({
+              ...on,
+              operation: unsigned,
+              hash: yield* UserOperation.hash(unsigned, on),
+            }),
+          ],
+          yield* Effect.promise(async () => [
+            lowercase((await theirs.getFactoryArgs()).factoryData!),
+            await theirs.getStubSignature(),
+            await theirs.encodeCalls(calls.slice(0, 1)),
+            await theirs.encodeCalls(calls),
+            await theirs.signUserOperation({ ...unsigned, signature: "0x" }),
+          ]),
+        );
+        // viem wraps them for an account that is not there, as the signer does
+        const signed = yield* Effect.all([
+          Signer.signMessage("hello"),
+          Signer.signTypedData(mail),
+        ]).pipe(Effect.provide(Owned(0, { owners, nonce: 3n, version })));
+        assert.deepStrictEqual(
+          signed,
+          yield* Effect.promise(() =>
+            Promise.all([theirs.signMessage({ message: "hello" }), theirs.signTypedData(mail)]),
+          ).pipe(Effect.map((all) => all.map(lowercase))),
+        );
+      }),
+    );
+  }
+});
+
+anvil("Coinbase Smart Wallet, owned by a key", (it) => {
+  it.effect("is deployed by its first operation, and by no other", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        assert.strictEqual(yield* Eth.getCode(me), "0x");
+        yield* Tx.send(giving(token, me));
+        const code = yield* Eth.getCode(me);
+        assert.notStrictEqual(code, "0x");
+        // one call goes out as one, and the account is left as it is
+        yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
+        assert.strictEqual(yield* Eth.getCode(me), code);
+      }).pipe(Effect.provide(Owned()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }),
+  );
+
+  it.effect("signs for a contract that asks it, deployed or not", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        const verified = Effect.gen(function* () {
+          const message = yield* Signer.signMessage("hello");
+          const typed = yield* Signer.signTypedData(mail);
+          assert.deepStrictEqual(
+            [
+              yield* Signature.verifyMessage({ address: me, message: "hello", signature: message }),
+              yield* Signature.verifyMessage({ address: me, message: "bye", signature: message }),
+              yield* Signature.verifyTypedData({ address: me, data: mail, signature: typed }),
+            ],
+            [true, false, true],
+          );
+          return message;
+        });
+        const before = yield* verified;
+        yield* Tx.send(giving(token, me));
+        const after = yield* verified;
+        assert.isTrue(before.endsWith("6492".repeat(16)));
+        assert.isFalse(after.endsWith("6492".repeat(16)));
+      }).pipe(Effect.provide(Owned()));
+    }),
+  );
+
+  it.effect("is run by any of its owners, one added later included", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const owners = [alice.address, carol.address];
+      const first = Owned(0, { owners });
+      const me = yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* Tx.send([
+          ...giving(token, me, 1n),
+          // the third owner is added by the account itself
+          { to: me, data: AddOwner.addOwnerAddress(accounts[2]!.address) },
+        ]);
+        return me;
+      }).pipe(Effect.provide(first));
+      const give = Effect.gen(function* () {
+        assert.strictEqual(yield* Signer.address, me);
+        yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
+      });
+      yield* Effect.provide(give, Owned(1, { owners }));
+      yield* Effect.provide(give, Owned(2, { existing: { address: me, ownerIndex: 2 } }));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
+    }),
+  );
+});
+
+anvil("A second passkey, added as the page of the account says", (it) => {
+  it.effect("opens the account of the first one", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { addPasskey } = yield* programs<{
+        readonly addPasskey: (
+          passkey: Passkey.Credential,
+        ) => Effect.Effect<
+          NonNullable<SmartAccount.CoinbaseOptions["existing"]>,
+          unknown,
+          Signer.Signer | Signer.Sender | Transport.Transport
+        >;
+      }>("reference/erc4337/smart-account/coinbase", ["add-passkey.ts"]);
+      yield* Effect.gen(function* () {
+        const one = yield* Passkey.create({ name: "Ada" });
+        const two = yield* Passkey.create({ name: "Ada, on her laptop" });
+        const by = (passkey: Passkey.Credential, options?: SmartAccount.CoinbaseOptions) =>
+          SmartAccount.signer(SmartAccount.coinbasePasskey(passkey, options)).pipe(
+            Layer.provide(TestBundler.layer()),
+          );
+        const existing = yield* Effect.gen(function* () {
+          yield* Tx.send(giving(token, yield* funded, 1n));
+          return yield* addPasskey(two);
+        }).pipe(Effect.provide(by(one)));
+        assert.strictEqual(existing.ownerIndex, 1);
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* Signer.address, existing.address);
+          yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
+        }).pipe(Effect.provide(by(two, { existing })));
+      }).pipe(Effect.provide(TestPasskey.layer()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 2n);
+    }).pipe(Effect.scoped),
+  );
+});
+
+// A chain that has no precompile for the curve: the check of a signature costs the most there.
+const PRAGUE = { args: ["--hardfork", "prague"] };
+
+anvil(
+  "Coinbase Smart Wallet, owned by a passkey",
+  (it) => {
+    it.effect("is deployed, sends and signs", () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        yield* Effect.gen(function* () {
+          const credential = yield* Passkey.create({ name: "Vault" });
+          const Mine = SmartAccount.signer(SmartAccount.coinbasePasskey(credential)).pipe(
+            Layer.provide(TestBundler.layer()),
+          );
+          yield* Effect.gen(function* () {
+            const me = yield* funded;
+            const before = yield* Signer.signMessage("hello");
+            assert.isTrue(
+              yield* Signature.verifyMessage({ address: me, message: "hello", signature: before }),
+            );
+            yield* Tx.send(giving(token, me));
+            yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
+            const after = yield* Signer.signMessage("hello");
+            assert.isTrue(
+              yield* Signature.verifyMessage({ address: me, message: "hello", signature: after }),
+            );
+          }).pipe(Effect.provide(Mine));
+          assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+        }).pipe(Effect.provide(TestPasskey.layer()));
+      }),
+    );
+  },
+  PRAGUE,
+);

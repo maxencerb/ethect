@@ -1,5 +1,13 @@
 /** The fixtures of a test file: it imports `@ethect/core/testing`, and never `@ethect/core`. */
-import { AnvilNode, MockProvider, TestSafe, TestSigner, TestWallet } from "@ethect/core/testing";
+import {
+  AnvilNode,
+  MockProvider,
+  TestBundler,
+  TestPasskey,
+  TestSafe,
+  TestSigner,
+  TestWallet,
+} from "@ethect/core/testing";
 import { Effect } from "effect";
 
 export const node = AnvilNode.layer();
@@ -34,3 +42,9 @@ export const multicall3 = AnvilNode.placeMulticall3();
 export const safe = TestSafe.make({ threshold: 1 });
 export const confirming = (page: TestSafe.TestSafe) => page.confirm;
 export const mistake = (error: TestSafe.Error) => error.message;
+// what runs smart accounts in a test: a bundler over the node, and passkeys with no browser
+export const bundler = TestBundler.layer({ manual: true });
+export const bundled = TestBundler.bundle;
+export const placed = (code: Parameters<typeof TestBundler.deployEntryPoint>[1]) =>
+  TestBundler.deployEntryPoint("0.8", code);
+export const passkeys = TestPasskey.layer({ approve: ({ kind }) => kind === "create" });

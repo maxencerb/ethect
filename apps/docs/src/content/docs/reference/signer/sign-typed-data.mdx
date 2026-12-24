@@ -90,6 +90,8 @@ The account that signs.
   unless `types` declares it.
 - **A domain field the standard does not define is refused.** It would be left out of the
   hash, and the signature would be for something else than what was shown.
+- **A field whose name has a parenthesis or a comma is refused.** It could write the type of
+  something else, such as an order that sells an NFT, under names that hide it.
 - **The same key and data give the same signature.**
 - **A wallet asks its user**, and shows the fields. A refusal fails with `Signer.Rejected`.
 

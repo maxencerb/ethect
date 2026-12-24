@@ -9,6 +9,7 @@
  *                                 one that was not comes again when that client subscribes anew
  * a client never hears itself     and a message published twice is delivered twice
  * what cannot be read             is answered with the id 0
+ * a message of 106,496 characters is the longest it takes, but for a request (1108): 399,000
  * ```
  */
 import { Clock, Effect, Layer, Result } from "effect";
@@ -251,6 +252,11 @@ export class LiveRelay {
         const { message, tag, topic: name, ttl } = params;
         if (typeof name !== "string" || typeof message !== "string") return undefined;
         if (typeof ttl !== "number" || typeof tag !== "number") return undefined;
+        const most = tag === 1108 ? 399_000 : 106_496;
+        if (message.length > most) {
+          const why = `Message: PayloadSizeLimitExceeded(${most})`;
+          return { error: error(-32600, why, "PayloadSizeExceeded") };
+        }
         if (ttl < 30) return { error: error(-32000, "Message: TtlTooShort", "TtlTooShort") };
         if (ttl > 2_592_000) return { error: error(-32000, "Message: TtlTooLong", "TtlTooLong") };
         const topic = this.#topic(name);

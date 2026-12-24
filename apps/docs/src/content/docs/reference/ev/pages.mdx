@@ -54,13 +54,13 @@ A page is a range of blocks, the events in it, and the hash of its last block. `
 | `fromBlock` | `bigint` | the first block of the range |
 | `toBlock` | `bigint` | the last block of the range |
 | `hash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of block `toBlock` |
-| `head` | `bigint` | the latest block of the chain when the page was read. It costs no request |
+| `head` | `bigint` | the latest block of the chain when the page was read, or the last `"safe"` or `"finalized"` one with such `confirmations` |
 | `events` | `ReadonlyArray<Ev.Of<E>>` | the events of these blocks, in the order of the chain |
 
 A range that holds no event is a page too, with no events: where to go on moves all the same.
 
-`head` says how far the pages are. Without confirmations, they have caught up when `toBlock`
-is `head`.
+`head` says how far the pages are. Without confirmations, or with a tag, they have
+caught up when `toBlock` is `head`.
 
 ### Stop and start again
 
@@ -137,6 +137,9 @@ const { Transfer } = Erc20;
 const settled = (token: Address.Address, fromBlock: bigint) =>
   Ev.pages(Transfer, { address: token, fromBlock, confirmations: 64 });
 ```
+
+With `confirmations: "finalized"`, the node says which blocks are never replaced, and there is no
+number to pick. It costs one request more for each new block.
 
 ### Up to a block
 
@@ -229,10 +232,11 @@ Anything else is no limit.
 
 ### options.confirmations (optional)
 
-- **Type:** `number`
+- **Type:** `number`, `"safe"` or `"finalized"`
 - **Default:** `0`
 
-How many blocks follow the last block of a page before the page is given.
+How many blocks follow the last block of a page before the page is given, or what the node must
+call that block. A chain whose node has no such block fails the stream: give a number there.
 
 ### options.interval (optional)
 
@@ -245,7 +249,8 @@ How often a transport that cannot push is asked for its latest block. It sets
 ## Behavior
 
 - **Driven by the blocks.** Each head of [`Block.watch`](/reference/block/#watch) says how far
-  the pages may go: up to the head, less the confirmations.
+  the pages may go: up to the head, less the confirmations. With `"safe"` or `"finalized"`, the
+  node is asked for that block at each head.
 - **Pages follow each other.** Each starts at the block after the one before it, except the
   one a reorg brings: see [the rule](#a-page-that-starts-earlier).
 - **A range with no event is still a page.**
@@ -296,6 +301,7 @@ How often a transport that cannot push is asked for its latest block. It sets
 | `TransportError` | the node still does not have the end of the last page after 60 seconds. The message says where both are: the node is behind, or it is another chain |
 | `TransportError` | none of the last 64 pages is on the chain any more. Start again from an empty store |
 | `TransportError` | the node does not have a block it was asked for by number |
+| `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 
 A range that a node has no time for ends in the reason `Timeout`, or in HTTP 504 or 524. The
 message then names `maxRange`: fewer blocks take less time.
@@ -319,6 +325,9 @@ One service is asked: the `Transport`. The blocks come from
   </Phase>
   <Phase when="on every head of `Block.watch`">
     <Request to="program">`target = head.number - confirmations`, for the newest of the heads that wait</Request>
+    <Case when='`confirmations` is `"safe"` or `"finalized"`'>
+      <Request to="node" method='eth_getBlockByNumber("finalized", false)'>`target` is that block</Request>
+    </Case>
     <Case when="while `cursor <= target`">
       <Case when="more than eight blocks before the head">
         <Request to="node" method="eth_getBlockByNumber(end, false)">the hash of the page, when the stream of blocks did not give it</Request>

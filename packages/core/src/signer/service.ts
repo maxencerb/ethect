@@ -1,13 +1,14 @@
 /**
- * The three services of a signer. `Signer` signs: messages and typed data. `Sender` sends:
+ * The services of a signer. `Signer` signs: messages and typed data. `Sender` sends:
  * transactions, through the node or the wallet. `Authorizer` signs that an account runs the code
- * of a contract (EIP-7702). A local key provides the three, a wallet the first two, and a signer
- * of the `Signing` module does not provide `Sender`. Sending is written against `Sender`, and
- * knows no wallet and no key.
+ * of a contract (EIP-7702), and `Digests` signs any 32 bytes. A local key provides the four, a
+ * wallet the first two, and a signer of the `Signing` module does not provide `Sender`. Sending
+ * is written against `Sender`, and knows no wallet and no key.
  */
 import { Context, Effect, Layer, type Scope } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
@@ -119,6 +120,23 @@ export class Authorizer extends Context.Service<
     ) => Effect.Effect<Authorization.Authorization, SignerRejected | SignerError>;
   }
 >()("@ethect/core/Signer/Authorizer") {}
+
+/**
+ * Service: what signs 32 bytes as they are: a local key, a KMS. A contract that checks the signature of a
+ * hash needs it, as a smart account that hashes its operations its own way. No wallet gives it:
+ * a wallet signs what it can show, a message or typed data.
+ */
+export class Digests extends Context.Service<
+  Digests,
+  {
+    readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
+    /** The signature of `digest`, `r ‖ s ‖ v` in 65 bytes. */
+    readonly signDigest: (
+      account: Address.Address,
+      digest: Hash.Hash,
+    ) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
+  }
+>()("@ethect/core/Signer/Digests") {}
 
 /** The two services of a signer that signs and sends, built together. */
 export interface Both {

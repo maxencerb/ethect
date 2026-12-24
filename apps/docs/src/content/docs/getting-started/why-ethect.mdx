@@ -84,11 +84,12 @@ else is installed with it.
 | Passkey wallet | `@ethect/core/coinbase` | [`CoinbaseWallet`](/reference/coinbase/), [`Popup`](/reference/coinbase/popup/): Coinbase's passkey wallet, in a popup |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
 | OP Stack | `@ethect/core/op-stack` | [`Deposit`](/reference/op-stack/deposit/), [`Withdrawal`](/reference/op-stack/withdrawal/), [`Fee`](/reference/op-stack/fee/), for Base, OP Mainnet, Unichain and others |
+| Smart accounts | `@ethect/core/erc4337` | [`SmartAccount`](/reference/erc4337/smart-account/), [`Bundler`](/reference/erc4337/bundler/), [`Paymaster`](/reference/erc4337/paymaster/), [`Passkey`](/reference/erc4337/passkey/) |
 | Safe accounts | `@ethect/core/safe` | [`Safe`](/reference/safe/), to send from one, [`SafeQueue`](/reference/safe/queue/), where its owners find what waits, and [`SafeApp`](/reference/safe/app/), for an app opened inside Safe\{Wallet} |
 | Sign in with Ethereum | `@ethect/core/siwe` | [`Siwe`](/reference/siwe/), for the browser and for the server, and [`Recap`](/reference/siwe/recap/) |
-| JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
-| Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) and its [`Relay`](/walletconnect/relay/): a package of its own, with no part of the WalletConnect SDK |
-| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/) |
+| JSON-RPC | `@ethect/core/rpc` | 170 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
+| Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) for an app, [`Wallet`](/walletconnect/wallet/) for a wallet, and the [`Relay`](/walletconnect/relay/) between them: a package of its own, with no part of the WalletConnect SDK |
+| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
 | Experimental | `@ethect/core/experimental` | [frame transactions](/guides/frame-transactions/), which no mainnet runs yet |
 
 Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
@@ -104,7 +105,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | connectors for the SDK of a wallet | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | blob transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
-| ERC-4337 accounts, ZKsync extensions, and messages between two chains of the OP Stack | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
+| ZKsync extensions, and messages between two chains of the OP Stack | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 
 ## Compared to viem
 

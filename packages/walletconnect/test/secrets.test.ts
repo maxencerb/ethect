@@ -7,10 +7,16 @@ import { Effect, Fiber, Layer, Logger, Redacted, References, Tracer } from "effe
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
+import * as Signer from "@ethect/core/Signer";
+import * as Tx from "@ethect/core/Tx";
 import { Relay } from "../src/relay.ts";
+import { Wallet } from "../src/wallet.ts";
 import { chains, start, store } from "./harness/app.ts";
 import { memory, requested } from "./harness/ask.ts";
+import * as Dapp from "./harness/dapp.ts";
 import * as LiveRelay from "./harness/liveRelay.ts";
+import * as Phone from "./harness/phone.ts";
+import { scripted } from "./harness/signing.ts";
 import { approving, scan } from "./harness/wallet.ts";
 
 /** Everything a program says of itself: what it logs, at every level, and its spans. */
@@ -50,6 +56,18 @@ const watching = () => {
   };
 };
 
+/** Checks that a text holds none of the secrets, in hex or as the bytes they are. */
+const hidden = (everything: string, secrets: ReadonlyArray<string>) => {
+  for (const secret of secrets) {
+    assert.notInclude(everything, secret);
+    const bytes = [...Buffer.from(secret, "hex")];
+    if (bytes.length === 32) {
+      assert.notInclude(everything, bytes.slice(0, 8).join(","));
+      assert.notInclude(everything, bytes.slice(0, 8).join(", "));
+    }
+  }
+};
+
 describe("secrets", () => {
   it.effect("are in nothing a program says of itself", () =>
     Effect.gen(function* () {
@@ -72,7 +90,7 @@ describe("secrets", () => {
       yield* Effect.gen(function* () {
         const relay = yield* relayOf(own);
         const service = yield* start(relay, own);
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         secrets.push(/symKey=(\w+)/.exec(uri)![1]!);
         const phone = yield* relayOf(theirs);
         const wallet = yield* (yield* scan(phone, uri)).approve({
@@ -105,10 +123,10 @@ describe("secrets", () => {
         live.refusal = "Project not found";
         yield* TestClock.adjust("1 second");
         note(yield* Effect.exit(requested(session, { method: "personal_sign", params: [] })));
-        note(yield* Effect.exit(service.connect({ chains })));
+        note(yield* Effect.exit(service.connect()));
         live.refusal = undefined;
         live.unreachable = true;
-        const failing = yield* Effect.forkChild(Effect.exit(service.connect({ chains })));
+        const failing = yield* Effect.forkChild(Effect.exit(service.connect()));
         yield* Effect.yieldNow;
         yield* TestClock.adjust("6 minutes");
         note(yield* Fiber.join(failing));
@@ -135,11 +153,11 @@ describe("secrets", () => {
       yield* Effect.gen(function* () {
         const relay = yield* memory;
         const service = yield* start(relay, leaking);
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
         note(yield* Effect.exit(approval));
         const failing = yield* start(yield* relayOf(leaking), leaking);
-        note(yield* Effect.exit(failing.connect({ chains })));
+        note(yield* Effect.exit(failing.connect()));
       }).pipe(Effect.provide(layer));
       for (const text of written) {
         // the identity, or the keys of a record: its topic is public
@@ -156,14 +174,81 @@ describe("secrets", () => {
       const everything = said.join("\n");
       assert.include(everything, "wc_sessionRequest");
       assert.include(everything, "cannot be reached");
-      for (const secret of secrets) {
-        assert.notInclude(everything, secret);
-        const bytes = [...Buffer.from(secret, "hex")];
-        if (bytes.length === 32) {
-          assert.notInclude(everything, bytes.slice(0, 8).join(","));
-          assert.notInclude(everything, bytes.slice(0, 8).join(", "));
+      hidden(everything, secrets);
+    }),
+  );
+
+  it.effect("are in nothing a wallet says of itself, nor what it tells an app of its node", () =>
+    Effect.gen(function* () {
+      const { layer, note, said, spans } = watching();
+      const live = yield* LiveRelay.make;
+      const own = yield* store;
+      const theirs = yield* store;
+      const secrets: Array<string> = ["marker"];
+      const relayOf = (kept: KeyValueStore.KeyValueStore) =>
+        Effect.map(
+          Layer.build(
+            Relay.webSocket({ url: "wss://relay.example.com" }).pipe(
+              Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
+            ),
+          ),
+          (context) => Effect.runSync(Effect.provide(Relay.Relay, context)),
+        );
+      yield* Effect.gen(function* () {
+        const wallet = yield* Phone.open(yield* relayOf(own), own);
+        const { settle, uri } = yield* Dapp.show(yield* relayOf(theirs));
+        secrets.push(/symKey=(\w+)/.exec(uri)![1]!);
+        note(yield* Effect.exit(wallet.pair(uri.replace(/.$/, "z"))));
+        yield* wallet.pair(uri);
+        const proposal = yield* Phone.next(wallet.proposals);
+        note(proposal);
+        const settling = yield* Effect.forkChild(settle());
+        note(yield* proposal.approve({ chains, accounts: [Phone.alice] }));
+        const app = yield* Fiber.join(settling);
+
+        // a node whose URL holds a key, and that does not answer
+        const { layer: signer } = scripted({
+          submit: () =>
+            Effect.fail(
+              new Tx.Lost({
+                reason: "unanswered",
+                receipts: [],
+                cause: new Signer.Error({
+                  reason: "Disconnected",
+                  message: "https://rpc.example.com/v2/marker did not answer",
+                }),
+              }),
+            ),
+        });
+        const asking = yield* app.ask("eth_sendTransaction", [{ to: Phone.bob }]);
+        const request = yield* Phone.next(wallet.requests);
+        note(request);
+        yield* Wallet.answer(request).pipe(
+          Effect.provide(signer),
+          Effect.provideService(Wallet.Wallet, wallet),
+        );
+        note(yield* Effect.exit(asking));
+
+        for (const name of yield* Effect.orDie(own.keys)) {
+          const text = (yield* Effect.orDie(own.get(name)))!;
+          const key: unknown = name === "walletconnect/relay" ? text : JSON.parse(text).key;
+          if (typeof key === "string") secrets.push(key);
         }
-      }
+        live.unreachable = true;
+        live.drop();
+        const failing = yield* Effect.forkChild(Effect.exit(request.session.extend));
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("6 minutes");
+        note(yield* Fiber.join(failing));
+      }).pipe(Effect.withSpan("wallet"), Effect.provide(layer));
+
+      for (const span of spans) note(span);
+      const everything = said.join("\n");
+      // the marker, the code, the identity and the session
+      assert.lengthOf(secrets, 4);
+      assert.include(everything, "wc_sessionRequest");
+      assert.include(everything, "It may have been sent");
+      hidden(everything, secrets);
     }),
   );
 });

@@ -1,0 +1,60 @@
+---
+title: The methods of a paymaster service (PaymasterRpc)
+description: What a paymaster service serves (ERC-7677). The fields that say it pays for a user operation, before and after its gas is estimated.
+---
+
+What a paymaster service serves ([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)): the
+fields that say it pays for a user operation. To have your users sponsored you need neither of
+them: [`Paymaster.layer`](/reference/erc4337/paymaster/#layer) asks both.
+
+```ts {9-11}
+import type { Address } from "@ethect/core";
+import { PaymasterRpc, type UserOperation } from "@ethect/core/rpc";
+
+// on a transport to the service
+const wouldPay = (
+  operation: UserOperation.Unsigned,
+  entryPoint: Address.Address,
+) =>
+  PaymasterRpc.getPaymasterStubData(operation, entryPoint, 8453, {
+    policyId: "example",
+  });
+// { paymaster: "0x…", paymasterData: "0x…", sponsor: { name: "Test dapp" } }
+```
+
+A service is reached with a transport of its own:
+[`Transport.bare(chain)`](/reference/transport/layer/) with its URL.
+
+## Methods
+
+| Method | JSON-RPC | Returns | Description |
+| --- | --- | --- | --- |
+| [`getPaymasterStubData`](#getpaymasterstubdata) | `pm_getPaymasterStubData` | `PaymasterData.Stub` | The fields to estimate the gas with. |
+| [`getPaymasterData`](#getpaymasterdata) | `pm_getPaymasterData` | `PaymasterData.PaymasterData` | The fields to send with. |
+
+The types are those of [`PaymasterData`](/rpc/types/paymaster-data/).
+
+## getPaymasterStubData
+
+The fields to estimate the gas of an operation with. They are of the length of the real ones. A
+service that does not pay for the operation says so here.
+
+- **JSON-RPC:** `pm_getPaymasterStubData`
+- **Parameters:** `operation` (`UserOperation.Unsigned`), `entryPoint` (`Address`), `chainId`
+  (`number`), `context` (an object of JSON values, `{}` for none).
+- **Returns:** `PaymasterData.Stub`. With `isFinal: true` they are the real ones, and
+  `getPaymasterData` is not needed.
+
+## getPaymasterData
+
+The fields to send an operation with. The service signs what it is shown: the gas and the fees
+cannot change after it.
+
+- **JSON-RPC:** `pm_getPaymasterData`
+- **Parameters:** the same four.
+- **Returns:** `PaymasterData.PaymasterData`.
+
+## Errors
+
+The three [errors](/reference/errors/) every method can fail with. A service that refuses
+answers with an `RpcError`. The standard names no code for it: read its message.
