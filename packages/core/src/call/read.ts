@@ -69,13 +69,13 @@ export const requestOf: (
     return fromCall(requestFrom(call, given === undefined ? said : merge(said, given)), call);
   });
 
-/** The request of a call, under options already merged. */
 /** Whether `gas` or an override changes a read: it is sent alone, and past the cache. */
 const changed = (options: ReadOptions) =>
   options.gas !== undefined ||
   options.stateOverride !== undefined ||
   options.blockOverride !== undefined;
 
+/** The request of a call, under options already merged. */
 const requestFrom = (call: Internal.Any, options: ReadOptions) =>
   Result.map(Internal.encode(call), ({ to, data }): Request => {
     const { from, gas, stateOverride, blockOverride } = options;
