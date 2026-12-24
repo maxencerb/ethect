@@ -176,7 +176,8 @@ export declare namespace Handle {
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
    * reverted with, without what the code that ran the batch puts around it: `"0x"` for a revert
-   * with no data. What is not known is absent.
+   * with no data. What is not known is absent. One of the two is needed when the transactions
+   * succeeded and the calls did not, as a user operation does: the chain is believed otherwise.
    *
    * `"dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer

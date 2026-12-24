@@ -20,6 +20,7 @@
  *   lost, or waits behind one that is
  *   lost
  *
+ * one reverted, or was dropped           the blocks that say so are looked at once more: proof.ts
  * in the end                             the signers of this program are told what became of each:
  *                                        what is not mined is not theirs to send again
  *                                                                     signer/local/counter.ts
@@ -31,6 +32,7 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped, TxLost } from "../errors.ts";
 import { type Confirmations, deepEnough, type Depth, isDeep, reachOf } from "./depth.ts";
+import { proven } from "./proof.ts";
 import * as Receipts from "./receipts.ts";
 import { shared } from "./shared.ts";
 import { advance, type Followed } from "./standing.ts";
@@ -104,7 +106,9 @@ const atHead = Effect.fnUntraced(function* (
   const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
     concurrency: "unbounded",
   });
-  return [{ txs: next, breaks: now }, isOver(next) ? [next] : []] as const;
+  if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
+  const over = yield* proven(next, waited);
+  return [{ txs: over, breaks: now }, over === next ? [next] : []] as const;
 });
 
 /** With no new head for that long, a wait looks once more. Longer than the slots of Ethereum. */
@@ -154,13 +158,13 @@ const followed = Effect.fnUntraced(function* (
   // One is in no block yet: the heads say when. What was read stands at the first of them.
   if (receipts.length < asked.length) return yield* watched(asked, confirmations);
   const reach = yield* reachOf(confirmations);
-  if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) {
-    return asked.map((tx) => ({ ...tx, settled: true }));
-  }
+  const isOver = receipts.every((receipt) => isDeep(confirmations, receipt, reach));
+  const over = isOver ? yield* proven(asked, 0) : asked;
+  if (isOver && over === asked) return asked.map((tx) => ({ ...tx, settled: true }));
   // Not deep enough: the heads say when. The receipts are held as any that was read at an
   // earlier head, and each is asked for once more at the head that makes it deep enough.
   return yield* watched(
-    asked.map((tx) => ({ ...tx, fresh: false })),
+    over.map((tx) => ({ ...tx, fresh: false })),
     confirmations,
   );
 });

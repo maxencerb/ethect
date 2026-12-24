@@ -133,7 +133,7 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | --- | --- | --- | --- |
 | `Tx.submit` | a signer estimates, and a call would revert | its index, when the signer says it, as a local key does, or when there is one call | empty |
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
-| `Tx.wait`, on a handle | its signer says that it reverted | the index its signer gives. A wallet gives none | every receipt of the wait |
+| `Tx.wait`, on a handle | one of its transactions reverted, or its signer says which call did, or with what | the index its signer gives. A wallet gives none | every receipt of the wait |
 | `Tx.wait`, on a hash | the transaction is in a block, reverted | none | its receipt |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
 | `Tx.send` | `Tx.submit` or `Tx.wait` fails so, for one of the signatures | its index among the calls sent, when it is known | those of the signatures before, then the above |
@@ -263,7 +263,7 @@ their wallet, and sign again when they say so.
 | --- | --- |
 | `"unknownTransaction"` | the node never heard of the hash, or forgot it, for two minutes and three blocks |
 | `"nonceTaken"` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other |
-| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it |
+| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes |
 
 ```text
 The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be

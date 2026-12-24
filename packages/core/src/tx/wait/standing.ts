@@ -78,6 +78,8 @@ export interface Followed {
   readonly taken?: Sign | undefined;
   /** What would settle it, and could not be read. `inBlock`: its receipt, the node having its block. */
   readonly unread?: { readonly sign: Sign; readonly inBlock: boolean } | undefined;
+  /** The looks in a row at which the chain did not have the block of its receipt: `proof.ts`. */
+  readonly misplaced?: Sign | undefined;
   /** How long the wait had gone on when the node last knew it, in milliseconds. */
   readonly heard?: number;
   /** The last block its nonce was seen free at. */
@@ -108,8 +110,8 @@ const nothing = (from: Address.Address): Content => ({
 
 /** Whether two transactions of an account do the same. Not known when one may carry more than it says. */
 const compare = (one: Content, other: Content): "same" | "other" | "unknown" => {
-  if (one.hash !== other.hash) return "other";
-  return one.whole && other.whole ? "same" : "unknown";
+  if (!(one.whole && other.whole)) return "unknown";
+  return one.hash === other.hash ? "same" : "other";
 };
 
 /** One look at a transaction: where it stands at this head. */
@@ -131,7 +133,8 @@ export const advance = Effect.fnUntraced(function* (
     const concluded = look.moved ? { lost: undefined, unread: undefined } : {};
     return yield* missing({ ...tx, ...concluded, fresh }, look, deep);
   }
-  const mined: Followed = { hash, sent, receipt, instead, heard: look.waited };
+  const { misplaced } = tx;
+  const mined: Followed = { hash, sent, receipt, instead, heard: look.waited, misplaced };
   if (!(yield* deep(receipt, look.head))) return mined;
   // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken it.
   const still = held === undefined || fresh ? receipt : yield* Receipts.of(hash);
@@ -156,11 +159,11 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
   // Its receipt was not asked for at this head: nothing says this block does not hold it.
   if (sent === undefined)
     return unheard({ ...tx, absentAt: tx.fresh ? undefined : head.hash }, look);
-  const count = yield* once(
-    head,
-    `count:${sent.from}`,
-    ask(getTransactionCount(sent.from, "latest")),
-  );
+  const latest = ask(getTransactionCount(sent.from, "latest"));
+  // No head came since the last look: what was answered then is not asked of the others, but anew.
+  const count = yield* tx.absentAt === head.hash
+    ? latest
+    : once(head, `count:${sent.from}`, latest);
   if (count > sent.nonce) {
     return yield* tx.fresh ? again : outrun({ ...tx, sent }, look, deep);
   }
@@ -182,7 +185,7 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
 /** The node has neither the transaction nor its receipt. It may not have heard of it yet. */
 const unheard = (tx: Followed, { waited }: Look): Followed => {
   const { hash, sent, absentAt, since, behind, heard = 0 } = tx;
-  const forgotten = seen(tx.forgotten, waited, heard);
+  const forgotten = seen(tx.forgotten, waited);
   return {
     hash,
     sent,
