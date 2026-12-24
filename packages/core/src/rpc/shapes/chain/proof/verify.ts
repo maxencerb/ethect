@@ -16,7 +16,7 @@ import type * as Hash from "../../../../primitives/Hash.ts";
 import * as Hex from "../../../../primitives/Hex.ts";
 import { quoted } from "../../../../internal/quoted.ts";
 import type { Proof } from "../Proof.ts";
-import { ProofInvalid } from "./errors.ts";
+import { LIE, ProofInvalid, slotInvalid } from "./errors.ts";
 
 /** The hash of no code. */
 const NO_CODE = "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470";
@@ -57,8 +57,17 @@ const accountOf = (leaf: Uint8Array): Account | undefined => {
 
 const FIELDS = ["balance", "nonce", "codeHash", "storageHash"] as const;
 
-/** What to do when a node says something else than its own proof. */
-const LIE = "Do not trust this answer, and ask another node";
+/** Whether a leaf holds what the node wrote. A number may be a `number` or a `bigint`. */
+const same = (held: bigint | string, written: unknown): boolean =>
+  typeof held === "string"
+    ? held === String(written).toLowerCase()
+    : written === held || (Number.isSafeInteger(written) && BigInt(written as number) === held);
+
+/** What the node wrote, for a message. The digits of a number with no end take seconds to write. */
+const shown = (written: unknown): string =>
+  typeof written === "bigint" && BigInt.asUintN(256, written) !== written
+    ? "of more than 32 bytes"
+    : quoted(written);
 
 /** What does not hold in a proof, if anything. */
 const invalid = (proof: Proof, stateRoot: Hash.Hash): ProofInvalid | undefined => {
@@ -66,14 +75,19 @@ const invalid = (proof: Proof, stateRoot: Hash.Hash): ProofInvalid | undefined =
   const account = (why: string, then = LIE) =>
     new ProofInvalid({
       part: "account",
-      message: `The proof of the account ${address} does not hold: ${why}. ${then}`,
+      message: `The proof of the account ${quoted(address)} does not hold: ${why}. ${then}`,
     });
 
-  const found = Trie.walk(stateRoot, Bytes.fromDigits(address, 2), accountProof);
+  const bytes = Bytes.sized(address, 20);
+  if (bytes === undefined) return account("an address is 20 bytes of hex");
+  const found = Trie.walk(stateRoot, bytes, accountProof);
   if (Result.isFailure(found)) {
     const { why, otherRoot } = found.failure;
     return otherRoot
-      ? account(why, "Ask for the proof at the block that has this state root")
+      ? account(
+          why,
+          "Ask for the proof at the block that has this state root, and check that this is a `stateRoot`",
+        )
       : account(why);
   }
   const { value: leaf } = found.success;
@@ -83,27 +97,22 @@ const invalid = (proof: Proof, stateRoot: Hash.Hash): ProofInvalid | undefined =
     const written = proof[field];
     // Scroll writes no `codeHash`: there is nothing to compare
     if (written === undefined) continue;
-    if (!held[field].some((value) => String(value) === String(written).toLowerCase())) {
+    if (!held[field].some((value) => same(value, written))) {
       return account(
-        `the node wrote the ${field} ${quoted(written)}, and it gives ${held[field][0]}`,
+        `the node wrote the ${field} ${shown(written)}, and it gives ${held[field][0]}`,
       );
     }
   }
 
   const [root] = held.storageHash;
   for (const { key, value, proof } of storageProof) {
-    const storage = (why: string) =>
-      new ProofInvalid({
-        part: "storage",
-        key,
-        message: `The proof of the slot ${quoted(key)} of ${address} does not hold: ${why}. ${LIE}`,
-      });
-    if (key.length > 66) return storage("a slot has at most 32 bytes");
+    const storage = (why: string) => slotInvalid(address, key, why);
+    if (!Hex.isHex(key) || key.length > 66) return storage("a slot is at most 32 bytes of hex");
     const slot = Trie.slot(root, Bytes.fromDigits(key.slice(2).padStart(64, "0")), proof);
     if (Result.isFailure(slot)) return storage(slot.failure.why);
     const held = slot.success.value ?? 0n;
     if (held !== value)
-      return storage(`the node wrote the value ${quoted(value)}, and it gives ${held}`);
+      return storage(`the node wrote the value ${shown(value)}, and it gives ${held}`);
   }
   return undefined;
 };

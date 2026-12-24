@@ -1,11 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
 import {
+  concat,
   createPublicClient,
   custom,
   encodeAbiParameters,
+  type Hex,
   keccak256,
   parseAbiParameters,
+  toHex,
 } from "viem";
 import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
@@ -13,9 +16,10 @@ import { Address, type Hash, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
 import { lastBlockAt } from "../../src/op-stack/withdrawal/blocks.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
+import * as Rlp from "../../src/crypto/Rlp.ts";
 import * as Trie from "../../src/crypto/Trie.ts";
 import * as MockChain from "../harness/mockChain.ts";
-import { pathOf, trie } from "../harness/trie.ts";
+import { packed, pathOf, trie } from "../harness/trie.ts";
 
 const withdrawal: Withdrawal.Withdrawal = {
   chainId: 8453,
@@ -203,6 +207,46 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
       const found = Result.getOrThrow(Trie.slot(root, Bytes.fromDigits(key, 2), proof));
       assert.deepStrictEqual(built.withdrawalProof, found.nodes);
       assert.strictEqual(found.value, 1n);
+    }),
+  );
+
+  // the portal reads each node from its own entry: without this one, the transaction fails
+  it.effect.each([20, 21])("is an entry of its own in the call that proves: %s digits", (shared) =>
+    Effect.gen(function* () {
+      const key = getWithdrawalHashStorageSlot({ withdrawalHash: withdrawal.hash });
+      const { root, prove } = trieOf(pathOf(key), shared);
+      const proof = prove(pathOf(key));
+      const chain = MockChain.make({ length: 3, chainId: 8453 });
+      const { hash } = chain.wireAt(1);
+      const answer = {
+        address: "0x4200000000000000000000000000000000000016",
+        balance: "0x0",
+        nonce: "0x1",
+        codeHash: hash,
+        storageHash: root,
+        accountProof: [],
+        storageProof: [{ key, value: "0x1", proof }],
+      };
+      // the version of the root that is claimed, and the state root of each block of the mock
+      const zeros = `0x${"00".repeat(32)}` as const;
+      const game: Withdrawal.Game = {
+        index: 5n,
+        address: withdrawal.sender,
+        type: 0,
+        root: keccak256(concat([zeros, zeros, root, hash] as Array<Hex>)) as Hash.Hash,
+        at: { _tag: "Block", number: 1n },
+      };
+      const call = yield* Withdrawal.prove(withdrawal, [game]).pipe(
+        Effect.provideService(Transport.Transport, {
+          request: (method, params) =>
+            method === "eth_getProof"
+              ? Effect.succeed(answer)
+              : chain.transport.request(method, params),
+        }),
+      );
+      const leaf = Rlp.encode([packed(pathOf(key).slice(shared + 1), true), Uint8Array.of(1)]);
+      assert.isBelow(leaf.length, 32);
+      assert.deepStrictEqual(call.data.args.at(-1), [...proof, toHex(leaf)]);
     }),
   );
 });

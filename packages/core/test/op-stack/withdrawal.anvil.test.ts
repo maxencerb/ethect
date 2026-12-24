@@ -487,7 +487,21 @@ recorded(
     const cut = yield* Effect.flip(
       Withdrawal.prove(withdrawal, [game]).pipe(short, Transport.on(base)),
     );
-    assert.strictEqual(cut._tag, "WithdrawalNoGame");
+    assert(cut._tag === "ProofInvalid");
+    assert.strictEqual(cut.part, "storage");
+    assert.include(cut.message, "does not hold: it stops before its end");
+    // it is said whatever the other games fail with, and stops nothing when one of them is right
+    const elsewhere = { ...game, at: { _tag: "Block", number: 1n } as const };
+    for (const games of [
+      [game, lie],
+      [game, elsewhere],
+      [elsewhere, game],
+    ] as const) {
+      const said = yield* Effect.flip(
+        Withdrawal.prove(withdrawal, games).pipe(short, Transport.on(base)),
+      );
+      assert.strictEqual(said._tag, "ProofInvalid");
+    }
 
     // the proof is what counts, and not the value that is written beside it
     const call = yield* Withdrawal.prove(withdrawal, [game]).pipe(Transport.on(base));

@@ -9,7 +9,9 @@
  *   the state there           eth_getBlockByNumber, eth_getProof of the slot of the withdrawal
  *     another root            the game claims a state that is not: the next one
  *     the node has it not     too old or too new for this node: the next one
- * none                        → the failure of the node if one had one, else WithdrawalNoGame
+ *     its proof does not hold the node lies, or is broken: the next one
+ * none                        → ProofInvalid if a proof did not hold, else the failure of the
+ *                               node if it had one, else WithdrawalNoGame
  * ```
  */
 import { Effect, Result } from "effect";
@@ -22,6 +24,7 @@ import * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { getProof } from "../../rpc/namespaces/eth/state.ts";
+import { type ProofInvalid, slotInvalid } from "../../rpc/shapes/chain/proof/errors.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import { type ProveError, proveWithdrawalTransaction } from "../OptimismPortal.ts";
@@ -71,11 +74,10 @@ const attempt = Effect.fnUntraced(function* (withdrawal: Withdrawal, { at, index
   if (claimed !== root || stored === undefined) return undefined;
   // what the proof holds is read, and not what the node wrote beside it. The portal reads the same
   // nodes, with those that are inside of another one as entries of their own: as they are given here
-  const found = Result.getOrUndefined(
-    Trie.slot(proof.storageHash, Bytes.fromDigits(slot, 2), stored.proof),
-  );
-  if (found?.value !== 1n) return undefined;
-  return proveWithdrawalTransaction(withdrawal, index, state, found.nodes).at(portal);
+  const found = Trie.slot(proof.storageHash, Bytes.fromDigits(slot, 2), stored.proof);
+  if (Result.isFailure(found)) return yield* slotInvalid(MESSAGE_PASSER, slot, found.failure.why);
+  if (found.success.value !== 1n) return undefined;
+  return proveWithdrawalTransaction(withdrawal, index, state, found.success.nodes).at(portal);
 });
 
 export const prove: (
@@ -83,15 +85,17 @@ export const prove: (
   games: readonly [Game, ...Array<Game>],
 ) => Effect.Effect<
   Call.Write<void, ProveError>,
-  WithdrawalNoGame | TransportUnknownChain | Error,
+  WithdrawalNoGame | ProofInvalid | TransportUnknownChain | Error,
   Transport
 > = Effect.fnUntraced(function* (withdrawal, games) {
   yield* onChain(withdrawal.chainId, "The withdrawal", "build its proof");
-  let failure: Error | undefined;
+  let failure: ProofInvalid | Error | undefined;
   for (const game of games) {
     const tried = yield* Effect.result(attempt(withdrawal, game));
-    if (Result.isFailure(tried)) failure = tried.failure;
-    else if (tried.success !== undefined) return tried.success;
+    if (Result.isSuccess(tried)) {
+      if (tried.success !== undefined) return tried.success;
+      // a proof that does not hold is said first: a newer game changes nothing to it
+    } else if (failure?._tag !== "ProofInvalid") failure = tried.failure;
   }
   return yield* Effect.fail(
     failure ?? new WithdrawalNoGame({ withdrawal: withdrawal.hash, games }),

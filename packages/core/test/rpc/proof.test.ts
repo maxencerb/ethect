@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Schema, Tracer } from "effect";
 import { readFileSync } from "node:fs";
 import { Address, CodecError, type Hash, type Hex, Transport } from "../../src/index.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
@@ -70,6 +70,7 @@ const broken = (nodes: ReadonlyArray<Hex.Hex>, stranger: Hex.Hex) => [
     nodes.with(index, stranger),
     nodes.with(index, node.slice(0, -1) as Hex.Hex),
     nodes.with(index, `${node}00`),
+    nodes.with(index, `${node}0`),
     ...[2, 3, node.length >> 1, node.length - 1].map((at) => nodes.with(index, flipped(node, at))),
   ]),
   [...nodes, stranger],
@@ -107,6 +108,41 @@ describe("Proof.verify", () => {
       }
     }
     assert.isAbove(count, 3_000);
+  });
+
+  it("checks every slot, and names the one that does not hold", () => {
+    const proof = getProof(addressOf(3), [0n, 2n, 4n]);
+    const slots = proof.storageProof;
+    assert.isTrue(slots.every(({ value, proof }) => value > 0n && proof.length > 0));
+    for (const [index, slot] of slots.entries()) {
+      for (const lie of [{ value: slot.value + 1n }, { proof: slot.proof.slice(0, -1) }]) {
+        const storageProof = slots.with(index, { ...slot, ...lie });
+        const { part, key } = refusal({ ...proof, storageProof });
+        assert.deepStrictEqual([part, key], ["storage", slot.key]);
+      }
+    }
+  });
+
+  it("refuses an address or a slot that is no hex, or of another size", () => {
+    const proof = proofs[1]!;
+    const { address } = proof;
+    for (const other of [
+      `${address}0`,
+      `${address}00`,
+      address.slice(0, -1),
+      `${address.slice(0, -1)}g`,
+    ]) {
+      const failure = refusal({ ...proof, address: other as Address.Address });
+      assert.strictEqual(failure.part, "account");
+      assert.include(failure.message, "an address is 20 bytes of hex");
+    }
+    const [slot] = proof.storageProof;
+    assert.strictEqual(slot!.key, wordOf(0n));
+    for (const other of [`${wordOf(0n).slice(0, -1)}g`, "0xzz", "0x-0", "0", ""]) {
+      const failure = refusal({ ...proof, storageProof: [{ ...slot!, key: other as Hex.Hex }] });
+      assert.deepStrictEqual([failure.part, failure.key], ["storage", other]);
+      assert.include(failure.message, "at most 32 bytes of hex");
+    }
   });
 
   it("refuses each field that is not what the leaf holds", () => {
@@ -193,6 +229,7 @@ describe("Proof.verify", () => {
     assert.include(refusal(short(`0x${"0".repeat(65)}`)).message, "at most 32 bytes");
     // zeros are for an account that is absent only
     assert.strictEqual(refusal({ ...proofs[0]!, storageHash: wordOf(0n) }).part, "account");
+    assert.strictEqual(refusal({ ...proofs[0]!, codeHash: wordOf(0n) }).part, "account");
   });
 
   it("says what to do, and quotes no more than the start of what it was given", () => {
@@ -200,7 +237,7 @@ describe("Proof.verify", () => {
     const elsewhere = refusal(proof, wordOf(5n) as Hash.Hash);
     assert.strictEqual(
       elsewhere.message,
-      `The proof of the account ${proof.address} does not hold: it does not start at the root ${wordOf(5n)}. Ask for the proof at the block that has this state root`,
+      `The proof of the account ${proof.address} does not hold: it does not start at the root ${wordOf(5n)}. Ask for the proof at the block that has this state root, and check that this is a \`stateRoot\``,
     );
     assert.strictEqual(
       refusal({ ...proof, nonce: 9 }).message,
@@ -208,7 +245,17 @@ describe("Proof.verify", () => {
     );
     const long = { ...proof.storageProof[0]!, key: `0x${"1".repeat(100_000)}` as Hex.Hex };
     assert.isBelow(refusal({ ...proof, storageProof: [long] }).message.length, 400);
-    assert.isBelow(refusal({ ...proof, balance: 10n ** 9_000n }).message.length, 400);
+    // the digits of these would take seconds to write
+    const endless = 1n << 50_000_000n;
+    for (const lie of [endless, -endless, 1n << 256n, -1n]) {
+      assert.include(refusal({ ...proof, balance: lie }).message, "wrote the balance of more than");
+      const [slot] = proof.storageProof;
+      const { message } = refusal({ ...proof, storageProof: [{ ...slot!, value: lie }] });
+      assert.include(message, "wrote the value of more than 32 bytes, and it gives 1");
+    }
+    for (const nonce of [1.5, Number.NaN, 2 ** 60]) {
+      assert.include(refusal({ ...proof, nonce }).message, `wrote the nonce ${nonce}, and`);
+    }
   });
 
   const [alone] = [addressOf(1)];
@@ -251,41 +298,125 @@ describe("Eth.getProof", () => {
       }),
     );
   const [slot] = wire.storageProof;
+  const at = (key: string, value = "0x0") => ({ ...slot, key, value });
 
-  it.effect("takes the slots however they are written", () =>
+  it("is the method, with its schemas", () => {
+    assert.strictEqual(Eth.getProof.method, "eth_getProof");
+    assert.strictEqual(Eth.getProof.result, Proof.schema);
+    const params = Schema.encodeSync(Eth.getProof.params)([proof.address, ["0x1"], "latest"]);
+    assert.deepStrictEqual(params, [Address.checksum(proof.address), [one], "latest"]);
+  });
+
+  it.effect("takes the slots however they are written, and gives each in full", () =>
     Effect.gen(function* () {
       const upper = `0x${proof.address.slice(2).toUpperCase()}`;
+      const asking = (answer: object, slots: ReadonlyArray<Hex.Hex>) =>
+        Effect.map(answering(answer, slots), (exit) => {
+          assert(Exit.isSuccess(exit));
+          return exit.value.storageProof.map(({ key, value }) => [key, value]);
+        });
       for (const key of ["0x", "0x0", zero]) {
-        const answer = { address: upper, storageProof: [{ ...slot, key }] };
         for (const own of ["0x", "0x0", zero] as const) {
-          assert.isTrue(Exit.isSuccess(yield* answering(answer, [own])));
+          const given = yield* asking({ address: upper, storageProof: [at(key)] }, [own]);
+          assert.deepStrictEqual(given, [[zero, 0n]]);
         }
       }
-      const twice = { storageProof: [slot, slot] };
-      assert.isTrue(Exit.isSuccess(yield* answering(twice, ["0x0", zero])));
+      const capitals = `0x${"AB".repeat(32)}` as const;
+      for (const key of [capitals, capitals.toLowerCase()]) {
+        const given = yield* asking({ storageProof: [at(key)] }, [capitals]);
+        assert.deepStrictEqual(given, [[`0x${"ab".repeat(32)}`, 0n]]);
+      }
     }),
+  );
+
+  // Besu up to 26.10.0 sorts the slots, writes them short, and gives one that is asked twice once
+  it.effect(
+    "gives one proof for each slot asked, in the order asked, whatever the order sent",
+    () =>
+      Effect.gen(function* () {
+        const cases: ReadonlyArray<
+          readonly [asked: ReadonlyArray<Hex.Hex>, sent: ReadonlyArray<string>]
+        > = [
+          [
+            ["0x2", "0x1"],
+            ["0x01", "0x02"],
+          ],
+          [
+            ["0x8000", "0x10"],
+            ["0x10", "0x8000"],
+          ],
+          [["0x0", "0x0"], ["0x0"]],
+          [
+            ["0x2", "0x1", zero, "0x1"],
+            ["0x00", "0x01", "0x02"],
+          ],
+          [
+            ["0x0", zero],
+            ["0x0", "0x0"],
+          ],
+        ];
+        for (const [asked, sent] of cases) {
+          // the value of a slot is its own number
+          const storageProof = sent.map((key) => at(key, `0x${BigInt(key).toString(16)}`));
+          const exit = yield* answering({ storageProof }, asked);
+          assert(Exit.isSuccess(exit));
+          assert.deepStrictEqual(
+            exit.value.storageProof.map(({ key, value }) => [key, value]),
+            asked.map((key) => [wordOf(BigInt(key)), BigInt(key)]),
+          );
+        }
+      }),
   );
 
   it.effect("refuses an answer about another account or other slots, though its proof holds", () =>
     Effect.gen(function* () {
       const other = Schema.encodeSync(Proof.schema)(getProof(addressOf(1), [0n]));
-      const answers: ReadonlyArray<readonly [object, ReadonlyArray<Hex.Hex>]> = [
-        [other, ["0x0"]],
-        [{ storageProof: [{ ...slot, key: one }] }, ["0x0"]],
-        [{ storageProof: [] }, ["0x0"]],
-        [{ storageProof: [slot, slot] }, ["0x0"]],
-        [{ storageProof: [{ ...slot, key: one }, slot] }, ["0x0", "0x1"]],
-        [{}, []],
+      const long = `0x1${"0".repeat(100_000)}`;
+      const answers: ReadonlyArray<readonly [object, ReadonlyArray<Hex.Hex>, string]> = [
+        [other, ["0x0"], `it is about the account ${addressOf(1)}, and ${proof.address} was asked`],
+        [{ storageProof: [at(one)] }, ["0x0"], `it has the slot ${one}, which was not asked`],
+        [{ storageProof: [slot, at(one)] }, ["0x0"], `it has the slot ${one}, which was not asked`],
+        [{ storageProof: [at(long)] }, ["0x0"], `it has the slot ${long.slice(0, 100)}…, which`],
+        [{ storageProof: [] }, ["0x0"], `it has not the slot ${zero}, which was asked`],
+        [{ storageProof: [slot] }, ["0x0", "0x1"], `it has not the slot ${one}, which was asked`],
+        [{}, [], `it has the slot ${zero}, which was not asked`],
       ];
-      for (const [answer, slots] of answers) {
+      for (const [answer, slots, why] of answers) {
         const exit = yield* answering(answer, slots);
         assert(Exit.isFailure(exit));
-        const error = Cause.squash(exit.cause);
+        const error = Cause.squash(exit.cause) as CodecError.CodecError;
         assert.instanceOf(error, CodecError.CodecError);
-        const { on, method, message } = error as CodecError.CodecError;
+        const { on, method, message, value, cause } = error;
         assert.deepStrictEqual([on, method], ["result", "eth_getProof"]);
-        assert.include(message, "another account, or about other slots");
+        assert.include(message, why);
+        // as every answer that is refused: what the node sent, and why Schema did not take it
+        assert.deepStrictEqual(value, { ...wire, ...answer });
+        assert.isTrue(Schema.isSchemaError(cause));
       }
+    }),
+  );
+
+  it.effect("ends its span as it ends", () =>
+    Effect.gen(function* () {
+      const spans: Array<Tracer.Span> = [];
+      const inner = yield* Effect.tracer;
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = inner.span(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      yield* answering({ storageProof: [] }).pipe(Effect.withTracer(tracer));
+      yield* answering({}).pipe(Effect.withTracer(tracer));
+      const ends = spans.map(({ name, status }) => [
+        name,
+        status._tag === "Ended" && Exit.isSuccess(status.exit),
+      ]);
+      assert.deepStrictEqual(ends, [
+        ["eth_getProof", false],
+        ["eth_getProof", true],
+      ]);
     }),
   );
 });

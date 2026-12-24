@@ -17,7 +17,7 @@ import {
   Withdrawal,
 } from "../../src/op-stack.ts";
 import type { DepositError, FinalizeError, ProveError } from "../../src/op-stack/OptimismPortal.ts";
-import type { Receipt } from "../../src/rpc.ts";
+import type { Proof, Receipt } from "../../src/rpc.ts";
 
 const to = `0x${"a1".repeat(20)}` as Address.Address;
 const withdrawal = {} as Withdrawal.Withdrawal;
@@ -100,7 +100,7 @@ describe("withdrawals", () => {
     expectTypeOf(prove).toEqualTypeOf<
       Effect.Effect<
         Call.Write<void, ProveError>,
-        Withdrawal.NoGame | Transport.UnknownChain | Transport.Error,
+        Withdrawal.NoGame | Proof.Invalid | Transport.UnknownChain | Transport.Error,
         Transport.Transport
       >
     >();
