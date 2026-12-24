@@ -238,7 +238,7 @@ receipt has the same shape whatever sent the transaction.
 | --- | --- |
 | a status from 100 to 199 | `{ _tag: "pending" }` |
 | 200 to 299 | `{ _tag: "included", hashes }`, the transaction hashes of its receipts |
-| 500 to 699, with receipts | `{ _tag: "reverted", hashes }` |
+| 500 to 699, with receipts | `{ _tag: "reverted", hashes }`. A wait fails with `TxReverted` when one of them reverted on your node, and with `TxLost` when none did |
 | 500 to 699, with none | none: it fails with `SignerError` `"UnknownBatch"`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
 | 400 to 499 | the same |
 | another status | none: it fails with `SignerError` `"Unknown"` |

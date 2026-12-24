@@ -16,8 +16,8 @@ export interface Over {
   /** Its nonce, when the wait knows it. */
   readonly nonce?: number | undefined;
   /**
-   * It is in a block, or the same calls with other fees are. Another transaction is, at its nonce.
-   * Or nobody knows.
+   * It is in a block. Or it is over and may be signed again: it reverted there, or another
+   * transaction is at its nonce. Or nobody knows.
    */
   readonly became: "mined" | "outrun" | "lost";
 }
@@ -29,13 +29,16 @@ interface Lookout {
   readonly look: Effect.Effect<void, never, Transport>;
   /** Why the node refused a transaction it has not got, when the last look sent it again. */
   readonly refusal: (hash: Hash.Hash) => RpcError | undefined;
-  readonly over: (over: Over) => void;
+  /** Ends when no look runs. */
+  readonly quiet: Effect.Effect<void>;
+  /** Gives the nonce of the transaction, when it is one of the account. */
+  readonly over: (over: Over) => number | undefined;
 }
 
 /** The lookouts of each transport, by chain and account. Gone with the transport. */
 const lookouts = new WeakMap<Transport["Service"], Map<string, Lookout>>();
 
-/** Leaves the lookout of an account whose transactions went to the node in context. */
+/** Leaves the lookout of an account that sent something through the transport in context. */
 export const leave = (lookout: Lookout): Effect.Effect<void, never, Transport> =>
   Transport.useSync((transport) => {
     const known = lookouts.get(transport) ?? new Map<string, Lookout>();
@@ -73,17 +76,36 @@ export const refusal = (
     return undefined;
   });
 
+/** The lookout of `account`, or all when nobody said who sent a transaction: its hash says whose it is. */
+const of = (account: Address.Address | undefined) =>
+  Effect.map(here, (known) =>
+    known.filter((one) => account === undefined || account === one.account),
+  );
+
+/** Ends when no look runs for an account: what one sent has reached the node. */
+export const quiet = (
+  account: Address.Address | undefined,
+): Effect.Effect<void, never, Transport> =>
+  of(account).pipe(
+    Effect.flatMap((known) =>
+      Effect.forEach(known, (one) => one.quiet, { concurrency: "unbounded", discard: true }),
+    ),
+    Effect.ignore,
+  );
+
 /**
- * Tells the signers of this transport what became of a transaction: the one of `account`, or all
- * when nobody said who sent it. Its hash says whose it was.
+ * Tells the signers of this transport what became of a transaction. Gives its nonce when it is
+ * one of theirs.
  */
 export const tell = (
   over: Over,
   account: Address.Address | undefined,
-): Effect.Effect<void, never, Transport> =>
-  here.pipe(
+): Effect.Effect<number | undefined, never, Transport> =>
+  of(account).pipe(
     Effect.map((known) => {
-      for (const one of known) if (account === undefined || account === one.account) one.over(over);
+      const nonces = known.map((one) => one.over(over));
+      return nonces.find((nonce) => nonce !== undefined);
     }),
-    Effect.ignore,
+    // the node did not say its chain
+    Effect.orElseSucceed(() => undefined),
   );

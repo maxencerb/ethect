@@ -1,5 +1,6 @@
 /** A node a test writes, for what a real one does not do on demand: it counts late, it forgets. */
 import { Effect, Logger } from "effect";
+import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, RpcError, Transport, type Tx } from "../../../src/index.ts";
 import { alice, bob, pay, sent } from "./kit.ts";
@@ -33,6 +34,8 @@ export const pool = () => {
   const state = {
     /** What it counts, when that is not what it has. */
     count: undefined as number | undefined,
+    /** How many it has mined. */
+    mined: 0,
     /** What it refuses, and with which words. */
     refuses: (_raw: Hex.Hex): string | RpcError.RpcError | undefined => undefined,
     /** How long it takes to count, and to answer a transaction: milliseconds. */
@@ -77,7 +80,10 @@ export const pool = () => {
           case "eth_getTransactionByHash":
             return Effect.succeed(null);
           case "eth_getTransactionCount":
-            return late(() => `0x${count().toString(16)}`, state.countsIn);
+            return late(() => {
+              const isLatest = (params as ReadonlyArray<unknown>)[1] === "latest";
+              return `0x${(isLatest ? state.mined : count()).toString(16)}`;
+            }, state.countsIn);
           case "eth_sendRawTransaction":
             return take((params as ReadonlyArray<Hex.Hex>)[0]!);
           case "eth_getBlockByNumber":
@@ -104,7 +110,11 @@ export const pool = () => {
       for (let nonce = 0; has.has(nonce); nonce++) values.push(valueOf(has.get(nonce)!));
       return values;
     },
-    forget: (...nonces: ReadonlyArray<number>) => nonces.forEach((nonce) => has.delete(nonce)),
+    /** Loses what it has, ten seconds later: a signer takes what it just sent to be there. */
+    forget: (...nonces: ReadonlyArray<number>) =>
+      Effect.map(TestClock.adjust("10 seconds"), () => {
+        for (const nonce of nonces) has.delete(nonce);
+      }),
     count: (method: string) => asked.filter((one) => one === method).length,
     /** What an effect asks, in order. */
     asks: <A, E, R>(effect: Effect.Effect<A, E, R>) =>

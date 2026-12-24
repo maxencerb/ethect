@@ -6,7 +6,18 @@ import { Anvil, Eth } from "../../../src/rpc.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import * as Counting from "../../harness/counting.ts";
-import { aheadOfTime, eventually, fees, more, quickly, TEN_SECONDS } from "../../tx/kit.ts";
+import {
+  aheadOfTime,
+  eventually,
+  fees,
+  more,
+  quickly,
+  sendNow,
+  TEN_SECONDS,
+} from "../../tx/kit.ts";
+import { Token } from "../../contract/definitions.ts";
+import * as TokenCode from "../../fixtures/contracts/Token.ts";
+import { deploy } from "../../harness/deploy.ts";
 import { Alice, alice, bob, carol, mined, pay, receipts, sent, submit } from "./kit.ts";
 
 // What a node loses of an account, on a real one: a reorg, a drop, another program on the key.
@@ -59,11 +70,13 @@ const cancelled = (nonce: number) => elsewhere({ to: alice.address, value: 0n, n
 anvil("what the node lost of a local signer", (it) => {
   it.effect("a reorg that loses a transaction: it is sent again, and both are mined", () => {
     const { logs, provide } = logging();
+    const clock = aheadOfTime();
     return Effect.gen(function* () {
       const first = yield* send();
       // the program was told that it is mined, and still wants it
       yield* Tx.wait(first);
       yield* Chain.reorg(1);
+      yield* clock.skip(TEN_SECONDS);
       assert.isNull(yield* Eth.getTransactionReceipt(first.hashes[0]!));
       assert.strictEqual(yield* mined(alice.address), 0);
 
@@ -73,7 +86,7 @@ anvil("what the node lost of a local signer", (it) => {
       yield* Effect.forEach([first, second], receipts);
       assert.strictEqual(yield* mined(alice.address), 2);
       assert.deepStrictEqual(logs, []);
-    }).pipe(provide, Effect.provide(Alice), quickly);
+    }).pipe(provide, clock.provide, Effect.provide(Alice), quickly);
   });
 
   it.effect("a reorg that keeps it: nothing is sent again", () => {
@@ -90,11 +103,13 @@ anvil("what the node lost of a local signer", (it) => {
     }).pipe(provide, Effect.provide(Alice));
   });
 
-  it.effect("one dropped among three: it is sent again, and what waited behind it", () =>
-    Effect.gen(function* () {
+  it.effect("one dropped among three: it is sent again, and what waited behind it", () => {
+    const clock = aheadOfTime();
+    return Effect.gen(function* () {
       yield* Chain.automine(false);
       const pendings = [yield* send(), yield* send(), yield* send()];
       yield* Chain.drop(pendings[1]!.hashes[0]!);
+      yield* clock.skip(TEN_SECONDS);
       pendings.push(yield* send());
       assert.deepStrictEqual(
         pendings.flatMap(({ nonces }) => nonces),
@@ -102,8 +117,8 @@ anvil("what the node lost of a local signer", (it) => {
       );
       yield* Chain.mine();
       yield* Effect.forEach(pendings, receipts);
-    }).pipe(Effect.provide(Alice)),
-  );
+    }).pipe(clock.provide, Effect.provide(Alice));
+  });
 
   it.effect("a reorg while a wait runs: the wait has it sent again, and ends on its receipt", () =>
     Effect.gen(function* () {
@@ -127,12 +142,14 @@ anvil("what the node lost of a local signer", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("one the account cannot pay for now: the send says so, and it is paid later", () =>
-    Effect.gen(function* () {
+  it.effect("one the account cannot pay for now: the send says so, and it is paid later", () => {
+    const clock = aheadOfTime();
+    return Effect.gen(function* () {
       const paid = yield* purse;
       yield* Chain.automine(false);
       const payment = yield* toCarol(10n ** 18n);
       yield* Chain.drop(payment.hashes[0]!);
+      yield* clock.skip(TEN_SECONDS);
       yield* Anvil.setBalance(alice.address, 5n * 10n ** 17n);
       const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
       assert(error._tag === "SignerError");
@@ -149,8 +166,8 @@ anvil("what the node lost of a local signer", (it) => {
       yield* Chain.mine();
       yield* Effect.forEach([payment, next], receipts);
       assert.strictEqual(yield* paid, 10n ** 18n);
-    }).pipe(Effect.provide(Alice)),
-  );
+    }).pipe(clock.provide, Effect.provide(Alice));
+  });
 
   it.effect("a cancellation that was cut short: the payment never comes back", () => {
     let late = false;
@@ -199,30 +216,35 @@ anvil("another program on the key of a local signer", (it) => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect("one of them is dropped: MissingNonce names it, and a send at it frees the rest", () =>
-    Effect.gen(function* () {
-      yield* Chain.automine(false);
-      const first = yield* send();
-      const other = yield* elsewhere();
-      const third = yield* send();
-      assert.deepStrictEqual(third.nonces, [2]);
-      // the node drops what waited behind it too
-      yield* Chain.drop(other);
+  it.effect(
+    "one of them is dropped: MissingNonce names it, and a send at it frees the rest",
+    () => {
+      const clock = aheadOfTime();
+      return Effect.gen(function* () {
+        yield* Chain.automine(false);
+        const first = yield* send();
+        const other = yield* elsewhere();
+        const third = yield* send();
+        assert.deepStrictEqual(third.nonces, [2]);
+        // the node drops what waited behind it too
+        yield* Chain.drop(other);
 
-      const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
-      assert.instanceOf(error, Signer.Error);
-      assert.deepStrictEqual(
-        [(error as Signer.Error).reason, (error as Signer.Error).nonce],
-        ["MissingNonce", 1],
-      );
+        const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
+        assert.instanceOf(error, Signer.Error);
+        assert.deepStrictEqual(
+          [(error as Signer.Error).reason, (error as Signer.Error).nonce],
+          ["MissingNonce", 1],
+        );
 
-      const filled = yield* send({ nonce: 1 });
-      const next = yield* send();
-      assert.deepStrictEqual(next.nonces, [3]);
-      yield* Chain.mine();
-      yield* Effect.forEach([first, filled, third, next], receipts);
-      assert.strictEqual(yield* mined(alice.address), 4);
-    }).pipe(Effect.provide(Alice)),
+        const filled = yield* send({ nonce: 1 });
+        yield* clock.skip(TEN_SECONDS);
+        const next = yield* send();
+        assert.deepStrictEqual(next.nonces, [3]);
+        yield* Chain.mine();
+        yield* Effect.forEach([first, filled, third, next], receipts);
+        assert.strictEqual(yield* mined(alice.address), 4);
+      }).pipe(clock.provide, Effect.provide(Alice));
+    },
   );
 
   it.effect("payments above a missing nonce are all paid, once something is sent at it", () =>
@@ -266,6 +288,7 @@ anvil("another program on the key of a local signer", (it) => {
       const second = yield* toCarol(1000n);
       yield* receipts(second);
       yield* Chain.reorg(Number(yield* Eth.blockNumber()));
+      yield* clock.skip(TEN_SECONDS);
       assert.strictEqual(yield* mined(alice.address), 0);
       const third = yield* send();
       assert.deepStrictEqual([second.nonces, third.nonces], [[1], [2]]);
@@ -308,6 +331,90 @@ anvil("another program on the key of a local signer", (it) => {
   });
 });
 
+/** Mines a block, then moves the clock ahead, until the wait is over. */
+const whileMining = <A, E>(
+  waiting: Fiber.Fiber<A, E>,
+  clock: ReturnType<typeof aheadOfTime>,
+  millis: number,
+) =>
+  Effect.gen(function* () {
+    const later = Effect.andThen(Effect.sleep("30 millis"), clock.skip(millis));
+    const mining = yield* Effect.forkChild(Effect.forever(Effect.andThen(Chain.mine(), later)));
+    const over = yield* Fiber.join(waiting);
+    yield* Fiber.interrupt(mining);
+    return over;
+  });
+
+anvil("a payment that reverted, and is signed again", (it) => {
+  for (const how of ["one more send", "a wait on the second"]) {
+    it.effect(`then a reorg, and ${how}: it is paid once`, () => {
+      const clock = aheadOfTime();
+      return Effect.gen(function* () {
+        const token = yield* deploy(TokenCode);
+        const start = Number(yield* Eth.blockNumber());
+        const transfer = Token(token).transfer(carol.address, 1000n);
+        const options = { fields: { ...fees, gas: 100_000n } };
+        // alice has none yet
+        const error = yield* Effect.flip(Tx.send(transfer, options));
+        assert.strictEqual(error._tag, "TxReverted");
+        const given = { to: token, data: Token.mint(alice.address, 5000n) };
+        yield* sendNow(bob.address, given);
+        const second = yield* Tx.submit(transfer, options);
+        yield* Tx.wait(second);
+        yield* clock.skip(TEN_SECONDS);
+
+        const waiting = yield* Effect.forkChild(
+          how === "one more send" ? Effect.void : Tx.wait(second, { confirmations: 3 }),
+        );
+        yield* Chain.reorg(Number(yield* Eth.blockNumber()) - start);
+        // she has some first, on the new chain
+        yield* sendNow(bob.address, given);
+        // the token was deployed at nonce 0. The one that reverted is not sent again: its nonce is
+        // free, and what this puts there lets the second through
+        if (how === "one more send") yield* send(fees);
+        // the wait has its signer look, more than once
+        const block = Effect.andThen(Chain.mine(), Effect.sleep("100 millis"));
+        yield* Effect.repeat(Effect.andThen(block, clock.skip(TEN_SECONDS)), { times: 4 });
+        yield* cancelled(1);
+        yield* how === "one more send" ? send(fees) : whileMining(waiting, clock, TEN_SECONDS);
+        yield* Effect.repeat(mined(alice.address), { until: (count) => count >= 3 });
+        assert.strictEqual(yield* Token(token).balanceOf(carol.address), 1000n);
+      }).pipe(quickly, clock.provide, Effect.provide(Alice));
+    });
+  }
+});
+
+anvil("a payment a wait lost", (it) => {
+  it.effect("is sent again at the nonce the failure says: paid once, though it came back", () => {
+    const clock = aheadOfTime();
+    return Effect.gen(function* () {
+      const paid = yield* purse;
+      yield* Chain.automine(false);
+      const [hash] = (yield* toCarol(1000n)).hashes;
+      const raw = (yield* Eth.getRawTransactionByHash(hash!))!;
+      yield* Chain.drop(hash!);
+      // the node would refuse it: the account has nothing left
+      const wealth = yield* Eth.getBalance(alice.address, "latest");
+      yield* Anvil.setBalance(alice.address, 100n);
+      const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(hash!)));
+      const error = yield* whileMining(waiting, clock, 20_000);
+      assert.instanceOf(error, Tx.Lost);
+      const { nonce } = error as Tx.Lost;
+      assert.strictEqual(nonce, 0);
+      assert.include(error.message, "send it at its nonce: fields: { nonce: 0 }");
+
+      yield* Anvil.setBalance(alice.address, wealth);
+      yield* Eth.sendRawTransaction(raw);
+      // one of the two is mined, whichever the node keeps
+      const again = yield* toCarol(1000n, { ...more, nonce: nonce! });
+      yield* Chain.mine();
+      yield* receipts(again);
+      assert.isNull(yield* Eth.getTransactionReceipt(hash!));
+      assert.strictEqual(yield* paid, 1000n);
+    }).pipe(quickly, clock.provide, Effect.provide(Alice));
+  });
+});
+
 anvil("a relay that gives up", (it) => {
   it.effect("a wait on the hash is TxLost: signed again, the payment has the same nonce", () => {
     const clock = aheadOfTime();
@@ -322,10 +429,7 @@ anvil("a relay that gives up", (it) => {
       assert.deepStrictEqual(above.nonces, [2]);
 
       const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(given.hashes[0]!)));
-      const later = Effect.andThen(Effect.sleep("30 millis"), clock.skip(20_000));
-      const mining = yield* Effect.forkChild(Effect.forever(Effect.andThen(Chain.mine(), later)));
-      assert.strictEqual((yield* Fiber.join(waiting))._tag, "TxLost");
-      yield* Fiber.interrupt(mining);
+      assert.strictEqual((yield* whileMining(waiting, clock, 20_000))._tag, "TxLost");
       const again = yield* toCarol(1000n);
       assert.deepStrictEqual(again.nonces, [1]);
       yield* receipts(above);

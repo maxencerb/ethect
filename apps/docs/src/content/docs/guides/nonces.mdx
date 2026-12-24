@@ -148,9 +148,9 @@ with yours. A `Tx.wait` does the same while it waits. When the node refuses thos
 with an account that has no funds left, your send fails with that refusal, and nothing is sent
 behind them.
 
-**A payment that is lost.** A wait can end in a
-[`Tx.Lost`](/reference/tx/failures/#txlost): the node never heard of the transaction. Sign again,
-and the signer takes the same nonce. The two can never both be paid.
+**A payment that is lost.** A wait can end in a `Tx.Lost`: the node forgot the transaction, and may
+still get it from another one. Send it again
+[at its nonce](/reference/tx/failures/#sent-again-at-its-nonce), and only one of the two can be paid.
 
 **A nonce is missing.** Sometimes the signer has nothing to send again: another program sent the
 transaction, or you set a nonce too high. When something it sent waits above, your send
@@ -172,8 +172,7 @@ export const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
   );
 ```
 
-[What the node forgets](/reference/signer/nonces/#what-the-node-forgets) has every case, and when
-the signer looks.
+[What the node forgets](/reference/signer/nonces/#what-the-node-forgets) has every case.
 
 **Two processes on one key.** Each has its own counter. A send sees what the other process sent
 before, and goes on after it. Two sends at the same moment take the same nonce, and so do sends

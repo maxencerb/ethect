@@ -818,6 +818,33 @@ anvil("guide: a button with steps", (it) => {
     }),
   );
 
+  it.effect.each([500, 600])(
+    "the wallet answers %s and names a success: no click signs a second deposit",
+    (status) =>
+      Effect.gen(function* () {
+        const wrong = (wallet: TestWallet.TestWallet) =>
+          answering(wallet, (args) =>
+            args.method === "wallet_getCallsStatus"
+              ? wallet.provider.request(args).then((said) => ({ ...(said as object), status }))
+              : undefined,
+          );
+        const { alice, vault, wallet, stored, flow } = yield* depositing({}, 40n, wrong);
+        yield* flow.click;
+        assert.deepStrictEqual(flow.shown, ["approve + deposit: unsure"]);
+        assert.include(flow.rows![0]!.error!.message, "it says that the calls reverted");
+        assert.isDefined(stored(alice));
+        // it waits again, and signs nothing
+        assert.strictEqual(flow.button, "Check again");
+        yield* flow.click;
+        assert.strictEqual(yield* batches(wallet), 1);
+        assert.strictEqual(yield* sharesOf(vault, alice), 40n);
+        // the user finds it in their wallet
+        yield* flow.wentThrough;
+        assert.deepStrictEqual(flow.shown, ["approve + deposit: done"]);
+        assert.isUndefined(stored(alice));
+      }),
+  );
+
   it.effect("the wallet sent it and then failed: no click signs until the user says so", () =>
     Effect.gen(function* () {
       const failing = (wallet: TestWallet.TestWallet) =>

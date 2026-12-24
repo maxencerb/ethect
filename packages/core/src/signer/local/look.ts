@@ -7,10 +7,12 @@
  * eth_getTransactionCount(account, "pending")   the nonce the node expects next. From there on, at
  *                                               each nonce up to the last one of ours:
  *   on its way                                  nothing
+ *   accepted less than ten seconds ago          nothing: a node may count without its pool
  *   accepted here                               the same bytes again: eth_sendRawTransaction
- *     accepted, "already known", "nonce too     the node has something there. The next nonce: a node
- *     low", "replacement underpriced"           may count without its pool
+ *     accepted, "already known", "nonce too     the node has something there. The next nonce
+ *     low", "replacement underpriced"
  *     refused in any other way                  a gap
+ *     an error that is no refusal               the look ends with it: it says nothing of the bytes
  *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
  *   nothing of ours                             a gap: another program sent it, or a nonce above it
  *                                               was set by hand
@@ -20,6 +22,7 @@
  *            Nothing there: again for 3 seconds, as a node may only be late, then "MissingNonce"
  *            with nothing to ask, or a strategy of your own: beside the send, and a warning
  * a wait     every 10 seconds at most. The same gap twice in a row: a warning
+ * a look     has 10 seconds. Then it is over, and has found nothing: no send waits longer for it
  * ```
  *
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
@@ -40,29 +43,37 @@ import * as Refusals from "../refusals.ts";
 const AGAIN = 6;
 const APART = "500 millis";
 
-/** How long a look is good for where nothing waits for one, in milliseconds. */
+/**
+ * How long a look is good for where nothing waits for one, in milliseconds. A look has as long to
+ * end, and what a node accepted is taken to be there for as long.
+ */
 const GOOD_FOR = 10_000;
 
 /** How long a warning is good for, in milliseconds. */
 const WARNED_FOR = 60_000;
 
-/** Sends a transaction to the node again. The refusal, when the node has nothing at its nonce. */
-const again = (counter: Counter.Counter, nonce: number, raw: Hex.Hex) =>
+/**
+ * Sends a transaction to the node again: whether the node has that one now, or something else at
+ * its nonce. The refusal, when it has nothing there.
+ */
+const again = (
+  counter: Counter.Counter,
+  nonce: number,
+  raw: Hex.Hex,
+): Effect.Effect<"there" | "taken" | RpcError, Error, Transport> =>
   ask(sendRawTransaction(raw)).pipe(
-    Effect.as(undefined),
-    Effect.catchTag("RpcError", (error) => {
-      // too many requests: the node said nothing of the transaction
-      if (error.reason._tag === "LimitExceeded") return Effect.fail(error);
+    Effect.as("there" as const),
+    Effect.catchTag("RpcError", (error): Effect.Effect<"there" | "taken" | RpcError, RpcError> => {
+      // too many requests, or no time: the node said nothing of the transaction
+      if (!Refusals.isRefusal(error)) return Effect.fail(error);
       const refusal = Refusals.of(error);
       if (refusal === "nonceTooLow") {
         Counter.mined(counter, nonce);
         Counter.forget(counter, nonce);
       }
-      const isThere =
-        refusal === "nonceTooLow" ||
-        refusal === "alreadyKnown" ||
-        refusal === "replacementUnderpriced";
-      return Effect.succeed(isThere ? undefined : error);
+      if (refusal === "alreadyKnown") return Effect.succeed("there");
+      const isTaken = refusal === "nonceTooLow" || refusal === "replacementUnderpriced";
+      return Effect.succeed(isTaken ? "taken" : error);
     }),
     // nobody says whether the node has it now: the next send looks before it leaves
     Effect.tapError(() => Effect.sync(() => Counter.doubt(counter))),
@@ -71,7 +82,8 @@ const again = (counter: Counter.Counter, nonce: number, raw: Hex.Hex) =>
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
 ): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
-  counter.looked = yield* Clock.currentTimeMillis;
+  const now = yield* Clock.currentTimeMillis;
+  counter.looked = now;
   const count = yield* Counter.read(counter);
   const end = counter.next;
   const gaps: Array<Counter.Gap> = [];
@@ -81,10 +93,14 @@ const search = Effect.fnUntraced(function* (
     const kept = counter.sent.get(nonce);
     if (kept === undefined) gaps.push({ nonce });
     // what is above a gap waits for it, on the node or not: it is looked at once that is filled
-    if (kept?.raw === undefined || gaps.length > 0) continue;
-    const error = yield* again(counter, nonce, kept.raw);
-    if (error === undefined) back.push(kept.hash);
-    else gaps.push({ nonce, refused: { hash: kept.hash, error } });
+    if (kept?.raw === undefined || gaps.length > 0 || now - kept.at < GOOD_FOR) continue;
+    const answer = yield* again(counter, nonce, kept.raw);
+    if (answer === "there") {
+      kept.at = now;
+      back.push(kept.hash);
+    } else if (answer !== "taken") {
+      gaps.push({ nonce, refused: { hash: kept.hash, error: answer } });
+    }
   }
   if (back.length > 0) {
     yield* Effect.logDebug(
@@ -108,8 +124,15 @@ export const look = (
       counter.looking = looking;
     },
   };
-  return together(place, search(counter), () => false);
+  const inTime = search(counter).pipe(
+    Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
+  );
+  return together(place, inTime, () => false);
 };
+
+/** Ends with the look that runs, whatever it finds. */
+export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
+  Effect.suspend(() => Effect.ignore(counter.looking ?? Effect.void));
 
 /** What a gap means, and what to do. */
 const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
@@ -122,13 +145,14 @@ const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused 
       message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${message}`,
     });
   }
+  const fill = `send something at it, with fields: { nonce: ${nonce} }`;
   return new SignerError({
     reason: "MissingNonce",
     nonce,
     message:
       nonce < floor
-        ? `The node expects nonce ${nonce} of ${account} on chain ${chainId}, and every nonce below ${floor} was used. It is behind, or the chain went back, and what is sent waits. If you took the chain back yourself, as Anvil.revert does, call Signer.Nonces.reset("${account}")`
-        : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer sent nothing there. What it sent above it waits. Send something at it, with fields: { nonce: ${nonce} }`,
+        ? `The node expects nonce ${nonce} of ${account} on chain ${chainId}, and every nonce below ${floor} was used. It is behind, or the chain went back, and what is sent waits. If it lasts, ${fill}. If you took the chain back yourself, as Anvil.revert does, call Signer.Nonces.reset("${account}")`
+        : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer has nothing to send there again. What it sent above it waits: ${fill}`,
   });
 };
 
@@ -190,7 +214,8 @@ export const isDue = (counter: Counter.Counter): Effect.Effect<boolean> =>
 /** What a wait runs while a transaction of the account is in no block. */
 export const ofWaits = Effect.fnUntraced(
   function* (counter: Counter.Counter): Effect.fn.Return<void, Error, Transport> {
-    if (!(yield* isOld(counter))) return;
+    // a relay alone was given what is kept: the node is not asked about it
+    if (!Counter.isShown(counter) || !(yield* isOld(counter))) return;
     const before = counter.missing?.nonce;
     const [gap] = yield* look(counter);
     if (gap !== undefined && gap.nonce === before) yield* warn(counter, gap);

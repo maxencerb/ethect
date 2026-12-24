@@ -120,6 +120,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, receipts: [wire] },
   ],
   [
+    Tx.Lost,
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
+    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] },
+  ],
+  [
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },

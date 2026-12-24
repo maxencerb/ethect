@@ -5,7 +5,7 @@
  * they differ in how the account signs and whether its signatures are recovered, and in
  * nothing else.
  */
-import { Effect, type Result } from "effect";
+import { Clock, Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
@@ -157,20 +157,21 @@ export const sender = (
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
         const { hash, doubt } = yield* deliver(signed);
-        return { hash, raw: shown ? signed.raw : undefined, doubt };
+        // in doubt, the next look sends these bytes again at once if the node has not got them
+        const at = doubt === undefined ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY;
+        const kept = shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined };
+        return { ...kept, doubt };
       });
       const { hash, doubt } = yield* Counter.at(counter, nonce, sending);
-      // the next send looks first, and sends these bytes again if the node has not got them
       if (doubt !== undefined) Counter.doubt(counter);
-      if (shown) {
-        yield* Lookout.leave({
-          account: address,
-          chainId: transaction.chainId,
-          look: Look.ofWaits(counter),
-          refusal: (hash) => Counter.refusal(counter, hash),
-          over: (over) => Counter.over(counter, over),
-        });
-      }
+      yield* Lookout.leave({
+        account: address,
+        chainId: transaction.chainId,
+        look: Look.ofWaits(counter),
+        refusal: (hash) => Counter.refusal(counter, hash),
+        quiet: Look.quiet(counter),
+        over: (over) => Counter.over(counter, over),
+      });
       return { hash, nonce, doubt };
     });
 
