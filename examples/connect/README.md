@@ -58,8 +58,9 @@ Remove the lines of a wallet from `src/ethect.ts` and `src/Asking.tsx`, and it i
 `stand-ins/` plays the wallets that are not in the browser, for `vp run dev` and the tests. You can skip
 it, and a build has none of it. It runs beside the page, and approves everything:
 
-- a relay in memory, and the phone, which is [`Wallet.unattended`](stand-ins/server.ts) of
-  `@ethect/walletconnect/wallet` over a `TestWallet`
+- a relay, which is [`RelayServer`](stand-ins/relay.ts) of `@ethect/walletconnect/server`
+- the phone, which is [`Wallet.unattended`](stand-ins/server.ts) of `@ethect/walletconnect/wallet` over
+  a `TestWallet`
 - `TestCoinbase`, behind a popup of this site
 - `TestSafe`, behind a page that has the app in a frame
 
@@ -68,8 +69,6 @@ way, over a real WebSocket, a real popup and a real frame.
 
 ## What it leaves out
 
-- **A second tab of the page while the phone is connected.** The tabs of an app share one socket to the
-  relay of WalletConnect, and the relay here is a small one for one tab.
 - **The logo of WalletConnect and of Coinbase Wallet.** The list has no icon for these two. Put yours
   with `Wallets.map`.
 - **Several chains.** The page asks each wallet for one.

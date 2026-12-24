@@ -49,6 +49,8 @@ The largest line says what the wallet found out, and never what the app says of 
 - A sign that the relay is away. The wallet says so when you paste a link, and not later.
 - A relay for transactions, in place of your node. What it has not shown to the node is not in the count of the
   account, so two tabs that send through it can take the same nonce, and one payment is lost.
+- Two payments confirmed at the same moment in two tabs. Both can take the same nonce, and one of them is
+  lost.
 - A question is worked out once. If the chain moves while you read it, the words do not follow.
 - The code to scan of the shop. [`connect`](../connect) draws one.
 

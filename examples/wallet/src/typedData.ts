@@ -74,7 +74,7 @@ const linesOf = (
     );
   }
   if (type.startsWith("uint") || type.startsWith("int")) {
-    return [[path, `${numberOf(value) ?? value}`]];
+    return [[path, String(numberOf(value) ?? Wallet.visible(String(value)))]];
   }
   const address = type === "address" ? addressOf(value) : undefined;
   return [[path, address ? Address.checksum(address) : Wallet.visible(String(value))]];

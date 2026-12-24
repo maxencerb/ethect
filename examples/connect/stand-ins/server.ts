@@ -33,6 +33,8 @@ export class StandIns extends Context.Service<
     readonly sessions: Effect.Effect<ReadonlyArray<Wallet.Session>>;
     readonly coinbase: TestCoinbase.TestCoinbase;
     readonly safe: TestSafe.TestSafe;
+    /** Where the relay is, through which the page and the phone speak. */
+    readonly relay: string;
   }
 >()("examples/StandIns") {}
 
@@ -84,14 +86,13 @@ const safe = Effect.gen(function* () {
 );
 
 const Routes = Layer.mergeAll(
-  HttpRouter.add("GET", "/relay", relay),
   HttpRouter.add("GET", "/popup", popup),
   HttpRouter.add("POST", "/scan", scan),
   HttpRouter.add("POST", "/safe", safe),
 );
 
 /** `chain` has the URL of its node: the page reads there what Coinbase Wallet does not answer. */
-const people = (chain: Chain.Chain) =>
+const people = (chain: Chain.Chain, relay: string) =>
   Layer.effect(StandIns)(
     Effect.gen(function* () {
       const [, , , , erin, frank, grace] = TestSigner.accounts;
@@ -112,24 +113,38 @@ const people = (chain: Chain.Chain) =>
         sessions: Effect.orDie(sessions),
         coinbase,
         safe,
+        relay,
       };
     }),
   );
 
-/** The stand-ins over the node at `url`, on a port of their own: `HttpServer` says which. */
-export const layer = (url: string) => {
+/**
+ * The stand-ins over the node at `url`, on a port of their own: `HttpServer` says which. A relay lets
+ * in who names it as it is known: `knownAs` is for a test that brings the page to it by itself.
+ */
+export const layer = (url: string, knownAs?: string) => {
   const chain = Chain.make({ ...anvil, rpc: { http: [url] } });
   const node = chain.pipe(Transport.http(url));
   const Safe = Layer.unwrap(Effect.map(StandIns, ({ safe }) => safe.layer));
+  const People = Effect.map(relay(knownAs === undefined ? {} : { url: knownAs }), (address) =>
+    people(chain, address).pipe(
+      Layer.provide(
+        Wallet.onRelay({
+          metadata: { name: "Test phone", description: "", url: "https://example.com", icons: [] },
+        }),
+      ),
+      Layer.provide(Relay.webSocket({ url: knownAs ?? address })),
+      Layer.provide(
+        Layer.succeed(Socket.WebSocketConstructor)(
+          (to) => new WebSocket(to.replace(knownAs ?? address, address)),
+        ),
+      ),
+    ),
+  ).pipe(Layer.unwrap);
   return HttpRouter.serve(Routes, { disableLogger: true, disableListenLog: true }).pipe(
     Layer.provide(Safe),
-    Layer.provideMerge(people(chain)),
-    Layer.provide(
-      Wallet.onRelay({
-        metadata: { name: "Test phone", description: "", url: "https://example.com", icons: [] },
-      }),
-    ),
-    Layer.provide([Relay.memory, KeyValueStore.layerMemory, Transport.chains([node])]),
+    Layer.provideMerge(People),
+    Layer.provide([KeyValueStore.layerMemory, Transport.chains([node])]),
     Layer.provide(Transport.layer(node)),
     Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0, host: "127.0.0.1" })),
     Layer.provide(FetchHttpClient.layer),

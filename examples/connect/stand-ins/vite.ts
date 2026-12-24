@@ -17,8 +17,13 @@ export const standIns = (): Plugin => {
       const runtime = ManagedRuntime.make(Server.layer(JSON.parse(url)));
       stop = () => void runtime.dispose();
       const target = await runtime.runPromise(Server.address);
-      const rewrite = (path: string) => path.replace("/__stand-ins", "");
-      return { server: { ...server, proxy: { "/__stand-ins": { target, ws: true, rewrite } } } };
+      const { relay } = await runtime.runPromise(Server.StandIns);
+      const rewrite = (path: string) => path.replace(/^\/__stand-ins(\/relay)?/, "");
+      const proxy = {
+        "/__stand-ins/relay": { target: relay, ws: true, rewrite },
+        "/__stand-ins": { target, ws: true, rewrite },
+      };
+      return { server: { ...server, proxy } };
     },
     configureServer: (server) => void server.httpServer?.on("close", () => stop()),
     transformIndexHtml: () => [

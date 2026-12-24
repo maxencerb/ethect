@@ -85,6 +85,9 @@ describe.concurrent("the wallet and the shop", () => {
     await buy(shop);
     await say(world.wallet, "Send");
     await expect(activity(world.wallet)).toContainText("0x");
+    // the hash is written before the bytes leave: the node has to have them
+    const sent = Eth.getTransactionCount(Address.makeUnsafe(world.address), "latest");
+    await expect.poll(() => world.run(sent)).toBe(1);
     await world.wallet.close();
 
     world.node("up");

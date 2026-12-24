@@ -98,7 +98,7 @@ function Pair({ run }: { readonly run: Run }) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
-    const link = String(new FormData(form).get("link"));
+    const link = new FormData(form).get("link") as string;
     setBusy(true);
     run(
       Effect.gen(function* () {

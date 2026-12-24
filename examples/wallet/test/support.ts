@@ -94,7 +94,9 @@ export const test = pageTest(WALLET)
         const real = new WebSocket(socket.url().replace(RELAY, relayUrl));
         const early: Array<string> = [];
         socket.onMessage((message) =>
-          real.readyState === WebSocket.OPEN ? real.send(`${message}`) : early.push(`${message}`),
+          real.readyState === WebSocket.OPEN
+            ? real.send(String(message))
+            : early.push(String(message)),
         );
         real.onopen = () => early.forEach((message) => real.send(message));
         real.onmessage = ({ data }) => socket.send(data);
