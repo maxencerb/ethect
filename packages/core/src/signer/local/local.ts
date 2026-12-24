@@ -23,6 +23,7 @@ import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
+import { onChain } from "./onChain.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
@@ -54,19 +55,6 @@ const carried = (fields: Tx.Fields): Effect.Effect<Tx.Fields, TxUnsupported> => 
 const signable = (transaction: Unsigned) =>
   Effect.mapError(Effect.fromResult(Encode.encode(transaction)), ({ reason, message }) =>
     reason === "UnsupportedType" ? unsendable(transaction.type) : failed("Unknown", message),
-  );
-
-/** A transaction is for the chain of the transport it is sent on. */
-const onChain = (chainId: number) =>
-  Effect.flatMap(transportChainId, (actual) =>
-    actual === chainId
-      ? Effect.void
-      : Effect.fail(
-          failed(
-            "ChainMismatch",
-            `The calls are for chain ${chainId}, and the transport in context is on chain ${actual}`,
-          ),
-        ),
   );
 
 /**

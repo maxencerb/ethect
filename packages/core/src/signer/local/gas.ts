@@ -56,15 +56,17 @@ const unsupported = (why: string) =>
   });
 
 /**
- * What one simulated call needs. What it used, and half as much again: a
- * refund lowers what is used below what had to be there, and a call passes on
- * 63/64 of what it has at most.
+ * What a call needs, from what it used: half as much again. A refund lowers what is used below
+ * what had to be there, and a call passes on 63/64 of what it has at most.
  */
-const measured = (
+export const enough = (used: bigint): bigint => (used * 3n) / 2n;
+
+/** What one simulated call used. */
+export const usedBy = (
   call: Simulate.Call,
   index: number,
 ): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {
-  if (call.status === "success") return Effect.succeed((call.gasUsed * 3n) / 2n);
+  if (call.status === "success") return Effect.succeed(call.gasUsed);
   const error = call.error === undefined ? undefined : RpcError.fromWire(call.error);
   if (error === undefined || error.reason._tag === "ExecutionReverted") {
     const data = error?.reason._tag === "ExecutionReverted" ? error.reason.data : undefined;
@@ -89,7 +91,9 @@ const several = Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
   if (block?.calls.length !== requests.length) {
     return yield* unsupported("the node did not answer for each call");
   }
-  return yield* Effect.forEach(block.calls, measured);
+  return yield* Effect.forEach(block.calls, (call, index) =>
+    Effect.map(usedBy(call, index), enough),
+  );
 });
 
 /**

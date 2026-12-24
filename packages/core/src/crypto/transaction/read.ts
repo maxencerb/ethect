@@ -14,7 +14,7 @@ import type { Unsigned } from "../Transaction.ts";
 import { BLOB_VERSION, type Field } from "./layouts.ts";
 
 /** Reads an item. `name` is the field it is, for the failure that names it. */
-type Reader<A> = (name: string, item: Rlp.Item) => Result.Result<A, TransactionError>;
+export type Reader<A> = (name: string, item: Rlp.Item) => Result.Result<A, TransactionError>;
 
 /** Bytes that are no transaction. */
 export const unreadable = (message: string) =>
@@ -39,7 +39,7 @@ const uint64 = unsigned(8);
 const uint8 = unsigned(1);
 
 /** What is held as a `number`: the nonce and the chain id of the transaction. */
-const count: Reader<number> = (name, item) =>
+export const count: Reader<number> = (name, item) =>
   Result.flatMap(uint(name, item), (value) =>
     value > BigInt(Number.MAX_SAFE_INTEGER)
       ? unreadable(`${name} is ${value}, more than a number holds exactly`)
@@ -55,8 +55,8 @@ const sized =
         : unreadable(`${name} is ${bytes.length} bytes, and not ${size}`),
     );
 
-const address = sized<Address.Address>(20);
-const word = sized<Hash.Hash>(32);
+export const address = sized<Address.Address>(20);
+export const word = sized<Hash.Hash>(32);
 
 /** The name of a blob: 32 bytes, the first of them its version (EIP-4844). */
 const versioned: Reader<Hash.Hash> = (name, item) =>
@@ -71,7 +71,7 @@ const scalar: Reader<Hex.Hex> = (name, item) =>
   Result.map(uint(name, item), (value): Hex.Hex => `0x${value.toString(16)}`);
 
 /** A list, each of its entries read by `read`. It stops at the first failure. */
-const list =
+export const list =
   <A>(read: Reader<A>): Reader<ReadonlyArray<A>> =>
   (name, item) => {
     if (item instanceof Uint8Array) return unreadable(`${name} is not a list`);
@@ -85,7 +85,7 @@ const list =
   };
 
 /** An entry that is a list itself, one reader for each of its members, in order. */
-const members =
+export const members =
   <A extends object>(
     readers: ReadonlyArray<{ readonly [K in keyof A]: readonly [K, Reader<A[K]>] }[keyof A]>,
   ): Reader<A> =>
