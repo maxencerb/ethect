@@ -203,7 +203,7 @@ import { type Address, type Call, Err, Tx } from "@ethect/core";
 export type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 
 // One pending per account: a batch is only known to the wallet of the account that sent it.
-const key = (account: Address.Address) => `pending:${account}`;
+export const key = (account: Address.Address) => `pending:${account}`;
 
 export const keep = (pending: Tx.Pending) =>
   Effect.sync(() => localStorage.setItem(key(pending.from), Tx.toJson(pending)));

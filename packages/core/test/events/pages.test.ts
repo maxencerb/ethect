@@ -5,7 +5,7 @@ import { Block, Ev, RpcError, Transport, TransportError } from "../../src/index.
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { noting, over, poll } from "./unit.ts";
+import { noting, over, poll, until } from "./unit.ts";
 
 type Page = Ev.Page<typeof Transfer>;
 
@@ -45,12 +45,11 @@ describe("Ev.pages", () => {
           seen.map((page) => page.hash),
           [4, 5, 6].map((number) => node.chain.at(number).hash),
         );
-        // the past is a range, and one block is read by its hash
-        assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
-          "0..4",
-          node.chain.at(5).hash,
-          node.chain.at(6).hash,
-        ]);
+        // the blocks next to the head are read by their hash, whatever the page
+        assert.deepStrictEqual(
+          node.called("eth_getLogs").map(blocksOf),
+          [0, 1, 2, 3, 4, 5, 6].map((number) => node.chain.at(number).hash),
+        );
       }).pipe(over(node));
     }),
   );
@@ -82,13 +81,13 @@ describe("Ev.pages", () => {
         assert.deepStrictEqual(seen.map(shown), ["0..0"]);
         node.chain.mine(2);
         yield* poll;
-        yield* has(3);
-        assert.deepStrictEqual(seen.slice(1).map(shown), ["1..1", "2..2"]);
+        yield* has(2);
+        assert.deepStrictEqual(seen.slice(1).map(shown), ["1..2"]);
         node.chain.mine();
         yield* poll;
-        yield* has(4);
-        assert.deepStrictEqual(shown(seen[3]!), "3..3 +1@3");
-        assert.strictEqual(seen[3]!.hash, node.chain.at(3).hash);
+        yield* has(3);
+        assert.deepStrictEqual(shown(seen[2]!), "3..3 +1@3");
+        assert.strictEqual(seen[2]!.hash, node.chain.at(3).hash);
       }).pipe(over(node));
     }),
   );
@@ -121,20 +120,21 @@ describe("Ev.pages", () => {
         assert.deepStrictEqual(seen.map(shown), [
           "0..4 +1@4 +2@4",
           "5..9 +3@8 +4@8",
-          "10..14 +5@12 +6@12",
-          "15..19 +7@16 +8@16",
+          "10..11",
+          "12..19 +5@12 +6@12 +7@16 +8@16",
         ]);
         // each page ends on the block whose hash it holds
         for (const page of seen) {
           assert.strictEqual(page.hash, node.chain.at(Number(page.toBlock)).hash);
         }
-        // one refusal told the limit: every range after it is one the node reads
+        // One refusal told the limit: every range after it is one the node reads. The last
+        // eight blocks are read by their hash.
         assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
-          "0..19",
+          "0..11",
           "0..4",
           "5..9",
-          "10..14",
-          "15..19",
+          "10..11",
+          ...[12, 13, 14, 15, 16, 17, 18, 19].map((number) => node.chain.at(number).hash),
         ]);
       }).pipe(over(node));
     }),
@@ -187,14 +187,10 @@ describe("Ev.pages", () => {
         node.reorg(2, 2);
         node.emit();
         yield* poll;
-        yield* has(7);
-        // the first page after it does not follow the page before: it replaces from block 4 on
-        assert.deepStrictEqual(seen.slice(4).map(shown), ["4..4", "5..5", "6..6 +4@6"]);
-        assert.deepStrictEqual(
-          seen.slice(4).map((page) => page.hash),
-          [4, 5, 6].map((number) => node.chain.at(number).hash),
-        );
-        assert.notStrictEqual(seen[4]!.hash, seen[2]!.hash);
+        yield* has(5);
+        // the page after it does not follow the page before: it replaces from block 4 on
+        assert.deepStrictEqual(seen.slice(4).map(shown), ["4..6 +4@6"]);
+        assert.strictEqual(seen[4]!.hash, node.chain.at(6).hash);
       }).pipe(over(node));
     }),
   );
@@ -245,7 +241,9 @@ describe("Ev.pages", () => {
         yield* has(1);
         // the block is replaced between its head and the request for its logs
         race = true;
+        const past = [0, 1, 2].map((number) => node.chain.at(number).hash);
         node.emit();
+        const gone = node.chain.at(3).hash;
         yield* poll;
         assert.strictEqual(seen.length, 1);
         yield* poll;
@@ -254,8 +252,46 @@ describe("Ev.pages", () => {
         // for the block that is gone
         assert.deepStrictEqual(seen.map(shown), ["0..2", "3..3 +2@3"]);
         assert.strictEqual(seen[1]!.hash, node.chain.at(3).hash);
+        // the block that is gone was asked for once: what follows waits for a head
+        assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
+          ...past,
+          gone,
+          node.chain.at(3).hash,
+        ]);
       }).pipe(
         Effect.provideService(Transport.Transport, racing),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+    }),
+  );
+
+  it.effect("waits for a node that does not have yet the block another one showed", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const refusal = RpcError.fromWire({ code: -32000, message: "header not found" });
+      let behind = 0;
+      // one URL, several nodes: the one asked for the logs is behind the one that gave the head
+      const balanced = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() =>
+            method === "eth_getLogs" &&
+            "blockHash" in (params as ReadonlyArray<object>)[0]! &&
+            behind-- > 0
+              ? Effect.fail(refusal)
+              : node.transport.request(method, params),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(pages());
+        yield* has(1);
+        behind = 2;
+        node.emit();
+        yield* poll;
+        yield* poll;
+        yield* has(2);
+        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..3 +1@3"]);
+      }).pipe(
+        Effect.provideService(Transport.Transport, balanced),
         Effect.provideService(Block.Interval, "1 second"),
       );
     }),
@@ -284,14 +320,14 @@ describe("Ev.pages", () => {
       const node = MockNode.make({ length: 10 });
       yield* Effect.gen(function* () {
         const { seen, has } = yield* noting(pages({ confirmations: 3 }));
-        yield* has(1);
-        assert.deepStrictEqual(seen.map(shown), ["0..6"]);
+        yield* has(2);
+        assert.deepStrictEqual(seen.map(shown), ["0..1", "2..6"]);
         node.reorg(2);
         node.emit();
         yield* poll;
-        yield* has(2);
+        yield* has(3);
         // block 7 was never replaced: the next page follows the one before
-        assert.deepStrictEqual(seen.map(shown), ["0..6", "7..7"]);
+        assert.deepStrictEqual(seen.map(shown), ["0..1", "2..6", "7..7"]);
       }).pipe(over(node));
     }),
   );
@@ -307,15 +343,13 @@ describe("Ev.pages", () => {
         node.chain.mine(300);
         node.emit();
         yield* poll;
-        yield* has(2);
-        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..304 +1@3 +2@304"]);
-        // the block before the cursor was asked for, and it had not changed
-        assert.deepStrictEqual(
-          node.chain.calls.filter(
-            ([method, block]) => method === "eth_getBlockByNumber" && block !== "latest",
-          ),
-          [["eth_getBlockByNumber", "0x2", false]],
+        yield* has(3);
+        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..296 +1@3", "297..304 +2@304"]);
+        // the end of the last page was asked for first, and it had not changed
+        const asked = node.chain.calls.filter(
+          ([method, block]) => method === "eth_getBlockByNumber" && block !== "latest",
         );
+        assert.deepStrictEqual(asked.map(([, block]) => Number(block)).slice(2, 4), [2, 296]);
       }).pipe(over(node));
     }),
   );
@@ -337,9 +371,10 @@ describe("Ev.pages", () => {
           node.reorg(2);
           node.chain.mine(300);
           yield* poll;
-          yield* has(5);
-          assert.deepStrictEqual(shown(seen[4]!), "4..305");
-          assert.strictEqual(seen[4]!.hash, node.chain.at(305).hash);
+          yield* has(12);
+          // after a reorg, the last 64 blocks are read by their hash, eight at a time
+          assert.deepStrictEqual(seen.slice(4, 7).map(shown), ["4..241", "242..249", "250..257"]);
+          assert.strictEqual(seen.at(-1)!.hash, node.chain.at(305).hash);
         }).pipe(over(node));
       }),
   );
@@ -410,11 +445,166 @@ describe("Ev.pages", () => {
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });
       node.emit();
+      node.chain.mine(8);
       node.limits.maxRange = 0;
       yield* Effect.gen(function* () {
-        const { seen, has } = yield* noting(pages({ fromBlock: 2n }));
+        const { seen, has } = yield* noting(pages({ fromBlock: 2n, confirmations: 8 }));
         yield* has(2);
         assert.deepStrictEqual(seen.map(shown), ["2..2", "3..3 +1@3"]);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect("says the latest block with each page, also of a past read in pieces", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 10 });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(pages({ maxRange: 4 }));
+        yield* has(3);
+        node.emit();
+        yield* poll;
+        yield* has(4);
+        assert.deepStrictEqual(
+          seen.map((page) => [page.toBlock, page.head]),
+          [
+            [1n, 9n],
+            [5n, 9n],
+            [9n, 9n],
+            [10n, 10n],
+          ],
+        );
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect(
+    "gives the blocks that came while a page was saved as one range, and the last ones by hash",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 3 });
+        yield* Effect.gen(function* () {
+          const seen: Array<string> = [];
+          const heads: Array<bigint> = [];
+          yield* pages().pipe(
+            Stream.runForEach((page) => {
+              seen.push(shown(page));
+              heads.push(page.head);
+              // the first page takes a minute to save
+              return seen.length === 1 ? Effect.sleep("1 minute") : Effect.void;
+            }),
+            Effect.forkChild,
+          );
+          yield* until(() => seen.length === 1);
+          for (let block = 3; block < 53; block++) {
+            node.emit(block % 20 === 0 ? 1 : 0);
+            yield* poll;
+          }
+          assert.strictEqual(seen.length, 1);
+          for (let second = 0; second < 15; second++) yield* poll;
+          assert.deepStrictEqual(seen, ["0..2", "3..44 +1@20 +2@40", "45..52"]);
+          assert.deepStrictEqual(heads, [2n, 52n, 52n]);
+          // nine requests for fifty blocks, and then one for each block
+          const last = [45, 46, 47, 48, 49, 50, 51, 52].map((number) => node.chain.at(number).hash);
+          assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf).slice(3), [
+            "3..44",
+            ...last,
+          ]);
+          node.emit();
+          yield* poll;
+          yield* until(() => seen.length === 4);
+          assert.strictEqual(seen[3], "53..53 +3@53");
+          assert.strictEqual(
+            node.called("eth_getLogs").map(blocksOf).at(-1),
+            node.chain.at(53).hash,
+          );
+        }).pipe(over(node));
+      }),
+  );
+
+  it.effect(
+    "goes on to the head there is, and not to the one there was, while it reads the past",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 10 });
+        yield* Effect.gen(function* () {
+          const seen: Array<Page> = [];
+          yield* pages({ maxRange: 5 }).pipe(
+            Stream.runForEach((page) =>
+              Effect.andThen(
+                Effect.sync(() => seen.push(page)),
+                Effect.sleep("1 second"),
+              ),
+            ),
+            Effect.forkChild,
+          );
+          yield* until(() => seen.length === 1);
+          node.chain.mine(5);
+          for (let second = 0; second < 4; second++) yield* poll;
+          yield* until(() => seen.length === 4);
+          assert.deepStrictEqual(
+            seen.map((page) => [shown(page), page.head]),
+            [
+              ["0..1", 9n],
+              // the head moved while the first page was saved
+              ["2..6", 14n],
+              ["7..11", 14n],
+              ["12..14", 14n],
+            ],
+          );
+        }).pipe(over(node));
+      }),
+  );
+
+  it.effect("starts a page again at the block that changed while the program saved one", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      yield* Effect.gen(function* () {
+        const seen: Array<string> = [];
+        yield* pages().pipe(
+          Stream.runForEach((page) =>
+            Effect.andThen(
+              Effect.sync(() => seen.push(shown(page))),
+              // the page of block 4 takes ten seconds to save
+              page.toBlock === 4n ? Effect.sleep("10 seconds") : Effect.void,
+            ),
+          ),
+          Effect.forkChild,
+        );
+        yield* until(() => seen.length === 1);
+        node.emit();
+        yield* poll;
+        node.emit();
+        yield* poll;
+        yield* until(() => seen.length === 3);
+        node.emit();
+        yield* poll;
+        node.reorg(2);
+        node.emit();
+        for (let second = 0; second < 10; second++) yield* poll;
+        yield* until(() => seen.length === 4);
+        // block 4 was given and replaced: the page that follows it starts there
+        assert.deepStrictEqual(seen, ["0..2", "3..3 +1@3", "4..4 +2@4", "4..6 +4@6"]);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect("gives two blocks that come together as one page", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(pages());
+        yield* has(1);
+        node.emit();
+        node.emit();
+        yield* poll;
+        yield* has(2);
+        assert.deepStrictEqual(
+          seen.map((page) => [shown(page), page.head]),
+          [
+            ["0..2", 2n],
+            ["3..4 +1@3 +2@4", 4n],
+          ],
+        );
       }).pipe(over(node));
     }),
   );

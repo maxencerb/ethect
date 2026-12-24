@@ -16,7 +16,7 @@ import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   // the Safe, before the wallets of the browser
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
@@ -191,8 +191,9 @@ export const progress = (pending: Tx.Pending) =>
     ),
   );
 
+// No calls: after a reload the page has the pending alone.
 const paid = (pending: Tx.Pending) =>
-  Effect.match(settled(pending), {
+  Effect.match(settled(pending, []), {
     onSuccess: () => "Paid",
     onFailure: ({ message }) => message,
   });
@@ -207,7 +208,7 @@ import { SafeApp } from "@ethect/core/safe";
 
 // The file of "Let the user pick a wallet", with the lines that are marked.
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(mainnet)),

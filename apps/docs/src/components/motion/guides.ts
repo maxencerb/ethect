@@ -829,7 +829,7 @@ export const guides = {
         label: "64 confirmations",
         summary: "Save only deposits that are at least 64 blocks deep.",
         demo: {
-          api: "Ev.pages → store.cursor",
+          api: "Ev.pages → store.save(page)",
           moves: [
             ["store", "19_000_000n", "Cursor", "19000000"],
             ["pack", ["19000067", "− 64"], "Through", "19000003"],
@@ -841,7 +841,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Start `Ev.pages` at `store.cursor`, initially `19_000_000n`.",
+            "Start `Ev.pages` at `fromBlock` when nothing was saved, and after the last page otherwise.",
             "Block 19,000,000",
           ],
           ["Program", "Stop each range at least 64 blocks behind the current head.", "Head − 64"],
@@ -852,8 +852,8 @@ export const guides = {
           ],
           [
             "Program",
-            "Save the events and `page.toBlock + 1n` together, even for an empty page.",
-            "Save next cursor",
+            "Save the events and where the page ends together, even for an empty page.",
+            "Save the page",
           ],
         ],
       },
@@ -886,31 +886,31 @@ export const guides = {
             "Keep only deposits from blocks before `page.fromBlock`.",
             "Trim old deposits",
           ],
-          ["Program", "Save the replacement events and the new cursor.", "Save replacements"],
+          ["Program", "Save the replacement events, and where the page ends.", "Save replacements"],
         ],
       },
       {
         label: "Restart",
-        summary: "Start 64 blocks below the cursor, and replace what was saved from there on.",
+        summary: "Go on after the last saved page that is still on the chain.",
         demo: {
-          api: "start → Ev.pages(Deposit, options)",
+          api: "Ev.pages → after: store.ends",
           moves: [
-            ["pack", ["20000001", "− 64"], "Cursor", "19999937"],
-            ["Node", "19999937…", "Deposits", "4"],
+            ["Node", "#20000000", "Hash", "0xbe…ef"],
+            ["test", ["0xab…cd", "0xbe…ef"], "Next page", "19999999", true],
             ["store", "4 new logs", "Deposits", "4"],
           ],
         },
-        names: ["Rewind", "Read", "Replace"],
+        names: ["Compare", "Rewind", "Replace"],
         steps: [
+          ["Node", "Return the block where the last saved page ended.", "End of last page"],
           [
             "Program",
-            "`start` gives a block 64 below `store.cursor`: a reorg may have replaced what is above it.",
-            "Rewind 64 blocks",
+            "Its hash is not the one saved. The page before it ended at 19,999,998, which is still on the chain.",
+            "Page before it",
           ],
-          ["Node", "Return the vault’s deposit logs from that block on.", "Logs"],
           [
             "Program",
-            "Replace saved deposits from the first page’s `fromBlock` onward.",
+            "Replace saved deposits from the first new page’s `fromBlock` onward.",
             "Replace deposits",
           ],
         ],

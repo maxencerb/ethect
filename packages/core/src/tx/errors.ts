@@ -57,7 +57,7 @@ const sentences = ({ replay, hint }: Unsure, likely: unknown): ReadonlyArray<str
 };
 
 /**
- * A transaction reverted in its block, and nobody can say for sure why. It was run again on the
+ * Error: a transaction reverted in its block, and nobody can say for sure why. It was run again on the
  * state before its block and on the state after it: a reason is given when both revert alike.
  *
  * - `"inconclusive"`: the two did not do the same, neither reverts, or its receipt says that it did
@@ -343,7 +343,7 @@ export const creation = (): TxUnsupported =>
   });
 
 /**
- * A list was stopped half way: the calls before `failedAt` went out, and that one did not. Wait
+ * Error: a list was stopped half way. The calls before `failedAt` went out, and that one did not. Wait
  * for `sent`, then send the calls from `failedAt` on.
  *
  * It is no Schema: `Err.schema(Tx.Partial)` is its Schema, which writes what went out as

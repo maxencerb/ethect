@@ -163,7 +163,7 @@ const README_LEFT_OUT: Readonly<Record<string, ReadonlyArray<string>>> = {
     `import { Config, Layer, ManagedRuntime, Semaphore, Stream } from "effect";`,
     `import { FetchHttpClient } from "effect/http";`,
     `import { Otlp } from "effect/observability";`,
-    `import { Connection, Transport, Wallets } from "@ethect/core";`,
+    `import { Connection, Delegation, Transport, Wallets } from "@ethect/core";`,
     `import { Eth } from "@ethect/core/rpc";`,
     `declare const window: { readonly ethereum: import("@ethect/core").Eip1193.Provider };`,
     `declare const render: (wallets: ReadonlyArray<Wallets.Wallet>) => void;`,

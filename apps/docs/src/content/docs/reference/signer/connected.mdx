@@ -18,7 +18,7 @@ import { mainnet } from "@ethect/core/chains";
 
 // The layers of an app, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
+  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
   Layer.provide(FetchHttpClient.layer),
@@ -53,8 +53,11 @@ The example uses the [`Sender` service](/reference/signer/#the-services) itself:
 | The [state](/reference/connection/state/) | `accounts` | Everything else: sending, signing, capabilities |
 | --- | --- | --- |
 | `connected` | the state's accounts | goes to that wallet, through [`Signer.wallet`](/reference/signer/wallet/) built for its provider |
-| `reconnecting` | the state's accounts | waits for a running [`reconnect`](/reference/connection/connect/#reconnect) to end, then goes as it ended. None running: `SignerError` `"Disconnected"` |
+| `reconnecting` | the state's accounts | `SignerError` `"Disconnected"` |
 | `disconnected`, `connecting` | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"` |
+
+Before any of these failures, a [`reconnect`](/reference/connection/connect/#reconnect) that runs is
+waited for, and the row is that of the state it ends in.
 
 ```ts {5,8-11}
 import { Effect } from "effect";
@@ -162,13 +165,15 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 - **`accounts` asks no wallet.** They are the accounts of the state, the active one first. A
   user who changes account in the wallet changes them. With no wallet, they fail as a
   signature does.
-- **A signature waits for a reconnection, and for nothing else.** A send that starts while the
-  state is `reconnecting` waits for `reconnect` to end. That takes twice `reconnectTimeout` at
-  most, or as long as the user takes when the page's [host](/guides/inside-a-wallet/) prompts.
+- **A signature waits for a reconnection, and for nothing else.** A send that starts while
+  `reconnect` runs waits for it to end. That takes a few seconds at most: see
+  [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional). When the page's
+  [host](/guides/inside-a-wallet/) prompts, it takes as long as the user does.
   With no `reconnect` running, it fails at once: it never waits for a wallet that nobody is
   looking for.
-- **`connecting` is not connected.** While a wallet is being asked, nothing is signed, even
-  when another wallet was connected before.
+- **`connecting` is not connected.** While the user connects a wallet, nothing is signed, even
+  when another wallet was connected before. That one is still asked what became of the batches it
+  took: a [`Tx.wait`](/reference/tx/wait/) goes on.
 - **The chain is checked by the wallet's signer.** The `chainId` of the state is for your
   app to show. Before each signature the wallet is asked where it is, and the state has its answer.
 - **Nothing is thrown.** With no wallet, every function fails with a value.
@@ -177,7 +182,7 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerError` | `"Disconnected"` | no wallet is connected: the state is `disconnected` or `connecting`, or it is `reconnecting` and no `reconnect` runs. While `reconnecting`, `accounts` does not fail: it is the stored accounts |
+| `SignerError` | `"Disconnected"` | no wallet is connected, and no `reconnect` runs. Also while the user connects one. While `reconnecting`, `accounts` does not fail: it is the stored accounts |
 | `SignerError` | `"Unauthorized"` | `Signer.address`, and the stored connection of a `reconnecting` state has no account |
 | anything [`Signer.wallet`](/reference/signer/wallet/#errors) fails with | | the connected wallet answered it |
 
@@ -194,12 +199,13 @@ The `Connection` is asked which wallet is connected. The wallet is asked the res
   </Phase>
   <Phase when="`accounts`">
     <Request to="program">the accounts of a `connected` or `reconnecting` state. No request</Request>
+    <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="anything else" fails='`SignerError` `"Disconnected"`' />
   </Phase>
   <Phase when="`capabilities`, `submit`, `status`, `signMessage`, `signTypedData`, `signTransaction`">
     <Case when="the state is `connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
-    <Case when="the state is `reconnecting`">waits for the reconnect that runs, then as above</Case>
-    <Case when="the state is `reconnecting`, and none runs" fails='`SignerError` `"Disconnected"`' />
+    <Case when="a `reconnect` runs">waits for it, then as above</Case>
+    <Case when="the user connects another wallet">`status` asks the one that is still connected. The others fail, as below</Case>
     <Case when="anything else" fails='`SignerError` `"Disconnected"`' />
   </Phase>
   <Phase when="the wallet is disconnected, or another one is connected">

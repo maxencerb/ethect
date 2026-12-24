@@ -56,13 +56,14 @@ export const criteriaFor = <E extends Ev.Events>(
     AbiError | Ev.FilterError<E>
   >;
 
+/** A range of blocks. An end that is not given is the latest block. */
+export interface Span {
+  readonly fromBlock?: bigint | BlockId.Tag;
+  readonly toBlock?: bigint | BlockId.Tag;
+}
+
 /** The blocks a request for logs is about: a range, or the one block of a hash. */
-export type Blocks =
-  | {
-      readonly fromBlock?: bigint | BlockId.Tag;
-      readonly toBlock?: bigint | BlockId.Tag;
-    }
-  | { readonly blockHash: Hash.Hash };
+export type Blocks = Span | { readonly blockHash: Hash.Hash };
 
 /** `eth_getLogs` for these criteria and blocks. Nothing is asked when no log can match. */
 export const logsIn = (

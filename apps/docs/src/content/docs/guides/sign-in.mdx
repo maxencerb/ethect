@@ -87,7 +87,7 @@ import { Connection, Signing, Wallets } from "@ethect/core";
 
 // The app, read from the bottom up.
 const App = Signing.connected().pipe( // 3. signs with the connected wallet
-  Layer.provideMerge(Connection.layer()), // 2. which wallet is connected
+  Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
 );
 type Services = Layer.Success<typeof App>;

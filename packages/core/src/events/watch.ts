@@ -6,6 +6,7 @@ import type * as Transport from "../transport/service.ts";
 import { numberOf } from "./blocks.ts";
 import { criteriaFor } from "./criteria.ts";
 import { pages } from "./pages.ts";
+import * as Range from "./range.ts";
 import { Source } from "./Source.ts";
 
 /** Events as they happen. With `fromBlock`, the past ones first. */
@@ -24,7 +25,7 @@ export const watch: <const E extends Ev.Events>(
       Stream.flattenIterable,
     );
   }
-  const { fromBlock, interval } = options;
+  const { fromBlock, interval, maxRange } = options;
   const live = Stream.unwrap(
     Effect.gen(function* () {
       const criteria = yield* criteriaFor(events, options);
@@ -40,6 +41,6 @@ export const watch: <const E extends Ev.Events>(
         Stream.flattenIterable,
       );
     }),
-  );
+  ).pipe(Stream.provideService(Range.Most, Range.mostOf(maxRange)));
   return interval === undefined ? live : Stream.provideService(live, Block.Interval, interval);
 };

@@ -9,21 +9,35 @@
  * have rendered with, and the cleanup of its `useEffect`. No component is rendered here: the
  * snippet gate of the docs app compiles them.
  */
-import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Semaphore, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Block, Connection, Signer, Transport, TransportError, Wallets } from "../../src/index.ts";
 import { AnvilNode, type TestWallet } from "../../src/testing.ts";
 
-/** What the page builds its connection from: nothing, or what storage held. */
 interface Options {
-  /** The `initial` of `Connection.layer`: the page of `guides/ssr` starts from its cookie. */
-  readonly initial?: Connection.State;
+  /** The `document` of the page. Without one, the page is loaded on a server. */
+  readonly document?: { cookie: string } | undefined;
   /** How long a remembered wallet is waited for. A test of a wallet that is gone waits less. */
   readonly reconnectTimeout?: Duration.Input;
   /** The methods the node does not answer, asked at each request. */
   readonly away?: (method: string) => boolean;
 }
+
+const building = Semaphore.makeUnsafe(1);
+
+/**
+ * `Connection.remembered()`, which finds this `document` and keeps it. The tests of a suite run
+ * side by side, and there is one `globalThis`: each has it while its connection is built.
+ */
+const remembered = ({ document, ...options }: Options) =>
+  Layer.effectContext(
+    Effect.acquireUseRelease(
+      Effect.sync(() => document && Object.assign(globalThis, { document })),
+      () => Layer.build(Connection.remembered(options)),
+      () => Effect.sync(() => void Reflect.deleteProperty(globalThis, "document")),
+    ).pipe(Semaphore.withPermit(building)),
+  );
 
 /** `Also` is what the layer of the wallets gives beside them: `SafeApp`, in the guide of a Safe. */
 export const ethect = <Also = never>(
@@ -34,7 +48,7 @@ export const ethect = <Also = never>(
     const node = yield* AnvilNode.AnvilNode;
     // The app, read from the bottom up.
     const App = Signer.connected().pipe(
-      Layer.provideMerge(Connection.layer(options)),
+      Layer.provideMerge(remembered(options)),
       Layer.provideMerge(wallets),
       Layer.provideMerge(Transport.layer(local.pipe(Transport.http(node.httpUrl)))),
       Layer.provide(FetchHttpClient.layer),
