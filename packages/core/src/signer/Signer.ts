@@ -105,7 +105,9 @@ export interface AuthorizingAccount extends Account {
 
 /**
  * Hands out nonces, and decides how many transactions may be on their way at once.
- * `use` runs `send` with the next nonce of the account. If `send` fails, the nonce is given back.
+ * `use` runs `send` with the next nonce of the account. If `send` fails, the nonce is given back. If
+ * it ends well, the nonce is used, by this signer or by the program itself: when nothing was sent,
+ * `send` has to fail.
  *
  * `count` is how many nonces the transaction takes, 1 when it is not given: an account that
  * delegates in it takes the nonce after it too, with its authorization (EIP-7702).

@@ -25,17 +25,17 @@ import { ofEach, set } from "../../internal/fields.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import { toCode } from "../../delegation/code.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender, Three } from "../service.ts";
+import { withoutSync } from "../../internal/synced.ts";
 import { onChain } from "../onChain.ts";
 import * as Refusals from "../refusals.ts";
 import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
-import { Broadcast } from "./broadcast.ts";
+import { toTheNode } from "./broadcast.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import { assemble, feesOf, possible, type Prepared, sendable } from "./drafts.ts";
@@ -67,7 +67,7 @@ interface Standing {
 }
 
 /** Where something is sent: `Counter.at`, or one that may send nothing, which is `undefined`. */
-type Place<N extends undefined> = <A extends Counter.Kept, E, R>(
+type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
   counter: Counter.Counter,
   nonce: number,
   sending: Counter.Sending<A, E, R>,
@@ -85,9 +85,6 @@ const capabilities: Capabilities = { atomic: "unsupported", unattended: true, al
  */
 const sentWith = (transaction: Prepared, nonce: number): Tx.Fields =>
   set({ ...transaction, nonce });
-
-/** Whether what is signed goes to the node of the transport. A program may send it elsewhere. */
-const toTheNode = Effect.map(Broadcast, ({ send }) => send === sendRawTransaction);
 
 /** Whether the fields leave something to ask of the node: the gas, or the fees. */
 const isOpen = ({ gas, gasPrice, maxFeePerGas, maxPriorityFeePerGas }: Tx.Fields) =>
@@ -215,7 +212,7 @@ export const sender = (
       { concurrency: "unbounded" },
     );
     const transaction = { ...nothing, ...fees, chainId, gas: gas.limit };
-    return yield* sendAs<undefined>(Counter.inHole)(transaction)(nonce);
+    return yield* withoutSync(sendAs<undefined>(Counter.inHole)(transaction)(nonce));
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
@@ -285,7 +282,7 @@ export const sender = (
       const looks =
         shown &&
         chosen.length < calls.length &&
-        (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
+        (fields.some(isOpen) || Counter.inDoubt(counter) || Look.isStuck(counter));
       // With a broadcast of the program, the node may never see what is sent: no gap is looked for.
       // What another process sent is in its count all the same.
       const reads = !shown && chosen.length < calls.length && fields.some(isOpen);
@@ -361,11 +358,16 @@ export const sender = (
       for (const [index, { nonce: at }] of fields.entries()) {
         const delegates = index === 0 && delegate !== undefined;
         const count = counts[index]!;
-        const { hash, nonce, content, doubt } = yield* one(
+        const sending = one(
           chainId,
           at,
           count,
           delegates ? delegating(delegate) : send(prepared[index]!, count),
+        );
+        // once the last one is mined, so are those before it
+        const isLast = index === calls.length - 1;
+        const { hash, nonce, content, doubt } = yield* (
+          isLast ? sending : withoutSync(sending)
         ).pipe(
           Effect.mapError(explained),
           Effect.mapError((error) =>

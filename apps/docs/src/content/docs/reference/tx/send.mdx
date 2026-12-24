@@ -317,6 +317,13 @@ How deep each transaction must be before its receipt is given. See
 [`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional). Piped:
 [`Tx.confirmations`](/reference/tx/options/#confirmations).
 
+### options.sync (optional)
+
+- **Type:** `Duration.Input`
+
+How long the node may hold its answer, to give the receipt with it. Piped:
+[`Tx.sync`](/reference/tx/sync/).
+
 ### options.capabilities (optional)
 
 - **Type:** [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/)
@@ -391,6 +398,8 @@ export const send = (
   type fails with an `AbiError`, and nothing is sent.
 - **Once something was sent, no failure hides it.** When nobody answers the wait, the send fails
   with `TxLost`, whose `pending` can be waited for again.
+- **An `Effect.timeout` around a send does not take it back.** Do not send it again: on most nodes both
+  are paid. Put the limit [on the wait](/reference/tx/sync/#stop-waiting).
 - **The state of a flow is yours.** `Tx.send` keeps nothing. To show each signature as a step
   of its own, call [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/) and
   [`Tx.wait`](/reference/tx/wait/) yourself.

@@ -317,6 +317,9 @@ const LOST = new RegExp(
   "i",
 );
 
+/** Of `eth_sendRawTransactionSync`: the node waits less than it is asked to. Base, above 6 seconds. */
+const TOO_LONG = /\btime-? ?out too long\b/i;
+
 /**
  * Whether an error says in words that a transaction was refused, for a reason with no name here.
  * A wallet passes on the words of its node, under a code of its own.
@@ -357,6 +360,7 @@ export const isRefusal = (error: Error, method: string): boolean => {
     return true;
   }
   if (of(error) !== undefined || isUnnamed(error) || unread.has(error.code)) return true;
+  if (says(error, TOO_LONG)) return true;
   if (method === "eth_sendUserOperation" && isOfBundler(error.code)) return true;
   // the words of a revert are the contract's: the deadline in them is one of its own
   return refusals.has(error.code) && saysReverted(error);

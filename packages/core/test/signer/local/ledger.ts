@@ -2,9 +2,9 @@
  * A node with a chain of whole blocks, for what a payment comes to in the end: it mines what waits,
  * takes blocks back, forgets, is late, and says which transactions the chain has.
  */
-import { Effect, Layer } from "effect";
+import { Context, Effect, Fiber, Layer, Logger } from "effect";
 import { keccak256, parseTransaction } from "viem";
-import { Block, type Hash, type Hex, Transport } from "../../../src/index.ts";
+import { Block, type Hash, type Hex, RpcError, Transport } from "../../../src/index.ts";
 import { refusal } from "../../harness/mockPool.ts";
 import { alice, ANVIL, bob } from "./kit.ts";
 
@@ -65,19 +65,50 @@ const isEnough = {
   besu: (old: Entry, next: Entry, base: bigint) => isTenth(paid(old, base), paid(next, base)),
 };
 
+/** What becomes of what is sent to the node. */
+export interface Fate {
+  /** How long it takes to measure gas, in milliseconds. */
+  measuresIn: number;
+  /** How long a transaction is on its way to it, whoever still waits for the answer. */
+  arrivesIn: number;
+  /** How long it takes to answer a transaction after that. It has it at once. */
+  answersIn: number;
+  /** Whether a transaction is lost on its way: the node never has it, and nobody answers. */
+  loses: boolean;
+  /** Whether it refuses whatever it is sent. */
+  refuses: boolean;
+}
+const well: Fate = { measuresIn: 0, arrivesIn: 0, answersIn: 0, loses: false, refuses: false };
+
+/** The fate of one send, where several go at once. The others have what the state of the node says. */
+export const OwnFate = Context.Reference<Fate | undefined>("test/OwnFate", {
+  defaultValue: () => undefined,
+});
+
 export const make = () => {
   const blocks: Array<Mined> = [];
   const pool = new Map<number, Entry>();
-  /** Every transaction the node took, in order. */
-  const taken: Array<Entry> = [];
+  /** Every transaction that left for the node, in order, and how many it had taken by then. */
+  const sent: Array<Entry & { readonly left: number }> = [];
+  /** Those the node took. */
+  const taken: Array<Entry & { readonly left: number }> = [];
+  /** Which of them took the place of one that waited, and of which. */
+  const instead = new Map<number, Entry>();
+  /** Which of them share a nonce with others that waited, at the nonce of an authorization. */
+  const sharing = new Map<number, ReadonlyArray<Entry>>();
+  /** What left the program and has not arrived, by its value. */
+  const arriving = new Set<bigint>();
+  /** What it said that it took, to a program that still listened, by its value. */
+  const accepted = new Set<bigint>();
   /** The nonces it said were too low. */
   const used = new Set<number>();
+  /** What a reorg took out of a block last, by each nonce that it takes. */
+  const takenBack = new Map<number, Entry>();
+  /** What was logged. */
+  const logs: Array<string> = [];
   let forks = 0;
   const state = {
-    /** How long it takes to answer a transaction, in milliseconds. It has it at once. */
-    answersIn: 0,
-    /** How long a transaction is on its way to it, before that. */
-    arrivesIn: 0,
+    ...well,
     /** Whether it counts what waits: one node of several may have none of it. */
     counts: true,
     /** How many of its last blocks it does not know of yet. */
@@ -85,8 +116,6 @@ export const make = () => {
     /** Whose rule it has for a replacement, and the base fee of its blocks. */
     client: "geth" as keyof typeof isEnough,
     base: 1n,
-    /** Whether it refuses whatever it is sent. */
-    refuses: false,
   };
 
   const add = (entries: ReadonlyArray<Entry>) => {
@@ -106,10 +135,10 @@ export const make = () => {
     return pool.get(nonce) ?? unseen.find((entry) => entry.nonce === nonce);
   };
 
-  const take = (raw: Hex.Hex) => {
+  const take = (raw: Hex.Hex, left: number, refuses: boolean) => {
     const entry = read(raw);
     const old = waiting(entry.nonce);
-    if (state.refuses) return Effect.fail(refusal("insufficient funds for gas * price + value"));
+    if (refuses) return Effect.fail(refusal("insufficient funds for gas * price + value"));
     if (entry.nonce < countOf(known())) {
       used.add(entry.nonce);
       return Effect.fail(refusal("nonce too low"));
@@ -118,8 +147,16 @@ export const make = () => {
     if (old !== undefined && !isEnough[state.client](old, entry, state.base)) {
       return Effect.fail(refusal("replacement transaction underpriced"));
     }
+    if (old !== undefined) instead.set(taken.length, old);
+    // but for what is over: a node that is late takes one that can never be mined
+    const isBeside = ({ nonce, takes }: Entry) =>
+      Math.min(nonce, entry.nonce) >= countOf(blocks) &&
+      nonce !== entry.nonce &&
+      nonce < entry.nonce + entry.takes &&
+      entry.nonce < nonce + takes;
+    sharing.set(taken.length, [...pool.values()].filter(isBeside));
     pool.set(entry.nonce, entry);
-    taken.push(entry);
+    taken.push({ ...entry, left });
     return Effect.succeed(entry.hash);
   };
 
@@ -205,7 +242,7 @@ export const make = () => {
       case "eth_gasPrice":
         return hex(state.base + 1n);
       case "eth_estimateGas":
-        return "0x5208";
+        return "authorizationList" in (first as object) ? "0xb3b0" : "0x5208";
       case "eth_getBlockByNumber":
         return blockOf(first === "latest" ? seen.at(-1) : seen[Number(first)], second === true);
       case "eth_getBlockByHash":
@@ -232,15 +269,57 @@ export const make = () => {
     }
   };
 
+  /** The receipt, once it is mined. The node looks twice a second, for as long as it is given. */
+  const holding = (
+    hash: Hash.Hash,
+    left: number,
+  ): Effect.Effect<ReturnType<typeof receiptOf>, Transport.Error> =>
+    Effect.suspend(() => {
+      const found = find(hash);
+      if (found?.block !== undefined) return Effect.succeed(receiptOf(found.entry, found.block));
+      if (left <= 0) {
+        const message = "The transaction was added to the mempool but wasn't processed in time";
+        return Effect.fail(RpcError.fromWire({ code: 4, message }));
+      }
+      return Effect.delay(holding(hash, left - 500), 500);
+    });
+
   const transport = Transport.Transport.of({
     request: (method, params) =>
-      Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
+      Effect.flatMap(OwnFate, (fate): Effect.Effect<unknown, Transport.Error> => {
+        const { measuresIn, arrivesIn, answersIn, loses } = fate ?? state;
         const given = params as ReadonlyArray<unknown>;
-        if (method !== "eth_sendRawTransaction") return Effect.sync(() => answer(method, given));
-        const arriving = Effect.suspend(() => take(given[0] as Hex.Hex));
-        const arrived = state.arrivesIn === 0 ? arriving : Effect.delay(arriving, state.arrivesIn);
+        const isHeld = method === "eth_sendRawTransactionSync";
+        if (!isHeld && method !== "eth_sendRawTransaction") {
+          const answered = Effect.sync(() => answer(method, given));
+          const isSlow = method === "eth_estimateGas" && measuresIn > 0;
+          return isSlow ? Effect.delay(answered, measuresIn) : answered;
+        }
+        const raw = given[0] as Hex.Hex;
+        const entry = read(raw);
+        const left = taken.length;
+        sent.push({ ...entry, left });
+        if (loses) return Effect.never;
+        const { value } = entry;
+        arriving.add(value);
+        const taking = Effect.suspend(() => {
+          arriving.delete(value);
+          return take(raw, left, (fate ?? state).refuses);
+        });
+        const answered: Effect.Effect<unknown, Transport.Error> = isHeld
+          ? Effect.flatMap(taking, (hash) => holding(hash, given[1] as number))
+          : taking;
+        const arrived =
+          arrivesIn === 0
+            ? answered
+            : Effect.flatMap(Effect.forkDetach(Effect.delay(answered, arrivesIn)), Fiber.join);
+        const isTaken = Effect.sync(() => accepted.add(value));
         return Effect.flatMap(Effect.exit(arrived), (exit) =>
-          state.answersIn === 0 ? exit : Effect.delay(exit, state.answersIn),
+          answersIn === 0 ? exit : Effect.delay(exit, answersIn),
+        ).pipe(
+          Effect.tap(() => isTaken),
+          // it has it, and no block came in time
+          Effect.tapError((error) => ("code" in error && error.code === 4 ? isTaken : Effect.void)),
         );
       }),
   });
@@ -251,19 +330,42 @@ export const make = () => {
     isWaiting: () => pool.size > 0,
     /** What waits at a nonce, whatever is below it. */
     at: (nonce: number) => pool.get(nonce),
+    /** The nonce it expects next. */
+    expects: () => Number(answer("eth_getTransactionCount", [alice.address, "pending"])),
+    /** Whether a warning said which nonce the node waits for. */
+    isWarned: () =>
+      logs.some((line) => line.includes(` nonce ${countOf(known())} of ${alice.address}`)),
     /** Whether a nonce is missing below one: the node counts nothing that waits at it. */
     isAboveGap: (nonce: number) => {
       let next = countOf(known());
       while (next < nonce && waiting(next) !== undefined) next++;
       return next < nonce;
     },
+    /** The nonces below one that nothing is at, in a block or waiting. */
+    missing: (below: number): ReadonlyArray<number> => {
+      const all: Array<number> = [];
+      for (let nonce = countOf(blocks); nonce < below; nonce += pool.get(nonce)?.takes ?? 1) {
+        if (!pool.has(nonce)) all.push(nonce);
+      }
+      return all;
+    },
     /** Loses what waits at one nonce, the `index`th of those. */
     forget: (index: number) => {
       const nonces = [...pool.keys()];
       if (nonces.length > 0) pool.delete(nonces[index % nonces.length]!);
     },
+    /** The value of all there is: in a block it knows of or not, in its pool, on its way there. */
+    has: (): ReadonlySet<bigint> => {
+      const entries = [...blocks.flatMap(({ entries }) => entries), ...pool.values()];
+      return new Set([...entries.map(({ value }) => value), ...arriving]);
+    },
+    accepted,
+    sent,
     taken,
+    instead,
+    sharing,
     used,
+    takenBack,
     /** What the chain has of alice's, in order. */
     chain: () => blocks.flatMap(({ entries }) => entries),
     /** A block with all of the pool that can be in it. */
@@ -280,6 +382,9 @@ export const make = () => {
     /** Takes the last blocks back, for as many empty ones. The pool may have what was in them again. */
     reorg: (depth: number, isKept: boolean) => {
       const gone = blocks.splice(blocks.length - depth).flatMap(({ entries }) => entries);
+      for (const entry of gone) {
+        for (let at = 0; at < entry.takes; at++) takenBack.set(entry.nonce + at, entry);
+      }
       forks++;
       for (let number = 0; number < depth; number++) add([]);
       if (!isKept) return;
@@ -305,9 +410,10 @@ export const make = () => {
       return nonce;
     },
     provide: Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         Layer.succeed(Transport.Transport)(transport),
         Layer.succeed(Block.Interval)("2 seconds"),
+        Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
       ),
     ),
   };

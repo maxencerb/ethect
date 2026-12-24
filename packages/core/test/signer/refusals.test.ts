@@ -245,6 +245,7 @@ describe("whether an answer says that the transaction was not taken", () => {
     ["it was never written", lost("Unserializable")],
     ["a revert, whose words are the contract's", said(3, "execution reverted: deadline passed")],
     ["words that are known, before those of a loss", said(-32000, "connection: nonce too low")],
+    ["Base, of a wait", said(-32000, "time out too long, timeout: 7000 ms, max: 6000 ms")],
   ])("it does: %s", (_, error) => {
     assert.isTrue(isRefusal(error));
     assert.isFalse(Refusals.isUnknown(error));

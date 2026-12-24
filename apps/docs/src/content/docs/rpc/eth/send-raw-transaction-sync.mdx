@@ -122,9 +122,9 @@ Left out, the param is not sent and the node applies its own limit.
   The error carries its hash: ask for the receipt later.
 - **The timeout has a reason.** The code `4` is `TransactionNotMinedInTime`, and `error.data`
   is the hash of the transaction, typed `unknown`.
-- **Not served by every client.** anvil and Geth serve it.
-- **To have `Tx.send` use it**, see
-  [The receipt in the same request](/reference/tx/broadcast/#the-receipt-in-the-same-request).
+- **Not served by every client.** Recent versions of Geth, reth, Nethermind, Erigon and
+  anvil serve it.
+- **To have `Tx.send` use it**, pipe [`Tx.sync()`](/reference/tx/sync/).
 
 ## Errors
 

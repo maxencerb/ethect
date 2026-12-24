@@ -1,0 +1,180 @@
+---
+title: Tx.sync
+description: Send, and get the receipt in the answer of the node. One request once the transaction is signed, in place of a send and a wait that asks again at each block.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Send, and get the receipt in the same request. The node takes the transaction, and answers once it
+is in a block: [`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/). It is for a
+script or a bot with a key of its own, on a chain with fast blocks.
+
+## Usage
+
+```ts title="pay.ts" {28}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+
+const Payer = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    const key = yield* Config.Redacted("PRIVATE_KEY");
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(base.pipe(Transport.http(url))),
+    );
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const program = Effect.gen(function* () {
+  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  const receipt = yield* Tx.send({ to, value: Amount.ether / 1_000n });
+  yield* Effect.log(`paid in block ${receipt.blockNumber}`);
+
+  const second = yield* Tx.send({ to, value: Amount.ether / 500n });
+  yield* Effect.log(`and in block ${second.blockNumber}`);
+});
+
+await program.pipe(
+  // said once, for every send of the program
+  Tx.sync(),
+  Effect.provide(Payer),
+  Effect.runPromise,
+);
+```
+
+Recent versions of Geth, reth, Nethermind, Erigon and anvil have the method. With any other node, the
+send goes the usual way, and only the debug log says so.
+
+For one send, pipe it after the verb, or give the key:
+
+```ts {5,8}
+import { type Address, Tx } from "@ethect/core";
+
+const pay = (to: Address.Address, value: bigint) =>
+  // the node may hold its answer for 5 seconds
+  Tx.send({ to, value }).pipe(Tx.sync());
+
+const payWithin = (to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }, { sync: "2 seconds" });
+```
+
+## Under the hood
+
+<Trace />
+
+One payment, from the signature on. What is asked before it is
+[the same](/reference/tx/send/#under-the-hood).
+
+<Requests>
+  <Phase when="`Tx.send(call).pipe(Tx.sync())`">
+    <Request to="node" method="eth_sendRawTransactionSync(raw, 5000)" gives="the receipt">the node answers once it is in a block</Request>
+  </Phase>
+  <Phase when="`Tx.send(call)`">
+    <Request to="node" method="eth_sendRawTransaction(raw)" gives="the hash" />
+    <Request to="node" method="eth_getTransactionReceipt(hash)">in no block yet</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")' repeat="until there is a new block">the head. Pushed over a WebSocket</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "latest")' repeat="at each head with no receipt">was its nonce taken?</Request>
+    <Request to="node" method="eth_getTransactionReceipt(hash)" gives="the receipt">at the new block</Request>
+  </Phase>
+  <Phase when="`Tx.send([one, two, three]).pipe(Tx.sync())`">
+    <Request to="node" method="eth_sendRawTransaction(raw)" repeat="for each but the last" />
+    <Request to="node" method="eth_sendRawTransactionSync(raw, 5000)" gives="the receipt">the last one. Those before it are mined by then</Request>
+    <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="for each but the last">together</Request>
+  </Phase>
+</Requests>
+
+## What it saves
+
+From the signature to the receipt, on anvil, with 50 ms for each request to come back. The median of
+16 sends spread over the time of a block, and the requests:
+
+| | `Tx.send` | With `Tx.sync()` |
+| --- | --- | --- |
+| blocks of 0.2 s, HTTP | 262 ms, 6 requests | 153 ms, 1 request |
+| blocks of 1 s, HTTP | 817 ms, 7 requests | 573 ms, 1 request |
+| blocks of 1 s, WebSocket | 602 ms, 5 requests | 575 ms, 1 request |
+| three calls, blocks of 1 s, HTTP | 927 ms, 13 requests | 751 ms, 5 requests |
+
+Over a WebSocket each block is pushed, so it saves requests and little time.
+
+## When not to use it
+
+- **You may want to raise the fees.** While the node holds its answer, there is no pending to give to
+  [`Tx.speedUp` or `Tx.cancel`](/reference/tx/speed-up/), and nothing else leaves at that nonce.
+- **You need the hash at once,** to show it or to store it. Use [`Tx.submit`](/reference/tx/submit/),
+  which gives its pending as soon as the node has the transaction, with or without `Tx.sync`.
+- **The chain has slow blocks.** On Ethereum a block takes 12 seconds. The answer comes after
+  5 seconds with no receipt, and the wait goes on as without it.
+- **Several fibers send from one key at the same time.** With the default
+  [`Nonces`](/reference/signer/nonces/), a send leaves once the one before it is answered: here, once
+  it is mined. Send them as one list, or use `Signer.Nonces.pipelined`.
+
+## Parameters
+
+### within (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** `"5 seconds"`
+
+The longest the node may hold its answer: more than a block takes. More than 2 minutes counts as
+2 minutes, and zero or less turns it off.
+
+A node may have a lower limit. Geth then answers sooner. The nodes of Base refuse more than
+6 seconds: the send costs one request more, and nothing is held. The default fits.
+
+The key `sync` of `Tx.send` is the same, and wins over what is piped. `{ sync: 0 }` turns it off for
+one send of a program.
+
+## Behavior
+
+- **Not mined in time is no failure.** The node has the transaction, and the wait goes on. Nothing
+  is sent again.
+- **A node that refuses the request gets `eth_sendRawTransaction`,** at once, with the same bytes.
+  That answer counts.
+- **A node without the method is not asked for it again** for 5 minutes. The transport remembers it.
+- **An answer that is lost is asked for again** with `eth_sendRawTransaction`, and the same bytes. The
+  transaction is paid once.
+- **What follows is the same.** [`Tx.confirmations`](/reference/tx/options/#confirmations), a revert
+  and its reason, a [batch of a key](/reference/delegation/batching/): each starts from the receipt
+  that came.
+- **`within` is the time limit to set.** The request has 10 seconds more for its answer to arrive, in
+  place of the [`timeout`](/reference/transport/http/) of the transport. It leaves outside of an HTTP
+  batch.
+- **An `Effect.timeout` around the send does not take the payment back,** as without `Tx.sync`. It may
+  be paid, and your program has no hash of it. Do not send it again: on most nodes both are paid.
+  Put the limit [on the wait](#stop-waiting).
+- **On some chains the receipt may come before its block is sealed.** The OP Stack can answer from a
+  preconfirmation. Where it matters, ask for
+  [`Tx.confirmations(2)`](/reference/tx/options/#confirmations).
+- **It is for a key that signs in your program, and the node of the transport.** With a
+  [`Tx.Broadcast`](/reference/tx/broadcast/) of your own, that is called and nothing else.
+- **Who sends by itself is asked as before:** a wallet, WalletConnect, a Safe and a bundler.
+
+## Stop waiting
+
+Submit first, then limit the wait. Your program has the `pending` whatever happens, and can wait for it
+again:
+
+```ts {7-8}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const pay = <A, E>(call: Call.Call<A, E>) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit(call);
+    // the limit is on the wait: the send is not cut
+    return yield* Tx.wait(pending).pipe(Effect.timeout("10 seconds"));
+  });
+```
+
+[Send once, never twice](/guides/send-once/) says what to keep, and when it is safe to ask for a
+signature again. What the signer does with a send that was cut is in
+[its nonces](/reference/signer/nonces/#a-send-that-is-cut).
+
+## Returns
+
+`<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E, R>`, as the other
+[send options](/reference/tx/options/).

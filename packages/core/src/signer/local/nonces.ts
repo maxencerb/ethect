@@ -85,7 +85,14 @@ const fill = Effect.fnUntraced(
       yield* Effect.acquireUseRelease(
         Effect.sync(() => Counter.claim(counter, nonce)),
         (claimed) => (claimed ? filling : Effect.void),
-        (claimed, exit) => (claimed ? ended(counter, nonce, 1, exit) : Effect.void),
+        (claimed, exit) => {
+          if (!claimed) return Effect.void;
+          // it sent nothing: another send came to the nonce first, and was accepted there, or cut
+          const isLeft = Exit.isSuccess(exit) && exit.value === undefined;
+          return isLeft
+            ? Effect.sync(() => Counter.release(counter, nonce))
+            : ended(counter, nonce, 1, exit);
+        },
       );
     }
   },
@@ -124,18 +131,27 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
     ) {
       const counter = yield* Counter.of(account, chainId);
       const flight = flightOf(counter);
-      const once = attempt(counter, count, (nonce) =>
+      const sending = (nonce: number) =>
         gap === "fill"
           ? Effect.provideService(send(nonce), Held, fill(counter, chainId, nonce))
-          : send(nonce),
+          : send(nonce);
+      /** Whether this signer sent nothing at its nonce, by the time `send` failed. */
+      let isUnsent = false;
+      const once = attempt(counter, count, (nonce) =>
+        Effect.tapError(sending(nonce), () =>
+          Effect.sync(() => {
+            isUnsent = Counter.isUnsent(counter, nonce);
+          }),
+        ),
       );
       const exit = yield* Effect.acquireUseRelease(
         Effect.sync(() => flight.asked++),
         () =>
           once.pipe(
-            // The account was used elsewhere: once more, from the node's count.
+            // The account was used elsewhere: once more, from the node's count. Unless this signer sent
+            // something there, and `send` went on with bytes of its own: that may be what is mined.
             Effect.catchIf(
-              (error) => Refusals.of(error) === "nonceTooLow",
+              (error) => isUnsent && Refusals.of(error) === "nonceTooLow",
               () => once,
             ),
             Semaphore.withPermit(flight.permits),
@@ -143,8 +159,12 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
           ),
         () => Effect.sync(() => flight.asked--),
       );
-      // Nothing else to send: a hole left now is a hole nobody comes to take.
-      if (gap === "fill" && flight.asked === 0) yield* fill(counter, chainId);
+      // Nothing else to send: a hole left now is a hole nobody comes to take. What was cut has
+      // seconds to arrive before its nonce is one: a send that was accepted does not wait for that.
+      if (gap === "fill" && flight.asked === 0) {
+        const filling = fill(counter, chainId);
+        yield* counter.cut.length === 0 ? filling : Effect.forkDetach(filling);
+      }
       return yield* exit;
     }),
   };
@@ -179,7 +199,8 @@ export const Nonces: {
     account: Address.Address,
   ) => Effect.Effect<void, Transport.Error, Transport.Transport>;
 } = {
-  // One at a time, a nonce given back is the next one taken: no hole is ever left behind.
+  // One at a time, a nonce given back is the next one taken. No hole is left behind, but by a send
+  // that delegates: it needs two in a row.
   serial: strategy(1, "leave"),
   pipelined: ({ inFlight, gap = "fill" }) =>
     strategy(inFlight >= 1 ? Math.floor(inFlight) : 1, gap),

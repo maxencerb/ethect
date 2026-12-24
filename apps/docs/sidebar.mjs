@@ -288,6 +288,7 @@ export const parts = [
               { label: "Overview", slug: "reference/tx" },
               { label: "send", slug: "reference/tx/send" },
               { label: "confirmations, value, …", slug: "reference/tx/options" },
+              { label: "sync", slug: "reference/tx/sync" },
               { label: "plan", slug: "reference/tx/plan" },
               { label: "submit", slug: "reference/tx/submit" },
               { label: "wait", slug: "reference/tx/wait" },

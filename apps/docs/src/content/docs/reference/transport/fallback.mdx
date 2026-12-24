@@ -329,7 +329,8 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 - **A member that does not serve `eth_chainId` is used unchecked**, as a relay that only takes
   transactions. One that was not reached, or is in trouble, is asked again the next time.
 - **A member that failed cools down.** For `cooldown`, it is asked after the members that did
-  not fail. It is still asked when no other answers, and an answer ends its cooldown.
+  not fail. It is still asked when no other answers, and an answer ends its cooldown. A member that
+  does not have a method stays first for the others.
 - **When every member failed, the last failure counts.** If it is one that
   [may pass](/reference/transport/retries/#istransient), the layer starts over with the first
   member, after a pause.

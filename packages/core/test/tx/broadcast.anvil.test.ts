@@ -9,12 +9,11 @@ import * as Refusing from "../harness/refusing.ts";
 import { Alice, alice, bob, mined, pay } from "../signer/local/kit.ts";
 import { quickly } from "./kit.ts";
 
-// The example `in-one-request.ts` of the page of `Tx.Broadcast`, as the page has it: a node that
-// answers a send with its receipt, and all it may answer instead. The payment is made once.
+// A `Tx.Broadcast` of a program, whose node answers a send with its receipt, and all that node may
+// answer instead. The receipt is passed on. The payment is made once.
 
 const inOneRequest = (raw: Hex.Hex) =>
   Eth.sendRawTransactionSync(raw, 2_000).pipe(
-    Effect.map((receipt) => receipt.transactionHash),
     Effect.catchTag("RpcError", (error) => {
       switch (error.reason._tag) {
         case "TransactionNotMinedInTime":
@@ -60,12 +59,12 @@ const answering = (
   });
 
 anvil("Tx.Broadcast: the receipt in the same request", (it) => {
-  it.effect("two requests once it is signed, and the receipt", () =>
+  it.effect("one request once it is signed, and the receipt", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const receipt = yield* send.pipe(requests.provide);
       assert.strictEqual(receipt.status, "success");
-      assert.deepStrictEqual(sinceSent(requests), [SYNC, "eth_getTransactionReceipt"]);
+      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
       assert.strictEqual(yield* mined(alice.address), 1);
     }).pipe(Effect.provide(Alice), quickly),
   );

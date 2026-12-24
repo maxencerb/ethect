@@ -140,7 +140,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
-| `sendTransactionSync`, `writeContractSync` | `Tx.send`, with a [`Tx.Broadcast`](/reference/tx/broadcast/#the-receipt-in-the-same-request) of your own | It saves requests over HTTP. Over a WebSocket, `Tx.send` alone is about as fast |
+| `sendTransactionSync`, `writeContractSync` | [`Tx.send(call).pipe(Tx.sync())`](/reference/tx/sync/) | For a key in your program. Said once, it holds for every send of a program |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |

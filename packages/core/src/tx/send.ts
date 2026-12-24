@@ -32,9 +32,11 @@ import { looked } from "./contract.ts";
 import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { lone } from "../internal/beside.ts";
 import { merge } from "../internal/merge.ts";
+import { Synced } from "../internal/synced.ts";
 import { Delegating, Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
+import { heldFor } from "./sync.ts";
 import type { Failure, Fields, Pending, SendOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
 
@@ -95,6 +97,13 @@ const placed =
     });
   };
 
+/** Has the wait of a send take the receipts that came as it was submitted. */
+const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions) =>
+  Effect.suspend(() => {
+    const first = sync === undefined ? undefined : heldFor(sync);
+    return Effect.provideService(sending, Synced, { receipts: new Map(), first });
+  });
+
 /** One signature, and its receipts. */
 const sign = Effect.fnUntraced(function* (
   { confirmations, fields: set, ...options }: SendOptions,
@@ -121,7 +130,7 @@ const sign = Effect.fnUntraced(function* (
         : error,
     ),
   );
-});
+}, handing);
 
 /** The reasons that mean "not together": each call may still go alone. */
 const APART: ReadonlySet<TxUnsupported["reason"]["_tag"]> = new Set([
@@ -186,7 +195,7 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
  * `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw bytes, or
  * ether alone, `{ to, value }`. `value` goes only with a payable function (`Tx.value`), raw bytes
  * or no data. Its options are its second argument, or piped after it: `Tx.confirmations`,
- * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`. The argument wins.
+ * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`, `Tx.sync`. The argument wins.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
  * `InsufficientFunds`, `FeeTooLow`, `RequestPending`, … It is never the `RpcError` reason of
@@ -195,7 +204,8 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
  * ```text
  * service   Sender (a signer), Transport
  * RPC       what the signer sends (eth_sendRawTransaction, or wallet_sendCalls), then
- *           eth_getTransactionReceipt until each is in a block
+ *           eth_getTransactionReceipt until each is in a block. With `Tx.sync`, the last one goes
+ *           with eth_sendRawTransactionSync, and its receipt is in the answer
  * ```
  */
 export const send: <

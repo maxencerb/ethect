@@ -778,7 +778,10 @@ describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
           node.has.clear();
         }
         node.state.answersIn = 0;
-        yield* send(open, 7n);
+        const again = yield* Effect.forkChild(send(open, 7n));
+        // what was cut had three seconds to arrive
+        yield* TestClock.adjust("3 seconds");
+        yield* Fiber.join(again);
         yield* looks;
         assert.deepStrictEqual(node.paid(), [7n]);
       }),

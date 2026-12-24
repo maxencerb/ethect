@@ -85,7 +85,7 @@ still runs. The transaction may then be on its way.
 
 | The answer | Is | It costs |
 | --- | --- | --- |
-| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, of [`eth_sendRawTransactionSync`](/reference/tx/broadcast/#the-receipt-in-the-same-request). HTTP 401 and 403 | a refusal | nothing |
+| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, "not added to the pool", of [`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/). HTTP 401 and 403 | a refusal | nothing |
 | `-32000`, `-32003`, `-32010` or `3`, in other words | a refusal, once the same bytes are refused so again | 3 seconds |
 | the same four in the words of a lost connection: "timeout", "502 Bad Gateway", "EOF". Any other code. HTTP 502, or no connection | no answer | up to 2 minutes |
 
@@ -94,6 +94,39 @@ still runs. The transaction may then be on its way.
   the send fails.
 - **A lost answer taken for a refusal would be a payment made twice.** A replica of the OP Stack
   answers `-32000` with "502 Bad Gateway" when it lost its sequencer, which may have the transaction.
+
+### A send that is cut
+
+An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left, before the node
+answered. Your program has no hash of it, and the node may have it. The next send asks for it by its hash
+(`eth_getTransactionByHash`), beside the count of the account:
+
+| The node | The nonce |
+| --- | --- |
+| has it | is used: the next send takes the one after it. It is asked for again each time the count is read, until the count is past it |
+| does not have it, three seconds after the cut | is free again: the next send takes it |
+| does not answer | is not given to anybody: the next send fails, and sent nothing |
+
+The signer never sends these bytes again: your program may have signed the payment a second time. The
+same goes for a transaction that the cut one was to replace.
+
+Once the node accepted a transaction, it is sent again [when the node forgets it](#what-the-node-forgets),
+as any other. That is a `Tx.send` cut while it waits for its block, the first calls of a list that is
+cut in the middle, or one sent with [`pipelined`](#pipelined), cut while a nonce below it is filled.
+
+**Either way, do not send the payment again yourself.** On most nodes both are paid: the first one
+is there, and the second one takes the next nonce. To stop waiting without losing the transaction,
+put the limit [on the wait](/reference/tx/sync/#stop-waiting).
+
+With a [`Tx.Broadcast`](/reference/tx/broadcast/) that is private, the node never shows what was cut. Its
+nonce goes to the next send after three seconds, and only one of the two is mined.
+
+A node that never answers this request stops every send. The failure names the nonce. Send at it to go
+on, since only one of the two can be paid:
+
+```text wrap
+The node does not say whether it has 0x5e… (nonce 5), a send that was cut: the method eth_getTransactionByHash does not exist. Nothing else is sent until it does. To go on, send at that nonce with fields: { nonce: 5 }: only one of the two can be paid
+```
 
 ## What the node forgets
 
@@ -107,6 +140,7 @@ beside the fees of each send, and while a [`Tx.wait`](/reference/tx/wait/) runs.
 | a transaction it sent | sends the same bytes again | sees one line in the log, at the debug level |
 | a transaction it sent, which the node refuses now | sends nothing behind it | sees the send fail with [the refusal](#refused-now) |
 | a transaction that ended in a `Tx.Lost` | never sends it again, nor a raise of it | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
+| a transaction your program [sent itself](#a-transaction-you-send-yourself), below something the signer sent | sends nothing there | sees a warning after a minute, and no failure: a relay may have it |
 | nothing it sent, below something it sent | sends nothing | sees the send fail with [`MissingNonce`](#a-missing-nonce) |
 
 The bytes are in memory, and what is mined is kept 64 nonces deep: a program that restarted has
@@ -139,9 +173,10 @@ it, or you set a nonce too high. Send something at it, as
 When another program on the same key sent the missing one, ask that program first: it may be about
 to send it again.
 
-It is a warning in the log, and no failure, in three cases: you set the nonce of the send
-yourself, [a strategy of your own](#use) hands them out, or the nonce is known to be used and the
-node is behind.
+It is a warning in the log, and no failure, in four cases: you set the nonce of the send
+yourself, [a strategy of your own](#use) hands them out, your program
+[sent something there itself](#a-transaction-you-send-yourself), or the nonce is known to be used
+and the node is behind.
 
 ## serial
 
@@ -209,6 +244,10 @@ const Fast = Layer.unwrap(
 A transaction in which its own sender [delegates](/reference/delegation/) takes two nonces: `n`
 for the transaction, and `n + 1` for the authorization. Both built-in strategies hand out
 `n + 2` next. When the transaction is refused, both are given back.
+
+Such a transaction needs two free nonces in a row. With `serial`, a single one below them stays free
+until you send a transaction that does not delegate. What is above it waits until then, and
+`Tx.wait` warns about it.
 
 From then on, most nodes hold one pending transaction of the account. The signer sends the same
 bytes again, for two minutes, until the node takes them. With `pipelined`, a nonce given back below
@@ -321,6 +360,56 @@ two built-in ones do what [the table above](#what-the-node-answered) says.
 Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
 again all the same, and a missing nonce is a warning in the log, never a failure.
 
+### A transaction you send yourself
+
+Your program can call `use` of a built-in strategy too, to sign at the next nonce and send the bytes
+on its own.
+
+```ts {21-29}
+import { Effect } from "effect";
+import {
+  type Address,
+  type Call,
+  type Hex,
+  Signer,
+  type Transport,
+} from "@ethect/core";
+
+/**
+ * Yours: asks a block builder for a place
+ * in its next block. Fails when it says no.
+ */
+declare const propose: (raw: Hex.Hex) => Effect.Effect<void, Transport.Error>;
+
+const throughBuilder = (
+  call: Call.Call<unknown>,
+  me: Address.Address,
+  chainId: number,
+) =>
+  Signer.Nonces.serial.use(me, chainId, (nonce) =>
+    Effect.gen(function* () {
+      const { raw, hash } = yield* Signer.signTransaction(call, {
+        fields: { nonce },
+      });
+      yield* propose(raw);
+      return hash;
+    }),
+  );
+```
+
+How `send` ends says what becomes of the nonce:
+
+| `send` | The nonce |
+| --- | --- |
+| ends well | is used, by what the signer sent there or by what you sent yourself. The next send takes the one after it, also when the node has nothing there: a relay may have it |
+| fails | is given back: the next send takes it. Not when the signer sent something there that the node took |
+| fails with "nonce too low" | was used elsewhere: `send` runs once more, with the next one. Not when the signer sent something there: that may be what was mined, and a second run could pay again |
+
+- **When nothing was sent, `send` has to fail.** If it catches a refusal and ends well, the nonce stays
+  empty and what is sent after it waits. The log says so after a minute, and names the nonce.
+- **To send through a relay, use a [`Tx.Broadcast`](/reference/tx/broadcast/).** The signer then keeps
+  the nonces, and a wait knows the transaction.
+
 ## LocalOptions
 
 - **Type:** `{ readonly nonces?: Signer.Nonces }`
@@ -373,10 +462,16 @@ Only the `Transport` in context is asked.
     <Case when="more than 64 transactions are kept">
       <Request to="node" method='eth_getTransactionCount(account, "latest")'>how many are mined: what is 64 below is forgotten</Request>
     </Case>
+    <Case when="an authorization of this signer has it">
+      <Request to="node" method='eth_getTransactionCount(account, "latest")'>the same count: another transaction was mined in place of the one that carried it, and its nonce is given back</Request>
+    </Case>
     <Case when="this signer sent a transaction at it, more than ten seconds ago">
       <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops. In words that nobody knows: once it says so for 3 seconds</Request>
     </Case>
     <Case when="it has nothing to send at it" fails='`MissingNonce`'>after three seconds: a node may only be late</Case>
+  </Phase>
+  <Phase when="the count is read, and something was cut that the count is not past">
+    <Request to="node" method="eth_getTransactionByHash(hash)">it has it: the nonce is used. Otherwise again, until three seconds after the cut, then the nonce is free</Request>
   </Phase>
   <Phase when="after a refusal in words that nobody knows">
     <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, four times in 3 seconds</Request>

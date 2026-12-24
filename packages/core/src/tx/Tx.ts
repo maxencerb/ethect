@@ -7,7 +7,7 @@
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
-import type { Context, Effect, Schema } from "effect";
+import type { Context, Duration, Effect, Schema } from "effect";
 import type { Sidecar } from "../blob/sidecar.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
@@ -52,7 +52,16 @@ export {
 export { estimate } from "./estimate.ts";
 export { fromJson, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
-export { batch, capabilities, confirmations, delegate, fields, from, value } from "./options.ts";
+export {
+  batch,
+  capabilities,
+  confirmations,
+  delegate,
+  fields,
+  from,
+  sync,
+  value,
+} from "./options.ts";
 export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
@@ -205,6 +214,11 @@ export interface ReceiptOptions<Errors extends Constructors = readonly []> {
 /** The options of {@link plan}, {@link submit} and {@link wait}, for all three at once. */
 export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
   readonly confirmations?: number | "safe" | "finalized";
+  /**
+   * How long the node may hold its answer, to give the receipt with it: {@link sync}. Left out, it
+   * answers at once. So it does for `0`, where a program said `Tx.sync()` around this send.
+   */
+  readonly sync?: Duration.Input;
 }
 
 /**
@@ -456,7 +470,8 @@ export type Failure<E, F = never> =
 
 /**
  * How signed bytes reach the network. The default is `eth_sendRawTransaction`
- * on the transport. `send` fails as a method of the JSON-RPC layer does, so
+ * on the transport. `send` gives the hash of the transaction, or its receipt when it has it: a
+ * `Tx.send` then does not ask for it. It fails as a method of the JSON-RPC layer does, so
  * one written with such a method needs nothing more: the signer reads a
  * `CodecError` as it reads the two others.
  *
@@ -466,7 +481,7 @@ export type Failure<E, F = never> =
 export interface Broadcast {
   readonly send: (
     raw: Hex.Hex,
-  ) => Effect.Effect<Hash.Hash, Transport.Error | CodecError, Transport.Transport>;
+  ) => Effect.Effect<Hash.Hash | Shape.Receipt, Transport.Error | CodecError, Transport.Transport>;
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.

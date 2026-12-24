@@ -5,7 +5,8 @@
  *
  * ```text
  * first, with no head
- *   the receipts, together               eth_getTransactionReceipt, one per transaction
+ *   the receipts, together               eth_getTransactionReceipt, one per transaction. None for
+ *                                        one whose receipt came as `Tx.send` submitted it
  *   all there: how deep are they?        1: nothing to ask.  n: eth_blockNumber.
  *                                        "safe", "finalized": eth_getBlockByNumber(tag)
  *   all there, and deep enough           → the receipts. No block was watched
@@ -28,6 +29,7 @@
  */
 import { Clock, Effect, Stream } from "effect";
 import * as Lookout from "../../internal/lookout.ts";
+import { handed } from "../../internal/synced.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped, TxLost } from "../errors.ts";
@@ -175,8 +177,10 @@ const followed = Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReadonlyArray<Followed>, Error, Transport> {
   const asked = yield* Effect.forEach(
     transactions,
-    (tx) =>
-      Effect.map(Receipts.of(tx.hash), (receipt): Followed => ({ ...tx, receipt, fresh: true })),
+    Effect.fnUntraced(function* (tx) {
+      const receipt = (yield* handed(tx.hash)) ?? (yield* Receipts.of(tx.hash));
+      return { ...tx, receipt, fresh: true };
+    }),
     { concurrency: "unbounded" },
   );
   const receipts = asked.flatMap((tx) => tx.receipt ?? []);

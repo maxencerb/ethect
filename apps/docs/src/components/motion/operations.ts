@@ -1146,6 +1146,51 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/sync": {
+    question: "When does the node answer?",
+    paths: [
+      {
+        label: "Tx.sync()",
+        summary: "The node holds its answer until the transaction is in a block.",
+        demo: {
+          api: "Tx.send(call).pipe(Tx.sync())",
+          moves: [
+            ["sign", "nonce 7", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Mined", "block 100"],
+            ["store", "block 100", "Receipt", "success"],
+          ],
+        },
+        names: ["Sign", "Hold", "Receipt"],
+        steps: [
+          ["Signer", "Sign the transaction in your program.", "Local signature"],
+          ["Node", "Take it, and answer once it is in a block.", "sendRawTransactionSync"],
+          ["Program", "The receipt came with the answer. No RPC.", "Receipt"],
+        ],
+      },
+      {
+        label: "Not in time",
+        summary: "No block had it within 5 seconds. The wait goes on.",
+        demo: {
+          api: "Tx.send(call).pipe(Tx.sync())",
+          moves: [
+            ["Node", "0x02…ab", "5 seconds", "not mined"],
+            ["Node", "heads", "Mined", "block 101"],
+            ["Node", "receipt", "Receipt", "success"],
+          ],
+        },
+        names: ["Hold", "Heads", "Receipt"],
+        steps: [
+          [
+            "Node",
+            "Answer that it has the transaction, in no block yet.",
+            "sendRawTransactionSync",
+          ],
+          ["Node", "Look at each new block. Nothing is sent again.", "eth_getBlockByNumber"],
+          ["Node", "Read the receipt once it is mined.", "getTransactionReceipt"],
+        ],
+      },
+    ],
+  },
   "reference/tx/gas-margin": {
     question: "Why ask for more gas than was measured?",
     paths: [
