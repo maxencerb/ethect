@@ -47,6 +47,10 @@ What `batch` gives for several calls, by what the signer says of itself
 - **One call is one step**, whatever `batch` says. Its `atomic` is `true`: one call succeeds or
   fails alone.
 - **No call is no step.**
+- **A deployment, a call with no `to`, is a step of its own** on a signer that runs calls as one,
+  with the calls before it in one step and those after it in another. Under `"atomic"` it is
+  `TxUnsupported`, `"creation"`. [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it
+  a call that goes with the others.
 - **A step that is not atomic** is sent together and not as one. With a local key the calls
   are transactions with nonces in a row: a later one can fail after an earlier one is mined.
 
@@ -177,6 +181,7 @@ The account that sends. The signer is asked what it can do for that account.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | `batch: "atomic"`, several calls, and a signer that cannot run them as one |
+| `Tx.Unsupported` | `"creation"` | `batch: "atomic"`, several calls, and a deployment among them |
 | [`Signer.Error`](/reference/signer/) | `"Unauthorized"` | the signer holds no account, or not the one asked for. Or the wallet refuses to say what it can do (4100) |
 | `Signer.Error` | `"Disconnected"` | the wallet is gone. Asked what it can do: 4900, 4901 |
 | `Signer.Error` | `"Unknown"` | the wallet could not say what it holds. Any other failure to say what it can do is no capability, logged at the Debug level |

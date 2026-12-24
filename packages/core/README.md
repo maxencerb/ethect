@@ -90,16 +90,16 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 
 ## What is in the box
 
-| Import from            | Holds                                                                                               |
-| ---------------------- | --------------------------------------------------------------------------------------------------- |
-| `@ethect/core`         | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`        |
-|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
-|                        | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
-|                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                             |
-| `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
-| `@ethect/core/ens`     | `Ens`: names                                                                                        |
-| `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
+| Import from            | Holds                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `@ethect/core`         | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, `Deploy`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626` |
+|                        | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                          |
+|                        | Wallets: `Wallets`, `Connection`, `Chain`                                                              |
+|                        | The base: `Transport`, the errors, `Address`, `Hex`, `Hash`, `Quantity`                                |
+| `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is             |
+| `@ethect/core/ens`     | `Ens`: names                                                                                           |
+| `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give    |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                                |
 
 ## Documentation
 

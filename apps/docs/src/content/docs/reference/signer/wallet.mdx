@@ -332,6 +332,7 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
 | `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
+| `TxUnsupported` | `"creation"` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
 `capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no

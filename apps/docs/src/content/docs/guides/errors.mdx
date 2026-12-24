@@ -148,12 +148,13 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
+| `NotDeployed` | [`Deploy.deployed`, `Deploy.find`](/reference/deploy/#notdeployed) | There is no contract to give the address of |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
-Every failure in the table is a plain class, no Schema. All but the last five have a Schema,
+Every failure in the table is a plain class, no Schema. All but the last six have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
 `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
@@ -178,8 +179,8 @@ of its class, with its message. A program that writes no failure ships no Schema
 
 `InvalidAddressError`, `InvalidHexError`, `AmountError` and `SignatureError` are not Schemas:
 they are what reading a person's input fails with, and a program that only does that ships
-nothing of Schema. `AnvilError` is not
-one either: it stays in the test that starts anvil.
+nothing of Schema. `NotDeployed` is not one either, nor `AnvilError`, which stays in the test
+that starts anvil.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
