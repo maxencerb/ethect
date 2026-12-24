@@ -13,6 +13,7 @@ import {
   Address,
   Call,
   CodecError,
+  Delegation,
   Err,
   Fn,
   type Hex,
@@ -95,6 +96,20 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Signer.Rejected,
     new Signer.Rejected({ message: "The user refused to sign" }),
     { _tag: "SignerRejected", message: "The user refused to sign" },
+  ],
+  [
+    Delegation.Skipped,
+    new Delegation.Skipped({
+      reason: "nonce",
+      authority: Address.makeUnsafe(BOB),
+      message: "The account is at 1",
+    }),
+    { _tag: "DelegationSkipped", reason: "nonce", authority: BOB, message: "The account is at 1" },
+  ],
+  [
+    Delegation.Skipped,
+    new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
+    { _tag: "DelegationSkipped", reason: "signature", message: "Nobody signed it" },
   ],
   [
     Tx.Dropped,

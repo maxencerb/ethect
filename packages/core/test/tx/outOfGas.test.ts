@@ -145,7 +145,7 @@ describe("a mined transaction that failed, run again", () => {
       ] as const) {
         const { error } = yield* failure(LIMIT, { limited, freely });
         assert.isFalse("outOfGas" in error);
-        assert.strictEqual(error.message, "A call reverted: Reverted without data");
+        assert.strictEqual(error.message, "A call reverted without data");
       }
       // the reason it has with more gas is the one to say
       const freely = refuses(3, "execution reverted", broke);
@@ -161,7 +161,7 @@ describe("a mined transaction that failed, run again", () => {
       assert.isTrue((yield* failure(LIMIT, { limited })).error.outOfGas);
       const { error } = yield* failure(LIMIT - 1, { limited });
       assert.isFalse("outOfGas" in error);
-      assert.strictEqual(error.message, "A call reverted: Reverted without data");
+      assert.strictEqual(error.message, "A call reverted without data");
     }),
   );
 

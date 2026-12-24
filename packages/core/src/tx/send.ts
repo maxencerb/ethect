@@ -27,7 +27,7 @@ import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
 import { lone } from "../internal/beside.ts";
 import { merge } from "../internal/merge.ts";
-import { Options } from "./options.ts";
+import { Delegating, Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
 import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
@@ -98,7 +98,11 @@ const sign = Effect.fnUntraced(
   ) {
     const { confirmations, fields: set } = options;
     const fields = fieldsOf(set, place.first, step);
-    const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
+    const submitted = submit(step, { ...options, ...(fields && { fields }) });
+    // the account delegates once: in the first transaction
+    const pending = yield* place.first === 0
+      ? submitted
+      : Effect.provideService(submitted, Delegating, undefined);
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
     receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
@@ -111,7 +115,10 @@ const sign = Effect.fnUntraced(
 /** The reasons that mean "not together": each call may still go alone. */
 const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
 
-/** The one rule: calls the signer refuses to take together are planned again, one each. */
+/**
+ * The one rule: calls the signer refuses to take together are planned again, one each. Any other
+ * refusal is of a call, and would be the same alone.
+ */
 const signOrSplit = (
   options: SendOptions,
   receipts: Array<Receipt.Receipt>,

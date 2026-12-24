@@ -46,6 +46,7 @@ const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint, 
 | one call | any | that call |
 | several calls | runs them as one | one batch, all or nothing |
 | several calls | a local key | one transaction per call, sent together |
+| several calls | a local key with [`Delegation.batching`](/reference/delegation/batching/) | one transaction, all or nothing |
 | several calls | a wallet that does not batch | nothing: `TxUnsupported` `"atomic"`. Use [`Tx.send`](/reference/tx/send/), or submit each step |
 
 ### Sign now, wait later
@@ -191,6 +192,7 @@ signer can resolve. `E` is the errors the calls declare.
 | The signer | One call | Several calls |
 | --- | --- | --- |
 | a local key | `Tx.Transactions`, with its nonce and [what it went out with](/reference/tx/wait/#txtransactions): its gas and its fees | `Tx.Transactions`: one hash per call, each with its nonce, its gas and its fees |
+| a local key with `Delegation.batching` | the same | `Tx.Transactions`: one hash, and `atomic: true` |
 | a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch |
 
 ## Parameters
@@ -258,15 +260,34 @@ optional, and one left `undefined` is not set.
 | `maxPriorityFeePerGas` | `bigint` | the tip |
 | `gasPrice` | `bigint` | the price of a legacy transaction |
 | `accessList` | [`AccessList.AccessList`](/rpc/types/access-list/) | the addresses and slots it touches |
+| `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | [the accounts](#authorizations) that take the code of a contract |
 | `type` | `"legacy" \| "eip2930" \| "eip1559" \| "eip4844" \| "eip7702"`, or a chain's own | the transaction type |
 
 A transaction that [`Transaction.parse`](/reference/transaction/parse/) read can be given whole:
 the call is then sent with its fees, its gas and its nonce. Where it goes, its value, its data
 and its chain stay those of the call.
 
-No signer sends an `"eip4844"` or an `"eip7702"` transaction from its fields. They fail with
+No signer sends an `"eip4844"` transaction. It fails with
 [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) and the reason `"signing"`, before
-anything is asked. So does a transaction read from bytes that holds blobs or authorizations.
+anything is asked. So does a transaction read from bytes that holds blobs.
+
+### Authorizations
+
+`authorizationList` holds what other accounts signed with
+[`Signer.signAuthorization`](/reference/signer/sign-authorization/). They delegate before the
+call runs, and this account pays.
+
+- **A local key sends them.** A wallet has no place for them: it fails with `"signing"`.
+- **An authorization that cannot work fails with `"signing"`**: signed for another chain, not
+  signed at all, or the second of an account at the same nonce. The nonce of another account is
+  not checked: [`Delegation.check`](/reference/delegation/check/) asks for it.
+- **The list is of one transaction.** For several calls, give `fields` as a list, with one set
+  for each call.
+- **After the first call, set its `gas` too.** When a node cannot measure the calls together, a
+  list on a later call with no `gas` fails with `"signing"`, and nothing goes out.
+- **For the account that sends, use [`Tx.delegate`](/reference/tx/options/#delegate).** It
+  signs for the right nonce.
+- **A deployment cannot carry them.** It fails with `"creation"`.
 
 ## Behavior
 
@@ -311,9 +332,9 @@ anything is asked. So does a transaction read from bytes that holds blobs or aut
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"atomic"` | calls that take more than one signature. Or what [the signer](/reference/signer/wallet/#errors) refuses as one |
 | `Tx.Unsupported` | `"upgradeRejected"` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `"capability"` | the signer lacks a capability that is not `optional` |
-| `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1`, or Monad |
-| `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign, or `fields` on a smart account |
-| `Tx.Unsupported` | `"creation"` | a deployment in a wallet's batch, among calls that take several signatures, or with a capability |
+| `Tx.Unsupported` | `"gas"` | a local key with no gas set: several calls on a node without `eth_simulateV1`, or on Monad, or [authorizations](#authorizations) the node ignored |
+| `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign, an authorization the chain would pass over, or `fields` on a smart account |
+| `Tx.Unsupported` | `"creation"` | a deployment in a wallet's batch, among calls that take several signatures, with a capability, or with authorizations |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |

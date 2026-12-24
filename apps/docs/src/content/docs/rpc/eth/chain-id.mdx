@@ -81,6 +81,9 @@ None.
 
 - **A `number`, not a `bigint`.** The node answers `"0x7a69"` and you get `31337`. See
   [values on the wire](/rpc/guides/values/).
+- **0 is no chain id.** A node that answers `"0x0"` fails with a
+  [`CodecError`](/reference/errors/codec-error/), since a signature for the chain 0 is good on
+  every chain.
 - **One request per call.** The result is not cached. Read it once and keep it when you need
   it often.
 

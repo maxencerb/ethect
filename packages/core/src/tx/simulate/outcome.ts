@@ -5,6 +5,7 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 
@@ -14,6 +15,8 @@ export interface Simulated {
   readonly calls: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
   readonly stateOverride: StateOverride.StateOverride | undefined;
+  /** What the first transaction carries: the accounts that take code before the calls run. */
+  readonly authorizationList?: Authorization.List | undefined;
 }
 
 /** What one call did. */
@@ -48,4 +51,11 @@ export class NotServed extends Data.TaggedError("NotServed")<{
 export const transaction = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
-): TransactionRequest.TransactionRequest => ({ from, data, value, ...(to && { to }) });
+  authorizationList?: Authorization.List,
+): TransactionRequest.TransactionRequest => ({
+  from,
+  data,
+  value,
+  ...(to && { to }),
+  ...(authorizationList && { authorizationList }),
+});

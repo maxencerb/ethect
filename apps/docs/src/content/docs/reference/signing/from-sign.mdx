@@ -51,14 +51,14 @@ const signature = Signer.signTypedData(order).pipe(Effect.provide(Desk));
 
 To send with the same KMS, build the signer with
 [`Signer.fromSign`](/reference/signer/from-sign/): it takes the same `signer`, and provides
-both services.
+every service.
 
 ## Returns
 
-`Layer<Signer.Signer>`
+`Layer<Signer.Signer | Signer.Authorizer>`
 
-A layer that provides the [`Signer.Signer`](/reference/signer/#the-services) service alone,
-with one account: `address`. Building it cannot fail: nothing is asked of what signs until
+A layer that provides the [services](/reference/signer/#the-services) that sign and do not
+send, with one account: `address`. Building it cannot fail: nothing is asked of what signs until
 something is signed.
 
 ## Parameters

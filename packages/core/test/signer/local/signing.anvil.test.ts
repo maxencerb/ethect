@@ -385,8 +385,12 @@ anvil("a local signer signs a transaction", (it) => {
       // a refusal says why, as one of a send does
       const poor = yield* Effect.flip(sign({ ...pay(bob.address), value: 10n ** 30n }));
       assert.strictEqual(poor._tag === "SignerError" && poor.reason, "InsufficientFunds");
+      // a type that needs what the fields do not hold: no node would take its bytes
       const unsigned = yield* Effect.flip(sign(pay(bob.address), { type: "eip7702" }));
-      assert.strictEqual(unsigned._tag === "TxUnsupported" && unsigned.reason, "signing");
+      assert.strictEqual(unsigned._tag === "SignerError" && unsigned.reason, "Unknown");
+      assert.match(unsigned.message, /authorizationList/);
+      const blobs = yield* Effect.flip(sign(pay(bob.address), { type: "eip4844" }));
+      assert.strictEqual(blobs._tag === "TxUnsupported" && blobs.reason, "signing");
       const other = yield* Effect.flip(sign(pay(bob.address), {}, bob.address));
       assert.strictEqual(other._tag === "SignerError" && other.reason, "Unauthorized");
     }).pipe(Effect.provide(Alice)),

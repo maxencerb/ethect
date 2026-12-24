@@ -5,7 +5,7 @@
  * given calls instead of a step    the step they make together: Tx.plan, which must give one
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, delegate })
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
  *                                    Nothing was sent
@@ -23,7 +23,7 @@ import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { creation, type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
-import { Options } from "./options.ts";
+import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 import { measured } from "./why.ts";
@@ -123,6 +123,7 @@ export const submit: <
   );
   const { id, fields } = options;
   const encoded = yield* Effect.forEach(calls, Call.encode);
+  const delegating = yield* Delegating;
   return yield* signer
     .submit({
       calls: encoded,
@@ -132,6 +133,7 @@ export const submit: <
       ...(id !== undefined && { id }),
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
       ...(fields !== undefined && { fields }),
+      ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
     })
     .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
 }) as never;

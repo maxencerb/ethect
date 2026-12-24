@@ -374,37 +374,35 @@ anvil("a local signer sends nothing", (it) => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect(
-    "for a transaction of blobs or of authorizations, whether it says its type or not",
-    () =>
-      Effect.gen(function* () {
-        const counter = Counting.make();
-        const refused = yield* Effect.forEach(beyond, ([, fields]) =>
-          Effect.all([
-            Effect.flip(submit(alice.address, [pay(bob.address)], { fields })),
-            Effect.flip(
-              Signer.Sender.use((signer) =>
-                signer.signTransaction(alice.address, pay(bob.address), fields),
-              ),
+  it.effect("for a transaction of blobs, whether it says its type or not", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      const refused = yield* Effect.forEach(beyond, ([, fields]) =>
+        Effect.all([
+          Effect.flip(submit(alice.address, [pay(bob.address)], { fields })),
+          Effect.flip(
+            Signer.Sender.use((signer) =>
+              signer.signTransaction(alice.address, pay(bob.address), fields),
             ),
-          ]),
-        ).pipe(counter.provide);
-        assert.deepStrictEqual(
-          refused.map((errors) => errors.map(({ message }) => message)),
-          beyond.map(([type]) => {
-            const message = `A local signer sends no transaction of type ${type}`;
-            return [message, message];
-          }),
-        );
-        for (const error of refused.flat()) {
-          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-        }
-        // before the node is asked for a fee, a gas limit or a nonce
-        assert.deepStrictEqual(
-          [...new Set(counter.requests.map((request) => request.method))],
-          ["eth_chainId"],
-        );
-      }).pipe(Effect.provide(Alice)),
+          ),
+        ]),
+      ).pipe(counter.provide);
+      assert.deepStrictEqual(
+        refused.map((errors) => errors.map(({ message }) => message)),
+        beyond.map(([type]) => {
+          const message = `A local signer sends no transaction of type ${type}`;
+          return [message, message];
+        }),
+      );
+      for (const error of refused.flat()) {
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+      }
+      // before the node is asked for a fee, a gas limit or a nonce
+      assert.deepStrictEqual(
+        [...new Set(counter.requests.map((request) => request.method))],
+        ["eth_chainId"],
+      );
+    }).pipe(Effect.provide(Alice)),
   );
 
   it.effect("for a type it does not know, and it names no other", () =>

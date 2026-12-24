@@ -130,8 +130,12 @@ export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDrop
   Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
 
 /**
- * Error: the signer cannot do what was asked. It is no Schema: `Err.schema(Tx.Unsupported)` is its
- * Schema. `new` checks nothing, and never throws.
+ * Error: the signer cannot do what was asked, and nothing went out. It is no Schema:
+ * `Err.schema(Tx.Unsupported)` is its Schema. `new` checks nothing, and never throws.
+ *
+ * `"atomic"`, `"upgradeRejected"` and `"gas"` say "not together": each call may still go alone,
+ * and under `batch: "auto"` `Tx.send` tries that. Any other reason is about a call or its fields,
+ * and ends the send.
  */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
   readonly reason:

@@ -9,6 +9,9 @@
  *   a hash                       the hash
  *   no answer                    the same bytes again, for 2 minutes, then that failure
  *   it is over its rate          the same: it did not take the bytes, so no answer is lost
+ *   "in-flight transaction        the same bytes again, for 2 minutes, then the refusal: the node
+ *   limit reached for              takes them once the one before is mined (EIP-7702)
+ *   delegated accounts"
  *   "already known"              eth_getTransactionByHash. Not there: the same bytes again, for
  *                                15 seconds, then the hash
  *   "nonce too low"              eth_getTransactionByHash: it may be the one that used the nonce
@@ -39,7 +42,7 @@ const pauses = Schedule.exponential("200 millis").pipe(
   ),
 );
 
-/** For a node that does not answer. */
+/** For a node that does not answer, or that says to wait. */
 const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
 
 /** For a node that says it has what it does not show: longer than a block of Ethereum. */
@@ -60,6 +63,10 @@ export const unanswered = (error: Transport.Error): boolean =>
 /** An answer that was lost: the bytes may have arrived. */
 const isLost = (error: Transport.Error): error is TransportError =>
   error._tag === "TransportError" && unanswered(error) && !isUntaken(error);
+
+/** Whether the same bytes may get another answer. */
+const passing = (error: Transport.Error): boolean =>
+  unanswered(error) || Refusals.of(error) === "busy";
 
 /**
  * Whether the node has the transaction, pending or mined. Only that is read
@@ -122,7 +129,7 @@ export const deliver: (signed: {
           if (isLost(error)) lost ??= error;
         }),
       ),
-      Effect.retry({ while: unanswered, schedule: again }),
+      Effect.retry({ while: passing, schedule: again }),
       Effect.catchTag("TransportError", (error) => Effect.fail(lost ?? error)),
       Effect.catchTag("RpcError", refused),
       Effect.retry({ while: (error) => error._tag === "Unseen", schedule: shortly }),

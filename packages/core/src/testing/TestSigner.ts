@@ -3,7 +3,7 @@ import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
-import { beyond, set } from "../internal/fields.ts";
+import { beyond, set, uncreatable } from "../internal/fields.ts";
 import { callAt } from "../internal/place.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -166,8 +166,14 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set }) =>
+      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set, delegate }) =>
         Effect.gen(function* () {
+          if (delegate !== undefined) {
+            return yield* unsupported(
+              "signing",
+              "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
+            );
+          }
           const lacking = Batch.required(capabilities);
           if (lacking !== undefined) {
             return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
@@ -179,6 +185,10 @@ const service = (
           if (type !== undefined) {
             return yield* unsupported("signing", `TestSigner sends no transaction of type ${type}`);
           }
+          const refused = calls
+            .map((call, index) => uncreatable(call, fields(index)))
+            .find(Predicate.isNotUndefined);
+          if (refused !== undefined) return yield* refused;
           return calls.length > 1 && together
             ? yield* asOne(from, chainId, calls, fields(0))
             : yield* each(from, chainId, calls, fields);

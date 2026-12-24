@@ -7,8 +7,15 @@ import * as Method from "../../Method.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as SyncStatus from "../../shapes/node/SyncStatus.ts";
 
-/** The chain id of the network (EIP-155). */
-export const chainId = Method.make()("eth_chainId", [], Quantity.numberSchema);
+/**
+ * The chain id of the network (EIP-155). No network has 0: what is signed for it is good on every
+ * chain, so it is no answer.
+ */
+export const chainId = Method.make()(
+  "eth_chainId",
+  [],
+  Quantity.numberSchema.check(Schema.isGreaterThan(0)),
+);
 
 /** The number of the most recent block. */
 export const blockNumber = Method.make()("eth_blockNumber", [], Quantity.schema);

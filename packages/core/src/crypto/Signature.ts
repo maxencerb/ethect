@@ -16,8 +16,10 @@ import { Effect, Predicate, Result } from "effect";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
+import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Signer from "../signer/Signer.ts";
 import type * as Transport from "../transport/Transport.ts";
+import * as Signed from "./authorization.ts";
 import * as Bytes from "./bytes.ts";
 import { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
@@ -145,6 +147,21 @@ export const recoverTypedData = (
   signature: Hex.Hex | Signature,
 ): Effect.Effect<Address.Address, SignatureError> =>
   Effect.fromResult(recoverTypedDataResult(data, signature));
+
+/** {@link recoverAuthorization} as a `Result`. */
+export const recoverAuthorizationResult = (
+  authorization: Authorization.Authorization,
+): Result.Result<Address.Address, SignatureError> => Signed.recover(authorization);
+
+/**
+ * The account that signed an EIP-7702 authorization, as `Signer.signAuthorization` signs it. A
+ * signature a chain refuses for how it is written is signed by nobody. No node is asked:
+ * `Delegation.check` says whether a chain would apply it.
+ */
+export const recoverAuthorization = (
+  authorization: Authorization.Authorization,
+): Effect.Effect<Address.Address, SignatureError> =>
+  Effect.fromResult(recoverAuthorizationResult(authorization));
 
 /**
  * Whether `address` signed the digest, when there is one.

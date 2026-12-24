@@ -79,6 +79,36 @@ describe("Signer.wallet: one call", () => {
     }).pipe(node()),
   );
 
+  it.effect("is asked nothing for an authorization: it would drop it, and say nothing", () =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      const authorizationList = [
+        { chainId: 1n, address: bob, nonce: 0n, yParity: 0, r: "0x01", s: "0x02" } as const,
+      ];
+      const authorize = () => Effect.die("never asked");
+      for (const more of [
+        { fields: { authorizationList } },
+        // an empty one too: no chain takes it
+        { fields: { authorizationList: [] } },
+        { fields: [{ authorizationList }] },
+        { fields: { type: "eip7702" } },
+        { delegate: { address: bob, authorize } },
+        { calls: [approve, transfer], fields: [{}, { authorizationList }] },
+        { calls: [approve, transfer], delegate: { address: bob, authorize } },
+      ]) {
+        const refused = yield* Effect.flip(signer.submit({ ...submission, ...more }));
+        assert.strictEqual(tagged(refused), "TxUnsupported signing");
+        assert.match(refused.message, /EIP-7702/);
+      }
+      const signed = yield* Effect.flip(
+        signer.signTransaction(alice, transfer, { authorizationList }),
+      );
+      assert.strictEqual(tagged(signed), "TxUnsupported signing");
+      assert.deepStrictEqual(asked(provider), []);
+    }).pipe(node()),
+  );
+
   it.effect("has no `to` when it deploys a contract", () =>
     Effect.gen(function* () {
       const provider = willing();

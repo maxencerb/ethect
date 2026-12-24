@@ -1,0 +1,189 @@
+---
+title: Delegation.batching
+description: A signer with a key that sends several calls as one transaction, all or nothing when the send says so. The account runs the code of a contract to do it, and delegates to it in the first batch.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A signer with a key that sends several calls as one transaction, all or nothing when the send
+says `batch: "atomic"`.
+
+## Usage
+
+```ts {6,15}
+import { Config, Effect, Layer } from "effect";
+import { type Address, Delegation, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
+
+const Script = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Signer.privateKey(key).pipe(Delegation.batching(Delegation.simple7702)),
+  ),
+);
+
+const deposit = (usdc: Address.Address, vault: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    // one receipt: both calls are in one transaction
+    return yield* Tx.send([Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)], {
+      batch: "atomic",
+    });
+  }).pipe(Effect.provide(Script));
+```
+
+It is piped on the signer, and nothing else in the program changes. One call is sent as
+before, and so are calls sent with `batch: "never"`.
+
+### All or nothing
+
+Some calls cannot be one transaction: the [list](#behavior) is below. With `batch: "atomic"`,
+the send then fails with `Tx.Unsupported`, and nothing goes out.
+
+Without it, `Tx.send` sends the calls one by one. The first may be mined, and the second fail.
+Leave it out only when that is fine.
+
+### Several keys
+
+```ts {5-6}
+import { Config, Effect, Layer } from "effect";
+import { Delegation, Signer } from "@ethect/core";
+
+const Team = Layer.unwrap(
+  Effect.map(Effect.all([Config.Redacted("KEY_A"), Config.Redacted("KEY_B")]), ([a, b]) =>
+    Signer.all(Signer.privateKey(a), Signer.privateKey(b)).pipe(
+      Delegation.batching(Delegation.simple7702),
+    ),
+  ),
+);
+```
+
+Each account delegates for itself, in its own first batch.
+
+## The contracts
+
+| Contract | Is | Is called with | When a call reverts |
+| --- | --- | --- | --- |
+| `simple7702` | `Simple7702Account` 0.8 of eth-infinitism | `executeBatch` | which call, and why |
+| `metaMask` | `EIP7702StatelessDeleGator` of MetaMask | `execute` of ERC-7821 | why |
+| `calibur` | Calibur 1.1.0 of Uniswap | `execute` of ERC-7821 | why |
+
+Each has one address, the same on every chain that has it. The links open its verified source:
+
+- `simple7702`: [`0xe6cae83bde06e4c305530e199d7217f42808555b`](https://repo.sourcify.dev/1/0xe6Cae83BdE06E4c305530e199D7217f42808555B)
+- `metaMask`: [`0x63c0c19a282a1b52b07dd5a65b58948a07dae32b`](https://repo.sourcify.dev/1/0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B)
+- `calibur`: [`0x000000005c84f8fd50b21cac312528a64437030e`](https://repo.sourcify.dev/1/0x000000005c84F8Fd50b21CAC312528A64437030e)
+
+They were run on Ethereum, Base, OP Mainnet, Arbitrum One, Polygon, and the Sepolia of the
+first four.
+
+### erc7821
+
+```ts {4}
+import { Address, Delegation } from "@ethect/core";
+
+// Solady's `BasicEOABatchExecutor`
+const Solady = Delegation.erc7821(Address.makeUnsafe("0x00000000bebedb7c30ee418158e26e31a5a8f3e2"));
+```
+
+`Delegation.erc7821(address)` is any contract with the batch function of ERC-7821,
+`execute(bytes32 mode, bytes executionData)`, in the mode where all calls succeed or none does.
+Solady's and OpenZeppelin's accounts have it.
+
+Before its first batch on a chain, the contract is asked whether it has that function, with
+`supportsExecutionMode`. One that does not say yes fails the batch: an account that ran it would
+do nothing, and the transaction would succeed.
+
+Check two things before you name a contract, since its code can move everything the account holds:
+
+- **It refuses a batch that does not come from the account itself.** Otherwise anyone can send one.
+- **It is given its owner in the transaction that delegates**, when it has to be given one:
+  [`Tx.delegate`](/reference/tx/options/#delegate) piped after that call. In a later
+  transaction, a stranger may do it first.
+
+### Delegate
+
+- **Type:** `Delegation.Delegate`
+
+A contract, and how it is told to run several calls. Write one for a contract with a batch
+function of its own.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `address` | [`Address.Address`](/reference/primitives/address/) | the contract |
+| `encode` | `(calls: ReadonlyArray<`[`Call.Encoded`](/reference/call/encode/)`>) => Hex` | the data of the call of the account to itself. It has to run all the calls, or none |
+
+## Returns
+
+`<E, R>(signer: Layer<Signer | Sender | Authorizer, E, R>) => Layer<Signer | Sender | Authorizer, E, R>`
+
+A function of a signer that gives the same signer, able to batch. A wallet, which provides no
+[`Signer.Authorizer`](/reference/signer/#the-services), does not compile there.
+
+## Parameters
+
+### delegate
+
+- **Type:** [`Delegation.Delegate`](#delegate)
+
+The contract the account runs its batches through.
+
+## Behavior
+
+- **It delegates once, in the first batch.** The next ones carry no authorization, unless a
+  delegation this signer sent is still waiting to be mined.
+- **It never replaces another contract.** An account that delegates elsewhere fails a batch
+  with `Tx.Unsupported` `"atomic"`. That contract may hold owners and state. To replace it, say
+  so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
+- **A delegation outlives the batch.** It stays when the batch reverts in its block.
+- **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
+  all its calls. Any of these fails with `"atomic"`.
+- **One pending transaction at a time**, on most nodes, for as long as the account delegates. The
+  signer waits for up to two minutes for the one before it. For many at once, use another key.
+- **Another device with the same key can end the delegation** between the send and the block. The
+  batch then succeeds and runs nothing. If that can happen to you, read
+  [`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt.
+- **Only accounts with a key batch this way.** In [`Signer.all`](/reference/signer/all/), a wallet
+  beside a key does as before.
+- **The pending says so.** [`Tx.Transactions`](/reference/tx/wait/#txtransactions) has one hash
+  and `atomic: true`, and [`Tx.wait`](/reference/tx/wait/) reads which call reverted.
+- **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
+- **On anvil, a transaction sent right behind the first batch may stay in the pool.** anvil
+  holds it back and does not look at it again. Wait for the first batch in a test.
+
+## Errors
+
+Under `batch: "auto"`, `Tx.send` answers each `Tx.Unsupported` of this table with one
+transaction per call. It also fails as the signer it is given does.
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Tx.Unsupported` | `"atomic"` | the calls cannot be one transaction: see above |
+| `Tx.Unsupported` | `"atomic"` | the contract is not on this chain, or does not say that it runs batches |
+| `Tx.Unsupported` | `"atomic"` | the node ignored the authorization in its estimate. Set `gas`, or use another node |
+| `Tx.Reverted` | | a call would revert. With `simple7702`, `call` says which |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="several calls, as one">
+    <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
+    <Case when="the delegate">a transaction to itself, with every request a [local signer](/reference/signer/private-key/#under-the-hood) makes</Case>
+    <Case when="nothing">
+      <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have</Request>
+      <Request to="program">the authorization is signed for the nonce after the transaction's</Request>
+      <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
+    </Case>
+    <Case when="anything else" fails='`Tx.Unsupported` `"atomic"`' />
+  </Phase>
+  <Phase when="the first batch on a chain">
+    <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>
+    <Request to="node" method='eth_getCode(delegate, "latest")'>of any other, such as `simple7702`: the contract is on this chain</Request>
+  </Phase>
+  <Phase when="a delegation this signer sent may not be mined yet">
+    <Request to="node" method='eth_getTransactionCount(account, "latest")'>while it is not, the batch delegates again: the code of the account is about to change</Request>
+  </Phase>
+</Requests>
+
+The gas is [asked twice](/guides/batch-from-a-key/#under-the-hood) to notice a node that
+ignores the authorization.

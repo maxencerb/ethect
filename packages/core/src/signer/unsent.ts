@@ -14,8 +14,8 @@ import type { RpcError } from "../errors/RpcError.ts";
 import { SignerError } from "./errors.ts";
 import * as Refusals from "./refusals.ts";
 
-/** A nonce that is used is the signer's to read, or stays the answer of the node. */
-type Said = Exclude<Refusals.Refusal, "nonceTooLow">;
+/** A nonce that is used, or a node that says to wait, is the signer's to read, or stays the answer of the node. */
+type Said = Exclude<Refusals.Refusal, "nonceTooLow" | "busy">;
 
 const said: Readonly<Record<Said, readonly [SignerError["reason"], string]>> = {
   insufficientFunds: ["InsufficientFunds", "The account cannot pay for the transaction"],
@@ -31,7 +31,7 @@ const said: Readonly<Record<Said, readonly [SignerError["reason"], string]>> = {
 /** Why a transaction was not taken, or `undefined` when the answer does not say it. */
 export const unsent = (error: RpcError): SignerError | undefined => {
   const refusal = Refusals.of(error);
-  if (refusal === undefined || refusal === "nonceTooLow") return undefined;
+  if (refusal === undefined || refusal === "nonceTooLow" || refusal === "busy") return undefined;
   const [reason, message] = said[refusal];
   return new SignerError({ reason, message: `${message}: ${error.message}`, cause: error });
 };

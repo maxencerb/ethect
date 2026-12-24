@@ -43,9 +43,9 @@ import { first as firstOf, ticks } from "./wait/ticks.ts";
 
 type Options = WaitOptions<Constructors>;
 
-/** Transactions by their hashes, one per call: only the node is asked. */
+/** Transactions by their hashes, one per call or one for all: only the node is asked. */
 const ofHashes = (
-  { hashes, nonces, fields, from }: Transactions,
+  { hashes, nonces, fields, from, atomic }: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
@@ -55,7 +55,10 @@ const ofHashes = (
     return followed(hash, nonce === undefined ? undefined : { from, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
-    succeeded(receipts, source, (call) => ({ call, alone: receipts.length === 1 })),
+    // of calls run as one, what the account gave says which reverted
+    atomic === true
+      ? succeeded(receipts, source, () => ({}), true)
+      : succeeded(receipts, source, (call) => ({ call, alone: receipts.length === 1 })),
   );
 };
 
@@ -161,10 +164,11 @@ const ofHandle = Effect.fnUntraced(function* (
     outcome.hashes.map((hash) => followed(hash)),
     confirmations,
   );
-  // Its transactions are not one per call: which call reverted is the signer's to say.
+  // Its transactions are not one per call: which call reverted is the signer's to say, or that of
+  // the account that ran them.
   const { call, data } = outcome._tag === "reverted" ? outcome : {};
   // A signer that says what it reverted with is believed, and nothing is run again.
-  if (data === undefined) yield* succeeded(receipts, source, () => ({ call }));
+  if (data === undefined) yield* succeeded(receipts, source, () => ({ call }), true);
   if (outcome._tag === "included") return receipts;
   // Here with no data when the signer says it reverted and no receipt does: nothing says why.
   return yield* reverted({ call, data }, source, receipts);

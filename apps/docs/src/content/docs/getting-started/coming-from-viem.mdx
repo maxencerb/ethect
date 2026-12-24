@@ -145,6 +145,13 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `recoverTransactionAddress({ serializedTransaction })` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata) | Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
+| `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/) | The calls are encoded for you, and the first batch delegates. See [Batch from a key](/guides/batch-from-a-key/) |
+| `signAuthorization`, `prepareAuthorization` | [`Signer.signAuthorization(delegate)`](/reference/signer/sign-authorization/) | For a transaction someone else sends |
+| `signAuthorization({ executor: "self" })`, then `sendTransaction({ authorizationList })` | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) after a send | One step, at the right nonce |
+| `sendTransaction({ authorizationList })` | `Tx.send(call, { fields: { authorizationList } })` | An authorization the chain is sure to pass over fails before it is sent |
+| `getDelegation` | [`Delegation.of(account)`](/reference/delegation/of/) | An `Option` |
+| `recoverAuthorizationAddress`, `verifyAuthorization` | [`Signature.recoverAuthorization`](/reference/signature/recover-authorization/), [`Delegation.check`](/reference/delegation/check/) | `check` also asks the node whether the chain would apply it |
+| `hashAuthorization` | [`Delegation.digest`](/reference/delegation/check/#digest) | |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
 
@@ -373,7 +380,7 @@ is written with [`Chain.make`](/reference/chain/#make).
 | the chains of `viem/chains` that are not in [`@ethect/core/chains`](/reference/chains/) | write them with [`Chain.make`](/reference/chain/#make) |
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
-| blob and EIP-7702 transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
+| blob transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | ERC-4337 accounts, ZKsync extensions, and the interop actions of `viem/op-stack` | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 

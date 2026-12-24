@@ -1,14 +1,24 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult, decodeFunctionResult, encodeFunctionData } from "viem";
-import { type Address, type Call, type Hex, Signer, type Tx } from "../../src/index.ts";
+import {
+  type Address,
+  type Call,
+  Delegation,
+  type Hex,
+  Signer,
+  Signing,
+  type Tx,
+} from "../../src/index.ts";
 import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
+import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { bob as Bob, keyOf } from "../signer/local/kit.ts";
 import { beyond, parsed } from "../signer/parsed.ts";
 
 const ANVIL = 31337;
@@ -174,7 +184,7 @@ anvil("TestSigner: one transaction per call", (it) => {
     }).pipe(Effect.provide(Plain)),
   );
 
-  it.effect("refuses a transaction of blobs or of authorizations, and sends nothing", () =>
+  it.effect("refuses a transaction of blobs, and sends nothing", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const counter = Counting.make();
@@ -186,6 +196,40 @@ anvil("TestSigner: one transaction per call", (it) => {
         refused.map(({ message }) => message),
         beyond.map(([type]) => `TestSigner sends no transaction of type ${type}`),
       );
+      assert.deepStrictEqual(counter.requests, []);
+    }).pipe(Effect.provide(Plain)),
+  );
+
+  it.effect("sends the authorizations of another account, and delegates to nothing itself", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const authorization = yield* Signer.signAuthorization(simple7702.address).pipe(
+        Effect.provide(Signing.privateKey(keyOf(Bob))),
+      );
+      const fields = { authorizationList: [authorization] };
+      const pending = yield* submit(alice, [call(bob, "0x")], { fields });
+      yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
+      const code = yield* Eth.getCode(bob, "latest");
+      assert.strictEqual(code, Delegation.toCode(simple7702.address));
+
+      const counter = Counting.make();
+      const refused = yield* Effect.all([
+        Effect.flip(submit(alice, [{ to: undefined, data: "0x6001", value: 0n }], { fields })),
+        Effect.flip(
+          submit(alice, [call(bob, "0x")], {
+            delegate: {
+              address: simple7702.address,
+              authorize: () => Effect.succeed(authorization),
+            },
+          }),
+        ),
+      ]).pipe(counter.provide);
+      assert.deepStrictEqual(
+        refused.map((error) => error._tag === "TxUnsupported" && error.reason),
+        ["creation", "signing"],
+      );
+      assert.match(refused[0]!.message, /deploys no contract/);
+      assert.match(refused[1]!.message, /holds no key/);
       assert.deepStrictEqual(counter.requests, []);
     }).pipe(Effect.provide(Plain)),
   );

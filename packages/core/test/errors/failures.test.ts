@@ -1,6 +1,15 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { AbiError, Address, Permit, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import {
+  AbiError,
+  Address,
+  Delegation,
+  Permit,
+  Revert,
+  Signer,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { SafeApp } from "../../src/safe.ts";
 
@@ -47,6 +56,11 @@ const failures = [
     new Signer.Rejected({ message: "The user refused to sign" }),
     "SignerRejected",
     "The user refused to sign",
+  ],
+  [
+    new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
+    "DelegationSkipped",
+    "Nobody signed it",
   ],
   [
     new Signer.Estimate.Reverted({ call: 1, data: "0x" }),

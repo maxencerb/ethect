@@ -53,6 +53,7 @@
     "./Signer": "./dist/signer/Signer.mjs",
     "./Signing": "./dist/signer/Signing.mjs",
     "./TypedData": "./dist/signer/TypedData.mjs",
+    "./Delegation": "./dist/delegation/Delegation.mjs",
     "./Signature": "./dist/crypto/Signature.mjs",
     "./Transaction": "./dist/crypto/Transaction.mjs",
     "./Wallets": "./dist/wallets/Wallets.mjs",
@@ -158,6 +159,7 @@
     "test": "vp test",
     "check": "vp check",
     "verify:chains": "node scripts/verify-chains.ts",
+    "verify:delegates": "node scripts/verify-delegates.ts",
     "prepublishOnly": "vp run build"
   },
   "dependencies": {

@@ -22,8 +22,17 @@ export const transaction = (
   fields?: Tx.Fields,
 ): TransactionRequest.TransactionRequest => ({ from, ...call(encoded), ...set(fields) });
 
+/** What a wallet is not asked: it signs no authorization a page suggests, and may drop one in silence. */
+export const unauthorized = () =>
+  new TxUnsupported({
+    reason: "signing",
+    message:
+      "A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or ask the wallet for an atomic batch",
+  });
+
 /** Why a wallet is not asked for a transaction with these fields, or `undefined` when it is. */
-export const refused = (fields?: Tx.Fields): TxUnsupported | undefined => {
+export const refused = (fields: Tx.Fields = {}): TxUnsupported | undefined => {
+  if (fields.authorizationList !== undefined || fields.type === "eip7702") return unauthorized();
   const type = beyond(fields);
   return type === undefined
     ? undefined

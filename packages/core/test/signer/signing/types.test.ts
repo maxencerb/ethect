@@ -27,14 +27,18 @@ const account: Signing.Account = {
 
 // The assertions are checked by `vp check`.
 describe("types of the signers that only sign", () => {
-  it("each provides Signer.Signer alone, and fails and needs as its Signer.* twin does", () => {
-    expectTypeOf(Signing.privateKey(key)).toEqualTypeOf<Layer.Layer<Signer.Signer, Signer.Error>>();
+  it("each provides what signs and not what sends, and fails and needs as its Signer.* twin does", () => {
+    type Signs = Signer.Signer | Signer.Authorizer;
+    expectTypeOf(Signing.privateKey(key)).toEqualTypeOf<Layer.Layer<Signs, Signer.Error>>();
     const kms = Signing.fromSign({
       address: Address.zero,
       sign: (digest) => Effect.succeed(digest),
     });
-    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signs>>();
+    // an account, by what it signs: an authorization too, or not
     expectTypeOf(Signing.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    const authorizing = Signing.make({ ...account, signAuthorization: never });
+    expectTypeOf(authorizing).toEqualTypeOf<Layer.Layer<Signs>>();
     expectTypeOf(Signing.wallet(provider)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
     expectTypeOf(Signing.connected()).toEqualTypeOf<
       Layer.Layer<Signer.Signer, never, Connection.Connection>

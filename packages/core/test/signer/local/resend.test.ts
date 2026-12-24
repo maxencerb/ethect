@@ -430,6 +430,47 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect(
+    "one that keeps a single transaction of an account is asked until the other is mined",
+    () =>
+      Effect.gen(function* () {
+        const text = "in-flight transaction limit reached for delegated accounts";
+        let busy = true;
+        const one = node({
+          send: (raw) => (busy ? Effect.fail(refusal(text)) : Effect.succeed(keccak256(raw))),
+        });
+        const fiber = yield* Effect.forkChild(send.pipe(one.provide));
+        yield* TestClock.adjust("10 seconds");
+        const waiting = one.sends.length;
+        assert.isAbove(waiting, 4);
+        busy = false;
+        yield* TestClock.adjust("5 seconds");
+        const pending = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(pending.nonces, [0]);
+        assert.strictEqual(one.sends.length, waiting + 1);
+        // always the same bytes
+        assert.strictEqual(new Set(one.sends.map(({ raw }) => raw)).size, 1);
+      }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("and when it is never mined, that is the refusal, and the nonce is free", () =>
+    Effect.gen(function* () {
+      let count = 0;
+      const one = node({
+        send: () =>
+          Effect.sync(() => count++).pipe(
+            Effect.andThen(Effect.fail(refusal("authority already reserved"))),
+          ),
+      });
+      const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(one.provide));
+      yield* TestClock.adjust("3 minutes");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual(error._tag, "RpcError");
+      assert.match(error.message, /authority already reserved/);
+      assert.isAbove(count, 20);
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect("any other refusal is not tried again, and gives the nonce back", () =>
     Effect.gen(function* () {
       let refuses = true;

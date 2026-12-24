@@ -1,7 +1,7 @@
 /**
  * Signers that sign and send nothing: a local key, anything that signs a digest, an account,
  * a wallet, or the wallet an app is connected to. Each is a `Layer` that provides
- * `Signer.Signer` alone. A program that only signs ships no nonce, gas, fee or submission
+ * `Signer.Signer`, and with a key `Signer.Authorizer` too. A program that only signs ships no nonce, gas, fee or submission
  * with one. A program that sends does not compile with one: it still needs `Signer.Sender`.
  */
 import { Effect, Layer, type Redacted } from "effect";
@@ -11,12 +11,12 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import type { Connection } from "../wallets/connection/service.ts";
 import { signing } from "./connected.ts";
 import type { SignerError, SignerRejected } from "./errors.ts";
-import { messages } from "./local/account.ts";
+import { authorizations, authorizes, messages } from "./local/account.ts";
 import { type Digests, signatures as ofDigests } from "./local/fromSign.ts";
 import { signatures as ofKey } from "./local/privateKey.ts";
 import * as Local from "./local/signs.ts";
-import { Signer } from "./service.ts";
-import type { TypedData } from "./Signer.ts";
+import { type Authorizer, Signer } from "./service.ts";
+import type { AuthorizingAccount, TypedData } from "./Signer.ts";
 import * as Wallet from "./wallet/make.ts";
 
 /**
@@ -34,22 +34,28 @@ export interface Account {
  * compile, and the key is never written anywhere. A value that is not a key fails the layer
  * with `SignerError` `"InvalidKey"`. No node is asked anything.
  */
-export const privateKey = (key: Redacted.Redacted<string>): Layer.Layer<Signer, SignerError> =>
-  Layer.effect(Signer)(Effect.map(ofKey(key), Local.signer));
+export const privateKey = (
+  key: Redacted.Redacted<string>,
+): Layer.Layer<Signer | Authorizer, SignerError> => Local.signing(ofKey(key));
 
 /**
  * Anything that signs a digest, a KMS or an HSM, as a signer that sends nothing. Every
  * signature has to recover `address`.
  */
-export const fromSign = (signer: Digests): Layer.Layer<Signer> =>
-  Layer.succeed(Signer)(Local.signer(ofDigests(signer)));
+export const fromSign = (signer: Digests): Layer.Layer<Signer | Authorizer> =>
+  Local.signing(Effect.succeed(ofDigests(signer)));
 
 /**
- * An account that signs messages and typed data itself, as a signer that sends nothing. Every
- * signature has to recover `address`.
+ * An account that signs messages and typed data itself, as a signer that sends nothing. One
+ * that signs authorizations too is an `Authorizer`. Every signature has to recover `address`.
  */
-export const make = (account: Account): Layer.Layer<Signer> =>
-  Layer.succeed(Signer)(Local.signer(messages(account)));
+export const make: {
+  (account: Omit<AuthorizingAccount, "signTransaction">): Layer.Layer<Signer | Authorizer>;
+  (account: Account): Layer.Layer<Signer>;
+} = (account: Account): Layer.Layer<any> =>
+  authorizes(account)
+    ? Local.signing(Effect.succeed({ ...messages(account), ...authorizations(account) }))
+    : Layer.succeed(Signer)(Local.signer(messages(account)));
 
 /**
  * An EIP-1193 wallet that signs messages and typed data, and sends nothing: `eth_accounts`,

@@ -1,13 +1,14 @@
 /**
- * The Schemas of the errors of encoding, of reverts, of signers, of chains, of ENS and of Safe:
- * built the first time one is asked for, then kept. Each is its own definition, so a program
- * ships the ones it reaches and none of the custom errors' machinery. Those of a request are in
+ * The Schemas of the errors of encoding, of reverts, of signers, of delegation, of chains, of ENS
+ * and of Safe: built the first time one is asked for, then kept. Each is its own definition, so a
+ * program ships the ones it reaches and none of the custom errors' machinery. Those of a request are in
  * `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
  *
  * Written, an error is its tag and its fields; read back, it is an instance of its class, so
  * `instanceof`, its message and `catchTag` work on both sides.
  */
 import { Schema } from "effect";
+import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { codecError, rpcError } from "../../errors/schemas.ts";
@@ -66,6 +67,14 @@ export const signerError = once<typeof SignerError>(() =>
 
 export const signerRejected = once<typeof SignerRejected>(() =>
   ofClass(SignerRejected, "SignerRejected", {
+    message: Schema.String,
+  }),
+);
+
+export const delegationSkipped = once<typeof DelegationSkipped>(() =>
+  ofClass(DelegationSkipped, "DelegationSkipped", {
+    reason: Schema.Literals(["chain", "nonce", "code", "signature"]),
+    authority: Schema.optionalKey(Address.wireSchema),
     message: Schema.String,
   }),
 );

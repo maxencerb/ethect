@@ -18,6 +18,8 @@ import type { Reason, RpcError } from "../errors/RpcError.ts";
  * - `"insufficientFunds"`: the account cannot pay the value and the gas.
  * - `"gasTooLow"`: the gas limit is below what the transaction costs before it runs.
  * - `"feeTooLow"`: the fee is below what the node takes.
+ * - `"busy"`: a node keeps one transaction on its way for an account that delegates (EIP-7702), or
+ *   is about to, and has one already. It takes this one once the other is mined.
  *
  * After the first two the nonce is used. After any other the transaction went nowhere, and its
  * nonce is free.
@@ -28,7 +30,8 @@ export type Refusal =
   | "replacementUnderpriced"
   | "insufficientFunds"
   | "gasTooLow"
-  | "feeTooLow";
+  | "feeTooLow"
+  | "busy";
 
 /** What the codes of `eth_simulateV1` say: Besu, Geth and others use them for nothing else. */
 const byCode: Partial<Record<Reason["_tag"], Refusal>> = {
@@ -84,6 +87,19 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "gas price below current base fee", // Besu
     "gas price less than block base fee", // Frontier
   ],
+  // anvil has none: it queues what the others refuse
+  busy: [
+    "in-flight transaction limit reached for delegated accounts", // Geth, reth
+    "in-flight transaction limit reached for delegated account", // Erigon
+    "gapped-nonce tx from delegated accounts", // Geth, reth
+    "gapped-nonce transaction from delegated account", // Erigon
+    "authority already reserved", // Geth, reth, Erigon
+    "delegation nonce gap", // Nethermind
+    "delegation authority has pending transaction", // Nethermind
+    "delegation authority has pending transactions", // Besu
+    "notcurrentnoncefordelegation", // Nethermind, before
+    "delegatorhaspendingtx", // Nethermind, before
+  ],
 };
 
 /**
@@ -118,6 +134,7 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   ["insufficientFunds", words(texts.insufficientFunds)],
   ["gasTooLow", words(texts.gasTooLow)],
   ["feeTooLow", words(texts.feeTooLow)],
+  ["busy", words(texts.busy)],
 ];
 
 const prompting = words(pending);

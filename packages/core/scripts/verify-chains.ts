@@ -36,68 +36,7 @@
 import { Duration } from "effect";
 import type { Chain, Deployment, OpStackContracts } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
-
-/** What a node answered, or why there is no answer. */
-type Answer<A> =
-  | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly why: string };
-
-let requests = 0;
-
-const ask = async (
-  url: string,
-  method: string,
-  params: ReadonlyArray<unknown>,
-): Promise<Answer<unknown>> => {
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++requests, method, params }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) return { ok: false, why: `HTTP ${response.status}` };
-    const body = (await response.json()) as {
-      readonly result?: unknown;
-      readonly error?: { readonly code: number; readonly message: string };
-    };
-    if (body.error !== undefined)
-      return { ok: false, why: `${body.error.code} ${body.error.message}`.slice(0, 120) };
-    return { ok: true, value: body.result };
-  } catch (cause) {
-    return { ok: false, why: cause instanceof Error ? cause.message : String(cause) };
-  }
-};
-
-const hex = (value: bigint): string => `0x${value.toString(16)}`;
-
-const hostOf = (url: string): string => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return "a node";
-  }
-};
-
-/**
- * Public nodes that keep old state, for the chains whose own public URLs prove nothing. On
- * Arbitrum One, Multicall3 was deployed before Nitro: a Nitro node alone has no state there.
- */
-const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
-  [chains.arbitrum.id]: ["https://arbitrum-one.public.blastapi.io"],
-  [chains.arbitrumSepolia.id]: ["https://arbitrum-sepolia.drpc.org"],
-  [chains.bscTestnet.id]: ["https://bsc-testnet-dataseed.bnbchain.org"],
-  [chains.celoSepolia.id]: ["https://celo-sepolia.drpc.org"],
-  [chains.robinhood.id]: ["https://robinhood.drpc.org"],
-  [chains.stable.id]: ["https://stable-mainnet.rpc.sentio.xyz"],
-};
-
-/** The nodes asked for a chain: the ones of the environment, its public URLs, the archives. */
-const nodesOf = (chain: Chain): ReadonlyArray<string> => [
-  ...(process.env[`ETHECT_RPC_${chain.id}`]?.split(",").filter((url) => url !== "") ?? []),
-  ...chain.rpc.http,
-  ...(ARCHIVES[chain.id] ?? []),
-];
+import { type Answer, ask, hex, hostOf, nodesOf } from "./nodes.ts";
 
 /** The chains whose pace follows the traffic: a day of blocks is half, or twice, as long as another. */
 const MOVING: ReadonlySet<number> = new Set(

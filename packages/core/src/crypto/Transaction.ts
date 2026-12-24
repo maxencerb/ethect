@@ -17,9 +17,9 @@ import * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Bytes from "./bytes.ts";
-import { SignatureError, TransactionError } from "./errors.ts";
-import * as Secp256k1 from "./Secp256k1.ts";
+import { type SignatureError, TransactionError } from "./errors.ts";
 import * as Signature from "./Signature.ts";
+import { isUpper, refusedUpper } from "./signature/upper.ts";
 import * as Encode from "./transaction/encode.ts";
 import * as Parse from "./transaction/parse.ts";
 
@@ -116,13 +116,8 @@ export const senderResult = (
     }
     // EIP-2: a chain takes the lower of the two `s` a signature can have. Homestead brought it,
     // before chain ids: a legacy transaction without one may be from a block older than that.
-    if (transaction.chainId !== undefined && signature.s > Secp256k1.order / 2n) {
-      return yield* Result.fail(
-        new SignatureError({
-          message:
-            "The s of the signature is in the upper half of the order of the curve: a chain takes the lower one",
-        }),
-      );
+    if (transaction.chainId !== undefined && isUpper(signature.s)) {
+      return yield* Result.fail(refusedUpper());
     }
     return yield* Signature.recoverResult(yield* digestResult(transaction), signature);
   });

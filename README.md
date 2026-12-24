@@ -131,6 +131,13 @@ const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.laye
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
+Two calls from a key are one transaction too, once its account runs a contract you choose
+([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). The program is the same.
+
+```ts
+const Batching = Key.pipe(Delegation.batching(Delegation.simple7702));
+```
+
 ### Connect a wallet
 
 The injected provider in one line, or every installed wallet as it announces itself

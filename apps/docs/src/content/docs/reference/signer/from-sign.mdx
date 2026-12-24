@@ -71,9 +71,9 @@ const Team = Layer.unwrap(
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender>`
+`Layer<Signer.Signer | Signer.Sender | Signer.Authorizer>`
 
-A layer that provides both [services](/reference/signer/#the-services), with one
+A layer that provides the three [services](/reference/signer/#the-services), with one
 account: `address`. Building it cannot fail: nothing is asked of what signs until something
 is signed.
 
@@ -107,8 +107,9 @@ per transaction, before the one to the node.
 ## Behavior
 
 - **What signs sees a digest, and nothing else.** Not the transaction, not the message.
-- **Three digests.** A transaction: the hash of its bytes without a signature. A message: its
-  EIP-191 digest. Typed data: its EIP-712 digest.
+- **Four digests.** A transaction: the hash of its bytes without a signature. A message: its
+  EIP-191 digest. Typed data: its EIP-712 digest. An authorization: its
+  [EIP-7702 digest](/reference/delegation/check/#digest).
 - **Every signature is checked against the address.** One made by another key, or for another
   digest, fails with `"InvalidKey"` before a node sees a transaction.
 - **A signature is made canonical.** An `s` in the upper half of the curve's order, which a
@@ -135,7 +136,7 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
     <Request to="other" label="what holds the key" method="sign(digest)">one call</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)">for `submit` only, through `Tx.Broadcast`</Request>
   </Phase>
-  <Phase when="`signMessage`, `signTypedData`">
+  <Phase when="`signMessage`, `signTypedData`, `signAuthorization`">
     <Request to="other" label="what holds the key" method="sign(digest)">one call. No node is asked</Request>
   </Phase>
 </Requests>

@@ -12,6 +12,8 @@
  *                                wallet_getCapabilities, unless it is known
  *   atomic "supported"           wallet_sendCalls, as several calls
  *   anything else                eth_sendTransaction
+ * authorizations (EIP-7702)      nothing is asked: TxUnsupported "signing". Several wallets drop
+ *                                them, send the transaction all the same, and say nothing
  * ```
  *
  * A contract account has no transaction of its own, so the hash its wallet answers may be no
@@ -248,6 +250,7 @@ export const make = (
   });
 
   return (request) => {
+    if (request.delegate !== undefined) return Effect.fail(Request.unauthorized());
     const refused = fieldsOf(request).map(Request.refused).find(Predicate.isNotUndefined);
     if (refused !== undefined) return Effect.fail(refused);
     return isPlain(request) ? single(request) : batch(request);
