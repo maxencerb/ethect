@@ -27,3 +27,5 @@ export const polled = Ev.polling;
 export const pastOf = <const E extends Ev.Events>(events: E) => Ev.logs(events);
 export const liveOf = <const E extends Ev.Events>(events: E) => Ev.watch(events);
 export const pagesOf = <const E extends Ev.Events>(events: E) => Ev.pages(events);
+export const resumed = (after: ReadonlyArray<Ev.Cursor>) =>
+  Ev.pages(Transfer, { fromBlock: 0n, after, maxRange: 10_000 });

@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Context, type Duration, Effect, Layer, type Pipeable, Stream } from "effect";
+import { Context, type Duration, Effect, Layer, type Pipeable, type Result, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
@@ -11,6 +11,8 @@ import {
   Transport,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+
+class Greeting extends Context.Service<Greeting, string>()("test/Greeting") {}
 
 declare const failing: Layer.Layer<Transport.Transport, "no node">;
 
@@ -29,6 +31,20 @@ describe("types of blocks and chains", () => {
       readonly baseFeePerGas?: bigint;
     }>();
     expectTypeOf(Block.Interval).toEqualTypeOf<Context.Reference<Duration.Input | "auto">>();
+  });
+
+  it("a refresh gives what each run ended with, and fails with nothing", () => {
+    const heights = Block.refresh((head) =>
+      head.number > 10n ? Effect.fail("late" as const) : Effect.succeed(head.number),
+    );
+    expectTypeOf(heights).toEqualTypeOf<
+      Stream.Stream<Result.Result<bigint, "late" | Transport.Error>, never, Transport.Transport>
+    >();
+    // what the run needs, the stream needs
+    const read = Block.refresh(() => Effect.service(Greeting));
+    expectTypeOf(read).toEqualTypeOf<
+      Stream.Stream<Result.Result<string, Transport.Error>, never, Greeting | Transport.Transport>
+    >();
   });
 
   it("a program that reads does not compile against several chains unless it says its chain", () => {
