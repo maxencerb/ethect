@@ -9,6 +9,7 @@
  * has the key of is given the code of one that delegates, and some ether (a state override). It
  * then calls itself as `Delegation.batching` makes an account do:
  *
+ * - a delegate whose batch is that of ERC-7821 says that it runs one, asked as `batching` asks;
  * - two calls that succeed, the first with ether: the batch succeeds;
  * - the same with a second call that reverts: the batch reverts, and what is read out of it is
  *   what that call gave, with its index when the delegate says it.
@@ -19,7 +20,7 @@
 import { decodeErrorResult, encodeFunctionData, multicall3Abi, parseAbi } from "viem";
 import type { Chain } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
-import { opened } from "../src/delegation/batch.ts";
+import { opened, SUPPORTS, YES } from "../src/delegation/batch.ts";
 import * as Delegation from "../src/delegation/Delegation.ts";
 import type { Address } from "../src/primitives/Address.ts";
 import type { Hex } from "../src/primitives/Hex.ts";
@@ -68,7 +69,16 @@ const problem = async (
   const run = (data: Hex) =>
     ask(url, "eth_call", [{ from: account, to: account, data }, "latest", state]);
 
-  const good = await run(batchOf(delegate, multicall3, false));
+  const works = batchOf(delegate, multicall3, false);
+  if (works.startsWith(SUPPORTS.function)) {
+    const says = await ask(url, "eth_call", [
+      { to: delegate.address, data: SUPPORTS.data },
+      "latest",
+    ]);
+    if (!says.ok) return `it does not say whether it runs a batch: ${says.why}`;
+    if (says.value !== YES) return `it says that it runs no batch: ${String(says.value)}`;
+  }
+  const good = await run(works);
   if (!good.ok) return `a batch fails: ${good.why}`;
   const input = batchOf(delegate, multicall3, true);
   const bad = await run(input);
