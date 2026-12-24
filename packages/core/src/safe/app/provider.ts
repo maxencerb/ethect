@@ -201,8 +201,9 @@ export const make: (
     const prompt = Effect.fnUntraced(function* <A>(
       question: Effect.Effect<A, SafeAppError, SafeApp>,
     ): Effect.fn.Return<A, Refusal, SafeApp> {
-      yield* ready;
+      // From when it is asked for, as whoever asks counts it.
       const since = yield* Clock.currentTimeMillis;
+      yield* ready;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
         return yield* Effect.fail<Refusal>({

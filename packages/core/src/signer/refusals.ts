@@ -169,7 +169,7 @@ export const unnamed: ReadonlyArray<string> = [
 /**
  * What a wallet writes, in lowercase, when it asks its user nothing because it is asking
  * something already. MetaMask's code for it is -32002, which it also gives for a node of its
- * own that is down, and for a token it cannot verify. The two others have codes that mean
+ * own that is down, and for a token it cannot verify. Rabby and Ambire have codes that mean
  * something else: Rabby's, while a window of its own is open, is that of a user who refuses.
  */
 export const pending: ReadonlyArray<string> = [
@@ -177,6 +177,7 @@ export const pending: ReadonlyArray<string> = [
   "already processing", // Rabby
   "after current approval resolve", // Rabby
   "until the previous transaction is fully processed", // Ambire
+  "already asking for a signature", // a Safe around the page, as `safe/app/provider.ts` says it
 ];
 
 /**

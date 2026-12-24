@@ -1,0 +1,15 @@
+---
+"@ethect/core": minor
+---
+
+`InvalidAddressError` has a `reason`, as `Amount.Error` has, and its `message` can go beside the field where a person typed the address.
+
+| `reason`       | `message`                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `"Length"`     | `An address has 40 characters after 0x, and 0x1234 has 4`                                                    |
+| `"Characters"` | `An address starts with 0x, and ada.eth does not`                                                            |
+| `"Checksum"`   | `A character of 0xF39F… is wrong: its capital letters are not those of its checksum. Copy it again` |
+
+A character that does not show, as a page or a file adds one, is written as its number: `<U+200B>`. `"Nonce"` is of `Address.fromCreate` alone.
+
+**Breaking.** The words of the messages are others, those of a `SchemaError` of `Address.schema` included. A test that builds an `InvalidAddressError` gives it a `reason`.

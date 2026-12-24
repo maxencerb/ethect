@@ -4,7 +4,10 @@
  * test, and its calls run there.
  *
  * The first owner looks at the page, and says yes: with a threshold of 1 a transaction is executed
- * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`.
+ * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`. `as` is
+ * the page in the browser of another owner.
+ *
+ * With `queue` for `SafeQueue`, `Safe.waiting` and `Safe.changes` read what the owners were asked.
  *
  * The page has one window, as the real one. A prompt that comes while it is open discards the one in
  * it, and hears itself that it was rejected.
@@ -13,6 +16,7 @@ import { Effect, Layer, type Scope } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { make as speaking } from "../safe/app/messages.ts";
+import type { SafeQueue } from "../safe/queue/service.ts";
 import type * as Safe from "../safe/Safe.ts";
 import * as SafeApp from "../safe/SafeApp.ts";
 import type { Transport } from "../transport/service.ts";
@@ -29,6 +33,13 @@ export interface TestSafe {
   readonly layer: Layer.Layer<SafeApp.SafeApp>;
   /** Where the Safe is. It has nothing: `Anvil.setBalance` gives it ether. */
   readonly address: Address.Address;
+  /**
+   * Safe{Wallet} in the browser of somebody else, with a window of its own: an owner, or whoever can
+   * only look. The Safe and what waits in it are the same.
+   */
+  readonly as: (user: Address.Address) => TestSafe;
+  /** What Safe's service has of the Safe: the transactions the app submitted, and who signed them. */
+  readonly queue: Layer.Layer<SafeQueue>;
   /** The transactions that wait for an owner, the oldest first. */
   readonly waiting: Effect.Effect<ReadonlyArray<Safe.Status>, TestSafeError>;
   /** The messages that wait for an owner. */
@@ -46,12 +57,17 @@ export interface TestSafe {
    * of one that has a gas limit of its own. It is in a block by then, as with `execute`.
    */
   readonly fail: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
-  /** The owners execute another transaction in the place of this one. */
+  /** The owners execute an empty transaction in the place of this one, and it is in a block by then. */
   readonly reject: (id: Hash.Hash) => Effect.Effect<void, TestSafeError>;
   /** The user closes the next prompt. */
   readonly refuseNext: Effect.Effect<void>;
   /** The user leaves the next prompt open, until `sign` or `close`. */
   readonly leaveNext: Effect.Effect<void>;
+  /**
+   * The user chooses "Add to batch" for the next transaction: the window closes, and the app hears
+   * nothing. The calls are in no transaction of the Safe.
+   */
+  readonly batchNext: Effect.Effect<void>;
   /** The user signs in the window that is open. With none, they wait for the next one. */
   readonly sign: Effect.Effect<void>;
   /** The user closes the window that is open. With none, they wait for the next one. */
@@ -65,7 +81,11 @@ export interface TestSafe {
 export const make = (
   options?: Options,
 ): Effect.Effect<TestSafe, TestSafeError, Transport | Scope.Scope> =>
-  Effect.map(open(options), ({ frame, hands }) => ({
-    ...hands,
-    layer: Layer.effect(SafeApp.SafeApp)(speaking(frame)),
-  }));
+  Effect.map(open(options), ({ as, ...first }) => {
+    const seen = ({ frame, hands }: ReturnType<typeof as>): TestSafe => ({
+      ...hands,
+      layer: Layer.effect(SafeApp.SafeApp)(speaking(frame)),
+      as: (user) => seen(as(user)),
+    });
+    return seen(first);
+  });

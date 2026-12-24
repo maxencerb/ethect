@@ -39,7 +39,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
 | [`Address`](#address) | type | A validated, lowercase address. |
 | [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
-| [`InvalidAddressError`](#invalidaddresserror) | error | What `make`, `fromCreate` and `fromCreate2` fail with. |
+| [`InvalidAddressError`](#invalidaddresserror) | error | What `make`, `fromCreate` and `fromCreate2` fail with: what is wrong with the text. |
 
 ## Lowercase in memory, EIP-55 when written
 
@@ -178,7 +178,7 @@ const recipient = (typed: string) =>
 - **Parameters:** `value` (`string`).
 - **Returns:** `Address.Address`.
 - **Throws:** [`Address.InvalidAddressError`](#invalidaddresserror), the error `make` fails
-  with, with the same `value` and `message`.
+  with, with the same `reason`, `value` and `message`.
 
 Copy an address as an explorer shows it, in mixed case: the case is its checksum, so a
 character that is wrong is caught. In lowercase there is nothing to check it against.
@@ -401,33 +401,56 @@ take the checksum when you show it.
 
 ## InvalidAddressError
 
-The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with: a string that is not
-an address, a wrong checksum, or a nonce that is none.
+The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with. `reason` says what is
+wrong, and `message` says it in words that can go beside the field where the address was typed.
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
+| `reason` | `"Length"` | there are more or fewer than 40 characters after `0x` |
+| | `"Characters"` | it does not start with `0x`, or a character after that is not one of `0` to `9` and `a` to `f` |
+| | `"Checksum"` | its capital letters are not those of its checksum: a character is mistyped |
+| | `"Nonce"` | of `fromCreate` alone: the nonce is not a whole number from 0 |
 | `value` | `string` | the input |
-| `message` | `string` | what is wrong with it |
+| `message` | `string` | what is wrong with it, for the person who typed it |
 
-```ts {6-8}
-import { Effect } from "effect";
+```ts {6-10,16}
+import { Result } from "effect";
 import { Address } from "@ethect/core";
 
-// one letter of the checksum is in the wrong case
-const typo = Address.make("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266").pipe(
-  Effect.catchTag("InvalidAddressError", (error) =>
-    Effect.succeed(error.message),
-  ),
-);
+/** The two that are a slip of the hand have words of your own. The others have those of ethect. */
+const wrong = ({ reason, message }: Address.InvalidAddressError) => {
+  switch (reason) {
+    case "Checksum":
+      return "One character of this address is wrong. Paste it again";
+    case "Length":
+      return "A part of this address is missing, or there is too much of it";
+    default:
+      return message;
+  }
+};
+
+const problem = (typed: string) =>
+  Result.match(Address.makeResult(typed), { onFailure: wrong, onSuccess: () => undefined });
 ```
 
-Two of the messages, for the input above and for `0x1234`:
+The messages of ethect:
 
-```txt
-Invalid EIP-55 checksum for address 0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266
-Expected a 0x-prefixed 20-byte hex address, got 0x1234
-```
+| Input | `reason` | `message` |
+| --- | --- | --- |
+| `0x1234` | `"Length"` | `An address has 40 characters after 0x, and 0x1234 has 4` |
+| nothing | `"Length"` | `An address is 0x and 40 characters, and this is empty` |
+| `ada.eth` | `"Characters"` | `An address starts with 0x, and ada.eth does not` |
+| `0x12O4…` | `"Characters"` | `An address has the digits 0 to 9 and the letters a to f after 0x, and 0x12O4… has “O”` |
+| `0xF39Fd6…` | `"Checksum"` | `A character of 0xF39Fd6… is wrong: its capital letters are not those of its checksum. Copy it again` |
+
+- **What does not show is named by its number.** A page or a file can add a character that has no
+  width to what is copied. The message has `<U+200B>` in its place.
+- **Spaces around it are not taken off.** Trim what a person typed before you give it to `make`.
+- **An address copied from Safe\{Wallet}** has its chain before it, `eth:0x…`:
+  [An app inside Safe\{Wallet}](/guides/inside-a-safe/#an-address-copied-from-safewallet) reads it.
+- [`Address.schema`](#schema) refuses the same texts with a `SchemaError`, whose message has these
+  words.
 
 ## Behavior
 

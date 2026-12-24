@@ -3,7 +3,8 @@
  *
  * ```text
  * no `window`, or `window.parent` is it   no page around
- * location.ancestorOrigins[0]             its origin, in the browsers that say it: Chrome, Safari
+ * location.ancestorOrigins[0]             its origin, in the browsers that say it: Chrome, Safari,
+ *                                         and Firefox from 148 on
  * window.parent.postMessage(m, origin)    given to that page only when its origin is this one
  * "message" on window                     kept when its source is `window.parent`
  * ```

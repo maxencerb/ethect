@@ -8,6 +8,8 @@
  *   "fail"    SignerError "ChainMismatch"
  * ```
  *
+ * One signature at a time: the next one waits until the one before is answered, or has had its minute.
+ *
  * A signer that follows a connection gives it each of these answers.
  */
 import { Effect, Semaphore } from "effect";
@@ -24,12 +26,22 @@ export interface Chain {
    * Has the wallet on the chain a signature is for, then asks for the
    * signature. One at a time: two signatures for two chains would otherwise
    * cross, the second moving the wallet before the first was asked.
+   *
+   * One that was asked for more than a minute ago holds no other one back, and goes on waiting: its
+   * user may have put the phone away, or closed a window that does not say so.
    */
   readonly on: <A, E>(
     chainId: number,
     sign: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | SignerRejected | SignerError>;
 }
+
+/**
+ * How long a signature with no answer keeps the next one waiting. A wallet that shows one prompt at a
+ * time, as a Safe does in `safe/app/provider.ts`, may count a minute itself: the next one gets there
+ * once that one is over, and not at the same moment.
+ */
+const HELD = "61 seconds";
 
 const mismatch = (message: string) => new SignerError({ reason: "ChainMismatch", message });
 
@@ -85,6 +97,23 @@ export const make = (
 
     const one = yield* Semaphore.make(1);
     return {
-      on: (chainId, sign) => Effect.andThen(reach(chainId), sign).pipe(Semaphore.withPermit(one)),
+      on: (chainId, sign) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            yield* restore(one.take(1));
+            let held = true;
+            const free = Effect.suspend(() => {
+              if (!held) return Effect.void;
+              held = false;
+              return one.release(1);
+            });
+            const late = Effect.sleep(HELD).pipe(
+              Effect.andThen(free),
+              Effect.andThen(Effect.never),
+            );
+            const signed = Effect.andThen(reach(chainId), Effect.raceFirst(sign, late));
+            return yield* Effect.ensuring(restore(signed), free);
+          }),
+        ),
     };
   });

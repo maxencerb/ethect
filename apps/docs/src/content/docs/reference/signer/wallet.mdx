@@ -304,7 +304,8 @@ phone does not hold the wait up.
 - **The app's transport is never the wallet.** The wallet is reached through a transport of
   the signer's own. Your reads, your simulations and your receipts go to your node.
 - **One signature at a time.** The chain is checked and the signature asked as one step. Two
-  signatures for two chains cannot cross: the second waits for the first to be answered.
+  signatures for two chains cannot cross: the second waits for the first to be answered. **For a
+  minute**: a phone that was put away holds nothing back after that, and the first is still heard.
 - **The wallet's chain is asked before every signature.** `eth_chainId`, each time, and nothing
   it said before is kept: a user changes chain in the wallet, and not every wallet says so.
 - **A switch is checked.** After `wallet_switchEthereumChain`, the wallet is asked `eth_chainId`

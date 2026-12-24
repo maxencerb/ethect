@@ -2975,7 +2975,7 @@ export const network = {
         steps: [
           [
             "Wallet",
-            "The app submits, and alice signs: she looks at the page.",
+            "The app submits, and alice signs: the page is in alice's browser.",
             "sendTransactions",
           ],
           ["Program", "The test signs for bob with `page.confirm`.", "page.confirm"],

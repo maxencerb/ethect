@@ -203,9 +203,9 @@ it.effect("a user who refuses is not asked again", () =>
 
 A host that fails, or that does not answer, is one warning in the log, with why.
 
-Some apps announce their wallet after the page has loaded. It is connected when it does, unless the
-user connected or disconnected a wallet meanwhile. A host that did not answer, and gives another
-provider later, waits for a click.
+Some apps announce their wallet after the page has loaded, and some take longer than 2 seconds to
+answer. The state is `disconnected` until then. The host is connected when it answers, unless another
+wallet is connected by then, or the user disconnected one.
 
 `host` says which wallet to ask. It proves nothing about the user or the app, since any page or
 extension can set these marks. A user proves that an account is theirs when they
