@@ -75,6 +75,11 @@ export const rainbow = (code: Handlers): NodeWallet => ({
             batches.set(id, { ...batches.get(id)!, hash: answer.id });
             return { id };
           }
+          case "eth_sendTransaction": {
+            // Its popup sends on the chain it is on, whatever chain the transaction is for.
+            const { chainId: _, ...transaction } = request as { readonly chainId?: string };
+            return ask(method, transaction);
+          }
           default:
             return ask(method, ...(params as ReadonlyArray<unknown>));
         }

@@ -489,11 +489,16 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
+          // Its node may be on another chain than the one it says it is on: the chain stays here.
+          const { chainId, ...rest } = request;
           const from = yield* holding(request.from);
+          if (chainId !== undefined && chainId !== (yield* chain)) {
+            return yield* refusal(-32602, Quirks.ELSEWHERE);
+          }
           const node = yield* here;
           yield* asked(from);
-          const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
-          return yield* ask(node)(Wallet.sendTransaction({ ...request, from, ...gas }));
+          const gas = request.gas === undefined ? yield* gasOf(node, { ...rest, from }) : {};
+          return yield* ask(node)(Wallet.sendTransaction({ ...rest, from, ...gas }));
         }),
       ),
       serve(Wallet.personalSign, (asked, message, address) =>

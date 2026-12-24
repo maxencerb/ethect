@@ -170,6 +170,7 @@ describe("the provider of a Safe", () => {
           to,
           value: "0x5",
           gas: "0x5208",
+          chainId: "0x1",
         });
         assert.strictEqual(sent, ID);
         assert.deepStrictEqual(asked("sendTransactions"), [
@@ -193,6 +194,15 @@ describe("the provider of a Safe", () => {
         assert.strictEqual(yield* send({ calls: sponsored }), 5700);
         assert.strictEqual(yield* refused("eth_sendTransaction", { from: to, to }), 4100);
         assert.strictEqual(yield* refused("eth_sendTransaction", { data: "0x00" }), -32602);
+        // the Safe is on one chain, and a transaction for another is not sent there
+        const elsewhere = yield* Effect.flip(
+          request("eth_sendTransaction", { to, chainId: "0xa" }),
+        );
+        assert.strictEqual(elsewhere.code, -32602);
+        assert.strictEqual(
+          elsewhere.message,
+          "The Safe is on chain 1, and the transaction is for chain 10",
+        );
         assert.deepStrictEqual(page.asked(), []);
         // one the app can do without is left out
         yield* request(
