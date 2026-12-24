@@ -42,7 +42,9 @@ import { WalletConnectError } from "./errors.ts";
 import * as Messages from "./messages.ts";
 import { Metadata } from "./metadata.ts";
 import { Grant } from "./namespaces.ts";
+import { noted } from "./noted.ts";
 import * as Read from "./read.ts";
+import { seconds } from "./seconds.ts";
 import * as Store from "./store.ts";
 
 /** What both sides keep of a session. */
@@ -169,12 +171,6 @@ export const make = <A extends Kept>(options: {
     const told = SubscriptionRef.update(version, (count) => count + 1);
     const recordOf = (session: Session<A>) => SubscriptionRef.getUnsafe(session.record);
     const isClosed = () => scope.state._tag === "Closed";
-
-    /** Something that went wrong where nobody waits: it is said, and the program goes on. */
-    const noted = <E extends { readonly message: string }>(work: Effect.Effect<void, E>) =>
-      Effect.catch(work, (error) => Effect.logWarning(error.message, error));
-
-    const seconds = Effect.map(Clock.currentTimeMillis, (now) => Math.floor(now / 1000));
 
     // --- the end ------------------------------------------------------------------------------
 

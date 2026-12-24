@@ -15,6 +15,9 @@
  * | a proposal refused    | 1120, 1121  | 5 minutes         |               |
  * | anything else         | 0           | 1 day             |               |
  *
+ * The times are those of the SDK. The specification has 5 minutes for a request, and 30 seconds for a
+ * ping: a phone that is in a pocket takes longer.
+ *
  * The tag is all the relay knows of a message. A reader goes by the method, never by the tag.
  */
 import { Data, Option, Result } from "effect";
@@ -77,6 +80,12 @@ export class Refusal extends Data.TaggedError("Refusal")<{
 
 /** A person's no to a proposal. */
 export const rejected = new Refusal({ code: 5000, message: "User rejected." });
+
+/** The answer to an app that changes what is in a session. */
+export const notYours = new Refusal({
+  code: 3003,
+  message: "Unauthorized update request: the wallet decides what is in a session",
+});
 
 /** The answer to a change whose id is no whole number: it has no place among those applied. */
 export const unordered = {
