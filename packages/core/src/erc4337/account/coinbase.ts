@@ -25,7 +25,7 @@ import * as Bytes from "../../crypto/bytes.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import type { _ } from "../../internal/names.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type { SignerError, SignerRejected } from "../../signer/errors.ts";
@@ -36,7 +36,7 @@ import { v06 } from "../EntryPoint.ts";
 import type { Assertion, Credential } from "../Passkey.ts";
 import { Passkey } from "../passkey/service.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
-import { low } from "../passkey/webauthn.ts";
+import { inRange, isPoint, low, placesIn } from "../passkey/webauthn.ts";
 import type { Gas } from "../UserOperation.ts";
 import { create2 } from "./create2.ts";
 import { execute } from "./execute.ts";
@@ -88,9 +88,8 @@ const createAccount = Fn.payable<[owners: _, nonce: _]>()("createAccount", {
   inputs: [array(bytes), uint256],
 });
 
-/** An owner that signs: its bytes in the account, and what the account reads of its signature. */
+/** An owner that signs: what the account reads of its signature. */
 interface Owner {
-  readonly bytes: Hex.Hex;
   readonly name: string;
   readonly sign: (hash: Hash.Hash) => Effect.Effect<Hex.Hex, SignerRejected | SignerError>;
   /** A signature that is wrong, and as long as a right one. */
@@ -105,10 +104,20 @@ const encoded = (types: Parameters<typeof encodeParameters>[0], values: Readonly
     { readonly message: string }
   >;
 
-const ownerBytes = (owner: CoinbaseOwner): Hex.Hex =>
-  typeof owner === "string"
-    ? `0x${owner.slice(2).toLowerCase().padStart(64, "0")}`
-    : owner.publicKey;
+/** An owner as the account keeps it. What can own nothing is refused, before there is an address. */
+const ownerBytes = (owner: CoinbaseOwner): Result.Result<Hex.Hex, { readonly message: string }> => {
+  if (typeof owner === "string") {
+    return Result.map(
+      Address.makeResult(owner),
+      (address): Hex.Hex => `0x${address.slice(2).padStart(64, "0")}`,
+    );
+  }
+  return isPoint(owner.publicKey)
+    ? Result.succeed(owner.publicKey.toLowerCase() as Hex.Hex)
+    : Result.fail({
+        message: `The public key of the passkey ${owner.id} is no point of the P-256 curve (x then y, 64 bytes): nobody could sign for the account`,
+      });
+};
 
 /** Which owner signed, and what it signed: what the account calls a `SignatureWrapper`. */
 const wrapped = (ownerIndex: number, signature: Hex.Hex) =>
@@ -129,8 +138,21 @@ const ownedBy = Effect.fnUntraced(function* (
   self: CoinbaseOwner,
   { owners = [self], nonce = 0n, version = "1.1", existing }: CoinbaseOptions,
 ) {
-  const all = owners.map(ownerBytes);
-  const ownerIndex = existing?.ownerIndex ?? all.indexOf(owner.bytes);
+  const all = yield* hashed(Result.all(owners.map(ownerBytes)));
+  const own = yield* hashed(ownerBytes(self));
+  if (new Set(all).size !== all.length) {
+    return yield* failed(
+      "Unknown",
+      "The same owner is twice in owners: the factory deploys no such account",
+    );
+  }
+  if (existing && !(Number.isSafeInteger(existing.ownerIndex) && existing.ownerIndex >= 0)) {
+    return yield* failed(
+      "Unknown",
+      `The ownerIndex of an owner is a whole number from 0, and this one is ${existing.ownerIndex}`,
+    );
+  }
+  const ownerIndex = existing?.ownerIndex ?? all.indexOf(own);
   if (ownerIndex === -1) {
     return yield* failed(
       "Unauthorized",
@@ -203,7 +225,6 @@ export const coinbase = (
     const address = yield* sender(digests, options.owner);
     return yield* ownedBy(
       {
-        bytes: ownerBytes(address),
         name: address,
         sign: (hash) => digests.signDigest(address, hash),
         stub: Result.succeed(STUB),
@@ -220,24 +241,29 @@ export const coinbase = (
  */
 const PASSKEY_GAS: Partial<Gas> = { verificationGasLimit: 800_000n };
 
-/** What the account calls a `WebAuthnAuth`: with where the type and the challenge are in the JSON. */
-const webAuthn = ({ authenticatorData, clientDataJson, r, s }: Assertion) =>
-  encoded(
+/**
+ * What the account calls a `WebAuthnAuth`: with where the type and the challenge are in the JSON.
+ * A passkey, or what a page put in its place, that signed something else is said here: the account
+ * would only call the signature wrong.
+ */
+const webAuthn = (assertion: Assertion, challenge: Hash.Hash) => {
+  const { authenticatorData, clientDataJson, r, s } = assertion;
+  const at = placesIn(clientDataJson, challenge);
+  if (at === undefined) {
+    return Result.fail({
+      message: "The passkey signed something else than what it was asked to sign: ask it again",
+    });
+  }
+  if (!inRange(assertion)) {
+    return Result.fail({ message: "The passkey answered with numbers that are no signature" });
+  }
+  return encoded(
     [tuple([bytes, string, uint256, uint256, uint256, uint256])],
-    [
-      [
-        authenticatorData,
-        clientDataJson,
-        // the browser writes both first, before anything that is not ASCII: a character is a byte
-        BigInt(clientDataJson.indexOf('"challenge":')),
-        BigInt(clientDataJson.indexOf('"type":')),
-        r,
-        low(s),
-      ],
-    ],
+    [[authenticatorData, clientDataJson, at.challenge, at.type, r, low(s)]],
   );
+};
 
-/** An assertion as long as those of the browsers that write the most. */
+/** An assertion as long as those of the browsers that write the most, for a challenge of zeros. */
 const STUB_ASSERTION: Assertion = {
   authenticatorData: `0x${"ff".repeat(32)}0500000000`,
   clientDataJson: `{"type":"webauthn.get","challenge":"${"A".repeat(43)}","origin":"https://${"a".repeat(200)}","crossOrigin":false}`,
@@ -261,13 +287,12 @@ export const coinbasePasskey = (
   Effect.flatMap(Passkey, (passkey) =>
     ownedBy(
       {
-        bytes: ownerBytes(credential),
         name: `The passkey ${credential.id}`,
         sign: (hash) =>
           Effect.flatMap(passkey.sign(credential, hash), (assertion) =>
-            hashed(webAuthn(assertion)),
+            hashed(webAuthn(assertion, hash)),
           ),
-        stub: webAuthn(STUB_ASSERTION),
+        stub: webAuthn(STUB_ASSERTION, `0x${"0".repeat(64)}`),
         minimumGas: PASSKEY_GAS,
       },
       credential,

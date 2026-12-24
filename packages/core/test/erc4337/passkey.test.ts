@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { p256 } from "@noble/curves/nist.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import { afterEach, vi } from "vite-plus/test";
 import { low, publicKeyIn, publicKeyOf, scalarsOf } from "../../src/erc4337/passkey/webauthn.ts";
@@ -33,6 +33,7 @@ const browser = (answers: {
 };
 
 const made = (response: object) => ({ id: "AQID", response });
+/** What an authenticator signs, with the lower of the two values of `s`, or with the higher. */
 const signed = (get: PublicKeyCredentialRequestOptions, lowS: boolean) => {
   const clientDataJSON = new TextEncoder().encode(
     JSON.stringify({
@@ -43,7 +44,8 @@ const signed = (get: PublicKeyCredentialRequestOptions, lowS: boolean) => {
   );
   const authenticatorData = new Uint8Array(37).fill(1);
   const message = Buffer.concat([authenticatorData, sha256(clientDataJSON)]);
-  const signature = p256.sign(message, secretKey, { lowS, format: "der" });
+  const { r, s } = p256.Signature.fromBytes(p256.sign(message, secretKey, { lowS: true }));
+  const signature = new p256.Signature(r, lowS ? s : p256.Point.Fn.ORDER - s).toBytes("der");
   return { authenticatorData, clientDataJSON, signature, message };
 };
 
@@ -131,6 +133,7 @@ describe("Passkey.browser", () => {
           ["example.com", challenge, [{ type: "public-key", id: Uint8Array.of(1, 2, 3) }]],
         );
         assert.include(clientDataJson, '"challenge":"');
+        assert.strictEqual(low(s) === s, lowS);
         const signature = new p256.Signature(r, low(s));
         assert.isTrue(p256.verify(signature.toBytes(), message, point, { lowS: true }));
       }
@@ -171,6 +174,34 @@ describe("Passkey.browser", () => {
   );
 });
 
+describe("The dialog of the browser", () => {
+  it.effect("is closed when the program gives up", () =>
+    Effect.gen(function* () {
+      const closed: Array<string> = [];
+      /** A dialog nobody answers. */
+      const waiting =
+        (name: string) =>
+        ({ signal }: CredentialRequestOptions | CredentialCreationOptions) =>
+          new Promise<never>((_, reject) => {
+            signal?.addEventListener("abort", () => {
+              closed.push(name);
+              reject(signal.reason);
+            });
+          });
+      vi.stubGlobal("location", { hostname: "app.example.com" });
+      vi.stubGlobal("navigator", {
+        credentials: { create: waiting("create"), get: waiting("get") },
+      });
+      const { create, sign } = yield* Passkey.Passkey;
+      for (const dialog of [create({ name: "Jane" }), sign({ id: "AQID", publicKey }, challenge)]) {
+        const fiber = yield* Effect.forkChild(dialog, { startImmediately: true });
+        yield* Fiber.interrupt(fiber);
+      }
+      assert.deepStrictEqual(closed, ["create", "get"]);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+});
+
 describe("Passkey", () => {
   it.effect("a credential is stored as JSON, and read back", () =>
     Effect.gen(function* () {
@@ -190,10 +221,13 @@ describe("Passkey", () => {
   it("reads what authenticators write, and nothing else", () => {
     assert.strictEqual(publicKeyOf(bytes(SPKI + publicKey.slice(2))), publicKey);
     assert.strictEqual(publicKeyOf(bytes(publicKey)), undefined);
+    // a key of another curve can be as long
+    assert.strictEqual(publicKeyOf(bytes(`3058${SPKI.slice(4)}${publicKey.slice(2)}`)), undefined);
     assert.strictEqual(publicKeyIn(bytes(publicKey)), undefined);
     // a scalar whose first bit is set has a zero before it, and a short one is short
     assert.deepStrictEqual(scalarsOf(bytes("0x30080203008000020105")), { r: 0x8000n, s: 5n });
-    for (const wrong of ["", "30", "3006020101", "300602010503", "310602010102010"]) {
+    const wrongTags = ["3006030101020105", "3006020101030105", "3106020101020105"];
+    for (const wrong of ["", "30", "3006020101", "300602010503", ...wrongTags]) {
       assert.strictEqual(scalarsOf(bytes(wrong)), undefined);
     }
   });

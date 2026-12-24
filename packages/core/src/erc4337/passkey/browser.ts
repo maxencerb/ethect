@@ -29,7 +29,7 @@ const bytesOf = (buffer: ArrayBuffer) => new Uint8Array(buffer);
 /** Asks the browser for a credential. A server has none, and neither has a page without HTTPS. */
 const asked = <Response extends AuthenticatorResponse>(
   what: "made" | "used",
-  request: (credentials: CredentialsContainer) => Promise<Credential | null>,
+  request: (credentials: CredentialsContainer, signal: AbortSignal) => Promise<Credential | null>,
 ): Effect.Effect<
   { readonly id: string; readonly response: Response },
   SignerRejected | SignerError
@@ -42,7 +42,8 @@ const asked = <Response extends AuthenticatorResponse>(
       );
     }
     return Effect.tryPromise({
-      try: () => request(credentials),
+      // a program that gives up closes the dialog
+      try: (signal) => request(credentials, signal),
       catch: (error) =>
         Predicate.hasProperty(error, "name") && error.name === "NotAllowedError"
           ? rejected(what)
@@ -71,20 +72,23 @@ const random = () => crypto.getRandomValues(new Uint8Array(32));
  */
 export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
   create: Effect.fnUntraced(function* ({ name, app, rpId }) {
-    const { id, response } = yield* asked<AuthenticatorAttestationResponse>("made", (credentials) =>
-      credentials.create({
-        publicKey: {
-          rp: {
-            name: app ?? globalThis.location.hostname,
-            ...(rpId !== undefined && { id: rpId }),
+    const { id, response } = yield* asked<AuthenticatorAttestationResponse>(
+      "made",
+      (credentials, signal) =>
+        credentials.create({
+          signal,
+          publicKey: {
+            rp: {
+              name: app ?? globalThis.location.hostname,
+              ...(rpId !== undefined && { id: rpId }),
+            },
+            user: { id: random(), name, displayName: name },
+            // nobody checks the attestation: the account is made from the public key itself
+            challenge: random(),
+            pubKeyCredParams: [{ type: "public-key", alg: ES256 }],
+            authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
           },
-          user: { id: random(), name, displayName: name },
-          // nobody checks the attestation: the account is made from the public key itself
-          challenge: random(),
-          pubKeyCredParams: [{ type: "public-key", alg: ES256 }],
-          authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
-        },
-      }),
+        }),
     );
     const spki = response.getPublicKey?.();
     const publicKey = spki
@@ -96,15 +100,18 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
     return { id, publicKey, ...(rpId !== undefined && { rpId }) };
   }),
   sign: Effect.fnUntraced(function* ({ id, rpId }, challenge) {
-    const { response } = yield* asked<AuthenticatorAssertionResponse>("used", (credentials) =>
-      credentials.get({
-        publicKey: {
-          challenge: Bytes.fromDigits(challenge, 2) as Uint8Array<ArrayBuffer>,
-          allowCredentials: [{ type: "public-key", id: idOf(id) }],
-          userVerification: "required",
-          ...(rpId !== undefined && { rpId }),
-        },
-      }),
+    const { response } = yield* asked<AuthenticatorAssertionResponse>(
+      "used",
+      (credentials, signal) =>
+        credentials.get({
+          signal,
+          publicKey: {
+            challenge: Bytes.fromDigits(challenge, 2) as Uint8Array<ArrayBuffer>,
+            allowCredentials: [{ type: "public-key", id: idOf(id) }],
+            userVerification: "required",
+            ...(rpId !== undefined && { rpId }),
+          },
+        }),
     );
     const scalars = scalarsOf(bytesOf(response.signature));
     if (scalars === undefined) {
