@@ -12,6 +12,6 @@ const faster = yield* Tx.speedUp(pending, { limit: 200n * Amount.gwei });
 const receipts = yield* Tx.wait(faster); // of the call, whichever transaction made it
 ```
 
-They are for what a key sent. A wallet has its own buttons, and gives `Tx.Unsupported` `"replacement"`. See [Speed up or cancel](https://ethect.dev/reference/tx/speed-up/).
+They are for what a key sent. A wallet has its own buttons, and gives `Tx.Unsupported` `Replacement`. See [Speed up or cancel](https://ethect.dev/reference/tx/speed-up/).
 
-**Breaking:** a `switch` over every `reason` of `Tx.Unsupported` has two more, `"replacement"` and `"creation"`, for a deployment that cannot go with the other calls.
+**Breaking:** a `switch` over every `reason` of `Tx.Unsupported` has two more, `Replacement` and `Creation`, for a deployment that cannot go with the other calls.
