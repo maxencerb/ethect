@@ -54,7 +54,7 @@ const Script = Layer.unwrap(
 
 // A page in a browser, read from the bottom up.
 const App = Signer.connected().pipe( // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
+  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node
   Layer.provide(FetchHttpClient.layer),

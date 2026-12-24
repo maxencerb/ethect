@@ -51,7 +51,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
-| `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
+| `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, and so does a [`connect`](/reference/connection/connect/) to another wallet. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
 
 An injected wallet's `provider` is already there. A wallet that needs an SDK loads it in that
@@ -109,6 +109,7 @@ const phone: Wallets.Wallet = {
   for it too, so that it opens a new session and not the one that is ending.
 - **It may run before `provider`.** The user may disconnect right after a reload, before the
   provider was asked for.
+- **It runs when another wallet is connected in its place.** Nobody waits for it then.
 - **It runs while the wallet is being asked too.** The user may give up just after the session was
   opened.
 

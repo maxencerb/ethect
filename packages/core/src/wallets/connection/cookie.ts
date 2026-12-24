@@ -10,7 +10,7 @@
  * ```
  */
 import { Array as Arr, Duration, Option } from "effect";
-import type { Disconnected, Reconnecting, State } from "../Connection.ts";
+import type { CookieOptions, Disconnected, Reconnecting, State } from "../Connection.ts";
 import { fromJson, toJson } from "./json.ts";
 
 const NAME = "connection";
@@ -33,11 +33,11 @@ const named = (name: string | undefined): string =>
 /** What percent-encoding writes, and nothing else: a value with a quote or a brace was not. */
 const ENCODED = /^[\w\-.!~*'()%]*$/;
 
-/** The value of the first cookie called `name`, as it is in the text. */
-const valueOf = (cookies: string, name: string): Option.Option<string> =>
+/** The value of the first cookie of that name, as it is in the text. */
+export const valueOf = (cookies: string, name: string | undefined): Option.Option<string> =>
   Arr.findFirst(cookies.split(";"), (pair) => {
     const at = pair.indexOf("=");
-    return at !== -1 && pair.slice(0, at).trim() === name
+    return at !== -1 && pair.slice(0, at).trim() === named(name)
       ? Option.some(pair.slice(at + 1).trim())
       : Option.none();
   });
@@ -46,6 +46,8 @@ const valueOf = (cookies: string, name: string): Option.Option<string> =>
  * Reads the connection in the text of cookies: `document.cookie` in a browser,
  * the `Cookie` header on a server. Never fails and never throws: with no such
  * cookie, or one that is not what `toCookie` writes, it is `disconnected`.
+ *
+ * The id of a wallet is as the cookie has it: escape `<` to write the state in a `<script>` tag.
  */
 export const fromCookie = (
   cookies: string | null | undefined,
@@ -56,7 +58,7 @@ export const fromCookie = (
 ): Disconnected | Reconnecting =>
   Option.some(cookies).pipe(
     Option.filter((text): text is string => typeof text === "string"),
-    Option.flatMap((text) => valueOf(text, named(options.name))),
+    Option.flatMap((text) => valueOf(text, options.name)),
     Option.filter((value) => ENCODED.test(value)),
     Option.flatMap(decode),
     Option.getOrUndefined,
@@ -86,24 +88,11 @@ const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
  * Writes the connection as the text of a cookie, with its attributes: to give to `document.cookie`,
  * or to send as a `Set-Cookie` header. Never throws.
  */
-export const toCookie = (
-  state: State,
-  options: {
-    /** The name of the cookie. Default `"connection"`. */
-    readonly name?: string;
-    /** How long the browser keeps it. Default a year. */
-    readonly maxAge?: Duration.Input;
-    /** Default `"/"`: every page of the site reads it. */
-    readonly path?: string;
-    /** Left out by default: the cookie is for the host that set it, and not its subdomains. */
-    readonly domain?: string;
-    /** Only sent over HTTPS. Default `false`, and always `true` with `sameSite: "none"`. */
-    readonly secure?: boolean;
-    /** Default `"lax"`. */
-    readonly sameSite?: "strict" | "lax" | "none";
-  } = {},
-): string => {
-  const sameSite = SAME_SITE[options.sameSite ?? "lax"] ?? SAME_SITE.lax;
+export const toCookie = (state: State, options: CookieOptions = {}): string => {
+  const partitioned = options.partitioned === true;
+  const sameSite = partitioned
+    ? SAME_SITE.none
+    : (SAME_SITE[options.sameSite ?? "lax"] ?? SAME_SITE.lax);
   return [
     // The text of `toJson` is always well formed: it encodes.
     `${named(options.name)}=${Option.getOrElse(encode(toJson(state)), () => "")}`,
@@ -113,5 +102,6 @@ export const toCookie = (
     `SameSite=${sameSite}`,
     // A browser refuses `SameSite=None` on a cookie that is not `Secure`.
     ...(options.secure === true || sameSite === SAME_SITE.none ? ["Secure"] : []),
+    ...(partitioned ? ["Partitioned"] : []),
   ].join("; ");
 };

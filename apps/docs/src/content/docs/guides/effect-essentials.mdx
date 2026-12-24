@@ -163,7 +163,7 @@ Run without a type check, the program stops with `Service not found: effect/Http
 | `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
 | `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
-| `Connection` | [`Connection.layer()`](/reference/connection/layer/) |
+| `Connection` | [`Connection.remembered()`](/reference/connection/remembered/), or [`Connection.layer()`](/reference/connection/layer/) in a test |
 | `Wallets` | [`Wallets.browser`](/reference/wallets/), after the connection |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
 | `Scope` | nothing: pipe the program to `Effect.scoped` |

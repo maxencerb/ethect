@@ -8,10 +8,10 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {23-27,29-34}
-import { Config, Effect, Layer, Stream } from "effect";
+```ts title="bot.ts" {23-27,29-48}
+import { Config, Effect, Layer, Result, Stream } from "effect";
 import { Socket } from "effect/socket";
-import { Abi, Address, Block, Fn, Signer, Transport, Tx, type _ } from "@ethect/core";
+import { Abi, Address, Block, Fn, type Hash, Signer, Transport, Tx, type _ } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // function set(uint256 next): what the bot writes at every block, and the contract it is on
@@ -37,20 +37,37 @@ const fields = {
   maxPriorityFeePerGas: 2n * 10n ** 9n,
 };
 
-const bot = Block.watch.pipe(
-  // One request per block: eth_sendRawTransaction.
-  Stream.runForEach((head) =>
-    Tx.submit(set(head.number).at(ORACLE), { fields }),
+let sentAt: Hash.Hash | undefined;
+
+// One request per block: eth_sendRawTransaction.
+const bot = Block.refresh((head) =>
+  Effect.gen(function* () {
+    // the same block may come again after a failure: send once for it
+    if (head.hash === sentAt) return head.number;
+    sentAt = head.hash;
+    yield* Tx.submit(set(head.number).at(ORACLE), { fields });
+    return head.number;
+  }),
+).pipe(
+  Stream.runForEach(
+    Result.match({
+      onSuccess: (block) => Effect.log(`sent at block ${block}`),
+      // The bot goes on: the next block is another try.
+      onFailure: (error) => Effect.logWarning(error.message),
+    }),
   ),
 );
 
 await bot.pipe(Effect.provide(Bot), Effect.runPromise);
 ```
 
-- **`Block.watch`** is a stream of blocks, and `Stream.runForEach` is a `for await` loop over
-  it. It gives the latest block at once, then each new one.
+- **[`Block.refresh`](/reference/block/#refresh)** runs an effect at the latest block at once,
+  then at each new one. What each run ended with is a `Result`, a success or a failure, so one
+  send that fails does not stop the bot. `Stream.runForEach` is a `for await` loop over them.
+- **The same block can come twice.** When the node fails and is back before a new block, the
+  effect runs at its latest block again. The bot compares `head.hash`, so it sends once.
 - **`Tx.submit`** signs and sends, and does not wait for a receipt. `Tx.send` would hold the
-  loop until the transaction is mined.
+  bot until the transaction is mined.
 - **`Bot`** is what the program runs with: a signer over your key, and a node. Both secrets
   come from the environment.
 
@@ -95,20 +112,23 @@ set it is one.
 
 ## The trigger
 
-`Block.watch` is pushed over a WebSocket and polled over HTTP: the line is the same. A reorg
+The blocks are those of [`Block.watch`](/reference/block/#watch), pushed over a WebSocket and
+polled over HTTP: the line is the same. A reorg
 is not hidden. Each block says what it follows, in `parentHash`:
 
 | The `parentHash` of a block is the hash of | The block | A bot |
 | --- | --- | --- |
 | the block given before it | is the next block | acts |
 | an earlier block that was given | starts a reorg: the blocks given after that one are replaced | acts again: what it sent in the replaced blocks may be gone |
-| no block that was given | starts the stream over: more than 256 blocks were missed, or a very deep reorg | reads its state again before it acts |
+| no block that was given | came after blocks the bot skipped, or after a deep reorg | reads its state again before it acts |
 
 - **Read at the block that triggered you.** A read piped into
   [`Call.block({ blockHash: head.hash })`](/reference/call/options/#block) is the state your
   transaction is decided on, whatever a reorg does next.
-- **Do not wait inside the loop.** Blocks are buffered while the loop is busy: a bot slower
-  than the chain acts on old blocks.
+- **A bot slower than the chain skips blocks.** When a run ends, the next one is at the newest
+  block. `Block.watch` gives every block, and would have it act on old ones.
+- **A node that goes away does not stop it.** It runs again at the newest block once the node is
+  back.
 
 ## Every signature first
 
@@ -205,7 +225,7 @@ Two services are asked. The `Signer` signs in your program. The `Transport` give
 and takes the bytes unless `Tx.Broadcast` says otherwise.
 
 <Requests>
-  <Phase when="`Block.watch`, over a WebSocket">
+  <Phase when="`Block.refresh`, over a WebSocket">
     <Request to="node" method="eth_chainId">once, before the first subscription: the node serves the configured chain</Request>
     <Request to="node" method='eth_subscribe("newHeads")'>once: then each block is pushed</Request>
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>

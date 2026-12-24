@@ -356,8 +356,18 @@ describe("Connection: what the connected wallet says", () => {
       yield* wallet.setAccounts([carol]);
       yield* wallet.setChain(10);
       yield* turn;
-      // nothing new to show: another wallet is being asked
-      assert.deepStrictEqual(states, [{ status: "connecting", wallet: "silent.wallet" }]);
+      // the other one is being asked still, and the page shows this one as it is
+      const during = (account: Address.Address, chainId: number) => ({
+        status: "connecting",
+        wallet: "silent.wallet",
+        replaces: connectedTo("test.wallet", [account], chainId),
+      });
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(states, [
+        during(alice, 1),
+        during(carol, 1),
+        during(carol, 10),
+      ]);
+      assert.strictEqual(yield* Connection.get, yield* Connection.get);
       yield* Fiber.interrupt(connecting);
       assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [carol], 10));
     }).pipe(app(), node()),
@@ -730,9 +740,10 @@ describe("Connection.reconnect", () => {
           yield* turn;
           // the remembered wallet confirms while the prompt of the other is open
           yield* source.announce(remembered.wallet);
-          assert.deepStrictEqual(yield* Fiber.join(reconnecting), {
+          assert.deepStrictEqual<unknown>(yield* Fiber.join(reconnecting), {
             status: "connecting",
             wallet: "picked.wallet",
+            replaces: connectedTo("test.wallet", [alice]),
           });
           yield* Deferred.succeed(answer, approve);
           yield* Fiber.join(connecting);
@@ -1454,11 +1465,13 @@ describe("Connection.layer", () => {
       );
       assert.deepStrictEqual(yield* from(disconnected), disconnected);
       assert.deepStrictEqual(yield* from(leftTestWallet), leftTestWallet);
-      // nobody is being asked when a page loads
-      assert.deepStrictEqual(
-        yield* from({ status: "connecting", wallet: "test.wallet" }),
-        disconnected,
-      );
+      // nobody is being asked when a page loads: the wallet is one to ask
+      const connecting = { status: "connecting", wallet: "other.wallet" } as const;
+      assert.deepStrictEqual(yield* from(connecting), { ...disconnected, asked: "other.wallet" });
+      assert.deepStrictEqual(yield* from({ ...connecting, replaces: stored }), {
+        ...stored,
+        asked: "other.wallet",
+      });
     }),
   );
 

@@ -1,8 +1,9 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import {
   type Address,
   Call,
+  Connection,
   Err,
   Fn,
   type Hash,
@@ -10,6 +11,7 @@ import {
   Revert,
   Signer,
   Tx,
+  Wallets,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -17,6 +19,8 @@ import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { gives, wallet } from "../signer/wallet/scripted.ts";
+import { listed } from "../wallets/app.ts";
 import {
   aheadOfTime,
   aLook,
@@ -376,6 +380,51 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       yield* Chain.mine();
       assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
       assert.strictEqual(asked, 3);
+    }).pipe(quickly),
+  );
+
+  it.effect("asked of the wallet that is connected, while the user is asked for another one", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      const batch = { version: "2.0.0", id: handle.id, chainId: "0x7a69", atomic: true };
+      let status: object = { ...batch, status: 100 };
+      const refused = yield* Deferred.make<never, unknown>();
+      const one = wallet({
+        eth_requestAccounts: gives([mined.from]),
+        eth_chainId: gives("0x7a69"),
+        wallet_getCallsStatus: () => Effect.sync(() => status),
+      });
+      const two = wallet({ eth_requestAccounts: () => Deferred.await(refused) });
+      yield* Effect.gen(function* () {
+        yield* Connection.connect(listed("one", one));
+        const waiting = yield* Effect.forkChild(Tx.wait(handle));
+        const picking = yield* Effect.forkChild(
+          Effect.exit(Connection.connect(listed("two", two))),
+          { startImmediately: true },
+        );
+        // three heads without an answer would end the wait
+        for (let block = 0; block < 5; block++) {
+          const asked = one.requests.length;
+          yield* Chain.mine();
+          yield* eventually(() => one.requests.length > asked);
+        }
+        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.isFalse(isDone(waiting));
+        yield* Deferred.fail(refused, { code: 4001, message: "No" });
+        yield* Fiber.join(picking);
+        const { transactionHash, blockHash } = mined;
+        const receipt = { transactionHash, blockHash, blockNumber: "0x1", gasUsed: "0x1" };
+        status = { ...batch, status: 200, receipts: [{ ...receipt, status: "0x1", logs: [] }] };
+        yield* Chain.mine();
+        assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
+      }).pipe(
+        Effect.provide(
+          Signer.connected().pipe(
+            Layer.provideMerge(Connection.layer()),
+            Layer.provideMerge(Wallets.of([])),
+          ),
+        ),
+      );
     }).pipe(quickly),
   );
 

@@ -18,7 +18,7 @@ import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(CoinbaseWallet.wallets),
   Layer.provideMerge(
     CoinbaseWallet.layer({ metadata: { name: "Test dapp" }, chains: [base, mainnet] }),

@@ -2,7 +2,7 @@
  * Which wallet an app is connected to, with which accounts, on which chain:
  * one state, as plain data that can be stored and rendered from.
  */
-import { type Effect, type Scope, Stream } from "effect";
+import { type Duration, type Effect, type Scope, Stream } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WatchAsset from "../rpc/shapes/wallet/WatchAsset.ts";
@@ -17,6 +17,7 @@ import type * as Wallets from "./Wallets.ts";
 export { fromCookie, toCookie } from "./connection/cookie.ts";
 export { fromJson, toJson } from "./connection/json.ts";
 export { layer } from "./connection/layer.ts";
+export { remembered } from "./connection/remembered.ts";
 export { Connection } from "./connection/service.ts";
 
 /** Which wallet the app is connected to, with which accounts, on which chain. Plain data. */
@@ -29,14 +30,21 @@ export interface Disconnected {
    * connect it again, even where it hosts the page: `connect` does.
    */
   readonly left?: string;
+  /** The wallet that was being asked when the page closed. `reconnect` asks it with no prompt. */
+  readonly asked?: string;
 }
 
-/** The wallet is being asked for its accounts, most often with a prompt. */
+/** The wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. */
 export interface Connecting {
   readonly status: "connecting";
   readonly wallet: string;
   /** The wallet the user left before, as in `Disconnected`, until this one is connected. */
   readonly left?: string;
+  /**
+   * The connection this wallet takes the place of when it is connected: the account to go on
+   * showing. Nothing is signed with it meanwhile.
+   */
+  readonly replaces?: Connected | Reconnecting;
 }
 
 /** Read from storage, not confirmed by the wallet yet. Good enough to render with. */
@@ -47,6 +55,8 @@ export interface Reconnecting {
   readonly chainId: number;
   /** As in `Connected`, on the last visit. `reconnect` does not wait for such a wallet. */
   readonly host?: true;
+  /** As in `Disconnected`: another wallet, asked before this one is. */
+  readonly asked?: string;
 }
 
 export interface Connected {
@@ -66,6 +76,28 @@ export interface Session {
   readonly scope: Scope.Scope;
 }
 
+/** The cookie a connection is kept in: its name, and the attributes a browser reads. */
+export interface CookieOptions {
+  /** The name of the cookie. Default `"connection"`. */
+  readonly name?: string;
+  /** How long the browser keeps it. Default a year. */
+  readonly maxAge?: Duration.Input;
+  /** Default `"/"`: every page of the site reads it. */
+  readonly path?: string;
+  /** Left out by default: the cookie is for the host that set it, and not its subdomains. */
+  readonly domain?: string;
+  /** Only sent over HTTPS. Default `false`, and always `true` with `sameSite: "none"`. */
+  readonly secure?: boolean;
+  /** Default `"lax"`. */
+  readonly sameSite?: "strict" | "lax" | "none";
+  /**
+   * For a page in a frame of another site, where a browser drops any other cookie. It keeps one for
+   * each site that frames the page, apart from the one of its own tab. Always with
+   * `sameSite: "none"`, and so over HTTPS. Default `false`.
+   */
+  readonly partitioned?: boolean;
+}
+
 /** Reads the active connection. */
 export const get: Effect.Effect<State, never, Connection> = Connection.use(
   (connection) => connection.get,
@@ -78,11 +110,22 @@ export const changes: Stream.Stream<State, never, Connection> = Stream.unwrap(
   Connection.useSync((connection) => connection.changes),
 );
 
-/** Asks the wallet for its accounts. The user sees a prompt. */
+/**
+ * Asks the wallet for its accounts. The user sees a prompt. Once it is connected, the wallet
+ * before it is disconnected, as `disconnect` does.
+ */
 export const connect = (
   wallet: Wallets.Wallet,
 ): Effect.Effect<Connected, Signer.Rejected | Signer.Error, Connection> =>
   Connection.use((connection) => connection.connect(wallet));
+
+/**
+ * Gives up the wallet that is being asked: its popup or its code goes, and the state is the one
+ * before. The `connect` that asked it is interrupted. With no wallet asked, it does nothing.
+ */
+export const cancel: Effect.Effect<void, never, Connection> = Connection.use(
+  (connection) => connection.cancel,
+);
 
 /**
  * Connects the wallet the page runs inside, or else the remembered one: what an app runs when it
@@ -97,7 +140,8 @@ export const reconnect: Effect.Effect<State, never, Connection> = Connection.use
 
 /**
  * Lets go of the wallet. The state is `disconnected` at once, and remembers which wallet the
- * user left. Then the wallet ends what it keeps open for the app, when it has such a thing.
+ * user left. Then the wallet ends what it keeps open for the app, when it has such a thing. A
+ * remembered wallet that did not answer at this visit is left the same way.
  */
 export const disconnect: Effect.Effect<void, never, Connection> = Connection.use(
   (connection) => connection.disconnect,
@@ -133,8 +177,9 @@ export const watchAsset: (
 
 /**
  * Reads the wallet to sign with: its provider, and a scope that closes when it is no longer the
- * connected one. While the state is `reconnecting`, it waits for a running `reconnect` to end. With
- * no wallet connected, it fails with `SignerError` `"Disconnected"`.
+ * connected one. A `reconnect` that runs is waited for: a wallet around the page may
+ * ask its user meanwhile. With no wallet connected, and while the user connects another one, it
+ * fails with `SignerError` `"Disconnected"`.
  */
 export const session: Effect.Effect<Session, Signer.Error, Connection> = Connection.use(
   (connection) => connection.session,

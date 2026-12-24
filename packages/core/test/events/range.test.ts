@@ -98,9 +98,9 @@ describe("a range read in pieces", () => {
       assert.deepStrictEqual(
         widths(node.asked).slice(0, 13),
         [
-          // halved until the node reads it: 1000 is the threshold
+          // halved until the node reads it: 1000 is read
           16_000, 8000, 4000, 2000, 1000,
-          // an eighth wider is refused: half of it is the threshold now
+          // an eighth wider is refused: half of it is read
           1125, 562,
           // and from there an eighth wider each time, up to the next refusal
           632, 711, 799, 898, 1010, 505,
@@ -136,7 +136,7 @@ describe("a range read in pieces", () => {
   it.effect("does not grow after a piece the end of the range cut short", () =>
     Effect.gen(function* () {
       const node = limited(10n, "limit exceeded");
-      // 15 blocks are refused, 7 are read: the threshold
+      // 15 blocks are refused, 7 are read
       const first = yield* Range.piece(node.read, 0n, 14n, Range.unknown);
       assert.deepStrictEqual([first.toBlock, first.pace.width], [6n, 8n]);
       // three blocks are all there is: nothing says the node reads eight
@@ -166,12 +166,43 @@ describe("a range read in pieces", () => {
     }),
   );
 
-  it.effect("halves when the limit a node says is not one it keeps", () =>
+  it.effect(
+    "narrows one piece, and not the next ones, when the limit is not below what was asked",
+    () =>
+      Effect.gen(function* () {
+        // it says 8 and reads 3: each refusal is about the piece that was asked for
+        const node = limited(3n, "query exceeds max block range 8");
+        yield* all(node.read, 0n, 15n);
+        assert.deepStrictEqual(widths(node.asked), [16, 8, 4, 2, 3, 4, 2, 3, 4, 2, 3, 1]);
+
+        // it reads 8 as it says, and refused them once
+        let refused = false;
+        const steady = limited(8n, "query exceeds max block range 8");
+        const once = (from: bigint, to: bigint) =>
+          Effect.suspend(() => {
+            if (from !== 8n || refused) return steady.read(from, to);
+            refused = true;
+            return Effect.fail(answered(429, "query exceeds max block range 8"));
+          });
+        yield* all(once, 0n, 63n);
+        assert.deepStrictEqual(widths(steady.asked), [64, 8, 4, 5, 6, 7, 8, 8, 8, 8, 2]);
+      }),
+  );
+
+  it.effect("forgets what it learned of the node after a hundred pieces", () =>
     Effect.gen(function* () {
-      const node = limited(3n, "query exceeds max block range 8");
-      yield* all(node.read, 0n, 15n);
-      // 8 is refused as 16 was: from then on the node is asked for half of what it refused
-      assert.deepStrictEqual(widths(node.asked), [16, 8, 4, 2, 2, 2, 2, 2, 2, 2, 2]);
+      // a small node answers the first request, and one that reads more all the others
+      const small = limited(2n, "query exceeds max block range 2");
+      const large = limited(1000n, "query exceeds max block range 1000");
+      let requests = 0;
+      const read = (from: bigint, to: bigint) => (requests++ < 1 ? small : large).read(from, to);
+      yield* all(read, 0n, 99_999n);
+      const asked = widths(large.asked);
+      assert.deepStrictEqual(new Set(asked.slice(0, 101)), new Set([2]));
+      assert.deepStrictEqual(asked.slice(101, 105), [3, 4, 5, 6]);
+      // up to what the other one reads, and from there one refusal in a hundred pieces
+      assert.strictEqual(asked.filter((width) => width > 1000).length, 1);
+      assert.isBelow(asked.length, 300);
     }),
   );
 

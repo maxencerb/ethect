@@ -37,10 +37,18 @@ describe("Connection.toCookie", () => {
       Connection.toCookie(disconnected),
       "connection=%7B%22v%22%3A1%7D; Path=/; Max-Age=31536000; SameSite=Lax",
     );
-    // a state with nothing to store is stored too: the next visit starts disconnected
+  });
+
+  it("is for the site around the page with `partitioned`, whatever the other options say", () => {
+    const partitioned = `connection=${value}; Path=/; Max-Age=31536000; SameSite=None; Secure; Partitioned`;
+    assert.strictEqual(Connection.toCookie(connected, { partitioned: true }), partitioned);
     assert.strictEqual(
-      Connection.toCookie({ status: "connecting", wallet: "io.metamask" }),
-      Connection.toCookie(disconnected),
+      Connection.toCookie(connected, { partitioned: true, sameSite: "lax", secure: false }),
+      partitioned,
+    );
+    assert.strictEqual(
+      Connection.toCookie(connected, { partitioned: false }),
+      Connection.toCookie(connected),
     );
   });
 
@@ -147,7 +155,10 @@ describe("Connection.fromCookie", () => {
     assert.deepStrictEqual(back(connected), reconnecting);
     assert.deepStrictEqual(back(reconnecting), reconnecting);
     assert.deepStrictEqual(back(disconnected), disconnected);
-    assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), disconnected);
+    assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), {
+      ...disconnected,
+      asked: "io.metamask",
+    });
     // and what was read is written as it was
     assert.strictEqual(Connection.toCookie(back(connected)), Connection.toCookie(connected));
   });

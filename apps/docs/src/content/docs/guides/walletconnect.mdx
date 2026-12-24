@@ -120,7 +120,7 @@ const WalletConnectLive = WalletConnect.layer({
 }).pipe(Layer.provide(KeyValueStore.layerStorage(() => localStorage)));
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   // The wallets of the browser first, then WalletConnect.
   Layer.provideMerge(
     Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] })),

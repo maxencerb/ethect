@@ -150,7 +150,7 @@ const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
 );
 
 const Browser = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Mainnet),
   Layer.provide(FetchHttpClient.layer),

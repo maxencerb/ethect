@@ -34,12 +34,23 @@ describe("Connection.toJson", () => {
     assert.strictEqual(Connection.toJson(left), '{"v":1,"left":"io.metamask"}');
   });
 
-  it("stores nothing of any other state", () => {
+  it("stores the wallet that is being asked, over the state it would take the place of", () => {
     assert.strictEqual(Connection.toJson(disconnected), '{"v":1}');
+    const connecting = { status: "connecting", wallet: "walletConnect" } as const;
+    assert.strictEqual(Connection.toJson(connecting), '{"v":1,"asked":"walletConnect"}');
     assert.strictEqual(
-      Connection.toJson({ status: "connecting", wallet: "io.metamask" }),
-      '{"v":1}',
+      Connection.toJson({ ...connecting, left: "io.metamask" }),
+      '{"v":1,"left":"io.metamask","asked":"walletConnect"}',
     );
+    assert.strictEqual(
+      Connection.toJson({ ...connecting, replaces: connected }),
+      Connection.toJson(connected).replace(/}$/, ',"asked":"walletConnect"}'),
+    );
+    // read back, and stored again as it was
+    for (const state of [connecting, { ...connecting, replaces: connected }]) {
+      const text = Connection.toJson(state);
+      assert.strictEqual(Connection.toJson(Connection.fromJson(text)), text);
+    }
   });
 });
 
@@ -50,7 +61,13 @@ describe("Connection.fromJson", () => {
     assert.deepStrictEqual(back(reconnecting), reconnecting);
     assert.deepStrictEqual(back(disconnected), disconnected);
     assert.deepStrictEqual(back(left), left);
-    assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), disconnected);
+    const connecting = { status: "connecting", wallet: "walletConnect" } as const;
+    const asked = "walletConnect";
+    assert.deepStrictEqual(back(connecting), { ...disconnected, asked });
+    assert.deepStrictEqual(back({ ...connecting, replaces: connected }), {
+      ...reconnecting,
+      asked,
+    });
     // and what was read is stored as it was
     assert.strictEqual(Connection.toJson(back(connected)), Connection.toJson(connected));
   });

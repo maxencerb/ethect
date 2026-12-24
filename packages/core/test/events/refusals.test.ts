@@ -27,6 +27,7 @@ const answers = readdirSync(root).flatMap((client) =>
       client,
       refusal: expected(file),
       source: lines[1]!,
+      wire: response.error,
       error: RpcError.fromWire(response.error),
     };
   }),
@@ -44,7 +45,7 @@ describe("what a node means by refusing a range of blocks", () => {
     for (const { name, source } of answers) {
       assert.match(
         source,
-        /^\/\/ (recorded from \S+ on \d{4}-\d{2}-\d{2}|not recorded: written from the source of )/,
+        /^\/\/ (recorded from \S+ on \d{4}-\d{2}-\d{2}|not recorded: (written from the source of |quoted in https:))/,
         name,
       );
     }
@@ -53,12 +54,13 @@ describe("what a node means by refusing a range of blocks", () => {
   it("every client and every gateway of the table has an answer that holds its words", () => {
     const table = { ...Refusals.clients, ...Refusals.gateways };
     for (const [node, words] of Object.entries(table)) {
-      const messages = answers
+      const said = answers
         .filter((answer) => answer.client === node && answer.refusal !== undefined)
-        .map((answer) => answer.error.message.toLowerCase());
-      assert.isNotEmpty(messages, node);
+        .map(({ error }) => `${error.message} ${String(error.data)}`.toLowerCase());
+      assert.isNotEmpty(said, node);
+      const pattern = new RegExp(Refusals.patternOf(words));
       assert.isTrue(
-        messages.some((message) => message.includes(words)),
+        said.some((text) => pattern.test(text)),
         `no answer of ${node} holds "${words}"`,
       );
     }
@@ -69,6 +71,17 @@ describe("what a node means by refusing a range of blocks", () => {
         .sort(),
       ["nethermind", "others"],
     );
+  });
+
+  it("none is taken for a rate limit, also under the status of one", () => {
+    for (const { name, wire, refusal } of answers) {
+      if (refusal === undefined) continue;
+      assert.notStrictEqual(
+        RpcError.fromWire(wire, { status: 429 }).reason._tag,
+        "RateLimited",
+        name,
+      );
+    }
   });
 
   it("reads a limit written with a separator", () => {
@@ -82,11 +95,47 @@ describe("what a node means by refusing a range of blocks", () => {
     });
   });
 
+  it("reads no limit from a number written in another way: a part of it is not the limit", () => {
+    for (const limit of ["10 000", "10.000", "1.5k", "1 000 000"]) {
+      assert.deepStrictEqual(refused(`exceed maximum block range: ${limit}`), {
+        limit: undefined,
+      });
+      assert.isUndefined(refused(`eth_getLogs is limited to a ${limit} range`));
+    }
+    // a dot that ends the sentence is no part of it
+    assert.deepStrictEqual(refused("block range exceeds limit of 1000. Use a smaller one"), {
+      limit: 1000n,
+    });
+  });
+
   it("reads the words whatever is around them, and whatever their case", () => {
     assert.deepStrictEqual(refused("Exceed Maximum Block Range 2000"), { limit: 2000n });
     assert.deepStrictEqual(refused("rpc error: query exceeds max block range 500 (tip 9)"), {
       limit: 500n,
     });
+  });
+
+  it("reads a limit written in thousands", () => {
+    assert.deepStrictEqual(refused("eth_getLogs is limited to 10k blocks"), { limit: 10_000n });
+    assert.deepStrictEqual(refused("exceed maximum block range: 2K"), { limit: 2000n });
+  });
+
+  it("reads a limit on requests, or on anything else, as no limit on blocks", () => {
+    for (const message of [
+      "eth_getLogs is limited to 10 requests per second",
+      "eth_getLogs is limited to 5 - requests per minute for your plan",
+      "eth_getLogs is limited to 0 - 5 requests per second",
+    ]) {
+      const error = RpcError.fromWire({ code: -32000, message });
+      assert.strictEqual(error.reason._tag, "RateLimited", message);
+      assert.isUndefined(Refusals.of(error), message);
+    }
+    assert.isUndefined(refused("eth_getLogs is limited to 1 address"));
+    assert.isUndefined(refused("You can make eth_getLogs requests with up to a 4 topic filter"));
+    // a rate that names a range is still a rate
+    assert.isUndefined(
+      refused("block range exceeds limit of 100 blocks at more than 5 requests per second"),
+    );
   });
 
   it("gives no limit when the node says none", () => {
@@ -108,5 +157,8 @@ describe("what a node means by refusing a range of blocks", () => {
     assert.isUndefined(refused("invalid block range params"));
     assert.isUndefined(refused("block range extends beyond current head block"));
     assert.isUndefined(refused("filter not found"));
+    // a limit on something else, in words that look like those of a limit on blocks
+    assert.isUndefined(refused("response size 12000000 exceeds limit of 10000000"));
+    assert.isUndefined(refused("invalid params", "address list too large: maximum 1500"));
   });
 });

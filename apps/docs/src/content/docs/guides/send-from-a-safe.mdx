@@ -263,7 +263,7 @@ import { SafeQueue } from "@ethect/core/safe";
 
 // The file of "Let the user pick a wallet", with the lines that are marked.
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Transport.layer(mainnet)),
   // a route of your own server, which adds the API key

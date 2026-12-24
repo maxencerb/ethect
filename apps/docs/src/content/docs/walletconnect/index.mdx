@@ -79,7 +79,7 @@ It needs two services, which Effect has for each platform:
 
 | Service | In a browser | On Node |
 | --- | --- | --- |
-| `KeyValueStore`: where the sessions are kept | `layerStorage(() => localStorage)` | `layerFileSystem(directory)` |
+| `KeyValueStore`: where the sessions are kept | `layerStorage(() => localStorage)` | `layerFileSystem` |
 | `WebSocketConstructor`: how a socket is opened | `layerWebSocketConstructorGlobal`, of `Socket` | the same |
 
 :::caution[The store holds keys]

@@ -1,17 +1,20 @@
 /**
  * A signer that follows the connection of an app.
  *
- * | The state      | `accounts`                     | Everything else                                                    |
- * | -------------- | ------------------------------ | ------------------------------------------------------------------ |
- * | `connected`    | the state's accounts           | the signer of that wallet, built for its provider                  |
- * | `reconnecting` | the state's accounts           | waits for a running `reconnect`, then as it ended. None runs: next |
- * | anything else  | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"`                                     |
+ * | The state            | `accounts`                     | Everything else                                   |
+ * | -------------------- | ------------------------------ | ------------------------------------------------- |
+ * | `connected`          | the state's accounts           | the signer of that wallet, built for its provider |
+ * | `reconnecting`       | the state's accounts           | as below                                          |
+ * | a `reconnect` runs   | waits for it, then as it ended | the same                                          |
+ * | the user connects    | `SignerError` `"Disconnected"` | the same. The wallet that is still connected      |
+ * | another wallet       |                                | says what became of what it sent: `status`        |
+ * | anything else        | `SignerError` `"Disconnected"` | `SignerError` `"Disconnected"`                    |
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
+import type { Address } from "../primitives/Address.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { isOpen } from "../wallets/connection/kept.ts";
 import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
-import type { SignerError } from "./errors.ts";
 import { both, type Sender, Signer } from "./service.ts";
 import type { Told } from "./wallet/chain.ts";
 import { make, type Options, signer } from "./wallet/make.ts";
@@ -31,7 +34,7 @@ const following = <A>(
     /** What was built for each wallet that was signed with. It lasts as long as the wallet is connected. */
     const built = new WeakMap<Session, A>();
     const building = yield* Semaphore.make(1);
-    const current: Effect.Effect<A, SignerError> = Effect.flatMap(connection.session, (session) =>
+    const of = (session: Session): Effect.Effect<A> =>
       Effect.suspend(() => {
         const known = built.get(session);
         if (known !== undefined) return Effect.succeed(known);
@@ -39,14 +42,18 @@ const following = <A>(
         return Scope.provide(build(session.provider, told), session.scope).pipe(
           Effect.tap((made) => Effect.sync(() => built.set(session, made))),
         );
-      }).pipe(Semaphore.withPermit(building)),
+      }).pipe(Semaphore.withPermit(building));
+    const current = Effect.flatMap(connection.session, of);
+    const accountsOr = <E, R>(otherwise: Effect.Effect<ReadonlyArray<Address>, E, R>) =>
+      Effect.flatMap(connection.get, (state) =>
+        state.status === "connected" || state.status === "reconnecting"
+          ? Effect.succeed(state.accounts)
+          : otherwise,
+      );
+    const accounts = accountsOr(
+      Effect.andThen(connection.session, accountsOr(Effect.fail(noWallet()))),
     );
-    const accounts = Effect.flatMap(connection.get, (state) =>
-      state.status === "connected" || state.status === "reconnecting"
-        ? Effect.succeed(state.accounts)
-        : Effect.fail(noWallet()),
-    );
-    return { accounts, current };
+    return { accounts, current, still: Effect.flatMap(connection.openSession, of) };
   });
 
 /**
@@ -57,7 +64,7 @@ export const connected = (options?: Options): Layer.Layer<Signer | Sender, never
   both(
     Effect.map(
       following((provider, told) => make(provider, options, told)),
-      ({ accounts, current }) => ({
+      ({ accounts, current, still }) => ({
         signer: {
           accounts,
           signMessage: (account, message) =>
@@ -70,7 +77,7 @@ export const connected = (options?: Options): Layer.Layer<Signer | Sender, never
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
           submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
-          status: (handle) => Effect.flatMap(current, ({ sender }) => sender.status(handle)),
+          status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>
             Effect.flatMap(current, ({ sender }) => sender.signTransaction(account, call, fields)),
         },

@@ -174,10 +174,11 @@ See [Send transactions](/guides/transactions/).
 | --- | --- | --- |
 | `parseEventLogs` | [`Ev.decode(events, logs)`](/reference/ev/decode/) | One event, an array, or a record that sorts them |
 | `decodeEventLog` | `Ev.decode(event, [log])` | A log that does not match is left out, and nothing throws |
-| `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/) | A range the node refuses is read in pieces |
+| `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/) | A range the node refuses is read in pieces. `maxRange` says how wide |
 | no counterpart | [`Ev.ether`](/reference/ev/ether/) | The address the logs of ether come from, since the Glamsterdam fork |
 | `watchContractEvent`, `watchEvent` | [`Ev.watch`](/reference/ev/watch/) | A `Stream`. `fromBlock` gives the past first, `confirmations` waits for depth |
 | `watchBlocks`, `watchBlockNumber` | [`Block.watch`](/reference/block/) | One per transport, shared by everyone who watches |
+| a read in `onBlock`, wagmi's `useBlockNumber({ watch: true })` with a `refetch` | [`Block.refresh`](/reference/block/#refresh) | One run at a time, at the newest block. A failure is a value, and the next block runs again |
 | the `unwatch` function | stop reading the stream | |
 
 Like viem, `Ev.watch` and `Block.watch` poll over HTTP and are pushed over a WebSocket. See
@@ -199,6 +200,7 @@ this table.
 | wagmi `useConnection`, `watchConnection`, which were `useAccount` and `watchAccount` before wagmi 3 | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect). wagmi also has the wallet forget the page: [`Wallets.revoking`](/reference/wallets/#revoking) does |
 | wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/guides/inside-a-wallet/), even on a first visit |
+| wagmi `storage`, `reconnectOnMount` | [`Connection.remembered()`](/reference/connection/remembered/) in place of `Connection.layer()`: a cookie, and one `reconnect` when the page opens |
 | wagmi `safe()` | [`SafeApp.wallets`](/reference/safe/app/wallets/): see [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
 | Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/guides/send-from-a-safe/#coming-from-safes-sdk) |
 | wagmi `shimDisconnect` | nothing to set: the state you store names the wallet the user [`left`](/reference/connection/state/#the-four-states) |

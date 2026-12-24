@@ -11,7 +11,7 @@ import {
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
-import { type Effect, Layer, type Scope, type Stream } from "effect";
+import { Effect, Layer, type Scope, type Stream } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { expectType, type Same } from "./assert.js";
@@ -92,7 +92,7 @@ declare const alice: Address.Address;
 export const tested = TestCoinbase.make({
   accounts: [alice],
   chains: [base],
-  approve: ({ method }) => method !== "personal_sign",
+  approve: ({ method }) => Effect.succeed(method !== "personal_sign"),
   silent: ["eth_requestAccounts"],
 });
 expectType<
