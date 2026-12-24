@@ -12,3 +12,4 @@ A page of a bridge can say more, and needs less code of its own.
 - `Tx.isOutcome` is true for `Deposit.Missing` and `Deposit.Undelivered` too: how a deposit ended is known, and asking again changes nothing. It narrows to what the failure can be.
 - `Fee.estimate` gives what `Tx.estimate` gives, with the parts of an L2 beside: `fee`, `maxFee`, `fields`, `execution`, `l1` and `operator`. It takes a list of calls, and answers for an account that cannot pay.
 `Deposit.transactions(chain, receipt)` gives the transactions of the L2 that a receipt creates in full, with the bytes their hash is of: `sourceHash`, `from`, `to`, `mint`, `value`, `gas`, `input` and `serialized`
+`Deposit.describe(chain, receipt)` and `Withdrawal.describe(withdrawal)` say what a deposit or a withdrawal moves, a `Moved`: `Ether`, a `Token` with its address on both chains, or a `Message`. No node is asked, and a message that only looks like one of the bridge is a `Message`

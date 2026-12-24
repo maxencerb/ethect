@@ -5,7 +5,7 @@ import { type Address, Erc20, Hash, Transport, Tx } from "../../src/index.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
 import { Deposit, OptimismPortal, Withdrawal } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { as, bob, CBETH, impersonating, local, paired, statusOf } from "./kit.ts";
+import { alice, as, bob, CBETH, impersonating, local, paired, statusOf } from "./kit.ts";
 
 // The end of a withdrawal whose call failed, by the real messenger and the real bridge of
 // Ethereum. The days of the proof are skipped: the portal is made to have finalised it.
@@ -36,10 +36,14 @@ local(
     const token = yield* paired;
     const onEthereum = Transport.on(mainnet);
     const deposit = { token, remoteToken: CBETH, to: bob.address, amount: 300n };
-    yield* Tx.send([
+    const [, sent] = yield* Tx.send([
       Erc20(token).approve(base.opStack.l1StandardBridge, 300n),
       Deposit.erc20(base, deposit),
     ]).pipe(onEthereum);
+    const moved = { from: alice.address, to: bob.address, amount: 300n };
+    assert.deepStrictEqual(Deposit.describe(base, sent!), [
+      { _tag: "Token", token, remoteToken: CBETH, ...moved },
+    ]);
     // the bridge of Base mints nothing here: the tokens to withdraw are written
     const started = yield* Effect.gen(function* () {
       const bridge = "0x4200000000000000000000000000000000000010" as Address.Address;
@@ -53,6 +57,14 @@ local(
       return yield* Withdrawal.of(base, { logs: receipts.flatMap(({ logs }) => logs) });
     }).pipe(Transport.on(base));
     const [first, second] = started;
+    assert.deepStrictEqual(Withdrawal.describe(first!), {
+      _tag: "Token",
+      token: CBETH,
+      remoteToken: token,
+      from: bob.address,
+      to: TO,
+      amount: 100n,
+    });
     const balance = Erc20(token).balanceOf(TO).pipe(onEthereum);
 
     yield* finalised(first!);

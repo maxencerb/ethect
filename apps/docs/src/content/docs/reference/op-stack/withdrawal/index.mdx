@@ -39,6 +39,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.ether(options)`](#ether) | function | The call that starts a withdrawal of ether, or of a call. |
 | [`Withdrawal.erc20(options)`](#erc20) | function | The call that starts a withdrawal of a token. |
 | [`Withdrawal.of(chain, receipt)`](#of) | function | The withdrawals a receipt of the L2 started. |
+| [`Withdrawal.describe(withdrawal)`](#describe) | function | What it moves: ether, a token or a message. |
 | [`Withdrawal.status(withdrawal)`](/reference/op-stack/withdrawal/status/) | function | Where it stands, and what the next step needs. |
 | [`Withdrawal.changes(withdrawal, options?)`](/reference/op-stack/withdrawal/status/#changes) | function | The status as a stream. |
 | [`Withdrawal.prove(withdrawal, games)`](/reference/op-stack/withdrawal/prove/) | function | The call that proves it on Ethereum. |
@@ -47,6 +48,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.toJson(withdrawal)`](#withdrawaltojson), [`Withdrawal.fromJson(text)`](#withdrawalfromjson) | function | A withdrawal as text, and back. |
 | [`Withdrawal.schema`](#withdrawalschema) | schema | A withdrawal in data of your own. |
 | [`Withdrawal.Withdrawal`](#the-withdrawal) | type | What the later steps need. |
+| [`Withdrawal.Moved`](#describe) | type | Ether, a token or a message. |
 | [`Withdrawal.Status`](/reference/op-stack/withdrawal/status/#status) | type | Where a withdrawal stands. |
 | [`Withdrawal.Game`](/reference/op-stack/withdrawal/status/#game), [`Withdrawal.Proof`](/reference/op-stack/withdrawal/status/#proof) | type | A claim it can be proved with, and a proof. |
 | [`Withdrawal.Undelivered`](/reference/op-stack/withdrawal/status/#undelivered), [`Withdrawal.Retry`](#retry) | type | A message that failed, and what runs it again. |
@@ -107,6 +109,43 @@ export const find = (hash: Hash.Hash) =>
     return yield* Withdrawal.of(base, receipt);
   }).pipe(Transport.on(base));
 ```
+
+## describe
+
+- **Type:** `(withdrawal: Withdrawal.Withdrawal) => Withdrawal.Moved`
+
+What a withdrawal moves. No node is asked. The `sender`, the `target` and the `value` of a token's
+withdrawal say nothing of the token: it is a call inside the call, which this reads.
+
+```ts {7}
+import type { Address } from "@ethect/core";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
+
+export const title = (withdrawal: Withdrawal.Withdrawal) => {
+  const moved = Withdrawal.describe(withdrawal);
+  switch (moved._tag) {
+    case "Ether":
+      return `${moved.amount} wei`;
+    case "Token":
+      return moved.token === CBETH ? "cbETH" : `A token at ${moved.token}`;
+    case "Message":
+      return `A call of ${moved.to}`;
+  }
+};
+```
+
+A `Moved` is one of three, told apart by `_tag`.
+
+| `_tag` | Fields | Is |
+| --- | --- | --- |
+| `"Ether"` | `from`, `to`, `amount` | ether, sent at once or over the bridge |
+| `"Token"` | `token`, `remoteToken`, `from`, `to`, `amount` | a token of the standard bridge. `token` is the one that leaves the L2, and `remoteToken` the one that arrives on Ethereum |
+| `"Message"` | `from`, `to`, `value`, `data` | a call on Ethereum, with the ether that crosses with it. A token with a bridge of its own is one |
+
+A withdrawal that only looks like one of the bridge is a `Message`. Its sender is the one the L2
+wrote.
 
 ## finalize
 
@@ -258,6 +297,9 @@ const write = (user: string, withdrawal: Withdrawal.Withdrawal) =>
   <Phase when="`Withdrawal.of(base, receipt)`">
     <Request to="program">reads the events `MessagePassed` of the logs</Request>
     <Request to="node" label="node of the L2" method="eth_getBlockByNumber">only when the node leaves the time of the block out of its logs</Request>
+  </Phase>
+  <Phase when="`Withdrawal.describe(withdrawal)`">
+    <Request to="program">no request: the call of the withdrawal is decoded</Request>
   </Phase>
   <Phase when="`Withdrawal.finalize(withdrawal, proof)`">
     <Request to="program">no request: the call `finalizeWithdrawalTransactionExternalProof(withdrawal, submitter)`, at the portal</Request>

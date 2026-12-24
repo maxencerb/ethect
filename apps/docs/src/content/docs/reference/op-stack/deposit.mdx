@@ -31,12 +31,14 @@ export const deposit = (to: Address.Address, value: bigint) =>
 | [`Deposit.ether(chain, options)`](#ether) | function | The call that deposits ether, or that makes a call on the L2. |
 | [`Deposit.erc20(chain, options)`](#erc20) | function | The call that deposits a token. |
 | [`Deposit.of(chain, receipt)`](#of) | function | The transactions of the L2 a receipt creates. |
+| [`Deposit.describe(chain, receipt)`](#describe) | function | What each deposit of a receipt moves. |
 | [`Deposit.transactions(chain, receipt)`](#transactions) | function | The same transactions in full. |
 | [`Deposit.wait(deposits, options?)`](#wait) | function | Waits for them on the L2. |
 | [`Deposit.retry(undelivered)`](#retry) | function | The call that asks again for a token the L2 did not give. |
 | [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
 | [`Deposit.Message`](#a-call-on-the-l2) | type | The options of a call to make on the L2. |
 | [`Deposit.Token`](#erc20) | type | The options of a deposit of a token. |
+| [`Deposit.Moved`](#describe) | type | Ether, a token or a message. |
 | [`Deposit.Transaction`](#transactions) | type | A transaction of the L2 that comes from a deposit. |
 | [`Deposit.Retry`](#retry) | type | The call of a retry, and the fields to send it with. |
 | [`Deposit.Missing`](#errors), [`Deposit.Undelivered`](#errors) | error | What `wait` fails with. |
@@ -127,6 +129,38 @@ export const resume = Effect.gen(function* () {
 
 A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) fails with
 `DepositMissing`. A deposit sent on the wrong chain looks like this.
+
+## describe
+
+- **Type:** `(chain: Chain.OpStack, from: { logs }) => ReadonlyArray<Deposit.Moved>`
+
+What each deposit of a receipt moves, in the order of the hashes of [`of`](#of). No node is asked.
+With it a page shows a deposit that was started on another device, from its hash alone:
+
+```ts {9}
+import { Effect } from "effect";
+import { type Hash, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const find = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.wait(hash);
+    return { moved: Deposit.describe(base, receipt), deposits: Deposit.of(base, receipt) };
+  }).pipe(Transport.on(mainnet));
+```
+
+A `Moved` is one of three, told apart by `_tag`.
+
+| `_tag` | Fields | Is |
+| --- | --- | --- |
+| `"Ether"` | `from`, `to`, `amount` | ether, sent at once or over the bridge |
+| `"Token"` | `token`, `remoteToken`, `from`, `to`, `amount` | a token of the standard bridge. `token` is the one that leaves Ethereum, and `remoteToken` the one that arrives on the L2 |
+| `"Message"` | `from`, `to`, `value`, `data` | a call on the L2, with the ether that crosses with it. `to` is absent when it creates a contract. A token with a bridge of its own is one |
+
+A token is what the bridge of the chain wrote in its events. So a deposit that only looks like one
+of the bridge is a `Message`: the L2 refuses it. Compare `token` and `remoteToken` with the tokens
+you know before you show a name, since the sender chose both.
 
 ## transactions
 
@@ -273,6 +307,9 @@ are not the same token it fails each time.
 <Requests>
   <Phase when="`Deposit.ether(base, { to, value })`">
     <Request to="program">no request: the call `depositTransaction(to, value, gas, false, data)`, at the portal of Base</Request>
+  </Phase>
+  <Phase when="`Deposit.describe(base, receipt)`">
+    <Request to="program">no request: the events of the bridge and of the portal are read in the logs</Request>
   </Phase>
   <Phase when="`Deposit.of(base, receipt)`, `Deposit.transactions(base, receipt)`">
     <Request to="program">no request: the event `TransactionDeposited` of the portal is written as a transaction of type `0x7e`, and hashed</Request>

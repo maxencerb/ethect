@@ -29,14 +29,16 @@ import { value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { wait as waitFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
+import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
 import { type Transaction, transactions as derived } from "./deposit/transactions.ts";
 import { again, FailedRelayedMessage, type Retry, successfulMessages } from "./messenger.ts";
+import type { Moved } from "./moved.ts";
 import * as Portal from "./OptimismPortal.ts";
 import { L2_MESSENGER } from "./predeploys.ts";
 
 export { DepositMissing as Missing, DepositUndelivered as Undelivered };
-export type { Retry, Transaction };
+export type { Moved, Retry, Transaction };
 
 /** Ether to deposit. */
 export interface Ether {
@@ -148,6 +150,23 @@ export const transactions: (
   chain: Chain.OpStack,
   from: { readonly logs: Receipt.Receipt["logs"] },
 ) => ReadonlyArray<Transaction> = derived;
+
+/**
+ * What each deposit of a receipt moves: ether, a token, or a message. It is in the order of the
+ * hashes of {@link of}, and says who a transfer started elsewhere was for.
+ *
+ * A token and its amount are what the bridge of `chain` wrote in its events. A message that only
+ * looks like one of the bridge is a `Message`.
+ *
+ * ```text
+ * service   none
+ * RPC       none: it is read in the logs
+ * ```
+ */
+export const describe: (
+  chain: Chain.OpStack,
+  from: { readonly logs: Receipt.Receipt["logs"] },
+) => ReadonlyArray<Moved> = described;
 
 /** The messages that failed in a transaction of the L2. */
 const failedIn = ({ logs }: Receipt.Receipt) =>

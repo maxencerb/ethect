@@ -40,8 +40,10 @@ import {
   type ProveError,
 } from "./OptimismPortal.ts";
 import { again, type Retry } from "./messenger.ts";
+import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
 import { pointAt } from "./withdrawal/blocks.ts";
+import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
 import type { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
@@ -55,7 +57,7 @@ export {
 };
 // `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
 export type { ProofInvalid };
-export type { Retry };
+export type { Moved, Retry };
 
 /** A withdrawal that was started. */
 export interface Withdrawal {
@@ -309,6 +311,17 @@ export const of: (
     ),
   );
 });
+
+/**
+ * What a withdrawal moves: ether, a token, or a message. A token is a call in the call of the
+ * withdrawal, whose `sender`, `target` and `value` say nothing of it.
+ *
+ * ```text
+ * service   none
+ * RPC       none: it is read in the withdrawal
+ * ```
+ */
+export const describe: (withdrawal: Withdrawal) => Moved = described;
 
 /**
  * Where a withdrawal stands, as the contracts of the L1 say.
