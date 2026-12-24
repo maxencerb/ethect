@@ -41,6 +41,7 @@ import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Source, reverted } from "./declared.ts";
 import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
@@ -63,10 +64,6 @@ const judged = Effect.fnUntraced(function* (
   const receipts = yield* succeeded(places, source, callOf);
   return dropped === undefined ? receipts : yield* dropped;
 });
-
-/** The nonce a pending says that a transaction has: a signer that signs in the program says it. */
-const nonceAt = ({ nonces, fields }: Transactions, index: number): number | undefined =>
-  nonces?.[index] ?? fields?.[index]?.nonce;
 
 /** Transactions by their hashes, one per call: only the node is asked. */
 const ofHashes = (
