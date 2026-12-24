@@ -70,6 +70,9 @@ interface Row {
 const label = ({ step }: Row) =>
   step.calls.map(({ data }) => (typeof data === "object" ? data.fn.name : "transfer")).join(" + ");
 
+// Why a wallet does not take calls together, and may take each alone. Any other refusal is shown.
+const APART: ReadonlyArray<string> = ["atomic", "upgradeRejected", "gas"];
+
 /** `localStorage`, as far as the page uses it. It outlives a page: a reload keeps it. */
 const storage = () => {
   const items = new Map<string, string>();
@@ -166,8 +169,9 @@ const page = (localStorage: ReturnType<typeof storage>) => {
     const next = () => {
       const { step } = row()!;
       const update = (change: Partial<Row>) => {
+        const { error } = change;
         // The wallet will not take the calls as one after all: plan again, one row per call.
-        if (change.error?._tag === "TxUnsupported") setBatch("never");
+        if (error instanceof Tx.Unsupported && APART.includes(error.reason)) setBatch("never");
         setRows((rows) => rows?.map((row) => (row.step === step ? { ...row, ...change } : row)));
       };
       return run(sign(step, update));
@@ -211,18 +215,22 @@ const page = (localStorage: ReturnType<typeof storage>) => {
 /** The page is closed: its runtime is gone, with every click that was still running. */
 const closed = (app: Ethect) => Effect.promise(() => app.runtime.dispose());
 
-/** The same wallet, which says what it says and then answers 5760 to every batch. */
-const refusingBatches = ({ wallet, provider }: TestWallet.TestWallet): Wallets.Wallet => {
-  const refusing: Eip1193.Provider = {
-    request: (args) =>
-      args.method === "wallet_sendCalls"
-        ? Promise.reject({ code: 5760, message: "The wallet does not batch on this chain" })
-        : provider.request(args),
-    on: (event, listener) => provider.on(event, listener),
-    removeListener: (event, listener) => provider.removeListener(event, listener),
+/** The same wallet, which says what it says and then answers this code to every batch. */
+const refusingWith =
+  (code: number) =>
+  ({ wallet, provider }: TestWallet.TestWallet): Wallets.Wallet => {
+    const refusing: Eip1193.Provider = {
+      request: (args) =>
+        args.method === "wallet_sendCalls"
+          ? Promise.reject({ code, message: "The wallet does not batch on this chain" })
+          : provider.request(args),
+      on: (event, listener) => provider.on(event, listener),
+      removeListener: (event, listener) => provider.removeListener(event, listener),
+    };
+    return { ...wallet, provider: Effect.succeed(refusing) };
   };
-  return { ...wallet, provider: Effect.succeed(refusing) };
-};
+
+const refusingBatches = refusingWith(5760);
 
 /** A deposit to make: the fixtures, a wallet of the first account, and the page connected to it. */
 const depositing = (
@@ -391,6 +399,17 @@ anvil("guide: a button with steps", (it) => {
       yield* flow.click;
       assert.strictEqual(flow.button, "Done, disabled");
       assert.strictEqual(yield* sharesOf(vault, alice), 40n);
+    }),
+  );
+
+  it.effect("a wallet that lacks what is asked: the refusal is shown, and nothing goes out", () =>
+    Effect.gen(function* () {
+      // 5700: a capability, which it would lack for each call alone too
+      const { flow, wallet } = yield* depositing({}, 40n, refusingWith(5700));
+      yield* flow.click;
+      assert.deepStrictEqual(flow.shown, ["approve + deposit: failed"]);
+      assert.include(flow.rows?.[0]?.error?.message, "lacks a capability");
+      assert.notInclude(yield* asked(wallet), "eth_sendTransaction");
     }),
   );
 
