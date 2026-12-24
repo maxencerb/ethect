@@ -76,7 +76,7 @@ const askOne = Effect.fnUntraced(function* (
   { sender, data }: Query,
 ): Effect.fn.Return<Hex.Hex, Unanswered> {
   const target = url.replace("{sender}", sender).replace("{data}", data);
-  const posted = url.includes("{data}") ? undefined : { data, sender };
+  const posted = url.includes("{data}") ? {} : { body: { data, sender } };
   const { status, json, body } = yield* Effect.mapError(send(http, target, posted), (reason) =>
     unanswered(`${named(url)} gave no answer: ${reason}`),
   );

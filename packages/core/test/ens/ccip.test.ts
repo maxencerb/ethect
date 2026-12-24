@@ -237,7 +237,7 @@ describe("an offchain lookup", () => {
   );
 });
 
-describe("a redirect", () => {
+describe("what fetch is told of a lookup", () => {
   /** A `fetch` whose server answers every request with a redirect, as the platform's handles one. */
   const redirecting = (asked: Array<RequestInit>) =>
     Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
@@ -247,32 +247,33 @@ describe("a redirect", () => {
       return FakeHttp.json({ data: text("from elsewhere") });
     });
 
-  it.effect("is followed by the fetch client as it is, wherever the gateway sends it", () =>
+  it.effect("no cookie and no redirect, whatever the client of the program says", () =>
     Effect.gen(function* () {
       const asked: Array<RequestInit> = [];
-      const http = { layer: FetchHttpClient.layer.pipe(Layer.provide(redirecting(asked))) };
-      const ens = names(lookup(["https://gateway.test/{data}"]), http);
-      const found = yield* Effect.provide(Ens.text("a.eth", "url"), ens.layer);
-      assert.deepStrictEqual(found, Option.some("from elsewhere"));
-      assert.strictEqual(asked[0]!.redirect, undefined);
-    }),
-  );
-
-  it.effect("fails the request with the client the page shows for a server: the lookup fails", () =>
-    Effect.gen(function* () {
-      const asked: Array<RequestInit> = [];
-      // the two lines of `reference/ens`: a fetch client that does not follow redirects
-      const Client = Layer.fresh(FetchHttpClient.layer).pipe(
-        Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+      const mine = {
+        credentials: "include",
+        redirect: "follow",
+        headers: { "x-app": "1" },
+      } as const;
+      const layer = FetchHttpClient.layer.pipe(
+        Layer.provide(redirecting(asked)),
+        Layer.provideMerge(Layer.succeed(FetchHttpClient.RequestInit)(mine)),
       );
-      const http = { layer: Client.pipe(Layer.provide(redirecting(asked))) };
-      const ens = names(lookup(["https://gateway.test/{data}"]), http);
-      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
-      assert.strictEqual(asked[0]!.redirect, "error");
+      const ens = names(lookup(["https://gateway.test/{data}"]), { layer });
+      const error = yield* Ens.text("a.eth", "url").pipe(
+        Effect.provide(ens.layer),
+        Effect.provide(layer),
+        Effect.flip,
+      );
+      assert.deepStrictEqual(
+        asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
+        [{ credentials: "omit", redirect: "error" }],
+      );
+      assert.notProperty(asked[0]!.headers, "x-app");
       assert.strictEqual((error as Ens.Error).reason, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached",
+        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached, or it answered with a redirect",
       );
     }),
   );

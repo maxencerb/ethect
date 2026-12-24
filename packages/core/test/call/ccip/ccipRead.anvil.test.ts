@@ -293,32 +293,24 @@ anvil("a gateway that is hostile", (it) => {
     20_000,
   );
 
-  it.effect(
-    "a redirect is not followed with the client the page shows, and is with fetch's own",
-    () =>
-      Effect.gen(function* () {
-        const elsewhere = yield* serve(honest);
-        const gateway = yield* serve(
-          ({ url }, response) =>
-            void response.writeHead(302, { location: `${elsewhere.url}${url}` }).end(),
-        );
-        const { contract } = yield* prices(get(gateway.url));
-        const NoRedirect = Layer.fresh(FetchHttpClient.layer).pipe(
-          Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-        );
-        const Reads = Call.ccipRead({ hosts: [gateway.host] });
-        const error = yield* failure(
-          contract.priceOf(GOLD).pipe(Effect.provide(Reads.pipe(Layer.provide(NoRedirect)))),
-        );
-        assert.strictEqual(
-          error.message,
-          `The gateway ${get(gateway.url)} gave no answer: it cannot be reached`,
-        );
-        assert.strictEqual(elsewhere.requests.length, 0);
-        const followed = contract.priceOf(GOLD).pipe(Effect.provide(reads([gateway.host])));
-        assert.strictEqual(yield* followed, 1_000n);
-        assert.strictEqual(elsewhere.requests.length, 1);
-      }),
+  it.effect("a redirect is not followed: the server it leads to is not asked", () =>
+    Effect.gen(function* () {
+      const elsewhere = yield* serve(honest);
+      const gateway = yield* serve(
+        ({ url }, response) =>
+          void response.writeHead(302, { location: `${elsewhere.url}${url}` }).end(),
+      );
+      const { contract } = yield* prices(get(gateway.url));
+      const error = yield* failure(
+        contract.priceOf(GOLD).pipe(Effect.provide(reads([gateway.host]))),
+      );
+      assert.strictEqual(
+        error.message,
+        `The gateway ${get(gateway.url)} gave no answer: it cannot be reached, or it answered with a redirect`,
+      );
+      assert.strictEqual(gateway.requests.length, 1);
+      assert.strictEqual(elsewhere.requests.length, 0);
+    }),
   );
 
   it.effect("a 4xx stops the lookup, a 5xx goes on, and both say their status", () =>

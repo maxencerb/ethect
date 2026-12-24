@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { afterEach, vi } from "vite-plus/test";
 import { createPublicClient, custom, encodeAbiParameters, RpcRequestError } from "viem";
 import { parseAvatarRecord } from "viem/ens";
@@ -288,6 +289,33 @@ describe("an avatar record that names a token", () => {
       });
       assert.strictEqual(missing.avatar, null);
     }),
+  );
+
+  it.effect(
+    "follows a redirect to the metadata, as Arweave's gateway makes one, with no cookie",
+    () =>
+      Effect.gen(function* () {
+        const asked: Array<RequestInit> = [];
+        const fetch = Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
+          asked.push(init);
+          if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+          return new Response(json({ image: PNG }).body);
+        });
+        const names = Names.make({
+          http: { layer: FetchHttpClient.layer.pipe(Layer.provide(fetch)) },
+          answer: (_, index) =>
+            index === 0 ? Names.resolved(text(erc721)) : text("ar://rgW4h3ff/42.json"),
+        });
+        const avatar = yield* Ens.avatar("a.eth").pipe(
+          Effect.provide(names.layer),
+          Effect.provide(fetch),
+        );
+        assert.deepStrictEqual(avatar, Option.some(PNG));
+        assert.deepStrictEqual(
+          asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
+          [{ credentials: "omit", redirect: "follow" }],
+        );
+      }),
   );
 
   it.effect("a contract address with a wrong checksum names no token", () =>

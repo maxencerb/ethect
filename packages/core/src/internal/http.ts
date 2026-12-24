@@ -4,6 +4,7 @@
  * nothing but what is asked.
  */
 import { Clock, Effect, Ref, Result, Stream } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -18,6 +19,9 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 /** How many requests a lookup makes, whatever it is told to ask. */
 const MAX_REQUESTS = 256;
+
+/** What `fetch` says of a server that is down, and of one that redirects, is the same failure. */
+const UNREACHED = "it cannot be reached, or it answered with a redirect";
 
 /** What a lookup may still ask of servers. */
 interface Budget {
@@ -105,7 +109,7 @@ const exchange = Effect.fnUntraced(function* (
     body === undefined
       ? HttpClientRequest.get(url)
       : HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post(url), body);
-  const response = yield* Effect.mapError(client.execute(request), () => "it cannot be reached");
+  const response = yield* Effect.mapError(client.execute(request), () => UNREACHED);
   const text = yield* response.stream.pipe(
     Stream.mapError(() => "its answer cannot be read"),
     Stream.tap((chunk) =>
@@ -126,26 +130,33 @@ const exchange = Effect.fnUntraced(function* (
  *
  * Nothing is added to the request. The trace headers that Effect's client
  * writes by default are turned off: they would tell the server about the
- * program, and a browser would refuse the request over them.
+ * program, and a browser would refuse the request over them. No cookie goes
+ * with it: a contract could name the origin of the page. A redirect is a
+ * failure, since it leads to a host that was not checked, unless `redirect`
+ * says to follow it.
  */
-export const send: (http: Http, url: string, body?: unknown) => Effect.Effect<Answer, string> =
-  Effect.fnUntraced(function* (http, url, body) {
-    const reason = refused(url, http.hosts);
-    if (reason !== undefined) return yield* Effect.fail(reason);
-    const over = `the lookup has taken its ${MAX_TIME} seconds`;
-    const left = yield* timeLeft(http.budget);
-    if (left <= 0) return yield* Effect.fail(over);
-    yield* spend(http.budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
-    const own = TIMEOUT * 1_000;
-    return yield* exchange(http, url, body).pipe(
-      Effect.timeoutOrElse({
-        duration: Math.min(own, left),
-        orElse: () =>
-          Effect.fail(left < own ? over : `it did not answer within ${TIMEOUT} seconds`),
-      }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-    );
-  });
+export const send: (
+  http: Http,
+  url: string,
+  options?: { readonly body?: unknown; readonly redirect?: "follow" },
+) => Effect.Effect<Answer, string> = Effect.fnUntraced(function* (http, url, options) {
+  const { body, redirect = "error" } = options ?? {};
+  const reason = refused(url, http.hosts);
+  if (reason !== undefined) return yield* Effect.fail(reason);
+  const over = `the lookup has taken its ${MAX_TIME} seconds`;
+  const left = yield* timeLeft(http.budget);
+  if (left <= 0) return yield* Effect.fail(over);
+  yield* spend(http.budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
+  const own = TIMEOUT * 1_000;
+  return yield* exchange(http, url, body).pipe(
+    Effect.timeoutOrElse({
+      duration: Math.min(own, left),
+      orElse: () => Effect.fail(left < own ? over : `it did not answer within ${TIMEOUT} seconds`),
+    }),
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+    Effect.provideService(FetchHttpClient.RequestInit, { credentials: "omit", redirect }),
+  );
+});
 
 /** A body read as JSON. What is not JSON reads as `undefined`. */
 export const jsonOf = (body: string): unknown =>

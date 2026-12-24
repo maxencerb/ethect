@@ -78,7 +78,9 @@ const metadataOf = (
   nft: Nft,
 ): Effect.Effect<unknown, unknown> => {
   if (!inline) {
-    return send(http, withId(location, nft)).pipe(
+    // an Arweave gateway answers with a redirect: followed, unless the hosts are named
+    const redirect = http.hosts === undefined ? { redirect: "follow" as const } : {};
+    return send(http, withId(location, nft), redirect).pipe(
       Effect.filterOrFail(({ status }) => status >= 200 && status < 300),
       Effect.map(({ body }) => jsonOf(body)),
     );

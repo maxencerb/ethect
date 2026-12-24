@@ -294,7 +294,7 @@ anvil("a batch of offchain lookups, answered by the client", (it) => {
       assert.strictEqual((error as Ens.Error).reason, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{sender}/{data} gave no answer: it cannot be reached",
+        "The gateway https://gateway.test/{sender}/{data} gave no answer: it cannot be reached, or it answered with a redirect",
       );
     }),
   );
