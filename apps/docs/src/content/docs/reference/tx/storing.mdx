@@ -65,6 +65,9 @@ with its addresses in lowercase.
 The pending of a transaction that [`Signer.signTransaction`](/reference/signer/sign-transaction/)
 signed and you send yourself. It is what `Tx.submit` gives of the same transaction from a key.
 
+Keep `signed`, which is text and numbers. It has the bytes, and the pending is made of it again
+after a reload.
+
 ```ts {8,10}
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
@@ -73,7 +76,7 @@ import { Eth } from "@ethect/core/rpc";
 const pay = (call: Call.Call<unknown>) =>
   Effect.gen(function* () {
     const signed = yield* Signer.signTransaction(call);
-    localStorage.setItem("payment", Tx.toJson(Tx.fromSigned(signed)));
+    localStorage.setItem("payment", JSON.stringify(signed));
     yield* Eth.sendRawTransaction(signed.raw);
     return yield* Tx.wait(Tx.fromSigned(signed));
   });

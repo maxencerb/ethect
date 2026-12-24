@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import { Call, Delegation, Err, type Hex, Signer, Tx } from "../../src/index.ts";
+import { Address, Call, Delegation, Err, type Hex, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { ExceededMaxDeposit } from "../contract/definitions.ts";
@@ -8,7 +8,7 @@ import { Batching, deposit } from "../delegation/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice, alice, bob, carol } from "../signer/local/kit.ts";
-import { CAP, quickly, setup } from "./kit.ts";
+import { afterwards, CAP, quickly, setup } from "./kit.ts";
 
 const pay = { to: carol.address, value: 1n };
 const { simple7702 } = Delegation;
@@ -61,6 +61,28 @@ anvil("Tx.fromSigned", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("is that of a batch only when the account calls itself with something", () =>
+    Effect.gen(function* () {
+      // a payment of the account to itself has no calls in it
+      const signed = yield* Signer.signTransaction({ to: alice.address, value: 1n });
+      const pending = Tx.fromSigned(signed);
+      assert.isFalse("atomic" in pending);
+      const submitted = yield* Tx.submit(
+        { to: alice.address, value: 1n },
+        { fields: pending.fields! },
+      );
+      assert.deepStrictEqual(pending, submitted);
+
+      // the case of a `from` that was kept says nothing
+      yield* AnvilNode.placeDelegate(simple7702);
+      const batch = { to: alice.address, data: simple7702.encode([{ ...pay, data: "0x" }]) };
+      const kept = yield* Signer.signTransaction(batch).pipe(Tx.delegate(simple7702.address));
+      const from = Address.checksum(kept.from) as string as Address.Address;
+      assert.notStrictEqual(from, kept.from);
+      assert.isTrue(Tx.fromSigned({ ...kept, from }).atomic);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("says which call of the batch reverted, and why", () =>
     Effect.gen(function* () {
       yield* AnvilNode.placeDelegate(simple7702);
@@ -85,7 +107,7 @@ anvil("Tx.fromSigned", (it) => {
       // never sent, and another payment goes out at its nonce
       const other = { to: bob.address, value: 5n };
       yield* Tx.send(other, { fields: { nonce: signed.nonce } });
-      const error = yield* Effect.flip(Tx.wait(Tx.fromSigned(signed)));
+      const error = yield* Effect.flip(afterwards(Tx.wait(Tx.fromSigned(signed))));
       assert.isTrue(error._tag === "TxDropped" && error.reason === "replaced");
     }).pipe(Effect.provide(Alice), quickly),
   );

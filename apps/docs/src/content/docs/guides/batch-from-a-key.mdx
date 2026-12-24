@@ -145,7 +145,7 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
   Effect.gen(function* () {
     yield* Eth.sendRawTransaction(signed.raw).pipe(
       // "already known", or "nonce too low" once it is mined: the wait says which
-      Effect.catchTag("RpcError", (error) => Effect.logDebug(error.message)),
+      Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
     );
     const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { errors: Err.of(calls) });
     return receipt;
@@ -157,6 +157,8 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
   [`Delegation.of`](/reference/delegation/of/) first when the account is in a wallet too.
 - **The wait sends nothing again.** A node can forget a transaction: the wait then ends in a
   [`TxLost`](/reference/tx/failures/#txlost), and `settle` is run again.
+- **Read the warning when the wait ends in `TxLost`.** It says why the node did not take the
+  transaction, such as an account that cannot pay.
 - **One batch at a time.** Signing takes no nonce, so two batches signed before either is sent have
   the same one.
 

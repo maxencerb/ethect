@@ -82,6 +82,28 @@ const isFunded = (overrides: Record<string, { balance?: string }> | undefined) =
     return true;
   });
 
+describe("Tx.estimate refuses what a send refuses, and asks no node", () => {
+  const authorizationList = [
+    { chainId: 1n, address: bob, nonce: 0n, yParity: 0, r: "0x1", s: "0x1" },
+  ] as const;
+
+  for (const [name, fields] of [
+    ["nonce", { nonce: 3 }],
+    ["authorizationList", { authorizationList }],
+  ] as const) {
+    it.effect(`${name}, given once for two calls`, () =>
+      Effect.gen(function* () {
+        const { asked, provide } = node({});
+        const error = yield* Effect.flip(provide(Tx.estimate([pay, pay], { fields })));
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason, "signing");
+        assert.include(error.message, `${name} is of one transaction, and these calls take 2`);
+        assert.deepStrictEqual(asked, []);
+      }),
+    );
+  }
+});
+
 describe("Tx.estimate on nodes that refuse an account in their own way", () => {
   // each is what a client answered `eth_estimateGas` with: test/fixtures/refusals/
   for (const [client, refusal] of [
@@ -106,6 +128,37 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       }),
     );
   }
+
+  it.effect("an account that runs code: any revert is measured once more with a balance", () =>
+    Effect.gen(function* () {
+      const Key = Signer.privateKey(Redacted.make(accounts[0]!.hex));
+      const delegated = Tx.delegate(bob);
+      const estimate = (to: Address.Address) => Tx.estimate({ to, value: 1n }, { from: poor });
+      for (const program of [estimate(bob).pipe(delegated, Effect.provide(Key)), estimate(poor)]) {
+        // whether each measure was given a balance
+        const funded = new Set<boolean>();
+        const answering = node({
+          eth_estimateGas: ([{ authorizationList }, , overrides]) => {
+            funded.add(isFunded(overrides));
+            return isFunded(overrides)
+              ? Effect.succeed(authorizationList === undefined ? "0x5208" : "0xb3b0")
+              : refuses(3, "execution reverted", "0x5a154675");
+          },
+        });
+        const { fee } = yield* answering.provide(program);
+        assert.isTrue(fee > 0n);
+        assert.deepStrictEqual([...funded], [false, true]);
+      }
+      // an account without code: the revert is that of the call, and is not asked twice
+      const plain = node({ eth_estimateGas: () => refuses(3, "execution reverted", "0x5a154675") });
+      const error = yield* Effect.flip(plain.provide(estimate(bob)));
+      assert.strictEqual(error._tag, "TxReverted");
+      assert.lengthOf(
+        plain.asked.filter((method) => method === "eth_estimateGas"),
+        1,
+      );
+    }),
+  );
 
   it.effect("a node that takes no override: the failure says the account cannot pay", () =>
     Effect.gen(function* () {

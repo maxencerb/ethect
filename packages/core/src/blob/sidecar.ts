@@ -22,7 +22,7 @@ import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { SIZE, unsized } from "./data.ts";
+import { GAS, SIZE, unsized } from "./data.ts";
 import { BlobError } from "./errors.ts";
 
 /** The type of a transaction that carries blobs. */
@@ -50,9 +50,14 @@ type Request = Pick<Parameters<Sender["Service"]["submit"]>[0], "delegate" | "fi
 const unsupported = (message: string) =>
   Result.fail(new TxUnsupported({ reason: "signing", message }));
 
+/** What a unit of blob gas costs now, or `null` where the node does not say. */
+const current = ask(blobBaseFee()).pipe(Effect.catchIf(unserved, () => Effect.succeed(null)));
+
+/** How far above what a blob costs now its cap is. */
+const ROOM = 2n;
+
 /** What a unit of blob gas may cost, from what it costs now. */
-const suggested = ask(blobBaseFee()).pipe(
-  Effect.catchIf(unserved, () => Effect.succeed(null)),
+const suggested = current.pipe(
   Effect.flatMap((fee) =>
     Effect.fromResult(
       // the least a chain with blobs asks is 1
@@ -61,7 +66,7 @@ const suggested = ask(blobBaseFee()).pipe(
             "The node gives no blob fee, as on a chain that takes no blobs. If its chain takes them, set maxFeePerBlobGas",
           )
         : // a full block raises it by a twelfth at most: the cap holds for eight of them in a row
-          Result.succeed(2n * fee),
+          Result.succeed(ROOM * fee),
     ),
   ),
 );
@@ -184,6 +189,27 @@ export class Sidecar {
       (fees, maxFeePerBlobGas) => ({ ...fees, maxFeePerBlobGas }),
       { concurrent: true },
     );
+  }
+
+  /**
+   * For an estimate: what the blobs cost, now and at most, under the cap {@link priced} gave. A cap
+   * that was suggested says what a blob costs now. Beside one that `set` holds, the node is asked,
+   * and one that does not say leaves the cap.
+   *
+   * ```text
+   * RPC       eth_blobBaseFee, when `set` has a cap
+   * ```
+   */
+  cost(
+    { maxFeePerBlobGas: cap = 0n }: Tx.Fields,
+    { maxFeePerBlobGas: set }: Tx.Fields,
+  ): Effect.Effect<Pick<Tx.Cost, "fee" | "maxFee">, Transport.Error, Transport.Transport> {
+    const gas = GAS * BigInt(this.blobs.length);
+    const now = set === undefined ? Effect.succeed(cap / ROOM) : current;
+    return Effect.map(now, (now) => ({
+      fee: gas * (now === null || now > cap ? cap : now),
+      maxFee: gas * cap,
+    }));
   }
 
   /**

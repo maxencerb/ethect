@@ -60,6 +60,7 @@ export const fromSigned = ({ raw, hash, nonce, from, chainId }: Signed): Transac
     }),
     from,
     chainId,
-    ...(transaction?.to === from && transaction.data !== "0x" && { atomic: true as const }),
+    ...(transaction?.to?.toLowerCase() === from.toLowerCase() &&
+      transaction.data !== "0x" && { atomic: true as const }),
   };
 };

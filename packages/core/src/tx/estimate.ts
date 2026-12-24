@@ -6,11 +6,12 @@
  *            several         eth_simulateV1(calls): each sees the ones before it
  *            and Tx.GasMargin on it, for the limit
  *            a limit is set  that limit, and nothing is asked for that call
- *   refused, or reverted without a word
+ *   refused, or reverted without a word, or in any words for an account that runs code
  *                            the same once more, with a balance that pays anything as a state
  *                            override. It is what says the cost to an account that cannot pay
  *   refused again            the first refusal: a node that takes no override
  * the fees   eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas: as a local key fills them
+ * the blobs  eth_blobBaseFee, for a call that carries some
  * ```
  *
  * With `Tx.delegate`, the account has the code of the delegate as a state override, and the first
@@ -23,18 +24,20 @@ import * as Call from "../call/Call.ts";
 import { funding } from "../call/batching/aggregate.ts";
 import { Options as Reading } from "../call/read.ts";
 import type * as Fn from "../contract/Fn.ts";
+import * as Layouts from "../crypto/transaction/layouts.ts";
 import { delegatedIn } from "../delegation/code.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { chainOf } from "../internal/chain.ts";
 import { chargesLimit } from "../internal/chargesLimit.ts";
-import { miscounted, ofEach, set, uncreatable } from "../internal/fields.ts";
+import { miscounted, ofEach, shared } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../signer/errors.ts";
 import type * as Estimate from "../signer/Estimate.ts";
 import { carrying, unsigned } from "../signer/local/authorizations.ts";
+import { feesOf, possible, sendable } from "../signer/local/drafts.ts";
 import * as Fees from "../signer/local/fees.ts";
 import * as Gas from "../signer/local/gas.ts";
 import { explained } from "../signer/unsent.ts";
@@ -45,11 +48,15 @@ import type { Cost, EstimatedFields, EstimateOptions, Fields } from "./Tx.ts";
 import { measured } from "./why.ts";
 
 /**
- * What a node says of an account it would not run the calls for: a refusal, or a revert that says
- * nothing.
+ * What may be said of an account that cannot pay: a refusal of the node, or a revert that says
+ * nothing. When the account runs code, it is that code that pays for its calls, and any revert may
+ * be of the ether it lacks, in the words of the contract.
  */
-const mayBeFunds = (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
-  error._tag === "RpcError" || (error._tag === "EstimateReverted" && (error.data ?? "0x") === "0x");
+const mayBeFunds =
+  (runsCode: boolean) =>
+  (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
+    error._tag === "RpcError" ||
+    (error._tag === "EstimateReverted" && (runsCode || (error.data ?? "0x") === "0x"));
 
 /** The gas of each call, whether or not the account can pay for it. */
 const gasOf = (
@@ -58,9 +65,10 @@ const gasOf = (
   fields: ReadonlyArray<Fields>,
   { blockGas }: Fees.Market,
   under: StateOverride.StateOverride | undefined,
+  runsCode: boolean,
 ) =>
   Gas.measure(from, calls, fields, blockGas, under).pipe(
-    Effect.catchIf(mayBeFunds, (first) =>
+    Effect.catchIf(mayBeFunds(runsCode), (first) =>
       Effect.mapError(Gas.measure(from, calls, fields, blockGas, funding(from, under)), (second) =>
         // with the balance out of the way, a revert is the call's own
         second._tag === "EstimateReverted" ? second : explained(first),
@@ -68,13 +76,18 @@ const gasOf = (
     ),
   );
 
-/** What a transaction pays for one unit of gas: now, and at most. */
+const free: Costing["blobs"] = { fee: 0n, maxFee: 0n };
+
+/** What a transaction pays for one unit of gas, and for its blobs: now, and at most. */
 const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market) {
-  const fees = yield* Fees.of(fields, market);
-  if (fees.gasPrice !== undefined) return { fees, price: fees.gasPrice, cap: fees.gasPrice };
+  const fees = yield* feesOf(fields, market);
+  const blobs = fields.sidecar === undefined ? free : yield* fields.sidecar.cost(fees, fields);
+  if (fees.gasPrice !== undefined) {
+    return { fees, blobs, price: fees.gasPrice, cap: fees.gasPrice };
+  }
   const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
   const base = yield* market.base;
-  return { fees, price: base === undefined || base + tip > cap ? cap : base + tip, cap };
+  return { fees, blobs, price: base === undefined || base + tip > cap ? cap : base + tip, cap };
 });
 
 /** What one call would use and pay. */
@@ -87,6 +100,8 @@ export interface Costing {
   /** The price of a unit of gas now, and at most. */
   readonly price: bigint;
   readonly cap: bigint;
+  /** What its blobs cost beside the gas, now and at most. */
+  readonly blobs: Pick<Cost, "fee" | "maxFee">;
 }
 
 /**
@@ -98,11 +113,16 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
     : [input];
-  const miscounts = miscounted(asked, calls.length);
-  if (miscounts !== undefined) return yield* miscounts;
-  const fields = ofEach(calls, asked).map(set);
+  const misplaced = miscounted(asked, calls.length) ?? shared(asked, calls.length);
+  if (misplaced !== undefined) return yield* misplaced;
+  const delegating = (yield* Delegating)?.(from, 0);
+  const request = {
+    ...(asked !== undefined && { fields: asked }),
+    ...(delegating !== undefined && { delegate: delegating }),
+  };
+  const fields = yield* Effect.forEach(ofEach(calls, asked), (each) => sendable(each, request));
   const encoded = yield* Effect.forEach(calls, Call.encode);
-  const delegate = (yield* Delegating)?.(from, 0).address;
+  const delegate = delegating?.address;
   const { stateOverride } = yield* Reading;
   const under = delegate === undefined ? stateOverride : delegatedIn(from, delegate, stateOverride);
   // what is measured, and not what is given back: nobody signed the authorization
@@ -110,14 +130,14 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
     delegate === undefined
       ? fields
       : fields.map((each, index) => (index === 0 ? carrying(each, unsigned(delegate, 0)) : each));
-  const refused = encoded.flatMap((call, index) => uncreatable(call, drafts[index]) ?? []);
-  if (refused.length > 0) return yield* refused[0]!;
   const chain = chainOf(yield* Transport.Transport)?.id;
-  yield* Gas.measurable(chain, fields);
+  yield* possible(chain, encoded, drafts, Layouts.typeOf);
+  const runsCode =
+    delegate !== undefined || encoded.some(({ to }) => to?.toLowerCase() === from.toLowerCase());
   const market = yield* Fees.market;
   const { gas, prices } = yield* Effect.all(
     {
-      gas: gasOf(from, encoded, drafts, market, under),
+      gas: gasOf(from, encoded, drafts, market, under, runsCode),
       prices: Effect.forEach(fields, (fields) => priced(fields, market)),
     },
     { concurrency: "unbounded" },
@@ -129,22 +149,26 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
   // where the limit is what is paid, and it is known: the chain the transport was given for
   const whole = chargesLimit(chain);
   const each = gas.map(({ used, limit }, index): Costing => {
-    const { fees, price, cap } = prices[index]!;
+    const { fees, blobs, price, cap } = prices[index]!;
     return {
       call: encoded[index]!,
       fields: { ...fields[index], ...fees, gas: limit },
       used: whole ? limit : used,
       price,
       cap,
+      blobs,
     };
   });
   return { from, each, delegate };
 });
 
-/** The cost of the gas of calls, now and at most, and the fields that hold it there. */
+/** The cost of the gas of calls and of their blobs, now and at most, and the fields that hold it there. */
 export const summed = (each: ReadonlyArray<Costing>): Cost => ({
-  fee: each.reduce((total, { used, price }) => total + used * price, 0n),
-  maxFee: each.reduce((total, { fields, cap }) => total + fields.gas * cap, 0n),
+  fee: each.reduce((total, { used, price, blobs }) => total + used * price + blobs.fee, 0n),
+  maxFee: each.reduce(
+    (total, { fields, cap, blobs }) => total + fields.gas * cap + blobs.maxFee,
+    0n,
+  ),
   fields: each.map(({ fields }) => fields),
 });
 
@@ -163,18 +187,21 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * ```
  *
  * The sender is `from`, else the one of `Tx.from`, else the zero address. The `fields` that are
- * set are kept, and the node says the rest.
+ * set are kept, and the node says the rest. With a `sidecar`, the gas of its blobs is in `fee` and
+ * in `maxFee`. Fields that do not go together are refused, as a signer with a key refuses them.
  *
  * `Tx.delegate` and `Call.stateOverride` piped around it hold. With `Tx.delegate`, the account runs
- * the code of the delegate, and the authorization is paid. `fields` has none, since nobody signed
- * one: the send with `Tx.delegate` does. The other options of a read do not reach an estimate,
+ * the code of the delegate, and the authorization is paid. `Tx.delegate` asks for the key of the
+ * account, and pricing signs nothing with it: `fields` has no authorization, and the send with
+ * `Tx.delegate` signs one. The other options of a read do not reach an estimate,
  * which is made on the latest block.
  *
  * ```text
  * service   Transport
  * RPC       eth_estimateGas for one call, eth_simulateV1 for several, and once more with a
  *           balance as a state override when the node refuses.
- *           eth_getBlockByNumber("latest") and eth_maxPriorityFeePerGas
+ *           eth_getBlockByNumber("latest") and eth_maxPriorityFeePerGas, and eth_blobBaseFee
+ *           for a call that carries blobs
  * ```
  */
 export const estimate: <
