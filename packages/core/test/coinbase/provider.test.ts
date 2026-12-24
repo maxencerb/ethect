@@ -250,7 +250,7 @@ describe("CoinbaseWallet: what the person and the wallet say no with", () => {
           yield* leave;
           assert.deepStrictEqual(yield* Fiber.join(paying), {
             code: -32603,
-            message: `${why}. If you approved the payment, it may be on its way: look at the activity of the account before you try again`,
+            message: `${why}. If you approved the payment, it may be on its way`,
             data: undefined,
           });
         }

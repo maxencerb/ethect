@@ -101,11 +101,12 @@ export interface Windows {
 
 const closed = rejected("The window of Coinbase Wallet was closed before it answered");
 
-/** The same for a payment the wallet was asked for: nobody knows whether the person approved it. */
+/**
+ * The same for a payment the wallet was asked for: nobody knows whether the person approved it.
+ * What to do then is said by `Tx.Lost`, whose message has this one in it.
+ */
 const unsure = ({ message }: Failure) =>
-  internal(
-    `${message}. If you approved the payment, it may be on its way: look at the activity of the account before you try again`,
-  );
+  internal(`${message}. If you approved the payment, it may be on its way`);
 
 const refused = unopened(
   "The browser blocked the popup of the wallet: open it from a click, or show `CoinbaseWallet.blocked`",
