@@ -107,7 +107,7 @@ describe("typed data", () => {
     const { EIP712Domain: _, ...types } = permit.types;
     const { data } = asked("eth_signTypedData_v4", alice, { ...permit, types });
     assert.deepStrictEqual(data.domain, permit.domain);
-    const alone = { ...permit, primaryType: "EIP712Domain" };
+    const alone = { ...permit, primaryType: "EIP712Domain", message: { name: "Not signed" } };
     assert.deepStrictEqual(asked("eth_signTypedData_v4", alice, alone).data.message, {});
   });
 

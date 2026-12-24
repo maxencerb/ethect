@@ -3,13 +3,14 @@
  * nobody is told that nothing was done when it may have been.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Latch, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Latch, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { RelayError } from "../../src/relay/errors.ts";
 import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
+import { drowsy } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 
@@ -107,6 +108,12 @@ describe("a request", () => {
       const { times, work } = counted();
       const first = yield* app.ask("eth_sendTransaction", [{ to: bob }], { id: 77 });
       yield* app.ask("eth_sendTransaction", [{ to: bob }], { id: 77 });
+      yield* app.ask("personal_sign", sign, { id: 78 });
+      const both = yield* Stream.runCollect(Stream.take(wallet.requests, 2));
+      assert.deepStrictEqual(
+        both.map(({ method }) => method),
+        ["eth_sendTransaction", "personal_sign"],
+      );
       const seen: Array<Wallet.Request> = [];
       yield* Stream.runForEach(wallet.requests, (request) =>
         Effect.andThen(
@@ -121,11 +128,40 @@ describe("a request", () => {
       yield* last;
       assert.deepStrictEqual(
         seen.map(({ method }) => method),
-        ["eth_sendTransaction", "personal_sign"],
+        ["eth_sendTransaction", "personal_sign", "personal_sign"],
       );
-      assert.strictEqual(times(), 2);
+      assert.strictEqual(times(), 3);
       assert.isNotEmpty(relay);
     }),
+  );
+
+  it.effect(
+    "that was answered is not refused when it comes again and the session has changed",
+    () =>
+      Effect.gen(function* () {
+        const tapped: Array<number> = [];
+        const { app, session, wallet } = yield* Phone.reached({}, undefined, (relay) => ({
+          ...relay,
+          publish: (message) =>
+            Effect.andThen(
+              Effect.sync(() => tapped.push(message.tag)),
+              relay.publish(message),
+            ),
+        }));
+        const first = yield* app.ask("personal_sign", sign, { id: 77 });
+        yield* Effect.flatMap(Phone.next(wallet.requests), ({ answerWith }) =>
+          answerWith(Effect.succeed("0x01")),
+        );
+        yield* first;
+        yield* session.update({ chains: App.chains, accounts: [bob] });
+        yield* app.ask("personal_sign", sign, { id: 77 });
+        // answered after it, on the same topic
+        yield* Effect.exit(Effect.flatten(app.ask("personal_sign", sign)));
+        assert.lengthOf(
+          tapped.filter((tag) => tag === 1109),
+          2,
+        );
+      }),
   );
 
   it.effect("has the first answer, whoever gives a second one", () =>
@@ -167,22 +203,23 @@ describe("a request", () => {
   it.effect("that is over while the person looks at another one is not shown", () =>
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
-      yield* app.ask("personal_sign", sign, { id: 1 });
+      yield* app.ask("personal_sign", sign, { id: 1, expiry: 901 });
       yield* app.ask("personal_sign", sign, { id: 2, expiry: 60 });
-      yield* app.ask("personal_sign", sign, { id: 3 });
-      const seen: Array<Wallet.Request> = [];
+      yield* app.ask("personal_sign", sign, { id: 3, expiry: 903 });
+      yield* Stream.runDrain(Stream.take(wallet.requests, 3));
       const looking = Latch.makeUnsafe(false);
-      yield* Stream.runForEach(wallet.requests, (request) =>
-        Effect.andThen(
-          Effect.sync(() => seen.push(request)),
-          looking.await,
-        ),
-      ).pipe(Effect.forkScoped);
+      const reading = yield* wallet.requests.pipe(
+        Stream.tap(() => looking.await),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* TestClock.adjust("1 minute");
       yield* looking.open;
-      yield* TestClock.adjust("1 second");
-      yield* settled;
-      assert.lengthOf(seen, 2);
+      assert.deepStrictEqual(
+        (yield* Fiber.join(reading)).map(({ expiresAt }) => expiresAt.epochMilliseconds),
+        [901_000, 903_000],
+      );
     }),
   );
 });
@@ -272,6 +309,34 @@ describe("a yes that comes late", () => {
     }),
   );
 
+  it.effect("does nothing after a sleep, though no timer said that the time is over", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const { app, wallet } = yield* Phone.reached();
+        const { times, work } = counted();
+        yield* app.ask("personal_sign", sign);
+        const request = yield* Phone.next(wallet.requests);
+        sleep(16 * 60 * 1000);
+        yield* request.answerWith(work);
+        assert.strictEqual(times(), 0);
+        yield* request.over;
+      }),
+    ),
+  );
+
+  it.effect("does nothing once another tab ended the session", () =>
+    Effect.gen(function* () {
+      const { app, session, store, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      yield* app.ask("personal_sign", sign);
+      const request = yield* Phone.next(wallet.requests);
+      yield* store.remove(`walletconnect/wallet/session/${session.topic}`);
+      yield* request.answerWith(work);
+      assert.strictEqual(times(), 0);
+      yield* request.over;
+    }),
+  );
+
   it.effect("does nothing once the session is over", () =>
     Effect.gen(function* () {
       const { app, session, store, wallet } = yield* Phone.reached();
@@ -327,10 +392,14 @@ describe("a wallet that stops", () => {
     Effect.gen(function* () {
       const { app, close, relay, store, wallet } = yield* Phone.reached();
       const asking = yield* app.ask("personal_sign", sign, { id: 2 });
+      yield* Phone.next(wallet.requests);
+      yield* TestClock.adjust("1 second");
       yield* app.ask("personal_sign", [Dapp.hexOf("later"), alice], { id: 1 });
       yield* Stream.runDrain(Stream.take(wallet.requests, 2));
       yield* close;
-      const again = yield* Phone.open(relay, store);
+      // a store gives its names in any order
+      const names = store.keys.pipe(Effect.map((all) => [...all].reverse()));
+      const again = yield* Phone.open(relay, Object.assign(store, { keys: names }));
       const request = yield* Phone.next(again.requests);
       assert.propertyVal(request.ask, "text", "Hi");
       yield* request.answerWith(Effect.succeed("0x01"));
@@ -453,6 +522,38 @@ describe("a fault of the wallet", () => {
     }),
   );
 
+  it.effect("is not what a clear refusal is, though something beside it was stopped", () =>
+    Effect.gen(function* () {
+      const { app, wallet } = yield* Phone.reached();
+      const asking = yield* app.ask("personal_sign", sign);
+      const refusal = new Wallet.Refusal({ code: 4100, message: "Not today" });
+      const both = Cause.combine(Cause.interrupt(1), Cause.fail(refusal));
+      yield* Effect.flatMap(Phone.next(wallet.requests), ({ answerWith }) =>
+        answerWith(Effect.failCause(both)),
+      );
+      assert.strictEqual((yield* Effect.flip(asking)).code, 4100);
+    }),
+  );
+
+  it.effect("in its answer is said: one that is too long for the relay", () =>
+    Effect.gen(function* () {
+      const { app, wallet } = yield* Phone.reached({}, undefined, (relay) => ({
+        ...relay,
+        publish: (message) =>
+          message.message.length > 10_000
+            ? Effect.fail(new RelayError({ reason: "TooLong", message: "too long" }))
+            : relay.publish(message),
+      }));
+      const asking = yield* app.ask("personal_sign", sign);
+      yield* Effect.flatMap(Phone.next(wallet.requests), ({ answerWith }) =>
+        answerWith(Effect.succeed("0x00".repeat(5000))),
+      );
+      const { code, message } = yield* Effect.flip(asking);
+      assert.strictEqual(code, -32603);
+      assert.include(message, "did what personal_sign asks");
+    }),
+  );
+
   it.effect("in its answer is said: a bigint is no JSON", () =>
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
@@ -509,6 +610,41 @@ describe("two tabs of a wallet", () => {
       yield* Fiber.join(second);
       assert.strictEqual(times(), 1);
       assert.strictEqual(yield* asking, "0x01");
+    }),
+  );
+
+  it.effect("do not write over each other: what one began, the other does not show again", () =>
+    Effect.gen(function* () {
+      const { app, relay, store, wallet } = yield* Phone.reached();
+      // the second tab looks before the first one wrote, and writes after it began
+      let looked = 0;
+      const late: KeyValueStore.KeyValueStore = {
+        ...store,
+        get: (name) =>
+          name.includes("/request/") && ++looked === 1
+            ? Effect.andThen(settled, Effect.succeed(undefined))
+            : store.get(name),
+      };
+      const tab = yield* Phone.open(relay, late);
+      yield* tab.sessions;
+      yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      const gate = yield* Deferred.make<void>();
+      const request = yield* Phone.next(wallet.requests);
+      const answering = yield* Effect.forkChild(
+        request.answerWith(Effect.as(Deferred.await(gate), "0x01")),
+      );
+      const waiting = yield* Effect.forkChild(Phone.next(tab.requests));
+      yield* settled;
+      yield* settled;
+      assert.deepStrictEqual(
+        (yield* statesIn(store)).map(({ state }) => state),
+        ["begun"],
+      );
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(answering);
+      yield* settled;
+      assert.isUndefined(waiting.pollUnsafe());
+      assert.isAbove(looked, 1);
     }),
   );
 

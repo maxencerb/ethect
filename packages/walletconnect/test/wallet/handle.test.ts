@@ -397,9 +397,14 @@ describe("several calls", () => {
       assert.isDefined(yield* wallet.batches.get(session, "mine"));
       assert.isUndefined(yield* wallet.batches.get({ ...session, topic: "00" }, "mine"));
       // still there at the next start, and gone with the session
-      const again = yield* Phone.open(relay, store);
-      const [same] = yield* again.sessions;
-      assert.isDefined(yield* again.batches.get(same!, "mine"));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const again = yield* Phone.open(relay, store);
+          const [same] = yield* again.sessions;
+          yield* TestClock.adjust("1 second");
+          assert.isDefined(yield* again.batches.get(same!, "mine"));
+        }),
+      );
       yield* session.disconnect;
       yield* TestClock.adjust("1 second");
       assert.deepStrictEqual(

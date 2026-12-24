@@ -1,6 +1,6 @@
 /** A session, on the side that decides what is in it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Queue } from "effect";
+import { Deferred, Effect, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
 import * as App from "../harness/app.ts";
@@ -119,6 +119,28 @@ describe("a session of a wallet", () => {
       yield* app.say("wc_sessionUpdate", { namespaces: approving([1, 10]) });
       yield* TestClock.adjust("1 second");
       assert.deepStrictEqual(yield* session.get, before);
+    }),
+  );
+
+  it.effect("does not go back to what the store has, when an app says something meanwhile", () =>
+    Effect.gen(function* () {
+      const { app, session, store } = yield* Phone.reached();
+      const { set } = store;
+      const slow = yield* Deferred.make<void>();
+      Object.assign(store, {
+        set: (name: string, text: string) => Effect.andThen(Deferred.await(slow), set(name, text)),
+      });
+      const updating = yield* Effect.forkChild(
+        session.update({ chains: [App.mainnet], accounts: [bob] }),
+        { startImmediately: true },
+      );
+      // the account is taken back, and the store does not have it yet
+      yield* app.say("wc_sessionUpdate", { namespaces: approving([1]) });
+      const refused = yield* app.ask("personal_sign", ["0x00", alice]);
+      assert.strictEqual((yield* Effect.flip(refused)).code, 4100);
+      yield* Deferred.succeed(slow, undefined);
+      yield* Fiber.join(updating);
+      assert.deepStrictEqual((yield* session.get).accounts, [{ address: bob, chainId: 1 }]);
     }),
   );
 

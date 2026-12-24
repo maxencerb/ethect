@@ -126,6 +126,7 @@ export const make = ({
       const { topic } = code.room;
       if (open.get(topic) === code) open.delete(topic);
       yield* Deferred.succeed(code.over, undefined);
+      yield* Deferred.fail(code.proposed, ended);
       yield* noted(codes.remove(topic));
       yield* Effect.forkIn(Scope.close(code.scope, Exit.void), scope);
     }, Effect.uninterruptible);

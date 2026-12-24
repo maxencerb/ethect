@@ -37,6 +37,7 @@ import {
   Exit,
   Fiber,
   Latch,
+  Option,
   Result,
   Schema,
   type Scope,
@@ -249,14 +250,12 @@ export const make = ({
       return undefined;
     });
 
-    /** What came of the work. One that did not come to its end may have been done. */
+    /** What came of the work. One that ended with no word of its own may have been done. */
     const outcomeOf = (exit: Exit.Exit<unknown, Messages.Refusal>): Outcome =>
       Exit.match(exit, {
         onSuccess: (result) => Result.succeed(result),
-        onFailure: (cause) => {
-          const error = Cause.hasInterrupts(cause) ? undefined : Cause.findErrorOption(cause);
-          return Result.fail(error?._tag === "Some" ? error.value : interrupted);
-        },
+        onFailure: (cause) =>
+          Result.fail(Option.getOrElse(Cause.findErrorOption(cause), () => interrupted)),
       });
 
     /**
@@ -320,14 +319,26 @@ export const make = ({
 
     // --- a request ------------------------------------------------------------------------------
 
-    /** Has a request wait for its answer, until its time is over. */
+    /**
+     * Forgets a request once its time is over: until then it is known, should the relay give it
+     * again. Nobody waits for one that is not answered by then.
+     */
+    const expiring = (session: Kept, name: string, record: Written, live?: Live) =>
+      Effect.gen(function* () {
+        yield* Effect.sleep(Math.max(0, record.expiry * 1000 - (yield* Clock.currentTimeMillis)));
+        // one that somebody is at is answered, though late
+        if (live !== undefined && !live.taken) yield* close(live);
+        yield* Effect.sleep(LATE * 1000);
+        if (isKept(record)) yield* noted(records.remove(name));
+      }).pipe(Effect.forkIn(session.scope));
+
+    /** Has a request wait for its answer. */
     const open = Effect.fnUntraced(function* (
       session: Kept,
       name: string,
       record: Written,
       ask: Ask,
     ) {
-      const until = record.expiry * 1000;
       const over = Deferred.makeUnsafe<void>();
       const request: Request = {
         session: seen(session),
@@ -335,7 +346,7 @@ export const make = ({
         method: record.method,
         params: record.params,
         ask,
-        expiresAt: DateTime.makeUnsafe(until),
+        expiresAt: DateTime.makeUnsafe(record.expiry * 1000),
         answerWith: (work) => answerWith(live)(work),
         reject: Effect.suspend(() => answerWith(live)(refused)),
         over: Deferred.await(over),
@@ -343,13 +354,7 @@ export const make = ({
       const live: Live = { name, session, record, request, over, taken: false };
       lives.set(name, live);
       yield* waiting.add(request);
-      yield* Effect.gen(function* () {
-        yield* Effect.sleep(Math.max(0, until - (yield* Clock.currentTimeMillis)));
-        // one that somebody is at is answered, though late
-        if (!live.taken) yield* close(live);
-        yield* Effect.sleep(LATE * 1000);
-        if (isKept(record)) yield* noted(records.remove(name));
-      }).pipe(Effect.forkIn(session.scope));
+      yield* expiring(session, name, record, live);
     });
 
     /** Reads what an app asks, for a session that allows it. */
@@ -476,6 +481,7 @@ export const make = ({
       for (const { name, record } of left) {
         const session = byTopic.get(record.topic)!;
         if (record.state !== "waiting") {
+          yield* expiring(session, name, record);
           yield* Effect.forkIn(noted(resume(session, name)), session.scope);
           continue;
         }

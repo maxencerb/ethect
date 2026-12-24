@@ -1,6 +1,6 @@
 /** A code that is read, the proposal of its app, and the yes or no of the person. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Result, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Result, Scope } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Channel from "../../src/protocol/channel.ts";
@@ -314,10 +314,49 @@ describe("a yes", () => {
     }),
   );
 
+  it.effect("that went out, and that no relay confirms, is taken back: the app may have it", () =>
+    Effect.gen(function* () {
+      const near = yield* memory;
+      const wallet = yield* Phone.open(
+        {
+          ...near,
+          publish: (message) =>
+            Effect.andThen(
+              near.publish(message),
+              message.tag === 1101
+                ? Effect.fail(new RelayError({ reason: "Unconfirmed", message: "who knows" }))
+                : Effect.void,
+            ),
+        },
+        yield* App.store,
+      );
+      const { settle, uri } = yield* Dapp.show(near);
+      yield* wallet.pair(uri);
+      const settling = yield* Effect.forkChild(settle());
+      const { approve } = yield* Phone.next(wallet.proposals);
+      const error = yield* Effect.flip(approve({ chains: App.chains, accounts: [alice] }));
+      assert.strictEqual(error.reason, "Unconfirmed");
+      const { inbox } = yield* Fiber.join(settling);
+      assert.strictEqual((yield* Queue.take(inbox)).method, "wc_sessionDelete");
+      assert.deepStrictEqual(yield* wallet.sessions, []);
+    }),
+  );
+
   it.effect("counts once, and goes on when the screen it was said on is gone", () =>
     Effect.gen(function* () {
-      const { relay, wallet } = yield* setUp;
-      const { settle, uri } = yield* Dapp.show(relay);
+      const near = yield* memory;
+      const slow = yield* Deferred.make<void>();
+      const wallet = yield* Phone.open(
+        {
+          ...near,
+          publish: (message) =>
+            message.tag === 1102
+              ? Effect.andThen(Deferred.await(slow), near.publish(message))
+              : near.publish(message),
+        },
+        yield* App.store,
+      );
+      const { settle, uri } = yield* Dapp.show(near);
       yield* wallet.pair(uri);
       const settling = yield* Effect.forkChild(settle());
       const { approve, reject } = yield* Phone.next(wallet.proposals);
@@ -326,6 +365,7 @@ describe("a yes", () => {
       assert.strictEqual((yield* Effect.flip(approve(offer))).reason, "Ended");
       yield* reject;
       yield* Fiber.interrupt(approving);
+      yield* Deferred.succeed(slow, undefined);
       yield* Fiber.join(settling);
       assert.lengthOf(yield* wallet.sessions, 1);
     }),
