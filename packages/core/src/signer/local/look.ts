@@ -17,6 +17,8 @@
  *                                               said for 3 seconds
  *     an error that is no refusal               the look ends with it: it says nothing of the bytes
  *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
+ *   sent by your program, in `Nonces.use`       the same. Nobody waits for it by its hash: below one of
+ *                                               ours, it is a gap, and no send fails for that one
  *   taken by an authorization in one of ours    nothing: it goes with that one, whatever else was
  *                                               sent there. Unless that one is mined, and this nonce
  *                                               is not used. Then it is as any other.
@@ -28,7 +30,8 @@
  * a send     looks first, when it asks the node something anyway. Its bytes refused: that refusal.
  *            Nothing there: again for 3 seconds, as a node may only be late, then MissingNonce
  *            with nothing to ask, or a strategy of your own: beside the send, and a warning
- * a wait     every 10 seconds at most. The same gap twice in a row: a warning
+ * a wait     every 10 seconds at most. The same gap twice in a row: a warning. A minute later, when
+ *            your program sent something there itself: a relay may have it
  * a look     has 10 seconds. Then it is over, and has found nothing: no send waits longer for it
  * ```
  *
@@ -95,6 +98,13 @@ const again = (
     Effect.tapError(() => Effect.sync(() => Counter.doubt(counter))),
   );
 
+/** Whether the program sent something itself at a nonce, below something that the node was given. */
+const isTheirs = ({ sent }: Counter.Counter, nonce: number): boolean => {
+  const kept = sent.get(nonce);
+  const isBelowOurs = () => [...sent].some(([at, { raw }]) => at > nonce && raw !== undefined);
+  return kept !== undefined && kept.hash === undefined && isBelowOurs();
+};
+
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
 ): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
@@ -117,8 +127,11 @@ const search = Effect.fnUntraced(function* (
     }
     const kept = counter.sent.get(nonce);
     if (kept === undefined) gaps.push({ nonce });
-    // what is above a gap waits for it, on the node or not: it is looked at once that is filled
-    if (kept?.raw === undefined || gaps.length > 0 || now - kept.at < GOOD_FOR) continue;
+    if (isTheirs(counter, nonce)) gaps.push({ nonce, isTheirs: true });
+    // What is above a gap waits for it, on the node or not: it is looked at once that is filled. A
+    // relay may fill that of the program at any time.
+    const isBehind = gaps.some(({ isTheirs }) => !isTheirs);
+    if (kept?.raw === undefined || isBehind || now - kept.at < GOOD_FOR) continue;
     const found = yield* again(counter, nonce, kept.raw);
     // Mined, it is this one most of the time, a moment ago: it stays, for a reorg. When it is
     // another one, a wait says so.
@@ -136,7 +149,9 @@ const search = Effect.fnUntraced(function* (
   const [first] = gaps;
   const { missing } = counter;
   const warned = first?.nonce === missing?.nonce ? missing?.warned : undefined;
-  counter.missing = first && { ...first, warned: warned ?? Number.NEGATIVE_INFINITY };
+  // a relay takes a block or more to show what it has: the first warning waits as long as the next
+  const since = first?.isTheirs ? now : Number.NEGATIVE_INFINITY;
+  counter.missing = first && { ...first, warned: warned ?? since };
   return gaps;
 });
 
@@ -170,7 +185,10 @@ export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
   Effect.suspend(() => Effect.ignore(counter.looking ?? Effect.void));
 
 /** What a gap means, and what to do. */
-const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
+const failure = (
+  { account, chainId, floor }: Counter.Counter,
+  { nonce, refused, isTheirs }: Counter.Gap,
+) => {
   if (refused !== undefined) {
     return reworded(
       refused.error,
@@ -184,18 +202,24 @@ const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused 
     message:
       nonce < floor
         ? `The node expects nonce ${nonce} of ${account} on chain ${chainId}, and every nonce below ${floor} was used. It is behind, or the chain went back, and what is sent waits. If it lasts, ${fill}. If you took the chain back yourself, as Anvil.revert does, call Signer.Nonces.reset("${account}")`
-        : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer has nothing to send there again. What it sent above it waits: ${fill}`,
+        : isTheirs
+          ? `The node has nothing at nonce ${nonce} of ${account} on chain ${chainId}. Your program had that nonce from Signer.Nonces.use, and its send went well: a relay may have what it sent. What is above it waits. If it lasts, ${fill}`
+          : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer has nothing to send there again. What it sent above it waits: ${fill}`,
   });
 };
 
-/** The first gap that `matters`, once a node had time to hear of what another one has. */
+/**
+ * The first gap that `matters`, once a node had time to hear of what another one has. A relay has
+ * more time for what the program sent itself: see {@link warn}.
+ */
 const lasting = Effect.fnUntraced(function* (
   counter: Counter.Counter,
   matters: (gap: Counter.Gap) => boolean,
 ): Effect.fn.Return<Counter.Gap | undefined, Error, Transport> {
   for (let tries = 0; ; tries++) {
     const gap = (yield* look(counter)).find(matters);
-    if (gap === undefined || gap.refused !== undefined || tries === AGAIN) return gap;
+    const isKnown = gap === undefined || gap.refused !== undefined || gap.isTheirs;
+    if (isKnown || tries === AGAIN) return gap;
     yield* Effect.sleep(APART);
   }
 });
@@ -203,16 +227,17 @@ const lasting = Effect.fnUntraced(function* (
 /**
  * What a send looks at before it leaves: it fails when it would wait behind a gap for good. Not
  * for a nonce it sends something at itself, in `set` or given back. Nor for one that is known to
- * be used, when the node is only behind. A gap nothing was sent at is no failure when the nonces
- * are `elsewhere`, a strategy of the program: it is said after the send.
+ * be used, when the node is only behind, or where the program sent something itself. A gap nothing
+ * was sent at is no failure when the nonces are `elsewhere`, a strategy of the program: it is said
+ * after the send.
  */
 export const before = (
   counter: Counter.Counter,
   set: ReadonlyArray<number>,
   elsewhere: boolean,
 ): Effect.Effect<void, SignerError | Error, Transport> =>
-  lasting(counter, ({ nonce, refused }) => {
-    if (set.includes(nonce)) return false;
+  lasting(counter, ({ nonce, refused, isTheirs }) => {
+    if (set.includes(nonce) || isTheirs) return false;
     if (refused !== undefined) return true;
     return !elsewhere && nonce >= counter.floor && !counter.holes.includes(nonce);
   }).pipe(
@@ -235,13 +260,17 @@ export const beside = (counter: Counter.Counter): Effect.Effect<void, never, Tra
     Effect.ignore,
   );
 
+/** Whether a nonce is missing that no relay will fill: each send looks, until it is not. */
+export const isStuck = ({ missing }: Counter.Counter): boolean =>
+  missing !== undefined && !missing.isTheirs;
+
 /** Whether the last look is too old to say anything. */
 const isOld = (counter: Counter.Counter): Effect.Effect<boolean> =>
   Effect.map(Clock.currentTimeMillis, (now) => now - counter.looked >= GOOD_FOR);
 
 /** Whether a send that did not look first has a look beside it. */
 export const isDue = (counter: Counter.Counter): Effect.Effect<boolean> =>
-  counter.missing === undefined ? isOld(counter) : Effect.succeed(true);
+  isStuck(counter) ? Effect.succeed(true) : isOld(counter);
 
 /** What a wait runs while a transaction of the account is in no block. */
 export const ofWaits = Effect.fnUntraced(

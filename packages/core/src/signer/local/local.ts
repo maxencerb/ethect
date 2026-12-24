@@ -282,7 +282,7 @@ export const sender = (
       const looks =
         shown &&
         chosen.length < calls.length &&
-        (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
+        (fields.some(isOpen) || Counter.inDoubt(counter) || Look.isStuck(counter));
       // With a broadcast of the program, the node may never see what is sent: no gap is looked for.
       // What another process sent is in its count all the same.
       const reads = !shown && chosen.length < calls.length && fields.some(isOpen);

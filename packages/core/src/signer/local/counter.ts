@@ -115,6 +115,8 @@ export interface Gap {
   readonly nonce: number;
   /** What was accepted at it, and why the node refuses it now. */
   readonly refused?: { readonly hash: Hash.Hash; readonly error: RpcError };
+  /** Whether the program sent something there itself: a relay may have it. */
+  readonly isTheirs?: boolean;
 }
 
 /** Where an account stands on a chain, as its signers know it. */
@@ -134,10 +136,10 @@ export interface Counter {
   /** What was cut, until it is over, or the node does not have it, or something else is sent there. */
   cut: ReadonlyArray<Cut>;
   /**
-   * The nonces handed out, each until the send that has it is over, and whether this signer sent
-   * something there meanwhile, or was about to.
+   * The nonces handed out, each until the send that has it is over, and what this signer sent there
+   * meanwhile: something that was accepted, or that left and was cut.
    */
-  readonly handed: Map<number, boolean>;
+  readonly handed: Map<number, "nothing" | "cut" | "accepted">;
   /** The nonces something is on its way to, with what was kept at the one it replaces. */
   readonly taken: Map<number, Kept | undefined>;
   /** All that is on its way. */
@@ -414,7 +416,7 @@ export const take = (counter: Counter, count = 1): number => {
   counter.holes = inOrder([...counter.holes, ...passed]);
   for (const at of span(nonce, count)) {
     pass(counter, at);
-    counter.handed.set(at, false);
+    counter.handed.set(at, "nothing");
   }
   return nonce;
 };
@@ -446,6 +448,10 @@ export const release = (counter: Counter, nonce: number, count = 1): void => {
   for (const at of span(nonce, count)) counter.handed.delete(at);
   giveBack(counter, nonce, count);
 };
+
+/** Whether a send has a nonce, and nothing this signer sent there since may be what is mined. */
+export const isUnsent = (counter: Counter, nonce: number): boolean =>
+  counter.handed.get(nonce) === "nothing";
 
 /** Leaves a nonce out of those given back, and says whether it was one. */
 const dropHole = (counter: Counter, nonce: number): boolean => {
@@ -695,7 +701,6 @@ const place = <A extends Sent, E, R>(
         const theirs = nonces.filter(
           (at) => at < counter.next && !holes.includes(at) && isNobodys(counter, at),
         );
-        if (counter.handed.has(nonce)) counter.handed.set(nonce, true);
         for (const at of nonces) counter.taken.set(at, undefined);
         counter.taken.set(nonce, counter.sent.get(nonce));
         counter.sent.delete(nonce);
@@ -718,6 +723,7 @@ const place = <A extends Sent, E, R>(
           for (const at of nonces) counter.taken.delete(at);
           if (kept !== undefined) counter.sent.set(nonce, kept);
           if (Exit.isSuccess(exit)) {
+            if (counter.handed.has(nonce)) counter.handed.set(nonce, "accepted");
             // The node takes none where something is mined. But what is mined since is: with
             // `Tx.sync`, the answer for a nonce above may be the first one.
             unmined(counter, going.floor);
@@ -728,6 +734,7 @@ const place = <A extends Sent, E, R>(
           if (isOut) doubt(counter);
           if (isOut && !isTooLow(exit)) {
             // Cut short, and nobody knows whether it arrived.
+            if (isUnsent(counter, nonce)) counter.handed.set(nonce, "cut");
             if (isInstead) return keep(counter, nonce, signed, count, knownAt(counter, nonce));
             // The node may have this one, or still what was there. That is not sent again, there or
             // not: the program wanted this one in its place.
@@ -817,14 +824,15 @@ export const instead = <A extends Sent, E, R>(
   );
 
 /**
- * The send of a nonce went through. What this signer sent there is kept already. What a program sent
- * there itself is kept from here on.
+ * The send of a nonce went well: something is there. What this signer sent there is kept already, or
+ * is over. When nothing of it was accepted, the program sent something itself: a relay may have
+ * that, and show it to nobody. It is kept from here on.
  */
 export const used = (counter: Counter, nonce: number, count = 1): void => {
-  const isTheirs = counter.handed.get(nonce) === false;
+  const isTheirs = counter.handed.has(nonce) && counter.handed.get(nonce) !== "accepted";
   for (const at of span(nonce, count)) counter.handed.delete(at);
   if (isTheirs) keep(counter, nonce, { hash: undefined, raw: undefined, isTaken: false }, count);
-  // what this signer sent may be lost by now, or refused, or something else in its place
+  // what this signer sent may be lost by now, or something else in its place
   giveBack(counter, nonce, count);
   // the program says that its send went well: the node says whether something is there
   if (counter.holes.includes(nonce)) doubt(counter);
@@ -842,10 +850,11 @@ const keep = (
   before: ReadonlyArray<Known> = [],
 ): void => {
   // What was cut there has no nonce any more. It may still arrive, and take the place of this one: a
-  // wait asks for it too. What was cut at the nonce of an authorization of this one may wait there:
-  // that nonce is used only once this one is mined.
-  const over = counter.cut.filter((cut) => cut.nonce === nonce);
-  counter.cut = counter.cut.filter((cut) => cut.nonce !== nonce);
+  // wait asks for it too. No wait knows of what a program sent itself: the node is asked as before.
+  // What was cut at the nonce of an authorization of this one may wait there: that nonce is used
+  // only once this one is mined.
+  const over = counter.cut.filter((cut) => cut.nonce === nonce && sent.hash !== undefined);
+  counter.cut = counter.cut.filter((cut) => !over.includes(cut));
   const had = counter.sent.get(nonce)?.count ?? 1;
   const all = once([...over, ...lateAt(counter, nonce), ...before]);
   counter.sent.set(nonce, { ...sent, count, before: all });
@@ -903,6 +912,6 @@ export const gaps = (counter: Counter): Effect.Effect<ReadonlyArray<number>, Err
 /** Takes one nonce among those given back. `false` when a send took it first. */
 export const claim = (counter: Counter, nonce: number): boolean => {
   const isHole = dropHole(counter, nonce);
-  if (isHole) counter.handed.set(nonce, false);
+  if (isHole) counter.handed.set(nonce, "nothing");
   return isHole;
 };

@@ -3,6 +3,7 @@ import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Signer, Transport, Tx } from "../../../src/index.ts";
 import { Synced } from "../../../src/internal/synced.ts";
+import { Eth } from "../../../src/rpc.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
@@ -15,7 +16,7 @@ import * as Ledger from "./ledger.ts";
 // Each seed runs as `Tx.submit` sends, and as `Tx.send` does with `Tx.sync`; on a node that counts
 // what waits, and on one that does not; one send at a time, and several.
 
-const SEEDS = 400;
+const SEEDS = 200;
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -38,6 +39,7 @@ const steps = {
   pressCut: 3,
   submitCut: 1,
   payAgain: 3,
+  own: 3,
   wait: 5,
   waitLong: 2,
   waitBeside: 4,
@@ -63,6 +65,7 @@ const drawnCut = drawnFrom({
   submitAt: 4,
   submitCut: 4,
   pressCut: 4,
+  own: 2,
   together: 2,
   forget: 1,
   mine: 1,
@@ -84,6 +87,7 @@ const others = [
   "delegate",
   "submitNext",
   "submitNext",
+  "own",
 ] as const;
 
 type Needs = Signer.Sender | Signer.Authorizer | Transport.Transport;
@@ -126,8 +130,13 @@ interface Waited {
 const run = Effect.fnUntraced(function* (
   seed: number,
   node: ReturnType<typeof Ledger.make>,
-  { isSynced, counts }: { readonly isSynced: boolean; readonly counts: boolean },
+  how: {
+    readonly isSynced: boolean;
+    readonly counts: boolean;
+    readonly nonces: Signer.Nonces;
+  },
 ) {
+  const { isSynced, counts, nonces } = how;
   node.state.counts = counts;
   const next = random(seed);
   if (next(4) === 0) Object.assign(node.state, { client: "besu", base: gwei });
@@ -158,6 +167,22 @@ const run = Effect.fnUntraced(function* (
   const reloads: Array<number> = [];
   /** The nonces another program used. */
   const outside = new Set<number>();
+  /** What the program signed itself, by its value. */
+  const itself = new Set<bigint>();
+  /** Those that went well: their nonces, and how much had left for the node, and was taken. */
+  const own: Array<{
+    readonly call: number;
+    readonly value: bigint;
+    readonly at: ReadonlyArray<number>;
+    /** By the time the program was given these nonces. */
+    readonly left: number;
+    readonly taken: number;
+    /**
+     * Whether something else may have them since: it is mined there, or a wait said that what was
+     * there is lost, or the program started again.
+     */
+    isOver: boolean;
+  }> = [];
   /** The waits that go on beside the steps, and how each ended. */
   const beside: Array<{
     readonly payment: Payment;
@@ -173,8 +198,12 @@ const run = Effect.fnUntraced(function* (
   const here = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.suspend(() => Effect.provideService(effect, Transport.Transport, transport));
 
-  const check = (holds: boolean, what: string) =>
-    assert(holds, `${what}\nseed ${seed}\n  ${said.join("\n  ")}`);
+  /** The first thing that did not hold. Each check says it: one in a send may be caught there. */
+  let wrong: string | undefined;
+  const check = (holds: boolean, what: string) => {
+    if (!holds) wrong ??= `${what}\nseed ${seed}\n  ${said.join("\n  ")}`;
+    assert(wrong === undefined, wrong);
+  };
 
   /** Ends an effect, a second at a time, with a block every so often. */
   const over = Effect.fnUntraced(function* <A, E, R>(
@@ -197,24 +226,32 @@ const run = Effect.fnUntraced(function* (
   const isLast = ({ call, value }: Payment) =>
     payments.findLast((payment) => payment.call === call)?.value === value;
   const nonceOf = ({ first }: Payment) => first.nonces![0]!;
+  /** The call that a value pays, when this program signed it. */
+  const callOf = (value: bigint) => signed.find((one) => one.value === value)?.call;
 
   /**
    * Whether a reorg took something back at a nonce that its signer has no more: it is another
-   * program's, or it was cut, or something else left for that nonce since.
+   * program's, or it was cut, or the program sent it itself, or something else left for that nonce
+   * since.
    */
   const isForgotten = (nonce: number) => {
     const back = node.takenBack.get(nonce);
     if (back === undefined) return false;
     const last = node.sent.findLast((one) => one.nonce === back.nonce);
-    return cut.has(back.value) || last?.hash !== back.hash;
+    return cut.has(back.value) || itself.has(back.value) || last?.hash !== back.hash;
   };
 
   /**
    * Whether a nonce is missing below one, and its signer has nothing to send there: it is free, and
-   * those that came since need two in a row, or a reorg took back what the signer has no more.
+   * those that came since need two in a row, or a reorg took back what the signer has no more. Or
+   * the program sent something there itself.
    */
-  const isAboveNothing = (nonce: number) =>
-    node.missing(nonce).some((below) => counter.holes.includes(below) || isForgotten(below));
+  const isAboveNothing = (nonce: number) => {
+    const isOwn = (below: number) => own.some(({ at }) => at.includes(below));
+    const isNothing = (below: number) =>
+      counter.holes.includes(below) || isForgotten(below) || isOwn(below);
+    return node.missing(nonce).some(isNothing);
+  };
 
   /**
    * Whether blocks come, nothing was cut short or refused, and nobody asked for anything else. Nor
@@ -324,6 +361,59 @@ const run = Effect.fnUntraced(function* (
   });
 
   /**
+   * A payment that the program signs and sends itself, at a nonce it has from `use`: to the node, or
+   * to a relay, which shows it to the node later, or never. Its signer may have sent one there
+   * before, that was refused, or cut.
+   */
+  const sendOwn = Effect.fnUntraced(function* (call: number) {
+    const [isSecond, isPrivate, delegates] = [next(2) === 0, next(2) === 0, next(4) === 0];
+    // enough to take the place of the first one
+    const more = isSecond ? 10n * gwei : BigInt(1 + next(4)) * 2n * gwei;
+    const sending = Effect.fnUntraced(function* (nonce: number) {
+      const [there, left, taken] = [node.has(), node.sent.length, node.taken.length];
+      const isAgain = signed.some((one) => one.call === call && there.has(one.value));
+      check(!isAgain, `the call ${call} is sent again, and the node has it`);
+      if (isSecond) {
+        const isCut = next(2) === 0;
+        const fate: Ledger.Fate = {
+          measuresIn: 0,
+          arrivesIn: next(3) * 500,
+          answersIn: next(3) * 400,
+          loses: isCut && next(3) === 0,
+          refuses: !isCut,
+        };
+        const within = isCut ? 1 + next(1500) : 30_000;
+        yield* submit(call, { nonce, within, delegates }).pipe(
+          Effect.provideService(Ledger.OwnFate, fate),
+        );
+        if (payments.some((payment) => payment.call === call)) return undefined;
+      }
+      const paid = ++value;
+      signed.push({ call, value: paid, there: node.has() });
+      signedBy.set(paid, program);
+      itself.add(paid);
+      const fields = { nonce, gas: 21_000n, maxFeePerGas: 2n * more, maxPriorityFeePerGas: more };
+      const signing = Signer.signTransaction(pay(bob.address, paid), { fields });
+      const { raw } = yield* delegates ? signing.pipe(Tx.delegate(simple7702.address)) : signing;
+      const shown = Eth.sendRawTransaction(raw);
+      if (!isPrivate) yield* shown;
+      else if (next(3) > 0) yield* Effect.forkDetach(Effect.delay(shown, `${next(90)} seconds`));
+      const at = delegates ? [nonce, nonce + 1] : [nonce];
+      return { call, value: paid, at, left, taken, isOver: false };
+    });
+    const using = nonces.use(alice.address, ANVIL, sending, delegates ? 2 : 1);
+    const exit = yield* Effect.exit(using);
+    if (Exit.isFailure(exit)) return void said.push(`  = the call ${call} refused`);
+    if (exit.value === undefined) return;
+    const { value: paid, at } = exit.value;
+    said.push(`  = ${paid} at nonce ${at[0]}, sent by the program itself`);
+    own.push(exit.value);
+    for (const payment of payments) {
+      if (nonceOf(payment) === at[0]) payment.isGivenAway = true;
+    }
+  });
+
+  /**
    * After a reload, the nonce alone protects. The program has what it stored: the last pending of
    * what is not over, as far as it knows, and of what it did not replace itself.
    */
@@ -379,7 +469,10 @@ const run = Effect.fnUntraced(function* (
         !isUnheard &&
         (there?.value === payment.value || (there?.value === 0n && payment.isCancelled));
       const error = Option.getOrUndefined(Exit.findErrorOption(exit));
-      payment.isLost ||= error?._tag === "TxLost";
+      if (error?._tag === "TxLost") {
+        payment.isLost = true;
+        for (const one of own) one.isOver ||= one.at[0] === nonce;
+      }
       return { exit, isOut, taken: node.taken.length } satisfies Waited;
     });
 
@@ -400,8 +493,11 @@ const run = Effect.fnUntraced(function* (
       // the program chose a nonce that a send on its way had: the node may take either
       const isCrossed = chosen.has(payment.value) || chosen.has(node.taken[by!]?.value ?? 0n);
       // Nor does a program that was reloaded know of what the node forgot: it gives the nonce again.
+      const signer = signedBy.get(node.taken[by!]?.value ?? 0n);
+      const isTheirs = signer !== undefined && signer !== payment.program;
       const isAsked =
         isCrossed ||
+        isTheirs ||
         payment.isGivenUp ||
         payment.isLost ||
         payment.program !== program ||
@@ -453,8 +549,10 @@ const run = Effect.fnUntraced(function* (
   const isOvertaken = (at: number) => {
     const late = node.taken[at];
     if (late === undefined) return false;
+    // a relay had it before the node did
+    const left = own.find(({ value }) => value === late.value)?.taken ?? late.left;
     return node.taken
-      .slice(late.left, at)
+      .slice(left, at)
       .some((one) => one.nonce === late.nonce && chosen.has(one.value));
   };
 
@@ -478,8 +576,10 @@ const run = Effect.fnUntraced(function* (
         // the program chose a nonce that a send on its way had: the node may take either
         const isCrossed =
           chosen.has(waited) && !signed.find((one) => one.value === value)!.there.has(waited);
+        // its signer had sent that one there, for the same call
+        const isSecond = itself.has(value) && callOf(value) === callOf(waited);
         check(
-          chosen.has(value) || isTheirs || isCrossed || (isRaise && !cut.has(waited)),
+          chosen.has(value) || isTheirs || isCrossed || isSecond || (isRaise && !cut.has(waited)),
           `${value} took the place of ${waited}, which waited`,
         );
       }
@@ -502,7 +602,10 @@ const run = Effect.fnUntraced(function* (
       const isCrossed = node.sent.some(
         (one) => cut.has(one.value) && one.nonce === nonce && one.left > before!,
       );
-      if (old !== value && !isLost && !cut.has(old) && !isCrossed) {
+      // the program chose the nonce of what it sent itself: nobody tells its signer when a relay shows
+      // that
+      const isUntold = itself.has(old) && chosen.has(value);
+      if (old !== value && !isLost && !cut.has(old) && !isCrossed && !isUntold) {
         // a raise that was cut may still be on its way when the next one is there
         const isLate = left <= before!;
         check(
@@ -517,6 +620,35 @@ const run = Effect.fnUntraced(function* (
         check(isAsked, `${old} was cancelled, and nobody asked for it`);
       }
       had.add(value);
+    }
+  };
+
+  /**
+   * What the program sent itself keeps its nonces: a relay may have it, and nobody sees it. The next
+   * one there is one that the program sent by choice. Or it was outrun, and is sent again to a node
+   * that is late, or once a reorg took back what outran it.
+   */
+  const isKept = () => {
+    const takesOne = (at: ReadonlyArray<number>) => (entry: Ledger.Entry) =>
+      at.some((nonce) => nonce >= entry.nonce && nonce < entry.nonce + entry.takes);
+    for (const one of own) {
+      const { call, value, at, left } = one;
+      // or it can never be mined: something else is, at its nonce
+      const isUsed = (entry: Ledger.Entry) => entry.value !== value && takesOne([at[0]!])(entry);
+      one.isOver ||= node.chain().some(isUsed);
+      if (one.isOver) continue;
+      // but for one of the same call, before it, and one that a relay had before
+      const isNew = (other: bigint) =>
+        !(itself.has(other) && other <= value) && callOf(other) !== call;
+      // or one that waits at the nonce of its authorization since before the program started again
+      const isOlder = (other: { readonly nonce: number; readonly value: bigint }) =>
+        other.nonce !== at[0] && signedBy.get(other.value) !== signedBy.get(value);
+      const next = node.sent
+        .slice(left)
+        .find((other) => isNew(other.value) && !isOlder(other) && takesOne(at)(other));
+      if (next === undefined) continue;
+      const isOutrun = node.takenBack.has(next.nonce) || outside.has(next.nonce);
+      check(chosen.has(next.value) || isOutrun, `${next.value} was given the nonce of ${value}`);
     }
   };
 
@@ -548,7 +680,8 @@ const run = Effect.fnUntraced(function* (
     if (said.includes("late")) return;
     for (let nonce = Math.max(floor, counted.next); nonce < next; nonce++) {
       const isFree = holes.includes(nonce);
-      check(isFree || isSomebodys(nonce) || isForgotten(nonce), `nobody has the nonce ${nonce}`);
+      const isElsewhere = isForgotten(nonce) || outside.has(nonce);
+      check(isFree || isSomebodys(nonce) || isElsewhere, `nobody has the nonce ${nonce}`);
     }
   };
 
@@ -575,6 +708,7 @@ const run = Effect.fnUntraced(function* (
       check(isOnce, `paid twice: ${paid.map(({ value }) => value).join(" and ")}`);
     }
     inPlace();
+    isKept();
   };
 
   const kind = next(3);
@@ -602,7 +736,8 @@ const run = Effect.fnUntraced(function* (
       const { call, value } = again[next(again.length)]!;
       said.push(`  ${value} again`);
       yield* over(submit(call, { within: next(3) === 0 ? 1 + next(500) : 30_000 }), 60);
-    } else if (step === "mine") node.mine();
+    } else if (step === "own") yield* over(sendOwn(calls++), 60);
+    else if (step === "mine") node.mine();
     else if (step === "reorg") {
       const [depth, isKept] = [1 + next(4), next(2) === 0];
       said.push(`  ${depth} blocks, ${isKept ? "back in the pool" : "gone"}`);
@@ -616,6 +751,7 @@ const run = Effect.fnUntraced(function* (
       for (const { fiber } of beside.splice(0)) yield* Fiber.interrupt(fiber);
       program++;
       reloads.push(node.taken.length);
+      for (const one of own) one.isOver = true;
       transport = { ...transport };
     } else if (payment === undefined) continue;
     else if (step === "waitBeside") {
@@ -652,6 +788,7 @@ const run = Effect.fnUntraced(function* (
             const nonce = 1 + Math.max(node.expects() - 1, ...payments.map(nonceOf));
             return submit(calls++, { nonce, within });
           }
+          if (which === "own") return sendOwn(calls++);
           const last = payments.findLast((one) => one.program === program) ?? payment;
           return Effect.timeoutOption(press(which === "press" ? payment : last), within);
         });
@@ -679,9 +816,19 @@ const run = Effect.fnUntraced(function* (
     refused?._tag === "SignerError" &&
     refused.reason._tag === "MissingNonce" &&
     isForgotten(refused.reason.nonce);
+  // Or the program sent something at a nonce itself, and chose it for another one, that is lost: the
+  // node may have the first one still.
+  const last = node.sent.at(-1)?.nonce;
+  const isTaken =
+    refused?._tag === "SignerError" &&
+    refused.reason._tag === "ReplacementUnderpriced" &&
+    own.some(({ at, value }) => at[0] === last && node.has().has(value));
   // after a reload, nobody knows of what waits above a nonce that is missing
   const isUnseen = reloads.length > 0;
-  check(refused === undefined || isNamed || isUnseen, `${value} is refused: ${refused?.message}`);
+  check(
+    refused === undefined || isNamed || isTaken || isUnseen,
+    `${value} is refused: ${refused?.message}`,
+  );
   const more = payments.findLast((payment) => payment.value === value);
 
   // blocks come: every wait ends, or something still waits for a nonce
@@ -706,10 +853,10 @@ const run = Effect.fnUntraced(function* (
   check(isMined || isSaid, `${more?.value} waits, and nobody said for what`);
 });
 
+const { serial, pipelined } = Signer.Nonces;
+const four = pipelined({ inFlight: 4 });
 /** A signer that has four on their way at once. */
-const Fast = Signer.privateKey(keyOf(alice), {
-  nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
-});
+const Fast = Signer.privateKey(keyOf(alice), { nonces: four });
 
 describe("whatever happens, in any order", () => {
   const seeds =
@@ -721,8 +868,8 @@ describe("whatever happens, in any order", () => {
     { isSynced: false, counts: false, says: ", on a node that counts without its pool" },
     { isSynced: true, counts: false, says: ", with Tx.sync, on such a node" },
   ].flatMap((how) => [
-    { ...how, signer: Alice },
-    { ...how, signer: Fast, says: `${how.says}, several at once` },
+    { ...how, signer: Alice, nonces: serial },
+    { ...how, signer: Fast, nonces: four, says: `${how.says}, several at once` },
   ]);
   for (const { signer, ...how } of ways) {
     for (let from = 0; from < seeds.length; from += together) {

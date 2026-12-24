@@ -131,18 +131,27 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
     ) {
       const counter = yield* Counter.of(account, chainId);
       const flight = flightOf(counter);
-      const once = attempt(counter, count, (nonce) =>
+      const sending = (nonce: number) =>
         gap === "fill"
           ? Effect.provideService(send(nonce), Held, fill(counter, chainId, nonce))
-          : send(nonce),
+          : send(nonce);
+      /** Whether this signer sent nothing at its nonce, by the time `send` failed. */
+      let isUnsent = false;
+      const once = attempt(counter, count, (nonce) =>
+        Effect.tapError(sending(nonce), () =>
+          Effect.sync(() => {
+            isUnsent = Counter.isUnsent(counter, nonce);
+          }),
+        ),
       );
       const exit = yield* Effect.acquireUseRelease(
         Effect.sync(() => flight.asked++),
         () =>
           once.pipe(
-            // The account was used elsewhere: once more, from the node's count.
+            // The account was used elsewhere: once more, from the node's count. Unless this signer sent
+            // something there, and `send` went on with bytes of its own: that may be what is mined.
             Effect.catchIf(
-              (error) => Refusals.of(error) === "nonceTooLow",
+              (error) => isUnsent && Refusals.of(error) === "nonceTooLow",
               () => once,
             ),
             Semaphore.withPermit(flight.permits),

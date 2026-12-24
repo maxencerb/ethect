@@ -140,6 +140,7 @@ beside the fees of each send, and while a [`Tx.wait`](/reference/tx/wait/) runs.
 | a transaction it sent | sends the same bytes again | sees one line in the log, at the debug level |
 | a transaction it sent, which the node refuses now | sends nothing behind it | sees the send fail with [the refusal](#refused-now) |
 | a transaction that ended in a `Tx.Lost` | never sends it again, nor a raise of it | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
+| a transaction your program [sent itself](#a-transaction-you-send-yourself), below something the signer sent | sends nothing there | sees a warning after a minute, and no failure: a relay may have it |
 | nothing it sent, below something it sent | sends nothing | sees the send fail with [`MissingNonce`](#a-missing-nonce) |
 
 The bytes are in memory, and what is mined is kept 64 nonces deep: a program that restarted has
@@ -172,9 +173,10 @@ it, or you set a nonce too high. Send something at it, as
 When another program on the same key sent the missing one, ask that program first: it may be about
 to send it again.
 
-It is a warning in the log, and no failure, in three cases: you set the nonce of the send
-yourself, [a strategy of your own](#use) hands them out, or the nonce is known to be used and the
-node is behind.
+It is a warning in the log, and no failure, in four cases: you set the nonce of the send
+yourself, [a strategy of your own](#use) hands them out, your program
+[sent something there itself](#a-transaction-you-send-yourself), or the nonce is known to be used
+and the node is behind.
 
 ## serial
 
@@ -357,6 +359,56 @@ two built-in ones do what [the table above](#what-the-node-answered) says.
 
 Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
 again all the same, and a missing nonce is a warning in the log, never a failure.
+
+### A transaction you send yourself
+
+Your program can call `use` of a built-in strategy too, to sign at the next nonce and send the bytes
+on its own.
+
+```ts {21-29}
+import { Effect } from "effect";
+import {
+  type Address,
+  type Call,
+  type Hex,
+  Signer,
+  type Transport,
+} from "@ethect/core";
+
+/**
+ * Yours: asks a block builder for a place
+ * in its next block. Fails when it says no.
+ */
+declare const propose: (raw: Hex.Hex) => Effect.Effect<void, Transport.Error>;
+
+const throughBuilder = (
+  call: Call.Call<unknown>,
+  me: Address.Address,
+  chainId: number,
+) =>
+  Signer.Nonces.serial.use(me, chainId, (nonce) =>
+    Effect.gen(function* () {
+      const { raw, hash } = yield* Signer.signTransaction(call, {
+        fields: { nonce },
+      });
+      yield* propose(raw);
+      return hash;
+    }),
+  );
+```
+
+How `send` ends says what becomes of the nonce:
+
+| `send` | The nonce |
+| --- | --- |
+| ends well | is used, by what the signer sent there or by what you sent yourself. The next send takes the one after it, also when the node has nothing there: a relay may have it |
+| fails | is given back: the next send takes it. Not when the signer sent something there that the node took |
+| fails with "nonce too low" | was used elsewhere: `send` runs once more, with the next one. Not when the signer sent something there: that may be what was mined, and a second run could pay again |
+
+- **When nothing was sent, `send` has to fail.** If it catches a refusal and ends well, the nonce stays
+  empty and what is sent after it waits. The log says so after a minute, and names the nonce.
+- **To send through a relay, use a [`Tx.Broadcast`](/reference/tx/broadcast/).** The signer then keeps
+  the nonces, and a wait knows the transaction.
 
 ## LocalOptions
 
