@@ -63,6 +63,34 @@ both given by `Script`: a [`Signer`](/reference/signer/) that signs, and a
 `Redacted` values, so neither can end up in a log or in an error. `Effect.gen` and `yield*` are
 the `async` and `await` of [Effect](/guides/effect-essentials/).
 
+## The key Foundry already keeps
+
+`cast wallet import deployer --interactive` puts a key in a file that a password opens. A script
+can take it from there, and no key is in the environment. [`Keystore.decrypt`](/reference/keystore/#decrypt)
+opens the file, and Effect reads it and asks for the password.
+
+```ts title="deployer.ts" {13-14}
+import { NodeServices } from "@effect/platform-node";
+import { Config, Effect, FileSystem, Layer } from "effect";
+import { Prompt } from "effect/cli";
+import { Keystore, Signer } from "@ethect/core";
+
+// In place of `Signer.privateKey(key)` with a key of the environment.
+export const Deployer = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* Config.String("HOME");
+    const file = yield* fs.readFileString(`${home}/.foundry/keystores/deployer`);
+    const password = yield* Prompt.run(Prompt.Password({ message: "Password of deployer" }));
+    const key = yield* Keystore.decrypt(file, password);
+    return Signer.privateKey(key);
+  }),
+).pipe(Layer.provide(NodeServices.layer));
+```
+
+A file of geth or of ethers opens the same way. A wrong password fails the layer with
+`KeystoreError`, before anything is sent: its `reason` is `"WrongPassword"`.
+
 ## Under the hood
 
 With a local key, the script makes nine requests on the path shown here, including the

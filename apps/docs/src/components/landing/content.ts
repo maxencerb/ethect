@@ -190,7 +190,7 @@ export const landingMarkdown: Record<string, () => string[]> = {
     ]),
   ],
   Entries: () => [
-    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (Keccak-256). Peer dependency: \`${peers.join(", ")}\`.`,
+    `Direct dependencies: \`${dependencies[0]}\` (secp256k1 signatures), \`${dependencies[1]}\` (hashes). Peer dependency: \`${peers.join(", ")}\`.`,
     "",
     ...entries.map(
       (entry) =>

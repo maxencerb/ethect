@@ -44,6 +44,11 @@ import { Signing } from "@ethect/core";
 Signing.privateKey(process.env["PRIVATE_KEY"] ?? "");
 ```
 
+### A key in an encrypted file
+
+[`Keystore.decrypt`](/reference/keystore/) gives the key of a file of Foundry, geth or ethers, as
+this function takes it.
+
 ### A key that sends as well
 
 A program that signs and sends builds its signer with

@@ -111,6 +111,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | viem | ethect | What differs |
 | --- | --- | --- |
 | `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
+| none: ox has `Keystore` | [`Keystore.decrypt(file, password)`](/reference/keystore/#decrypt) | The files of geth, Foundry and ethers. The key it gives goes to `Signer.privateKey` |
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
