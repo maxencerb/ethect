@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { sidecarsToVersionedHashes, toBlobSidecars } from "viem";
+import * as Bytes from "../../src/crypto/bytes.ts";
 import { Blob, type Hash, Hex, Transaction } from "../../src/index.ts";
 import { blobOf, first, library, Recorded, second, sidecarOf } from "../fixtures/blobs.ts";
+import { listOf, nested } from "../harness/nested.ts";
 import { alice } from "../signer/local/kit.ts";
 import { sign } from "viem/accounts";
 
@@ -323,23 +325,11 @@ describe("the bytes a node takes", () => {
 
   it.effect("are refused when their lists nest deeper than a stack goes", () =>
     Effect.gen(function* () {
-      /** A list of what was written, whose size is said in two bytes. */
-      const list = (...items: ReadonlyArray<Uint8Array>) => {
-        const size = items.reduce((sum, { length }) => sum + length, 0);
-        return [Uint8Array.of(0xf9, size >> 8, size & 0xff), ...items];
-      };
-      const joined = (parts: ReadonlyArray<Uint8Array>) =>
-        Uint8Array.from(parts.flatMap((part) => [...part]));
-      const [levels, held] = [10_000, 256];
-      // the innermost holds 256 bytes, so that each level takes the same three
-      const heads = Array.from({ length: levels }, (_, level) => {
-        const size = held + 3 * (levels - 1 - level);
-        return Uint8Array.of(0xf9, size >> 8, size & 0xff);
-      });
-      const deep = joined([...heads, new Uint8Array(held)]);
-      const none = Uint8Array.of(0xc0);
+      const deep = nested(10_000);
+      const none = listOf();
+      const envelope = Uint8Array.of(3);
       const raw = Hex.fromBytes(
-        joined([Uint8Array.of(3), ...list(deep, Uint8Array.of(1), none, none, none)]),
+        Bytes.concat([envelope, listOf(deep, Uint8Array.of(1), none, none, none)]),
       );
       const result = Blob.detachResult(raw);
       const errors = [
@@ -348,11 +338,13 @@ describe("the bytes a node takes", () => {
       ];
       for (const error of errors) {
         assert.strictEqual(error?.reason, "InvalidBytes");
-        assert.include(error?.message, "their lists nest more than 4 deep");
+        assert.include(error?.message, "is a list 65 deep, and 64 is the most");
       }
       // a signer of one's own gives a sidecar the bytes it signed
-      const attached = (yield* sidecarOf(first)).attach(joined([Uint8Array.of(3), deep]));
-      assert.isTrue(Result.isFailure(attached));
+      const attached = (yield* sidecarOf(first)).attach(Bytes.concat([envelope, deep]));
+      assert(Result.isFailure(attached));
+      assert.strictEqual(attached.failure.reason, "InvalidSidecar");
+      assert.include(attached.failure.message, "is a list 65 deep, and 64 is the most");
     }),
   );
 });
