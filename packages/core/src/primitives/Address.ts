@@ -17,6 +17,7 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Brand, Data, Effect, Result, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
+import { quoted } from "../internal/quoted.ts";
 import type * as Hex from "./Hex.ts";
 
 /** A validated, lowercase, `0x`-prefixed 20-byte address. */
@@ -77,7 +78,7 @@ const read = (value: unknown): string | Refused => {
     };
   }
   if (!ADDRESS_REGEXP.test(value)) {
-    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${value}` };
+    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${quoted(value)}` };
   }
   const lower = value.toLowerCase();
   // lowercase and capitals carry no checksum; mixed case is one, and has to hold
