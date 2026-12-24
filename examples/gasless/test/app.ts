@@ -4,7 +4,7 @@ import type { BrowserContext, CDPSession, Page } from "playwright";
 import { Address, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
 import { Addresses, Devnet } from "@ethect/examples-devnet";
-import { appTest, expect } from "@ethect/examples-devnet/browser";
+import { appTest, expect, newContext } from "@ethect/examples-devnet/browser";
 import { gasless } from "../contracts/deploy.ts";
 import { server } from "../dev/server.ts";
 
@@ -70,7 +70,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
     laptop: await device(app.page.context(), app.page),
     /** Another device of theirs, that knows nothing of the first. */
     another: async () => {
-      const context = await browser.newContext();
+      const context = await newContext(browser);
       others.push(context);
       return device(context, await context.newPage());
     },

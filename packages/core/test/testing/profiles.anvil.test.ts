@@ -581,7 +581,9 @@ anvil("TestWallet like each of them: a transaction for another chain", (it) => {
       const from = Address.checksum(alice);
       const before = yield* Eth.getBalance(bob);
       yield* ask(wallet, "eth_sendTransaction", [{ from, to: bob, value: "0x1", chainId: "0x1" }]);
-      assert.strictEqual((yield* Eth.getBalance(bob)) - before, 1n);
+      // the hash a Safe gives is no transaction's: what it did is what there is to wait for
+      const after = yield* Effect.repeat(Eth.getBalance(bob), { until: (held) => held !== before });
+      assert.strictEqual(after - before, 1n);
     }),
   );
 
@@ -620,7 +622,9 @@ anvil("TestWallet like Safe", (it) => {
       ] as const) {
         assert.match(hash, /^0x[0-9a-f]{64}$/);
         assert.isNull(yield* Eth.getTransactionByHash(hash));
-        const status = (yield* ask(wallet, "wallet_getCallsStatus", [hash])) as {
+        const status = (yield* Effect.repeat(ask(wallet, "wallet_getCallsStatus", [hash]), {
+          until: (answer) => (answer as { readonly status: number }).status !== 100,
+        })) as {
           readonly id: Hash.Hash;
           readonly status: number;
           readonly chainId: string;

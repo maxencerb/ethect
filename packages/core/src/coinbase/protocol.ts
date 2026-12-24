@@ -27,7 +27,7 @@ import type { Sealed } from "./sealing.ts";
  * The name the page gives as that of its SDK: in the address of the popup, and once it is
  * loaded. The wallet counts by it, and shows it to nobody.
  */
-const SDK_NAME = "other";
+const SDK_NAME = "ethect";
 
 /** The release whose messages these are. The popup wants one to be named. */
 export const SDK_VERSION = "2.6.0";

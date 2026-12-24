@@ -1,5 +1,12 @@
 import { Context, Effect, Layer, ManagedRuntime, Scope } from "effect";
-import { type Browser, chromium, type Page, type Route } from "playwright";
+import {
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  chromium,
+  type Page,
+  type Route,
+} from "playwright";
 import { expect as baseExpect } from "playwright/test";
 import { createServer } from "vite-plus";
 import { test as base } from "vite-plus/test";
@@ -18,6 +25,19 @@ export const expect = baseExpect.configure({
 
 /** The node of a page under test. */
 const NODE = "http://127.0.0.1:8545/";
+
+/**
+ * A browser profile of its own, as another device has. The first page of a Vite that just started is
+ * the slowest thing a test waits for, on a machine that runs other apps beside it: it has a minute.
+ */
+export const newContext = async (
+  browser: Browser,
+  options?: BrowserContextOptions,
+): Promise<BrowserContext> => {
+  const context = await browser.newContext(options);
+  context.setDefaultNavigationTimeout(60_000);
+  return context;
+};
 
 /**
  * `test` for the page of a folder: `test("shows …", async ({ page }) => { … })`. Vite and Chromium
@@ -47,7 +67,7 @@ export const pageTest = (root: string) =>
       return browser;
     })
     .extend("page", async ({ server, browser }, { onCleanup }): Promise<Page> => {
-      const context = await browser.newContext({ baseURL: server });
+      const context = await newContext(browser, { baseURL: server });
       const uncaught: Array<Error> = [];
       onCleanup(async () => {
         await context.close();

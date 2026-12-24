@@ -567,7 +567,7 @@ anvil("an estimate with Tx.delegate around it", (it) => {
       const set = { to: alice.address, data: Probe.set(7n) } as const;
       const calls = [set, { to: alice.address, data: Probe.set(8n) }] as const;
       const { fields } = yield* Tx.estimate(calls, options).pipe(Tx.delegate(probe));
-      const pending = yield* Tx.submit(calls).pipe(Tx.delegate(probe));
+      const pending = yield* Tx.submit(calls).pipe(Tx.delegate(probe), oneByOne);
       const sent = pending._tag === "Transactions" ? pending.fields! : [];
       assert.deepStrictEqual(
         fields.map(({ gas }) => gas),

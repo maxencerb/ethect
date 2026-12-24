@@ -15,7 +15,7 @@ permissions:
 env:
   FOUNDRY_VERSION: v1.9.0 # pinned: the tests run against this anvil
 
-# Jobs side by side, a few minutes each on a runner with two cores. `test` and `checks` together
+# Jobs side by side, a few minutes each on a runner with four cores. `test` and `checks` together
 # run what `vp run ready` runs, and `examples` what `vp run examples` runs.
 jobs:
   test:
@@ -91,12 +91,12 @@ jobs:
         continue-on-error: true
 
   # The apps of `examples/`, as a person uses them: in a browser, on anvils. The tests ask nothing of
-  # the network. The apps are tested beside each other, and a page is never skipped: without Chromium
-  # the job fails.
+  # the network. Two apps are tested at once, and no more: the machine has four cores, and each app has
+  # up to four pages open. A page is never skipped: without Chromium the job fails.
   examples:
     name: Examples
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -113,3 +113,5 @@ jobs:
         working-directory: examples/devnet
       - name: Build the package, then type check and test each app
         run: vp run examples
+        env:
+          VP_RUN_CONCURRENCY_LIMIT: 2
