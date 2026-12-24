@@ -12,7 +12,8 @@
  *                       → that SignerError. "UnknownBatch", a wallet that does not know it:
  *                       at once, since that one never will
  *   included            its hashes are waited for on the node, for the receipts and the depth:
- *                       the signer is asked no more
+ *                       the signer is asked no more. It says which logs are of these calls,
+ *                       when others share the transaction: the receipt has those alone
  *                       none named: asked again at the heads. At 3 in a row → SignerError
  *   reverted            the same, then TxReverted: of the call the signer names, if it names
  *                       one, and with the reason it gives. It gives none → wait/reason.ts
@@ -159,10 +160,16 @@ const ofHandle = Effect.fnUntraced(function* (
       message: `The signer says the calls of ${handle.id} are in a block, and names no transaction: there is no receipt to read`,
     });
   }
-  const receipts = yield* follow(
+  const mined = yield* follow(
     outcome.hashes.map((hash) => followed(hash)),
     confirmations,
   );
+  const { logs } = outcome;
+  // The logs of others in the same transaction are not those of these calls.
+  const receipts =
+    logs === undefined
+      ? mined
+      : mined.map((receipt) => ({ ...receipt, logs: receipt.logs.slice(logs.from, logs.to) }));
   // Its transactions are not one per call: which call reverted is the signer's to say.
   const { call, data } = outcome._tag === "reverted" ? outcome : {};
   // A signer that says what it reverted with is believed, and nothing is run again.

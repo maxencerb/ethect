@@ -161,10 +161,10 @@ export interface Transactions {
   readonly atomic?: true;
 }
 
-/** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
+/** An id only the signer can resolve: a batch of a wallet, the operation of a smart account. */
 export interface Handle {
   readonly _tag: "Handle";
-  readonly kind: "eip5792" | (string & {});
+  readonly kind: "eip5792" | "erc4337" | (string & {});
   readonly id: string;
   readonly from: Address.Address;
   readonly chainId: number;
@@ -177,15 +177,25 @@ export declare namespace Handle {
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
    * reverted with, without what the code that ran the batch puts around it: `"0x"` for a revert
    * with no data. What is not known is absent.
+   *
+   * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
+   * a transaction with those of others, as in the bundle of a smart account: from the index
+   * `from` among the logs of that transaction, up to and without `to`. `Tx.wait` gives the
+   * receipt with those alone.
    */
   type Status =
     | { readonly _tag: "pending" }
-    | { readonly _tag: "included"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | {
+        readonly _tag: "included";
+        readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly logs?: { readonly from: number; readonly to: number };
+      }
     | {
         readonly _tag: "reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
+        readonly logs?: { readonly from: number; readonly to: number };
       }
     | { readonly _tag: "dropped" };
 }
