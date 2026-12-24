@@ -121,6 +121,22 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("pays once", (it
     }),
   );
 
+  it.effect("when the node forgets the transaction while it waits", () =>
+    Effect.gen(function* () {
+      const payroll = yield* setUp(PAYROLL);
+      const before = yield* balances;
+      yield* Anvil.setAutomine(false);
+      const run = yield* payroll.accept();
+      yield* run.says("Waiting");
+      yield* Anvil.dropAllTransactions();
+      yield* Effect.forkScoped(
+        Effect.forever(Effect.andThen(Anvil.mine(), Effect.sleep("1 second"))),
+      );
+      assert.strictEqual(yield* run.ended, 0, run.output());
+      yield* paidOnce(before);
+    }),
+  );
+
   it.effect("from two terminals at once", () =>
     Effect.gen(function* () {
       const payroll = yield* setUp(PAYROLL);

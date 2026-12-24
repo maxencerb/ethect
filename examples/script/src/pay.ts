@@ -97,21 +97,27 @@ const settle = Effect.fnUntraced(function* (
     const known = yield* Eth.getTransactionByHash(hash);
     if (known === null && (yield* Eth.getTransactionCount(from, "latest")) <= nonce) {
       return yield* new NotPaid({
-        message: `The node refuses the transaction: ${refused.message}. Nothing was paid. Run the same command to send it again. Or delete ${file} and start again: a new one takes the same nonce, so only one of the two can ever be paid`,
+        message: `The node refuses the transaction: ${refused.message}. Nothing was paid. Run the same command to send it again. If it is always refused, look up ${hash} in an explorer: when it is in no block, delete ${file} and start again`,
       });
     }
   }
   yield* Console.log(
     `Sent as ${hash}\nWaiting for its block. You can stop: the same command goes on.`,
   );
-  const [mined] = yield* Tx.wait({
+  const mined = Tx.wait({
     _tag: "Transactions",
     hashes: [hash],
     nonces: [nonce],
     from,
     chainId,
   });
-  return mined!;
+  // A node can forget what waits. The same bytes again do no harm.
+  const again = Eth.sendRawTransaction(raw).pipe(
+    Effect.ignore,
+    Effect.delay("15 seconds"),
+    Effect.forever,
+  );
+  return (yield* Effect.raceFirst(mined, again))[0]!;
 });
 
 /** Follows a signed payroll to its end, whoever started it, and writes what became of it. */
@@ -120,10 +126,6 @@ export const finish = Effect.fnUntraced(function* (file: string, record: Record)
     new NotPaid({
       message: `${why}. So this payroll paid nobody. Look at the account in an explorer. To start again, wait until that block is final, about 15 minutes, and delete ${file}`,
     });
-  const outrun = ({ replacedBy }: Tx.Lost | Tx.Dropped) =>
-    over(
-      `Another transaction took the place of ${record.hash}: ${replacedBy ?? "the node does not say which"}`,
-    );
   const receipt = yield* settle(file, record).pipe(
     Effect.tapErrorTag("TransportError", ({ message }) => Console.log(`${message}. Trying again…`)),
     Effect.retry({
@@ -133,9 +135,12 @@ export const finish = Effect.fnUntraced(function* (file: string, record: Record)
     }),
     Effect.catchTags({
       TxReverted: ({ message }) => over(message),
-      // There is one transaction for a payroll, and its nonce is used: it will never be in a block.
-      TxDropped: outrun,
-      TxLost: outrun,
+      TxDropped: ({ message }) => over(message),
+      // Its nonce is used, or the node does not keep it. Neither proves that it is in no block.
+      TxLost: () =>
+        new NotPaid({
+          message: `The node no longer has ${record.hash}: it is behind, or another transaction took its place. Run the same command a little later. If it says the same after 15 minutes, look up the hash in an explorer: when it is in no block, this payroll paid nobody, and you can delete ${file} and start again`,
+        }),
       TransportError: ({ message }) =>
         new NotPaid({
           message: `${message}. The payment is signed, and may be in a block already. Run the same command when the node is back: it pays once`,

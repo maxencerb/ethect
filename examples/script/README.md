@@ -51,7 +51,7 @@ ERC-4337 operation the account signed, make it act. The account keeps the code a
 
 Before the transaction leaves, `payroll.csv.paid.json` is on the disk, with the signed bytes. A run that
 finds this file asks for no key and signs nothing. The same bytes can be sent again and again: they have
-one nonce, and are mined once.
+one nonce, and are mined once. While it waits, they are sent again every 15 seconds: a node can forget.
 
 | The run is cut                         | The next one                                                           |
 | -------------------------------------- | ---------------------------------------------------------------------- |
