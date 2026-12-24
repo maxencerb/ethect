@@ -5,6 +5,7 @@ import { RpcError, TransportError } from "../../src/index.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
 import { unsent } from "../../src/signer/unsent.ts";
 import { refusal, refusedToSend } from "../../src/signer/wallet/failures.ts";
+import { lies } from "./lies.ts";
 import { gives, node, over, submission, tagged, wallet } from "./wallet/scripted.ts";
 
 /** The answers of a folder: one folder in it per client or wallet, one file per answer. */
@@ -56,12 +57,16 @@ const answers = answersOf("refusals").map((answer) => {
 
 const said = (code: number, message: string, data?: unknown) =>
   RpcError.fromWire({ code, message, ...(data !== undefined && { data }) });
+const isRefusal = (
+  error: Parameters<typeof Refusals.isRefusal>[0],
+  method = "eth_sendRawTransaction",
+) => Refusals.isRefusal(error, method);
 const refused = (message: string) => Refusals.of(said(-32000, message));
 
 describe("what a node means by refusing a transaction", () => {
   it.each(answers)("$name", ({ error, refusal, reason }) => {
     assert.strictEqual(Refusals.of(error), refusal);
-    assert.isTrue(Refusals.isRefusal(error));
+    assert.isTrue(isRefusal(error));
     const failure = unsent(error);
     assert.strictEqual(failure?.reason, reason);
     if (failure === undefined) return;
@@ -217,10 +222,6 @@ describe("whether an answer says that the transaction was not taken", () => {
     new TransportError.TransportError({ reason: { _tag: reason }, message: reason });
 
   it.each([
-    ["Geth, in words nobody knows", said(-32000, "a sentence nobody knows")],
-    ["the code of a transaction that is refused", said(-32003, "no")],
-    ["Nethermind and Besu", said(-32010, "no")],
-    ["zkSync", said(3, "max fee per pubdata byte is too low")],
     ["it was not read", said(-32700, "no")],
     ["it is no request", said(-32600, "no")],
     ["there is no such method", said(-32601, "timeout is not a method")],
@@ -236,12 +237,41 @@ describe("whether an answer says that the transaction was not taken", () => {
     ["too many requests", http(429)],
     ["a session that ended", http(401)],
     ["a key without the right", http(403)],
-    ["a bundler, whose entry point refuses", said(-32500, "AA21 didn't pay prefund")],
-    ["a bundler, whose paymaster has too little", said(-32508, "no")],
-    ["a bundler, about calls that revert", said(-32521, "no")],
     ["it was never written", lost("Unserializable")],
     ["a revert, whose words are the contract's", said(3, "execution reverted: deadline passed")],
-  ])("it does: %s", (_, error) => assert.isTrue(Refusals.isRefusal(error)));
+    ["words that are known, before those of a loss", said(-32000, "connection: nonce too low")],
+  ])("it does: %s", (_, error) => {
+    assert.isTrue(isRefusal(error));
+    assert.isFalse(Refusals.isUnknown(error));
+  });
+
+  it.each([
+    ["Geth", said(-32000, "a sentence nobody knows")],
+    ["the code of a transaction that is refused", said(-32003, "no")],
+    ["Nethermind and Besu", said(-32010, "no")],
+    ["zkSync", said(3, "max fee per pubdata byte is too low")],
+    ["a word in another", said(-32000, "eofs and disconnections")],
+    ["a number that is no status", said(-32000, "gas 500 is not enough")],
+  ])("in words that nobody knows, it may: %s", (_, error) => {
+    assert.isFalse(isRefusal(error));
+    assert.isTrue(Refusals.isUnknown(error));
+  });
+
+  it.each(lies)("the words of a lost connection are no answer: $code $message", (lie) => {
+    const error = said(lie.code, lie.message);
+    assert.isFalse(isRefusal(error));
+    assert.isFalse(Refusals.isUnknown(error));
+  });
+
+  it("the codes of a bundler are refusals of an operation, and of nothing else", () => {
+    for (const code of [-32500, -32502, -32503, -32504, -32508, -32521]) {
+      const error = said(code, "AA21 didn't pay prefund");
+      assert.isTrue(isRefusal(error, "eth_sendUserOperation"));
+      assert.isFalse(isRefusal(error));
+      assert.isFalse(Refusals.isUnknown(error));
+    }
+    assert.isFalse(isRefusal(said(-32509, "no"), "eth_sendUserOperation"));
+  });
 
   it.each([
     ["the proxy of Optimism, with HTTP 504", said(-32015, "gateway timeout")],
@@ -253,6 +283,8 @@ describe("whether an answer says that the transaction was not taken", () => {
     ["the same, in two", said(-32003, "the request timed out")],
     ["the same, as a name", said(-32000, "ERR_TIMEOUT")],
     ["the server behind it is not there", said(-32000, "service temporarily unavailable")],
+    ["the same, with the code of zkSync", said(3, "502 Bad Gateway")],
+    ["the same, in the error a wallet wraps", said(-32000, "x", { message: "unexpected EOF" })],
     ["an internal error", said(-32603, "Internal error")],
     ["the first code of gateways", said(-32011, "no backends available for method")],
     ["the last one", said(-32020, "mirror node upstream failure")],
@@ -264,10 +296,12 @@ describe("whether an answer says that the transaction was not taken", () => {
     ],
     ["HTTP 502", http(502)],
     ["HTTP 400, of a proxy that read half of it", http(400)],
-    ["a code next to those of a bundler", said(-32509, "no")],
     ["the node was not reached", lost("Unreachable")],
     ["the connection went", lost("ConnectionLost")],
-  ])("it does not: %s", (_, error) => assert.isFalse(Refusals.isRefusal(error)));
+  ])("it does not: %s", (_, error) => {
+    assert.isFalse(isRefusal(error));
+    assert.isFalse(Refusals.isUnknown(error));
+  });
 });
 
 describe("what a wallet wraps", () => {

@@ -59,7 +59,8 @@ it.
 
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for the two failures that are
 over. A wait has no timeout: compose one,
-`Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`.
+`Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`. What a [`Tx.Broadcast`](/reference/tx/broadcast/)
+of yours took needs one: [that wait has no other end](#who-keeps-a-wait-going).
 
 ### What is waited for
 

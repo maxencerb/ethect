@@ -49,6 +49,7 @@ becomes of that nonce.
 | refused it | is given back: the next transaction takes it | the send fails with a [`Signer.Error`](/reference/signer/#failures) that says why, or with the node's `RpcError` when its words are not known |
 | said "nonce too low" | was used elsewhere | the node is asked for the transaction by its hash, for 3 seconds: it may be this one, mined. Then the count is read again, and the send is tried once more |
 | said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
+| refused it in words that nobody knows | is kept | the same bytes are sent again, for 3 seconds. When it says the same to the end, and does not have the transaction, it refused it |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
 | still did not answer, or refused it after a lost answer | is kept | the send gives its hash, for a wait to say what became of it. The count is read again before the next nonce is handed out |
 
@@ -77,20 +78,19 @@ has its own words. They are read in one place, as whole words in any case.
 ### A refusal, or no answer
 
 A gateway answers for a node that said nothing in time, and a node may give up on a request it
-still runs. The transaction may then be on its way. Only this is a refusal:
+still runs. The transaction may then be on its way.
 
-| The answer | Is |
-| --- | --- |
-| words a client refuses with: no funds, a fee too low, too much gas | a refusal, whatever the code |
-| `-32600`, `-32601`, `-32602`, `-32700`, `-32004` | a refusal: no node read the transaction |
-| `5`, `6`, of [`eth_sendRawTransactionSync`](/reference/tx/broadcast/#the-receipt-in-the-same-request) | a refusal: the transaction was not added to the pool |
-| `-32000`, `-32003`, `-32010`, `3` | a refusal, unless it says "timeout", "timed out", "deadline" or "unavailable" |
-| HTTP 401 and 403 | a refusal: the server passed the request to no node |
-| HTTP 429, too many requests | no node was asked. The same bytes are sent again, for 2 minutes, then the send fails |
-| `-32603`, `-32002`, `-32005`, any other code, HTTP 502, a lost connection | no answer |
+| The answer | Is | It costs |
+| --- | --- | --- |
+| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, of [`eth_sendRawTransactionSync`](/reference/tx/broadcast/#the-receipt-in-the-same-request). HTTP 401 and 403 | a refusal | nothing |
+| `-32000`, `-32003`, `-32010` or `3`, in other words | a refusal, once the same bytes are refused so again | 3 seconds |
+| the same four in the words of a lost connection: "timeout", "502 Bad Gateway", "EOF". Any other code. HTTP 502, or no connection | no answer | up to 2 minutes |
 
-A refusal in words that are not known, under `-32603`, takes 2 minutes. Taken for a refusal, a
-lost answer would be a payment made twice.
+- **A chain that refuses in words of its own takes 3 seconds more** to say no. Nothing was sent.
+- **HTTP 429, too many requests, asked no node.** The same bytes are sent again for 2 minutes, then
+  the send fails.
+- **A lost answer taken for a refusal would be a payment made twice.** A replica of the OP Stack
+  answers `-32000` with "502 Bad Gateway" when it lost its sequencer, which may have the transaction.
 
 ## What the node forgets
 
@@ -366,9 +366,13 @@ Only the `Transport` in context is asked.
       <Request to="node" method='eth_getTransactionCount(account, "latest")'>how many are mined: what is 64 below is forgotten</Request>
     </Case>
     <Case when="this signer sent a transaction at it, more than ten seconds ago">
-      <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops</Request>
+      <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops. In words that nobody knows: once it says so for 3 seconds</Request>
     </Case>
     <Case when="it has nothing to send at it" fails='`"MissingNonce"`'>after three seconds: a node may only be late</Case>
+  </Phase>
+  <Phase when="after a refusal in words that nobody knows">
+    <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, four times in 3 seconds</Request>
+    <Request to="node" method="eth_getTransactionByHash(hash)">it has it: the send succeeded. Otherwise, the send fails with the refusal</Request>
   </Phase>
   <Phase when='after "nonce too low"'>
     <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>

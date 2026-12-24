@@ -4,7 +4,7 @@
  * as EIP-5792 writes it, or as one real wallet answers, read in its source
  * (`like`, one of `profiles`).
  */
-import { Deferred, Effect, Result, type Scope } from "effect";
+import { Deferred, Effect, identity, Result, type Scope } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -223,7 +223,7 @@ export const make = (
             upgraded.add(account);
           }
           yield* asked;
-          const hash = yield* node(batches.send(account, batch));
+          const hash = yield* node(batches.send(account, batch, {}, identity));
           sent.set(id ?? hash, { hash, chainId });
           return { id: id ?? hash };
         }),
