@@ -55,3 +55,14 @@ const held: ReadonlySet<string> = new Set([
 
 /** Whether a method only changes what the node holds for the program. */
 export const isHeld = (method: string): boolean => held.has(method);
+
+/**
+ * Whether two nodes may be given the same request. A read, a filter, and bytes that are signed:
+ * they are the same transaction wherever they go. What a node or a wallet signs itself would be
+ * another one.
+ */
+export const isForAny = (method: string): boolean =>
+  isRead(method) ||
+  isHeld(method) ||
+  method === "eth_sendRawTransaction" ||
+  method === "eth_sendRawTransactionSync";

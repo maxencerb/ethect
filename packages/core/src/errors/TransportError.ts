@@ -7,7 +7,9 @@ import { Data, type Duration } from "effect";
 /**
  * Why no answer came back.
  *
- * - `Unreachable`: no connection could be made, or the request could not be sent.
+ * - `Unreachable`: no connection could be made. Over HTTP, also one that was cut before the end of
+ *   the answer: the node may have read the request. `unsent` is there when it certainly did not: a
+ *   socket knows that it has no connection.
  * - `HttpStatus`: the server answered with a non-2xx status. `retryAfter` is how long it asks to
  *   wait, when it says so.
  * - `ConnectionLost`: the socket closed while the call was in flight.
@@ -20,7 +22,7 @@ import { Data, type Duration } from "effect";
  * - `Unserializable`: the request cannot be written as JSON, so nothing was sent.
  */
 export type Reason =
-  | { readonly _tag: "Unreachable" }
+  | { readonly _tag: "Unreachable"; readonly unsent?: true }
   | {
       readonly _tag: "HttpStatus";
       readonly status: number;

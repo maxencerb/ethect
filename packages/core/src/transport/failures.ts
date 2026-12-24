@@ -7,6 +7,7 @@
  * refusesAll      the server refuses any request, large or small: over its rate, 401, 403, 5xx
  * isGone          the connection went, or was not made: the next one may be there
  * isTransient     the same request may be answered in a moment
+ * isUntaken       the node certainly did not take this request
  * ```
  */
 import type { Error } from "./service.ts";
@@ -46,6 +47,18 @@ export const refusesAll = (error: Error): boolean => {
   if (error.reason._tag === "ExecutionReverted") return false;
   const status = statusOf(error);
   return isRateLimited(error) || status === 401 || status === 403 || isServerError(error);
+};
+
+/**
+ * Whether a node certainly did not take a request, whatever it asks for: it was not written, or it
+ * was refused at the door. After any other failure it may have been signed or sent.
+ */
+export const isUntaken = (error: Error): boolean => {
+  const { reason } = error;
+  if (reason._tag === "Unreachable") return reason.unsent === true;
+  if (reason._tag === "MethodNotFound" || reason._tag === "MethodNotSupported") return true;
+  const status = statusOf(error);
+  return isRateLimited(error) || status === 401 || status === 403;
 };
 
 /** Whether the connection of a socket went, or could not be made. */

@@ -45,9 +45,10 @@ type State =
   | { readonly _tag: "Connected"; readonly connection: number; readonly since: number }
   | { readonly _tag: "Down" | "Abandoned"; readonly error: TransportError };
 
+/** There is no connection: a call that waited for one was not written. */
 const unreachable = (cause: unknown) =>
   new TransportError({
-    reason: { _tag: "Unreachable" },
+    reason: { _tag: "Unreachable", unsent: true },
     message: "The node cannot be reached",
     cause,
   });

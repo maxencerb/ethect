@@ -167,6 +167,18 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       message: "The transport rpc.example.com given for chain 1 is on chain 10",
     },
   ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "Unreachable", unsent: true },
+      message: "The node cannot be reached",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "Unreachable", unsent: true },
+      message: "The node cannot be reached",
+    },
+  ],
   ...(["Timeout", "Closed"] as const).map(
     (tag) =>
       [

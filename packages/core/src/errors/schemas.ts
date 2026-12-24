@@ -55,7 +55,7 @@ export const rpcError = once<typeof RpcError>(() =>
 /** The reason of a `TransportError`: the body of a malformed answer as JSON. */
 const transportReason = (): Schema.Codec<Transport.Reason, unknown> =>
   Schema.Union([
-    Schema.TaggedStruct("Unreachable", {}),
+    Schema.TaggedStruct("Unreachable", { unsent: Schema.optionalKey(Schema.Literal(true)) }),
     Schema.TaggedStruct("HttpStatus", { status: Schema.Number, body: Schema.String, retryAfter }),
     Schema.TaggedStruct("ConnectionLost", {}),
     Schema.TaggedStruct("Timeout", {}),

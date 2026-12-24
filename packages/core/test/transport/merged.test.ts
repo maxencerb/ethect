@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Random, Redacted } from "effect";
+import { Effect, Fiber, Layer, Random, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -7,6 +7,7 @@ import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
+import { pusher } from "../harness/pushers.ts";
 
 const hex = (value: number) => `0x${value.toString(16)}`;
 
@@ -286,6 +287,139 @@ describe("the cooldown of a member that failed", () => {
         assert.deepStrictEqual(asked(a, b), [3, 3]);
       }).pipe(over(Transport.fallback([a.connector, b.connector])));
     }),
+  );
+});
+
+describe("what goes to another member after one failed", () => {
+  const asking = (method: string) =>
+    Transport.Transport.use((transport) => transport.request(method, []));
+  const unsent = transportError({ _tag: "Unreachable", unsent: true });
+  const mayHaveIt = [
+    ["Timeout", transportError({ _tag: "Timeout" })],
+    ["ConnectionLost", transportError({ _tag: "ConnectionLost" })],
+    ["an Unreachable of HTTP", down],
+    ["an HTTP 502", transportError({ _tag: "HttpStatus", status: 502, body: "" })],
+    ["an internal error", rpcError(-32603)],
+  ] as const;
+  const hasItNot = [
+    ["a rate limit", rpcError(429, "slow down")],
+    ["an HTTP 429", transportError({ _tag: "HttpStatus", status: 429, body: "" })],
+    ["an HTTP 401", transportError({ _tag: "HttpStatus", status: 401, body: "" })],
+    ["an HTTP 403", transportError({ _tag: "HttpStatus", status: 403, body: "" })],
+    ["a socket with no connection", unsent],
+    ["a method it does not have", rpcError(-32601)],
+  ] as const;
+  const forOne = [
+    "eth_sendTransaction",
+    "eth_signTransaction",
+    "personal_sign",
+    "wallet_sendCalls",
+    "eth_sendBundle",
+    "acme_order",
+  ];
+  const forAny = ["eth_blockNumber", "eth_sendRawTransaction", "eth_sendRawTransactionSync"];
+
+  for (const kind of ["fallback", "weighted"] as const) {
+    const both = (a: Node, b: Node) =>
+      kind === "fallback"
+        ? Transport.fallback([a.connector, b.connector])
+        : Transport.weighted([
+            [a.connector, 1],
+            [b.connector, 0],
+          ]);
+
+    it.effect.each(mayHaveIt)(`${kind}: after %s, only what is the same on both`, ([, error]) =>
+      Effect.gen(function* () {
+        for (const method of [...forOne, ...forAny]) {
+          const [a, b] = [node(1), node(2)];
+          const result = yield* Effect.gen(function* () {
+            // its chain is known by now
+            a.fails = error;
+            return yield* Effect.result(asking(method));
+          }).pipe(over(both(a, b)));
+          const goesOn = forAny.includes(method);
+          assert.strictEqual(b.calls.includes(method), goesOn, method);
+          assert.deepStrictEqual(result, goesOn ? Result.succeed("0x2") : Result.fail(error));
+          assert.lengthOf(
+            a.calls.filter((called) => called === method),
+            1,
+          );
+        }
+      }),
+    );
+
+    it.effect.each(hasItNot)(`${kind}: after %s, anything`, ([, error]) =>
+      Effect.gen(function* () {
+        for (const method of [...forOne, ...forAny]) {
+          const [a, b] = [node(1), node(2)];
+          yield* Effect.gen(function* () {
+            a.fails = error;
+            assert.strictEqual(yield* asking(method), "0x2", method);
+          }).pipe(over(both(a, b)));
+        }
+      }),
+    );
+  }
+
+  it.effect("a socket that lost its connection was sent nothing: the next one is", () =>
+    Effect.gen(function* () {
+      const [a, b] = [pusher("a"), node(2)];
+      yield* Effect.gen(function* () {
+        a.lose();
+        yield* TestClock.adjust("1 second");
+        const error = yield* Effect.flip(asking("eth_sendTransaction"));
+        assert.deepStrictEqual(reasonOf(error), { _tag: "Unreachable", unsent: true });
+      }).pipe(over(a.connector));
+      const c = pusher("c");
+      yield* Effect.gen(function* () {
+        c.lose();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* asking("eth_sendTransaction"), "0x2");
+        assert.lengthOf(c.sent("eth_sendTransaction"), 0);
+      }).pipe(over(Transport.fallback([c.connector, b.connector])));
+    }),
+  );
+
+  it.effect("a member that could not say its chain was sent nothing: the next one is", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      a.fails = down;
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* asking("eth_sendTransaction"), "0x2");
+        assert.notInclude(a.calls, "eth_sendTransaction");
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+
+  it.effect(
+    "a silent member is not asked again when the others failed: one round, and not four",
+    () =>
+      Effect.gen(function* () {
+        const late = transportError({ _tag: "Timeout" });
+        for (const other of [down, rpcError(429, "slow down")]) {
+          const [a, b] = [node(1), node(2)];
+          for (const members of [
+            [a, b],
+            [b, a],
+          ] as const) {
+            a.fails = late;
+            b.fails = other;
+            const reading = yield* Eth.blockNumber().pipe(
+              Effect.flip,
+              Effect.provide(
+                Transport.bare(
+                  chain(1).pipe(Transport.fallback([members[0].connector, members[1].connector])),
+                ),
+              ),
+              Effect.forkChild,
+            );
+            yield* TestClock.adjust("1 minute");
+            assert.strictEqual(yield* Fiber.join(reading), late);
+          }
+          // a round for each order
+          assert.deepStrictEqual(asked(a), [2]);
+        }
+      }),
   );
 });
 
