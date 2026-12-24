@@ -75,13 +75,11 @@ const safe = Effect.gen(function* () {
   const data = yield* request(method, params, { timeout: "Infinity" });
   return HttpServerResponse.jsonUnsafe({ success: true, data });
 }).pipe(
-  Effect.catch((error) =>
-    Effect.succeed(
-      HttpServerResponse.jsonUnsafe({
-        success: false,
-        error: "answer" in error ? error.answer : error.message,
-      }),
-    ),
+  Effect.catchReason("SafeAppError", "Refused", ({ answer }, { message }) =>
+    Effect.succeed(HttpServerResponse.jsonUnsafe({ success: false, error: answer ?? message })),
+  ),
+  Effect.catch(({ message }) =>
+    Effect.succeed(HttpServerResponse.jsonUnsafe({ success: false, error: message })),
   ),
 );
 

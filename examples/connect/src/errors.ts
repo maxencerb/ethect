@@ -15,7 +15,7 @@ export const inWords = (error: Failure): string => {
     case "SignerRejected":
       return "You refused in your wallet";
     case "SignerError":
-      switch (WalletConnect.reasonOf(error)) {
+      switch (WalletConnect.reasonOf(error)?._tag) {
         case "NoAnswer":
           return "Your phone did not answer. Look in its wallet before you try again";
         case "Unreachable":

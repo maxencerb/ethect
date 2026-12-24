@@ -51,7 +51,7 @@ export const inWords = (error: Failure, chain: Chain.Any = ethereum): string => 
     case "SignerRejected":
       return "You refused in your wallet. Nothing was moved";
     case "SignerError":
-      switch (error.reason) {
+      switch (error.reason._tag) {
         case "InsufficientFunds":
           return `You do not have enough ETH on ${chain.name} to pay the network fee`;
         case "UnknownChain":
@@ -76,7 +76,7 @@ export const inWords = (error: Failure, chain: Chain.Any = ethereum): string => 
     case "TxDropped":
       return "You replaced this transaction in your wallet. Nothing was moved";
     case "TxLost":
-      return error.reason === "nonceTaken"
+      return error.reason._tag === "NonceTaken"
         ? "Another transaction took the place of this one. Look at your wallet's activity"
         : "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "WithdrawalNoGame":

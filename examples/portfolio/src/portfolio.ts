@@ -78,14 +78,11 @@ const findAccount = (typed: string): Effect.Effect<Account, never, Ens.Ens> =>
             ? { typed, address: address.value, name: typed }
             : { typed, problem: "This name has no address." },
         ),
-        Effect.catch((error) =>
-          Effect.succeed({
-            typed,
-            problem:
-              error._tag === "EnsError" && error.reason === "InvalidName"
-                ? "This is neither an address nor a name."
-                : "This name cannot be looked up now.",
-          }),
+        Effect.catchReason("EnsError", "InvalidName", () =>
+          Effect.succeed({ typed, problem: "This is neither an address nor a name." }),
+        ),
+        Effect.catch(() =>
+          Effect.succeed({ typed, problem: "This name cannot be looked up now." }),
         ),
       ),
   });
