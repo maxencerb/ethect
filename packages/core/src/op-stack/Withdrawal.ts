@@ -43,6 +43,7 @@ import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
 import { pointAt } from "./withdrawal/blocks.ts";
+import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
@@ -124,6 +125,15 @@ export interface Undelivered {
   readonly data: Hex.Hex;
   /** The least gas it had. */
   readonly gas: bigint;
+}
+
+/** How long the withdrawals of a chain take. */
+export interface Delays {
+  /**
+   * How long after its proof a withdrawal can be finalised, at most, when nobody disputes the claim
+   * and somebody settles it at its end. Absent when the last games do not say when they end.
+   */
+  readonly afterProof?: Duration.Duration;
 }
 
 /** Where a withdrawal stands. */
@@ -311,6 +321,24 @@ export const of: (
     ),
   );
 });
+
+/**
+ * How long the withdrawals of `chain` take, for a page that says it before one is started. It is
+ * what the portal and its last five games say now. A dispute makes one longer, and once there is a
+ * withdrawal {@link status} gives the moment itself.
+ *
+ * ```text
+ * service   Call.Reader, Transport, of the L1
+ * RPC       eth_call, several reads in each: 4
+ * ```
+ */
+export const delays: (
+  chain: Chain.OpStack,
+) => Effect.Effect<
+  Delays,
+  WithdrawalUnsupported | Transport.UnknownChain | Call.Error,
+  Call.Reader | Transport.Transport
+> = delaysOf;
 
 /**
  * What a withdrawal moves: ether, a token, or a message. A token is a call in the call of the

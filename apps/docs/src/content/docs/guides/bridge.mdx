@@ -257,6 +257,9 @@ number of your own.
 | until it can be proved | 40 to 60 minutes | 25 to 90 minutes |
 | until it can be finalised | 5 days after the claim was made, and at least 1 after the proof | 7 days after the proof |
 
+To say it before a withdrawal is started, read
+[`Withdrawal.delays(base)`](/reference/op-stack/withdrawal/#delays): how long it takes after the proof.
+
 The numbers are `proofMaturityDelaySeconds()` and `disputeGameFinalityDelaySeconds()` of
 [the portal](/reference/op-stack/optimism-portal/), and `finalizableAt` of
 [a claim](/reference/op-stack/withdrawal/status/#game).
@@ -264,6 +267,20 @@ The numbers are `proofMaturityDelaySeconds()` and `disputeGameFinalityDelaySecon
 :::note
 On Base, a claim that two proof systems agree on is settled after 1 day instead of 5.
 :::
+
+### What the last two steps cost
+
+They are paid on Ethereum, at the price of gas there on that day. Two withdrawals of December 2026,
+run on the contracts of Ethereum, used:
+
+| | Base, a token | OP Mainnet, ether over the bridge |
+| --- | --- | --- |
+| Prove | 414,404 gas | 422,304 gas |
+| Finalise | 284,988 gas | 310,147 gas |
+
+So count about 750,000 gas for both. The account needs more than that to finalise: the portal wants
+gas in reserve for the call it makes, and what is not used comes back. The limit estimated for the
+one of OP Mainnet was 1,101,500. [`Tx.estimate`](/reference/tx/estimate/) says it on the day.
 
 ### Finish it for your users
 

@@ -39,7 +39,7 @@ import * as Games from "./games.ts";
 import { at } from "./moments.ts";
 
 /** What the portals before version 4 have none of, or not all. */
-const settings = {
+export const settings = {
   registry: Fn.optional(Definitions.anchorStateRegistry),
   factory: Fn.optional(Definitions.disputeGameFactory),
   maturity: Fn.optional(Definitions.proofMaturityDelaySeconds),

@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Stream } from "effect";
+import { DateTime, Duration, Effect, Fiber, Stream } from "effect";
 import { createPublicClient, custom, encodeFunctionData, parseAbi } from "viem";
 import { base as viemBase } from "viem/chains";
 import { buildProveWithdrawal } from "viem/op-stack";
@@ -106,6 +106,9 @@ recorded(
   "a withdrawal of OP Mainnet: proved with a game about a time, and finalised seven days later",
   Effect.gen(function* () {
     const withdrawal = yield* started(optimism, ON_OPTIMISM);
+    const owner = "0xe049a640a4c62093dd77084a4b0901fece52ff9d" as Address.Address;
+    const ether = { from: owner, to: owner, amount: 150_706_268_649_742_632n };
+    assert.deepStrictEqual(Withdrawal.describe(withdrawal), { _tag: "Ether", ...ether });
     const games = gamesOf(yield* statusOf(withdrawal));
     const [first] = games;
     assert.strictEqual(first.type, 9);
@@ -174,6 +177,15 @@ recorded(
   "a withdrawal of Base: the game that ends first is in front, and its end is what is waited for",
   Effect.gen(function* () {
     const withdrawal = yield* started(base, ON_BASE);
+    // UNI, by its address on Base and the one it has on Ethereum
+    assert.deepStrictEqual(Withdrawal.describe(withdrawal), {
+      _tag: "Token",
+      token: "0xc3de830ea07524a0761646a6a4e4be0e114a3c83" as Address.Address,
+      remoteToken: "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984" as Address.Address,
+      from: "0xff77c0ed0b6b13a20446969107e5867abc46f53a" as Address.Address,
+      to: "0x000000000000000000000000000000000000dead" as Address.Address,
+      amount: 2_000n * 10n ** 18n,
+    });
     const games = gamesOf(yield* statusOf(withdrawal));
     const [first] = games;
     assert.strictEqual(first.type, 621);
@@ -400,6 +412,21 @@ recorded(
 );
 
 recorded(
+  "the delays are those the status says of a withdrawal proved at once",
+  Effect.gen(function* () {
+    const delaysOf = (chain: typeof base) =>
+      Effect.map(Withdrawal.delays(chain).pipe(Transport.on(mainnet)), ({ afterProof }) =>
+        afterProof === undefined ? undefined : Duration.toSeconds(afterProof),
+      );
+    // the age of the proof on OP Mainnet, and the clock of the game on Base
+    assert.strictEqual(yield* delaysOf(optimism), Number(7n * DAY) + 1);
+    assert.strictEqual(yield* delaysOf(base), Number(5n * DAY) + 1);
+    const elsewhere = yield* Effect.flip(Withdrawal.delays(base).pipe(Transport.on(base)));
+    assert.strictEqual(elsewhere._tag, "TransportUnknownChain");
+  }),
+);
+
+recorded(
   "a portal older than the games fails with Unsupported, and a finalised withdrawal there is still told",
   Effect.gen(function* () {
     const withdrawal = yield* started(base, ON_BASE);
@@ -413,6 +440,9 @@ recorded(
     assert(error._tag === "WithdrawalUnsupported");
     assert.strictEqual(error.portal, portal);
     assert.include(error.message, portal);
+    const old = { ...base, opStack: { ...base.opStack, portal } };
+    const unsaid = yield* Withdrawal.delays(old).pipe(Transport.on(mainnet), Effect.flip);
+    assert.strictEqual(unsaid._tag, "WithdrawalUnsupported");
     // PUSH1 1 PUSH0 MSTORE PUSH1 20 PUSH0 RETURN: true to everything
     yield* Anvil.setCode(portal, "0x60015f5260205ff3").pipe(Transport.on(mainnet));
     assert.strictEqual((yield* statusOf({ ...withdrawal, portal }))._tag, "Finalized");

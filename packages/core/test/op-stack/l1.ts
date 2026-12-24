@@ -293,6 +293,7 @@ export const make = (state: State) => {
       withdrawal: Withdrawal.Withdrawal,
       options?: { readonly submitter?: Address.Address },
     ) => Withdrawal.status(withdrawal, options).pipe(Transport.on(mainnet), Effect.provide(layer)),
+    delays: Withdrawal.delays(optimism).pipe(Transport.on(mainnet), Effect.provide(layer)),
     changes: (
       withdrawal: Withdrawal.Withdrawal,
       options?: { readonly interval?: Duration.Input; readonly submitter?: Address.Address },

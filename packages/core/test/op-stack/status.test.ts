@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Stream } from "effect";
+import { DateTime, Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { optimism, unichain } from "../../src/chains.ts";
 import type { Hash } from "../../src/index.ts";
@@ -391,6 +391,42 @@ describe("a withdrawal that is over", () => {
       const status = yield* l1.status(token);
       assert(status._tag === "Finalized");
       assert.deepStrictEqual(status.undelivered as object, undelivered);
+    }),
+  );
+});
+
+describe("the delays of a chain", () => {
+  const { minutes, days, hours, seconds: sec } = Duration;
+  const afterProof = (games: ReadonlyArray<L1.Game>) =>
+    Effect.map(L1.make({ type: BASE, games, proofs: [] }).delays, (delays) => delays.afterProof);
+
+  it.effect("are those of the portal when its games end first, and those of the games else", () =>
+    Effect.gen(function* () {
+      // the age of the proof: 7 days. The game: 3 days and a half, and as much after it
+      assert.deepStrictEqual(yield* afterProof([{}]), Duration.sum(days(7), sec(1)));
+      assert.deepStrictEqual(yield* afterProof([{ clock: HOUR }]), Duration.sum(days(7), sec(1)));
+      const slow = yield* afterProof([{ clock: 84n * HOUR + 60n }]);
+      assert.deepStrictEqual(slow, Duration.sum(Duration.sum(days(7), minutes(1)), sec(1)));
+    }),
+  );
+
+  it.effect("are the longest of the last five games that say, whichever is the last", () =>
+    Effect.gen(function* () {
+      const createdAt = NOW - 2n * HOUR;
+      const ends = (hours: bigint) => ({ createdAt, expected: createdAt + hours * HOUR });
+      const expected = Duration.sum(hours(120 + 84), sec(1));
+      const disputed = { ...ends(500n), moves: 2n };
+      const recent = [ends(120n), ends(24n), disputed, { blacklisted: true, clock: 900n * HOUR }];
+      assert.deepStrictEqual(yield* afterProof(recent), expected);
+      // one that is older is not looked at
+      assert.deepStrictEqual(yield* afterProof([ends(700n), ...recent, ends(24n)]), expected);
+    }),
+  );
+
+  it.effect("are not said when no game says when it ends, nor when there is none", () =>
+    Effect.gen(function* () {
+      assert.isUndefined(yield* afterProof([{ moves: 2n }]));
+      assert.isUndefined(yield* afterProof([]));
     }),
   );
 });
