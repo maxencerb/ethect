@@ -1657,6 +1657,59 @@ export const network = {
       },
     ],
   },
+  "reference/testing/profiles": {
+    question: "What does an app see when the wallet is not the one EIP-5792 describes?",
+    paths: [
+      {
+        label: "Ambire",
+        summary: "Send a batch without a `from`, and meet the refusal of Ambire.",
+        demo: {
+          api: "TestWallet.make({ …, like: ambire })",
+          moves: [
+            ["store", "ambire", "Like", "ambire"],
+            ["Wallet", "calls, no from", "Error", "4100", true],
+            ["Wallet", "calls + from", "Batch", "sent"],
+          ],
+        },
+        names: ["Pick", "Refuse", "Send"],
+        steps: [
+          [
+            "Program",
+            "Make a `TestWallet` with `like: TestWallet.profiles.ambire`.",
+            "like Ambire",
+          ],
+          ["Wallet", "Refuse a batch that names no `from` with code `4100`.", "4100: no from"],
+          [
+            "Wallet",
+            "Take the same batch with its `from`, and answer with an id of Ambire’s shape.",
+            "Batch taken",
+          ],
+        ],
+      },
+      {
+        label: "Rabby",
+        summary: "Ask what Rabby can batch, and go on without an answer.",
+        demo: {
+          api: "TestWallet.make({ …, like: rabby })",
+          moves: [
+            ["store", "rabby", "Like", "rabby"],
+            ["Wallet", "getCapabilities", "Error", "-32601", true],
+            ["test", ["steps", "2"], "Steps", "2"],
+          ],
+        },
+        names: ["Pick", "Ask", "Plan"],
+        steps: [
+          ["Program", "Make a `TestWallet` with `like: TestWallet.profiles.rabby`.", "like Rabby"],
+          [
+            "Wallet",
+            "Answer `-32601` to `wallet_getCapabilities`: Rabby has no EIP-5792.",
+            "No EIP-5792",
+          ],
+          ["Program", "`Tx.plan` gives one signature per payment: two for two.", "One by one"],
+        ],
+      },
+    ],
+  },
   "reference/testing/test-wallet": {
     question: "Which wallet requests reach the test node?",
     paths: [

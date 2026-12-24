@@ -113,7 +113,7 @@ test says what its user does.
 | --- | --- |
 | approves, or refuses | `approve: (request) => Effect.succeed(false)`. The request is what your app sent: refuse by `method` |
 | takes their time | an `approve` that waits: the request stays open until it answers, or for good with `Effect.never` |
-| comes for the first time | `permitted: false`: no account until they agree to `eth_requestAccounts` |
+| comes for the first time, or refuses to connect | `permitted: false`: no account until they agree to `eth_requestAccounts` |
 | reloads the page | `memory: yield* wallet.memory` for the wallet of the next page: its batches are still known |
 | changes account, or chain | `wallet.setAccounts([bob])`, `wallet.setChain(1)`: the wallet emits the event a wallet emits |
 | has a wallet that batches, or not | `atomic: "supported"`, `"ready"`, `"unsupported"` or `"none"` |
@@ -128,7 +128,7 @@ asked. For what a wallet over a node does not cover:
 | --- | --- |
 | to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
 | the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
-| the same wallet in a real browser | [`TestWallet.announce`](#a-wallet-in-a-real-browser) |
+| the same wallet in a real browser | [A wallet for development and Playwright](/guides/browser-wallet/) |
 | an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
 
 ## Wallets as they are
@@ -194,111 +194,21 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("the split butto
 });
 ```
 
-When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
-address, give each test a memory of its own: see [What a test keeps](#what-a-test-keeps).
-
 - **The button is the same for every wallet.** `Tx.plan` asks what the wallet can do: one
   that batches gets one signature, any other one per payment.
 - **Each profile holds what that wallet does differently, and nothing else.** Ambire answers
   `wallet_getCallsStatus` off the shape EIP-5792 gives, MetaMask batches only on the chains of
   its EIP-7702 list, Rainbow needs a `from`, Rabby has no EIP-5792 at all. Every profile, and the
-  file each behaviour was read in: [`TestWallet`](/reference/testing/test-wallet/#profiles).
+  file each behaviour was read in: [Profiles](/reference/testing/profiles/).
 - **A locked wallet does not answer.** Ambire opens its unlock popup and waits.
   `capabilitiesRequestTimeout` is how long a plan waits before it goes on without the answer.
   `wallet.unlock` gives the late answer, which the next plan uses.
 
 ## A wallet in a real browser
 
-A page in development needs a wallet too. An extension asks for a password, holds a seed phrase,
-and is hard to install in a browser that a test drives. `TestWallet.announce` puts a `TestWallet`
-in the page's list of wallets, as an extension does.
-
-```ts title="dev/wallet.ts" {13,15,17,19}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { TestSigner, TestWallet } from "@ethect/core/testing";
-
-const Node = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
-
-Effect.gen(function* () {
-  const kept = sessionStorage.getItem("wallet");
-  const wallet = yield* TestWallet.make({
-    accounts: TestSigner.accounts,
-    permitted: false, // a first visit: the page sees no account until the user agrees
-    // the prompt is the browser's own: OK approves, Cancel refuses
-    approve: ({ method }) => Effect.sync(() => window.confirm(`${method}?`)),
-    // a page that loads again finds the wallet as it left it
-    memory: kept === null ? null : JSON.parse(kept),
-  });
-  yield* TestWallet.announce(wallet, { name: "Local wallet" });
-  window.addEventListener("pagehide", () =>
-    sessionStorage.setItem("wallet", JSON.stringify(Effect.runSync(wallet.memory))),
-  );
-  return yield* Effect.never; // it stays for as long as the page
-}).pipe(Effect.scoped, Effect.provide(Node), Effect.runFork);
-```
-
-Load it first in the page's script, and only in development. With Vite:
-
-```ts title="main.ts" nocheck
-if (import.meta.env.DEV) await import("./dev/wallet");
-```
-
-Start `anvil`, open the page, and "Local wallet" is in its list. A build leaves the file out:
-the condition is `false` there, and the import goes with it.
-
-[Playwright](https://playwright.dev) then drives the page as a user. It hands each `confirm` to
-the test, which accepts or refuses.
-
-```ts title="pay.spec.ts" nocheck {5,18-20}
-import { expect, test } from "@playwright/test";
-
-test("a payment is sent once the user agrees", async ({ page }) => {
-  const prompts: Array<string> = [];
-  page.on("dialog", (dialog) => (prompts.push(dialog.message()), dialog.accept()));
-  await page.goto("/");
-  await page.getByRole("button", { name: "Local wallet" }).click();
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("status")).toHaveText("Sent");
-  expect(prompts).toEqual(["eth_requestAccounts?", "eth_sendTransaction?"]);
-
-  // the wallet remembers the page: it is connected again, with no prompt
-  await page.reload();
-  await expect(page.getByText("0xf39F")).toBeVisible();
-});
-
-test("a payment the user refuses is not sent", async ({ page }) => {
-  page.on("dialog", (dialog) =>
-    dialog.message().startsWith("eth_sendTransaction") ? dialog.dismiss() : dialog.accept(),
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Local wallet" }).click();
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("status")).toHaveText("Refused");
-});
-```
-
-```ts title="playwright.config.ts" nocheck
-import { defineConfig } from "@playwright/test";
-
-export default defineConfig({
-  workers: 1, // one chain for every test
-  use: { baseURL: "http://localhost:5173" },
-  webServer: [
-    { command: "anvil", port: 8545 },
-    { command: "npx vite", url: "http://localhost:5173" },
-  ],
-});
-```
-
-- **The page does not know.** It lists its wallets with
-  [`Wallets.browser`](/reference/wallets/#browser), and finds this one among them. An extension
-  that is installed is listed beside it.
-- **A reload keeps the wallet, a new tab does not.** `sessionStorage` is the tab's. A batch sent
-  before the reload is still answered after it, so the page's wait goes on.
-- **Never ship it.** Its accounts are those of anvil, whose keys everyone knows.
+A page in development, and a test in [Playwright](https://playwright.dev), take the same wallet with
+no extension: it is in the page's list, and asks with the browser's own `confirm`. The files are in
+[A wallet for development and Playwright](/guides/browser-wallet/).
 
 ## A contract of your own
 

@@ -57,8 +57,7 @@ layer(Dev, { buildPerTest: true, excludeTestServices: true })("a transfer", (it)
 });
 ```
 
-When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
-address, give each test a memory of its own: see
+Each test has its own node and its own answers: see
 [What a test keeps](/guides/testing/#what-a-test-keeps).
 
 The examples below leave the node out.
@@ -187,17 +186,14 @@ The ten accounts anvil starts with, unlocked and with 10,000 ether each. It is a
 takes the ones it needs, and none may be `undefined`. A [`TestWallet`](/reference/testing/test-wallet/)
 takes them as they are.
 
-```ts {5,8}
+```ts
 import { Effect } from "effect";
-import { Signer } from "@ethect/core";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const [alice, bob] = TestSigner.accounts;
-
-const pair = Effect.gen(function* () {
-  const wallet = yield* TestWallet.make({ accounts: [alice, bob] });
-  return yield* Signer.address.pipe(Effect.provide(Signer.wallet(wallet.provider)));
-}); // alice
+const wallet = Effect.gen(function* () {
+  const [alice, bob] = TestSigner.accounts;
+  return yield* TestWallet.make({ accounts: [alice, bob] });
+});
 ```
 
 They are those of the test mnemonic that anvil and Hardhat share, `test test test test test test

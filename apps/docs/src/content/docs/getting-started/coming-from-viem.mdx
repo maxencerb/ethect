@@ -161,6 +161,7 @@ a picker with the ethect side of this table.
 | wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
 | wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toCookie(state)`](/reference/connection/cookie/) writes the cookie, and [`Connection.fromCookie(cookies)`](/reference/connection/cookie/#fromcookie) reads it for `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
+| TanStack Query's `dehydrate` and `HydrationBoundary` | [`Call.recorded`](/reference/call/dehydrate/#recorded) and [`Call.hydrate`](/reference/call/dehydrate/#hydrate): see [Send the cache to the browser](/guides/hydrate/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
 | viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
@@ -274,6 +275,7 @@ that request.
 | `watchPendingTransactions` | [`Eth.subscribe.newPendingTransactions`](/rpc/eth/subscribe/new-pending-transactions/) |
 | `watchAsset`, `getPermissions`, `requestPermissions` | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/), the [permission methods](/rpc/wallet/permissions/) |
 | the test actions: `setBalance`, `mine`, `impersonateAccount`, `snapshot`… | the [`Anvil`](/rpc/anvil/) namespace |
+| wagmi's `mock` connector, a wallet extension in Playwright | [`TestWallet.announce`](/reference/testing/test-wallet/#testwalletannouncewallet-announcement): see [A wallet for development and Playwright](/guides/browser-wallet/) |
 
 - **Not found is `null`.** viem throws `BlockNotFoundError` or `TransactionNotFoundError`.
 - **No prepared defaults.** `Eth.estimateGas` sends what you give it, and fills nothing in.

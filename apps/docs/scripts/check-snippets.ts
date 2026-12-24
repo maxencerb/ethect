@@ -143,7 +143,7 @@ async function fenceOf(file: string): Promise<Snippet | string> {
 
 /** The file name a fence is titled with, when it names a .ts or .tsx file. */
 function titleOf(meta: string): string | undefined {
-  return /\btitle=(["'])([\w.-]+\.tsx?)\1/.exec(meta)?.[2];
+  return /\btitle=(["'])([\w./-]+\.tsx?)\1/.exec(meta)?.[2];
 }
 
 /** Every line number named by a `{…}` group of the fence meta (`collapse={1-8}`, `{12}`, `{3-5, 9}`). */
@@ -278,6 +278,12 @@ for (const { file, page, line, code } of written) {
   await mkdir(dirname(join(scratchDir, file)), { recursive: true });
   await writeFile(join(scratchDir, file), `${header}${code}\n\nexport {};\n`);
 }
+
+// What Vite gives a page: the flag of a build for development.
+await writeFile(
+  join(scratchDir, "vite.d.ts"),
+  `interface ImportMeta { readonly env: { readonly DEV: boolean } }\n`,
+);
 
 const programs = filters.length === 0 ? await readmes() : [];
 for (const { file, code } of programs) {

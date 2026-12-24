@@ -7,7 +7,8 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A wallet a test controls, over a node: an EIP-1193 provider that behaves as a browser wallet
 does. The test says what the user answers to each prompt, and changes the account or the chain
-as a user would. It holds no key: it uses the accounts the node has unlocked.
+as a user would. It holds no key: it uses the accounts the node has unlocked. In a page,
+[`announce`](#testwalletannouncewallet-announcement) lists it as an extension is listed.
 
 It answers as EIP-5792 writes it, or, with `like`, as one real wallet does: Ambire, MetaMask,
 Rainbow or Rabby, each read in its source.
@@ -18,14 +19,14 @@ import { TestWallet } from "@ethect/core/testing";
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`TestWallet.make(options)`](#returns) | function | A wallet over the node of the transport in context. |
-| [`TestWallet.announce(wallet, announcement?)`](#testwalletannouncewallet-announcement) | function | Puts the wallet in the list of a page, as an extension is there. |
-| [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `memory`, `permitted` and `silent`. |
-| [`TestWallet.Request`](#optionsapprove-optional) | type | A request of the app: `method` and `params`. |
-| [`TestWallet.Memory`](#optionsmemory-optional) | type | What a wallet remembers over a reload. |
-| [`TestWallet.Announcement`](#testwalletannouncewallet-announcement) | type | What a wallet says of itself to a page: `id`, `name` and `icon`. |
-| [`TestWallet.TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
-| [`TestWallet.profiles`](#profiles) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`. |
+| [`make`](#returns) | function | A wallet over the node of the transport in context. |
+| [`announce`](#testwalletannouncewallet-announcement) | function | Puts the wallet in the list of a page, as an extension is there. |
+| [`Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `memory`, `permitted` and `silent`. |
+| [`Request`](#optionsapprove-optional) | type | A request of the app: `method` and `params`. |
+| [`Memory`](#optionsmemory-optional) | type | What a wallet remembers over a reload. |
+| [`Announcement`](#testwalletannouncewallet-announcement) | type | What a wallet says of itself to a page: `id`, `name` and `icon`. |
+| [`TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
+| [`profiles`](/reference/testing/profiles/) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`. |
 | [`TestWallet.Profile`](#profiles) | type | One of them: `_tag`, `release`, `sources`, and MetaMask's `eip7702`. |
 
 ## Usage
@@ -82,8 +83,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("a transfer", (i
 });
 ```
 
-When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
-address, give each test a memory of its own: see
+Each test has its own node and its own answers: see
 [What a test keeps](/guides/testing/#what-a-test-keeps).
 
 The wallet is made inside the test, over the test's node. `wallet.provider` goes wherever a
@@ -128,7 +128,7 @@ const batch = (calls: ReadonlyArray<{ readonly to: Address.Address; readonly dat
 ### Wallets as they are
 
 Real wallets do not all answer as EIP-5792 writes it. With `like`, the wallet answers as one of
-them does, read in that wallet's source: what each changes is under [Profiles](#profiles). The
+them does, read in that wallet's source: what each changes is in [Profiles](/reference/testing/profiles/). The
 rest is answered as above.
 
 ```ts {8,15-16}
@@ -286,7 +286,7 @@ else.
 | `wallet` | [`Wallets.Wallet`](/reference/wallets/) | The same, as a wallet of a list: its id is `"test.wallet"`. |
 | `requests` | `Effect<ReadonlyArray<{ method, params? }>>` | Every request received, in order. |
 | `listenerCount(event)` | `Effect<number>` | How many listeners an event has. |
-| `setAccounts(accounts)` | `Effect<void>` | Changes the accounts, and emits `accountsChanged`. |
+| `setAccounts(accounts)` | `Effect<void>` | Changes the accounts, and emits `accountsChanged` when the page may read them. |
 | `setChain(chainId)` | `Effect<void>` | Changes the chain, which it then knows, and emits `chainChanged`. |
 | `disconnect` | `Effect<void>` | Emits `disconnect`. Every request is refused with `4900` until `setChain`. |
 | `unlock` | `Effect<void>` | Answers the requests held for `silent`, and every request from then on. Done once those are answered. |
@@ -318,6 +318,9 @@ What the wallet does with several calls: see [the table above](#several-calls-as
 What the user answers to a prompt. It gets the request as the app sent it: a
 `TestWallet.Request`, with its `method` and its `params`. The request waits for the answer. A
 `false` refuses it with `4001`, and nothing reaches the node.
+
+A page that may read the accounts gets them from `eth_requestAccounts` with no prompt, as from a real
+wallet. To refuse a connection, start from a first visit: [`permitted: false`](#optionspermitted-optional).
 
 ```ts {9-13}
 import { Effect, Ref } from "effect";
@@ -352,7 +355,7 @@ asked to switch to the chain of the test.
 
 ### options.like (optional)
 
-- **Type:** [`TestWallet.Profile`](#profiles)
+- **Type:** [`TestWallet.Profile`](/reference/testing/profiles/#profile)
 - **Default:** as EIP-5792 writes it
 
 The wallet it answers as, where that wallet differs from EIP-5792: one of
@@ -363,11 +366,12 @@ The wallet it answers as, where that wallet differs from EIP-5792: one of
 - **Type:** `TestWallet.Memory | null`
 - **Default:** none
 
-What [`wallet.memory`](#returns) gave of the wallet before the page was loaded again. It holds the
-accounts, whether the page may read them and the chain, which it says in place of the options
-`accounts`, `permitted` and the first of `chains`. It also holds the batches sent, so that
-`wallet_getCallsStatus` still answers for them, and the accounts that agreed to the upgrade of a
-`"ready"` wallet. `null` is a wallet that remembers nothing.
+What [`wallet.memory`](#returns) gave before the page was loaded again. `null` is a wallet that
+remembers nothing. An example: [A reload of the page](#a-reload-of-the-page).
+
+The accounts, the chain and whether the page may read them come from it, and the options `accounts`,
+`chains` and `permitted` no longer say where the wallet starts. `wallet_getCallsStatus` still answers
+for the batches sent before.
 
 `TestWallet.Memory` is plain data with no secret in it. `JSON.stringify` writes it, for a
 `sessionStorage`, and `JSON.parse` reads it back.
@@ -377,9 +381,8 @@ accounts, whether the page may read them and the chain, which it says in place o
 - **Type:** `boolean`
 - **Default:** `true`
 
-Whether the page may read the accounts from the start. With `false`, `eth_accounts` answers `[]`
-and a request that needs an account is refused with `4100`, until the user agrees to
-`eth_requestAccounts`.
+Whether the page may read the accounts from the start. `false` is [a first visit](#a-first-visit): a
+request that needs an account is refused with `4100`.
 
 ### options.silent (optional)
 
@@ -411,6 +414,7 @@ const inThePage = Effect.gen(function* () {
 
 - **Returns:** `Effect<void, never, Scope>`. When the scope closes, the wallet no longer answers
   the page. A list that already has it keeps it.
+- **Announced twice, it is one wallet.** Its `uuid` is made once, as EIP-6963 asks.
 - **`announcement`** is a `TestWallet.Announcement`, each field optional.
 
 | Field | Default | |
@@ -420,87 +424,26 @@ const inThePage = Effect.gen(function* () {
 | `icon` | a grey wallet | An image, as a data URI. |
 
 Where there is no `window`, it does nothing. A file that loads it in development, and a test that
-drives the page: [A wallet in a real browser](/guides/testing/#a-wallet-in-a-real-browser).
+drives the page: [A wallet for development and Playwright](/guides/browser-wallet/).
 
 ## Profiles
 
-`TestWallet.profiles` holds the wallets read so far. Each is a `TestWallet.Profile`: the wallet
-(`_tag`), the release read (`release`), and a link to each file it was read in, at the commit
-of that release (`sources`). A weekly check fetches those files at each wallet's latest release,
-and fails when one has changed: the profile is then read again.
+`TestWallet.profiles` holds the wallets read so far. Give one as [`like`](#optionslike-optional).
 
-Only what a profile names differs from [what it answers](#what-it-answers) as EIP-5792 writes
-it. `atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792.
-
-### `ambire`
-
-Ambire v7.0.2: extension `93b1edbf`, ambire-common `f3167486`.
-
-| Request | It answers |
+| Profile | What differs |
 | --- | --- |
-| `wallet_getCapabilities` | The account by its EIP-55 checksum, and no other case: in lowercase, `-32602` "account with address … does not exist". Every chain it knows, whatever was asked, each with `atomicBatch` and `atomic`. |
-| `wallet_sendCalls` | Needs `from`: without it, `4100`. Its id is `Transaction:` and the hash of the transaction it sent. The id the app gave is not read. |
-| `wallet_getCallsStatus` | `{ status: 100 }` while pending, `{ status: 400 }` once dropped: the status alone. In a block, `200` whether it reverted or not: its receipt's `status` is `"0x0"` or `"0x1"`. `id` is the object `{ type, identifier, bundler }`, there is no `chainId`, `blockNumber` is a JSON number, `gasUsed` is hex in whole bytes and `logs` is empty. |
-| the same, after a switch | `-32602` "invalid identifier passed": a status is looked up under the chain and the account the app is on now. |
+| [`ambire`](/reference/testing/profiles/#ambire) | the shape of `wallet_getCallsStatus`, its ids, and a `from` it needs |
+| [`metamask`](/reference/testing/profiles/#metamask) | several calls as one only on the chains of its EIP-7702 list |
+| [`rainbow`](/reference/testing/profiles/#rainbow) | every field of `wallet_sendCalls` is needed, and `-32004` where it cannot batch |
+| [`rabby`](/reference/testing/profiles/#rabby) | no EIP-5792 at all |
 
-Read in [`ProviderController.ts`](https://github.com/AmbireTech/extension/blob/93b1edbf05aee3c797aefcd469dd2f6cee528030/src/common/modules/provider/ProviderController.ts#L489-L743),
-[`requests.ts`](https://github.com/AmbireTech/ambire-common/blob/f31674861f8e43ac3817ad6e8b22b542bd62c610/src/controllers/requests/requests.ts#L2636-L2665),
-[`submittedAccountOp.ts`](https://github.com/AmbireTech/ambire-common/blob/f31674861f8e43ac3817ad6e8b22b542bd62c610/src/libs/accountOp/submittedAccountOp.ts#L230-L234),
-[`5792.ts`](https://github.com/AmbireTech/ambire-common/blob/f31674861f8e43ac3817ad6e8b22b542bd62c610/src/libs/5792/5792.ts#L1-L22)
-and [`activity.ts`](https://github.com/AmbireTech/ambire-common/blob/f31674861f8e43ac3817ad6e8b22b542bd62c610/src/controllers/activity/activity.ts#L1834-L1840).
-Locked, it holds every request until its password is typed
-([`rpcFlow.ts`](https://github.com/AmbireTech/extension/blob/93b1edbf05aee3c797aefcd469dd2f6cee528030/src/common/modules/provider/rpcFlow.ts#L46-L78)):
-that is [`silent`](#optionssilent-optional).
-
-### `metamask`
-
-MetaMask's `@metamask/eip-5792-middleware` 4.1.1, with `@metamask/transaction-controller`
-74.6.0. It runs several calls as one only on the chains of its signed EIP-7702 list, which is
-`eip7702`: none in `profiles.metamask`, as for any chain of a test.
-
-| Request | It answers |
-| --- | --- |
-| `wallet_getCapabilities` | A chain off the list is left out, and so is a chain where the account can neither batch nor be upgraded. |
-| `wallet_sendCalls` of several calls | Off the list, `5710`, even when atomic is not required. |
-| `wallet_sendCalls` for another chain than the app's | `-32602`, before anything else. |
-
-On a chain of its list it answers as EIP-5792 writes it: `{ ...TestWallet.profiles.metamask,
-eip7702: [31337] }`.
-
-Read in [`processSendCalls.ts`](https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware/src/hooks/processSendCalls.ts#L407-L441),
-[`getCapabilities.ts`](https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware/src/hooks/getCapabilities.ts#L81-L129)
-and [`batch.ts`](https://github.com/MetaMask/core/blob/5baecf3b96dafae29c3be692a0ab625f1b913a09/packages/transaction-controller/src/utils/batch.ts#L199-L258).
-
-### `rainbow`
-
-Rainbow v1.6.11, with `@rainbow-me/provider` 0.2.0. It batches only through an EIP-7702
-delegation, and has EIP-5792 behind a remote flag.
-
-| Request | It answers |
-| --- | --- |
-| `wallet_sendCalls` | Needs `version`, `chainId`, `calls`, `from` and `atomicRequired`: without one, `-32602`. |
-| `wallet_getCapabilities`, `wallet_sendCalls`, for an account it cannot delegate | `-32004`, its "method not supported", where EIP-5792 says `unsupported`: `atomic: "unsupported"` is that account. |
-| all three, `atomic: "none"` | `-32004`: its flag is off. |
-
-Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and
-[`errorCodes.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/references/errorCodes.ts#L39-L42) of the provider, and in the extension's
-[`handleProviderRequest.ts`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/entries/background/handlers/handleProviderRequest.ts#L429-L447)
-and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/core/resources/delegations/featureStatus.ts#L42-L82).
-
-### `rabby`
-
-Rabby v0.94.18. It has no EIP-5792: `-32601` for `wallet_getCapabilities`,
-`wallet_sendCalls` and `wallet_getCallsStatus`, whatever `atomic` says. Brave and Frame have
-none either, and answer the same.
-
-Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/rpcFlow.ts#L67-L92)
-and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/controller.ts#L1645-L1830).
+What each answers, and the files it was read in: [Profiles](/reference/testing/profiles/).
 
 ## What it answers
 
 | Request | It does |
 | --- | --- |
-| `eth_requestAccounts` | Asks `approve`. Yes: the accounts, which the page may read from then on. |
+| `eth_requestAccounts` | The accounts at once, for a page that may read them. For another, asks `approve`: a yes gives the accounts, which the page may read from then on. |
 | `eth_accounts`, `eth_chainId` | Answers without asking. The accounts are `[]` for a page that is not permitted. |
 | `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
@@ -510,7 +453,29 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508
 | `wallet_sendCalls` | Asks `approve`, then runs the calls as one transaction. Its id is the one given, or the hash of that transaction. |
 | `wallet_getCallsStatus` | `100` until the transaction is mined, then `200`, or `500` when it reverted, with its receipt. `400` when it left the pool. Every answer has the `id`, the `chainId` and a list of `receipts`, empty until the batch is mined, as EIP-5792 writes them. |
 | `eth_subscribe`, `eth_unsubscribe` | Answers `4200`: the wallet pushes nothing. |
-| anything else | Sends the request to the node, and answers what the node answers. |
+| `eth_sign`, `eth_signTransaction`, `eth_signTypedData`, `eth_signTypedData_v3`, `eth_sendTransactionSync`, `eth_sendUnsignedTransaction` | Answers `4200`. `anvil` would sign or send them with no prompt, and no wallet does. |
+| anything else | Sends the request to the node, and answers what the node answers: `anvil_*` and `evm_*` too. |
+
+### While a prompt is open
+
+A request is checked again once the user has answered.
+
+| Meanwhile | The request |
+| --- | --- |
+| `wallet.disconnect` | is refused with `4900` |
+| the page switches the chain, with `wallet_switchEthereumChain` | is refused with `4001`, as MetaMask 13.61.1 does |
+| the user changes the chain, with `wallet.setChain` | goes on, and is sent once approved |
+| the account it names is gone, with `wallet.setAccounts` | is refused with `4100` once approved |
+| the scope of the wallet closes | is refused with `4900`, as is any request after it |
+| another batch asks for the same `id` | goes on. The other is refused with `5720` |
+
+### What it does not do
+
+| Not there | Instead |
+| --- | --- |
+| permissions (EIP-2255): `wallet_getPermissions`, `wallet_requestPermissions` | the request goes to the node, which does not know it. Use `permitted` and `eth_requestAccounts` |
+| pushing blocks and events: `eth_subscribe` | read through the app's own transport |
+| signing with a key | the node signs, for the accounts it has unlocked |
 
 ## Behavior
 
@@ -535,6 +500,11 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508
 - **A batch deploys nothing.** A call without a `to` is refused with `-32602`.
 - **The wallet's chain is what it says, not where it sends.** `setChain(1)` changes what
   `eth_chainId` answers. Transactions still go to the node of the test.
+- **A batch leaves no code behind.** A wallet that starts from a `memory` puts the account's own code
+  back when the code of the batch is still there. A node that was started again meanwhile is left as
+  it is.
+- **It runs on the clock of whoever makes it**: an `approve` that sleeps follows the `TestClock` of the
+  test.
 - **`"ready"` asks once per account.** After a yes the account is upgraded: the wallet says
   `supported` for it and does not ask again.
 - **Nothing is shared.** Each wallet has its own accounts, chain, batches and listeners.
@@ -546,25 +516,25 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 
 | Code | Reason | When |
 | --- | --- | --- |
-| `4001` | `UserRejectedRequest` | `approve` gave `false` |
+| `4001` | `UserRejectedRequest` | `approve` gave `false`, or the page switched the chain while the prompt was open |
 | `4100` | `Unauthorized` | the request names an account the wallet does not hold, or the page may read none |
-| `4200` | `UnsupportedMethod` | `eth_subscribe` and `eth_unsubscribe` |
-| `4900` | `Disconnected` | any request after `disconnect`, until `setChain` |
+| `4200` | `UnsupportedMethod` | `eth_subscribe`, `eth_unsubscribe`, and [what signs or sends with no prompt](#what-it-answers) |
+| `4900` | `Disconnected` | any request open at `disconnect` or after it, until `setChain`. The same when the scope closes, for good |
 | `4902` | `UnrecognizedChain` | `wallet_switchEthereumChain` to a chain it does not know |
 | `5700` | `UnsupportedNonOptionalCapability` | a batch asks for a capability without marking it `optional`: the wallet has none |
 | `5710` | `UnsupportedChainId` | a batch for another chain than the one the wallet is on |
-| `5720` | `DuplicateId` | a batch with an id the wallet already has |
+| `5720` | `DuplicateId` | a batch with an id the wallet already has, or is asking its user about |
 | `5730` | `UnknownBundleId` | `wallet_getCallsStatus` for an id it does not have |
 | `5750` | `AtomicReadyWalletRejectedUpgrade` | a `"ready"` wallet whose user refused the upgrade |
 | `5760` | `AtomicityNotSupported` | a batch for an `"unsupported"` wallet |
 | `-32601` | `MethodNotFound` | a batch method on a wallet with `atomic: "none"` |
 | `-32004` | `MethodNotSupported` | like Rainbow: an account it cannot delegate, or `atomic: "none"` |
 | `-32602` | `InvalidParams` | params the method does not take, or a batch call without a `to` |
-| `-32603` | `InternalError` | the node could not be reached |
+| `-32603` | `InternalError` | the node could not be reached, or `approve` died: the message names it |
 
 An error of the node, for a request passed on to it, comes back as the node gave it. A wallet
 `like` one of the profiles refuses with that wallet's codes and messages: see
-[Profiles](#profiles).
+[Profiles](/reference/testing/profiles/).
 
 ## Under the hood
 
@@ -574,7 +544,7 @@ Every request is answered by the wallet or passed to the node of its transport.
 
 <Requests>
   <Phase when="`eth_requestAccounts`, `eth_accounts`">
-    <Request to="program" method="approve">for `eth_requestAccounts` alone. The request waits for it, here and below</Request>
+    <Request to="program" method="approve">for `eth_requestAccounts` alone, when the page may read no account. The request waits for it, here and below</Request>
     <Request to="wallet">answers, with no request</Request>
   </Phase>
   <Phase when="`eth_chainId`">
@@ -615,7 +585,7 @@ Every request is answered by the wallet or passed to the node of its transport.
   <Phase when="when the scope closes">
     <Request to="node" method="anvil_setCode(account, its own code)">for each account left</Request>
   </Phase>
-  <Phase when="`eth_subscribe`, `eth_unsubscribe`">
+  <Phase when="`eth_subscribe`, `eth_unsubscribe`, `eth_sign` and the others it refuses">
     <Request to="wallet">refuses</Request>
   </Phase>
   <Phase when="a method in `silent`">
