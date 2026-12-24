@@ -84,6 +84,26 @@ export const ToBoth = Layer.effect(Tx.Broadcast)(
 );
 ```
 
+### When the relay gives up
+
+A relay can take a transaction and never have it mined. The wait then goes on until its nonce is
+used. Give it a timeout, and send the call again at the nonce `Tx.submit` gave.
+
+```ts {8-11}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+/** Waits five minutes for the relay, then sends through the node. */
+const insist = (pending: Tx.Transactions, nonce: number, call: Call.Call<unknown, unknown>) =>
+  Tx.wait(pending).pipe(
+    // at its nonce: only one of the two can be mined
+    Effect.timeoutOrElse({
+      duration: "5 minutes",
+      orElse: () => Tx.send(call, { fields: { nonce } }),
+    }),
+  );
+```
+
 ## The reference
 
 - **Type:** `Context.Reference<Tx.Broadcast>`
@@ -114,9 +134,10 @@ What `send` answers is what the signer acts on. The whole table is on
   has the transaction.
 - **What went through your `send` is never sent to the node.** The signer looks for
   [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) only with the default.
-- **When a relay gave up on a transaction**, send the next one at its nonce, with
-  [`fields: { nonce }`](/reference/tx/submit/#txfields). A [`Tx.wait`](/reference/tx/wait/) on its
-  hash ends in a `TxLost` after two minutes, which [says that nonce](/reference/tx/failures/#sent-again-at-its-nonce).
+- **A wait for what your `send` took has no end of its own.** The node may never see it, so its
+  silence says nothing. [Give the wait a timeout](#when-the-relay-gives-up).
+- **What your `send` never answered for ends in a `TxLost`,** two minutes into the wait, and its
+  nonce goes to the next send.
 - **It is not used by `Signer.signTransaction`,** which sends nothing.
 
 ## Errors

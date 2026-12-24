@@ -11,7 +11,7 @@ A local signer sends again what the node forgot. After a reorg or a drop from th
 | a transaction that ended in a `Tx.Lost` | never sends it again. The program does, at its nonce |
 | nothing it sent, with something it sent above | fails the send with `Signer.Error` `"MissingNonce"`. `nonce` says which one, and `message` what to do |
 
-- `Tx.Lost` has the `nonce` of what a local key sent and the node forgot, and its message says it. Only two transactions at the same nonce can never both be paid: `Tx.send(call, { fields: { nonce } })`.
+- `Tx.Lost` has the `nonce` of what a local key sent and nobody has any more, and its message says it. Only two transactions at the same nonce can never both be paid: `Tx.send(call, { fields: { nonce } })`.
 - Before it fails with that `Tx.Lost`, a wait lets the signer finish sending, and asks for the transaction once more: one more `eth_getTransactionByHash`.
 - The look is beside the fees and the gas of a send. With both set, a send stays one request, and the look is after it, every ten seconds at most. `Tx.wait` looks too, as often, while a transaction is in no block. A look has ten seconds, and does not send again what went out in the last ten.
 - A send that asks for its fees goes on after what another program sent with the same key. It was refused with "nonce too low" first.
