@@ -42,6 +42,11 @@ const unknownBatch = (id: string, cause: RpcError) =>
     cause,
   });
 
+/** The transactions of the receipts, each once: a Safe repeats its one receipt for each call. */
+const hashesOf = (
+  receipts: ReadonlyArray<{ readonly transactionHash: Hash.Hash }>,
+): ReadonlyArray<Hash.Hash> => [...new Set(receipts.map((receipt) => receipt.transactionHash))];
+
 /** What a status code says, by its hundred (EIP-5792). */
 const standing = (
   status: number,
@@ -77,10 +82,5 @@ export const make =
               ? unknownBatch(handle.id, error)
               : failure("say where the calls stand")(error),
           ),
-          Effect.flatMap(({ receipts, status }) =>
-            standing(
-              status,
-              receipts.map((receipt) => receipt.transactionHash),
-            ),
-          ),
+          Effect.flatMap(({ receipts, status }) => standing(status, hashesOf(receipts))),
         );

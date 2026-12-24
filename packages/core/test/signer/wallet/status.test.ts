@@ -68,6 +68,14 @@ describe("Signer.wallet: where a batch stands", () => {
     );
   }
 
+  it.effect("a transaction is given once, by a wallet that repeats its receipt for each call", () =>
+    Effect.gen(function* () {
+      const repeated = [receipt(HASH), receipt(HASH), receipt(OTHER), receipt(HASH)];
+      const given = yield* standing(200, repeated);
+      assert.deepStrictEqual(given, { _tag: "included", hashes: [HASH, OTHER] });
+    }).pipe(node()),
+  );
+
   for (const status of [400, 401, 499]) {
     it.effect(`${status} is dropped`, () =>
       Effect.gen(function* () {

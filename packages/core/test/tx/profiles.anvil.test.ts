@@ -51,6 +51,8 @@ const wallets: ReadonlyArray<{
   },
   // -32601 for every method of EIP-5792: Brave and Frame answer the same
   { name: "like Rabby", options: { like: TestWallet.profiles.rabby }, expected: () => never },
+  // the address compared as text, and an id that is no transaction hash
+  { name: "like Safe", options: { like: TestWallet.profiles.safe }, expected: () => always },
 ];
 
 /** A user who says yes to everything. Every prompt is kept. */

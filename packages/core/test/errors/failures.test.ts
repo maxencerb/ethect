@@ -64,7 +64,7 @@ const failures = [
   [
     new Tx.Dropped({ transaction: hash, receipts: [] }),
     "TxDropped",
-    `The transaction ${hash} left the mempool`,
+    `The transaction ${hash} left the mempool, or was never in it: the wallet of a contract account, such as a Safe, can answer a hash that is no transaction's`,
   ],
   [
     new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [] }),

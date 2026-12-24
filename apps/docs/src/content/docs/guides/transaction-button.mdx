@@ -259,7 +259,7 @@ What the wallet answers is data. Keep it in the state with
 <Requests>
   <Request to="wallet" method="wallet_getCapabilities">the rows, `Tx.plan`: once per account and chain, 3 s at most. No prompt, unless the wallet is locked</Request>
   <Request to="wallet" method="eth_chainId">a click, `Tx.submit`</Request>
-  <Request to="wallet" method="eth_sendTransaction, or wallet_sendCalls">then: a hash for one call, the id of a batch for several</Request>
+  <Request to="wallet" method="eth_sendTransaction, or wallet_sendCalls">then: a hash for one call, the id of a batch for several, or for a smart account</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block">then, `Tx.wait`: asked first</Request>
   <Request to="wallet" method="wallet_getCallsStatus" repeat="then at each new block, while it is pending">for a batch, on the wallet first</Request>
 </Requests>

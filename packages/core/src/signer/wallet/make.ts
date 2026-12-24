@@ -4,6 +4,7 @@ import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { layer as eip1193 } from "../../transport/provider.ts";
 import { Transport } from "../../transport/service.ts";
 import type { Both, Signer } from "../service.ts";
+import * as Account from "./account.ts";
 import * as Capabilities from "./capabilities.ts";
 import * as Chain from "./chain.ts";
 import { failure } from "./failures.ts";
@@ -70,16 +71,17 @@ export const make = (
 ): Effect.Effect<Both, never, Scope.Scope> =>
   Effect.gen(function* () {
     const { wallet, chain, accounts } = yield* linked(provider, options.onWrongChain);
+    const capabilities = yield* Capabilities.make(
+      provider,
+      wallet,
+      options.capabilitiesRequestTimeout ?? "3 seconds",
+    );
     return {
       signer: { accounts, ...Signing.messages(wallet, chain) },
       sender: {
         accounts,
-        capabilities: yield* Capabilities.make(
-          provider,
-          wallet,
-          options.capabilitiesRequestTimeout ?? "3 seconds",
-        ),
-        submit: Submit.make(wallet, chain),
+        capabilities,
+        submit: Submit.make(wallet, chain, Account.make(), capabilities),
         status: Status.make(wallet),
         signTransaction: Signing.transaction(wallet, chain),
       },
