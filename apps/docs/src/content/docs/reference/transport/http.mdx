@@ -134,10 +134,10 @@ const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.co
 
 The retry happens below the transport: the call only fails when the schedule ends.
 
-:::caution[A retried request is sent twice]
-A node that received `eth_sendRawTransaction` and answered too late gets it again. Retry at
-this level only when every call of the transport is safe to repeat. Otherwise use
-`Effect.retry` on the read calls.
+:::caution[A key may pay twice]
+Do not retry the client of a transport that sends. The first answer to a payment is lost, the second
+says "nonce too low", and nothing tells the signer that the first one was its own. The signer sends
+the same bytes again by itself. For reads, use `Effect.retry` on the call.
 :::
 
 ## Returns
