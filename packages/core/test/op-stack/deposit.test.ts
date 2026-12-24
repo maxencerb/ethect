@@ -63,8 +63,9 @@ describe("Deposit.of", () => {
 describe("Deposit.erc20 and Withdrawal.erc20", () => {
   // the ends of the arguments of `bridgeERC20To` and of `withdrawTo`: the gas, then the data
   const token = base.opStack.portal;
-  const gasOf = (call: { readonly data: unknown }) =>
-    (call.data as { readonly args: ReadonlyArray<unknown> }).args.at(-2);
+  const argsOf = (call: { readonly data: unknown }) =>
+    (call.data as { readonly args: ReadonlyArray<unknown> }).args;
+  const gasOf = (call: { readonly data: unknown }) => argsOf(call).at(-2);
 
   it("buy enough gas for a token when none is said, and what is said", () => {
     const deposit = { token, remoteToken: token, to: token, amount: 1n };
@@ -73,6 +74,16 @@ describe("Deposit.erc20 and Withdrawal.erc20", () => {
     const withdrawal = { token, to: token, amount: 1n };
     assert.strictEqual(gasOf(Withdrawal.erc20(withdrawal)), 200_000n);
     assert.strictEqual(gasOf(Withdrawal.erc20({ ...withdrawal, gas: 5n })), 5n);
+  });
+
+  it("buy enough gas for a transfer of ether when none is said, and what is said", () => {
+    const ether = { to: token, value: 1n };
+    // to, value, gas, isCreation, data
+    assert.deepStrictEqual(argsOf(Deposit.ether(base, ether)), [token, 1n, 100_000n, false, "0x"]);
+    assert.strictEqual(argsOf(Deposit.ether(base, { ...ether, gas: 5n }))[2], 5n);
+    // target, gas, data
+    assert.deepStrictEqual(argsOf(Withdrawal.ether(ether)), [token, 100_000n, "0x"]);
+    assert.strictEqual(argsOf(Withdrawal.ether({ ...ether, gas: 5n }))[1], 5n);
   });
 });
 
