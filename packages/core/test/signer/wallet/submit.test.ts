@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Random } from "effect";
-import type { Hex } from "../../../src/index.ts";
+import { type Hex, Signer, Tx } from "../../../src/index.ts";
 import {
   alice,
   asked,
@@ -220,6 +220,10 @@ describe("Signer.wallet: several calls, or capabilities", () => {
   );
 });
 
+/** The code of the wallet's answer that a failure of the signer holds. */
+const codeOf = (error: unknown) =>
+  error instanceof Signer.Error && error.cause?._tag === "RpcError" ? error.cause.code : undefined;
+
 /** What a submission fails with: its tag, and its reason when it has one. */
 const outcome = (
   script: Parameters<typeof wallet>[0],
@@ -231,10 +235,7 @@ const outcome = (
     return {
       error,
       as: tagged(error),
-      cause:
-        error._tag === "SignerError" && error.cause?._tag === "RpcError"
-          ? error.cause.code
-          : undefined,
+      cause: codeOf(error._tag === "TxLost" ? error.cause : error),
     };
   }).pipe(node());
 
@@ -242,9 +243,14 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
   const shared = [
     [4001, "SignerRejected", undefined],
     [4100, "SignerError Unauthorized", 4100],
-    [4900, "SignerError Disconnected", 4900],
+    [-32600, "SignerError Unknown", -32600],
+    [-32602, "SignerError Unknown", -32602],
+    [-32700, "SignerError Unknown", -32700],
+    // the wallet answered, and may have sent it before it did
+    [4900, "TxLost unanswered", 4900],
+    [-32603, "TxLost unanswered", -32603],
     [4901, "SignerError Disconnected", 4901],
-    [-32000, "SignerError Unknown", -32000],
+    [-32000, "TxLost unanswered", -32000],
   ] as const;
 
   for (const [code, failure, cause] of shared) {
@@ -322,6 +328,54 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
+  it.effect("a wallet that did not clearly refuse holds nothing to wait for", () =>
+    Effect.gen(function* () {
+      for (const [method, request] of [
+        ["eth_sendTransaction", submission],
+        ["wallet_sendCalls", several],
+      ] as const) {
+        for (const [code, message] of [
+          [-32603, "Internal JSON-RPC error."],
+          // the network has it: somebody sent it
+          [-32000, "already known"],
+          // its transaction may be the one that used the nonce
+          [-32000, "nonce too low"],
+        ] as const) {
+          const { error } = yield* outcome({ [method]: refuses(code, message) }, request);
+          assert.instanceOf(error, Tx.Lost);
+          assert.strictEqual(error.reason, "unanswered");
+          assert.isUndefined(error.pending);
+          assert.deepStrictEqual(error.receipts, []);
+          assert.instanceOf(error.cause, Signer.Error);
+          assert.include(error.message, message);
+        }
+        // and one whose answer is no hash and no id
+        const { error } = yield* outcome({ [method]: gives({ not: "an answer" }) }, request);
+        assert.instanceOf(error, Tx.Lost);
+        assert.strictEqual((error.cause as Signer.Error).cause?._tag, "CodecError");
+      }
+    }),
+  );
+
+  it.effect("a revert the node of the wallet found first: nothing was sent", () =>
+    Effect.gen(function* () {
+      const data = "0x08c379a0" as Hex.Hex;
+      const refusing = (error: { code: number; message: string; data?: Hex.Hex }) =>
+        Effect.map(
+          outcome({ eth_sendTransaction: () => Effect.fail(error) }, submission),
+          ({ error }) => error,
+        );
+      const withData = yield* refusing({ code: 3, message: "execution reverted", data });
+      assert(withData._tag === "EstimateReverted");
+      assert.deepStrictEqual([withData.data, withData.cause], [data, undefined]);
+      // in words alone: they are kept
+      const inWords = yield* refusing({ code: 3, message: "execution reverted: the cap" });
+      assert(inWords._tag === "EstimateReverted");
+      assert.isUndefined(inWords.data);
+      assert.include(inWords.cause?.message, "the cap");
+    }),
+  );
+
   it.effect("5720, a duplicate id, is not a failure: the handle of that id", () =>
     Effect.gen(function* () {
       const signer = yield* over(willing({ wallet_sendCalls: refuses(5720) }));
@@ -343,7 +397,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const unknown = yield* outcome({ eth_sendTransaction: refuses(-32000, said) }, submission);
       assert.strictEqual(
         unknown.error.message,
-        `The wallet could not send the transaction: ${said}`,
+        `The wallet did not say whether it sent this: The wallet could not send the transaction: ${said}. Look at its activity before you try again`,
       );
       const unsupported = yield* outcome({ wallet_sendCalls: refuses(5760, said) }, several);
       assert.strictEqual(

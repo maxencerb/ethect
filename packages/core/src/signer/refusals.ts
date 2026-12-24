@@ -6,6 +6,7 @@
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
+import type * as Hex from "../primitives/Hex.ts";
 
 /**
  * What a refusal says of the transaction.
@@ -120,11 +121,11 @@ const REVERTED = /(?:^|[^/.])revert/i;
 /** The selectors of `Error(string)` and `Panic(uint256)`: no node writes them of its own. */
 const REVERT = /^0x(?:08c379a0|4e487b71)/i;
 
-/** Whether an error holds the data of a revert: as its `data`, or in the error a wallet wraps. */
-const holdsRevert = (data: unknown): boolean =>
-  Predicate.isString(data)
-    ? REVERT.test(data)
-    : Predicate.hasProperty(data, "data") && holdsRevert(data.data);
+/** The data of a revert an error holds: as its `data`, or in the error a wallet wraps. */
+const revertIn = (data: unknown): Hex.Hex | undefined => {
+  if (Predicate.isString(data)) return REVERT.test(data) ? (data as Hex.Hex) : undefined;
+  return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
+};
 
 /**
  * Whether an error is the revert of a contract, whatever its code: its words are the contract's
@@ -136,7 +137,7 @@ const holdsRevert = (data: unknown): boolean =>
  */
 const reverted = ({ reason, message, data }: RpcError): boolean =>
   REVERTED.test(message) ||
-  holdsRevert(data) ||
+  revertIn(data) !== undefined ||
   (reason._tag === "ExecutionReverted" &&
     ((reason.data ?? "0x") !== "0x" || !/\binsufficient funds for gas\b/i.test(message)));
 
@@ -150,6 +151,13 @@ export const of = (failure: unknown): Refusal | undefined => {
   if (!Predicate.isString(error.message) || error.reason === undefined) return undefined;
   if (reverted(error)) return undefined;
   return byCode[error.reason._tag] ?? wordings.find(([, words]) => words.test(error.message))?.[0];
+};
+
+/** The revert an error is, whatever its code, with its data when it holds any. */
+export const revertOf = (error: RpcError): { readonly data: Hex.Hex | undefined } | undefined => {
+  if (!reverted(error)) return undefined;
+  const { reason, data } = error;
+  return { data: (reason._tag === "ExecutionReverted" && reason.data) || revertIn(data) };
 };
 
 /** Whether a wallet says, in its words, that it already asks its user something. */

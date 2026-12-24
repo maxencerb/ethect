@@ -226,7 +226,9 @@ describe("what a wallet means by its answer", () => {
             : method === "wallet_switchEthereumChain"
               ? yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }))
               : refusal("connect")(RpcError.fromWire(error));
-      assert.strictEqual(tagged(failure), named(file, outcomes));
+      // what may have been sent, and what the network has already: never "nothing was sent"
+      const isLost = method === "eth_sendTransaction" && /^(unknown|already-known)/.test(file);
+      assert.strictEqual(tagged(failure), isLost ? "TxLost unanswered" : named(file, outcomes));
       // the words of the wallet stay, but for a refusal: that is the user's
       if (failure._tag !== "SignerRejected") assert.include(failure.message, error.message);
     }).pipe(node()),
