@@ -56,6 +56,7 @@ export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
 export { send } from "./send.ts";
+export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
 export { wait } from "./wait.ts";
@@ -201,7 +202,8 @@ export declare namespace Step {
 
 /**
  * What a signer answered. Plain data: it can be stored, and waited for later.
- * {@link toJson} writes it as text and {@link fromJson} reads it back;
+ * {@link toJson} writes it as text and {@link fromJson} reads it back,
+ * {@link fromSigned} makes one of a transaction that was signed and not sent, and
  * {@link pendingSchema} is its schema, for a field of data of one's own.
  */
 export type Pending = Transactions | Handle;
