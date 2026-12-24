@@ -15,7 +15,7 @@ export default defineConfig({
       // Written by the `scripts/bytecode.ts` of a package, and compared with what it writes.
       "packages/core/src/internal/bytecode/**",
       "packages/core/test/fixtures/contracts/**",
-      "examples/*/src/contracts/**",
+      "examples/*/contracts/bytecode/**",
       // Written by changesets in its own style (`format: false` in `.changeset/config.json`):
       // a changeset, the same file once a prerelease has taken it (`.changeset/pre`), and the
       // changelog of the "version packages" pull request.

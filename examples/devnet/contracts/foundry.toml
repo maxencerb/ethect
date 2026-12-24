@@ -1,15 +1,2 @@
-# The Solidity sources of the contracts the examples run on. `scripts/bytecode.ts` compiles them
-# and writes their bytecode as constants, which are checked in: nobody needs forge to run an example.
 [profile.default]
-src = "."
-out = "out"
-cache_path = "cache"
-libs = []
-# The same compiler and settings for everyone, so that compiling again gives the same bytes.
-solc = "0.8.30"
-evm_version = "paris"
-optimizer = true
-optimizer_runs = 200
-# No metadata hash at the end of the code: it would change with the path of a source.
-bytecode_hash = "none"
-cbor_metadata = false
+extends = "../../foundry.toml"

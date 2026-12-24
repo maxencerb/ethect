@@ -3,6 +3,7 @@ import { type Browser, chromium, type Page, type Route } from "playwright";
 import { expect as baseExpect } from "playwright/test";
 import { createServer } from "vite-plus";
 import { test as base } from "vite-plus/test";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import * as Devnet from "./devnet.ts";
 import * as Wallets from "./wallets.ts";
@@ -15,40 +16,12 @@ export const expect = baseExpect.configure({
   timeout: process.env["MAINNET_RPC_URL"] ? 60_000 : 15_000,
 });
 
-/** What the node does with a request of the page. */
-export type Node = "up" | "down" | "busy" | "silent";
-
-class TestWallets extends Context.Service<TestWallets, Wallets.Wallets>()("examples/TestWallets") {}
-
-const services = (options: Devnet.Options) =>
-  Layer.effect(TestWallets, Wallets.make).pipe(Layer.provideMerge(Devnet.layer(options)));
-
-/** The app in a browser, on a chain of its own. */
-export interface App {
-  readonly page: Page;
-  /** The wallets of the page, as a test sees them: `app.wallets.plain.requests`. */
-  readonly wallets: Wallets.Wallets;
-  /** Runs an effect on the chain of the test: a read, `Anvil.mine`, `wallet.setChain`. */
-  readonly run: <A, E>(
-    effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>>>,
-  ) => Promise<A>;
-  /** Answers the wallet that asks: waits for its window, then clicks. */
-  readonly approve: () => Promise<void>;
-  readonly reject: () => Promise<void>;
-  /** From now on the node answers, refuses the connection, answers 429, or never answers. */
-  readonly node: (state: Node) => void;
-  /** How many requests the page sent to the node. */
-  readonly requests: () => number;
-}
-
-/** Where an app finds its node when nobody says: what the public URL of the chain `anvil` is. */
-const NODE = "http://127.0.0.1:8545/";
-
 /**
- * `test` for the app of a folder: `test("wraps", async ({ app }) => { … })`. Vite and Chromium
- * start once per file. Each test has its own chain, its own wallets and its own browser profile.
+ * `test` for the page of a folder: `test("shows …", async ({ page }) => { … })`. Vite and Chromium
+ * start once per file. Each test has a browser profile of its own, and fails on an error that
+ * nothing caught in the page. The test opens the page itself: `page.goto("/")`.
  */
-export const appTest = (root: string, options: Devnet.Options = {}) =>
+export const pageTest = (root: string) =>
   base
     // Vitest reads the names a fixture needs from its first parameter: `{}` is none.
     // oxlint-disable-next-line no-empty-pattern
@@ -69,47 +42,111 @@ export const appTest = (root: string, options: Devnet.Options = {}) =>
       onCleanup(() => browser.close());
       return browser;
     })
-    .extend("app", async ({ server, browser }, { onCleanup }): Promise<App> => {
-      const runtime = ManagedRuntime.make(services(options));
-      const context = await browser.newContext();
+    .extend("page", async ({ server, browser }, { onCleanup }): Promise<Page> => {
+      const context = await browser.newContext({ baseURL: server });
       const uncaught: Array<Error> = [];
       onCleanup(async () => {
         await context.close();
-        await runtime.dispose();
         baseExpect(uncaught, "errors nothing caught in the page").toEqual([]);
       });
-
-      const wallets = await runtime.runPromise(TestWallets);
-      const url = await Effect.runPromise(
-        Wallets.serve(wallets).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
-      );
-      await context.addInitScript((url) => Object.assign(window, { __wallets: url }), url);
-
-      const { httpUrl } = await runtime.runPromise(AnvilNode.AnvilNode);
-      let state: Node = "up";
-      let requests = 0;
-      await context.route(`${NODE}**`, (route: Route) => {
-        requests += 1;
-        // Playwright answers the preflight of a page itself. Most nodes allow no other header.
-        if ("traceparent" in route.request().headers()) return route.abort("accessdenied");
-        if (state === "down") return route.abort("connectionrefused");
-        if (state === "busy") return route.fulfill({ status: 429, body: "Too many requests" });
-        if (state === "silent") return; // until the page goes
-        return route.continue({ url: httpUrl });
-      });
-
       context.on("weberror", (error) => uncaught.push(error.error()));
-      const page = await context.newPage();
-      const answer = (choice: string) => () =>
-        page.locator("dialog[data-wallet]").getByRole("button", { name: choice }).click();
-      await page.goto(server);
-      return {
-        page,
-        wallets,
-        run: (effect) => runtime.runPromise(effect),
-        approve: answer("Approve"),
-        reject: answer("Reject"),
-        node: (next) => void (state = next),
-        requests: () => requests,
-      };
+      // Playwright answers the preflight of a page itself. Most nodes allow no such header.
+      await context.route(
+        (url) => url.origin !== new URL(server).origin,
+        (route) =>
+          "traceparent" in route.request().headers()
+            ? route.abort("accessdenied")
+            : route.fallback(),
+      );
+      return context.newPage();
     });
+
+/** What the node does with a request of the page. */
+export type Node = "up" | "down" | "busy" | "silent";
+
+class TestWallets extends Context.Service<TestWallets, Wallets.Wallets>()("examples/TestWallets") {}
+
+const services = <E>(options: Devnet.Options<E>) =>
+  Layer.effect(TestWallets, Wallets.make).pipe(Layer.provideMerge(Devnet.layer(options)));
+
+/** The app in a browser, on a chain of its own. */
+export interface App {
+  readonly page: Page;
+  /** The wallets of the page, as a test sees them: `app.wallets.plain.requests`. */
+  readonly wallets: Wallets.Wallets;
+  /** Runs an effect on the chain of the test: a read, `Anvil.mine`, `wallet.setChain`. */
+  readonly run: <A, E>(
+    effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>>>,
+  ) => Promise<A>;
+  /** Mines a block, and waits until the page has seen it. */
+  readonly mine: () => Promise<void>;
+  /** Answers the wallet that asks: waits for its window, then clicks. */
+  readonly approve: () => Promise<void>;
+  readonly reject: () => Promise<void>;
+  /** From now on the node answers, refuses the connection, answers 429, or never answers. */
+  readonly node: (state: Node) => void;
+  /** How many requests the page sent to the node. */
+  readonly requests: () => number;
+}
+
+/** Where an app finds its node when nobody says: what the public URL of the chain `anvil` is. */
+const NODE = "http://127.0.0.1:8545/";
+
+/**
+ * `test` for an app on the devnet: `test("wraps", async ({ app }) => { … })`. Each test has its own
+ * chain and its own wallets, and starts on the page.
+ */
+export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}) =>
+  pageTest(root).extend("app", async ({ page }, { onCleanup }): Promise<App> => {
+    const runtime = ManagedRuntime.make(services(options));
+    onCleanup(() => runtime.dispose());
+
+    const context = page.context();
+    const wallets = await runtime.runPromise(TestWallets);
+    const url = await Effect.runPromise(
+      Wallets.serve(wallets).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
+    );
+    await context.addInitScript((url) => Object.assign(window, { __wallets: url }), url);
+
+    const { httpUrl } = await runtime.runPromise(AnvilNode.AnvilNode);
+    let state: Node = "up";
+    let requests = 0;
+    await context.route(`${NODE}**`, (route: Route) => {
+      requests += 1;
+      if ("traceparent" in route.request().headers()) return route.fallback();
+      if (state === "down") return route.abort("connectionrefused");
+      if (state === "busy") return route.fulfill({ status: 429, body: "Too many requests" });
+      if (state === "silent") return; // until the page goes
+      return route.continue({ url: httpUrl });
+    });
+
+    /** Every hash the node told the page, that of each block with them. */
+    const heard = new Set<string>();
+    page.on("response", async (response) => {
+      if (!response.url().startsWith(httpUrl)) return;
+      const body = await response.text().catch(() => ""); // the page may be gone
+      for (const [hash] of body.matchAll(/0x[0-9a-f]{64}/g)) heard.add(hash);
+    });
+
+    const answer = (choice: string) => () =>
+      page.locator("dialog[data-wallet]").getByRole("button", { name: choice }).click();
+    await page.goto("/");
+    return {
+      page,
+      wallets,
+      run: (effect) => runtime.runPromise(effect),
+      mine: async () => {
+        const hash = await runtime.runPromise(
+          Effect.andThen(
+            Anvil.mine(),
+            Effect.map(Eth.getBlockByNumber("latest", false), (head) => head!.hash!),
+          ),
+        );
+        await expect.poll(() => heard.has(hash), { message: `the page reads ${hash}` }).toBe(true);
+      },
+      approve: answer("Approve"),
+      reject: answer("Reject"),
+      node: (next) => void (state = next),
+      requests: () => requests,
+    };
+  });

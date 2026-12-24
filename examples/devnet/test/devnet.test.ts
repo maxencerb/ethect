@@ -1,11 +1,11 @@
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { assert, describe, it, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { Call, Erc20, Erc4626 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { generate, hasForge, written } from "../../../packages/core/scripts/bytecode.ts";
-import { project } from "../scripts/bytecode.ts";
+import { projects } from "../scripts/bytecode.ts";
 import { Addresses, Devnet } from "../src/index.ts";
 
 layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
@@ -28,12 +28,15 @@ layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
 });
 
 // Without Foundry the constants are taken as they are: they are checked in for that.
-describe.skipIf(!hasForge())("bytecode", () => {
-  it("what is checked in is what the sources compile to", { timeout: 120_000 }, () => {
-    const modules = generate(project);
-    for (const { path, content } of modules) {
-      assert.strictEqual(readFileSync(join(project.root, path), "utf8"), content, path);
-    }
-    assert.deepStrictEqual(written(project), modules.map(({ path }) => path).toSorted());
-  });
+describe.skipIf(!hasForge() && !process.env["CI"])("bytecode", () => {
+  for (const project of projects) {
+    const name = basename(project.root);
+    it(`what ${name} has is what its sources compile to`, { timeout: 120_000 }, () => {
+      const modules = generate(project);
+      for (const { path, content } of modules) {
+        assert.strictEqual(readFileSync(join(project.root, path), "utf8"), content, path);
+      }
+      assert.deepStrictEqual(written(project), modules.map(({ path }) => path).toSorted());
+    });
+  }
 });

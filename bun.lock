@@ -52,8 +52,41 @@
         "vite-plus": "catalog:",
       },
     },
+    "examples/indexer": {
+      "name": "@ethect/example-indexer",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-node": "catalog:",
+        "@effect/sql-sqlite-node": "catalog:examples",
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
+    "examples/keeper": {
+      "name": "@ethect/example-keeper",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-node": "catalog:",
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/morpho-deposit": {
-      "name": "@ethect/examples-morpho-deposit",
+      "name": "@ethect/example-morpho-deposit",
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
@@ -72,8 +105,50 @@
         "vite-plus": "catalog:",
       },
     },
+    "examples/portfolio": {
+      "name": "@ethect/example-portfolio",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+        "react": "catalog:examples",
+        "react-dom": "catalog:examples",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
+        "@types/react-dom": "catalog:examples",
+        "@vitejs/plugin-react": "catalog:examples",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
+    "examples/swap": {
+      "name": "@ethect/example-swap",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+        "react": "catalog:examples",
+        "react-dom": "catalog:examples",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
+        "@types/react-dom": "catalog:examples",
+        "@vitejs/plugin-react": "catalog:examples",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/weth": {
-      "name": "@ethect/examples-weth",
+      "name": "@ethect/example-weth",
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
@@ -175,6 +250,7 @@
       "typescript-7": "npm:typescript@^7.0.2",
     },
     "examples": {
+      "@effect/sql-sqlite-node": "4.2.1",
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.4.0",
@@ -336,6 +412,8 @@
 
     "@effect/platform-node-shared": ["@effect/platform-node-shared@4.2.1", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.1" }, "peerDependencies": { "effect": "^4.2.1" } }, "sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ=="],
 
+    "@effect/sql-sqlite-node": ["@effect/sql-sqlite-node@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-0GB2+aieNykbrC2IDNURRm1elicgk7TVxXRK0kIB1c50RCrE7XaVUKtzisXFsBt5+GY92gqwx7f32h8eNjb/0Q=="],
+
     "@effect/vitest": ["@effect/vitest@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg=="],
 
     "@emmetio/abbreviation": ["@emmetio/abbreviation@2.3.3", "", { "dependencies": { "@emmetio/scanner": "^1.0.4" } }, "sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA=="],
@@ -416,11 +494,19 @@
 
     "@ethect/docs": ["@ethect/docs@workspace:apps/docs"],
 
+    "@ethect/example-indexer": ["@ethect/example-indexer@workspace:examples/indexer"],
+
+    "@ethect/example-keeper": ["@ethect/example-keeper@workspace:examples/keeper"],
+
+    "@ethect/example-morpho-deposit": ["@ethect/example-morpho-deposit@workspace:examples/morpho-deposit"],
+
+    "@ethect/example-portfolio": ["@ethect/example-portfolio@workspace:examples/portfolio"],
+
+    "@ethect/example-swap": ["@ethect/example-swap@workspace:examples/swap"],
+
+    "@ethect/example-weth": ["@ethect/example-weth@workspace:examples/weth"],
+
     "@ethect/examples-devnet": ["@ethect/examples-devnet@workspace:examples/devnet"],
-
-    "@ethect/examples-morpho-deposit": ["@ethect/examples-morpho-deposit@workspace:examples/morpho-deposit"],
-
-    "@ethect/examples-weth": ["@ethect/examples-weth@workspace:examples/weth"],
 
     "@ethect/type-tests": ["@ethect/type-tests@workspace:packages/type-tests"],
 
