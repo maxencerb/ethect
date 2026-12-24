@@ -1,0 +1,138 @@
+/**
+ * What calls cost to send, before they are sent.
+ *
+ * ```text
+ * the gas    one call        eth_estimateGas(call)
+ *            several         eth_simulateV1(calls): each sees the ones before it
+ *            a limit is set  that limit, and nothing is asked for that call
+ *   refused, or reverted without a word
+ *                            the same once more, with a balance that pays anything as a state
+ *                            override. It is what says the cost to an account that cannot pay
+ *   refused again            the first refusal: a node that takes no override
+ * the fees   eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas: as a local key fills them
+ * ```
+ *
+ * The account's own balance comes first: a call may read it, and what it costs depends on it.
+ */
+import { Effect } from "effect";
+import * as Call from "../call/Call.ts";
+import { funding } from "../call/batching/aggregate.ts";
+import type * as Fn from "../contract/Fn.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import type { Input } from "../internal/calls.ts";
+import { set } from "../internal/fields.ts";
+import { merge } from "../internal/merge.ts";
+import * as Address from "../primitives/Address.ts";
+import type { SignerError } from "../signer/errors.ts";
+import type * as Estimate from "../signer/Estimate.ts";
+import * as Fees from "../signer/local/fees.ts";
+import * as Gas from "../signer/local/gas.ts";
+import { explained } from "../signer/unsent.ts";
+import type * as Transport from "../transport/service.ts";
+import type { TxReverted, TxUnsupported } from "./errors.ts";
+import { Options } from "./options.ts";
+import { reverted } from "./reverted.ts";
+import type { Cost, EstimateOptions, Fields } from "./Tx.ts";
+
+/** What a node says of an account it would not run the calls for: a refusal, or a revert that says nothing. */
+const mayBeFunds = (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
+  error._tag === "RpcError" || (error._tag === "EstimateReverted" && (error.data ?? "0x") === "0x");
+
+/** The gas of each call, whether or not the account can pay for it. */
+const gasOf = (
+  from: Address.Address,
+  calls: ReadonlyArray<Call.Encoded>,
+  fields: ReadonlyArray<Fields>,
+) =>
+  Gas.measure(from, calls, fields).pipe(
+    Effect.catchIf(mayBeFunds, (first) =>
+      Effect.mapError(Gas.measure(from, calls, fields, funding(from)), (second) =>
+        // with the balance out of the way, a revert is the call's own
+        second._tag === "EstimateReverted" ? second : explained(first),
+      ),
+    ),
+  );
+
+/** What a transaction pays for one unit of gas: now, and at most. */
+const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market) {
+  const fees = yield* Fees.of(fields, market);
+  if (fees.gasPrice !== undefined) return { fees, price: fees.gasPrice, cap: fees.gasPrice };
+  const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
+  const base = yield* market.base;
+  return { fees, price: base === undefined || base + tip > cap ? cap : base + tip, cap };
+});
+
+/**
+ * What the calls cost to send. Sends nothing, needs no signer, and gives the cost to an account
+ * that cannot pay it. `fee` is what they would cost now, `maxFee` the most they can cost, and
+ * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
+ * calls is in neither.
+ *
+ * The sender is `from`, else the one of `Tx.from`, else the zero address. The `fields` that are
+ * set are kept, and the node says the rest.
+ *
+ * ```text
+ * service   Transport
+ * RPC       eth_estimateGas for one call, eth_simulateV1 for several, and once more with a
+ *           balance as a state override when the node refuses.
+ *           eth_getBlockByNumber("latest") and eth_maxPriorityFeePerGas
+ * ```
+ */
+export const estimate: <
+  // One signature, so that the function is read whole where it is given as a value:
+  // `call.pipe(Tx.estimate)`.
+  const I extends
+    | Call.Call<any, any, any>
+    | Call.Write<any, any, any, any>
+    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
+>(
+  calls: I,
+  options?: EstimateOptions,
+) => Effect.Effect<
+  Cost,
+  // the errors the calls declare
+  | TxReverted<
+      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+          ? E
+          : never
+        : never
+    >
+  // what a type of your own in the calls fails with
+  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
+      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+        ? F
+        : never
+      : never)
+  | TxUnsupported
+  | SignerError
+  | AbiError
+  | Transport.Error,
+  Transport.Transport
+> = Effect.fnUntraced(function* (input: Input, given?: EstimateOptions) {
+  const { from = Address.zero, fields: asked }: EstimateOptions = merge(yield* Options, given);
+  const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
+    ? input
+    : [input];
+  const fields = calls.map((_, index) => set(Array.isArray(asked) ? asked[index] : asked));
+  const encoded = yield* Effect.forEach(calls, Call.encode);
+  const market = yield* Fees.market;
+  const { gas, prices } = yield* Effect.all(
+    {
+      gas: gasOf(from, encoded, fields),
+      prices: Effect.forEach(fields, (fields) => priced(fields, market)),
+    },
+    { concurrency: "unbounded" },
+  ).pipe(Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(calls, found))));
+  const sum = (of: (gas: Gas.Measured, price: (typeof prices)[number]) => bigint) =>
+    gas.reduce((total, each, index) => total + of(each, prices[index]!), 0n);
+  return {
+    fee: sum(({ used }, { price }) => used * price),
+    maxFee: sum(({ limit }, { cap }) => limit * cap),
+    fields: gas.map(({ limit }, index) => ({
+      ...fields[index],
+      ...prices[index]!.fees,
+      gas: limit,
+    })),
+  };
+}) as never;
