@@ -352,6 +352,15 @@ describe("TypedData", () => {
       assert.include(refusal(loop), "is nested too deep");
     });
 
+    it("a type of 300,000 characters, in no time", () => {
+      // Typed data comes from an app: a type that is slow to read would freeze the wallet.
+      for (const type of [`B${"[]".repeat(150_000)}x`, `B${"[".repeat(300_000)}`]) {
+        const start = performance.now();
+        assert.include(refusal(one(type, 1)), "neither declared nor a type of Solidity");
+        assert.isBelow(performance.now() - start, 50);
+      }
+    });
+
     it("typed data that is none", () => {
       for (const data of [null, undefined, 5, "mail", [], {}, { ...mail, domain: undefined }]) {
         assert.strictEqual(ok(Result.flip(TypedData.digest(data as never)))._tag, "TypedDataError");

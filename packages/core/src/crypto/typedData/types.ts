@@ -12,8 +12,8 @@ export type Types = TypedData["types"];
 /** A type that is an array: what it is an array of, and how many when that is fixed. */
 export const ARRAY_REGEXP = /^(.+)\[(\d*)\]$/;
 
-/** Every pair of brackets a type ends with. */
-const BRACKETS_REGEXP = /(\[\d*\])+$/;
+/** The pairs of brackets of an array, from the first one: it is tried at one place, however long the type is. */
+const BRACKETS_REGEXP = /^(?:\[\d*\])+$/;
 const NAME_REGEXP = /^[A-Za-z0-9_$:]+$/;
 // What reads as a type of Solidity, sizes that do not exist included: others would read `uint7` as one.
 const SOLIDITY_REGEXP = /^(address|bool|string|(u?int|bytes)\d*)$/;
@@ -28,7 +28,10 @@ const domainFields = [
 ];
 
 /** What a type is once it is no array: `Person` for `Person[2][]`. */
-const itemOf = (type: string): string => type.replace(BRACKETS_REGEXP, "");
+const itemOf = (type: string): string => {
+  const start = type.indexOf("[");
+  return start > 0 && BRACKETS_REGEXP.test(type.slice(start)) ? type.slice(0, start) : type;
+};
 
 const isField = (u: unknown): u is Types[string][number] =>
   Predicate.isReadonlyObject(u) && Predicate.isString(u.name) && Predicate.isString(u.type);
