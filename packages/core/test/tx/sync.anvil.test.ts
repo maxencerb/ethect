@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer } from "effect";
-import { type Hex, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+import { type Hex, RpcError, Signer, Transport, TransportError, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { Apart } from "../../src/transport/apart.ts";
@@ -10,7 +10,7 @@ import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import * as Refusing from "../harness/refusing.ts";
 import * as Safes from "../harness/safes.ts";
-import { Alice, alice, bob, mined, pay } from "../signer/local/kit.ts";
+import { Alice, alice, bob, keyOf, mined, pay } from "../signer/local/kit.ts";
 import { Batching, deployed } from "../delegation/kit.ts";
 import { eventually, quickly } from "./kit.ts";
 
@@ -303,6 +303,34 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
     }).pipe(quickly),
   );
 
+  for (const [which, nonces, first] of [
+    ["one after the other, each once the one before it is mined", Signer.Nonces.serial, 1],
+    ["together, with Nonces.pipelined", Signer.Nonces.pipelined({ inFlight: 4 }), 2],
+  ] as const) {
+    it.effect(`two sends of one key at once leave ${which}`, () =>
+      Effect.gen(function* () {
+        yield* Chain.automine(false);
+        const requests = Counting.make();
+        const both = yield* Tx.send(payment).pipe(
+          (send) => Effect.all([send, send], { concurrency: "unbounded" }),
+          Tx.sync("1 minute"),
+          requests.provide,
+          Effect.provide(Signer.privateKey(keyOf(alice), { nonces })),
+          Effect.forkChild,
+        );
+        yield* eventually(() => requests.count(SYNC) === first);
+        assert.strictEqual(yield* mined(alice.address), 0);
+        yield* Chain.mine(1);
+        yield* eventually(() => requests.count(SYNC) === 2);
+        // the second one may have come after that block
+        yield* Chain.automine(true);
+        yield* Chain.mine(1);
+        yield* Fiber.join(both);
+        assert.strictEqual(yield* mined(alice.address), 2);
+      }).pipe(quickly),
+    );
+  }
+
   it.effect("the request has the time that is held, and leaves out of a batch", () =>
     Effect.gen(function* () {
       const given: Array<readonly [Duration.Input, boolean]> = [];
@@ -319,6 +347,23 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
         given.map(([timeout, apart]) => [Duration.toMillis(timeout), apart]),
         [[70_000, true]],
       );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("not mined in time, for a Tx.Broadcast of the program: the node has it", () =>
+    Effect.gen(function* () {
+      yield* Chain.automine(false);
+      const requests = Counting.make();
+      const pending = yield* Tx.submit(payment).pipe(
+        Effect.provideService(Tx.Broadcast, {
+          send: (raw: Hex.Hex) => Eth.sendRawTransactionSync(raw, 50),
+        }),
+        requests.provide,
+      );
+      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      yield* Chain.mine(1);
+      const [receipt] = yield* Tx.wait(pending);
+      assert.strictEqual(receipt!.status, "success");
     }).pipe(Effect.provide(Alice), quickly),
   );
 

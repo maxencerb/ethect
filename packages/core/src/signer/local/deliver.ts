@@ -10,6 +10,7 @@
  *   a hash                       the hash
  *   a receipt                    the hash, and the receipt goes to the wait. That of another
  *                                transaction is no answer
+ *   not mined in time (4)        the hash: the node has it (EIP-7966)
  *   no answer                    the same bytes again, for 2 minutes, then the hash, in doubt
  *   words that nobody knows      the same bytes again, for 3 seconds. The same to the end:
  *                                eth_getTransactionByHash
@@ -38,10 +39,7 @@
  *   words that nobody knows        anything else   the hash, in doubt
  *
  * The first time with `Tx.sync`, and no `Tx.Broadcast` of the program: `tx/sync.ts`
- *   eth_sendRawTransactionSync
- *   a receipt                    as above
- *   not mined in time            the hash
- *   anything else                as above. What is sent again goes with eth_sendRawTransaction
+ *   eth_sendRawTransactionSync   as above. What is sent again goes with eth_sendRawTransaction
  * ```
  */
 import { Cause, Context, Data, Duration, Effect, Schedule } from "effect";
@@ -160,6 +158,10 @@ export interface Delivered {
   readonly doubt?: Transport.Error;
 }
 
+/** The node has it, and held its answer for as long as it may. */
+const isNotMinedYet = (error: Transport.Error | CodecError) =>
+  error._tag === "RpcError" && error.reason._tag === "TransactionNotMinedInTime";
+
 const ofAnother = (hash: Hash.Hash, { transactionHash }: Receipt.Receipt) =>
   new TransportError({
     reason: { _tag: "MalformedResponse", body: null },
@@ -214,7 +216,7 @@ export const deliver: (signed: {
 
     /** The bytes, handed over once. A receipt that comes with the answer is the wait's. */
     const sending = Effect.suspend(() => {
-      const now: Broadcast["send"] | Exclude<Synced["first"], undefined> = first ?? send;
+      const now = first ?? send;
       first = undefined;
       return now(raw);
     }).pipe(
@@ -224,6 +226,7 @@ export const deliver: (signed: {
         synced?.receipts.set(hash, answer);
         return Effect.succeed(sure);
       }),
+      Effect.catchIf(isNotMinedYet, () => Effect.succeed(sure)),
     );
 
     return yield* ask(doubtFirst(sending)).pipe(

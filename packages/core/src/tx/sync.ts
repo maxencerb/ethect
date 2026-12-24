@@ -4,10 +4,10 @@
  * ```text
  * eth_sendRawTransactionSync(raw, within)
  *   the receipt                     the receipt
- *   not mined in that time (4)      nothing: the node has it, and a wait goes on
- *   no such method, or the wrong    eth_sendRawTransaction at once, and nothing. The transport
+ *   no such method, or the wrong    eth_sendRawTransaction at once, and its hash. The transport
  *   params                          remembers it: the next send does not ask
- *   anything else                   the failure, which signer/local/deliver.ts reads
+ *   anything else                   the failure, which signer/local/deliver.ts reads. "Not mined in
+ *                                   time" is one: the node has it
  * ```
  */
 import { Duration, Effect, Option } from "effect";
@@ -35,7 +35,7 @@ export const heldFor = (input: Duration.Input): Synced["first"] => {
   return (raw: Hex.Hex) =>
     Transport.Transport.use((transport) => {
       const node = nodes(transport);
-      const alone = Effect.as(sendRawTransaction(raw), undefined);
+      const alone = sendRawTransaction(raw);
       if (node.isWithout) return alone;
       return sendRawTransactionSync(raw, ...most).pipe(
         // in a batch, the answers beside it would come as late as this one
@@ -43,7 +43,6 @@ export const heldFor = (input: Duration.Input): Synced["first"] => {
         // the limit of the transport is for a node that is silent: this one is asked to wait
         Effect.provideService(Timeout, Duration.sum(within, TO_ARRIVE)),
         Effect.catchTag("RpcError", (error) => {
-          if (error.reason._tag === "TransactionNotMinedInTime") return Effect.undefined;
           if (!refused(error)) return Effect.fail(error);
           node.isWithout = true;
           return alone;

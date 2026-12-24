@@ -4,22 +4,15 @@
  * they signed (`signer/local/deliver.ts`), and the wait at its first look (`tx/wait/follow.ts`).
  */
 import { Context, Effect } from "effect";
-import type { CodecError } from "../errors/CodecError.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Error, Transport } from "../transport/service.ts";
+import type * as Tx from "../tx/Tx.ts";
 
 export interface Synced {
   /** The receipts that came, until the wait takes them. */
   readonly receipts: Map<Hash.Hash, Receipt.Receipt>;
-  /**
-   * How the bytes go to the node the first time, when it is to answer with the receipt. None came
-   * when it says nothing but that it has them.
-   */
-  readonly first?:
-    | ((raw: Hex.Hex) => Effect.Effect<Receipt.Receipt | undefined, Error | CodecError, Transport>)
-    | undefined;
+  /** How the bytes go to the node the first time, when it is to answer with the receipt. */
+  readonly first?: Tx.Broadcast["send"] | undefined;
 }
 
 export const Synced: Context.Reference<Synced | undefined> = Context.Reference<Synced | undefined>(
