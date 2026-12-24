@@ -127,7 +127,7 @@ import { Token } from "./token";
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
     const call = Token(usdc).transfer(to, 1_000_000n);
-    const pending = yield* Tx.submit(call, { fields: { gas: 200_000n } });
+    const pending = yield* Tx.submit(call, { fields: { gas: 80_000n } });
 
     return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
       Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>

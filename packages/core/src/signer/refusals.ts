@@ -68,8 +68,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "message with nonce already exists", // Lotus
   ],
   nonceTooLow: [
-    "nonce too low", // all of them, but ethrex
-    "nonce for account too low", // ethrex
+    "nonce too low", // all of them
     "oldnonce", // Nethermind, before
   ],
   replacementUnderpriced: [

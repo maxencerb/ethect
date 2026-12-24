@@ -96,7 +96,7 @@ import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigint) =>
   Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
-    fields: { gas: 200_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
+    fields: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
 ```
 

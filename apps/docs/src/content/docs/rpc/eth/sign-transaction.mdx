@@ -74,7 +74,7 @@ const transaction = Effect.gen(function* () {
     to: TO,
     value: 1n,
     nonce: yield* Eth.getTransactionCount(FROM, "pending"),
-    gas: 21_000n, // ether to an account that exists
+    gas: 21_000n,
     maxFeePerGas: 30n * 10n ** 9n,
     maxPriorityFeePerGas: 10n ** 9n,
   });

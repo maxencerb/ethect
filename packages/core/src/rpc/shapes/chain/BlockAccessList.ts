@@ -1,54 +1,24 @@
-/**
- * What a block read and wrote, per account, as `eth_getBlockAccessList` returns it (EIP-7928).
- *
- * geth calls some fields otherwise than the specification does. Each struct below is read with
- * the names of the specification, else with those of geth, and written with the first.
- */
+/** What a block read and wrote, per account, as `eth_getBlockAccessList` returns it (EIP-7928). */
 import { Schema } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Hex from "../../../primitives/Hex.ts";
 import * as Word from "../../../internal/word.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
-// What made a change: 0 is for what opens the block, then each transaction from 1, in the order
-// of the block, and one more for what closes it, such as withdrawals.
-const index = Quantity.numberSchema;
-
-const word = Schema.Struct({ index, value: Word.schema });
-const balance = Schema.Struct({ index, value: Quantity.schema });
-const nonce = Schema.Struct({ index, value: Quantity.numberSchema });
-const code = Schema.Struct({ index, code: Hex.schema });
-
-const words = Schema.Union([
-  word,
-  word.pipe(Schema.encodeKeys({ index: "blockAccessIndex", value: "postValue" })),
-]);
-const slot = Schema.Struct({ key: Word.schema, changes: Schema.Array(words) });
-const slots = Schema.Union([
-  slot,
-  slot.pipe(Schema.encodeKeys({ key: "slot", changes: "slotChanges" })),
-]);
-const balances = Schema.Union([
-  balance,
-  balance.pipe(Schema.encodeKeys({ index: "blockAccessIndex", value: "postBalance" })),
-]);
-const nonces = Schema.Union([
-  nonce,
-  nonce.pipe(Schema.encodeKeys({ index: "blockAccessIndex", value: "postNonce" })),
-]);
-const codes = Schema.Union([
-  code,
-  code.pipe(Schema.encodeKeys({ index: "blockAccessIndex", code: "newCode" })),
-]);
+// Every change carries the index of what made it: 0 for the system calls that
+// open the block, then each transaction from 1, in the order of the block, and
+// one more for what closes it, such as withdrawals.
+const change = <Value extends Schema.Top>(value: Value) =>
+  Schema.Array(Schema.Struct({ index: Quantity.numberSchema, value }));
 
 /** What a block did to one account. */
 export const accountSchema = Schema.Struct({
   address: Address.wireSchema,
-  storageChanges: Schema.Array(slots),
+  storageChanges: Schema.Array(Schema.Struct({ key: Word.schema, changes: change(Word.schema) })),
   storageReads: Schema.Array(Word.schema),
-  balanceChanges: Schema.Array(balances),
-  nonceChanges: Schema.Array(nonces),
-  codeChanges: Schema.Array(codes),
+  balanceChanges: change(Quantity.schema),
+  nonceChanges: change(Quantity.numberSchema),
+  codeChanges: Schema.Array(Schema.Struct({ index: Quantity.numberSchema, code: Hex.schema })),
 });
 export type Account = typeof accountSchema.Type;
 
