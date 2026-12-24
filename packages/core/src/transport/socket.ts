@@ -145,19 +145,28 @@ export const layer = (
           );
         });
 
+      /** Fails once the node leaves a call of its own unanswered for `period`. */
+      const kept = (period: Duration.Input) =>
+        Effect.suspend(() => {
+          const id = nextId;
+          // A server that answers in order answers a long call first: it is there for as long as
+          // one that was sent before is waited for.
+          const isBehind = () => Array.from(pending.keys()).some((sent) => Number(sent) < id);
+          return request("net_version", []).pipe(
+            // any answer shows the node is there, an error included
+            Effect.catchTag("RpcError", () => Effect.void),
+            Effect.raceFirst(
+              Effect.sleep(period).pipe(
+                Effect.repeat({ while: isBehind }),
+                Effect.andThen(Effect.fail(connectionLost("The keep-alive call was not answered"))),
+              ),
+            ),
+          );
+        }).pipe(Effect.delay(period), Effect.forever);
       const keepAlive =
         options.keepAlive === undefined || options.keepAlive === false
           ? Effect.never
-          : request("net_version", []).pipe(
-              // any answer shows the node is there, an error included
-              Effect.catchTag("RpcError", () => Effect.void),
-              Effect.timeoutOrElse({
-                duration: options.keepAlive,
-                orElse: () => Effect.fail(connectionLost("The keep-alive call was not answered")),
-              }),
-              Effect.delay(options.keepAlive),
-              Effect.forever,
-            );
+          : kept(options.keepAlive);
 
       // One connection, from open to close. It only ever fails: with why it
       // could not be opened, or why it ended. Text that is not JSON ends it,
