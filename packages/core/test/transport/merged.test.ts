@@ -181,6 +181,101 @@ describe("Transport.fallback", () => {
   );
 });
 
+describe("signed bytes over several members", () => {
+  const raw = "0x01";
+  const gateway = rpcError(-32002, "request timed out");
+  const poor = rpcError(-32000, "insufficient funds for transfer");
+  const poorInternal = rpcError(-32603, "insufficient funds for transfer");
+  const broken = transportError({ _tag: "HttpStatus", status: 502, body: "" });
+  const busy = transportError({ _tag: "HttpStatus", status: 429, body: "" });
+  const noRight = transportError({ _tag: "HttpStatus", status: 401, body: "" });
+  const always = { when: () => true };
+
+  /** What the bytes end with, when each member fails with one of these. */
+  const sent = (
+    errors: ReadonlyArray<Transport.Error | undefined>,
+    merge: typeof Transport.fallback = Transport.fallback,
+    options?: Transport.Retrying,
+    method = "eth_sendRawTransaction",
+  ) =>
+    Effect.gen(function* () {
+      const nodes = errors.map((_, index) => node(index + 1));
+      return yield* Effect.gen(function* () {
+        for (const [index, error] of errors.entries()) nodes[index]!.fails = error;
+        const { request } = yield* Transport.Transport;
+        return yield* Effect.result(request(method, [raw]));
+      }).pipe(
+        over(
+          merge(
+            [nodes[0]!.connector, ...nodes.slice(1).map(({ connector }) => connector)],
+            options,
+          ),
+        ),
+      );
+    });
+
+  for (const [name, errors, expected] of [
+    ["too many requests, after a lost answer", [broken, busy], broken],
+    ["a refusal, after a lost answer", [broken, poor], broken],
+    ["a refusal, after a node that ran out of time", [gateway, poor], gateway],
+    ["two refusals, after a lost answer", [broken, busy, poor], broken],
+    ["a refusal with the code of an internal error", [gateway, poorInternal], gateway],
+    ["a lost answer, after a refusal of that kind", [poorInternal, gateway], gateway],
+    ["two lost answers", [broken, gateway], gateway],
+    ["a refusal, after too many requests", [busy, poor], poor],
+    ["a refusal, after a member without the method", [rpcError(-32601), poor], poor],
+    ["a session that ended, after a lost answer", [broken, noRight], broken],
+    ["a refusal, after a session that ended", [noRight, poor], poor],
+  ] as const) {
+    it.effect(`${name}: ${expected.message}`, () =>
+      Effect.gen(function* () {
+        const outcome = yield* sent(errors);
+        assert(outcome._tag === "Failure");
+        assert.strictEqual(outcome.failure, expected);
+      }),
+    );
+  }
+
+  it.effect("a member that takes them is the answer, after any failure", () =>
+    Effect.gen(function* () {
+      const outcome = yield* sent([broken, busy, undefined]);
+      assert.deepStrictEqual(outcome._tag === "Success" && outcome.success, "0x3");
+    }),
+  );
+
+  it.effect("an operation over two bundlers: the lost answer, and not the fee of the second", () =>
+    Effect.gen(function* () {
+      for (const fee of [rpcError(-32602, "maxFeePerGas is too low"), rpcError(-32500, "fee")]) {
+        for (const errors of [
+          [broken, fee],
+          [fee, broken],
+        ]) {
+          const outcome = yield* sent(errors, Transport.fallback, always, "eth_sendUserOperation");
+          assert.strictEqual(outcome._tag === "Failure" && outcome.failure, broken);
+        }
+      }
+    }),
+  );
+
+  it.effect("a `when` of your own changes nothing to it", () =>
+    Effect.gen(function* () {
+      const outcome = yield* sent([broken, poor, busy], Transport.fallback, always);
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, broken);
+    }),
+  );
+
+  it.effect("what reads gives the last failure, as before", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        a.fails = broken;
+        b.fails = busy;
+        assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), busy);
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+});
+
 describe("the cooldown of a member that failed", () => {
   it.effect("lasts 30 seconds: until then the member is asked after the others", () =>
     Effect.gen(function* () {

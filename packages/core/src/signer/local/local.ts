@@ -5,7 +5,7 @@
  * they differ in how the account signs and whether its signatures are recovered, and in
  * nothing else.
  */
-import { Effect, type Result } from "effect";
+import { Clock, Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
@@ -157,23 +157,23 @@ export const sender = (
       const shown = yield* toTheNode;
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
-        const { hash, inDoubt } = yield* deliver(signed);
-        const content = contentOf(transaction);
-        return { hash, content, raw: shown ? signed.raw : undefined, inDoubt };
+        const { hash, doubt } = yield* deliver(signed);
+        // in doubt, the next look sends these bytes again at once if the node has not got them
+        const at = doubt === undefined ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY;
+        const kept = shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined };
+        return { ...kept, content: contentOf(transaction), doubt };
       });
-      const { hash, content, inDoubt } = yield* Counter.at(counter, nonce, sending);
-      // the next send looks first, and sends these bytes again if the node has not got them
-      if (inDoubt) Counter.doubt(counter);
-      if (shown) {
-        yield* Lookout.leave({
-          account: address,
-          chainId: transaction.chainId,
-          look: Look.ofWaits(counter),
-          refusal: (hash) => Counter.refusal(counter, hash),
-          over: (over) => Counter.over(counter, over),
-        });
-      }
-      return { hash, nonce, content };
+      const { hash, content, doubt } = yield* Counter.at(counter, nonce, sending);
+      if (doubt !== undefined) Counter.doubt(counter);
+      yield* Lookout.leave({
+        account: address,
+        chainId: transaction.chainId,
+        look: Look.ofWaits(counter),
+        refusal: (hash) => Counter.refusal(counter, hash),
+        quiet: Look.quiet(counter),
+        over: (over) => Counter.over(counter, over),
+      });
+      return { hash, nonce, content, doubt };
     });
 
   /**
@@ -265,23 +265,18 @@ export const sender = (
         from,
         chainId,
       });
-      for (const [index, transaction] of prepared.entries()) {
-        const { hash, nonce, content } = yield* one(transaction).pipe(
+      const stopped = (cause: TxPartial["cause"]) =>
+        new TxPartial({ sent: sent(), failedAt: hashes.length, receipts: [], cause });
+      for (const transaction of prepared) {
+        const { hash, nonce, content, doubt } = yield* one(transaction).pipe(
           Effect.mapError(explained),
-          Effect.mapError((error) =>
-            index === 0
-              ? error
-              : new TxPartial({
-                  sent: sent(),
-                  failedAt: index,
-                  receipts: [],
-                  cause: error,
-                }),
-          ),
+          Effect.mapError((error) => (hashes.length === 0 ? error : stopped(error))),
         );
         hashes.push(hash);
         used.push(nonce);
         contents.push(content);
+        // two minutes with no answer: the next one would wait as long, behind this one
+        if (doubt !== undefined && hashes.length < prepared.length) return yield* stopped(doubt);
       }
       if (shown && (ahead || (yield* Look.isDue(counter)))) {
         yield* Effect.forkDetach(Look.beside(counter));

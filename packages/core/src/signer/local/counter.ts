@@ -12,10 +12,11 @@
  * it may go back       to a nonce nothing of ours is at. What was sent there is over, or was
  *                      another program's, and only one of the two can be mined
  *
- * what is kept is over
- *   mined              it stays, 64 nonces deep: a reorg takes blocks back
- *   its nonce taken    by another transaction: what was sent there is forgotten
- *   lost               the same, and its nonce is given back: the next one sent takes it
+ * what is kept at a nonce, once a wait or the node says what became of it
+ *   it is mined        it stays, 64 nonces deep below what is mined: a reorg takes blocks back
+ *   another one is     it is forgotten
+ *   it reverted        the same: the program was told that it is over, and may have signed again
+ *   it is lost         the same, and its nonce is given back: the next one sent takes it
  *   replaced here      before the new one leaves. It comes back when the node refuses that one
  * ```
  */
@@ -39,7 +40,12 @@ export type Kept = {
   /** What it does, as one hash: `internal/content.ts`. */
   readonly content?: Hash.Hash;
 } & (
-  | { readonly hash: Hash.Hash; readonly raw: Hex.Hex }
+  | {
+      readonly hash: Hash.Hash;
+      readonly raw: Hex.Hex;
+      /** When the node last accepted it, in milliseconds. */
+      at: number;
+    }
   | { readonly hash: Hash.Hash | undefined; readonly raw: undefined }
 );
 
@@ -64,7 +70,7 @@ export interface Counter {
   readonly taken: Map<number, Kept | undefined>;
   /** One permit for each nonce something was sent at in place of another: see {@link instead}. */
   readonly gates: Map<number, Semaphore.Semaphore>;
-  /** The first nonce above all that is known to be mined. */
+  /** The first nonce above all that is known to be mined, unless the chain went back. */
   floor: number;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
   doubts: number;
@@ -142,16 +148,32 @@ const after = (counter: Counter, count: number): number => {
   return next;
 };
 
-/** How many nonces below the node's count keep their transaction: a reorg may take that many back. */
+/** Whether the node was given something that is kept. What a relay was given is not the node's. */
+export const isShown = ({ sent }: Counter): boolean =>
+  [...sent.values()].some(({ raw }) => raw !== undefined);
+
+/** How many nonces below what is mined keep their transaction: a reorg may take that many back. */
 const KEPT = 64;
+
+/**
+ * How many transactions the node counts as mined, when more are kept than a reorg may take back. A
+ * program that waits for none of them never says.
+ */
+const past = (counter: Counter) =>
+  counter.sent.size > KEPT
+    ? ask(getTransactionCount(counter.account, "latest"))
+    : Effect.succeed(0);
 
 /** Reads the node's count, and what the next nonce is by it. */
 export const read = (counter: Counter): Effect.Effect<number, Error, Transport> =>
   Effect.suspend(() => {
     const { doubts } = counter;
-    return Effect.map(count(counter), (count) => {
+    const asked = Effect.all([count(counter), past(counter)], { concurrency: "unbounded" });
+    return Effect.map(asked, ([count, past]) => {
+      // not when it was put in doubt since: `reset` says that the chain was taken back
+      if (counter.doubts === doubts) mined(counter, past - 1);
       for (const nonce of counter.sent.keys()) {
-        if (nonce < count - KEPT) counter.sent.delete(nonce);
+        if (nonce < counter.floor - KEPT) counter.sent.delete(nonce);
       }
       for (const nonce of counter.gates.keys()) {
         if (nonce < count) counter.gates.delete(nonce);
@@ -196,6 +218,7 @@ export const peek = (counter: Counter): Effect.Effect<number, Error, Transport> 
 /** Gives a nonce back: nothing was sent with it, so the next {@link take} gives it again. */
 export const release = (counter: Counter, nonce: number): void => {
   counter.taken.delete(nonce);
+  counter.next = Math.max(counter.next, nonce + 1);
   if (nonce < counter.floor) return;
   counter.holes = [...new Set([...counter.holes, nonce])].sort((a, b) => a - b);
 };
@@ -226,10 +249,6 @@ export const forget = (counter: Counter, nonce: number): void => {
   if (counter.taken.has(nonce)) counter.taken.set(nonce, undefined);
 };
 
-/** Whether what is kept at a nonce is this transaction. */
-const isKept = ({ sent }: Counter, nonce: number, hash: Hash.Hash | undefined): boolean =>
-  hash !== undefined && sent.get(nonce)?.hash === hash;
-
 /** The nonce at which a transaction is kept, or was before the one on its way. */
 const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined => {
   for (const kept of [sent, taken]) {
@@ -239,18 +258,30 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
 };
 
 /**
- * What a wait concluded of a transaction. Only the one that is kept is forgotten when it is lost,
- * and what took its nonce is not when it is kept itself: a cancellation, sent from here.
+ * What a wait concluded of a transaction, and the nonce it had when it is kept here.
+ *
+ * What is kept at a nonce may be another transaction than the one waited for: its replacement, or
+ * the one that was to replace it. It stays only when it is what is mined there. The program was told
+ * that the payment is over, and may have signed it again.
  */
-export const over = (counter: Counter, { hash, nonce, became, by }: Over): void => {
+export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
   const kept = nonceOf(counter, hash);
   const at = nonce ?? kept;
-  if (became !== "lost" && at !== undefined) mined(counter, at);
-  if (became === "outrun" && at !== undefined && !isKept(counter, at, by)) forget(counter, at);
-  if (became === "lost" && kept !== undefined) {
+  if (at === undefined) return undefined;
+  if (became !== "lost") {
+    mined(counter, at);
+    const there = became === "mined" ? hash : by;
+    if (there === undefined || nonceOf(counter, there) !== at) forget(counter, at);
+  } else if (kept !== undefined) {
     forget(counter, kept);
+    if (kept < counter.floor) {
+      // the node has nothing there: what was mined at it, or above, is not any more
+      counter.floor = kept;
+      doubt(counter);
+    }
     if (!counter.taken.has(kept)) release(counter, kept);
   }
+  return kept;
 };
 
 /**
@@ -296,8 +327,9 @@ export const at = <A extends Kept, E, R>(
   );
 
 /**
- * Sends something in place of what was sent at a nonce, unless this program sent something there
- * that is not among what it `replaces`: the nonce is then used, and nothing is sent.
+ * Sends something in place of what was sent at a nonce, unless the nonce is used: something is known
+ * to be mined there, or this program sent something there that is not among what it `replaces`.
+ * Nothing is sent then, whatever a reorg does: the program may have signed the payment again.
  *
  * Two of them at one nonce go one after the other. A cancellation and a raise asked for at once
  * would both be accepted, and the last one is what is mined.
@@ -312,6 +344,7 @@ export const instead = <A, E, R>(
     const gate = counter.gates.get(nonce) ?? Semaphore.makeUnsafe(1);
     counter.gates.set(nonce, gate);
     return Effect.suspend((): Effect.Effect<A | undefined, E, R> => {
+      if (nonce < counter.floor) return Effect.undefined;
       const content = counter.sent.get(nonce)?.content;
       return content === undefined || replaces.includes(content) ? sending : Effect.undefined;
     }).pipe(Semaphore.withPermit(gate));
@@ -327,9 +360,8 @@ export const used = (counter: Counter, nonce: number): void => {
 const keep = (counter: Counter, nonce: number, sent: Kept): void => {
   counter.sent.set(nonce, sent);
   pass(counter, nonce);
-  // The count is never read for what goes elsewhere, so it is forgotten as it is written.
-  const old = nonce - KEPT;
-  if (sent.raw === undefined && counter.sent.get(old)?.raw === undefined) counter.sent.delete(old);
+  // What is over is forgotten when the count is read: now and then, for a program that asks nothing.
+  if (counter.sent.size % (2 * KEPT) === 0) doubt(counter);
 };
 
 /**

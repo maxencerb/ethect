@@ -299,6 +299,10 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 - **When every member failed, the result is the last failure.**
 - **A transaction is safe to send again.** `eth_sendRawTransaction` carries signed bytes: the
   next node gets the same transaction, with the same hash.
+- **For a transaction, a lost answer is never hidden by a refusal.** The first node may have taken
+  it before its answer was lost. When no other node takes it, the failure is that lost answer, and
+  not what the last one refused. An `eth_sendUserOperation` follows the same rule. See
+  [what is a refusal](/reference/signer/nonces/#a-refusal-or-no-answer).
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)
   above the merged transport, and a JSON-RPC [batch](/rpc/guides/batching/) is made inside
   each HTTP member.
@@ -345,7 +349,7 @@ Each member is asked through its own `Transport`.
     <Case when="it answers, or `when` says that the failure is the answer">that is the result</Case>
     <Case when="it fails, and `when` says so">
       <Request to="program">the member cools down</Request>
-      <Request to="other" label="the next member">the same request. Those cooling down are asked last. After the last one, the last failure</Request>
+      <Request to="other" label="the next member">the same request. Those cooling down are asked last. After the last one, the last failure. For `eth_sendRawTransaction`, a lost answer before a refusal</Request>
     </Case>
   </Phase>
   <Phase when="`Transport.weighted`: a request">

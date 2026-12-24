@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { keccak256 } from "viem";
+import { keccak256, parseTransaction } from "viem";
 import { type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
@@ -153,13 +153,11 @@ describe("a node that does not answer", () => {
   );
 
   describe("and then answers: the first may be in a block", () => {
-    const busy = RpcError.fromWire({ code: -32005, message: "rate limited" });
     const refusals = [
       refusal("insufficient funds for gas * price + value"),
       refusal("nonce too low: next nonce 1, tx nonce 0"),
       refusal("transaction underpriced"),
       refusal("a sentence nobody knows"),
-      busy,
     ];
 
     /** A node that takes the bytes and loses the answer, then answers `then`. */
@@ -190,7 +188,7 @@ describe("a node that does not answer", () => {
       () =>
         Effect.gen(function* () {
           for (const then of refusals) {
-            for (const lookup of [false, busy, unreachable]) {
+            for (const lookup of [false, refusal("rate limited"), unreachable]) {
               const flaky = losing(then, () => lookup);
               yield* Effect.gen(function* () {
                 const fiber = yield* Effect.forkChild(send);
@@ -212,6 +210,159 @@ describe("a node that does not answer", () => {
         }).pipe(Effect.provide(Alice)),
     );
   });
+
+  // What a gateway or a node says of a request that took too long: the node may still take it.
+  const silences = [
+    RpcError.fromWire({ code: -32015, message: "gateway timeout" }),
+    RpcError.fromWire({ code: -32002, message: "request timed out" }),
+    RpcError.fromWire({ code: -32603, message: "upstream request timeout" }),
+    RpcError.fromWire({ code: -32005, message: "rate limited" }),
+    refusal("context deadline exceeded"),
+  ];
+
+  it.effect("an error that is no refusal is no answer: the same bytes, and the hash", () =>
+    Effect.gen(function* () {
+      for (const silence of silences) {
+        let answers = 0;
+        const slow = node({
+          send: (raw) => (answers++ < 2 ? Effect.fail(silence) : Effect.succeed(keccak256(raw))),
+        });
+        const fiber = yield* Effect.forkChild(send.pipe(slow.provide));
+        yield* TestClock.adjust("600 millis");
+        const { hashes, nonces } = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(hashes, [keccak256(slow.sends[0]!.raw)], silence.message);
+        assert.deepStrictEqual(nonces, [0]);
+        assert.strictEqual(slow.sends.length, 3);
+        assert.strictEqual(new Set(slow.sends.map(({ raw }) => raw)).size, 1);
+      }
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("and for two minutes: the hash, in doubt, and never a second signature", () =>
+    Effect.gen(function* () {
+      for (const silence of silences) {
+        const mute = node({ send: () => Effect.fail(silence) });
+        yield* Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(send);
+          yield* TestClock.adjust("110 seconds");
+          assert.isUndefined(fiber.pollUnsafe());
+          yield* TestClock.adjust("20 seconds");
+          const { hashes } = yield* Fiber.join(fiber);
+          assert.deepStrictEqual(hashes, [keccak256(mute.sends[0]!.raw)], silence.message);
+          assert.strictEqual(new Set(mute.sends.map(({ raw }) => raw)).size, 1);
+          // the counter is in doubt: the next send asks for the count
+          const before = mute.count("eth_getTransactionCount");
+          const next = yield* Effect.forkChild(Effect.exit(send));
+          yield* TestClock.adjust("3 minutes");
+          yield* Fiber.join(next);
+          assert.isAbove(mute.count("eth_getTransactionCount"), before);
+        }).pipe(mute.provide);
+      }
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect(
+    "a server that lets nobody in took nothing: it fails at once, and nothing is in doubt",
+    () =>
+      Effect.gen(function* () {
+        for (const status of [401, 403]) {
+          const closed = new TransportError.TransportError({
+            reason: { _tag: "HttpStatus", status, body: "" },
+            message: `HTTP ${status}`,
+          });
+          const shut = node({ send: () => Effect.fail(closed) });
+          assert.strictEqual(yield* Effect.flip(send).pipe(shut.provide), closed);
+          assert.strictEqual(shut.sends.length, 1);
+        }
+      }).pipe(Effect.provide(Alice)),
+  );
+
+  describe("a server that is over its rate passed the bytes to no node", () => {
+    const busy = new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status: 429, body: "slow down" },
+      message: "HTTP 429",
+    });
+
+    it.effect("they go again for two minutes, and then nothing was sent", () =>
+      Effect.gen(function* () {
+        const full = node({ send: () => Effect.fail(busy) });
+        const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(full.provide));
+        yield* TestClock.adjust("110 seconds");
+        assert.isUndefined(fiber.pollUnsafe());
+        yield* TestClock.adjust("20 seconds");
+        assert.strictEqual(yield* Fiber.join(fiber), busy);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("a refusal after it is believed", () =>
+      Effect.gen(function* () {
+        let answers = 0;
+        const poor = node({
+          send: () => Effect.fail(answers++ === 0 ? busy : refusal("insufficient funds")),
+        });
+        const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(poor.provide));
+        yield* TestClock.adjust("200 millis");
+        const error = yield* Fiber.join(fiber);
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("but not once an answer was lost before", () =>
+      Effect.gen(function* () {
+        let answers = 0;
+        const flaky = node({ send: () => Effect.fail(answers++ === 0 ? unreachable : busy) });
+        const fiber = yield* Effect.forkChild(send.pipe(flaky.provide));
+        yield* TestClock.adjust("130 seconds");
+        const { hashes } = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(hashes, [keccak256(flaky.sends[0]!.raw)]);
+      }).pipe(Effect.provide(Alice)),
+    );
+  });
+
+  it.effect("a broadcast to two nodes: what one refuses says nothing of what the other took", () =>
+    Effect.gen(function* () {
+      const poor = refusal("insufficient funds");
+      for (const [one, other] of [
+        [poor, unreachable],
+        [unreachable, poor],
+        [silences[0]!, poor],
+      ] as const) {
+        let answers = 0;
+        const chain = node({ send: (raw) => Effect.succeed(keccak256(raw)) });
+        const both = Tx.Broadcast.of({
+          send: (raw) =>
+            Effect.suspend(() =>
+              answers++ === 0
+                ? Effect.raceAll([Effect.fail(one), Effect.fail(other)])
+                : Eth.sendRawTransaction(raw),
+            ),
+        });
+        const fiber = yield* Effect.forkChild(
+          send.pipe(Effect.provideService(Tx.Broadcast, both), chain.provide),
+        );
+        yield* TestClock.adjust("300 millis");
+        assert.deepStrictEqual((yield* Fiber.join(fiber)).nonces, [0]);
+      }
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("two nodes that refuse: a refusal, and nothing was sent", () =>
+    Effect.gen(function* () {
+      const chain = node({ send: () => Effect.succeed("0x") });
+      const both = Tx.Broadcast.of({
+        send: () =>
+          Effect.raceAll([
+            Effect.fail(refusal("insufficient funds")),
+            Effect.fail(refusal("insufficient funds")),
+          ]),
+      });
+      const error = yield* Effect.flip(send).pipe(
+        Effect.provideService(Tx.Broadcast, both),
+        chain.provide,
+      );
+      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+    }).pipe(Effect.provide(Alice)),
+  );
 
   it.effect("a send that is cut short leaves a doubt too", () =>
     Effect.gen(function* () {
@@ -295,6 +446,26 @@ describe("a node that answers", () => {
       }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect('"already known" of what it does not show, after a lost answer: in doubt', () =>
+    Effect.gen(function* () {
+      let answers = 0;
+      const relay = node({
+        send: () => Effect.fail(answers++ === 0 ? unreachable : refusal("already known")),
+      });
+      yield* Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(send);
+        yield* TestClock.adjust("25 seconds");
+        const { hashes } = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(hashes, [keccak256(relay.sends[0]!.raw)]);
+        const before = relay.count("eth_getTransactionCount");
+        const next = yield* Effect.forkChild(Effect.exit(send));
+        yield* TestClock.adjust("25 seconds");
+        yield* Fiber.join(next);
+        assert.isAbove(relay.count("eth_getTransactionCount"), before);
+      }).pipe(relay.provide);
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect('"already known" of what it has just refused: the refusal, once it says it again', () =>
     Effect.gen(function* () {
       const nethermind = (then: string, knows: () => boolean | Transport.Error = () => false) => {
@@ -334,6 +505,22 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect('"nonce too low", and a node that is late to show it: not signed again', () =>
+    Effect.gen(function* () {
+      let looks = 0;
+      const late = node({
+        send: () => Effect.fail(refusal("nonce too low")),
+        knows: () => ++looks > 4,
+        count: () => 1,
+      });
+      const fiber = yield* Effect.forkChild(send.pipe(late.provide));
+      yield* TestClock.adjust("3 seconds");
+      const { nonces } = yield* Fiber.join(fiber);
+      assert.strictEqual(late.sends.length, 1);
+      assert.deepStrictEqual(nonces, [parseTransaction(late.sends[0]!.raw).nonce ?? 0]);
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect('"nonce too low", and nobody says whose it is: its hash, and no other nonce', () =>
     Effect.gen(function* () {
       for (const lookup of [unreachable, refusal("rate limited")]) {
@@ -355,7 +542,12 @@ describe("a node that answers", () => {
         send: () => Effect.fail(refusal("nonce too low")),
         count: () => 5,
       });
-      const error = yield* Effect.flip(send).pipe(taken.provide);
+      const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(taken.provide));
+      yield* TestClock.adjust("3 seconds");
+      // the node was asked for the first one for three seconds, and then signed the second
+      assert.strictEqual(taken.sends.length, 2);
+      yield* TestClock.adjust("4 seconds");
+      const error = yield* Fiber.join(fiber);
       assert.strictEqual(error._tag, "RpcError");
       assert.strictEqual(taken.sends.length, 2);
       assert.strictEqual(taken.count("eth_getTransactionCount"), 2);

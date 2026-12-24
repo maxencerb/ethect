@@ -11,7 +11,7 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 | [`Tx.Reverted`](#txreverted) | is over: a call reverted | `receipts`. Empty when the revert was found before anything was sent | sign again if it is still wanted |
 | [`Tx.Dropped`](#txdropped) | is over: another transaction took its nonce | `receipts` | the same |
 | [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on |
-| [`Tx.Lost`](#txlost) | nobody can say | `pending`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. Otherwise, **look in the wallet before you sign again** |
+| [`Tx.Lost`](#txlost) | nobody can say | `pending`, `nonce`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. With a `nonce`: [send it again at it](#sent-again-at-its-nonce). Otherwise, **look in the wallet before you sign again** |
 
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
@@ -125,7 +125,7 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | --- | --- | --- | --- |
 | `Tx.submit` | a signer estimates, and a call would revert | its index, when the signer says it, as a local key does, or when there is one call | empty |
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
-| `Tx.wait`, on a handle | its signer says that it reverted | the index its signer gives. A wallet gives none | every receipt of the wait |
+| `Tx.wait`, on a handle | one of its transactions reverted, or its signer says which call did, or with what | the index its signer gives. A wallet gives none | every receipt of the wait |
 | `Tx.wait`, on a hash | the transaction is in a block, reverted | none | its receipt |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
 | `Tx.send` | `Tx.submit` or `Tx.wait` fails so, for one of the signatures | its index among the calls sent, when it is known | those of the signatures before, then the above |
@@ -243,6 +243,7 @@ another hash, sped up in the wallet.
 
 - **`"unanswered"`, with a `pending`:** wait for it again. The node, or the signer, had stopped
   answering.
+- **With a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
 
@@ -267,6 +268,7 @@ const patiently = (call: Call.Call<unknown, unknown>) =>
 | `pending` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what was waited for. Absent when a wallet did not say whether it sent it, and after a wait on a bare hash |
 | `transaction` | `Hash.Hash`, optional | the transaction. Absent for a batch the wallet does not know |
 | `replacedBy` | `Hash.Hash`, optional | what took its nonce, when it was found and nothing says whether it is the same call |
+| `nonce` | `number`, optional | its nonce, when a local key sent it on this transport and the node forgot it: [send it again there](#sent-again-at-its-nonce) |
 | `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait |
 | `cause` | [`Transport.Error`](/reference/transport/#types) `\|` [`Signer.Error`](/reference/signer/#failures), optional | what the node or the signer answered instead |
 | `message` | `string` | what is not known, and what to do |
@@ -276,19 +278,46 @@ const patiently = (call: Call.Call<unknown, unknown>) =>
 | `"unanswered"` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` |
 | `"unknownTransaction"` | the node never heard of the hash, or forgot it, for two minutes and three blocks. Or it refuses what a local key sends it again, for as long: `cause` is the refusal |
 | `"nonceTaken"` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other |
-| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it |
+| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes |
 
 ```text
 The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be
 mined, or have been sped up: look in the wallet before you sign again
 ```
 
-With a [local key](/reference/signer/private-key/) and the reason `"unknownTransaction"`, signing
-again in the same program takes the same nonce: the two can never both be paid. See
-[`Signer.Nonces`](/reference/signer/nonces/#what-the-node-forgets).
-
 It is written as a `Tx.Dropped` is, with its `cause` as its own class.
 [A button with steps](/guides/transaction-button/#a-reload) shows what an app does with it.
+
+### Sent again at its nonce
+
+Only two transactions at the same nonce can never both be paid. With a
+[local key](/reference/signer/private-key/), send a lost payment again at the nonce it had.
+Anywhere else, both may be mined.
+
+```ts {10-11}
+import { Effect } from "effect";
+import { type Call, type Hash, Tx } from "@ethect/core";
+
+/** Waits for a payment. One that is lost is sent again, and is never paid twice. */
+const settle = (hash: Hash.Hash, call: Call.Call<unknown, unknown>) =>
+  Tx.wait(hash).pipe(
+    Effect.catchTag("TxLost", (error) =>
+      error.nonce === undefined
+        ? Effect.fail(error) // from a wallet: look in it first
+        : // at its nonce: the node takes one of the two
+          Tx.send(call, { fields: { nonce: error.nonce } }),
+    ),
+  );
+```
+
+- **The message says it too**: to send it again and never pay twice, send it at its nonce, with
+  `fields: { nonce: 7 }`.
+- **A refusal there is good news.** "nonce too low", or a replacement that is underpriced: the
+  first one is there after all. Wait for it again.
+- **You know the nonce when the error does not.** `Tx.submit` gave it, in the `nonces` of its
+  [`Tx.Transactions`](/reference/tx/wait/#txtransactions). The error has it when the wait ran on the
+  transport the key sent through, in the same program.
+- **A wallet has no nonce to give.** The person looks in it before they sign again.
 
 ## Tx.Unsupported
 

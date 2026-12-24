@@ -42,7 +42,7 @@ describe("Tx.cancel: the payment never goes out again", () => {
         const first = yield* send(set, 7n);
         yield* Tx.cancel(first, { fees });
         assert.isTrue(isEmpty(node.has.get(0)!));
-        node.forget(0);
+        yield* node.forget(0);
         yield* TestClock.adjust("10 seconds");
         yield* Effect.andThen(send(set, 1n), TestClock.adjust("5 seconds"));
         assert.isTrue(isEmpty(node.has.get(0)!));
@@ -60,7 +60,7 @@ describe("Tx.cancel: the payment never goes out again", () => {
         // what a wait tells the signer at its end
         const over = { hash: first.hashes[0]!, nonce: 0, became: "outrun", by } as const;
         yield* Lookout.tell(over, alice.address);
-        node.forget(0);
+        yield* node.forget(0);
         yield* looks;
         assert.isTrue(isEmpty(node.has.get(0)!));
       }),
@@ -75,7 +75,7 @@ describe("Tx.cancel: the payment never goes out again", () => {
         const error = yield* Effect.flip(Tx.cancel(first, { fees }));
         assert(error._tag === "SignerError");
         assert.strictEqual(error.reason, "ReplacementUnderpriced");
-        node.forget(0);
+        yield* node.forget(0);
         yield* looks;
         assert.strictEqual(valueOf(node.has.get(0)!), 7n);
       }),
@@ -128,7 +128,7 @@ describe("Tx.speedUp and Tx.cancel: an answer that is lost", () => {
         assert.deepStrictEqual(next.others, [[other!]]);
         // the node is back, with nothing: what goes again is what was sent last
         node.state.silent = false;
-        node.forget(0);
+        yield* node.forget(0);
         yield* looks;
         assert.strictEqual(keccak256(node.has.get(0)!), hash);
       }),
@@ -141,7 +141,7 @@ describe("Tx.speedUp: a payment that is over", () => {
     on((node) =>
       Effect.gen(function* () {
         const first = yield* send(set, 7n);
-        node.forget(0);
+        yield* node.forget(0);
         const [hash] = first.hashes;
         yield* Lookout.tell({ hash: hash!, nonce: 0, became: "lost" }, alice.address);
         const second = yield* send(set, 3n);
@@ -158,7 +158,7 @@ describe("Tx.speedUp: a payment that is over", () => {
     on((node) =>
       Effect.gen(function* () {
         const first = yield* send(set, 7n);
-        node.forget(0);
+        yield* node.forget(0);
         yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
         node.state.answersIn = 100;
         const both = yield* Effect.forkChild(
@@ -176,7 +176,7 @@ describe("Tx.speedUp: a payment that is over", () => {
     on((node) =>
       Effect.gen(function* () {
         const first = yield* send(set, 7n);
-        node.forget(0);
+        yield* node.forget(0);
         yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became: "lost" }, alice.address);
         node.state.refuses = (raw) => (valueOf(raw) === 7n ? "transaction underpriced" : undefined);
         yield* Effect.flip(Tx.speedUp(first, { fees }));
@@ -191,10 +191,31 @@ describe("Tx.speedUp: a payment that is over", () => {
       Effect.gen(function* () {
         const first = yield* send(set, 7n);
         node.state.refuses = () => "nonce too low: next nonce 1, tx nonce 0";
-        assert.strictEqual(yield* Tx.speedUp(first, { fees }), first);
-        assert.strictEqual(yield* Tx.cancel(first, { fees }), first);
+        for (const replace of [Tx.speedUp, Tx.cancel]) {
+          // the node is asked for these bytes for 3 seconds: they may be what used it
+          const replacing = yield* Effect.forkChild(replace(first, { fees }));
+          yield* TestClock.adjust("5 seconds");
+          assert.strictEqual(yield* Fiber.join(replacing), first);
+        }
       }),
     ),
+  );
+
+  it.effect.each(["mined", "outrun"] as const)(
+    "%s, says a wait, then a reorg: nothing is sent in its place",
+    (became) =>
+      on((node) =>
+        Effect.gen(function* () {
+          const first = yield* send(set, 7n);
+          yield* Lookout.tell({ hash: first.hashes[0]!, nonce: 0, became }, alice.address);
+          // one that reverted is over: the program signs it again, then the chain goes back
+          assert.deepStrictEqual((yield* send(set, 7n)).nonces, [1]);
+          yield* node.forget(0);
+          assert.strictEqual(yield* Tx.speedUp(first, { fees }), first);
+          assert.strictEqual(yield* Tx.cancel(first, { fees }), first);
+          assert.strictEqual(node.sends.length, 2);
+        }),
+      ),
   );
 });
 

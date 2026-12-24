@@ -96,7 +96,7 @@ wait asks.
 | --- | --- |
 | `{ _tag: "pending" }` | goes on, and asks again |
 | `{ _tag: "included", hashes }` | asks the node for the receipts of the hashes, and waits for the depth |
-| `{ _tag: "reverted", hashes, call?, data? }` | reads the receipts, and fails with `TxReverted` |
+| `{ _tag: "reverted", hashes, call?, data? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` `"replaced"` |
 
 - **Say `"dropped"` only when a chain proves it**: something else took the nonce of a user
@@ -116,9 +116,12 @@ that knows adds it to the status, and leaves out what it does not know.
 | `call` | the index of the call that reverted, in the `calls` given to `submit`. The first is `0` | its `call` |
 | `data` | the revert data of that call alone, without what the code that ran the batch puts around it. `"0x"` when there is none | its `reason`, read with the `errors`. Absent: a transaction that reverted is run again to find why |
 
-The transaction itself may have succeeded: a user operation can revert inside one that did.
-Without `data`, the reason is then a `Revert.Unknown`. A wallet gives neither field: EIP-5792 has
-no place for them.
+The transaction itself may have succeeded: a user operation can revert inside one that did. **Give
+`call` or `data` then**, `"0x"` when you read no data. It says that you saw the revert on the chain.
+With neither, your word stands against the receipts. The wait fails with `TxLost`, and the user
+looks before they sign again. With `call` alone, the reason is a `Revert.Unknown`.
+
+A wallet gives neither field: EIP-5792 has no place for them.
 
 ### Replace a transaction
 

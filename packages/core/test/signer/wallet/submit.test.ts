@@ -245,8 +245,9 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     [4100, "SignerError Unauthorized", 4100],
     [-32600, "SignerError Unknown", -32600],
     [-32602, "SignerError Unknown", -32602],
-    [-32700, "SignerError Unknown", -32700],
+    [5000, "SignerRejected", undefined],
     // the wallet answered, and may have sent it before it did
+    [-32700, "TxLost unanswered", -32700],
     [4900, "TxLost unanswered", 4900],
     [-32603, "TxLost unanswered", -32603],
     [4901, "SignerError Disconnected", 4901],
@@ -328,11 +329,47 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
-  it.effect("a wallet that did not clearly refuse holds nothing to wait for", () =>
+  for (const [code, message, data, failure] of [
+    [-32000, "User rejected the request.", undefined, "SignerRejected"],
+    [-32603, "User denied transaction signature.", undefined, "SignerRejected"],
+    [
+      -32603,
+      "Internal JSON-RPC error.",
+      { code: -32000, message: "insufficient funds for gas * price + value" },
+      "SignerError InsufficientFunds",
+    ],
+    [
+      -32603,
+      "Internal JSON-RPC error.",
+      { code: -32000, message: "transaction underpriced" },
+      "SignerError FeeTooLow",
+    ],
+    [-32000, "gas required exceeds allowance (0)", undefined, "SignerError Unknown"],
+    [-32603, "cannot estimate gas; transaction may fail", undefined, "SignerError Unknown"],
+    [-32000, "unknown account", undefined, "SignerError Unknown"],
+    // it was sent, and it is in a block
+    [-32603, `Transaction ${HASH} was mined and reverted`, undefined, "TxLost unanswered"],
+  ] as const) {
+    it.effect(`"${data?.message ?? message}" (${code}) is ${failure}`, () =>
+      Effect.gen(function* () {
+        const refusing = () => Effect.fail({ code, message, ...(data && { data }) });
+        for (const [method, request] of [
+          ["eth_sendTransaction", submission],
+          ["wallet_sendCalls", several],
+        ] as const) {
+          assert.strictEqual((yield* outcome({ [method]: refusing }, request)).as, failure);
+        }
+      }),
+    );
+  }
+
+  it.effect("a wallet that did not clearly refuse a transaction holds nothing to wait for", () =>
     Effect.gen(function* () {
-      for (const [method, request] of [
-        ["eth_sendTransaction", submission],
-        ["wallet_sendCalls", several],
+      const handle = { _tag: "Handle", kind: "eip5792", id: "0xfeed", from: alice, chainId: 1 };
+      for (const [method, request, pending] of [
+        ["eth_sendTransaction", submission, undefined],
+        // a batch has the id it was given: the wallet may know it
+        ["wallet_sendCalls", several, handle],
       ] as const) {
         for (const [code, message] of [
           [-32603, "Internal JSON-RPC error."],
@@ -344,7 +381,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
           const { error } = yield* outcome({ [method]: refuses(code, message) }, request);
           assert.instanceOf(error, Tx.Lost);
           assert.strictEqual(error.reason, "unanswered");
-          assert.isUndefined(error.pending);
+          assert.deepStrictEqual(error.pending, pending as Tx.Pending | undefined);
           assert.deepStrictEqual(error.receipts, []);
           assert.instanceOf(error.cause, Signer.Error);
           assert.include(error.message, message);
@@ -352,9 +389,41 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
         // and one whose answer is no hash and no id
         const { error } = yield* outcome({ [method]: gives({ not: "an answer" }) }, request);
         assert.instanceOf(error, Tx.Lost);
+        assert.deepStrictEqual(error.pending, pending as Tx.Pending | undefined);
         assert.strictEqual((error.cause as Signer.Error).cause?._tag, "CodecError");
       }
     }),
+  );
+
+  it.effect("the id of a batch that no answer came for: the one that was picked", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const signer = yield* over(
+        willing({
+          wallet_sendCalls: ([{ id }]) => {
+            asked.push(id);
+            return Effect.fail({ code: -32603, message: "The popup was closed." });
+          },
+          wallet_getCallsStatus: ([id]) =>
+            Effect.succeed({
+              version: "2.0.0",
+              id,
+              chainId: "0x1",
+              status: 100,
+              atomic: true,
+              receipts: [],
+            }),
+        }),
+      );
+      const lost = yield* Effect.flip(signer.submit(several));
+      assert.instanceOf(lost, Tx.Lost);
+      assert(lost.pending?._tag === "Handle");
+      assert.deepStrictEqual([lost.pending.id], asked);
+      // the wallet took it: it says so, and one period ends its words
+      assert.deepStrictEqual(yield* signer.status(lost.pending), { _tag: "pending" });
+      assert.include(lost.message, `Nobody said how the batch ${asked[0]} ended`);
+      assert.include(lost.message, "The popup was closed. It may be in a block");
+    }).pipe(node()),
   );
 
   it.effect("a revert the node of the wallet found first: nothing was sent", () =>

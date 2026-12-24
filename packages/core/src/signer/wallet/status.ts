@@ -61,7 +61,7 @@ const gaveUp = (id: string, status: number) =>
   });
 
 /** What a wallet that gives no status answered: it does not know the batch, or could not say. */
-const unanswered =
+const noStatus =
   (id: string) =>
   (error: Method.Error): SignerError => {
     // The id is one the wallet took, in the form the standard asks: refused, it is not known.
@@ -112,7 +112,7 @@ export const make =
           ),
         )
       : wallet(Wallet.getCallsStatus(handle.id)).pipe(
-          Effect.mapError(unanswered(handle.id)),
+          Effect.mapError(noStatus(handle.id)),
           Effect.flatMap(({ receipts, status }) =>
             standing(
               handle.id,

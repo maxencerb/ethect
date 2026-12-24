@@ -13,15 +13,24 @@
  * a member on another      its failure is the result: no other member is asked
  * chain
  * ```
+ *
+ * One rule more for what sends: `eth_sendRawTransaction` and `eth_sendUserOperation`. A member that
+ * gave no answer may have what it was given, and then what another one refuses says nothing of it:
+ * its failure stays the result, unless one after it takes the same. `isRefusal` tells a refusal
+ * from no answer, here and for the signer.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isMismatch, type Strategy } from "./merged.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { isRefusal } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
 export type { Retrying } from "./Transport.ts";
+
+/** The methods that hand over something signed, which is paid for once it is taken. */
+const sends: ReadonlySet<string> = new Set(["eth_sendRawTransaction", "eth_sendUserOperation"]);
 
 const defaultCooldown = Duration.seconds(30);
 
@@ -44,16 +53,26 @@ export const retrying = (
     /** Until when each member that failed cools down, in milliseconds. */
     const until = new Map<number, number>();
 
-    const asked = (order: ReadonlyArray<Member>, at: number, request: Request) => {
+    /** `lost` is the failure of a member before, which may have what was signed. */
+    const asked = (
+      order: ReadonlyArray<Member>,
+      at: number,
+      request: Request,
+      lost?: Error,
+    ): Effect.Effect<unknown, Error> => {
       const member = order[at]!;
       return member.request(request).pipe(
         Effect.tap(() => Effect.sync(() => until.delete(member.index))),
         Effect.catch((error: Error): Effect.Effect<unknown, Error> => {
+          const isLost = sends.has(request.method) && !isRefusal(error);
+          const unsure = isLost ? error : lost;
           // A member on another chain is a mistake in the list, and no failure of a node.
-          if (isMismatch(error) || !when(error)) return Effect.fail(error);
+          if (isMismatch(error) || !when(error)) return Effect.fail(unsure ?? error);
           return Effect.flatMap(Clock.currentTimeMillis, (now) => {
             if (cooldown > 0) until.set(member.index, now + cooldown);
-            return at + 1 < order.length ? asked(order, at + 1, request) : Effect.fail(error);
+            return at + 1 < order.length
+              ? asked(order, at + 1, request, unsure)
+              : Effect.fail(unsure ?? error);
           });
         }),
       );

@@ -16,6 +16,9 @@ const sent: Tx.Transactions = {
 const look =
   ". It may still be mined, or have been sped up: look in the wallet before you sign again";
 
+/** What the message of one about a batch ends with: its transactions may be in a block already. */
+const lookFor = ". It may have gone through, or still do: look in the wallet before you sign again";
+
 /** Every failure of the library: its tag, and the message it has. */
 const failures = [
   [
@@ -87,6 +90,11 @@ const failures = [
     `The node does not know the transaction ${hash}: it never heard of it, or it forgot it${look}`,
   ],
   [
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
+    "TxLost",
+    `The node does not know the transaction ${hash}: it never heard of it, or it forgot it. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: 7 }`,
+  ],
+  [
     new Tx.Lost({ reason: "nonceTaken", transaction: hash, receipts: [] }),
     "TxLost",
     `The nonce of the transaction ${hash} is taken, and what took it was not found${look}`,
@@ -113,7 +121,7 @@ const failures = [
       cause: new Signer.Error({ reason: "UnknownBatch", message: "The wallet has no such batch" }),
     }),
     "TxLost",
-    `The signer cannot say where the batch stands: The wallet has no such batch${look}`,
+    `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
   ],
   [
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),

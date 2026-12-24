@@ -52,6 +52,30 @@ describe("together", () => {
     }),
   );
 
+  it.effect("whoever asked first gives up: those who wait for the answer get it", () =>
+    Effect.gen(function* () {
+      const { place, state, question } = one();
+      const gate = yield* Deferred.make<void>();
+      const ask = together(place, question(gate), Exit.isSuccess);
+      const first = yield* Effect.forkChild(ask);
+      yield* Effect.yieldNow;
+      const second = yield* Effect.forkChild(ask);
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(first);
+      yield* Deferred.succeed(gate, undefined);
+      assert.strictEqual(yield* Fiber.join(second), 1);
+      assert.strictEqual(state.times, 1);
+    }),
+  );
+
+  it.effect("the question has started when it is noted: what is sent next leaves after it", () =>
+    Effect.gen(function* () {
+      const { place, state, question } = one();
+      yield* asked(place, question(yield* Deferred.make<void>()), Exit.isSuccess);
+      assert.strictEqual(state.times, 1);
+    }),
+  );
+
   it.effect("a place that was cleared and given to another question is left to it", () =>
     Effect.gen(function* () {
       const { place, question } = one();

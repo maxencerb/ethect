@@ -215,6 +215,34 @@ describe("Tx.send: a list that is stopped half way", () => {
     }),
   );
 
+  it.effect("by a wallet that cannot say where its batch stands: lost, with the batch", () =>
+    Effect.gen(function* () {
+      const node = MockPool.make();
+      const cause = new Signer.Error({ reason: "Disconnected", message: "The wallet is locked" });
+      const handle = {
+        _tag: "Handle",
+        kind: "eip5792",
+        id: "0xba7c",
+        from: alice,
+        chainId: 31337,
+      } as const;
+      const signer = scripted({
+        account: alice,
+        capabilities: () => Effect.succeed({ ...plain, atomic: "supported" }),
+        submit: () => Effect.succeed(handle),
+        status: () => Effect.fail(cause),
+      });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Tx.send(calls)).pipe(signer.provide, node.provide),
+      );
+      yield* node.until(fiber);
+      const error = yield* Fiber.join(fiber);
+      assert.instanceOf(error, Tx.Lost);
+      assert.deepStrictEqual([error.reason, error.cause], ["unanswered", cause]);
+      assert.deepStrictEqual(error.pending, handle);
+    }),
+  );
+
   it.effect("by a signer that had sent a part of its own: both parts, counted from the first", () =>
     Effect.gen(function* () {
       const cause = new Signer.Rejected({ message: "No" });
