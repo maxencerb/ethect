@@ -4,7 +4,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import type * as Signer from "../Signer.ts";
 import * as Counter from "./counter.ts";
-import * as Refusals from "./refusals.ts";
+import * as Refusals from "../refusals.ts";
 
 // Their types are declared in the file of their module, `Signer`, which gives the value
 // `Nonces` under the name of its type.

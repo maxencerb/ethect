@@ -20,6 +20,7 @@
  * ```
  */
 import { Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Over } from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -27,7 +28,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { type Error, Transport } from "../../transport/service.ts";
-import * as Refusals from "./refusals.ts";
+import * as Refusals from "../refusals.ts";
 
 /**
  * What was accepted at a nonce. Its signed bytes, to be sent again if the node forgets it, unless it
@@ -41,6 +42,13 @@ export type Kept = {
   | { readonly hash: Hash.Hash; readonly raw: Hex.Hex }
   | { readonly hash: Hash.Hash | undefined; readonly raw: undefined }
 );
+
+/** A nonce the node has nothing at, below one of ours, or below one that is known to be mined. */
+export interface Gap {
+  readonly nonce: number;
+  /** What was accepted at it, and why the node refuses it now. */
+  readonly refused?: { readonly hash: Hash.Hash; readonly error: RpcError };
+}
 
 /** Where an account stands on a chain, as its signers know it. */
 export interface Counter {
@@ -67,8 +75,8 @@ export interface Counter {
   /** When the last look began, in milliseconds, and the one that is running: `look.ts`. */
   looked: number;
   looking: Effect.Effect<ReadonlyArray<unknown>, Error> | undefined;
-  /** The first nonce the last look found nothing at, and when a warning said so. */
-  missing: { readonly nonce: number; warned: number } | undefined;
+  /** The first gap of the last look, and when a warning said so. */
+  missing: (Gap & { warned: number }) | undefined;
 }
 
 /** The counters of each transport, by chain and account. Gone with the transport. */
@@ -107,6 +115,10 @@ export const of = (
 
 /** The node's count of the account with what is pending: the nonce it expects next. */
 const count = (counter: Counter) => ask(getTransactionCount(counter.account, "pending"));
+
+/** Why the node refuses a transaction it has not got, by the last look. */
+export const refusal = ({ missing }: Counter, hash: Hash.Hash): RpcError | undefined =>
+  missing?.refused?.hash === hash ? missing.refused.error : undefined;
 
 /** Whether the node is to be asked before the next nonce is taken. */
 export const inDoubt = (counter: Counter) => counter.answered < counter.doubts;

@@ -43,6 +43,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`](/reference/tx/options/) | function | The options of a send, piped around what they hold for: one send, or a whole program. |
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
+| [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | What was sent will never be mined: another transaction took its nonce. |
@@ -66,6 +67,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
+| [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
+| [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |
 
 ## Failures
 
@@ -75,7 +78,7 @@ const atOnce = Tx.send(calls);
 | `Tx.Dropped` | `"TxDropped"` | built from `reason`, `transaction` and `replacedBy` |
 | `Tx.Lost` | `"TxLost"` | built from `reason`, the hashes and the `cause`. It ends with what to do |
 | `Tx.Unsupported` | `"TxUnsupported"` | given by the signer |
-| `Tx.Partial` | `"TxPartial"` | given by the signer |
+| `Tx.Partial` | `"TxPartial"` | built from `failedAt` and the `cause` |
 
 Sending also fails with [`Signer.Rejected`](/reference/signer/),
 [`Signer.Error`](/reference/signer/), [`AbiError`](/reference/errors/abi-error/) and

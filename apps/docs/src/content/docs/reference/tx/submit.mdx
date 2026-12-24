@@ -146,7 +146,7 @@ gives the receipt of the second, when it is the same call. After a cancellation 
 
 ## Returns
 
-`Effect<Tx.Pending, Signer.Rejected | Tx.Unsupported | Tx.Partial | Tx.Reverted<E> | AbiError | Signer.Error | Transport.Error, Sender | Transport>`
+`Effect<Tx.Pending, Signer.Rejected | Tx.Unsupported | Tx.Partial | Tx.Lost | Tx.Reverted<E> | AbiError | Signer.Error | Transport.Error, Sender | Transport>`
 
 A [`Tx.Pending`](/reference/tx/wait/#txpending): transaction hashes, or a handle only the
 signer can resolve. `E` is the errors the calls declare.
@@ -257,6 +257,8 @@ optional, and one left `undefined` is not set.
 
 ## Errors
 
+A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
+
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Signer.Rejected`](/reference/signer/) | | the user refused to sign. Nothing was sent |
@@ -266,10 +268,13 @@ optional, and one left `undefined` is not set.
 | `Tx.Unsupported` | `"gas"` | a local key, several calls with no gas set, and a node without `eth_simulateV1` |
 | `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
-| [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out |
+| [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out, `cause` why it stopped |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `"unanswered"` | a wallet that was asked to send did not clearly refuse: look at its activity before you try again |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
 | [`Signer.Error`](/reference/signer/#failures) | | the wallet is unreachable, on another chain, or does not hold the account. Or, with a local key, [an earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused the transaction, or could not be reached |
+| `Signer.Error` | `"InsufficientFunds"`, `"FeeTooLow"`, … | the node refused the transaction. `cause` is its `RpcError` |
+| `Signer.Error` | `"RequestPending"` | the wallet is already asking its user something |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached. A key whose transaction got no answer [gives its hash](/reference/signer/nonces/#what-the-node-answered) |
 
 ## Under the hood
 

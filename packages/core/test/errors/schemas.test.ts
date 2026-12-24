@@ -526,6 +526,30 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
     });
   });
 
+  it("every reason of a signer crosses", () => {
+    const reasons: Record<Signer.Error["reason"], true> = {
+      Unauthorized: true,
+      ChainMismatch: true,
+      UnknownChain: true,
+      Disconnected: true,
+      InvalidKey: true,
+      UnknownBatch: true,
+      MissingNonce: true,
+      Unknown: true,
+      InsufficientFunds: true,
+      FeeTooLow: true,
+      GasTooLow: true,
+      AlreadyKnown: true,
+      ReplacementUnderpriced: true,
+      RequestPending: true,
+      Unsupported: true,
+    };
+    for (const reason of Object.keys(reasons) as Array<Signer.Error["reason"]>) {
+      const error = new Signer.Error({ reason, message: "No" });
+      assert.strictEqual((across(Err.schema(Signer.Error), error) as Signer.Error).reason, reason);
+    }
+  });
+
   it("a signer failure crosses with the wallet's answer as its own class", () => {
     const error = new Signer.Error({
       reason: "Unknown",
@@ -771,14 +795,20 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       from: Address.makeUnsafe(BOB),
       chainId: 1,
     };
-    const partial = new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" });
+    const partial = new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    });
     const encoded = writtenJson(Err.schema(Tx.Partial), partial) as { readonly sent: unknown };
     assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
     assert.deepStrictEqual(encodedBy(Tx.Partial, partial), {
       _tag: "TxPartial",
       sent: Schema.encodeSync(Tx.pendingSchema)(sent),
+      receipts: [],
       failedAt: 1,
-      message: "The second call was refused",
+      cause: { _tag: "SignerRejected", message: "The user said no" },
     });
     const back = acrossJson(Err.schema(Tx.Partial), partial) as Tx.Partial;
     assert.instanceOf(back, Tx.Partial);
@@ -789,6 +819,59 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       Schema.decodeUnknownExit(Err.schema(Tx.Partial))({ ...encoded, sent: handle })._tag ===
         "Failure",
     );
+  });
+
+  it("what stopped a send is read back as its class, with what can be waited for", () => {
+    const sent: Tx.Transactions = {
+      _tag: "Transactions",
+      hashes: [hash],
+      nonces: [7],
+      from: Address.makeUnsafe(BOB),
+      chainId: 1,
+    };
+    const unanswered = new TransportError.TransportError({
+      reason: { _tag: "Unreachable" },
+      message: "No node",
+    });
+    const refused = new Signer.Error({ reason: "InsufficientFunds", message: "Too poor" });
+    const limited = RpcError.fromWire({ code: -32005, message: "Too many requests" });
+    const lost = [unanswered, refused, limited].map(
+      (cause) => new Tx.Lost({ reason: "unanswered", pending: sent, receipts: [], cause }),
+    );
+    const partial = [
+      unanswered,
+      refused,
+      limited,
+      new Signer.Rejected({ message: "No" }),
+      new Tx.Unsupported({ reason: "gas", message: "No estimate" }),
+      new Tx.Reverted({ reason: new Revert.Reason({ message: "no" }), receipts: [] }),
+      new AbiError.AbiError({ message: "No number" }),
+    ].map((cause) => new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }));
+    for (const failure of [...lost, ...partial]) {
+      const Class = failure.constructor as typeof Tx.Lost | typeof Tx.Partial;
+      const back = acrossJson(Err.schema(Class), failure) as Tx.Lost | Tx.Partial;
+      assert.strictEqual(back.constructor, Class);
+      assert.isTrue(Equal.equals(back, failure), failure.message);
+      assert.strictEqual(back.cause!.constructor, failure.cause!.constructor);
+      assert.strictEqual(back.message, failure.message);
+    }
+    // a wait on a handle that nobody answered: it is a handle that is read back
+    const handle = {
+      _tag: "Handle",
+      kind: "eip5792",
+      id: "0x01",
+      from: sent.from,
+      chainId: 1,
+    } as const;
+    const waited = new Tx.Lost({
+      reason: "unanswered",
+      pending: handle,
+      receipts: [],
+      cause: refused,
+    });
+    const back = acrossJson(Err.schema(Tx.Lost), waited) as Tx.Lost;
+    assert.deepStrictEqual(back.pending, handle);
+    assert.include(back.message, "Nobody said how the batch 0x01 ended: Too poor");
   });
 
   it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {
@@ -814,7 +897,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     for (const failure of failures) {
       const back = acrossJson(DepositFailure, failure);
       assert.instanceOf(back, failure.constructor as new (...args: Array<any>) => unknown);
-      assert.isTrue(Equal.equals(back, failure));
+      assert.isTrue(Equal.equals(back, failure), failure.message);
     }
   });
 });

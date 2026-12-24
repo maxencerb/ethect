@@ -95,6 +95,35 @@ A form sends more than numbers. This is what `parse` above makes of each:
 | `-1` | -1 | `undefined` |
 | `1.123456789` | 1.123456789 | `undefined`: USDC has 6 decimals |
 
+## Send everything
+
+A "Max" button sends the balance less the fee. [`Tx.estimate`](/reference/tx/estimate/) gives the
+most the send can cost, and the `fields` that hold it to that.
+
+```ts title="max.ts" {8-10}
+import { Effect } from "effect";
+import { type Address, Call, Signer, Tx } from "@ethect/core";
+
+export const sendAll = (to: Address.Address) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    // Measured with 1 wei: a transfer to a person costs the same whatever the amount.
+    const { maxFee, fields } = yield* Tx.estimate({ to, value: 1n }, { from: me });
+    const value = (yield* Call.balance(me)) - maxFee;
+    if (value <= 0n) return "There is not enough for the network fee";
+    const { blockNumber } = yield* Tx.send({ to, value }, { fields });
+    return `Sent in block ${blockNumber}`;
+  });
+```
+
+- **With a key, on Ethereum, it always goes through.** The key signs `fields` as they are. A
+  little stays behind: the fee is most often below its cap.
+- **On Optimism, Base and similar rollups, leave more.** They add a fee that `maxFee` does not
+  have.
+- **A wallet picks its own fees.** They may be above `maxFee`, and the wallet then says that the
+  account is short. In a browser, leave more: take twice `maxFee`.
+- **A token needs none of this.** Its fee is paid in ether: send the whole `balanceOf`.
+
 ## The two traps
 
 Both were checked with `effect` 4.2.1.

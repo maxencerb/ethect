@@ -13,8 +13,10 @@ import type * as TransactionRequest from "../rpc/shapes/execution/TransactionReq
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
+import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
-import { TxPartial, TxUnsupported } from "../tx/errors.ts";
+import { reverted } from "../tx/declared.ts";
+import { TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 
@@ -96,8 +98,17 @@ const service = (
     Effect.gen(function* () {
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
       const gas = yield* gasOf(request, (data) => new Reverted({ call: 0, data }));
-      return yield* ask(sendTransaction({ ...request, gas }));
-    });
+      return yield* ask(sendTransaction({ ...request, gas })).pipe(
+        // the node was asked to send it, and did not answer
+        Effect.catchTag("TransportError", (cause) =>
+          Effect.fail(
+            cause.reason._tag === "Unserializable"
+              ? cause
+              : new TxLost({ reason: "unanswered", receipts: [], cause }),
+          ),
+        ),
+      );
+    }).pipe(Effect.mapError(explained));
 
   /** Each call as its own transaction, in order. One refused after others left is a `TxPartial`. */
   const each = (
@@ -111,15 +122,13 @@ const service = (
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
         const hash = yield* one(from, call, fields(index)).pipe(
-          Effect.mapError((error) =>
-            index === 0
-              ? error
-              : new TxPartial({
-                  sent: sent(),
-                  failedAt: index,
-                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
-                }),
-          ),
+          Effect.mapError((error) => {
+            // of one that nobody answered for, no `pending`: the calls before it are not the list
+            if (index === 0 || error._tag === "TxLost") return error;
+            const cause =
+              error._tag === "EstimateReverted" ? reverted(error, { errors: [] }, []) : error;
+            return new TxPartial({ sent: sent(), receipts: [], failedAt: index, cause });
+          }),
         );
         hashes.push(hash);
       }
@@ -153,7 +162,7 @@ const service = (
       const id = yield* batches.send(from, batch, { ...set(fields), gas });
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
-    });
+    }).pipe(Effect.mapError(explained));
 
   const held = Effect.succeed(accounts);
   return {

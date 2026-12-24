@@ -4,6 +4,7 @@
  * of nonces or signed bytes, so a program that only waits ships neither.
  */
 import { Effect } from "effect";
+import type { RpcError } from "../errors/RpcError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { Transport } from "../transport/service.ts";
@@ -28,6 +29,8 @@ interface Lookout {
   readonly chainId: number;
   /** Sends again what the node forgot of the account. */
   readonly look: Effect.Effect<void, never, Transport>;
+  /** Why the node refused a transaction it has not got, when the last look sent it again. */
+  readonly refusal: (hash: Hash.Hash) => RpcError | undefined;
   readonly over: (over: Over) => void;
 }
 
@@ -58,6 +61,19 @@ export const look = (account: Address.Address): Effect.Effect<void, never, Trans
     Effect.forkDetach,
     Effect.asVoid,
   );
+
+/** Why the node will not take a transaction of an account, when a signer of this transport knows. */
+export const refusal = (
+  account: Address.Address,
+  hash: Hash.Hash,
+): Effect.Effect<RpcError | undefined, never, Transport> =>
+  Transport.useSync((transport) => {
+    for (const one of lookouts.get(transport)?.values() ?? []) {
+      const error = one.account === account ? one.refusal(hash) : undefined;
+      if (error !== undefined) return error;
+    }
+    return undefined;
+  });
 
 /**
  * Tells the signers of this transport what became of a transaction: the one of `account`, or all

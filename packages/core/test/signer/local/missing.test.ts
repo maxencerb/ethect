@@ -431,11 +431,12 @@ describe("one the node lost, and refuses now", () => {
       for (const fields of [open, set]) {
         if (fields === set) yield* TestClock.adjust("10 seconds");
         const error = yield* refused(fields);
-        assert.strictEqual(error._tag, "RpcError");
+        assert(error._tag === "SignerError");
+        assert.strictEqual(error.reason, "InsufficientFunds");
         if (fields === set) continue;
         assert.strictEqual(
           error.message,
-          `The node lost ${hashes[0]} (nonce 0), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value`,
+          `The account cannot pay for the transaction: The node lost ${hashes[0]} (nonce 0), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value`,
         );
         // the bytes that were signed and the key are in nothing it says
         assert.notInclude(written(error), node.sends[0]!.slice(2));

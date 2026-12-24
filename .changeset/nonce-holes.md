@@ -7,7 +7,7 @@ A local signer sends again what the node forgot. After a reorg or a drop from th
 | The node has nothing at the nonce of | The signer |
 | --- | --- |
 | a transaction it sent | sends the same bytes again. After a replacement or a cancellation, those of the last one |
-| a transaction it sent, which the node refuses now | fails the send with that `RpcError`, which names the transaction |
+| a transaction it sent, which the node refuses now | fails the send with that refusal, which names the transaction |
 | a transaction that ended in a `Tx.Lost` with `"unknownTransaction"` | gives the nonce to the next send: signed again, the two can never both be paid |
 | nothing it sent, with something it sent above | fails the send with `Signer.Error` `"MissingNonce"`. `nonce` says which one, and `message` what to do |
 

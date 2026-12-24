@@ -135,7 +135,8 @@ anvil("what the node lost of a local signer", (it) => {
       yield* Chain.drop(payment.hashes[0]!);
       yield* Anvil.setBalance(alice.address, 5n * 10n ** 17n);
       const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
-      assert.strictEqual(error._tag, "RpcError");
+      assert(error._tag === "SignerError");
+      assert.strictEqual(error.reason, "InsufficientFunds");
       assert.include(
         error.message,
         `The node lost ${payment.hashes[0]} (nonce 0), and refuses it now`,

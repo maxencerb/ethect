@@ -6,7 +6,7 @@ import { identity, Schema, SchemaTransformation } from "effect";
 import { asUnknown } from "../contract/internal/error.ts";
 import * as Known from "../contract/internal/known.ts";
 import * as Revert from "../contract/Revert.ts";
-import { rpcError } from "../errors/schemas.ts";
+import { rpcError, transportError } from "../errors/schemas.ts";
 import { ofClass, once } from "../internal/errorSchema.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -65,11 +65,12 @@ export const txDropped = once<typeof TxDropped>(() =>
 
 export const txLost = once<typeof TxLost>(() =>
   ofClass(TxLost, "TxLost", {
-    reason: Schema.Literals(["unknownTransaction", "nonceTaken", "unknownBatch"]),
+    reason: Schema.Literals(["unanswered", "unknownTransaction", "nonceTaken", "unknownBatch"]),
+    pending: Schema.optionalKey(pendingSchema),
     transaction: Schema.optionalKey(Hash.schema),
     replacedBy: Schema.optionalKey(Hash.schema),
     receipts: Schema.Array(Receipt.schema),
-    cause: Schema.optionalKey(Schema.Union([rpcError(), Known.signerError()])),
+    cause: Schema.optionalKey(Schema.Union([rpcError(), transportError(), Known.signerError()])),
   }),
 );
 
@@ -93,7 +94,16 @@ export const txPartial = once<typeof TxPartial>(() =>
     sent: pendingSchema.pipe(
       Schema.refine((pending): pending is Transactions => pending._tag === "Transactions"),
     ),
+    receipts: Schema.Array(Receipt.schema),
     failedAt: Schema.Number,
-    message: Schema.String,
+    cause: Schema.Union([
+      Known.signerRejected(),
+      Known.signerError(),
+      txUnsupported(),
+      txReverted(),
+      Known.abiError(),
+      rpcError(),
+      transportError(),
+    ]),
   }),
 );

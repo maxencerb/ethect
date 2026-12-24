@@ -54,7 +54,7 @@ it.
 | gives the receipts | In a block, as deep as asked, and none reverted. Go on |
 | fails with [`TxReverted`](/reference/tx/failures/#txreverted) | In a block, and it changed nothing. It is over: sign again if it is still wanted |
 | fails with [`TxDropped`](/reference/tx/failures/#txdropped) | It will never be in a block: another transaction took its nonce. It is over too |
-| fails with [`TxLost`](/reference/tx/failures/#txlost) | Nobody knows how it ended. **Look in the wallet before you sign again** |
+| fails with [`TxLost`](/reference/tx/failures/#txlost) | Nobody knows how it ended. **Look in the wallet before you sign again**. Its `pending` is what you gave the wait |
 | fails with `RpcError`, `TransportError` or `SignerError` | Nobody answered. Wait again |
 
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for the two failures that are
@@ -286,7 +286,8 @@ Its signer says where it stands, as a
   sends through a node of its own, and yours may hear of it later. Then the wait fails with
   `TxLost`. So does one whose transaction the node had, and forgot.
 - **What a local key sent is waited for until its nonce is used.** It may have gone to
-  [a private relay](/reference/tx/broadcast/), where your node does not see it.
+  [a private relay](/reference/tx/broadcast/), where your node does not see it. When the node
+  refuses it for two minutes, as its signer sends it again, the wait fails with `TxLost`.
 - **What the node forgot of a local key is sent again**, by its signer, when it runs in the same
   program and on the same transport. In another program, or after a restart, the bytes are gone
   and the wait only watches. See

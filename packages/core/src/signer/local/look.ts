@@ -34,14 +34,7 @@ import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { SignerError } from "../errors.ts";
 import * as Counter from "./counter.ts";
-import * as Refusals from "./refusals.ts";
-
-/** A nonce the node has nothing at, below one of ours, or below one that is known to be mined. */
-export interface Gap {
-  readonly nonce: number;
-  /** What was accepted at it, and why the node refuses it now. */
-  readonly refused?: { readonly hash: Hash.Hash; readonly error: RpcError };
-}
+import * as Refusals from "../refusals.ts";
 
 /** How many times a gap is looked at again before it is one, and how long apart. */
 const AGAIN = 6;
@@ -71,15 +64,17 @@ const again = (counter: Counter.Counter, nonce: number, raw: Hex.Hex) =>
         refusal === "replacementUnderpriced";
       return Effect.succeed(isThere ? undefined : error);
     }),
+    // nobody says whether the node has it now: the next send looks before it leaves
+    Effect.tapError(() => Effect.sync(() => Counter.doubt(counter))),
   );
 
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
-): Effect.fn.Return<ReadonlyArray<Gap>, Error, Transport> {
+): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
   counter.looked = yield* Clock.currentTimeMillis;
   const count = yield* Counter.read(counter);
   const end = counter.next;
-  const gaps: Array<Gap> = [];
+  const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
   for (let nonce = count; nonce < end; nonce++) {
     if (counter.taken.has(nonce)) continue;
@@ -97,18 +92,18 @@ const search = Effect.fnUntraced(function* (
     );
   }
   const [first] = gaps;
-  if (first?.nonce !== counter.missing?.nonce) {
-    counter.missing = first && { nonce: first.nonce, warned: Number.NEGATIVE_INFINITY };
-  }
+  const { missing } = counter;
+  const warned = first?.nonce === missing?.nonce ? missing?.warned : undefined;
+  counter.missing = first && { ...first, warned: warned ?? Number.NEGATIVE_INFINITY };
   return gaps;
 });
 
 /** The gaps of an account, once what can be sent again was. Those who look at once share one look. */
 export const look = (
   counter: Counter.Counter,
-): Effect.Effect<ReadonlyArray<Gap>, Error, Transport> => {
-  const place: Place<ReadonlyArray<Gap>, Error> = {
-    get: () => counter.looking as ReturnType<Place<ReadonlyArray<Gap>, Error>["get"]>,
+): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> => {
+  const place: Place<ReadonlyArray<Counter.Gap>, Error> = {
+    get: () => counter.looking as ReturnType<Place<ReadonlyArray<Counter.Gap>, Error>["get"]>,
     set: (looking) => {
       counter.looking = looking;
     },
@@ -117,7 +112,7 @@ export const look = (
 };
 
 /** What a gap means, and what to do. */
-const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Gap) => {
+const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
   if (refused !== undefined) {
     const { code, data, message, reason } = refused.error;
     return new RpcError({
@@ -140,8 +135,8 @@ const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused 
 /** The first gap that `matters`, once a node had time to hear of what another one has. */
 const lasting = Effect.fnUntraced(function* (
   counter: Counter.Counter,
-  matters: (gap: Gap) => boolean,
-): Effect.fn.Return<Gap | undefined, Error, Transport> {
+  matters: (gap: Counter.Gap) => boolean,
+): Effect.fn.Return<Counter.Gap | undefined, Error, Transport> {
   for (let tries = 0; ; tries++) {
     const gap = (yield* look(counter)).find(matters);
     if (gap === undefined || gap.refused !== undefined || tries === AGAIN) return gap;
@@ -168,7 +163,7 @@ export const before = (
     Effect.flatMap((gap) => (gap === undefined ? Effect.void : Effect.fail(failure(counter, gap)))),
   );
 
-const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Gap) {
+const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Counter.Gap) {
   const now = yield* Clock.currentTimeMillis;
   const { missing } = counter;
   if (missing === undefined || now - missing.warned < WARNED_FOR) return;

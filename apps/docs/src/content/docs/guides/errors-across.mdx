@@ -166,13 +166,13 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
     TxDropped: ({ reason }) => (reason === "cancelled" ? "You cancelled it" : "It will not be mined"),
     TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
-    TxPartial: ({ failedAt }) => `Only the calls before ${failedAt} were sent`,
+    TxPartial: ({ failedAt }) => `Only the first ${failedAt} went out`,
     SignerRejected: () => "You declined in your wallet",
     SignerError: ({ reason, cause }) =>
-      reason === "ChainMismatch"
-        ? "Switch chain in your wallet"
+      reason === "InsufficientFunds"
+        ? "You do not have enough ETH for this and its network fee"
         : cause?._tag === "RpcError" // the wallet's answer crosses whole
-          ? `Your wallet said: ${cause.reason._tag}`
+          ? `Your wallet said: ${cause.message}`
           : "Your wallet could not do it",
     AbiError: ({ message }) => message,
     RpcError: ({ reason }) => `The node refused: ${reason._tag}`,

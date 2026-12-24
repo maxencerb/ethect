@@ -18,6 +18,8 @@ import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender } from "../service.ts";
+import * as Refusals from "../refusals.ts";
+import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
 import { Broadcast } from "./broadcast.ts";
 import * as Counter from "./counter.ts";
@@ -26,7 +28,6 @@ import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import * as Look from "./look.ts";
 import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
-import * as Refusals from "./refusals.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
@@ -147,8 +148,8 @@ export const sender = (
   });
 
   /**
-   * Signs a transaction at a nonce and hands it to the network. Accepted, it is kept, to be sent
-   * again if the node forgets it: beside a later send, or by a wait on this transport.
+   * Signs a transaction at a nonce and hands it to the network. It is kept, to be sent again if
+   * the node forgets it, or never got it: beside a later send, or by a wait on this transport.
    */
   const send = (transaction: Prepared) =>
     Effect.fnUntraced(function* (nonce: number) {
@@ -156,16 +157,19 @@ export const sender = (
       const shown = yield* toTheNode;
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
-        const hash = yield* deliver(signed);
+        const { hash, inDoubt } = yield* deliver(signed);
         const content = contentOf(transaction);
-        return shown ? { hash, content, raw: signed.raw } : { hash, content, raw: undefined };
+        return { hash, content, raw: shown ? signed.raw : undefined, inDoubt };
       });
-      const { hash, content } = yield* Counter.at(counter, nonce, sending);
+      const { hash, content, inDoubt } = yield* Counter.at(counter, nonce, sending);
+      // the next send looks first, and sends these bytes again if the node has not got them
+      if (inDoubt) Counter.doubt(counter);
       if (shown) {
         yield* Lookout.leave({
           account: address,
           chainId: transaction.chainId,
           look: Look.ofWaits(counter),
+          refusal: (hash) => Counter.refusal(counter, hash),
           over: (over) => Counter.over(counter, over),
         });
       }
@@ -239,12 +243,12 @@ export const sender = (
         (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
       // A nonce that was set may leave a gap below it, which only the node can say.
       const ahead = set.some((nonce) => nonce > counter.next);
-      const prepared = yield* prepare(
-        chainId,
-        calls,
-        fields,
-        Gas.of(from, calls, fields),
-        looks ? Look.before(counter, set, isElsewhere(nonces)) : Effect.void,
+      const gas = Gas.of(from, calls, fields);
+      const unbroken = looks ? Look.before(counter, set, isElsewhere(nonces)) : Effect.void;
+      // a node that measures the gas refuses for the account first: it cannot pay
+      const prepared = yield* Effect.mapError(
+        prepare(chainId, calls, fields, gas, unbroken),
+        explained,
       );
 
       const hashes: Array<Hash.Hash> = [];
@@ -263,13 +267,15 @@ export const sender = (
       });
       for (const [index, transaction] of prepared.entries()) {
         const { hash, nonce, content } = yield* one(transaction).pipe(
+          Effect.mapError(explained),
           Effect.mapError((error) =>
             index === 0
               ? error
               : new TxPartial({
                   sent: sent(),
                   failedAt: index,
-                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
+                  receipts: [],
+                  cause: error,
                 }),
           ),
         );
@@ -297,7 +303,7 @@ export const sender = (
           (error) => Refusals.of(error) === "nonceTooLow",
           () => Effect.undefined,
         ),
-      );
+      ).pipe(Effect.mapError(explained));
     }),
     status: (handle) =>
       Effect.fail(
@@ -310,7 +316,10 @@ export const sender = (
       yield* held(asked);
       const chainId = yield* transportChainId;
       const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
-      const [transaction] = yield* prepare(chainId, [call], [fields], gas);
+      const [transaction] = yield* Effect.mapError(
+        prepare(chainId, [call], [fields], gas),
+        explained,
+      );
       if (transaction === undefined) return yield* failed("Unknown", "No call was given");
       // The nonce the next send would take. It is not taken: nothing is sent.
       const nonce =

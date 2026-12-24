@@ -121,9 +121,14 @@ const failures = [
     "The wallet cannot run calls as one",
   ],
   [
-    new Tx.Partial({ sent, failedAt: 1, message: "The call at index 1 was refused" }),
+    new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    }),
     "TxPartial",
-    "The call at index 1 was refused",
+    "1 call went out, and the call at index 1 did not: The user said no",
   ],
   [
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),

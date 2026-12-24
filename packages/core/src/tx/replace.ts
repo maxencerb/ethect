@@ -156,14 +156,11 @@ const replacing = (
     let sent: Transactions = pending;
     for (const [place, { call, fields, replaces }] of instead) {
       const hash = yield* signer.replace({ call, from, chainId, fields, replaces }).pipe(
-        Effect.mapError((error) =>
+        Effect.mapError((cause) =>
           sent === pending
-            ? error
-            : new TxPartial({
-                sent,
-                failedAt: place.index,
-                message: `The transaction at index ${place.index} was not replaced, and others were: ${error.message}`,
-              }),
+            ? cause
+            : // every call went out before: whoever sends the calls from `failedAt` on sends none
+              new TxPartial({ sent, receipts: [], failedAt: places.length, cause }),
         ),
       );
       if (hash !== undefined) sent = after(sent, places, place, { call, fields, replaces }, hash);

@@ -1,0 +1,216 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber, type Scope } from "effect";
+import { keccak256 } from "viem";
+import { type Hex, RpcError, type Signer, type Transport, Tx } from "../../../src/index.ts";
+import { written } from "../../harness/leaks.ts";
+import * as MockPool from "../../harness/mockPool.ts";
+import { Alice, alice, bob, pay } from "./kit.ts";
+
+// The answer to a transaction is lost: it may be on its way, or never have arrived. What a program
+// is told, and that it is never signed twice.
+
+const fields = { gas: 21_000n, maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
+
+type Node = ReturnType<typeof MockPool.make>;
+
+/** Runs an effect while blocks are mined, until it is over. */
+const over = <A, E, R>(node: Node, effect: Effect.Effect<A, E, R>, blocks?: number) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(Effect.result(effect));
+    yield* node.until(fiber, blocks);
+    assert.isDefined(fiber.pollUnsafe(), "it is not over");
+    return yield* Fiber.join(fiber);
+  });
+
+const on = <A, E>(
+  test: (node: Node) => Effect.Effect<A, E, Signer.Sender | Transport.Transport | Scope.Scope>,
+): Effect.Effect<A, E | Signer.Error, Scope.Scope> =>
+  Effect.suspend(() => {
+    const node = MockPool.make();
+    return test(node).pipe(Effect.provide(Alice), node.provide);
+  });
+
+const send = Tx.send(pay(bob.address), { fields });
+const submit = Effect.map(
+  Tx.submit(pay(bob.address), { fields }),
+  (pending) => pending as Tx.Transactions,
+);
+
+const distinct = (sends: ReadonlyArray<Hex.Hex>) => [...new Set(sends)];
+
+describe("the answer to a transaction is lost", () => {
+  it.effect("and it is mined: the send ends with its receipt, and signed once", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.fates = ["lost"];
+        const ended = yield* over(node, send);
+        assert(ended._tag === "Success");
+        assert.strictEqual(ended.success.transactionHash, keccak256(node.sends[0]!));
+        assert.strictEqual(distinct(node.sends).length, 1);
+      }),
+    ),
+  );
+
+  // Once an answer is lost, a refusal proves nothing: another node may have the bytes.
+  for (const refusal of ["validation prefix execution failed", "Nonce for account too low"]) {
+    it.effect(`and it never arrived ("${refusal}"): the wait sends the same bytes again`, () =>
+      on((node) =>
+        Effect.gen(function* () {
+          node.state.fates = ["never", refusal];
+          const ended = yield* over(node, send);
+          assert(ended._tag === "Success");
+          assert.strictEqual(ended.success.transactionHash, keccak256(node.sends[0]!));
+          assert.strictEqual(node.sends.length, 3);
+          assert.strictEqual(distinct(node.sends).length, 1);
+        }),
+      ),
+    );
+  }
+
+  it.effect("and it never arrived: the next send sends it first, then takes the next nonce", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.fates = ["never", "a sentence nobody knows"];
+        const first = yield* over(node, submit);
+        assert(first._tag === "Success");
+        assert.deepStrictEqual(first.success.nonces, [0]);
+        assert.deepStrictEqual(first.success.hashes, [keccak256(node.sends[0]!)]);
+
+        const second = yield* over(node, submit);
+        assert(second._tag === "Success");
+        assert.deepStrictEqual(second.success.nonces, [1]);
+        const [lost, next] = distinct(node.sends);
+        assert.deepStrictEqual(node.sends, [lost!, lost!, lost!, next!]);
+        for (const { success } of [first, second]) {
+          assert.strictEqual((yield* over(node, Tx.wait(success)))._tag, "Success");
+        }
+      }),
+    ),
+  );
+
+  it.effect("and nobody answers any more: `Tx.submit` gives the hash after two minutes", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.always = "never";
+        const fiber = yield* Effect.forkChild(submit);
+        yield* node.until(fiber, 11);
+        assert.isUndefined(fiber.pollUnsafe());
+        yield* node.until(fiber, 3);
+        const pending = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(pending.hashes, [keccak256(node.sends[0]!)]);
+        assert.strictEqual(distinct(node.sends).length, 1);
+        assert.notInclude(written(pending), alice.hex.slice(2));
+      }),
+    ),
+  );
+
+  it.effect("and nobody answers the wait: lost, with what to wait for again", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.always = "lost";
+        const sending = yield* Effect.forkChild(Effect.flip(send));
+        yield* Effect.yieldNow;
+        // the bytes went out, and the node is gone
+        yield* node.until(sending, 1);
+        node.state.down = true;
+        yield* node.until(sending);
+        const lost = yield* Fiber.join(sending);
+        assert.instanceOf(lost, Tx.Lost);
+        assert.deepStrictEqual([lost.reason, lost.cause], ["unanswered", MockPool.unreachable]);
+        assert.deepStrictEqual(lost.receipts, []);
+        const hash = keccak256(node.sends[0]!);
+        assert.strictEqual(
+          lost.message,
+          `Nobody said how the transaction ${hash} ended: The node could not be reached. It may be in a block: wait for \`pending\` again before you send again`,
+        );
+        assert.isFalse(Tx.isOutcome(lost));
+        // neither the key nor the signed bytes are in it
+        assert.notInclude(written(lost), alice.hex.slice(2));
+        assert.notInclude(written(lost), node.sends[0]!.slice(2));
+
+        // the node is back: the same pending ends with the receipt
+        node.state.down = false;
+        node.state.always = undefined;
+        const ended = yield* over(node, Tx.wait(lost.pending!));
+        assert(ended._tag === "Success");
+        assert.strictEqual(ended.success[0]!.transactionHash, hash);
+        assert.strictEqual(distinct(node.sends).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("and the node refuses it from then on: lost after two minutes, with its words", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.fates = ["never"];
+        node.state.always = "insufficient funds for gas * price + value";
+        const sending = yield* Effect.forkChild(Effect.flip(send));
+        yield* node.until(sending, 11);
+        assert.isUndefined(sending.pollUnsafe(), "it may still be mined");
+        yield* node.until(sending, 6);
+        const lost = yield* Fiber.join(sending);
+        assert.instanceOf(lost, Tx.Lost);
+        assert.strictEqual(lost.reason, "unknownTransaction");
+        assert.strictEqual(lost.transaction, keccak256(node.sends[0]!));
+        assert.instanceOf(lost.cause, RpcError.RpcError);
+        assert.include(lost.message, "refuses it: insufficient funds");
+        assert.deepStrictEqual(lost.pending?._tag, "Transactions");
+        assert.strictEqual(distinct(node.sends).length, 1);
+
+        // signed again, it takes the nonce of the lost one: the two can never both be paid
+        node.state.always = undefined;
+        const again = yield* over(node, submit);
+        assert(again._tag === "Success");
+        assert.deepStrictEqual(again.success.nonces, [0]);
+        assert.strictEqual((yield* over(node, Tx.wait(again.success)))._tag, "Success");
+        assert.strictEqual(node.sends.at(-1), distinct(node.sends).at(-1));
+      }),
+    ),
+  );
+});
+
+describe("the node refuses what it lost", () => {
+  it.effect("a send behind it fails for the same reason, names it, and signs nothing", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.fates = ["never"];
+        node.state.always = "transaction underpriced";
+        const first = yield* over(node, submit);
+        assert(first._tag === "Success");
+        const { length } = distinct(node.sends);
+        const second = yield* over(node, submit);
+        assert(second._tag === "Failure");
+        assert(second.failure._tag === "SignerError");
+        assert.strictEqual(second.failure.reason, "FeeTooLow");
+        assert.instanceOf(second.failure.cause, RpcError.RpcError);
+        assert.include(second.failure.message, `The node lost ${first.success.hashes[0]}`);
+        assert.strictEqual(distinct(node.sends).length, length);
+      }),
+    ),
+  );
+});
+
+describe("a list, and a node that goes away half way", () => {
+  it.effect("says what went out: the first call, that can be waited for", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        node.state.always = "never";
+        const sending = yield* Effect.forkChild(Effect.flip(Tx.send(calls, { fields })));
+        yield* node.until(sending, 5);
+        node.state.down = true;
+        yield* node.until(sending);
+        const partial = yield* Fiber.join(sending);
+        assert.instanceOf(partial, Tx.Partial);
+        assert.deepStrictEqual([partial.failedAt, partial.receipts], [1, []]);
+        assert.strictEqual(partial.cause, MockPool.unreachable);
+        assert.deepStrictEqual(partial.sent.hashes, [keccak256(node.sends[0]!)]);
+
+        node.state.down = false;
+        node.state.always = undefined;
+        assert.strictEqual((yield* over(node, Tx.wait(partial.sent)))._tag, "Success");
+        assert.strictEqual(distinct(node.sends).length, 1);
+      }),
+    ),
+  );
+});
