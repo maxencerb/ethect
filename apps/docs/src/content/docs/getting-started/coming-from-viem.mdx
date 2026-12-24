@@ -186,6 +186,7 @@ a picker with the ethect side of this table.
 | `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress) | A mixed-case address with a wrong checksum is `false` in both |
 | `getContractAddress`, `getCreateAddress` | [`Address.fromCreate({ from, nonce })`](/reference/primitives/address/#fromcreate) | The nonce is a `number` |
 | `getCreate2Address` | [`Address.fromCreate2({ from, salt, initCodeHash })`](/reference/primitives/address/#fromcreate2) | A salt is 32 bytes. viem pads a shorter one |
+| `keccak256(encodeAbiParameters(types, values))` | [`Abi.encode(types, values).pipe(Effect.flatMap(Hash.keccak256Hex))`](/reference/primitives/hash/#the-hash-of-an-encoding) | |
 | `keccak256(hex)` | [`Hash.keccak256Hex(hex)`](/reference/primitives/hash/#keccak256hex) | |
 | `keccak256(bytes)` | [`Hash.keccak256(bytes)`](/reference/primitives/hash/#keccak256) | |
 | `keccak256(toBytes("Transfer(…)"))` | [`Hash.keccak256Utf8("Transfer(…)")`](/reference/primitives/hash/#keccak256utf8) | |
