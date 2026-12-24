@@ -35,9 +35,8 @@ that draws QR codes, such as [`qrcode.react`](https://www.npmjs.com/package/qrco
 
 ```ts
 import { Effect, Layer } from "effect";
-import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
-import { Signer } from "@ethect/core";
+import { Signer, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -45,9 +44,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 declare const showQrCode: (text: string) => void;
 
 const program = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({
-    chains: [mainnet, base],
-  });
+  const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
 
   const session = yield* approval; // the user scans the code, and approves
@@ -62,8 +59,9 @@ const WalletConnectLive = WalletConnect.layer({
     url: "https://example.com",
     icons: ["https://example.com/icon.png"],
   },
+  chains: [mainnet, base], // what the wallet is asked for
 }).pipe(
-  Layer.provide(KeyValueStore.layerStorage(() => localStorage)), // where sessions are kept
+  Layer.provide(Wallets.storage), // where sessions are kept: localStorage, or memory without it
   Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
 );
 
@@ -75,7 +73,8 @@ A session works for as long as its layer is open: a page keeps the layer in a `M
 ## What it does
 
 - **A session is a wallet like any other.** It is an EIP-1193 provider, and its `signer` works with
-  every function of ethect. `WalletConnect.wallets` puts it in a wallet picker.
+  every function of ethect. `WalletConnect.wallets` puts it in a wallet picker, under the name of the
+  wallet on the phone.
 - **It is there on the next visit.** The session is in the `KeyValueStore` you provide. So is a code
   whose page was closed while the user approved.
 - **It never says to pay again when the wallet may have paid.** "Nothing was sent" is only said when it is

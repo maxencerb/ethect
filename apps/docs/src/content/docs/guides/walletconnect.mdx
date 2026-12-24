@@ -40,11 +40,10 @@ You need three things:
   </TabItem>
 </Tabs>
 
-```ts title="app.ts" {12-15,17-18}
+```ts title="app.ts" {11-12,14-15}
 import { Effect, Layer } from "effect";
-import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
-import { Signer } from "@ethect/core";
+import { Signer, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -52,9 +51,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 declare const showQrCode: (text: string) => void;
 
 const program = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({
-    chains: [mainnet, base],
-  });
+  const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
 
   const session = yield* approval; // the user scans the code, and approves
@@ -69,8 +66,9 @@ const WalletConnectLive = WalletConnect.layer({
     url: "https://example.com", // the address of your site
     icons: ["https://example.com/icon.png"],
   },
+  chains: [mainnet, base], // what the wallet is asked for
 }).pipe(
-  Layer.provide(KeyValueStore.layerStorage(() => localStorage)), // where sessions are kept
+  Layer.provide(Wallets.storage), // where sessions are kept
   Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
 );
 
@@ -99,11 +97,10 @@ wallets of the browser. The picker of [Let the user pick a wallet](/guides/walle
 as it is. The page has one thing more to draw: the code.
 
 <Files>
-```tsx title="ethect.tsx" {8,10-18,22-26,28}
+```tsx title="ethect.tsx" {7,9-18,22-24}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -117,14 +114,13 @@ const WalletConnectLive = WalletConnect.layer({
     url: "https://example.com",
     icons: ["https://example.com/icon.png"],
   },
-}).pipe(Layer.provide(KeyValueStore.layerStorage(() => localStorage)));
+  chains: [mainnet, base],
+}).pipe(Layer.provide(Wallets.storage));
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
   // The wallets of the browser first, then WalletConnect.
-  Layer.provideMerge(
-    Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] })),
-  ),
+  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
   Layer.provideMerge(WalletConnectLive),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]),
@@ -178,7 +174,7 @@ wallet is waited for, and goes away by itself.
 | clicks WalletConnect | waits | "Preparing the code…", for 10 seconds at most, then the code |
 | approves on the phone | succeeds: `connected` | the account |
 | refuses on the phone | fails with `SignerRejected` | "You refused the connection", and the list again |
-| closes the dialog, which runs `cancel` | fails with `SignerRejected` | the list again, with no error |
+| closes the dialog, which runs `cancel` | is interrupted: nothing failed | what it showed before the click |
 | picks another wallet | is interrupted | the prompt of that wallet. The code goes away by itself |
 | does nothing for five minutes | fails with `SignerError` | "The code is too old", and a button for a new one |
 
@@ -196,8 +192,21 @@ pay again before the user has looked in the wallet. A failure that says "nothing
 :::
 
 [`Connection.disconnect`](/reference/connection/connect/#disconnect) ends the session on both sides:
-the phone is told. The entry of the list has no icon, and
-[`Wallets.map`](/reference/wallets/#map) gives it yours.
+the phone is told.
+
+While there is a session, the entry of the list has the name and the icon of the wallet on the phone,
+such as "MetaMask". Its `id` stays `"walletConnect"`.
+
+```tsx {5,7}
+import type { Connection } from "@ethect/core";
+import { useWallets } from "./ethect";
+
+export function Connected({ connection }: { connection: Connection.Connected }) {
+  const wallet = useWallets().find(({ id }) => id === connection.wallet);
+  const [account] = connection.accounts;
+  return <p>{account} with {wallet?.name}</p>;
+}
+```
 
 ## On a phone
 
@@ -231,11 +240,12 @@ export function OpenAgain({ session }: { session: WalletConnect.Session }) {
 ## The next visit
 
 A session lasts seven days, and longer when the wallet extends it. It is in the store, so it is
-there after a reload.
+there after a reload. [`Wallets.storage`](/reference/wallets/#storage) is the `localStorage` of the
+page. Where the browser refuses it, it is memory: everything works, and the next visit starts with a
+code.
 
-```ts {8}
+```ts {7}
 import { Effect } from "effect";
-import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
 declare const showQrCode: (text: string) => void;
@@ -243,7 +253,7 @@ declare const showQrCode: (text: string) => void;
 const program = Effect.gen(function* () {
   const [session] = yield* WalletConnect.sessions; // the latest first. The wallet is asked nothing
   if (session !== undefined) return session.signer;
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet, base] });
+  const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
   return (yield* approval).signer;
 });
@@ -259,7 +269,7 @@ send. Say near the button to keep the page open until the wallet answers.
 
 ## Chains and methods
 
-`chains` is what your app asks for. The wallet may approve some of them, and others too.
+`chains`, in the layer, is what your app asks for. The wallet may approve some of them, and others too.
 
 - **The session starts on the first chain of yours the wallet approves.**
   [`Connection.switchChain`](/reference/connection/switch-chain/) moves it to another one that was
@@ -268,12 +278,14 @@ send. Say near the button to keep the page open until the wallet answers.
   "Connect again with this chain". So ask for every chain you use.
 - **The wallet has the last word.** It may approve chains and methods you did not ask for, and change
   them later. [`session.get`](/walletconnect/session/#approved) is what it approved, as it stands.
-- **`methods` is every method ethect sends to a wallet.** Give your own list to ask for more, or
-  for less. A method the wallet did not approve fails, and says so.
+- **`methods` is every method ethect sends to a wallet.** Give the layer your own list to ask for more,
+  or for less. A method the wallet did not approve fails, and says so.
 - **Several calls are one prompt on a wallet that batches.** The wallet says it in the session, and
   [`Tx.send`](/reference/tx/send/) reads it there.
 - **Reads go to your node.** The phone is asked to sign and to send, never to read. Two questions go
   to the wallet with no notification: what it can do, and how far a batch is.
+
+To ask for something else once, say it to `connect`:
 
 ```ts {5-6}
 import { mainnet, base } from "@ethect/core/chains";
@@ -289,15 +301,14 @@ const signIn = WalletConnect.connect({
 
 Every failure has a tag, and a message that says what to do.
 
-```ts {13-18}
+```ts {12-17}
 import { Effect } from "effect";
-import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
 declare const showQrCode: (text: string) => void;
 
 const connected = Effect.gen(function* () {
-  const { uri, approval } = yield* WalletConnect.connect({ chains: [mainnet] });
+  const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
   const { peer } = yield* approval;
   return `Connected with ${peer.name}`;
@@ -313,12 +324,14 @@ const connected = Effect.gen(function* () {
 
 | Failure | Reason | When |
 | --- | --- | --- |
-| `SignerRejected` | | the user refused, or the code was closed |
+| `SignerRejected` | | the user refused on the phone |
 | `WalletConnectError` | `NoAnswer` | five minutes went by |
 | | `Unsupported` | the wallet approved no chain that was asked |
 | | `Storage` | the store cannot be read or written |
 | `RelayError` | `Unreachable` | the user is offline, or the relay is away. Nothing was sent |
 | | `ProjectId` | the project id is wrong, or does not allow this site |
+
+A code that is closed is no failure: what waits for it is interrupted.
 
 The full lists are in [`WalletConnect.Error`](/walletconnect/#errors) and
 [`Relay.Error`](/walletconnect/relay/#errors).
