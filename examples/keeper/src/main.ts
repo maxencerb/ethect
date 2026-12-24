@@ -1,17 +1,11 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { BigDecimal, Config, Effect, Layer, Option, Schema } from "effect";
+import { Config, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Hash, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Alerts } from "./Alerts.ts";
 import * as Keeper from "./Keeper.ts";
 import { State } from "./State.ts";
-
-/** An amount a person writes, `0.05`, in its smallest unit: `decimals` digits after the point. */
-const Units = (name: string, decimals: number) =>
-  Config.schema(Schema.BigDecimalFromString, name).pipe(
-    Config.map((amount) => BigDecimal.scale(amount, decimals).value),
-  );
 
 const Main = Effect.gen(function* () {
   const url = yield* Config.Redacted("RPC_URL");
@@ -24,9 +18,11 @@ const Main = Effect.gen(function* () {
     id: yield* Config.schema(Hash.schema, "MARKET_ID"),
     fromBlock: BigInt(yield* Config.Int("FROM_BLOCK")),
   };
-  const maxFeePerGas = yield* Units("MAX_FEE_GWEI", 9);
-  const tip = yield* Units("TIP_GWEI", 9).pipe(Config.withDefault(Amount.gwei));
-  const gasPerDay = yield* Units("GAS_ETHER_PER_DAY", 18);
+  const maxFeePerGas = yield* Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
+  const tip = yield* Config.schema(Amount.schema(9), "TIP_GWEI").pipe(
+    Config.withDefault(Amount.gwei),
+  );
+  const gasPerDay = yield* Config.schema(Amount.schema(18), "GAS_ETHER_PER_DAY");
   const minProfit = yield* Config.schema(Schema.BigIntFromString, "MIN_PROFIT");
   const file = yield* Config.String("STATE_FILE").pipe(Config.withDefault("data/state.json"));
 

@@ -103,6 +103,7 @@ describe.concurrent("morpho-deposit", () => {
       await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
       await app.page.reload();
       await expect(status(app)).toContainText("Your wallet may have sent this");
+      await app.reject(); // the window of the wallet is still there, and nobody hears its answer
       await card(app, STEAKHOUSE).getByLabel("Amount").fill("100");
       const button = card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" });
       await expect(button).toBeDisabled();
@@ -152,7 +153,8 @@ describe.concurrent("morpho-deposit", () => {
     await submit(app, "Deposit", STEAKHOUSE_USDT, "100");
     await app.approve(); // the deposit alone
     await expect(status(app)).toHaveText("Deposited 100 USDT in Steakhouse USDT");
-    expect(await prompts(app, "plain")).toEqual(Array(2).fill("eth_sendTransaction"));
+    // the approval, the deposit that was refused, and the deposit
+    expect(await prompts(app, "plain")).toEqual(Array(3).fill("eth_sendTransaction"));
   });
 
   test("withdraws a part, then everything", async ({ app }) => {
@@ -217,7 +219,7 @@ describe.concurrent("morpho-deposit", () => {
     await connect(app, "Plain Wallet");
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await app.approve();
-    await expect(app.page.locator("dialog[data-wallet]")).toContainText("Send a transaction");
+    await expect(app.page.locator("dialog[data-wallet]")).toContainText("eth_sendTransaction");
     await app.run(elsewhere(Devnet.Vault(Addresses.STEAKHOUSE_USDC).setCap(0n)));
     await app.approve();
     await expect(status(app)).toHaveText(
@@ -280,14 +282,14 @@ describe.concurrent("morpho-deposit", () => {
     const second = { ...app, page };
     await expect(deposited(second, STEAKHOUSE)).toHaveText("0 USDC");
     await app.run(Anvil.setAutomine(false));
-    await submit(app, "Deposit", STEAKHOUSE, "100");
-    await submit(second, "Deposit", STEAKHOUSE, "200");
-    for (const tab of [app, second]) {
-      await tab.page
-        .locator("dialog[data-wallet]")
-        .getByRole("button", { name: "Approve" })
-        .click();
-    }
+    await card(app, STEAKHOUSE).getByLabel("Amount").fill("100");
+    await card(second, STEAKHOUSE).getByLabel("Amount").fill("200");
+    const clicks = [app, second].map((tab) =>
+      card(tab, STEAKHOUSE).locator("form > button").click(),
+    );
+    await Promise.all(clicks);
+    await app.approve();
+    await app.approve();
     await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
     await expect(status(second)).toHaveText("Depositing 200 USDC in Steakhouse USDC…");
     expect(await page.evaluate(() => Object.keys(localStorage).length)).toBe(2);
@@ -321,7 +323,7 @@ describe.concurrent("morpho-deposit", () => {
       );
       const [sent] = last!.params as [object];
       const nonce = await app.run(Eth.getTransactionCount(bob!, "latest"));
-      await provider.request({
+      const replacing = provider.request({
         method: "eth_sendTransaction",
         params: [
           {
@@ -332,6 +334,8 @@ describe.concurrent("morpho-deposit", () => {
           },
         ],
       });
+      await app.approve();
+      await replacing;
       while ((await status(app).textContent()) !== says) await app.mine();
     });
   }
@@ -360,7 +364,9 @@ describe.concurrent("morpho-deposit", () => {
     await connect(app, "Batching Wallet");
     await app.run(app.wallets.batching.setChain(1));
     await submit(app, "Deposit", STEAKHOUSE, "100");
-    await expect(app.page.locator("dialog[data-wallet]")).toContainText("Switch chain");
+    await expect(app.page.locator("dialog[data-wallet]")).toContainText(
+      "wallet_switchEthereumChain",
+    );
     await app.reject();
     await expect(status(app)).toHaveText("You refused in your wallet. Nothing was moved");
     await submit(app, "Deposit", STEAKHOUSE, "100");

@@ -217,8 +217,8 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
         }
         const { to, data } = yield* Call.encode(call);
         // A fifth more than it takes now: the state can be another one when it is mined.
-        const { fields } = yield* Tx.estimate(call, { from: me, fields: fees });
-        const gas = fields[0]!.gas!;
+        const estimate = yield* Tx.estimate(call, { from: me, fields: fees });
+        const [{ gas }] = estimate.fields;
         const note = yield* take(what, { to: to!, data, repays, gas, ...fees });
         yield* deliver(note);
         yield* Effect.log(`${what}: sent`);

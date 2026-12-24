@@ -145,8 +145,7 @@ describe.concurrent("weth", () => {
     await connect(app);
     await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
     app.node("up");
-    // The first question, which chain the node is on, has 30 seconds whatever the page allows.
-    await expect(app.page.locator("#ether")).toHaveText("10,000", { timeout: 45_000 });
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
   });
 
   test("says that a node asks for less, when it answers 429", async ({ app }) => {

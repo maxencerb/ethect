@@ -15,14 +15,10 @@ const SLIPPAGES = [10, 50, 100];
 /** A swap that moves the price by more than this says so. */
 const MUCH = 0.05;
 
-/** Six digits after the point, or the first six of a small amount. Never rounded up. */
-const short = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 6,
-  maximumSignificantDigits: 6,
-  roundingPriority: "morePrecision",
-  roundingMode: "trunc",
-});
-const show = (units: bigint, { decimals }: Token) => short.format(Amount.format(units, decimals));
+/** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
+const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
+const show = (units: bigint, { decimals }: Token) =>
+  short.format(Amount.format(units, decimals, { digits: 6 }));
 
 export function App() {
   const connection = useConnection();

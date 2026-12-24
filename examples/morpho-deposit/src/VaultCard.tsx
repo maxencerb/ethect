@@ -13,13 +13,8 @@ type Props = {
   readonly busy: boolean;
 };
 
-/** Two digits after the point, or the first two of a small amount. Never rounded up. */
-const short = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 2,
-  maximumSignificantDigits: 2,
-  roundingPriority: "morePrecision",
-  roundingMode: "trunc",
-});
+/** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
+const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
 
 /** A rate as a percentage: `0.0533` is `5.33%`. */
 const percent = (rate: number) => `${(rate * 100).toFixed(2)}%`;
@@ -34,7 +29,8 @@ export function VaultCard({ vault, apy, account, position, busy }: Props) {
     setIsMax(isMax);
   };
 
-  const show = (units: bigint) => `${short.format(Amount.format(units, decimals))} ${symbol}`;
+  const show = (units: bigint) =>
+    `${short.format(Amount.format(units, decimals, { digits: 2 }))} ${symbol}`;
   const amount = Result.getOrElse(Amount.parseResult(typed, decimals), () => 0n);
   const most = action === "deposit" ? position?.wallet : position?.deposited;
   const problem =

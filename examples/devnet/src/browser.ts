@@ -16,6 +16,9 @@ export const expect = baseExpect.configure({
   timeout: process.env["MAINNET_RPC_URL"] ? 60_000 : 15_000,
 });
 
+/** The node of a page under test. */
+const NODE = "http://127.0.0.1:8545/";
+
 /**
  * `test` for the page of a folder: `test("shows …", async ({ page }) => { … })`. Vite and Chromium
  * start once per file. Each test has a browser profile of its own, and fails on an error that
@@ -30,6 +33,7 @@ export const pageTest = (root: string) =>
         root,
         mode: "test",
         logLevel: "error",
+        define: { "import.meta.env.VITE_RPC_URL": JSON.stringify(NODE) }, // the test says where it goes
         server: { port: 0, host: "127.0.0.1", hmr: false },
       });
       await server.listen();
@@ -64,7 +68,7 @@ export const pageTest = (root: string) =>
 /** What the node does with a request of the page. */
 export type Node = "up" | "down" | "busy" | "silent";
 
-class TestWallets extends Context.Service<TestWallets, Wallets.Wallets>()("examples/TestWallets") {}
+class TestWallets extends Context.Service<TestWallets, Wallets.Made>()("examples/TestWallets") {}
 
 const services = <E>(options: Devnet.Options<E>) =>
   Layer.effect(TestWallets, Wallets.make).pipe(Layer.provideMerge(Devnet.layer(options)));
@@ -89,9 +93,6 @@ export interface App {
   readonly requests: () => number;
 }
 
-/** Where an app finds its node when nobody says: what the public URL of the chain `anvil` is. */
-const NODE = "http://127.0.0.1:8545/";
-
 /**
  * `test` for an app on the devnet: `test("wraps", async ({ app }) => { … })`. Each test has its own
  * chain and its own wallets, and starts on the page.
@@ -102,9 +103,9 @@ export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}
     onCleanup(() => runtime.dispose());
 
     const context = page.context();
-    const wallets = await runtime.runPromise(TestWallets);
+    const made = await runtime.runPromise(TestWallets);
     const url = await Effect.runPromise(
-      Wallets.serve(wallets).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
+      Wallets.serve(made).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
     );
     await context.addInitScript((url) => Object.assign(window, { __wallets: url }), url);
 
@@ -133,7 +134,7 @@ export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}
     await page.goto("/");
     return {
       page,
-      wallets,
+      wallets: made.wallets,
       run: (effect) => runtime.runPromise(effect),
       mine: async () => {
         const hash = await runtime.runPromise(

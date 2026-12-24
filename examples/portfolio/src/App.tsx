@@ -4,15 +4,12 @@ import type { Page } from "./page.ts";
 import type { Account, Holding } from "./portfolio.ts";
 import { priceKey } from "./prices.ts";
 
-/** Four digits after the point, or the first four of a small amount. Never rounded up. */
-const short = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 4,
-  maximumSignificantDigits: 4,
-  roundingPriority: "morePrecision",
-  roundingMode: "trunc",
-});
+/** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
+const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
 const amount = ({ units, decimals }: Holding) =>
-  decimals === undefined ? `${units} units` : short.format(Amount.format(units, decimals));
+  decimals === undefined
+    ? `${units} units`
+    : short.format(Amount.format(units, decimals, { digits: 4 }));
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 

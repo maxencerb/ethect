@@ -69,9 +69,10 @@ describe.concurrent("sign-in", () => {
       await page.evaluate((bytes) => {
         window.addEventListener(
           "eip6963:announceProvider",
-          (event) => {
+          async (event) => {
             const { provider } = (event as CustomEvent).detail;
-            provider.request({ method: "personal_sign", params: [bytes, ""] }).catch(() => {});
+            const [account] = await provider.request({ method: "eth_accounts" });
+            provider.request({ method: "personal_sign", params: [bytes, account] }).catch(() => {});
           },
           { once: true },
         );
@@ -208,8 +209,8 @@ describe.concurrent("sign-in", () => {
 
   test("gives the page back when the wallet never answers", async ({ app }) => {
     const { page } = app;
+    await page.route(/\/plain$/, () => {});
     await button(page, "Plain Wallet").click();
-    await page.locator("dialog").evaluate((dialog) => dialog.remove()); // its window is lost
     await button(page, "Cancel").click();
     await button(page, "Batching Wallet").click();
     await app.approve();

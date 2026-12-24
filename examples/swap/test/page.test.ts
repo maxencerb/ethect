@@ -101,6 +101,7 @@ describe.concurrent("swap", () => {
     await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
     await app.page.reload();
     await expect(status(app)).toContainText("Your wallet may have sent this");
+    await app.reject(); // the window of the wallet is still there, and nobody hears its answer
     await fill(app, "1", "ETH", "USDC");
     await expect(button(app, "Look at your wallet first")).toBeDisabled();
     await button(app, "It is not: start again").click();
@@ -111,12 +112,13 @@ describe.concurrent("swap", () => {
 
   test("asks about a prompt that its wallet left without an answer", async ({ app }) => {
     await connect(app, "Plain Wallet");
+    // The wallet is gone before its user answers, as an extension that is updated.
+    await app.page.route(/\/plain$/, (route) =>
+      route.request().postDataJSON().method === "eth_sendTransaction"
+        ? route.abort()
+        : route.fallback(),
+    );
     await swap(app, "1", "ETH", "USDC");
-    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
-    // The wallet is gone when its user approves, as an extension that is updated.
-    const wallets = await app.page.evaluate(() => (window as { __wallets?: string }).__wallets);
-    await app.page.route(`${wallets}/**`, (route) => route.abort());
-    await app.approve();
     await expect(status(app)).toContainText("Your wallet may have sent this");
   });
 

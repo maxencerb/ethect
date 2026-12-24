@@ -4,16 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Block, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
-// `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node.
+// `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node: when it says
+// nothing for ten seconds, it does not answer.
 const url = import.meta.env["VITE_RPC_URL"];
 const network = import.meta.env.DEV ? anvil : mainnet;
-export const chain = url ? network.pipe(Transport.http(url)) : network;
+export const chain = url ? network.pipe(Transport.http(url, { timeout: "10 seconds" })) : network;
 
-/** Reads from the node of the chain. One that says nothing for ten seconds does not answer. */
-const Network = Transport.layer(chain).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.merge(Layer.succeed(Transport.Timeout, "10 seconds")),
-);
+const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** The wallets that are installed, and the one of the last visit. */
 const Wallet = Connection.layer({ initial: Connection.fromCookie(document.cookie) }).pipe(

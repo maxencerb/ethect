@@ -18,14 +18,9 @@ const amount = element<HTMLInputElement>("amount");
 const wallets = element("wallets");
 const say = (text: string) => void (element("status").textContent = text);
 
-/** Four digits after the point, or the first four of a small amount. Never rounded up. */
-const short = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 4,
-  maximumSignificantDigits: 4,
-  roundingPriority: "morePrecision",
-  roundingMode: "trunc",
-});
-const show = (wei: bigint) => short.format(Amount.format(wei, DECIMALS));
+/** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
+const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
+const show = (wei: bigint) => short.format(Amount.format(wei, DECIMALS, { digits: 4 }));
 
 /** What went wrong, for the person in front of the page. */
 const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error): string => {
