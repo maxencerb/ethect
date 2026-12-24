@@ -18,6 +18,8 @@ export { logs } from "./operation/logs.ts";
 export { prepare, prepareSponsored } from "./operation/prepare.ts";
 export { refused, UserOperationRefused as Refused } from "./operation/refused.ts";
 export type { Reason } from "./operation/refused.ts";
+/** A call of an operation would revert: nothing was signed. It is `Signer.Estimate.Reverted`. */
+export { Reverted } from "../signer/Estimate.ts";
 export { send } from "./operation/send.ts";
 export { sign } from "./operation/sign.ts";
 

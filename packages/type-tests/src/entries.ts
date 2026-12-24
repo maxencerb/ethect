@@ -1,7 +1,8 @@
-/** The five entry points, and nothing else, as an application's resolver finds them. */
+/** The six entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
 import * as Chains from "@ethect/core/chains";
 import * as Names from "@ethect/core/ens";
+import * as Accounts from "@ethect/core/erc4337";
 import * as Rpc from "@ethect/core/rpc";
 import * as Testing from "@ethect/core/testing";
 // @ts-expect-error the modules are reached through the entry points, not one by one
@@ -20,7 +21,8 @@ type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
 type Names = Values | Contracts | Standards | Sending | Signed | Nodes | Errors;
 expectType<Same<keyof typeof Core, Names>>();
 
-type Namespaces = "Eth" | "Net" | "Web3" | "Txpool" | "Debug" | "Wallet" | "Anvil" | "Evm";
+type Served = "Eth" | "Net" | "Web3" | "Txpool" | "Debug" | "Wallet" | "Anvil" | "Evm";
+type Namespaces = Served | "BundlerRpc" | "PaymasterRpc";
 expectType<Same<Extract<keyof typeof Rpc, Namespaces>, Namespaces>>();
 expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" | "Subscription">>();
 // the values and the transports are the main entry's, and not also here. Two names are in both,
@@ -40,6 +42,10 @@ expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
 
-expectType<
-  Same<keyof typeof Testing, "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet">
->();
+// smart accounts are an entry of their own too, and so is what serves them
+type Paying = "Bundler" | "Paymaster" | "Passkey";
+expectType<Same<keyof typeof Accounts, "SmartAccount" | "UserOperation" | "EntryPoint" | Paying>>();
+expectType<Same<Extract<keyof typeof Core, keyof typeof Accounts>, never>>();
+
+type Fixtures = "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet";
+expectType<Same<keyof typeof Testing, Fixtures | "TestBundler" | "TestPasskey">>();

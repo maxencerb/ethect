@@ -261,7 +261,7 @@ const partsOf = Effect.fnUntraced(function* (
  * to delegate is asked for its authorization here (EIP-7702): the hash of the operation covers it.
  *
  * It fails with `UserOperation.Refused` for an operation the entry point would not run, and with
- * `Signer.Estimate.Reverted` when its calls revert.
+ * `UserOperation.Reverted` when its calls revert.
  *
  * ```text
  * service   Bundler, Transport
