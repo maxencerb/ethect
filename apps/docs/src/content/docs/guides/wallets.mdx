@@ -93,7 +93,7 @@ row, and when you hold one provider and want no state.
 | several calls in one prompt | [`Wallet.sendCalls`](/rpc/wallet/send-calls/), then [`getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) until it is included | `Tx.send([a, b])`, on any wallet |
 | a signature | [`Wallet.personalSign`](/rpc/wallet/personal-sign/), [`Eth.signTypedDataV4`](/rpc/eth/sign-typed-data-v4/) | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
 | to follow the user | the streams of [`Eip1193`](/reference/eip1193/) | [`Connection.changes`](/reference/connection/state/#changes) |
-| a token in the wallet's list | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/): `true`, or nothing from Rabby | [`Connection.watchAsset`](/reference/connection/watch-asset/), where a no is a `SignerRejected` |
+| a token in the wallet's list | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/): `true`. From Rabby a `CodecError`, since it answers nothing | [`Connection.watchAsset`](/reference/connection/watch-asset/), where a no is a `SignerRejected` |
 | permissions, the wallet's assets | [`getPermissions`](/rpc/wallet/permissions/), [`getAssets`](/rpc/wallet/get-assets/) | nothing: only here |
 
 The two layers work on the same wallet. An app that connects with `Connection` asks for the

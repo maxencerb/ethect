@@ -2740,7 +2740,7 @@ export const signing = {
     paths: [
       {
         label: "Added",
-        summary: "The person adds the token, and the program gets no value.",
+        summary: "The wallet takes the request, and the program gets no value.",
         demo: {
           api: "Connection.watchAsset(usdc)",
           moves: [

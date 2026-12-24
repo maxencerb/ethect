@@ -21,15 +21,33 @@ const showUsdc = Connection.watchAsset({
   type: "ERC20",
   options: { address: USDC, symbol: "USDC", decimals: 6 },
 }).pipe(
-  Effect.as("USDC is in your wallet"),
-  Effect.catchTag("SignerRejected", () => Effect.succeed("Not added")), // the user said no
+  Effect.as("Look for USDC in your wallet"),
+  // The person said no, or Rabby shows it already.
+  Effect.catchTag("SignerRejected", () => Effect.succeed("")),
   Effect.catchTag("SignerError", (error) => Effect.succeed(error.message)),
 );
 ```
 
+### A token you deposited into
+
+Read the symbol and the decimals from the contract. MetaMask refuses a token whose request does
+not say the same as its contract.
+
+```ts {6,7}
+import { Effect } from "effect";
+import { type Address, Connection, Erc20 } from "@ethect/core";
+
+const showShares = (vault: Address.Address) =>
+  Effect.gen(function* () {
+    const [symbol, decimals] = yield* Effect.all([Erc20(vault).symbol(), Erc20(vault).decimals()]);
+    yield* Connection.watchAsset({ type: "ERC20", options: { address: vault, symbol, decimals } });
+  });
+```
+
 ### On another chain
 
-A wallet looks for the token on the chain it is on. Ask it to switch first.
+Most wallets look for the token on the chain they are on. Ask for that chain first. Rabby looks on
+every chain it knows.
 
 ```ts {9-10}
 import { Effect } from "effect";
@@ -52,7 +70,8 @@ const showUsdc = Effect.gen(function* () {
 
 `Effect<void, Signer.Rejected | Signer.Error, Connection.Connection>`
 
-Nothing. The wallet took the token.
+Nothing. The wallet took the request. The four wallets below answer once the person has said yes. By
+the EIP, a wallet may answer before.
 
 ## Parameters
 
@@ -66,8 +85,8 @@ The token to show.
 | --- | --- | --- |
 | `type` | `string` | the standard of the token: `"ERC20"`, `"ERC721"`, `"ERC1155"` |
 | `options.address` | [`Address`](/reference/primitives/address/) | the token contract |
-| `options.symbol` | `string` (optional) | its ticker, `"USDC"`, for the wallet to show |
-| `options.decimals` | `number` (optional) | its decimals. MetaMask refuses an ERC-20 without them |
+| `options.symbol` | `string` (optional) | its ticker, `"USDC"`, as its contract says it |
+| `options.decimals` | `number` (optional) | its decimals |
 | `options.image` | `string` (optional) | the URL of its logo |
 | `options.tokenId` | `string` (optional) | the id of an NFT |
 | `options.chainId` | `number` (optional) | the chain of the token. It is sent as given, and does not switch the wallet |
@@ -76,6 +95,9 @@ The token to show.
 
 - **Call it from a click.** The wallet opens a window. After a deposit or a claim, show a button.
 - **An answer that is not a no is a yes.** Rabby adds the token and answers nothing.
+- **It waits for the person.** A window left open is waited for, also after
+  `Connection.disconnect`. Interrupt it, or add `Effect.timeout`: the wallet may still show its
+  window.
 - **The connection does not change.** The state is the same before and after.
 - **It waits for a reconnection.** While the state is `reconnecting` and
   [`reconnect`](/reference/connection/connect/#reconnect) runs, it waits for it to end.
@@ -86,8 +108,8 @@ Seen in each wallet in December 2026.
 
 | Wallet | The person says yes | What it refuses by itself |
 | --- | --- | --- |
-| MetaMask 13.61.1 | `true` | an ERC-20 without `decimals`, an NFT it cannot verify |
-| Rabby 0.94.21 | no answer | a token its own servers do not know: it says so, and the page gets `SignerRejected` |
+| MetaMask 13.61.1 | `true` | a `symbol` or `decimals` that are not those of the contract, a `symbol` over 11 characters, an NFT it cannot verify |
+| Rabby 0.94.21 | no answer | a token its servers do not know, and one it already shows: its Add button is off, the person can only close the window, and the page gets `SignerRejected`. It also closes its window by itself when the person clicks beside it |
 | Ambire 7.3.2 | `true` | a `symbol` over 11 characters |
 | Rainbow 1.6.11 | `true` | anything but an ERC-20 |
 
@@ -98,6 +120,7 @@ Seen in each wallet in December 2026.
 | `SignerRejected` | | `4001`, or an answer of `false`: the token was not added |
 | `SignerError` | `"Disconnected"` | no wallet is connected, or it answered `4900`, `4901` |
 | `SignerError` | `"RequestPending"` | the wallet is already asking its user something: tell them to open it |
+| `SignerError` | `"Unauthorized"` | the wallet holds no account |
 | `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet does not have the method, or not for this kind of token |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`: a token it cannot verify, a field it does not accept |
 
@@ -110,6 +133,7 @@ Only the wallet is asked.
 <Requests>
   <Request to="wallet" method="wallet_watchAsset({ type, options })">the prompt, with the address in its EIP-55 form</Request>
   <Case when="4001, or `false`" fails="`SignerRejected`" />
+  <Case when="another request is open" fails='`SignerError` `"RequestPending"`' />
   <Case when="4200, -32601 or -32004" fails='`SignerError` `"Unsupported"`' />
 </Requests>
 
