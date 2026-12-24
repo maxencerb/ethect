@@ -33,6 +33,7 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 | [`Wallets.of(wallets)`](#of) | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
 | [`Wallets.all(...sources)`](#all) | layer | Several sources as one list. |
 | [`Wallets.map(change)`](#map) | function | The wallets of a source, each changed: another name, a host, a `disconnect`. |
+| [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
@@ -220,6 +221,36 @@ const Sources = Wallets.browser.pipe(
   the list is read.
 - **Keep the `id`** of a wallet a visitor may have connected: it is what a stored connection
   remembers.
+
+## storage
+
+- **Type:** `Layer<KeyValueStore>`
+
+What a wallet keeps for the next visit: its session, its keys. A source that needs a
+`KeyValueStore` says so in its type, and this layer is the one to give it in a page.
+
+```ts {9}
+import { Layer } from "effect";
+import type { KeyValueStore } from "effect/persistence/KeyValueStore";
+import { Wallets } from "@ethect/core";
+
+// Stands for the wallet of a phone, which keeps its session.
+declare const Phone: Layer.Layer<Wallets.Wallets, never, KeyValueStore>;
+
+const Sources = Wallets.all(Wallets.browser, Phone).pipe(
+  Layer.provide(Wallets.storage),
+);
+```
+
+| The page | `Wallets.storage` is |
+| --- | --- |
+| has a `localStorage` | that storage |
+| may not use it: the user blocks the data of sites, or the page is in a frame without storage | memory, and the log has a warning |
+| is rendered on a server | memory |
+
+With memory the wallets work as usual, and nothing is kept: the next visit asks again. Reading
+`localStorage` yourself throws where the browser refuses it. In a layer, that leaves the page with
+no wallet at all.
 
 ## get
 
