@@ -12,7 +12,7 @@ import { Token } from "../contract/definitions.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Counting from "../harness/counting.ts";
 import { sendNow } from "../tx/kit.ts";
-import { alice, bob, local } from "./kit.ts";
+import { alice, answering, bob, local } from "./kit.ts";
 
 // What a transaction would cost, asked of the real GasPriceOracle of Base and of viem.
 
@@ -101,6 +101,18 @@ local(
     assert.strictEqual(said.count("eth_getTransactionCount"), 0);
     assert.strictEqual(fee.gas, 21_000n);
     assert.strictEqual(fee.execution, 63_000n);
+  }).pipe(Transport.on(base)),
+);
+
+local(
+  "an oracle older than the fee of the operator asks for none",
+  Effect.gen(function* () {
+    const oracle = "0x420000000000000000000000000000000000000f" as Address.Address;
+    // `getL1Fee(bytes)`, and no `getOperatorFee(uint256)`
+    yield* Anvil.setCode(oracle, answering({ "0x49948e0e": 1_234n }));
+    const pay = { to: bob.address, data: "0x", value: 1n } as Call.Encoded;
+    const fee = yield* Fee.estimate(pay, { from: alice.address });
+    assert.include(fee, { l1: 1_234n, operator: 0n, total: fee.execution + 1_234n });
   }).pipe(Transport.on(base)),
 );
 

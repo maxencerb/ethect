@@ -175,6 +175,24 @@ export const impersonating = (
     return yield* Eth.sendTransactionSync({ from, to: to!, data, gas: 5_000_000n });
   }).pipe(Transport.on(chain));
 
+/**
+ * The code of a contract with a few functions, each by its selector, that gives always the same
+ * word. It reverts with no data for the others, as a contract without a function does.
+ */
+export const answering = (words: Readonly<Record<Hex.Hex, bigint>>): Hex.Hex => {
+  const entries = Object.entries(words);
+  const hex = (value: bigint | number, bytes: number) =>
+    value.toString(16).padStart(2 * bytes, "0");
+  // PUSH0 CALLDATALOAD PUSH1 e0 SHR, then for each: DUP1 PUSH4 selector EQ PUSH2 place JUMPI
+  const first = 5 + 11 * entries.length + 3;
+  const jumps = entries.map(
+    ([selector], index) => `8063${selector.slice(2)}1461${hex(first + 40 * index, 2)}57`,
+  );
+  // JUMPDEST PUSH32 word PUSH0 MSTORE PUSH1 20 PUSH0 RETURN
+  const answers = entries.map(([, word]) => `5b7f${hex(word, 32)}5f5260205ff3`);
+  return `0x5f3560e01c${jumps.join("")}5f5ffd${answers.join("")}`;
+};
+
 /** Where a withdrawal stands on the anvil. */
 export const statusOf = (withdrawal: Withdrawal.Withdrawal) =>
   Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));

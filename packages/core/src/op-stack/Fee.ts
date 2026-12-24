@@ -2,9 +2,10 @@
  * What a transaction costs on an OP Stack chain. Its gas is one part. The chain also charges what
  * it pays to publish the transaction on the L1 and, on some chains, a fee of its operator.
  */
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import * as Call from "../call/Call.ts";
 import { failureOf } from "../call/read.ts";
+import * as Fn from "../contract/Fn.ts";
 import * as Transaction from "../crypto/Transaction.ts";
 import { ask } from "../internal/ask.ts";
 import { chainId } from "../internal/chainId.ts";
@@ -16,7 +17,8 @@ import { single } from "../signer/local/gas.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { GasPriceOracle } from "./GasPriceOracle.ts";
+import { GasPriceOracle, getOperatorFee } from "./GasPriceOracle.ts";
+import { GAS_PRICE_ORACLE } from "./predeploys.ts";
 
 /** What a transaction costs, in wei. */
 export interface Fee {
@@ -48,6 +50,9 @@ const priceOf = (fees: Fees.Fees, base: bigint): bigint => {
   const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
   return base + tip < cap ? base + tip : cap;
 };
+
+/** The oracles made before a chain could have a fee of its operator do not have this. */
+const operatorFee = Fn.optional(getOperatorFee);
 
 /**
  * What a call would cost, sent now from an account. A call that would revert fails with its
@@ -100,9 +105,10 @@ export const estimate: <A, E, F>(
   );
   const { l1, operator } = yield* Call.all({
     l1: GasPriceOracle.getL1Fee(serialized),
-    operator: GasPriceOracle.getOperatorFee(asked.gas),
+    operator: operatorFee(asked.gas).at(GAS_PRICE_ORACLE),
   });
-  return { gas: asked.gas, ...feeOf(asked.gas * priceOf(fees, base), l1, operator) };
+  const asks = Option.getOrElse(operator, () => 0n);
+  return { gas: asked.gas, ...feeOf(asked.gas * priceOf(fees, base), l1, asks) };
 });
 
 /**
