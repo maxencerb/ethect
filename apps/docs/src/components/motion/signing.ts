@@ -3012,7 +3012,7 @@ export const signing = {
           api: "Safe.describe(transaction, [Erc20(USDC)])",
           moves: [
             ["test", ["gasPrice", "0"], "Refund", "Asked for", true],
-            ["pack", ["gas", "gasPrice"], "At most", "500.1 USDC"],
+            ["pack", ["gas", "gasPrice"], "At most", "500.25 USDC"],
             ["store", "last line", "Shown", "REFUND"],
           ],
         },

@@ -272,8 +272,8 @@ describe("Safe.describe", () => {
       ).toEqual([
         {
           _tag: "Refund",
-          text: `REFUND: the Safe also pays ${Address.checksum(bob.address)}, up to 1000320000 units of the token ${Address.checksum(token)}`,
-          atMost: 1_000_320_000n,
+          text: `REFUND: the Safe also pays ${Address.checksum(bob.address)}, up to 1000620000 units of the token ${Address.checksum(token)}`,
+          atMost: 1_000_620_000n,
           token,
           to: bob.address,
         },
@@ -281,8 +281,8 @@ describe("Safe.describe", () => {
       expect(yield* asked({ gasPrice: 10n ** 12n })).toEqual([
         {
           _tag: "Refund",
-          text: "REFUND: the Safe also pays whoever executes this, up to 0.1 ether",
-          atMost: 10n ** 17n,
+          text: "REFUND: the Safe also pays whoever executes this, up to 0.25 ether",
+          atMost: 25n * 10n ** 16n,
         },
       ]);
     }),

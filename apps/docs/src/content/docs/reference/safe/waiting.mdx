@@ -75,7 +75,7 @@ own from the other fields.
 | `"Call"` | ether sent | `1.5 ether to 0x7099…` | a `Safe.Action`. `name` is `undefined` |
 | `"Call"` | any other call | `UNKNOWN call to 0xbad0…, with 1 ether. Its data: 0x…` | the same |
 | `"Delegatecall"` | the code of another contract, run as the Safe itself | `DANGER: the code of 0xbad0… runs as the Safe itself, and can take all it has. Its data: 0x…` | the same |
-| `"Refund"` | what the Safe pays beside its calls | `REFUND: the Safe also pays 0xbad0…, up to 500100000 units of the token 0xA0b8…` | a [`Safe.Refund`](#saferefund) |
+| `"Refund"` | what the Safe pays beside its calls | `REFUND: the Safe also pays 0xbad0…, up to 500250000 units of the token 0xA0b8…` | a [`Safe.Refund`](#saferefund) |
 
 The arguments are typed by the name:
 
@@ -106,8 +106,9 @@ refuses a transaction that has one, unless you say `{ refund: true }`.
 | `token` | `Address.Address`, optional | the token it is paid in. Absent for the coin of the chain |
 | `to` | `Address.Address`, optional | who gets it. Absent for whoever executes the transaction |
 
-`atMost` is `(safeTxGas + baseGas + 100,000) * gasPrice`. The calls have `safeTxGas` and no more when
-there is a refund, and the 100,000 are for making them.
+`atMost` is `(safeTxGas + baseGas + 250,000) * gasPrice`. The calls have `safeTxGas` and no more when
+there is a refund, and the 250,000 are for making them. That is more than the most expensive call takes:
+ether to an account that is not there yet, since the Glamsterdam fork.
 
 ## Behavior
 
