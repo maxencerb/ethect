@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, type Address, Deploy, Hash, Signer, Tx } from "../../src/index.ts";
+import { Abi, type Address, Amount, Deploy, Hash, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Fixture from "../fixtures/contracts/Savings.ts";
@@ -47,7 +47,19 @@ const ensure = Deploy.find(deployment).pipe(
     // `find` again: a chain without the factory takes the transaction, and deploys nothing
     Tx.send(deployment).pipe(Effect.andThen(Deploy.find(deployment))),
   ),
+  // someone else was faster
+  Effect.catchReason("TxReverted", "AlreadyDeployed", ({ at }) => Effect.succeed(at)),
 );
+
+const fund = Effect.fnUntraced(function* (salt: Hash.Hash, from: Address.Address) {
+  const deployment = deploySavings("Main", 2n * Amount.ether).pipe(
+    Tx.value(Amount.ether),
+    Deploy.deterministic(salt),
+  );
+  yield* Tx.simulate(deployment, { from }); // no factory: it fails, and nothing is sent
+  yield* Tx.send(deployment);
+  return yield* Deploy.find(deployment);
+});
 
 const together = Effect.fnUntraced(function* (salt: Hash.Hash) {
   const deployment = deploySavings("Main", 1_000n).pipe(Deploy.deterministic(salt));
@@ -94,6 +106,37 @@ anvil("guides/deploy", (it) => {
       yield* Anvil.setCode(Deploy.factory, "0x");
       const error = yield* Effect.flip(ensure);
       assert.strictEqual(error._tag, "NotDeployed");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a run that finds nothing and is beaten to it gives the address all the same", () =>
+    Effect.gen(function* () {
+      yield* Tx.send(deployment);
+      const at = yield* Deploy.address(deployment);
+      // what it found a moment ago: no code there
+      let asked = 0;
+      const late = Effect.updateService(Transport.Transport, ({ request }) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            method === "eth_getCode" && asked++ === 0
+              ? Effect.succeed("0x")
+              : request(method, params),
+        }),
+      );
+      assert.strictEqual(yield* ensure.pipe(late), at);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("with ether: it is there, or it stays with who sends", () =>
+    Effect.gen(function* () {
+      const [me] = yield* Eth.accounts();
+      assert.strictEqual(yield* Eth.getBalance(yield* fund(salt, me!)), Amount.ether);
+      yield* Anvil.setCode(Deploy.factory, "0x");
+      const sent = yield* Eth.getTransactionCount(me!);
+      const error = yield* Effect.flip(fund(Hash.keccak256Utf8("savings v2"), me!));
+      assert.strictEqual(error._tag, "AbiError");
+      assert.strictEqual(yield* Eth.getTransactionCount(me!), sent);
+      assert.strictEqual(yield* Eth.getBalance(Deploy.factory), 0n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

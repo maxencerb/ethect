@@ -34,7 +34,10 @@ import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { call as ethCall, simulateV1 } from "../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
+import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import type * as Transport from "../transport/service.ts";
 import { transaction } from "../tx/simulate/outcome.ts";
 import { outcome } from "../tx/simulate/simulateV1.ts";
@@ -120,9 +123,12 @@ const deployOf = (bytecode: string, constructor: Constructor): Deploy<any, any, 
 
 /** The constructor an item of a JSON ABI declares, read as a function, and the errors beside it. */
 const constructorIn = (item: unknown, errors: ReadonlyArray<Err.Any>): Constructor => {
-  const declaration = Predicate.isObject(item)
-    ? declared({ ...item, type: "function", name: "constructor", outputs: [] })
-    : undefined;
+  if (!Predicate.isObject(item)) return { ...none, errors };
+  const { stateMutability } = item as { readonly stateMutability?: unknown };
+  if (stateMutability === "view" || stateMutability === "pure") {
+    return failing(`A constructor is nonpayable or payable, not ${stateMutability}`);
+  }
+  const declaration = declared({ ...item, type: "function", name: "constructor", outputs: [] });
   if (declaration?.kind !== "function") return { ...none, errors };
   // an item that cannot be read declares a function whose every use fails, and its input says why
   const fn = declaration.define(errors);
@@ -158,8 +164,11 @@ type Made<Item, E> = [Item] extends [never]
     ? Deploy<Args, E, M extends "payable" ? "payable" : "nonpayable", F>
     : never;
 
-/** Of an ABI only known when the program runs: it takes any arguments. */
-type Loose = Deploy<ReadonlyArray<unknown>, InstanceType<Err.Any>, Payability>;
+/**
+ * Of an ABI only known when the program runs: it takes any arguments, and ether. Whether its
+ * constructor does is not known here, and a verb takes what may be payable.
+ */
+type Loose = Deploy<ReadonlyArray<unknown>, InstanceType<Err.Any>, "payable">;
 
 /** The contract to deploy that a JSON ABI and its bytecode give: what {@link fromJson} returns. */
 export type FromJson<Json extends ReadonlyArray<unknown>> = number extends Json["length"]
@@ -274,8 +283,9 @@ export const initCode = <F>(
 /**
  * The factory of deterministic deployments, `0x4e59b44847b379578588920ca78fbf26c0b4956c`. It is a
  * contract of a few bytes that runs CREATE2 with the salt and the init code it is given, and
- * EIP-7997 makes it part of Ethereum. A chain that does not have it runs a call to it as a call to
- * an empty address: it succeeds, and deploys nothing. {@link find} tells.
+ * EIP-7997 asks every chain to have it. A chain that does not have it runs a call to it as a call
+ * to an empty address: it succeeds, deploys nothing, and keeps the ether sent with it.
+ * `Tx.simulate` fails there, before anything is sent, and {@link find} tells.
  */
 export const factory = "0x4e59b44847b379578588920ca78fbf26c0b4956c" as Address.Address;
 
@@ -300,50 +310,95 @@ const addressOf = (data: Hex.Hex): Effect.Effect<Address.Address> =>
 const silent: Found = {};
 
 /**
+ * The factory, but for one thing: when the constructor reverts, it reverts with the same data. Run
+ * in its place, it says why. The bytes are those any EVM since CREATE2 runs, with no PUSH0.
+ */
+const TELLING = ("0x" +
+  "60203603" + //     size = calldatasize - 32
+  "806020600037" + // calldatacopy(0, 32, size): the init code
+  "600035" + //       salt = calldataload(0)
+  "90600034f5" + //   at = create2(callvalue, 0, size, salt)
+  "80602057" + //     if (at != 0) goto done
+  "3d600060003e" + // returndatacopy(0, 0, returndatasize)
+  "3d6000fd" + //     revert(0, returndatasize)
+  "5b600052" + //     done: mstore(0, at)
+  "6014600cf3") as Hex.Hex; // return(12, 20): the address, with no padding
+
+/** How the last of `calls` fails, run in order on a state. Nothing when it succeeds. */
+const failureOf = (
+  calls: ReadonlyArray<TransactionRequest.TransactionRequest>,
+  block: BlockId.BlockId,
+  state: StateOverride.StateOverride | undefined,
+): Effect.Effect<Found, Transport.Error, Transport.Transport> =>
+  calls.length === 1
+    ? ask(ethCall(calls[0]!, block, state)).pipe(
+        Effect.as(silent),
+        Effect.catchTag("RpcError", (cause) =>
+          Effect.succeed<Found>(
+            cause.reason._tag === "ExecutionReverted"
+              ? { data: cause.reason.data ?? "0x" }
+              : { cause },
+          ),
+        ),
+      )
+    : Effect.map(
+        ask(
+          simulateV1(
+            { blockStateCalls: [{ ...(state && { stateOverrides: state }), calls }] },
+            block,
+          ),
+        ),
+        ([simulated]) => {
+          const last = simulated?.calls.at(-1);
+          return last && last.status !== "success" ? outcome(last) : silent;
+        },
+      );
+
+/**
  * Why the factory reverted, which it never says: it reverts with no data.
  *
  * ```text
- * eth_getCode(address)                there is code: the deployment was already made
- * otherwise, the init code run alone  eth_call from the factory, or eth_simulateV1 after the calls before it
- *   it reverts                        its revert data, which the factory hid
- *   it fails and does not revert      what the node says: a contract too large, for one
- *   it does not                       not known
+ * eth_getCode(address)                  there is code: the deployment was already made
+ * otherwise, the same call once more,   eth_call, or eth_simulateV1 after the calls before it.
+ *   the factory's code overridden by    The sender, the factory and the address of the contract
+ *   one that passes the reason on       are those of the deployment
+ *     it reverts with data              the revert data of the constructor
+ *     it reverts with none              the init code alone, from the factory: what the node says
+ *                                       of one that fails and does not revert, a contract too
+ *                                       large for example. What it reverts with is not taken, as
+ *                                       it runs at another address
+ *     it does not, or is refused        not known
+ *
+ * A mined one that passes when it is run again: eth_getCode in its own block, and nothing else.
  * ```
  */
 const explain: Explain = Effect.fnUntraced(
-  function* ({ from, call, before, block, stateOverride }) {
+  function* ({ from, call, before, block, mined, stateOverride }) {
     if (call.to !== factory || call.data.length <= SALTED) return silent;
     const at = yield* addressOf(call.data);
     const again = before.some(({ to, data }) => to === factory && data === call.data);
-    if (again || (yield* ask(getCode(at, block))) !== "0x") {
+    if (again || (yield* ask(getCode(at, mined ?? block))) !== "0x") {
       return { reason: new AlreadyDeployed({ at }) };
     }
-    // the factory pays for it with what it was sent, which it does not have here
-    const { value } = call;
-    const override =
-      value === 0n
-        ? stateOverride
-        : { ...stateOverride, [factory]: { ...stateOverride?.[factory], balance: value } };
-    const creation = transaction(factory, {
-      to: undefined,
-      data: `0x${call.data.slice(SALTED)}`,
-      value,
+    if (mined !== undefined) return silent;
+    const sent = before.map((each) => transaction(from, each));
+    const own = stateOverride?.[factory];
+    const { data } = yield* failureOf([...sent, transaction(from, call)], block, {
+      ...stateOverride,
+      [factory]: { ...own, code: TELLING },
     });
-    if (before.length === 0) {
-      return yield* ask(ethCall(creation, block, override)).pipe(
-        Effect.as(silent),
-        Effect.catchTag("RpcError", (cause) =>
-          Effect.succeed(
-            cause.reason._tag === "ExecutionReverted" ? { data: cause.reason.data } : { cause },
-          ),
-        ),
-      );
-    }
-    const calls = [...before.map((each) => transaction(from, each)), creation];
-    const blockStateCalls = [{ ...(override && { stateOverrides: override }), calls }];
-    const [simulated] = yield* ask(simulateV1({ blockStateCalls }, block));
-    const last = simulated?.calls.at(-1);
-    return last && last.status !== "success" ? outcome(last) : silent;
+    if (data !== "0x") return { data };
+    const { value } = call;
+    const creation = { to: undefined, data: `0x${call.data.slice(SALTED)}`, value } as const;
+    // the factory pays for it with what it was sent, which it does not have here
+    const { cause } = yield* failureOf(
+      [...sent, transaction(factory, creation)],
+      block,
+      value > (own?.balance ?? 0n)
+        ? { ...stateOverride, [factory]: { ...own, balance: value } }
+        : stateOverride,
+    );
+    return cause ? { cause } : silent;
   },
   // a node that cannot say leaves the reason unknown: the revert is what matters
   Effect.catch(() => Effect.succeed(silent)),
@@ -404,7 +459,9 @@ export const deterministic =
   <E, M extends Payability, F>(deployment: Call.Creation<E, M, F>): Deterministic<E, M, F> => {
     const { fn, args, bytecode } = deployment.data;
     const { inputs, errors } = fn[TypeId];
-    const salted = functionOf(`${salt}${bytecode.slice(2)}`, fn.mutability, {
+    // a bytecode that is no text is refused by the inputs, which say why
+    const code = Predicate.isString(bytecode) ? bytecode.slice(2) : "";
+    const salted = functionOf(`${salt}${code}`, fn.mutability, {
       inputs: /^0x[0-9a-f]{64}$/i.test(salt)
         ? inputs
         : [refused(`A salt is 32 bytes of hex, not ${salt}`)],

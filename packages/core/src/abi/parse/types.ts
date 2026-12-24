@@ -317,7 +317,9 @@ type AsFunction<Signature> = Signature extends `constructor${infer Rest}`
 type ConstructorItem<Signature, Structs> =
   ItemOf<AsFunction<Signature>, Structs> extends infer Item
     ? Item extends string
-      ? Item
+      ? Item extends `${string} is not expected after the parameters of a function`
+        ? "Only payable follows the parameters of a constructor"
+        : Item
       : Item extends {
             readonly stateMutability: "payable" | "nonpayable";
             readonly outputs: readonly [];

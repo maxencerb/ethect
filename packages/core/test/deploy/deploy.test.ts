@@ -153,6 +153,26 @@ describe("Deploy: a contract to deploy", () => {
       assert.include(yield* fail(json([item], "0x6001")), "are a list");
       const typed = { type: "constructor", inputs: [{ type: "uint257" }] };
       assert.include(yield* fail(json([typed], "0x6001")), "uint257");
+      // a constructor writes the contract: it only reads in no contract there is
+      for (const stateMutability of ["view", "pure"]) {
+        const reading = { type: "constructor", inputs: [], stateMutability };
+        assert.include(
+          yield* fail(json([reading], "0x6001")),
+          `A constructor is nonpayable or payable, not ${stateMutability}`,
+        );
+      }
+    }),
+  );
+
+  it.effect("a constructor of before Solidity 0.7 says public, which changes nothing", () =>
+    Effect.gen(function* () {
+      const deploy = Deploy.parse(["constructor(uint256 cap) public payable"], "0x6001");
+      assert.strictEqual(deploy.signature, "constructor(uint256)");
+      assert.strictEqual(deploy.mutability, "payable");
+      assert.strictEqual(
+        yield* Deploy.initCode(deploy(1n)),
+        Hex.concat("0x6001", Hex.padStart("0x01", 32)),
+      );
     }),
   );
 
@@ -237,10 +257,41 @@ describe("Deploy.deterministic", () => {
     }),
   );
 
-  it.effect("a bytecode that is none fails there too", () =>
+  it.effect("a salt in capitals is the same salt", () =>
     Effect.gen(function* () {
-      const failing = Deploy.fromJson(Token.abi, "0x")().pipe(Deploy.deterministic(salt));
-      assert.include(yield* messageOf(Deploy.address(failing)), "The bytecode is empty");
+      const capitals = `0x${salt.slice(2).toUpperCase()}` as Hex.Hex;
+      assert.notStrictEqual(capitals, salt);
+      const same = deployTreasury(...args).pipe(Deploy.deterministic(capitals));
+      assert.strictEqual(yield* Deploy.address(same), yield* Deploy.address(deployment));
+    }),
+  );
+
+  it.effect("a bytecode that is none fails there too, and nothing throws", () =>
+    Effect.gen(function* () {
+      const failing = (bytecode: unknown) =>
+        Deploy.fromJson(Token.abi, bytecode as string)().pipe(Deploy.deterministic(salt));
+      assert.include(yield* messageOf(Deploy.address(failing("0x"))), "The bytecode is empty");
+      // nothing, and Foundry's `artifact.bytecode` in place of its `object`: the types refuse both
+      for (const none of [undefined, { object: "0x6001" }]) {
+        const deployment = failing(none);
+        assert.include(yield* messageOf(Deploy.address(deployment)), "a string of hex");
+        assert.isString(Call.key(deployment));
+        assert.isString(inspect(deployment));
+      }
+    }),
+  );
+
+  it.effect("simulated, it gives the 20 bytes of the address, and refuses any other answer", () =>
+    Effect.gen(function* () {
+      const answered = (data: string) =>
+        Tx.simulate(deployment).pipe(node({ eth_call: Effect.succeed(data) }));
+      // in lower case, however the node writes it
+      const { results } = yield* answered(`0x${"AB".repeat(20)}`);
+      assert.deepStrictEqual<unknown>(results, [`0x${"ab".repeat(20)}`]);
+      // nothing there, and a contract at that address which is not the factory
+      for (const other of ["0x", `0x${"00".repeat(12)}${"ab".repeat(20)}`]) {
+        assert.include(yield* messageOf(answered(other)), "gave no address");
+      }
     }),
   );
 });
@@ -298,7 +349,7 @@ describe("Deploy: why the factory reverted", () => {
   it.effect("a revert with no data of another contract asks nothing more", () =>
     Effect.gen(function* () {
       // the list declares AlreadyDeployed: it is the call to the token that reverts
-      const token = { to: alice, data: "0xabcdef01" as Hex.Hex };
+      const token = { to: alice, data: `0xabcdef01${"00".repeat(64)}` as Hex.Hex };
       const error = yield* Tx.simulate([token, deployment], { method: "simulateV1" }).pipe(
         node({
           eth_simulateV1: Effect.succeed([

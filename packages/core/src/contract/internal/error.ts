@@ -30,6 +30,8 @@ export interface Hidden {
   /** The calls run before it, which the block does not have. */
   readonly before: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
+  /** The block it is mined in, when it does not revert on `block`: what changed since is there. */
+  readonly mined?: bigint;
   readonly stateOverride: StateOverride.StateOverride | undefined;
 }
 

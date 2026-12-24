@@ -6,6 +6,8 @@
  * eth_getTransactionByHash(hash)                           what was sent
  * eth_call({ from, to, data, value, gas }, block - 1)      run again, on the block before its own
  *   it reverts          → the revert data, read with the errors given (`why.ts`)
+ *   it passes           → an error that knows of a revert with no data looks in its own block:
+ *                         a contract deployed there since, `Deploy.AlreadyDeployed`
  *   anything else       → a revert with no data
  * ```
  */
@@ -30,16 +32,17 @@ const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, errors: 
   const { from, to, input, value, gas } = sent;
   const request = { from, data: input, value, gas, ...(to !== null && { to }) };
   const block = receipt.blockNumber - 1n;
+  const hidden = {
+    from,
+    call: { to: to ?? undefined, data: input, value },
+    before: [],
+    block,
+    stateOverride: undefined,
+  };
   return yield* ask(call(request, block)).pipe(
-    Effect.as(unknown()),
+    Effect.andThen(why(errors, "0x", { ...hidden, mined: receipt.blockNumber })),
     Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-      why(errors, data ?? "0x", {
-        from,
-        call: { to: to ?? undefined, data: input, value },
-        before: [],
-        block,
-        stateOverride: undefined,
-      }),
+      why(errors, data ?? "0x", hidden),
     ),
   );
 });

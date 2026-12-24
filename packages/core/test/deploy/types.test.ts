@@ -1,5 +1,5 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import {
   Abi,
   type AbiError,
@@ -13,6 +13,7 @@ import {
   Tx,
   type _,
 } from "../../src/index.ts";
+import type { CheckedWithConstructor } from "../../src/abi/parse/types.ts";
 import * as Treasury from "../fixtures/contracts/Treasury.ts";
 
 declare const owner: Address.Address;
@@ -20,6 +21,8 @@ declare const salt: Hex.Hex;
 // known when the program runs
 const loaded: ReadonlyArray<unknown> = [];
 declare const texts: ReadonlyArray<string>;
+
+class CapIsZero extends Err.make("CapIsZero", {}) {}
 
 type Failure<T> = T extends Effect.Effect<any, infer E, any> ? E : never;
 type Tags<T> =
@@ -107,8 +110,54 @@ describe("Deploy: the types", () => {
     assert.isFunction(programs);
   });
 
-  it("a list of texts only known when the program runs is a loose one", () => {
-    const loose = () => Deploy.parse(texts, "0x6001")(1n, "two");
-    assert.isFunction(loose);
+  it("one only known when the program runs goes through every verb", () => {
+    const programs = () => {
+      const loose = Deploy.fromJson(loaded, "0x6001")("Main", 1n);
+      expectTypeOf(Deploy.parse(texts, "0x6001")(1n, "two")).toEqualTypeOf(loose);
+      const there = loose.pipe(Tx.value(1n), Deploy.deterministic(salt));
+      const pay = { to: owner, value: 1n };
+      return [
+        Tx.send(loose),
+        loose.pipe(Tx.send, Effect.flatMap(Deploy.deployed)),
+        Tx.send([pay, loose]),
+        Tx.plan([pay, loose]),
+        Tx.submit(loose),
+        Tx.submit([pay, loose]),
+        Tx.simulate(loose),
+        Tx.simulate([pay, loose], { method: "simulateV1" }),
+        Deploy.initCode(loose),
+        there.pipe(Tx.send),
+        Tx.send([pay, there]),
+        Tx.plan(there),
+        Tx.submit(there),
+        Tx.simulate([there, pay]),
+        Deploy.address(there),
+        Deploy.find(there),
+      ];
+    };
+    assert.isFunction(programs);
+  });
+
+  it("a function over deployments of any payability sends them", () => {
+    const deploy = <E, M extends "payable" | "nonpayable">(deployment: Call.Creation<E, M>) =>
+      deployment.pipe(Tx.send, Effect.flatMap(Deploy.deployed));
+    const programs = () => {
+      expectTypeOf<
+        Tags<ReturnType<typeof deploy<CapIsZero, "payable">>>
+      >().toEqualTypeOf<"CapIsZero">();
+      return [deploy(written(owner, 1n)), deploy(Deploy.fromJson(loaded, "0x")())];
+    };
+    assert.isFunction(programs);
+  });
+
+  it("a word that does not follow a constructor is refused as one of a constructor", () => {
+    const refused = () => {
+      // @ts-expect-error Only payable follows the parameters of a constructor
+      Deploy.parse(["constructor() internal"], "0x6001");
+    };
+    assert.isFunction(refused);
+    expectTypeOf<
+      CheckedWithConstructor<["constructor() internal"]>[0]
+    >().toEqualTypeOf<"Only payable follows the parameters of a constructor">();
   });
 });
