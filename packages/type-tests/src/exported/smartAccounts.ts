@@ -20,6 +20,8 @@ export const passkeyOf = (credential: Passkey.Credential) =>
   SmartAccount.coinbasePasskey(credential);
 export const upgraded = SmartAccount.simple7702();
 export const delegated = SmartAccount.simple7702Delegated({ version: "0.9" });
+export const ownOf = (delegate: Parameters<typeof SmartAccount.eip7702>[0]) =>
+  SmartAccount.eip7702(delegate, { entryPoint: EntryPoint.v09 });
 export const signer = SmartAccount.signer(SmartAccount.coinbase());
 export const sponsored = SmartAccount.sponsored(SmartAccount.simple7702());
 export const signerOf = <E, R>(account: Parameters<typeof SmartAccount.signer<E, R>>[0]) =>
