@@ -169,7 +169,8 @@ anvil("the nonces of a local signer", (it) => {
       }).pipe(counter.provide);
       // each was sent twice, and neither took a second nonce
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 4);
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 1);
+      // the count, once beside the fees of each
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 2);
     }).pipe(Effect.provide(Alice)),
   );
@@ -300,6 +301,37 @@ anvil("Tx.Broadcast", (it) => {
       yield* receipts(pending).pipe(there);
       assert.strictEqual(yield* mined(alice.address).pipe(there), 1);
     }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
+  );
+
+  it.effect("two processes on one key: a send goes on after what the other one sent", () =>
+    Effect.gen(function* () {
+      const node = yield* AnvilNode.AnvilNode;
+      // a process has a transport of its own, and so a counter of its own
+      const other = yield* Layer.build(
+        Transport.layer(local.pipe(Transport.http(node.httpUrl))).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        ),
+      );
+      const before = yield* Eth.getBalance(carol.address, "latest");
+      yield* Chain.automine(false);
+      const send = (value: bigint) => sent(alice.address, [pay(carol.address, value)]);
+      const pendings = [
+        yield* send(1n),
+        yield* send(20n).pipe(Effect.provide(other)),
+        yield* send(300n),
+      ];
+      assert.deepStrictEqual(
+        pendings.flatMap(({ nonces }) => nonces),
+        [0, 1, 2],
+      );
+      yield* Chain.mine();
+      yield* Effect.forEach(pendings, receipts);
+      assert.strictEqual((yield* Eth.getBalance(carol.address, "latest")) - before, 321n);
+    }).pipe(
+      Effect.provideService(Tx.Broadcast, { send: toNode }),
+      Effect.scoped,
+      Effect.provide(Alice),
+    ),
   );
 });
 
