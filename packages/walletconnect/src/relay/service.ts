@@ -17,7 +17,11 @@ export class Relay extends Context.Service<
      * to Reown's relay, another one is a stranger to its topic, and hears nothing.
      */
     readonly id: Effect.Effect<string, RelayError>;
-    /** Done once the relay has the message. */
+    /**
+     * Done once the relay has the message. A failure says that nothing was sent, but for
+     * `Unconfirmed`: a message that went out is published again on each connection, the same one,
+     * until the relay says that it has it. It fails so once the message is no longer good.
+     */
     readonly publish: (message: Outgoing) => Effect.Effect<void, RelayError>;
     /**
      * Has `receive` run for every message of a topic, those kept while this side was away first,
@@ -30,5 +34,10 @@ export class Relay extends Context.Service<
       topic: string,
       receive: (message: Incoming) => Effect.Effect<void>,
     ) => Effect.Effect<void, RelayError, Scope.Scope>;
+    /**
+     * Asks the relay again for what it keeps for a topic that is listened to, on a connection that
+     * answers. What a program does after it was away, before it says that nothing came.
+     */
+    readonly refresh: (topic: string) => Effect.Effect<void, RelayError>;
   }
 >()("@ethect/walletconnect/Relay") {}

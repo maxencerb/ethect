@@ -66,6 +66,18 @@ export class Refusal extends Data.TaggedError("Refusal")<{
   readonly data?: unknown;
 }> {}
 
+/** The answer to a change whose id is no whole number: it has no place among those applied. */
+export const unordered = {
+  update: new Refusal({
+    code: 1003,
+    message: "Invalid update request: its id is no whole number.",
+  }),
+  extend: new Refusal({
+    code: 1004,
+    message: "Invalid extend request: its id is no whole number.",
+  }),
+};
+
 export type Id = number | string;
 
 export interface Request {
@@ -117,12 +129,16 @@ const refusalOf = (error: unknown): Refusal => {
 export const read = (text: string): Message | undefined => {
   const message = Read.fields(Read.json(text));
   const { id, method, params } = message;
-  if (typeof id !== "number" && typeof id !== "string") return undefined;
-  if (typeof method === "string") return { _tag: "Request", id, method, params };
-  if ("error" in message) {
-    return { _tag: "Answer", id, outcome: Result.fail(refusalOf(message["error"])) };
-  }
-  return "result" in message
-    ? { _tag: "Answer", id, outcome: Result.succeed(message["result"]) }
-    : undefined;
+  // a number JSON has no more digits for is read as infinite: nobody can be answered under it
+  if (typeof id !== "string" && !Number.isFinite(id)) return undefined;
+  if (typeof method === "string") return { _tag: "Request", id: id as Id, method, params };
+  const outcome = Read.outcomeOf(message, refusalOf);
+  return outcome === undefined ? undefined : { _tag: "Answer", id: id as Id, outcome };
 };
+
+/**
+ * Where a message comes among those of its kind: its id, which grows. `undefined` for an id that is
+ * no whole number, which has no place among the others.
+ */
+export const orderOf = (id: Id): number | undefined =>
+  id === "" ? undefined : Read.count(Number(id));

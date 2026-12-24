@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Queue, Result } from "effect";
+import { Effect, Exit, Fiber, Queue, Result } from "effect";
 import { TestClock } from "effect/testing";
-import type { WalletConnect } from "../../src/index.ts";
-import { connected } from "../harness/app.ts";
-import { requested, until } from "../harness/ask.ts";
-import { alice, approving, bob } from "../harness/wallet.ts";
+import { WalletConnect } from "../../src/index.ts";
+import { chains, connected, start, store } from "../harness/app.ts";
+import { memory, requested, until } from "../harness/ask.ts";
+import { tap } from "../harness/tap.ts";
+import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 const switching = (chainId: number) => ({
   method: "wallet_switchEthereumChain",
@@ -112,7 +113,7 @@ describe("a session as a provider", () => {
     }),
   );
 
-  it.effect("ends a request the wallet does not answer in 15 minutes", () =>
+  it.effect("says where to look when the wallet does not answer in 15 minutes", () =>
     Effect.gen(function* () {
       const { session, wallet } = yield* connected();
       const signing = yield* Effect.forkChild(
@@ -120,9 +121,16 @@ describe("a session as a provider", () => {
       );
       yield* wallet.next;
       yield* TestClock.adjust("15 minutes");
+      assert.isUndefined(signing.pollUnsafe());
+      yield* TestClock.adjust("5 seconds");
       const error = yield* Fiber.join(signing);
       assert.strictEqual(error.code, -32603);
-      assert.include(error.message, "did not answer personal_sign in 15 minutes");
+      assert.strictEqual(
+        error.message,
+        "The wallet did not answer personal_sign in 15 minutes. The wallet may have it: look in it first",
+      );
+      assert.deepStrictEqual(error.data, { _tag: "WalletConnectError", reason: "NoAnswer" });
+      assert.instanceOf((error as { readonly cause?: unknown }).cause, WalletConnect.Error);
     }),
   );
 
@@ -159,44 +167,18 @@ describe("a session as a provider", () => {
 });
 
 describe("the chain", () => {
-  it.effect("is one the wallet has to approve, when it did not", () =>
+  it.effect("is one the wallet approved: for another, a person connects again", () =>
     Effect.gen(function* () {
       const { session, wallet } = yield* connected();
-      const events = heard(session);
-      const moving = yield* Effect.forkChild(requested(session, switching(10)));
-      const asked = yield* wallet.next;
-      // on a chain the wallet knows: it would drop a request for another
-      assert.deepInclude(asked, { method: "wallet_switchEthereumChain", chainId: "eip155:1" });
-      yield* asked.succeed(null);
-      assert.isUndefined(moving.pollUnsafe());
-      yield* Effect.orDie(wallet.ask("wc_sessionUpdate", { namespaces: approving([1, 8453, 10]) }));
-      assert.isNull(yield* Effect.orDie(Fiber.join(moving)));
-      assert.strictEqual(yield* chainOf(session), "0xa");
-      assert.deepStrictEqual(events, [["chainChanged", "0xa"]]);
-    }),
-  );
-
-  it.effect("stays when the wallet moves and approves no account there", () =>
-    Effect.gen(function* () {
-      const { session, wallet } = yield* connected();
-      const moving = yield* Effect.forkChild(Effect.flip(requested(session, switching(10))));
-      yield* (yield* wallet.next).succeed(null);
-      yield* Effect.yieldNow;
-      yield* TestClock.adjust("5 seconds");
-      const error = yield* Fiber.join(moving);
-      assert.include(error.message, "approved no account on it");
-      assert.strictEqual(yield* chainOf(session), "0x1");
-    }),
-  );
-
-  it.effect("cannot be another one when the wallet approved no switch", () =>
-    Effect.gen(function* () {
-      const { session } = yield* connected({
-        namespaces: approving([1], [alice], { methods: ["personal_sign"] }),
-      });
       const error = yield* Effect.flip(requested(session, switching(10)));
-      assert.strictEqual(error.code, 4902);
-      assert.include(error.message, "Connect again with this chain in `chains`");
+      assert.strictEqual(error.code, 4901);
+      assert.strictEqual(
+        error.message,
+        "The wallet approved no account on chain 10. Connect again with this chain in `chains`",
+      );
+      assert.strictEqual(yield* chainOf(session), "0x1");
+      // the phone is not asked: it would show nothing, or say yes and approve no account there
+      assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
       const wrong = yield* Effect.flip(
         requested(session, { method: "wallet_switchEthereumChain", params: [] }),
       );
@@ -237,6 +219,28 @@ describe("what a wallet says", () => {
       yield* wallet.event("accountsChanged", [bob]);
       yield* Effect.orDie(wallet.ask("wc_sessionPing", {}));
       assert.deepStrictEqual(events, [["accountsChanged", [bob, alice]]]);
+    }),
+  );
+
+  it.effect("has an account on the chains it approved it on, and on no other", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* connected({
+        namespaces: {
+          eip155: {
+            accounts: [`eip155:1:${alice}`, `eip155:8453:${bob}`],
+            methods: ["personal_sign"],
+            events: ["accountsChanged"],
+          },
+        },
+      });
+      const events = heard(session);
+      // it has bob selected, which it approved on the other chain alone
+      yield* wallet.event("accountsChanged", [`eip155:8453:${bob}`]);
+      yield* Effect.orDie(wallet.ask("wc_sessionPing", {}));
+      assert.deepStrictEqual(yield* accountsOf(session), [alice]);
+      assert.deepStrictEqual(events, []);
+      yield* Effect.orDie(requested(session, switching(8453)));
+      assert.deepStrictEqual(yield* accountsOf(session), [bob]);
     }),
   );
 
@@ -335,6 +339,89 @@ describe("what a wallet can do", () => {
   );
 });
 
+describe("a question that only reads", () => {
+  const status = { method: "wallet_getCallsStatus", params: ["0x01"] };
+  const capabilities = { method: "wallet_getCapabilities", params: [alice, ["0x1"]] };
+  const reading = Effect.gen(function* () {
+    const tapped = tap(yield* memory);
+    const service = yield* start(tapped.relay, yield* store);
+    const { approval, uri } = yield* service.connect({ chains });
+    const proposal = yield* scan(tapped.relay, uri);
+    const wallet = yield* proposal.approve({
+      namespaces: approving([1, 8453], [alice], {
+        methods: ["wallet_getCallsStatus", "wallet_getCapabilities", "personal_sign"],
+      }),
+    });
+    const session = yield* approval;
+    yield* Effect.orDie(wallet.settled);
+    return { ...tapped, session, wallet };
+  });
+  const both = (session: WalletConnect.Session, request: typeof status | typeof capabilities) =>
+    Effect.forkChild(
+      Effect.orDie(
+        Effect.all([requested(session, request), requested(session, request)], {
+          concurrency: "unbounded",
+        }),
+      ),
+    );
+
+  it.effect("does not wake the phone, and is kept for the shortest time a relay takes", () =>
+    Effect.gen(function* () {
+      const { published, session, wallet } = yield* reading;
+      yield* Effect.forkChild(Effect.exit(requested(session, status)));
+      assert.strictEqual((yield* wallet.next).expiryTimestamp, 300);
+      assert.deepInclude(published.at(-1), { tag: 1108, ttl: 300, prompt: false });
+      yield* Effect.forkChild(Effect.exit(requested(session, { method: "personal_sign" })));
+      yield* wallet.next;
+      assert.deepInclude(published.at(-1), { tag: 1108, ttl: 900, prompt: true });
+    }),
+  );
+
+  it.effect("is asked once for all who wait, and 5 seconds later at the soonest", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* reading;
+      const first = yield* both(session, status);
+      yield* (yield* wallet.next).succeed({ status: 100 });
+      assert.deepStrictEqual(yield* Fiber.join(first), [{ status: 100 }, { status: 100 }]);
+      yield* TestClock.adjust("4 seconds");
+      assert.deepStrictEqual(yield* Effect.orDie(requested(session, status)), { status: 100 });
+      assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+      // another batch is another question
+      yield* Effect.forkChild(Effect.exit(requested(session, { ...status, params: ["0x02"] })));
+      yield* wallet.next;
+      yield* TestClock.adjust("1 second");
+      const second = yield* both(session, status);
+      yield* (yield* wallet.next).succeed({ status: 200 });
+      assert.deepStrictEqual(yield* Fiber.join(second), [{ status: 200 }, { status: 200 }]);
+    }),
+  );
+
+  it.effect("has what the wallet can do once, until the wallet approves something else", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* reading;
+      const answer = { "0x1": { atomic: { status: "supported" } } };
+      // a failure is not kept
+      const failing = yield* both(session, capabilities).pipe(Effect.map(Fiber.await));
+      yield* (yield* wallet.next).refuse(-32000, "busy");
+      assert.isTrue(Exit.isFailure(yield* failing));
+      const asking = yield* both(session, capabilities);
+      yield* (yield* wallet.next).succeed(answer);
+      assert.deepStrictEqual(yield* Fiber.join(asking), [answer, answer]);
+      yield* TestClock.adjust("1 day");
+      assert.deepStrictEqual(yield* Effect.orDie(requested(session, capabilities)), answer);
+      assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+      yield* Effect.orDie(
+        wallet.ask("wc_sessionUpdate", {
+          namespaces: approving([1], [alice], { methods: ["wallet_getCapabilities"] }),
+        }),
+      );
+      const again = yield* both(session, capabilities);
+      yield* (yield* wallet.next).succeed({ "0x1": {} });
+      assert.deepStrictEqual(yield* Fiber.join(again), [{ "0x1": {} }, { "0x1": {} }]);
+    }),
+  );
+});
+
 describe("the end of a session", () => {
   it.effect("by the app: the wallet is told, and what waits ends", () =>
     Effect.gen(function* () {
@@ -345,7 +432,11 @@ describe("the end of a session", () => {
       );
       yield* wallet.next;
       yield* session.disconnect;
-      assert.strictEqual((yield* Fiber.join(signing)).code, 4900);
+      const lost = yield* Fiber.join(signing);
+      assert.strictEqual(lost.code, 4900);
+      // it was asked: nobody can say here that the wallet did not do it
+      assert.include(lost.message, "ended before the wallet answered personal_sign");
+      assert.include(lost.message, "The wallet may have it: look in it first");
       const { method, params } = yield* Queue.take(wallet.inbox);
       assert.strictEqual(method, "wc_sessionDelete");
       assert.deepStrictEqual(params, { code: 6000, message: "User disconnected." });
@@ -357,9 +448,16 @@ describe("the end of a session", () => {
       // a second time is of no use, and no harm
       yield* session.disconnect;
       assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
-      assert.deepStrictEqual(yield* accountsOf(session), []);
-      const late = yield* Effect.flip(requested(session, { method: "personal_sign" }));
-      assert.deepStrictEqual([late.code, late.message.includes("connect again")], [4900, true]);
+      for (const method of [
+        "eth_accounts",
+        "eth_requestAccounts",
+        "eth_chainId",
+        "personal_sign",
+      ]) {
+        const late = yield* Effect.flip(requested(session, { method }));
+        assert.deepStrictEqual([late.code, late.message.includes("connect again")], [4900, true]);
+        assert.deepStrictEqual(late.data, { _tag: "WalletConnectError", reason: "Ended" });
+      }
     }),
   );
 

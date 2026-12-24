@@ -45,5 +45,7 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
         );
         yield* Queue.take(inbox).pipe(Effect.flatMap(receive), Effect.forever, Effect.forkScoped);
       }),
+    // a message is handed over as soon as it is published
+    refresh: () => Effect.void,
   };
 });

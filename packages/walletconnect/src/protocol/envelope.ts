@@ -31,9 +31,12 @@ export const sealWith = (key: Key, iv: Uint8Array, text: string): string => {
 export const seal = (key: Key, text: string): Effect.Effect<string> =>
   Effect.sync(() => sealWith(key, randomBytes(Cipher.NONCE), text));
 
+const bytesOf = (message: string): Uint8Array | undefined =>
+  Result.getOrUndefined(Base64.decodeLenient(message));
+
 /** The text of an envelope, or `undefined` when it was not sealed with this key. */
 export const open = (key: Key, message: string): string | undefined => {
-  const bytes = Result.getOrUndefined(Base64.decodeLenient(message));
+  const bytes = bytesOf(message);
   if (bytes === undefined || bytes[0] !== SHARED) return undefined;
   if (bytes.length < 1 + Cipher.NONCE + Cipher.TAG) return undefined;
   const text = Cipher.open(
@@ -46,6 +49,7 @@ export const open = (key: Key, message: string): string | undefined => {
 
 /**
  * What tells an envelope from every other: the tag it ends with, which is of its key, its `iv`
- * and its text. A message that is published again is the same text, and has the same mark.
+ * and its text. It is taken from the bytes, since the same ones can be written as another text.
  */
-export const markOf = (message: string): string => message.slice(-24);
+export const markOf = (message: string): string =>
+  Base64.encode(bytesOf(message)?.subarray(-Cipher.TAG) ?? new Uint8Array());

@@ -9,14 +9,16 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect, Redacted } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { bytes32 } from "../protocol/hex.ts";
+import { shown } from "../protocol/store.ts";
 import { RelayError } from "./errors.ts";
+import { alone } from "./locks.ts";
 import * as Token from "./token.ts";
 
-const failed = (cause: unknown) =>
+const failed = (cause: KeyValueStore.KeyValueStoreError | string) =>
   new RelayError({
     reason: "Storage",
     message: "The KeyValueStore could not keep the identity this program has at the relay",
-    cause,
+    cause: typeof cause === "string" ? cause : shown(cause),
   });
 
 export interface Identity {
@@ -39,8 +41,11 @@ export const make = (
     let known: Identity | undefined;
     const kept = Effect.map(store.get(name), (text) => bytes32(text ?? ""));
     const drawn = Effect.gen(function* () {
+      // another tab may have drawn it while this one waited
+      const other = yield* kept;
+      if (other !== undefined) return other;
       yield* store.set(name, bytesToHex(randomBytes(32)));
-      // Read back: of two tabs that open together, both take the one that was written last.
+      // read back: under an identity that is not kept, no session would hear anything later
       const bytes = yield* kept;
       return bytes ?? (yield* failed("The store did not give back what was written to it"));
     });
@@ -48,7 +53,11 @@ export const make = (
       known !== undefined
         ? Effect.succeed(known)
         : kept.pipe(
-            Effect.flatMap((bytes) => (bytes === undefined ? drawn : Effect.succeed(bytes))),
+            Effect.flatMap((bytes) =>
+              bytes === undefined
+                ? Effect.scoped(Effect.andThen(alone(name), drawn))
+                : Effect.succeed(bytes),
+            ),
             Effect.map((bytes) => (known = identityOf(bytes))),
             Effect.catchTag("KeyValueStoreError", (cause) => Effect.fail(failed(cause))),
           ),

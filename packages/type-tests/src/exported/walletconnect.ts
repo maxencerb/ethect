@@ -18,7 +18,7 @@ export const signer = Effect.map(session, (session) => session.signer);
 
 export const sessions = WalletConnect.sessions;
 export const changes = Stream.map(WalletConnect.changes, ([latest]) => latest);
-export const code = WalletConnect.pairing;
+export const code = WalletConnect.code;
 
 export class NoWallet extends WalletConnect.Error {}
 export const connecting = <const Chains extends WalletConnect.ConnectOptions["chains"]>(

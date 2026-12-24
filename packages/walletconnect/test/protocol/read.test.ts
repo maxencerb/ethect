@@ -32,11 +32,23 @@ describe("what the other side says of itself", () => {
       "vbscript:msgbox(1)",
       "blob:https://example.com/1",
       "file:///etc/hosts",
+      "about:blank",
+      "view-source:https://example.com",
+      "intent://example.com#Intent;scheme=http;end",
       "example-wallet",
       "",
       7,
     ]) {
       assert.isUndefined(redirectOf({ native: address, universal: address }), String(address));
+    }
+  });
+
+  it("has the address of a site, or none", () => {
+    const urlOf = (url: unknown) => Read.metadata({ url }).url;
+    assert.strictEqual(urlOf("https://wallet.example/a"), "https://wallet.example/a");
+    assert.strictEqual(urlOf("http://localhost:3000"), "http://localhost:3000");
+    for (const url of ["javascript:alert(1)", "example-wallet://", "wallet.example", "", 7]) {
+      assert.strictEqual(urlOf(url), "", String(url));
     }
   });
 });

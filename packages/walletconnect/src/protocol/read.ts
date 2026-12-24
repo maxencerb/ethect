@@ -4,7 +4,7 @@
  * absent, and one nobody knows is ignored. What cannot be done without is checked by whoever
  * needs it.
  */
-import { Predicate } from "effect";
+import { Predicate, Result } from "effect";
 import type { Metadata } from "./metadata.ts";
 
 type Fields = { readonly [key: string]: unknown };
@@ -22,20 +22,39 @@ export const texts = (value: unknown): ReadonlyArray<string> =>
 export const count = (value: unknown): number | undefined =>
   Predicate.isNumber(value) && Number.isSafeInteger(value) ? value : undefined;
 
-/** What a browser runs, or opens as a page of this one, in place of an app. */
-const NOT_AN_APP = new Set(["javascript:", "data:", "vbscript:", "blob:", "file:"]);
+/** What a browser runs, or opens itself, in place of the app of a wallet. */
+const NOT_AN_APP = new Set([
+  "about:",
+  "blob:",
+  "data:",
+  "file:",
+  "intent:",
+  "javascript:",
+  "vbscript:",
+  "view-source:",
+]);
 
-/**
- * Whether an address the other side gave can be put in a link. Nobody has checked it, and in a link
- * of the page `javascript:…` is a script of the page.
- */
-const opensAnApp = (address: unknown): address is string => {
+/** The scheme of an address, or `undefined` when it is none. */
+const schemeOf = (address: unknown): string | undefined => {
   try {
-    return Predicate.isString(address) && !NOT_AN_APP.has(new URL(address).protocol);
+    return Predicate.isString(address) ? new URL(address).protocol : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
+
+/**
+ * Whether an address the other side gave opens an app when it is put in a link. Nobody has checked
+ * it, and in a link of the page `javascript:…` is a script of the page.
+ */
+const opensAnApp = (address: unknown): address is string => {
+  const scheme = schemeOf(address);
+  return scheme !== undefined && !NOT_AN_APP.has(scheme);
+};
+
+/** The address of a site, and no other: a page puts it in a link. */
+const site = (address: unknown): string =>
+  /^https?:$/.test(schemeOf(address) ?? "") ? text(address) : "";
 
 export const metadata = (value: unknown): Metadata => {
   const { name, description, url, icons, redirect } = fields(value);
@@ -47,7 +66,7 @@ export const metadata = (value: unknown): Metadata => {
   return {
     name: text(name),
     description: text(description),
-    url: text(url),
+    url: site(url),
     icons: texts(icons),
     ...(Object.keys(opens).length === 0 ? {} : { redirect: opens }),
   };
@@ -60,4 +79,19 @@ export const json = (value: string): unknown => {
   } catch {
     return undefined;
   }
+};
+
+/**
+ * What an answer says, or `undefined` when it is none. A result that is there goes first: an answer
+ * may have `"error": null` beside it, and a hash read as a refusal has a person pay twice.
+ */
+export const outcomeOf = <E>(
+  answer: Fields,
+  refused: (error: unknown) => E,
+): Result.Result<unknown, E> | undefined => {
+  const { error, result } = answer;
+  if ((result ?? undefined) !== undefined) return Result.succeed(result);
+  if ((error ?? undefined) !== undefined) return Result.fail(refused(error));
+  if ("result" in answer) return Result.succeed(result);
+  return "error" in answer ? Result.fail(refused(error)) : undefined;
 };

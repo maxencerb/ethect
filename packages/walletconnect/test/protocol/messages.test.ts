@@ -43,6 +43,29 @@ describe("messages", () => {
     assert.isUndefined(Messages.read("{"));
   });
 
+  it("reads the result of an answer that has an error beside it: the wallet did it", () => {
+    const outcome = (answer: object) => {
+      const message = read({ id: 1, jsonrpc: "2.0", ...answer });
+      assert(message?._tag === "Answer");
+      return Result.isSuccess(message.outcome) ? message.outcome.success : "refused";
+    };
+    assert.strictEqual(outcome({ result: "0xabc", error: null }), "0xabc");
+    assert.strictEqual(outcome({ result: "0xabc", error: {} }), "0xabc");
+    assert.strictEqual(outcome({ result: null, error: { code: 5000 } }), "refused");
+    assert.isNull(outcome({ result: null, error: null }));
+    assert.strictEqual(outcome({ error: null }), "refused");
+  });
+
+  it("puts a message among the others by its id, when that is a whole number", () => {
+    assert.strictEqual(Messages.orderOf(1_798_069_190_024_123), 1_798_069_190_024_123);
+    assert.strictEqual(Messages.orderOf("17"), 17);
+    for (const id of ["a-uuid", "", "1e400", 1.5, "1798069190024123456789"]) {
+      assert.isUndefined(Messages.orderOf(id), String(id));
+    }
+    // JSON has no such number: nobody could be answered under it
+    assert.isUndefined(Messages.read('{"id":1e400,"method":"wc_sessionUpdate"}'));
+  });
+
   it("answers `null` for a result that is undefined: without a result it would be no answer", () => {
     const text = Messages.answer(1, Result.succeed(undefined));
     assert.deepStrictEqual(JSON.parse(text!), { jsonrpc: "2.0", id: 1, result: null });

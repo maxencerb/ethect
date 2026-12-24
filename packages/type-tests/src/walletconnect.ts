@@ -72,7 +72,7 @@ expectType<
 WalletConnect.connect({ chains: [] });
 expectType<
   Same<
-    typeof WalletConnect.pairing,
+    typeof WalletConnect.code,
     Stream.Stream<WalletConnect.Code | undefined, never, WalletConnect.WalletConnect>
   >
 >();
@@ -92,6 +92,11 @@ export const outcome = connect.pipe(
     RelayError: ({ reason }) => Effect.succeed(reason),
   }),
 );
+
+// what went wrong inside a request, read from the failure of a signer
+declare const failed: Signer.Error;
+expectType<Same<ReturnType<typeof WalletConnect.reasonOf>, string | undefined>>();
+export const reason = WalletConnect.reasonOf(failed);
 
 // --- as a wallet of the list ---------------------------------------------------
 
@@ -131,6 +136,7 @@ export const silent = Layer.succeed(Relay.Relay)({
   id: Effect.succeed("silent"),
   publish: () => Effect.void,
   subscribe: () => Effect.void,
+  refresh: () => Effect.void,
 });
 expectType<
   Same<

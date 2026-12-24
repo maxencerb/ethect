@@ -7,6 +7,7 @@
  * change(session, to)    what one side changed: written, then told to who renders it
  * end(session)           forgotten, and no longer listened to. The other side is told within
  *                        five seconds, or else the next time this program starts
+ * leave(room)            the same, for a room the other side has a session in, and this one has none
  *
  * at the start           every session that was kept is listened to again, for as long as it takes
  * at its expiry          a session ends by itself, on each side
@@ -14,6 +15,8 @@
  * wc_sessionExtend       it lasts seven more days
  * wc_sessionPing         answered
  * ```
+ *
+ * Once the layer is closed, a session is asked nothing more: it is there for the next start.
  */
 import {
   Clock,
@@ -22,7 +25,6 @@ import {
   Exit,
   Fiber,
   Result,
-  Schedule,
   Schema,
   Scope,
   Semaphore,
@@ -31,8 +33,9 @@ import {
 } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { RelayError } from "../relay/errors.ts";
+import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
-import type { Channel, Room } from "./channel.ts";
+import type { AskOptions, Channel, Room } from "./channel.ts";
 import { WalletConnectError } from "./errors.ts";
 import * as Messages from "./messages.ts";
 import { Metadata } from "./metadata.ts";
@@ -40,13 +43,10 @@ import { Grant } from "./namespaces.ts";
 import * as Read from "./read.ts";
 import * as Store from "./store.ts";
 
-/** A key: text in a store, and `Redacted` as soon as it is read. */
-const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
-
 /** What both sides keep of a session. */
 export const fields = {
   topic: Schema.String,
-  key: Key,
+  key: Store.Key,
   /** The identity at the relay it was made under: under another one, it hears nothing. */
   relay: Schema.String,
   peer: Metadata,
@@ -55,13 +55,19 @@ export const fields = {
   expiry: Schema.Int,
   /** Milliseconds since 1970: the latest is the first of the list. */
   since: Schema.Int,
+  /** The id of the last message of the other side that was applied, by what it changed. */
+  applied: Schema.Record(Schema.String, Schema.Number),
 };
 
 const Kept = Schema.Struct(fields);
 export type Kept = typeof Kept.Type;
 
+/** Whether a message comes after the last one of its kind, by the ids of both. */
+export const isLate = ({ applied }: Pick<Kept, "applied">, kind: string, order: number): boolean =>
+  order <= (applied[kind] ?? 0);
+
 /** A session that is over, whose other side was not told yet. */
-const Leaving = Schema.Struct({ key: Key, until: Schema.Int });
+const Leaving = Schema.Struct({ key: Store.Key, until: Schema.Int });
 
 export interface Session<A> extends Room {
   /** Open for as long as its topic is listened to. */
@@ -77,18 +83,24 @@ export interface Session<A> extends Room {
 export interface Sessions<A> {
   /** Those of the store, read again: another tab may have made one, or ended one. */
   readonly all: Effect.Effect<ReadonlyArray<Session<A>>, WalletConnectError>;
+  /** Those of the last time the store was read, and what happened since. */
+  readonly known: () => ReadonlyArray<Session<A>>;
+  /** What is kept of a session, or why nothing more can be asked of it. */
+  readonly current: (session: Session<A>) => Effect.Effect<A, WalletConnectError>;
   /** Once at first, then each time one is made, changed or ended. */
   readonly changes: Stream.Stream<unknown>;
   readonly join: (room: Room) => Effect.Effect<Session<A>, RelayError>;
   readonly keep: (session: Session<A>, record: A) => Effect.Effect<void, WalletConnectError>;
   readonly change: (session: Session<A>, to: (now: A) => A) => Effect.Effect<void>;
   readonly end: (session: Session<A>) => Effect.Effect<void>;
+  /** Tells the other side that nobody is there, within five seconds or at the next start. */
+  readonly leave: (room: Room) => Effect.Effect<void>;
   /** Asks the other side. What it gives waits for the answer. */
   readonly ask: (
     session: Session<A>,
     method: string,
     params: object,
-    ttl?: number,
+    options?: AskOptions,
   ) => Effect.Effect<
     Effect.Effect<unknown, Messages.Refusal>,
     RelayError | WalletConnectError | Messages.Refusal
@@ -103,10 +115,14 @@ export interface Sessions<A> {
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Between two attempts to listen: a relay that is away for long is asked less, once a minute at least. */
-const pauses = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("1 minute")]);
-
 const disconnected = { code: 6000, message: "User disconnected." };
+
+/** Why nothing can be asked of a session of a layer that is closed. */
+export const closed = new WalletConnectError({
+  reason: "Closed",
+  message:
+    "This WalletConnect layer is closed: use the session inside the program the layer is given to, or keep the layer open with a ManagedRuntime",
+});
 
 export const make = <A extends Kept>(options: {
   readonly channel: Channel;
@@ -131,6 +147,7 @@ export const make = <A extends Kept>(options: {
     const version = yield* SubscriptionRef.make(0);
     const told = SubscriptionRef.update(version, (count) => count + 1);
     const recordOf = (session: Session<A>) => SubscriptionRef.getUnsafe(session.record);
+    const isClosed = () => scope.state._tag === "Closed";
 
     /** Something that went wrong where nobody waits: it is said, and the program goes on. */
     const noted = <E extends { readonly message: string }>(work: Effect.Effect<void, E>) =>
@@ -163,14 +180,21 @@ export const make = <A extends Kept>(options: {
         Effect.catch((error) => Effect.logDebug(`Not told yet: ${error.message}`)),
       );
 
-    const end = Effect.fnUntraced(function* (session: Session<A>) {
-      if (gone.has(session.topic)) return;
-      const { topic, key } = session;
+    /** `forgetting` runs once it is written that the other side is to be told, and before it is. */
+    const leave = Effect.fnUntraced(function* (
+      { key, topic }: Room,
+      forgetting: Effect.Effect<void> = Effect.void,
+    ) {
       yield* noted(leaving.set(topic, { key, until: (yield* Clock.currentTimeMillis) + DAY }));
-      yield* forget(session);
+      yield* forgetting;
       const saying = yield* Effect.forkIn(farewell({ topic, key }), scope);
       yield* Effect.timeoutOption(Fiber.await(saying), "5 seconds");
     }, Effect.uninterruptible);
+
+    const end = (session: Session<A>) =>
+      Effect.suspend(() =>
+        gone.has(session.topic) ? Effect.void : leave(session, forget(session)),
+      );
 
     // --- what the other side says --------------------------------------------------------------
 
@@ -182,12 +206,18 @@ export const make = <A extends Kept>(options: {
       yield* SubscriptionRef.set(session.record, after);
       options.changed(session, before, after);
       yield* told;
-      // what is written is the record as it is by then: of two changes, the last one stays
-      const write = Effect.suspend(() => {
+      // What is written is the record as it is by then: of two changes, the last one stays. One
+      // that is no longer there was removed by another tab: written again, it would come back.
+      const write = Effect.gen(function* () {
+        const kept = yield* records.has(session.topic);
         const now = recordOf(session);
-        return now === undefined ? Effect.void : records.set(session.topic, now);
+        if (kept && now !== undefined) yield* records.set(session.topic, now);
+        return kept;
       });
-      yield* noted(session.writing.withPermit(write));
+      const kept = yield* session.writing
+        .withPermit(write)
+        .pipe(Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), true)));
+      if (!kept) yield* forget(session);
     });
 
     const reply: Sessions<A>["reply"] = (session, request, outcome) =>
@@ -201,13 +231,23 @@ export const make = <A extends Kept>(options: {
           return forget(session);
         case "wc_sessionExtend":
           return Effect.gen(function* () {
+            const order = Messages.orderOf(request.id);
+            if (order === undefined) {
+              return yield* reply(session, request, Result.fail(Messages.unordered.extend));
+            }
             const latest = (yield* seconds) + Messages.SESSION_TTL;
             // the specification has the new expiry in it, and the SDK leaves each side to count
             const asked = Read.count(Read.fields(request.params)["expiry"]) ?? latest;
-            yield* change(session, (now) => ({
-              ...now,
-              expiry: Math.max(now.expiry, Math.min(asked, latest)),
-            }));
+            // one that was applied is given again by a relay, and answered again
+            yield* change(session, (now) =>
+              isLate(now, "extend", order)
+                ? now
+                : {
+                    ...now,
+                    expiry: Math.max(now.expiry, Math.min(asked, latest)),
+                    applied: { ...now.applied, extend: order },
+                  },
+            );
             yield* reply(session, request, Result.succeed(true));
           });
         default:
@@ -291,14 +331,26 @@ export const make = <A extends Kept>(options: {
       );
     });
 
+    const listed = () =>
+      [...known.values()].sort(
+        (one, other) => (recordOf(other)?.since ?? 0) - (recordOf(one)?.since ?? 0),
+      );
+
     const all = Effect.gen(function* () {
+      if (isClosed()) return yield* closed;
       const names = new Set(yield* records.names);
       for (const session of known.values()) {
         if (!names.has(session.topic)) yield* forget(session);
       }
+      const left = new Set(yield* leaving.names);
       let found = false;
       for (const name of names) {
         if (known.has(name) || gone.has(name)) continue;
+        // Over, and written again by a tab that did not know it yet.
+        if (left.has(name)) {
+          yield* records.remove(name);
+          continue;
+        }
         const record = yield* records.get(name);
         if (record === undefined) continue;
         if (record.expiry <= (yield* seconds)) yield* records.remove(name);
@@ -308,10 +360,20 @@ export const make = <A extends Kept>(options: {
         }
       }
       if (found) yield* told;
-      return [...known.values()].sort(
-        (one, other) => (recordOf(other)?.since ?? 0) - (recordOf(one)?.since ?? 0),
-      );
+      return listed();
     }).pipe(Effect.uninterruptible, Semaphore.withPermit(reading));
+
+    const current = Effect.fnUntraced(function* (session: Session<A>) {
+      if (isClosed()) return yield* closed;
+      const record = recordOf(session);
+      if (record === undefined || record.expiry <= (yield* seconds)) {
+        return yield* new WalletConnectError({
+          reason: "Ended",
+          message: "This WalletConnect session is over: connect again",
+        });
+      }
+      return record;
+    });
 
     yield* Effect.gen(function* () {
       yield* noted(Effect.asVoid(all));
@@ -329,20 +391,17 @@ export const make = <A extends Kept>(options: {
 
     return {
       all,
+      known: listed,
+      current,
       changes: SubscriptionRef.changes(version),
       join,
       keep,
       change,
       end,
+      leave: (room) => leave(room),
       reply,
-      ask: Effect.fnUntraced(function* (session, method, params, ttl) {
-        const record = recordOf(session);
-        if (record === undefined || record.expiry <= (yield* seconds)) {
-          return yield* new WalletConnectError({
-            reason: "Ended",
-            message: "This WalletConnect session is over: connect again",
-          });
-        }
+      ask: Effect.fnUntraced(function* (session, method, params, options) {
+        const record = yield* current(session);
         if ((yield* relay.id) !== record.relay) {
           return yield* new WalletConnectError({
             reason: "Ended",
@@ -351,7 +410,7 @@ export const make = <A extends Kept>(options: {
           });
         }
         yield* Effect.suspend(() => Deferred.await(session.heard));
-        return yield* channel.ask(session, method, params, ttl);
+        return yield* channel.ask(session, method, params, options);
       }),
     };
   });

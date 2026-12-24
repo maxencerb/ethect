@@ -10,8 +10,10 @@
  *                   no account on a chain that was asked: refused, and `Unsupported`
  *                 the wallet refuses → `SignerRejected`
  *                 no answer in five minutes → `NoAnswer`
- *                 interrupted, or closed by the person → the keys are forgotten. A wallet that had
- *                   approved is told that it is over
+ * given up        interrupted, or closed by the person. The code is still listened to until its five
+ *                 minutes are over: a wallet that approves it is told that nobody is there
+ * the next start  a code of a page that was closed goes on: on a phone, the browser closes the page
+ *                 while the person is in the wallet. The session that comes is one of `sessions`
  * the wallet      wc_sessionUpdate, wc_sessionEvent: see `record.ts`
  * ```
  */
@@ -20,8 +22,8 @@ import {
   Deferred,
   Effect,
   Exit,
-  Fiber,
   Result,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -37,8 +39,11 @@ import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import * as Sessions from "../protocol/sessions.ts";
+import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
-import type { RelayError } from "../relay/errors.ts";
+import { RelayError } from "../relay/errors.ts";
+import { alone } from "../relay/locks.ts";
+import { pauses } from "../relay/pauses.ts";
 import { Relay } from "../relay/service.ts";
 import * as Record from "./record.ts";
 import type { Code, ConnectOptions, Pairing, Session, WalletConnect } from "./service.ts";
@@ -65,11 +70,39 @@ const EVENTS: ReadonlyArray<string> = ["chainChanged", "accountsChanged"];
 
 /** How long a wallet that approved has to say what it approved. */
 const SETTLING = "1 minute";
+/** How long the relay has to take a proposal: the person looks at a page that shows no code yet. */
+const PROPOSING = "10 seconds";
+
+/** What a code that waits for a wallet is listened to with. */
+const Waiting = Schema.Struct({
+  /** The pairing's key, which the code has in it, and the secret this side answers the wallet's with. */
+  key: Store.Key,
+  secret: Store.Key,
+  /** The identity at the relay it was made under. */
+  relay: Schema.String,
+  /** The id of the proposal. */
+  proposal: Schema.Int,
+  /** Seconds since 1970. */
+  expiry: Schema.Int,
+  chains: Schema.Array(Schema.Int),
+});
+type Waiting = typeof Waiting.Type;
 
 type Kept = Sessions.Session<Record.Record>;
 type Failure = InstanceType<typeof Signer.Rejected> | WalletConnectError | RelayError;
+/** What a connection comes to. The person, or the page, may end it before the wallet does. */
+type Outcome = Deferred.Deferred<Session, Failure>;
 
 const unsupported = (message: string) => new WalletConnectError({ reason: "Unsupported", message });
+
+/**
+ * What a wallet that approved a code that was given up is answered: its session is refused, and it
+ * forgets it.
+ */
+const gone = new Messages.Refusal({
+  code: 7000,
+  message: "The app gave up this connection before it was approved",
+});
 
 /** The wallet's no to a proposal: the person's, or its own. */
 const refusal = ({ code, message }: Messages.Refusal): Failure =>
@@ -94,7 +127,8 @@ export const make = ({
     const scope = yield* Effect.scope;
     const context = yield* Effect.context<never>();
     const channel = yield* Channel.make(relay);
-    const pairing = yield* SubscriptionRef.make<Code | undefined>(undefined);
+    const codes = Store.collection(store, "walletconnect/app/code/", Waiting);
+    const shown = yield* SubscriptionRef.make<Code | undefined>(undefined);
 
     /** What waits for the wallet to say what it approved, by the topic of the session. */
     const settling = new Map<
@@ -115,12 +149,16 @@ export const make = ({
               : sessions.reply(session, request, Result.succeed(true));
           case "wc_sessionUpdate": {
             if (record === undefined) return Effect.void;
+            const order = Messages.orderOf(request.id);
+            if (order === undefined) {
+              return sessions.reply(session, request, Result.fail(Messages.unordered.update));
+            }
             // An answer to what is already applied: the wallet did not hear the first one.
-            if (record.applied["update"] === Number(request.id)) {
+            if (record.applied["update"] === order) {
               return sessions.reply(session, request, Result.succeed(true));
             }
             const grants = Namespaces.read(params["namespaces"]);
-            const why = Record.isLate(record, "update", request.id)
+            const why = Sessions.isLate(record, "update", order)
               ? { code: 1003, message: "Invalid update request: a later one was applied." }
               : grants.length === 0
                 ? { code: 5103, message: "Unsupported accounts: none is on an eip155 chain." }
@@ -129,7 +167,7 @@ export const make = ({
               return sessions.reply(session, request, Result.fail(new Messages.Refusal(why)));
             }
             return Effect.andThen(
-              sessions.change(session, Record.updated(request.id, grants)),
+              sessions.change(session, Record.updated(order, grants)),
               sessions.reply(session, request, Result.succeed(true)),
             );
           }
@@ -172,65 +210,81 @@ export const make = ({
       lives.set(session, live);
       return live.session;
     };
-    const list = Effect.map(sessions.all, (all) =>
+    const listed = (all: ReadonlyArray<Kept>) =>
       all.flatMap((session) =>
         SubscriptionRef.getUnsafe(session.record) === undefined ? [] : [seen(session)],
-      ),
-    );
+      );
+    const list = Effect.map(sessions.all, listed);
+
+    // --- the wallet's answer to a code --------------------------------------------------------
+
+    /** What the wallet approved, kept as a session, or why there is none. */
+    const settled = Effect.fnUntraced(function* (
+      session: Kept,
+      params: unknown,
+      { chains: asked, relay }: Waiting,
+    ) {
+      const { controller, expiry, namespaces, scopedProperties, sessionProperties } =
+        Read.fields(params);
+      const since = yield* Clock.currentTimeMillis;
+      const now = Math.floor(since / 1000);
+      const grants = Namespaces.read(namespaces);
+      const chains = Namespaces.chainsOf(grants);
+      const chainId = asked.find((chain) => chains.includes(chain));
+      if (chainId === undefined) {
+        return yield* new Messages.Refusal({
+          code: 5100,
+          message: `The wallet approved no account on a chain the app asked for: it asked for ${asked.join(", ")}, and got ${chains.length === 0 ? "none" : chains.join(", ")}`,
+        });
+      }
+      const latest = now + Messages.SESSION_TTL;
+      const lasts = Math.min(Read.count(expiry) ?? latest, latest);
+      if (lasts <= now) {
+        return yield* new Messages.Refusal({
+          code: 1005,
+          message: "The wallet approved a session that is over already: its clock may be wrong",
+        });
+      }
+      yield* sessions.keep(session, {
+        topic: session.topic,
+        key: session.key,
+        relay,
+        peer: Read.metadata(Read.fields(controller)["metadata"]),
+        grants,
+        expiry: lasts,
+        since,
+        chainId,
+        selected: [],
+        properties: Read.fields(sessionProperties),
+        scoped: Read.fields(scopedProperties),
+        applied: {},
+      });
+    });
 
     /** The wallet approved: its message on the topic the two sides now share says what. */
     const settle = Effect.fnUntraced(function* (
       room: Channel.Room,
-      asked: ReadonlyArray<number>,
-      made: { session?: Kept },
+      waiting: Waiting,
+      outcome: Outcome,
     ) {
-      const settled = yield* Deferred.make<Session, Failure>();
-      const id = yield* relay.id;
+      const over = yield* Deferred.make<Session, Failure>();
       settling.set(room.topic, (session, request) =>
         Effect.gen(function* () {
-          const { controller, expiry, namespaces, scopedProperties, sessionProperties } =
-            Read.fields(request.params);
-          const now = yield* Clock.currentTimeMillis;
-          const grants = Namespaces.read(namespaces);
-          const chains = Namespaces.chainsOf(grants);
-          const chainId = asked.find((chain) => chains.includes(chain));
-          if (chainId === undefined) {
-            const error = unsupported(
-              `The wallet approved no account on a chain the app asked for: it asked for ${asked.join(", ")}, and got ${chains.length === 0 ? "none" : chains.join(", ")}`,
-            );
-            const { message } = error;
-            yield* sessions.reply(
-              session,
-              request,
-              Result.fail(new Messages.Refusal({ code: 5100, message })),
-            );
-            return yield* Effect.fail(error);
-          }
-          const lasts = Math.floor(now / 1000) + Messages.SESSION_TTL;
-          yield* sessions.keep(session, {
-            topic: room.topic,
-            key: room.key,
-            relay: id,
-            peer: Read.metadata(Read.fields(controller)["metadata"]),
-            grants,
-            expiry: Read.count(expiry) ?? lasts,
-            since: now,
-            chainId,
-            selected: [],
-            properties: Read.fields(sessionProperties),
-            scoped: Read.fields(scopedProperties),
-            applied: {},
-          });
+          if (Deferred.isDoneUnsafe(outcome)) return yield* gone;
+          yield* settled(session, request.params, waiting);
           yield* sessions.reply(session, request, Result.succeed(true));
           return seen(session);
         }).pipe(
+          Effect.tapErrorTag("Refusal", (error) =>
+            sessions.reply(session, request, Result.fail(error)),
+          ),
+          Effect.catchTag("Refusal", ({ message }) => Effect.fail(unsupported(message))),
           Effect.exit,
-          Effect.flatMap((exit) => Deferred.done(settled, exit)),
+          Effect.flatMap((exit) => Deferred.done(over, exit)),
         ),
       );
       const session = yield* sessions.join(room);
-      made.session = session;
-      return yield* Effect.timeoutOrElse(Deferred.await(settled), {
+      const made = yield* Effect.timeoutOrElse(Deferred.await(over), {
         duration: SETTLING,
         orElse: () =>
           Effect.fail(
@@ -239,113 +293,222 @@ export const make = ({
               message: "The wallet approved, and did not say what: show a new code",
             }),
           ),
-      });
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.andThen(Deferred.fail(outcome, error), sessions.end(session)),
+        ),
+      );
+      // given up while it was being kept
+      if (!(yield* Deferred.succeed(outcome, made))) yield* sessions.end(session);
     });
+
+    /**
+     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to the
+     * proposal: a code that was given up is waited for all the same, to tell a wallet that comes.
+     */
+    const follow = (
+      waiting: Waiting,
+      answer: Effect.Effect<unknown, Messages.Refusal>,
+      outcome: Outcome,
+    ) =>
+      Effect.gen(function* () {
+        const result = yield* Effect.mapError(answer, (error) =>
+          error === Channel.late
+            ? new WalletConnectError({
+                reason: "NoAnswer",
+                message: "No wallet approved in the five minutes this code lasts: show a new one",
+              })
+            : refusal(error),
+        );
+        const theirs = bytes32(Read.text(Read.fields(result)["responderPublicKey"]));
+        const key = theirs === undefined ? undefined : Keys.agree(waiting.secret, theirs);
+        if (key === undefined) {
+          return yield* unsupported("The wallet approved without giving a public key to agree on");
+        }
+        const room: Channel.Room = { topic: Keys.topicOf(key), key };
+        // it was kept before the page was closed, and is listened to as any other
+        if (sessions.known().some(({ topic }) => topic === room.topic)) return;
+        yield* settle(room, waiting, outcome).pipe(
+          // The wallet takes a session that failed here for a good one: it is told.
+          Effect.tapErrorTag("RelayError", (error) =>
+            Effect.andThen(Deferred.fail(outcome, error), sessions.leave(room)),
+          ),
+          Effect.ensuring(Effect.sync(() => settling.delete(room.topic))),
+        );
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.andThen(Effect.logDebug(error.message), Deferred.fail(outcome, error)),
+        ),
+      );
+
+    const pairedAt = ({ key }: Waiting): Channel.Room => ({ topic: Keys.topicOf(key), key });
+
+    /** Listens where the wallet answers a code, until the scope closes. */
+    const listen = (waiting: Waiting) => {
+      const room = pairedAt(waiting);
+      return channel.listen(
+        room,
+        (request) => {
+          // Told that the pairing is over, and nothing else is for an app to answer here.
+          if (request.method !== "wc_pairingPing") return Effect.void;
+          return Effect.ignore(channel.answer(room, request, Result.succeed(true)));
+        },
+        waiting.proposal,
+      );
+    };
+
+    const lockOf = (topic: string) => `walletconnect/app/code/${topic}`;
+
+    // --- a code -------------------------------------------------------------------------------
 
     const connect = (
       options: ConnectOptions,
     ): Effect.Effect<Pairing, WalletConnectError | RelayError> =>
       Effect.gen(function* () {
-        const chains = options.chains.map(({ id }) => id);
-        const key = yield* Keys.random;
-        const own = yield* Keys.pair;
-        const room: Channel.Room = { topic: Keys.topicOf(key), key };
+        if (scope.state._tag === "Closed") return yield* Sessions.closed;
         const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-        const expiry = now + Messages.PROPOSAL_TTL;
+        const secret = yield* Keys.random;
+        const waiting: Waiting = {
+          key: yield* Keys.random,
+          secret,
+          relay: yield* relay.id,
+          proposal: yield* channel.nextId,
+          expiry: now + Messages.PROPOSAL_TTL,
+          chains: options.chains.map(({ id }) => id),
+        };
+        const { key, expiry } = waiting;
+        const room = pairedAt(waiting);
         const code = yield* Scope.fork(scope);
         const { answer } = yield* Effect.gen(function* () {
-          yield* channel
-            .listen(room, (request) => {
-              // Told that the pairing is over, and nothing else is for an app to answer here.
-              if (request.method !== "wc_pairingPing") return Effect.void;
-              return Effect.ignore(channel.answer(room, request, Result.succeed(true)));
-            })
-            .pipe(Scope.provide(code));
-          const answer = yield* channel.ask(room, "wc_sessionPropose", {
-            // Deprecated, and always empty: a wallet says what it can do, and the app reads it.
-            requiredNamespaces: {},
-            optionalNamespaces: Namespaces.proposed(chains, options.methods ?? METHODS, EVENTS),
-            relays: [{ protocol: "irn" }],
-            proposer: { publicKey: own.public, metadata },
-            expiryTimestamp: expiry,
-            pairingTopic: room.topic,
-            ...(options.sessionProperties === undefined
-              ? {}
-              : { sessionProperties: options.sessionProperties }),
-            ...(options.scopedProperties === undefined
-              ? {}
-              : { scopedProperties: options.scopedProperties }),
-          });
+          yield* listen(waiting);
+          const answer = yield* channel.ask(
+            room,
+            "wc_sessionPropose",
+            {
+              // Deprecated, and always empty: a wallet says what it can do, and the app reads it.
+              requiredNamespaces: {},
+              optionalNamespaces: Namespaces.proposed(
+                waiting.chains,
+                options.methods ?? METHODS,
+                EVENTS,
+              ),
+              relays: [{ protocol: "irn" }],
+              proposer: { publicKey: Keys.pairOf(secret).public, metadata },
+              expiryTimestamp: expiry,
+              pairingTopic: room.topic,
+              ...(options.sessionProperties === undefined
+                ? {}
+                : { sessionProperties: options.sessionProperties }),
+              ...(options.scopedProperties === undefined
+                ? {}
+                : { scopedProperties: options.scopedProperties }),
+            },
+            { id: waiting.proposal },
+          );
+          // Before the code is shown: from then on a wallet may answer, and this page be closed.
+          yield* alone(lockOf(room.topic));
+          yield* Effect.catch(codes.set(room.topic, waiting), ({ message }) =>
+            Effect.logWarning(message),
+          );
           return { answer };
         }).pipe(
+          Scope.provide(code),
+          Effect.timeoutOrElse({
+            duration: PROPOSING,
+            orElse: () =>
+              Effect.fail(
+                new RelayError({
+                  reason: "Unreachable",
+                  message:
+                    "The relay did not take the proposal in 10 seconds: no code can be shown. The network may be away",
+                }),
+              ),
+          }),
           Effect.catchTag("Refusal", ({ message }) => Effect.fail(unsupported(message))),
           Effect.onError((cause) => Scope.close(code, Exit.failCause(cause))),
         );
 
-        const closed = yield* Deferred.make<never, Failure>();
-        const uri = Uri.write({ topic: room.topic, key, expiry });
-        const shown: Code = {
-          uri,
-          cancel: Effect.asVoid(
-            Deferred.fail(
-              closed,
-              new Signer.Rejected({ message: "The code was closed before a wallet approved" }),
-            ),
-          ),
-        };
-        const hidden = SubscriptionRef.update(pairing, (now) => (now === shown ? undefined : now));
-        const made: { session?: Kept } = {};
-        const topic: { of?: string } = {};
-        yield* SubscriptionRef.set(pairing, shown);
-
-        const approved = Effect.gen(function* () {
-          const result = yield* answer.pipe(
-            Effect.mapError(refusal),
-            Effect.timeoutOrElse({
-              duration: Messages.PROPOSAL_TTL * 1000,
-              orElse: () =>
-                Effect.fail(
-                  new WalletConnectError({
-                    reason: "NoAnswer",
-                    message:
-                      "No wallet approved in the five minutes this code lasts: show a new one",
-                  }),
-                ),
-            }),
+        const outcome: Outcome = yield* Deferred.make<Session, Failure>();
+        const hidden = SubscriptionRef.update(shown, (now) => (now === current ? undefined : now));
+        const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
+        const giveUp = (message: string) =>
+          Effect.flatMap(Deferred.fail(outcome, new Signer.Rejected({ message })), (first) =>
+            first ? ended : Effect.void,
           );
-          yield* hidden;
-          const theirs = bytes32(Read.text(Read.fields(result)["responderPublicKey"]));
-          if (theirs === undefined) {
-            return yield* unsupported("The wallet approved without giving its public key");
-          }
-          const shared = Keys.agree(own.secret, theirs);
-          topic.of = Keys.topicOf(shared);
-          return yield* settle({ topic: topic.of, key: shared }, chains, made);
-        });
-        const waiting = yield* Effect.raceFirst(approved, Deferred.await(closed)).pipe(
+        const uri = Uri.write({ topic: room.topic, key, expiry });
+        const current: Code = {
+          uri,
+          cancel: giveUp("The code was closed before a wallet approved"),
+        };
+        yield* SubscriptionRef.set(shown, current);
+        // its time is over, though the relay may still be asked for an answer that came before
+        yield* Effect.sleep(Messages.PROPOSAL_TTL * 1000).pipe(
+          Effect.andThen(hidden),
+          Effect.forkIn(code),
+        );
+        yield* follow(
+          waiting,
+          Effect.tap(answer, () => hidden),
+          outcome,
+        ).pipe(
           Effect.onExit((exit) =>
-            Effect.gen(function* () {
-              yield* hidden;
-              if (topic.of !== undefined) settling.delete(topic.of);
-              yield* Scope.close(code, Exit.void);
-              // The wallet takes a session that failed here for a good one: it is told.
-              if (Exit.isFailure(exit) && made.session !== undefined) {
-                yield* Effect.forkIn(sessions.end(made.session), scope);
-              }
-            }),
+            Exit.isSuccess(exit)
+              ? ended
+              : // The layer is closed: the next start goes on with the code, and nobody waits here.
+                Effect.andThen(Deferred.fail(outcome, Sessions.closed), hidden),
           ),
+          Effect.ensuring(Scope.close(code, Exit.void)),
           Effect.forkIn(scope),
         );
-        return {
-          uri,
-          approval: Effect.onInterrupt(Fiber.join(waiting), () => Fiber.interrupt(waiting)),
-        };
+        // Several may wait for it. The code is given up once the last one of them is gone.
+        const approval = yield* Effect.cached(
+          Effect.onInterrupt(Deferred.await(outcome), () =>
+            giveUp("The app gave up the connection"),
+          ),
+        );
+        return { uri, approval };
       });
+
+    /** A code of a page that is closed: nobody waits for it here, and the session is there. */
+    const resume = Effect.fnUntraced(function* (topic: string) {
+      // the tab that shows the code has it for as long as it is there
+      yield* alone(lockOf(topic));
+      const waiting = yield* codes.get(topic);
+      if (waiting === undefined) return;
+      const until = waiting.expiry * 1000;
+      if (until > (yield* Clock.currentTimeMillis) && waiting.relay === (yield* relay.id)) {
+        yield* listen(waiting).pipe(Effect.retry(pauses));
+        const answer = channel.expect(
+          pairedAt(waiting),
+          waiting.proposal,
+          until,
+          Messages.PROPOSAL_TTL,
+        );
+        yield* follow(waiting, answer, yield* Deferred.make<Session, Failure>());
+      }
+      yield* codes.remove(topic);
+    }, Effect.scoped);
+
+    yield* codes.names.pipe(
+      Effect.flatMap((topics) =>
+        Effect.forEach(
+          topics,
+          (topic) => Effect.catch(resume(topic), ({ message }) => Effect.logDebug(message)),
+          { concurrency: "unbounded", discard: true },
+        ),
+      ),
+      Effect.catch(({ message }) => Effect.logDebug(message)),
+      Effect.forkScoped,
+    );
 
     return {
       connect,
       sessions: list,
-      changes: Stream.mapEffect(sessions.changes, () => list),
-      pairing: Stream.changes(SubscriptionRef.changes(pairing)),
+      changes: Stream.mapEffect(sessions.changes, () =>
+        Effect.catch(list, (error) =>
+          Effect.as(Effect.logWarning(error.message, error), listed(sessions.known())),
+        ),
+      ),
+      code: Stream.changes(SubscriptionRef.changes(shown)),
     };
   });

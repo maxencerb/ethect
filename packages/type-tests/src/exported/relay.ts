@@ -2,7 +2,10 @@
 import { Relay } from "@ethect/walletconnect/relay";
 import { Effect, type Layer } from "effect";
 
-export const socket = Relay.webSocket({ url: "wss://relay.example" });
+export const socket = Relay.webSocket({
+  url: "wss://relay.example",
+  requestTimeout: "30 seconds",
+});
 export const reown = Relay.reown({ projectId: "abc" });
 export const memory = Relay.memory;
 export const tabs = Relay.acrossTabs(socket);

@@ -2,10 +2,11 @@
  * WalletConnect as one wallet of a list, for `Connection` to connect as any other:
  *
  * ```text
- * eth_requestAccounts   the session there is. With none, a code: `pairing` has it, for the page to
+ * eth_requestAccounts   the session there is. With none, a code: `code` has it, for the page to
  *                       show, and the request waits for the wallet that scans it
  * eth_accounts          the session there is, those of earlier visits included. With none, no account
  * anything else         the session's
+ * cancel                the code is given up: another wallet was picked. The sessions stay
  * disconnect            the code is given up, if one is shown. Every session of the app ends, and the
  *                       wallets are told
  * ```
@@ -13,7 +14,7 @@
 import { Cause, Effect, Exit, Fiber, Layer, Stream } from "effect";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import * as Wallets from "@ethect/core/Wallets";
-import { codes, listeners, ProviderError } from "./provider.ts";
+import { answering, codes, failure, listeners, ProviderError } from "./provider.ts";
 import { type ConnectOptions, type Session, WalletConnect } from "./service.ts";
 
 /** The events of a session, which the wallet of the list says in its place. */
@@ -38,9 +39,6 @@ const make = (options: ConnectOptions) =>
       for (const [event, listener] of says) used?.on(event, listener);
     };
 
-    const failed = ({ message }: { readonly message: string }) =>
-      new ProviderError(codes.internal, message);
-
     const kept = service.sessions.pipe(
       Effect.map((sessions) => {
         const [latest] = sessions;
@@ -48,7 +46,7 @@ const make = (options: ConnectOptions) =>
         use(next);
         return next;
       }),
-      Effect.mapError(failed),
+      Effect.mapError((error) => failure(error)),
     );
 
     const pair = Effect.gen(function* () {
@@ -58,7 +56,7 @@ const make = (options: ConnectOptions) =>
       Effect.mapError((error) =>
         error._tag === "SignerRejected"
           ? new ProviderError(codes.rejected, error.message)
-          : failed(error),
+          : failure(error),
       ),
     );
 
@@ -81,12 +79,8 @@ const make = (options: ConnectOptions) =>
       pairing === undefined ? Effect.void : Fiber.interrupt(pairing),
     );
 
-    const answer = (request: {
-      readonly method: string;
-      readonly params?: unknown;
-    }): Effect.Effect<unknown, unknown> =>
+    const answer = (method: string, params: unknown): Effect.Effect<unknown, unknown> =>
       Effect.gen(function* () {
-        const { method } = request;
         if ((yield* kept) === undefined) {
           if (method === "eth_accounts") return [];
           if (method === "eth_chainId") return `0x${options.chains[0].id.toString(16)}`;
@@ -102,17 +96,13 @@ const make = (options: ConnectOptions) =>
         }
         const session = used!;
         return yield* Effect.tryPromise({
-          try: () => session.request(request),
+          try: () => session.request({ method, params }),
           catch: (error) => error,
         });
       });
 
     const provider: Eip1193.Provider = {
-      request: (request) =>
-        Effect.runPromiseExitWith(context)(answer(request)).then((exit) => {
-          if (Exit.isSuccess(exit)) return exit.value;
-          throw Cause.squash(exit.cause);
-        }),
+      request: answering(context, answer),
       on,
       removeListener,
     };
@@ -121,6 +111,7 @@ const make = (options: ConnectOptions) =>
       id: "walletConnect",
       name: "WalletConnect",
       provider: Effect.succeed(provider),
+      cancel: unpaired,
       disconnect: unpaired.pipe(
         Effect.andThen(service.sessions),
         Effect.flatMap((sessions) =>
@@ -138,7 +129,7 @@ const make = (options: ConnectOptions) =>
 /**
  * WalletConnect as a wallet of the list, beside those of the browser:
  * `Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] }))`. While it
- * connects, the code to show is in `WalletConnect.pairing`.
+ * connects, the code to show is in `WalletConnect.code`.
  */
 export const wallets = (
   options: ConnectOptions,

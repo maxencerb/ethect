@@ -105,7 +105,7 @@ export const scan = (
     const params = Read.fields(request.params) as { readonly [key: string]: any };
     const own = yield* Keys.pair;
     const theirs = Read.text(Read.fields(params["proposer"])["publicKey"]);
-    const shared = Keys.agree(own.secret, yield* Effect.sync(() => bytesOf(theirs)));
+    const shared = Keys.agree(own.secret, yield* Effect.sync(() => bytesOf(theirs)))!;
     const room: Channel.Room = { topic: Keys.topicOf(shared), key: shared };
     const accept = channel.answer(
       pairing,

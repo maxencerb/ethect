@@ -21,6 +21,7 @@ export { WalletConnectError as Error } from "../protocol/errors.ts";
 export type { Metadata } from "../protocol/metadata.ts";
 export type { Account } from "../protocol/namespaces.ts";
 export { link } from "./link.ts";
+export { reasonOf } from "./provider.ts";
 export { WalletConnect } from "./service.ts";
 export { wallets } from "./wallets.ts";
 
@@ -34,7 +35,10 @@ export interface Approved {
   readonly expiresAt: DateTime.Utc;
 }
 
-/** What an app asks a wallet for. The wallet has to approve none of it, and may approve more. */
+/**
+ * What an app asks a wallet for. The wallet has to approve none of it, and may approve more: other
+ * chains, other methods, and it may add to them later. `Session.get` is what it approved.
+ */
 export interface ConnectOptions {
   /** The session starts on the first one the wallet approves. */
   readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
@@ -50,7 +54,10 @@ export interface ConnectOptions {
 export interface Pairing {
   /** What the person scans, or opens on a phone. Good for five minutes, and for one wallet. */
   readonly uri: string;
-  /** Interrupted, the code is given up: a wallet that scans it later finds nobody. */
+  /**
+   * Interrupted, the code is given up, and a wallet that approves it is told so. Of several who wait
+   * for it, the last one gives it up.
+   */
   readonly approval: Effect.Effect<Session, Signer.Rejected | WalletConnectError | RelayError>;
 }
 
@@ -90,19 +97,20 @@ export const sessions: Effect.Effect<
   WalletConnect
 > = WalletConnect.use((service) => service.sessions);
 
-/** The same list, and again each time a session is made, changed or ended. */
-export const changes: Stream.Stream<
-  ReadonlyArray<Session>,
-  WalletConnectError,
-  WalletConnect
-> = Stream.unwrap(WalletConnect.useSync((service) => service.changes));
+/**
+ * The same list, and again each time a session is made, changed or ended. A store that cannot be read
+ * is logged, and the sessions this program knows are given.
+ */
+export const changes: Stream.Stream<ReadonlyArray<Session>, never, WalletConnect> = Stream.unwrap(
+  WalletConnect.useSync((service) => service.changes),
+);
 
 /**
  * The code that waits for a wallet, and `undefined` once it is no longer needed. For a page that
  * connects through `Connection`, and has to show the code of whoever asked.
  */
-export const pairing: Stream.Stream<Code | undefined, never, WalletConnect> = Stream.unwrap(
-  WalletConnect.useSync((service) => service.pairing),
+export const code: Stream.Stream<Code | undefined, never, WalletConnect> = Stream.unwrap(
+  WalletConnect.useSync((service) => service.code),
 );
 
 /** WalletConnect on the relay in context, with the sessions in the `KeyValueStore` in context. */

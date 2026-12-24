@@ -3,7 +3,7 @@
  * them. `reown` is the one every wallet is on, `webSocket` any other, and `memory` one in this
  * process.
  */
-import { type Duration, Effect, Layer, Option, type Redacted } from "effect";
+import { type Duration, Effect, Layer, Option, type Redacted, Scope } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import { make as inMemory } from "./memory.ts";
@@ -40,8 +40,11 @@ export interface Options {
   readonly url: string | Redacted.Redacted<string>;
   /** Sent when the socket opens, for a relay that asks for one. */
   readonly projectId?: string;
-  /** How long a call waits for the relay before it fails with `Unreachable`. Default 30 seconds. */
-  readonly patience?: Duration.Input;
+  /**
+   * How long a call waits for the relay before it fails with `Unreachable`, with nothing sent.
+   * Default 30 seconds. A message that went out is waited for longer: for as long as it is good.
+   */
+  readonly requestTimeout?: Duration.Input;
 }
 
 /** The layer over a WebSocket, with the name its identity is kept under. */
@@ -80,13 +83,28 @@ export const acrossTabs = <E, R>(relay: Layer.Layer<Relay, E, R>): Layer.Layer<R
   Layer.effect(Relay)(
     Effect.gen(function* () {
       const own = yield* Relay;
-      // Its identity is what the tabs have in common. One that cannot be read fails each call.
-      const id = yield* Effect.option(own.id);
+      const scope = yield* Effect.scope;
       const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
-      if (Option.isNone(id) || locks === undefined || globalThis.BroadcastChannel === undefined) {
-        return own;
-      }
-      const name = `walletconnect/relay/${id.value}`;
-      return yield* overTabs(own, { locks, name, channel: new BroadcastChannel(name) });
+      if (locks === undefined || globalThis.BroadcastChannel === undefined) return own;
+      const joined = Effect.gen(function* () {
+        // Its identity is what the tabs have in common. One that cannot be read fails each call.
+        const id = yield* Effect.option(own.id);
+        if (Option.isNone(id)) return own;
+        // The number is of what the tabs say to each other: those of another version of this page
+        // are left alone.
+        const name = `walletconnect/relay/1/${id.value}`;
+        return yield* overTabs(own, { locks, name, channel: new BroadcastChannel(name) });
+      });
+      // At the first call: a visit that connects nothing draws no identity, and joins no tab.
+      const all = yield* Effect.cached(
+        Effect.uninterruptible(Effect.provideService(joined, Scope.Scope, scope)),
+      );
+      return {
+        id: own.id,
+        publish: (message) => Effect.flatMap(all, ({ publish }) => publish(message)),
+        subscribe: (topic, receive) =>
+          Effect.flatMap(all, ({ subscribe }) => subscribe(topic, receive)),
+        refresh: (topic) => Effect.flatMap(all, ({ refresh }) => refresh(topic)),
+      };
     }),
   ).pipe(Layer.provide(relay));

@@ -47,6 +47,39 @@ const listening = (relay: Relay.Relay["Service"], name = topic) =>
 
 const message = (text: string): Relay.Outgoing => ({ topic, message: text, tag: 1108, ttl: 300 });
 
+/** What the tabs of an app go by, for their lock and for their channel. */
+const nameOf = (id: string) => `walletconnect/relay/1/${id}`;
+
+/** Lets the time of a test pass a second at a time, and the messages between tabs with it. */
+const pass = (seconds: number) =>
+  Effect.forEach(
+    Array.from({ length: seconds }),
+    () =>
+      Effect.andThen(
+        TestClock.adjust("1 second"),
+        Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1))),
+      ),
+    { discard: true },
+  );
+
+/** A tab that holds the lock, and that the phone stopped: it answers nothing. */
+const stopped = (id: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const lost = { yes: false };
+      navigator.locks
+        .request(nameOf(id), () => held)
+        .then(
+          () => {},
+          () => (lost.yes = true),
+        );
+      return { lost, release: () => release() };
+    }),
+    ({ release }) => Effect.sync(release),
+  );
+
 /** Two tabs of an app, the first of which has the socket, and a wallet with a relay of its own. */
 const opened = Effect.gen(function* () {
   const live = yield* LiveRelay.make;
@@ -129,7 +162,7 @@ describe("two tabs of an app", () => {
       const { first, live, second, wallet } = yield* opened;
       yield* listening(first.relay, "0b".repeat(32));
       // it asked for the topic, and then neither reads nor says that it leaves
-      const killed = new BroadcastChannel(`walletconnect/relay/${yield* first.relay.id}`);
+      const killed = new BroadcastChannel(nameOf(yield* first.relay.id));
       const ask = { _tag: "Follow", topic };
       killed.postMessage({ _tag: "Ask", from: "killed", call: 1, ask });
       killed.close();
@@ -151,22 +184,7 @@ describe("two tabs of an app", () => {
       yield* second.relay.publish(message("zero"));
       yield* second.close;
       // a tab that is stopped holds the lock, and answers nothing
-      const name = `walletconnect/relay/${yield* wallet.relay.id}`;
-      const taken = yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          let release = () => {};
-          const held = new Promise<void>((resolve) => (release = resolve));
-          const lost = { yes: false };
-          navigator.locks
-            .request(name, () => held)
-            .then(
-              () => {},
-              () => (lost.yes = true),
-            );
-          return { lost, release: () => release() };
-        }),
-        ({ release }) => Effect.sync(release),
-      );
+      const taken = yield* stopped(yield* wallet.relay.id);
       const third = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(wallet.relay)));
       const publishing = yield* Effect.forkChild(third.relay.publish(message("one")));
       yield* pause;
@@ -175,6 +193,146 @@ describe("two tabs of an app", () => {
       yield* until(() => publishing.pollUnsafe() !== undefined);
       yield* Fiber.join(publishing);
       assert.isTrue(taken.lost.yes);
+    }),
+  );
+
+  it.effect("a tab that listens and asks nothing finds out that the first one is stopped", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const wallet = yield* tab(over(live, yield* store));
+      const own = yield* tab(over(live, yield* store));
+      const id = yield* own.relay.id;
+      // a first tab that does what it is asked, and then is stopped
+      const { lost } = yield* stopped(id);
+      const first = new BroadcastChannel(nameOf(id));
+      first.onmessage = ({ data }) => {
+        if (data._tag !== "Ask") return;
+        for (const _tag of ["Heard", "Done"]) {
+          first.postMessage({ _tag, to: data.from, call: data.call });
+        }
+      };
+      const second = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(own.relay)));
+      const heard = yield* listening(second.relay);
+      first.close();
+      yield* wallet.relay.publish(message("one"));
+      yield* pass(15);
+      assert.deepStrictEqual([lost.yes, heard], [false, []]);
+      yield* pass(10);
+      yield* until(() => heard.length > 0);
+      assert.isTrue(lost.yes);
+    }),
+  );
+
+  it.effect("a tab that asks again while it waits has one thing done", () =>
+    Effect.gen(function* () {
+      const { live, second } = yield* opened;
+      live.unanswered.add("irn_publish");
+      const publishing = yield* Effect.forkChild(second.relay.publish(message("one")));
+      yield* until(() => live.asked("irn_publish").length === 1);
+      // it asked three times by then
+      yield* pass(8);
+      assert.strictEqual(live.asked("irn_publish").length, 1);
+      live.unanswered.clear();
+      live.drop();
+      yield* pass(2);
+      yield* Fiber.join(publishing);
+    }),
+  );
+
+  it.effect("what a tab that is closed may have sent is not said to be lost by the next", () =>
+    Effect.gen(function* () {
+      const { first, live, second } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      live.unanswered.add("irn_publish");
+      const publishing = yield* Effect.forkChild(Effect.exit(second.relay.publish(message("pay"))));
+      yield* until(() => live.asked("irn_publish").length === 1);
+      live.unanswered.clear();
+      live.unreachable = true;
+      yield* first.close;
+      // the next one reaches no relay for longer than a call waits
+      yield* pass(45);
+      assert.isUndefined(publishing.pollUnsafe());
+      live.unreachable = false;
+      yield* pass(10);
+      assert.isTrue(Exit.isSuccess(yield* Fiber.join(publishing)));
+      // while one that no tab was on is lost for certain
+      live.unreachable = true;
+      live.drop();
+      const failing = yield* Effect.forkChild(Effect.flip(second.relay.publish(message("next"))));
+      yield* pass(35);
+      assert.strictEqual((yield* Fiber.join(failing)).reason, "Unreachable");
+    }),
+  );
+
+  it.effect("a word nobody knows stops nothing", () =>
+    Effect.gen(function* () {
+      const { first, second, wallet } = yield* opened;
+      const heard = yield* listening(first.relay);
+      const channel = new BroadcastChannel(nameOf(yield* first.relay.id));
+      for (const word of [{ _tag: "Hello" }, { _tag: "Message" }, { _tag: "Ask" }, null, 7]) {
+        channel.postMessage(word);
+      }
+      yield* pause;
+      yield* wallet.relay.publish(message("one"));
+      // it may come twice: it is said again to a tab that asks for its topic
+      yield* until(() => heard.length > 0);
+      yield* second.relay.publish(message("two"));
+      channel.close();
+    }),
+  );
+
+  it.effect("a tab that is closed says so to who waits, and to every call after", () =>
+    Effect.gen(function* () {
+      const { live, second } = yield* opened;
+      live.unanswered.add("irn_publish");
+      const sent = yield* Effect.forkChild(Effect.flip(second.relay.publish(message("one"))));
+      yield* until(() => live.asked("irn_publish").length === 1);
+      yield* second.close;
+      assert.strictEqual((yield* Fiber.join(sent)).reason, "Unconfirmed");
+      assert.strictEqual(
+        (yield* Effect.flip(second.relay.publish(message("two")))).reason,
+        "Closed",
+      );
+      assert.strictEqual((yield* Effect.flip(second.relay.refresh(topic))).reason, "Closed");
+    }),
+  );
+
+  it.effect("a visit that connects nothing writes nothing, opens nothing and asks nothing", () =>
+    Effect.gen(function* () {
+      const { kept, live, first } = yield* opened;
+      const service = yield* start(first.relay, kept);
+      assert.deepStrictEqual(yield* service.sessions, []);
+      yield* pass(60);
+      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+      assert.strictEqual(live.dialed.length, 0);
+      const { held } = yield* Effect.promise(() => navigator.locks.query());
+      assert.deepStrictEqual(
+        held!.filter(({ name }) => name!.startsWith("walletconnect/")),
+        [],
+      );
+    }),
+  );
+
+  it.effect("two tabs that open at the same instant are one client, however slow the store", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const kept = yield* store;
+      let waits = 0;
+      const slow: KeyValueStore.KeyValueStore = {
+        ...kept,
+        get: (name: string) =>
+          Effect.andThen(Effect.sleep(`${(waits++ * 7) % 5} millis`), kept.get(name)),
+        set: (name, value) =>
+          Effect.andThen(Effect.sleep(`${(waits++ * 3) % 7} millis`), kept.set(name, value)),
+      };
+      const one = yield* tab(over(live, slow));
+      const other = yield* tab(over(live, slow));
+      const both = yield* Effect.forkChild(
+        Effect.all([one.relay.id, other.relay.id], { concurrency: "unbounded" }),
+      );
+      yield* pass(2);
+      const [first, second] = yield* Fiber.join(both);
+      assert.strictEqual(first, second);
     }),
   );
 

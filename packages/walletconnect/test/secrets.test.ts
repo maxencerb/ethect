@@ -9,7 +9,7 @@ import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 import { Relay } from "../src/relay.ts";
 import { chains, start, store } from "./harness/app.ts";
-import { requested } from "./harness/ask.ts";
+import { memory, requested } from "./harness/ask.ts";
 import * as LiveRelay from "./harness/liveRelay.ts";
 import { approving, scan } from "./harness/wallet.ts";
 
@@ -117,6 +117,39 @@ describe("secrets", () => {
         yield* TestClock.adjust("5 seconds");
         note(session);
       }).pipe(Effect.withSpan("app"), Effect.provide(layer));
+
+      // a driver whose own failure holds what it was given to write
+      const written: Array<string> = [];
+      const leaking: KeyValueStore.KeyValueStore = {
+        ...(yield* store),
+        set: (name, value) =>
+          Effect.suspend(() => {
+            written.push(String(value));
+            const cause = new Error(`INSERT INTO kept VALUES ('${name}', '${String(value)}')`);
+            const method = "set";
+            return Effect.fail(
+              new KeyValueStore.KeyValueStoreError({ method, message: "no", cause }),
+            );
+          }),
+      };
+      yield* Effect.gen(function* () {
+        const relay = yield* memory;
+        const service = yield* start(relay, leaking);
+        const { approval, uri } = yield* service.connect({ chains });
+        yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+        note(yield* Effect.exit(approval));
+        const failing = yield* start(yield* relayOf(leaking), leaking);
+        note(yield* Effect.exit(failing.connect({ chains })));
+      }).pipe(Effect.provide(layer));
+      for (const text of written) {
+        // the identity, or the keys of a record: its topic is public
+        const [, only] = /^([0-9a-f]{64})$/.exec(text) ?? [];
+        const keys = [...text.matchAll(/"(?:key|secret)":"([0-9a-f]{64})"/g)].map(
+          ([, key]) => key!,
+        );
+        secrets.push(...(only === undefined ? keys : [only]));
+      }
+      assert.isAbove(secrets.length, 7);
 
       for (const span of spans) note(span);
       assert.isNotEmpty(spans);

@@ -5,16 +5,23 @@
  * ```text
  * listen(topic, key, receive)     every request of the other side goes to `receive`, one at a time
  * ask(topic, key, method, …)      sealed and published. What it gives is the wait for the answer
- * tell(topic, key, method, …)     the same, for a message nobody answers
+ * expect(topic, id)               the same wait, for a question asked before this program started,
+ *                                 whose id `listen` was given
+ * tell(topic, key, method, …)     the same as `ask`, for a message nobody answers
  * answer(topic, key, request, …)  the answer to a request, on the topic it came by
  * ```
+ *
+ * A question that went out counts as asked, whether the relay says that it has it or not: the other
+ * side may have it, and its answer is what tells. Once its time is over, the relay is asked for
+ * what it kept, for a program that was away finds the time over before it heard anything.
  *
  * A message is read once, though a relay may give it twice, and a side does not read its own. An
  * answer counts on the topic of its question only. What cannot be opened or read is dropped: it
  * was not sealed by the other side.
  */
-import { Deferred, Effect, Exit, Result, type Scope } from "effect";
+import { Clock, Deferred, Effect, Exit, Result, type Scope } from "effect";
 import type { RelayError } from "../relay/errors.ts";
+import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
 import * as Envelope from "./envelope.ts";
 import * as Ids from "./ids.ts";
@@ -28,17 +35,33 @@ export interface Room {
 }
 
 export interface Channel {
+  /** An id for a question, for whoever has to know it before it is asked. */
+  readonly nextId: Effect.Effect<number>;
+  /** `expected` is the id of a question that was asked before: its answer may be the first to come. */
   readonly listen: (
     room: Room,
     receive: (request: Messages.Request) => Effect.Effect<void>,
+    expected?: number,
   ) => Effect.Effect<void, RelayError, Scope.Scope>;
-  /** Done once the relay has the question. What it gives waits for the answer, for ever. */
+  /**
+   * Done once the relay has the question, or the other side answered it. What it gives waits for
+   * the answer: it fails with `late` when the question is over, and with `over` when the topic is
+   * no longer listened to. A failure of `ask` itself is of a question nobody got.
+   */
   readonly ask: (
     room: Room,
     method: string,
     params: object,
-    ttl?: number,
+    options?: AskOptions,
   ) => Effect.Effect<Effect.Effect<unknown, Messages.Refusal>, RelayError | Messages.Refusal>;
+  /** Waits for the answer to a question by its id, on a topic that is listened to. */
+  readonly expect: (
+    room: Room,
+    id: number,
+    /** When the question is over, in milliseconds since 1970, and how long it was good for. */
+    until: number,
+    ttl: number,
+  ) => Effect.Effect<unknown, Messages.Refusal>;
   readonly tell: (
     room: Room,
     method: string,
@@ -51,8 +74,16 @@ export interface Channel {
   ) => Effect.Effect<void, RelayError | Messages.Refusal>;
 }
 
+export interface AskOptions extends Partial<Pick<Messages.Posting, "ttl" | "prompt">> {
+  /** The id of the question. Default: one drawn now. */
+  readonly id?: number;
+}
+
 /** JSON-RPC's code for a question that cannot be understood. */
 const INVALID_PARAMS = -32602;
+
+/** How long a relay that was asked has to hand over what it kept. */
+const HANDING = "5 seconds";
 
 /** How many messages of a topic are remembered as read. */
 const REMEMBERED = 500;
@@ -67,6 +98,8 @@ interface Heard {
 
 /** What a question ends with when nobody listens for its answer any more. */
 export const over = new Messages.Refusal({ code: 6000, message: "The session is over" });
+/** What a question ends with when its time is over, and the relay has no answer to it. */
+export const late = new Messages.Refusal({ message: "The other side did not answer in time" });
 
 export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
   Effect.gen(function* () {
@@ -103,10 +136,47 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
         message: `${method} cannot be sent: it holds what JSON cannot write, such as a bigint. Write it as text`,
       });
 
+    /**
+     * The wait for the answer to a question. It is there before the question is out. On a topic
+     * nobody listens to, no answer can come.
+     */
+    const waiting = ({ topic }: Room, id: number) => {
+      const asked = topics.get(topic)?.asked;
+      if (asked === undefined) return undefined;
+      const answer = asked.get(String(id)) ?? Deferred.makeUnsafe<unknown, Messages.Refusal>();
+      asked.set(String(id), answer);
+      const forget = Effect.sync(() => asked.delete(String(id)));
+      return { answer: Deferred.await(answer), forget };
+    };
+
+    /**
+     * An answer, until its question is over. The relay keeps the answer for as long as it kept the
+     * question: that is how long it is asked for it, when it cannot be reached.
+     */
+    const inTime = (
+      topic: string,
+      answer: Effect.Effect<unknown, Messages.Refusal>,
+      until: number,
+      ttl: number,
+    ) => {
+      const ending = Effect.gen(function* () {
+        yield* Effect.sleep(Math.max(0, until - (yield* Clock.currentTimeMillis)));
+        yield* relay
+          .refresh(topic)
+          .pipe(Effect.retry(pauses), Effect.ignore, Effect.timeoutOption(ttl * 1000));
+        yield* Effect.sleep(HANDING);
+        return yield* late;
+      });
+      return Effect.raceFirst(answer, ending);
+    };
+
     return {
-      listen: (room, receive) =>
+      nextId,
+
+      listen: (room, receive, expected) =>
         Effect.gen(function* () {
           const heard: Heard = { marks: new Set(), asked: new Map() };
+          if (expected !== undefined) heard.asked.set(String(expected), Deferred.makeUnsafe());
           yield* Effect.acquireRelease(
             Effect.sync(() => topics.set(room.topic, heard)),
             () =>
@@ -139,22 +209,36 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
           );
         }),
 
-      ask: Effect.fnUntraced(function* (room, method, params, ttl) {
-        const id = yield* nextId;
+      ask: Effect.fnUntraced(function* (room, method, params, options = {}) {
+        const { id = yield* nextId, ...posted } = options;
         const text = Messages.request(id, method, params);
         if (text === undefined) return yield* unwritable(method);
-        const answer = Deferred.makeUnsafe<unknown, Messages.Refusal>();
-        const asked = topics.get(room.topic)?.asked;
-        // before it is published: the answer may come before the relay says it has the question
-        asked?.set(String(id), answer);
-        const forget = Effect.sync(() => asked?.delete(String(id)));
-        const posting = Messages.asking(method);
-        yield* publish(room, text, { ...posting, ttl: ttl ?? posting.ttl }).pipe(
+        const wait = waiting(room, id);
+        if (wait === undefined) return yield* over;
+        const { answer, forget } = wait;
+        const posting = { ...Messages.asking(method), ...posted };
+        const until = (yield* Clock.currentTimeMillis) + posting.ttl * 1000;
+        yield* publish(room, text, posting).pipe(
+          // It went out, and may have come: only the other side can say.
+          Effect.catchIf(
+            (error) => error._tag === "RelayError" && error.reason === "Unconfirmed",
+            () => Effect.void,
+          ),
+          // The answer may come before the relay says that it has the question, or in its place.
+          Effect.raceFirst(Effect.exit(answer)),
           Effect.onError(() => forget),
         );
         yield* logged("sent", room.topic, method);
-        return Effect.ensuring(Deferred.await(answer), forget);
+        return Effect.ensuring(inTime(room.topic, answer, until, posting.ttl), forget);
       }),
+
+      expect: (room, id, until, ttl) =>
+        Effect.suspend(() => {
+          const wait = waiting(room, id);
+          return wait === undefined
+            ? Effect.fail(over)
+            : Effect.ensuring(inTime(room.topic, wait.answer, until, ttl), wait.forget);
+        }),
 
       tell: Effect.fnUntraced(function* (room, method, params) {
         const text = Messages.request(yield* nextId, method, params);

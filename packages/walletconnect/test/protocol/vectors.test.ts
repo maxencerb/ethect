@@ -30,11 +30,26 @@ describe("keys", () => {
   });
 
   it("gives both sides one key, and one topic", () => {
-    const one = Keys.agree(secretA, bytes32(publicB)!);
-    const other = Keys.agree(secretB, bytes32(publicA)!);
+    const one = Keys.agree(secretA, bytes32(publicB)!)!;
+    const other = Keys.agree(secretB, bytes32(publicA)!)!;
     assert.strictEqual(hex(one), shared);
     assert.strictEqual(hex(other), shared);
     assert.strictEqual(Keys.topicOf(one), topic);
+  });
+
+  it("gives none for a public key that would have anybody know it", () => {
+    // the points of a small order on the curve (RFC 7748), as they are written: little-endian
+    for (const low of [
+      "00".repeat(32),
+      `01${"00".repeat(31)}`,
+      "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+      "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+      `ec${"ff".repeat(30)}7f`,
+      `ed${"ff".repeat(30)}7f`,
+      `ee${"ff".repeat(30)}7f`,
+    ]) {
+      assert.isUndefined(Keys.agree(secretA, bytes32(low)!), low);
+    }
   });
 });
 
@@ -71,7 +86,16 @@ describe("envelope", () => {
   it("tells two envelopes of one text apart, and one from itself never", () => {
     const again = Envelope.sealWith(key, new Uint8Array(12), text);
     assert.notStrictEqual(Envelope.markOf(again), Envelope.markOf(sealed));
-    assert.strictEqual(Envelope.markOf(sealed), Envelope.markOf(`${sealed}`));
+    // however a relay writes it: it would count twice
+    for (const written of [
+      `${sealed.slice(0, 20)}\n${sealed.slice(20)}`,
+      sealed.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""),
+    ]) {
+      const opened = Envelope.open(key, written);
+      if (opened !== undefined) {
+        assert.strictEqual(Envelope.markOf(written), Envelope.markOf(sealed));
+      }
+    }
   });
 });
 

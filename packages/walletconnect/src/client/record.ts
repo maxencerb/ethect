@@ -13,7 +13,7 @@
  */
 import { DateTime, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
-import type { Request } from "../protocol/messages.ts";
+import { orderOf, type Request } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import * as Sessions from "../protocol/sessions.ts";
@@ -33,24 +33,23 @@ export const Record = Schema.Struct({
   /** What the wallet says of itself, for all chains and by chain. */
   properties: Properties,
   scoped: Properties,
-  /** The id of the last message applied, by what it changed. */
-  applied: Schema.Record(Schema.String, Schema.Number),
 });
 export type Record = typeof Record.Type;
 
-/** The accounts on the chain the app is on, the one the wallet has selected first. */
+/**
+ * The accounts approved on the chain the app is on, the one the wallet has selected first. One it
+ * has selected may be approved on another chain alone: it is not of this list.
+ */
 export const accountsOf = ({
   chainId,
   grants,
   selected,
-}: Record): ReadonlyArray<Address.Address> => [
-  ...new Set([
-    ...selected,
-    ...Namespaces.accountsOf(grants).flatMap((account) =>
-      account.chainId === chainId ? [account.address] : [],
-    ),
-  ]),
-];
+}: Record): ReadonlyArray<Address.Address> => {
+  const approved = Namespaces.accountsOf(grants).flatMap((account) =>
+    account.chainId === chainId ? [account.address] : [],
+  );
+  return [...new Set([...selected.filter((address) => approved.includes(address)), ...approved])];
+};
 
 /** What the wallet approved, as `Session.get` gives it. */
 export const approvedOf = ({ expiry, grants }: Record): Approved => ({
@@ -68,20 +67,16 @@ export const movedTo =
       ? { ...record, chainId }
       : { ...record, awaited: chainId };
 
-/** Whether a message comes after the last one of its kind. */
-export const isLate = ({ applied }: Record, kind: string, id: Request["id"]): boolean =>
-  Number(id) <= (applied[kind] ?? 0);
-
-const applying = (record: Record, kind: string, id: Request["id"]): Record => ({
+const applying = (record: Record, kind: string, order: number): Record => ({
   ...record,
-  applied: { ...record.applied, [kind]: Number(id) },
+  applied: { ...record.applied, [kind]: order },
 });
 
 /** `wc_sessionUpdate`: what the wallet approves from now on, with one account or more. */
 export const updated =
-  (id: Request["id"], grants: ReadonlyArray<Namespaces.Grant>) =>
+  (order: number, grants: ReadonlyArray<Namespaces.Grant>) =>
   (before: Record): Record => {
-    const { awaited, ...record } = applying(before, "update", id);
+    const { awaited, ...record } = applying(before, "update", order);
     const chains = Namespaces.chainsOf(grants);
     const approved = new Set(Namespaces.accountsOf(grants).map(({ address }) => address));
     const chainId = [awaited, record.chainId].find(
@@ -100,17 +95,19 @@ export const updated =
 export const heard =
   (id: Request["id"], name: string, data: unknown, chain: unknown) =>
   (record: Record): Record => {
-    if (isLate(record, name, id)) return record;
+    const order = orderOf(id);
+    // with no place among the others, it may be an old one
+    if (order === undefined || Sessions.isLate(record, name, order)) return record;
     if (name === "chainChanged") {
       const chainId = Namespaces.chainOf(data) ?? Namespaces.chainOf(chain);
-      return chainId === undefined ? record : movedTo(chainId)(applying(record, name, id));
+      return chainId === undefined ? record : movedTo(chainId)(applying(record, name, order));
     }
     if (name === "accountsChanged") {
       const selected = (Array.isArray(data) ? data : []).flatMap(
         (account) => Namespaces.addressOf(account) ?? [],
       );
       // none is a wallet that is locked: the session is still there, and so are its accounts
-      return selected.length === 0 ? record : { ...applying(record, name, id), selected };
+      return selected.length === 0 ? record : { ...applying(record, name, order), selected };
     }
     return record;
   };

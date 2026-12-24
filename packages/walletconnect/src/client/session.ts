@@ -5,38 +5,43 @@
  * | -------------------------------------------- | -------------------------------------------- |
  * | `eth_accounts`, `eth_requestAccounts`        | the session: the accounts on its chain       |
  * | `eth_chainId`                                | the session                                  |
- * | `wallet_switchEthereumChain`                 | the session, for a chain that was approved   |
- * | `wallet_getCapabilities`                     | the session, when the wallet said it there   |
+ * | `wallet_switchEthereumChain`                 | the session                                  |
+ * | `wallet_getCapabilities`                     | the session, when the wallet said it there.  |
+ * |                                              | Else the wallet, once: its answer is kept    |
+ * | `wallet_getCallsStatus`                      | the wallet, once in 5 seconds for each batch |
  * | a method the wallet approved                 | the wallet, in 15 minutes at most            |
  *
  * | What stops a request                         | Code                                         |
  * | -------------------------------------------- | -------------------------------------------- |
  * | the person refused (5000 to 5003 of a wallet)| 4001                                         |
  * | the wallet did not approve the method        | 4200                                         |
- * | the wallet approved no account on the chain  | 4902                                         |
+ * | a switch to a chain that was not approved    | 4901                                         |
  * | the session is over, or the relay is away    | 4900                                         |
  * | the wallet did not answer in time            | -32603                                       |
  * | any other error of the wallet                | as it is                                     |
+ *
+ * A request that was sent and has no answer may have been done: what it fails with says so. Every
+ * other failure of ours is of a request nobody got.
  */
 import {
   Clock,
   type Context,
   DateTime,
+  Duration,
   Effect,
   Exit,
-  Cause,
-  Stream,
+  Result,
   SubscriptionRef,
 } from "effect";
 import * as Address from "@ethect/core/Address";
 import * as Signer from "@ethect/core/Signer";
-import type { WalletConnectError } from "../protocol/errors.ts";
+import * as Channel from "../protocol/channel.ts";
+import { WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import type * as Sessions from "../protocol/sessions.ts";
-import type { RelayError } from "../relay/errors.ts";
-import { codes, listeners, ProviderError } from "./provider.ts";
+import { answering, codes, failure, listeners, ProviderError } from "./provider.ts";
 import * as Record from "./record.ts";
 import type { Session } from "./service.ts";
 
@@ -66,13 +71,15 @@ const refused = (method: string) => (error: Messages.Refusal) =>
   new ProviderError(
     meaning(error.code),
     error.message === "" ? `The wallet refused ${method}, and did not say why` : error.message,
-    error.data,
+    { data: error.data },
   );
 
-const failed = (method: string) => (error: Messages.Refusal | WalletConnectError | RelayError) =>
-  error._tag === "Refusal"
-    ? refused(method)(error)
-    : new ProviderError(codes.disconnected, error.message);
+/**
+ * What only reads the wallet: nobody is asked, so the phone is not woken, and the relay keeps the
+ * question for the shortest time it takes.
+ */
+const READS = new Set(["wallet_getCallsStatus", "wallet_getCapabilities"]);
+const READ_TTL = 5 * 60;
 
 /** A text of JSON, or a number of it. */
 const TOKENS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
@@ -98,31 +105,50 @@ export const make = (
 ): Live => {
   const { emit, on, removeListener } = listeners();
 
-  const current = Effect.suspend(() => {
-    const record = SubscriptionRef.getUnsafe(live.record);
-    return record === undefined ? Effect.fail(over()) : Effect.succeed(record);
-  });
+  const current = Effect.mapError(sessions.current(live), (error) => failure(error));
+
+  /** The answer of a request that went out cannot come any more, or did not come in time. */
+  const unanswered = (method: string, minutes: number, error: Messages.Refusal) =>
+    Effect.gen(function* () {
+      if (error !== Channel.late && error !== Channel.over) return refused(method)(error);
+      const state = yield* Effect.result(sessions.current(live));
+      const why =
+        error === Channel.late
+          ? `The wallet did not answer ${method} in ${minutes} minutes`
+          : Result.isFailure(state) && state.failure.reason === "Closed"
+            ? `This WalletConnect layer was closed before the wallet answered ${method}. Keep it open with a ManagedRuntime`
+            : `The session ended before the wallet answered ${method}`;
+      return failure(
+        new WalletConnectError({
+          reason: "NoAnswer",
+          message: READS.has(method) ? why : `${why}. The wallet may have it: look in it first`,
+        }),
+        error === Channel.late ? codes.internal : codes.disconnected,
+      );
+    });
 
   /** Asks the wallet, on a chain, and waits for the person. */
   const ask = Effect.fnUntraced(function* (method: string, params: unknown, chainId: number) {
+    const ttl = READS.has(method) ? READ_TTL : Messages.REQUEST_TTL;
     const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-    const answer = yield* sessions.ask(live, "wc_sessionRequest", {
-      request: {
-        method,
-        params: readable(method, params),
-        expiryTimestamp: now + Messages.REQUEST_TTL,
-      },
-      chainId: Namespaces.nameOf(chainId),
-    });
-    return yield* Effect.timeoutOrElse(answer, {
-      duration: Messages.REQUEST_TTL * 1000,
-      orElse: () =>
-        Effect.fail(
-          new Messages.Refusal({
-            message: `The wallet did not answer ${method} in 15 minutes, and has dropped it: ask again`,
-          }),
+    const answer = yield* sessions
+      .ask(
+        live,
+        "wc_sessionRequest",
+        {
+          request: { method, params: readable(method, params), expiryTimestamp: now + ttl },
+          chainId: Namespaces.nameOf(chainId),
+        },
+        { ttl, prompt: !READS.has(method) },
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "Refusal" ? refused(method)(error) : failure(error),
         ),
-    });
+      );
+    return yield* Effect.catch(answer, (error) =>
+      Effect.flatMap(unanswered(method, ttl / 60, error), Effect.fail),
+    );
   });
 
   const forward = (method: string, params: unknown) =>
@@ -136,17 +162,24 @@ export const make = (
           ),
         );
       }
-      return yield* Effect.mapError(ask(method, params, chainId), failed(method));
+      return yield* ask(method, params, chainId);
     });
 
-  const isOn = (chainId: number) =>
-    SubscriptionRef.changes(live.record).pipe(
-      Stream.filter((record) => record === undefined || record.chainId === chainId),
-      Stream.runHead,
-      Effect.timeoutOption("5 seconds"),
-      Effect.andThen(current),
-      Effect.map((record) => record.chainId === chainId),
-    );
+  /** The questions that read, by what they ask: several who ask the same wait for one answer. */
+  const questions = new Map<string, Effect.Effect<unknown, ProviderError>>();
+
+  /** Asks once for all who ask the same, and again once `lasts` is over. */
+  const once = Effect.fnUntraced(function* (
+    method: string,
+    params: unknown,
+    lasts: (exit: Exit.Exit<unknown, ProviderError>) => Duration.Input,
+  ) {
+    const key = JSON.stringify([method, params]);
+    const asking = yield* Effect.cachedWithTTL(forward(method, params), lasts);
+    const question = questions.get(key) ?? asking;
+    questions.set(key, question);
+    return yield* question;
+  });
 
   const switchTo = Effect.fnUntraced(function* (params: unknown) {
     const [asked] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
@@ -159,32 +192,18 @@ export const make = (
         ),
       );
     }
-    const { chainId: now, grants } = yield* current;
-    if (Namespaces.chainsOf(grants).includes(chainId)) {
-      yield* sessions.change(live, Record.movedTo(chainId));
-      return null;
-    }
-    if (!Namespaces.allows(grants, now, "wallet_switchEthereumChain")) {
+    // The wallet is not asked: many take it, show nothing, and approve no account there. Core reads
+    // 4902 as a chain to offer to the wallet, and says so in place of these words: this is 4901.
+    if (!Namespaces.chainsOf((yield* current).grants).includes(chainId)) {
       return yield* Effect.fail(
         new ProviderError(
-          codes.unknownChain,
+          codes.chainDisconnected,
           `The wallet approved no account on chain ${chainId}. Connect again with this chain in \`chains\``,
         ),
       );
     }
-    yield* Effect.mapError(
-      ask("wallet_switchEthereumChain", params, now),
-      failed("wallet_switchEthereumChain"),
-    );
     yield* sessions.change(live, Record.movedTo(chainId));
-    // The wallet moved: it approves an account on that chain in a message of its own.
-    if (yield* isOn(chainId)) return null;
-    return yield* Effect.fail(
-      new ProviderError(
-        codes.internal,
-        `The wallet moved to chain ${chainId}, and approved no account on it. Connect again with this chain in \`chains\``,
-      ),
-    );
+    return null;
   });
 
   const capabilities = Effect.fnUntraced(function* (params: unknown) {
@@ -197,7 +216,9 @@ export const make = (
       return said === undefined ? [] : [[quantity(chainId), said] as const];
     });
     return known.length === 0
-      ? yield* forward("wallet_getCapabilities", params)
+      ? yield* once("wallet_getCapabilities", params, (exit) =>
+          Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+        )
       : Object.fromEntries(known);
   });
 
@@ -205,31 +226,21 @@ export const make = (
     switch (method) {
       case "eth_accounts":
       case "eth_requestAccounts":
-        return Effect.match(current, {
-          onFailure: () => [],
-          onSuccess: (record) => Record.accountsOf(record).map(Address.checksum),
-        });
+        return Effect.map(current, (record) => Record.accountsOf(record).map(Address.checksum));
       case "eth_chainId":
         return Effect.map(current, ({ chainId }) => quantity(chainId));
       case "wallet_switchEthereumChain":
         return switchTo(params);
       case "wallet_getCapabilities":
         return capabilities(params);
+      case "wallet_getCallsStatus":
+        return once(method, params, () => "5 seconds");
       default:
         return forward(method, params);
     }
   };
 
-  const provider = {
-    // A page gives up a request by not reading its answer: a wallet cannot be told to stop asking.
-    request: ({ method, params }: { readonly method: string; readonly params?: unknown }) =>
-      Effect.runPromiseExitWith(context)(answer(method, params)).then((exit) => {
-        if (Exit.isSuccess(exit)) return exit.value;
-        throw Cause.squash(exit.cause);
-      }),
-    on,
-    removeListener,
-  };
+  const provider = { request: answering(context, answer), on, removeListener };
 
   return {
     session: {
@@ -247,6 +258,8 @@ export const make = (
     },
     emit,
     changed: (before, after) => {
+      // what the wallet can do goes with what it approved
+      if (after?.grants !== before.grants) questions.clear();
       if (after === undefined) {
         emit("accountsChanged", []);
         return emit("disconnect", over());

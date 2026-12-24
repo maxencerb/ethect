@@ -62,8 +62,9 @@ class FakeSocket {
     const token = Result.getOrElse(Base64Url.decodeString(claims), () => "{}");
     this.client = Read.text(Read.fields(Read.json(token))["iss"]);
     queueMicrotask(() => {
-      if (this.readyState !== 0 || relay.unreachable) {
-        if (relay.unreachable) this.shut(1006, "");
+      const unreachable = relay.unreachable || relay.away.has(this.client);
+      if (this.readyState !== 0 || unreachable) {
+        if (unreachable) this.shut(1006, "");
         return;
       }
       this.readyState = 1;
@@ -85,7 +86,7 @@ class FakeSocket {
   }
 
   send(data: string): void {
-    if (this.readyState !== 1) return;
+    if (this.readyState !== 1 || this.#dead) return;
     queueMicrotask(() => this.#relay.hear(this, data));
   }
   say(frame: object): void {
@@ -94,6 +95,11 @@ class FakeSocket {
   }
   close(code = 1000): void {
     this.shut(code, "");
+  }
+  #dead = false;
+  die(): void {
+    this.#dead = true;
+    this.#relay.leave(this);
   }
   shut(code: number, reason: string): void {
     if (this.readyState === 3) return;
@@ -118,6 +124,10 @@ export class LiveRelay {
   unreachable = false;
   /** The sockets stay open, and nothing comes out of them. */
   silent = false;
+  /** The methods it does as it is asked, and says nothing of. */
+  readonly unanswered = new Set<string>();
+  /** What it says to a method in place of doing it. */
+  readonly saying = new Map<string, { readonly result: unknown } | { readonly error: object }>();
   readonly #topics = new Map<string, Topic>();
   readonly #now: () => number;
   #ids = 460_305_712_000_000;
@@ -137,6 +147,16 @@ export class LiveRelay {
   /** Closes every socket, as a network that is lost does. */
   drop(code = 1006): void {
     for (const socket of this.sockets) socket.shut(code, "");
+  }
+
+  /**
+   * The clients with no network: no socket of theirs opens, and one that was open is dead, and does
+   * not say so.
+   */
+  readonly away = new Set<string>();
+  lose(client: string): void {
+    this.away.add(client);
+    for (const socket of this.sockets) if (socket.client === client) socket.die();
   }
 
   /** What clients asked, method by method. */
@@ -172,7 +192,10 @@ export class LiveRelay {
         error: error(-32600, "Invalid request ID", "InvalidRequestId"),
       });
     }
+    const said = this.saying.get(method as string);
+    if (said !== undefined) return socket.say({ id, jsonrpc: "2.0", ...said });
     const outcome = this.#answer(socket, method as string, Read.fields(params));
+    if (this.unanswered.has(method as string)) return;
     if (outcome === undefined) {
       return socket.say({
         id: 0,

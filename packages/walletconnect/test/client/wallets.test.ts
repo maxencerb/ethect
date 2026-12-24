@@ -1,12 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { TestClock } from "effect/testing";
 import type * as Address from "@ethect/core/Address";
 import * as Connection from "@ethect/core/Connection";
+import type * as Eip1193 from "@ethect/core/Eip1193";
+import * as Signer from "@ethect/core/Signer";
 import * as Wallets from "@ethect/core/Wallets";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
-import { chains, metadata, store } from "../harness/app.ts";
+import { chains, metadata, optimism, store } from "../harness/app.ts";
 import { memory, requested } from "../harness/ask.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
@@ -27,7 +30,7 @@ const page = (
 const connect = Effect.flatMap(Wallets.get, ([wallet]) => Connection.connect(wallet!));
 
 /** The code that is shown, once there is one. */
-const code = WalletConnect.pairing.pipe(
+const code = WalletConnect.code.pipe(
   Stream.filter((code) => code !== undefined),
   Stream.runHead,
   Effect.map(Option.getOrThrow),
@@ -137,7 +140,7 @@ describe("WalletConnect as a wallet of the list", () => {
           const { uri } = yield* code;
 
           yield* Connection.disconnect;
-          const shown = yield* Stream.runHead(WalletConnect.pairing);
+          const shown = yield* Stream.runHead(WalletConnect.code);
           assert.isUndefined(Option.getOrThrow(shown));
           assert.strictEqual((yield* Fiber.join(asking)).code, 4001);
 
@@ -151,6 +154,85 @@ describe("WalletConnect as a wallet of the list", () => {
           assert.strictEqual((yield* WalletConnect.sessions).length, 1);
         }).pipe(Effect.provide(page(relay, yield* store)));
       }),
+  );
+
+  it.effect("gives up its code when another wallet is picked, and keeps its sessions", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const other: Wallets.Wallet = {
+        id: "other",
+        name: "Other",
+        provider: Effect.succeed({
+          request: ({ method }: { readonly method: string }) =>
+            Promise.resolve(method === "eth_chainId" ? "0x1" : [bob]),
+        } as Eip1193.Provider),
+      };
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(Effect.exit(connect));
+        yield* code;
+        yield* Connection.connect(other);
+        yield* WalletConnect.code.pipe(
+          Stream.filter((shown) => shown === undefined),
+          Stream.runHead,
+        );
+
+        const connecting = yield* Effect.forkChild(connect);
+        const { uri } = yield* code;
+        yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+        yield* Fiber.join(connecting);
+        const [wallet] = yield* Wallets.get;
+        yield* wallet!.cancel!;
+        assert.strictEqual((yield* WalletConnect.sessions).length, 1);
+      }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
+  it.effect("says why it failed, through the connection and through a signer", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const away = { yes: false };
+      const unreachable = new Relay.Error({ reason: "Unreachable", message: "Away" });
+      const flaky: Relay.Relay["Service"] = {
+        ...relay,
+        publish: (message) => (away.yes ? Effect.fail(unreachable) : relay.publish(message)),
+      };
+      yield* Effect.gen(function* () {
+        away.yes = true;
+        const offline = yield* Effect.flip(connect);
+        assert(offline._tag === "SignerError");
+        assert.strictEqual(WalletConnect.reasonOf(offline), "Unreachable");
+        assert.include(offline.message, "Away");
+        away.yes = false;
+
+        const waiting = yield* Effect.forkChild(Effect.flip(connect));
+        yield* code;
+        yield* TestClock.adjust("305 seconds");
+        const nobody = yield* Fiber.join(waiting);
+        assert(nobody._tag === "SignerError");
+        assert.strictEqual(WalletConnect.reasonOf(nobody), "NoAnswer");
+
+        const connecting = yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1, 8453]),
+        });
+        yield* Fiber.join(connecting);
+        // the words a person reads are those of the session, whoever asked for the switch
+        const chain = yield* Effect.flip(Connection.switchChain(optimism));
+        assert(chain._tag === "SignerError");
+        assert.include(chain.message, "Connect again with this chain");
+        assert.isUndefined(WalletConnect.reasonOf(chain));
+        const [session] = yield* WalletConnect.sessions;
+        const signing = yield* Effect.forkChild(
+          Effect.flip(Signer.signMessage("Hello").pipe(Effect.provide(session!.signer))),
+        );
+        yield* phone.next;
+        yield* TestClock.adjust("905 seconds");
+        const late = yield* Fiber.join(signing);
+        assert(late._tag === "SignerError");
+        assert.strictEqual(WalletConnect.reasonOf(late), "NoAnswer");
+        assert.include(late.message, "The wallet may have it: look in it first");
+      }).pipe(Effect.provide(page(flaky, yield* store)));
+    }),
   );
 
   it.effect("tells the wallet that approved while the app was giving up", () =>

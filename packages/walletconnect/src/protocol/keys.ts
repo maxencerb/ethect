@@ -37,17 +37,19 @@ export const pairOf = (secret: Key): KeyPair => ({
 /** A key pair drawn now: a new one for each connection, on each side. */
 export const pair: Effect.Effect<KeyPair> = Effect.map(random, pairOf);
 
-/** The key two sides share, each from its own secret and the other's public key. */
-export const agree = (secret: Key, publicKey: Uint8Array): Key =>
-  make(
-    hkdf(
-      sha256,
-      x25519.getSharedSecret(Redacted.value(secret), publicKey),
-      undefined,
-      undefined,
-      32,
-    ),
-  );
+/**
+ * The key two sides share, each from its own secret and the other's public key. There is none for
+ * the few public keys that give the same one whatever the secret (RFC 7748, 6.1): whoever sends one
+ * of those would have anybody read the session.
+ */
+export const agree = (secret: Key, publicKey: Uint8Array): Key | undefined => {
+  try {
+    const shared = x25519.getSharedSecret(Redacted.value(secret), publicKey);
+    return make(hkdf(sha256, shared, undefined, undefined, 32));
+  } catch {
+    return undefined;
+  }
+};
 
 /** Where the messages sealed with a key are left. */
 export const topicOf = (key: Key): string => bytesToHex(sha256(Redacted.value(key)));

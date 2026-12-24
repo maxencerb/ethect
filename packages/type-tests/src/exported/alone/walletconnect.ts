@@ -14,4 +14,4 @@ export const approved = (chain: Chain) => Effect.flatMap(session(chain), ({ get 
 export const account = (chain: Chain) =>
   Effect.map(approved(chain), ({ accounts: [first] }) => first);
 export const sessions = WalletConnect.sessions;
-export const code = WalletConnect.pairing;
+export const code = WalletConnect.code;

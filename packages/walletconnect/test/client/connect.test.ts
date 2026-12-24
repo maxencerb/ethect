@@ -1,16 +1,22 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Queue, Stream } from "effect";
+import { Deferred, Duration, Effect, Fiber, Predicate, Queue, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import * as Wallet from "@ethect/core/rpc/Wallet";
+import { readdirSync, readFileSync } from "node:fs";
 import type { WalletConnect } from "../../src/index.ts";
-import { app, chains, connected } from "../harness/app.ts";
-import { requested, until } from "../harness/ask.ts";
+import * as Channel from "../../src/protocol/channel.ts";
+import { keyOf } from "../../src/protocol/hex.ts";
+import * as Keys from "../../src/protocol/keys.ts";
+import type { Relay } from "../../src/relay.ts";
+import { app, chains, connected, start, store } from "../harness/app.ts";
+import { memory, requested, until } from "../harness/ask.ts";
 import { alice, approving, metadata, scan } from "../harness/wallet.ts";
 
 /** The code shown now, and the one after. */
 const shown = (service: WalletConnect.WalletConnect["Service"]) =>
   Effect.gen(function* () {
     const codes = yield* Queue.unbounded<WalletConnect.Code | undefined>();
-    yield* service.pairing.pipe(
+    yield* service.code.pipe(
       Stream.runForEach((code) => Queue.offer(codes, code)),
       Effect.forkScoped,
     );
@@ -166,13 +172,16 @@ describe("connect", () => {
       yield* Queue.take(codes);
       const waiting = yield* Effect.forkChild(Effect.flip(approval));
       yield* TestClock.adjust("299 seconds");
-      assert.isUndefined(waiting.pollUnsafe());
+      assert.strictEqual(yield* Queue.size(codes), 0);
       yield* TestClock.adjust("1 second");
+      assert.isUndefined(yield* Queue.take(codes));
+      // what a relay kept while this program was away is read before anything is said
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* TestClock.adjust("5 seconds");
       const error = yield* Fiber.join(waiting);
       assert(error._tag === "WalletConnectError");
       assert.strictEqual(error.reason, "NoAnswer");
       assert.include(error.message, "show a new one");
-      assert.isUndefined(yield* Queue.take(codes));
     }),
   );
 
@@ -206,18 +215,170 @@ describe("connect", () => {
     }),
   );
 
-  it.effect("gives the code up when the approval is interrupted: no session is left behind", () =>
+  it.effect(
+    "tells a wallet that approves a code that was given up: no session is left behind",
+    () =>
+      Effect.gen(function* () {
+        const { relay, service, store } = yield* app;
+        const { approval, uri } = yield* service.connect({ chains });
+        const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+        const proposal = yield* scan(relay, uri);
+        yield* Fiber.interrupt(waiting);
+        // the person was in the wallet meanwhile, and says yes four minutes later
+        yield* TestClock.adjust("4 minutes");
+        const wallet = yield* proposal.approve({ namespaces: approving([1]) });
+        assert.deepInclude(yield* Effect.flip(wallet.settled), { code: 7000 });
+        assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
+        assert.deepStrictEqual(yield* service.sessions, []);
+        assert.deepStrictEqual(yield* Effect.orDie(store.keys), []);
+        assert.strictEqual((yield* Effect.flip(approval))._tag, "SignerRejected");
+      }),
+  );
+
+  it.effect("tells it too when the app gave up as it was starting to listen to the session", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const gate = yield* Deferred.make<void>();
+      const joining = yield* Deferred.make<void>();
+      let pairing = "";
+      const slow: Relay.Relay["Service"] = {
+        ...relay,
+        subscribe: (topic, receive) =>
+          topic === pairing || pairing === ""
+            ? Effect.suspend(() => {
+                pairing = topic;
+                return relay.subscribe(topic, receive);
+              })
+            : Deferred.succeed(joining, undefined).pipe(
+                Effect.andThen(Deferred.await(gate)),
+                Effect.andThen(relay.subscribe(topic, receive)),
+              ),
+      };
+      const service = yield* start(slow, yield* store);
+      const { approval, uri } = yield* service.connect({ chains });
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      yield* Deferred.await(joining);
+      yield* Fiber.interrupt(waiting);
+      yield* Deferred.succeed(gate, undefined);
+      assert.deepInclude(yield* Effect.flip(wallet.settled), { code: 7000 });
+      assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
+      assert.deepStrictEqual(yield* service.sessions, []);
+    }),
+  );
+
+  it.effect("may be waited for twice: the last one that leaves gives the code up", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;
       const { approval, uri } = yield* service.connect({ chains });
-      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
-      const proposal = yield* scan(relay, uri);
-      yield* Fiber.interrupt(waiting);
-      const wallet = yield* proposal.approve({ namespaces: approving([1]) });
-      const settled = yield* Effect.forkChild(wallet.settled);
-      yield* TestClock.adjust("1 minute");
-      assert.isUndefined(settled.pollUnsafe());
+      const one = yield* Effect.forkChild(approval, { startImmediately: true });
+      const other = yield* Effect.forkChild(approval, { startImmediately: true });
+      yield* Fiber.interrupt(one);
+      yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      const session = yield* Fiber.join(other);
+      assert.strictEqual(yield* approval, session);
+
+      const next = yield* service.connect({ chains });
+      const both = yield* Effect.forkChild(
+        Effect.all([next.approval, next.approval], { concurrency: "unbounded" }),
+        { startImmediately: true },
+      );
+      yield* Fiber.interrupt(both);
+      assert.strictEqual((yield* Effect.flip(next.approval))._tag, "SignerRejected");
+    }),
+  );
+
+  it.effect("says within 10 seconds that no code can be shown", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const service = yield* start({ ...relay, publish: () => Effect.never }, kept);
+      const failing = yield* Effect.forkChild(Effect.flip(service.connect({ chains })));
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 seconds");
+      const error = yield* Fiber.join(failing);
+      assert.deepInclude(error, { _tag: "RelayError", reason: "Unreachable" });
+      assert.include(error.message, "no code can be shown");
+      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+    }),
+  );
+
+  it.effect("has no session with a wallet whose public key anybody can agree with", () =>
+    Effect.gen(function* () {
+      const { relay, service } = yield* app;
+      const { approval, uri } = yield* service.connect({ chains });
+      const key = keyOf(/symKey=(\w+)/.exec(uri)![1]!)!;
+      const room = { topic: Keys.topicOf(key), key };
+      const wallet = yield* Channel.make(relay);
+      yield* wallet.listen(room, (request) =>
+        Effect.orDie(
+          wallet.answer(room, request, Result.succeed({ responderPublicKey: "00".repeat(32) })),
+        ),
+      );
+      const error = yield* Effect.flip(approval);
+      assert.deepInclude(error, { _tag: "WalletConnectError", reason: "Unsupported" });
+      assert.include(error.message, "public key");
+    }),
+  );
+
+  for (const [said, lasts] of [
+    [3600, 3600],
+    [30 * 86_400, 7 * 86_400],
+    [undefined, 7 * 86_400],
+  ] as const) {
+    it.effect(`has a session that lasts ${lasts} seconds when the wallet says ${said}`, () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_800_000_000_000);
+        const { session } = yield* connected({
+          namespaces: approving([1]),
+          expiry: (said === undefined ? undefined : 1_800_000_000 + said) as number,
+        });
+        const { expiresAt } = yield* session.get;
+        assert.strictEqual(expiresAt.epochMilliseconds, (1_800_000_000 + lasts) * 1000);
+      }),
+    );
+  }
+
+  it.effect("refuses a session that is over already", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_800_000_000_000);
+      const { relay, service } = yield* app;
+      const { approval, uri } = yield* service.connect({ chains });
+      const wallet = yield* (yield* scan(relay, uri)).approve({
+        namespaces: approving([1]),
+        expiry: 1_800_000_000 - 1,
+      });
+      const error = yield* Effect.flip(approval);
+      assert.deepInclude(error, { _tag: "WalletConnectError", reason: "Unsupported" });
+      assert.deepInclude(yield* Effect.flip(wallet.settled), { code: 1005 });
       assert.deepStrictEqual(yield* service.sessions, []);
+    }),
+  );
+
+  it.effect("asks for every method that core sends to a wallet", () =>
+    Effect.gen(function* () {
+      const { proposal } = yield* connected();
+      const asked: ReadonlyArray<string> = proposal.params["optionalNamespaces"].eip155.methods;
+      const core = new URL("../../../core/src/", import.meta.url);
+      const used = new Set<string>();
+      for (const folder of ["signer/wallet/", "signer/", "wallets/connection/"]) {
+        for (const file of readdirSync(new URL(folder, core))) {
+          if (!file.endsWith(".ts")) continue;
+          const text = readFileSync(new URL(folder + file, core), "utf8");
+          if (!text.includes("namespaces/Wallet.ts")) continue;
+          for (const [, name] of text.matchAll(/\bWallet\.([a-z]\w*)\(/g)) used.add(name!);
+        }
+      }
+      const methods = [...used].flatMap((name) => {
+        const definition = (Wallet as { readonly [name: string]: unknown })[name];
+        return Predicate.hasProperty(definition, "method") ? [String(definition.method)] : [];
+      });
+      assert.isAbove(methods.length, 8);
+      // the chain is the session's to say: no wallet is asked for it
+      assert.deepStrictEqual(
+        methods.filter((method) => !asked.includes(method)),
+        ["eth_chainId"],
+      );
     }),
   );
 

@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
+import * as Channel from "../../src/protocol/channel.ts";
 import * as Envelope from "../../src/protocol/envelope.ts";
+import * as Messages from "../../src/protocol/messages.ts";
 import type { Relay } from "../../src/relay.ts";
 import { chains, connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
@@ -29,6 +31,10 @@ const visited = Effect.gen(function* () {
   yield* Effect.orDie(wallet.settled);
   return { relay, kept, first, wallet, session };
 });
+
+/** Lets the other fibers run until `condition` holds. */
+const waitFor = (condition: Effect.Effect<boolean>) =>
+  Effect.repeat(Effect.andThen(Effect.yieldNow, condition), { until: (holds) => holds });
 
 const refused = (method: "get" | "set" | "keys" | "remove") =>
   Effect.fail(new KeyValueStore.KeyValueStoreError({ method, message: "no" }));
@@ -88,10 +94,7 @@ describe("a session after a reload", () => {
       const { service } = yield* page(relay, kept);
       yield* until(service, (sessions) => sessions.length === 0);
       // the page knows first, and what is kept goes next
-      yield* Effect.orDie(kept.keys).pipe(
-        Effect.tap(() => Effect.yieldNow),
-        Effect.repeat({ until: (keys) => keys.length === 0 }),
-      );
+      yield* waitFor(Effect.map(Effect.orDie(kept.keys), (keys) => keys.length === 0));
     }),
   );
 
@@ -123,7 +126,163 @@ describe("a session after a reload", () => {
   );
 });
 
+describe("a page that is closed while the person is in the wallet", () => {
+  it.effect("has the session at its next start", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const first = yield* page(relay, kept);
+      const { approval, uri } = yield* first.service.connect({ chains });
+      const waiting = yield* Effect.forkChild(Effect.flip(approval));
+      const proposal = yield* scan(relay, uri);
+      yield* first.close;
+      assert.deepInclude(yield* Fiber.join(waiting), { reason: "Closed" });
+      const wallet = yield* proposal.approve({ namespaces: approving([8453]) });
+
+      const { service } = yield* page(relay, kept);
+      yield* until(service, (sessions) => sessions.length === 1);
+      assert.isTrue(yield* Effect.orDie(wallet.settled));
+      const [session] = yield* service.sessions;
+      assert.strictEqual(session?.topic, wallet.topic);
+      const signing = yield* Effect.forkChild(requested(session!, { method: "personal_sign" }));
+      yield* (yield* wallet.next).succeed("0x12");
+      assert.strictEqual(yield* Effect.orDie(Fiber.join(signing)), "0x12");
+      // the code is not kept any longer: it has the key of its topic
+      yield* waitFor(Effect.map(Effect.orDie(kept.keys), (keys) => keys.length === 1));
+    }),
+  );
+
+  it.effect("leaves the code to the tab that shows it, for as long as that one is there", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const first = yield* page(relay, kept);
+      const { approval, uri } = yield* first.service.connect({ chains });
+      const { service } = yield* page(relay, kept);
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      const session = yield* approval;
+      yield* Effect.orDie(wallet.settled);
+      assert.deepStrictEqual(
+        (yield* service.sessions).map(({ topic }) => topic),
+        [session.topic],
+      );
+      yield* Effect.orDie(wallet.ask("wc_sessionPing", {}));
+      assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+    }),
+  );
+
+  it.effect("forgets a code whose time is over", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const first = yield* page(relay, kept);
+      yield* first.service.connect({ chains });
+      yield* first.close;
+      assert.strictEqual((yield* Effect.orDie(kept.keys)).length, 1);
+      yield* TestClock.adjust("5 minutes");
+      yield* page(relay, kept);
+      yield* waitFor(Effect.map(Effect.orDie(kept.keys), (keys) => keys.length === 0));
+    }),
+  );
+});
+
+describe("a layer that is closed", () => {
+  it.effect("ends what waits, and says so to every call after", () =>
+    Effect.gen(function* () {
+      const { first, session, wallet } = yield* visited;
+      const ask = (method: string) => Effect.flip(requested(session, { method }));
+      const signing = yield* Effect.forkChild(ask("personal_sign"));
+      yield* wallet.next;
+      yield* first.close;
+      const lost = yield* Fiber.join(signing);
+      assert.strictEqual(lost.code, 4900);
+      assert.include(lost.message, "layer was closed before the wallet answered personal_sign");
+      assert.include(lost.message, "The wallet may have it: look in it first");
+      for (const method of ["personal_sign", "eth_accounts", "eth_chainId"]) {
+        const late = yield* ask(method);
+        assert.deepStrictEqual(
+          [late.code, late.data],
+          [4900, { _tag: "WalletConnectError", reason: "Closed" }],
+        );
+        assert.include(late.message, "keep the layer open with a ManagedRuntime");
+      }
+      const connecting = yield* Effect.flip(first.service.connect({ chains }));
+      assert.strictEqual(connecting.reason, "Closed");
+      assert.strictEqual((yield* Effect.flip(first.service.sessions)).reason, "Closed");
+      // the session is there for the next start
+      assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+    }),
+  );
+});
+
 describe("a message", () => {
+  it.effect("whose id is no whole number is refused, and the session still reads", () =>
+    Effect.gen(function* () {
+      const { first, kept, relay, session, wallet } = yield* visited;
+      const channel = yield* Channel.make(relay);
+      yield* channel.listen(wallet.room, () => Effect.void);
+      const say = (id: string, method: string, params: object) =>
+        Effect.gen(function* () {
+          const text = Messages.request(id, method, params)!;
+          const message = yield* Envelope.seal(wallet.room.key, text);
+          const answer = yield* Effect.forkChild(
+            Effect.flip(channel.expect(wallet.room, id as never, 300_000, 300)),
+            { startImmediately: true },
+          );
+          yield* relay.publish({ topic: wallet.topic, message, tag: 1104, ttl: 300 });
+          return yield* Fiber.join(answer);
+        });
+      const update = { namespaces: approving([1]) };
+      assert.strictEqual((yield* say("a-uuid", "wc_sessionUpdate", update)).code, 1003);
+      assert.strictEqual((yield* say("a-uuid-2", "wc_sessionExtend", {})).code, 1004);
+      assert.strictEqual((yield* session.get).accounts.length, 2);
+      yield* first.close;
+      assert.strictEqual((yield* (yield* page(relay, kept)).service.sessions).length, 1);
+    }),
+  );
+
+  it.effect("that is late is refused when it is an update, and passed over when it extends", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_800_000_000_000);
+      const { session, relay, wallet } = yield* visited;
+      const channel = yield* Channel.make(relay);
+      yield* channel.listen(wallet.room, () => Effect.void);
+      const early = yield* channel.nextId;
+      const until = Effect.map(session.get, ({ expiresAt }) => expiresAt.epochMilliseconds);
+      const say = (id: number, method: string, params: object) =>
+        Effect.flatten(channel.ask(wallet.room, method, params, { id })).pipe(
+          Effect.match({
+            onFailure: (error) => (error._tag === "Refusal" ? error.code : error.reason),
+            onSuccess: (result) => result,
+          }),
+        );
+      const latest = yield* channel.nextId;
+      const next = { namespaces: approving([10]) };
+      assert.isTrue(yield* say(latest, "wc_sessionUpdate", next));
+      assert.strictEqual(
+        yield* say(early, "wc_sessionUpdate", { namespaces: approving([1]) }),
+        1003,
+      );
+      assert.deepStrictEqual(
+        (yield* session.get).accounts.map(({ chainId }) => chainId),
+        [10],
+      );
+
+      const before = yield* until;
+      yield* TestClock.adjust("1 day");
+      const extension = yield* channel.nextId;
+      // as long as it is asked, seven days at most
+      const month = 1_800_000_000 + 30 * 86_400;
+      assert.isTrue(yield* say(extension, "wc_sessionExtend", { expiry: month }));
+      const after = yield* until;
+      assert.strictEqual(after - before, 86_400_000);
+      yield* TestClock.adjust("1 day");
+      // the same one again, which a relay may give at any time: answered, and nothing more
+      assert.isTrue(yield* say(extension, "wc_sessionExtend", { expiry: month }));
+      assert.strictEqual(yield* until, after);
+    }),
+  );
+
   it.effect("that comes twice counts once, and one that is late is passed over", () =>
     Effect.gen(function* () {
       const tapped = tap(yield* memory);
@@ -202,6 +361,52 @@ describe("a session that is ended", () => {
     }),
   );
 
+  it.effect("is not there again when another tab writes it once more", () =>
+    Effect.gen(function* () {
+      const { first, kept, relay, session, wallet } = yield* visited;
+      const name = `walletconnect/app/session/${session.topic}`;
+      const written = (yield* Effect.orDie(kept.get(name)))!;
+      // this tab does not know yet that the other one ended it
+      yield* Effect.orDie(kept.remove(name));
+      yield* wallet.event("chainChanged", 8453, "eip155:8453");
+      yield* until(first.service, (sessions) => sessions.length === 0);
+      assert.isUndefined(yield* Effect.orDie(kept.get(name)));
+      // and a tab of an earlier version wrote it: the wallet is still to be told
+      yield* Effect.orDie(kept.set(name, written));
+      yield* Effect.orDie(
+        kept.set(
+          `walletconnect/app/leaving/${session.topic}`,
+          JSON.stringify({ key: JSON.parse(written).key, until: 86_400_000 }),
+        ),
+      );
+      const { service } = yield* page({ ...relay, publish: () => Effect.never }, kept);
+      assert.deepStrictEqual(yield* service.sessions, []);
+      assert.isUndefined(yield* Effect.orDie(kept.get(name)));
+    }),
+  );
+
+  it.effect("is not there again while a slow store still has it", () =>
+    Effect.gen(function* () {
+      const { first, kept, relay, session, wallet } = yield* visited;
+      yield* first.close;
+      const gate = yield* Deferred.make<void>();
+      const slow = {
+        ...kept,
+        remove: (name: string) => Effect.andThen(Deferred.await(gate), kept.remove(name)),
+      };
+      const { service } = yield* page(relay, slow);
+      yield* until(service, (sessions) => sessions.length === 1);
+      yield* Effect.forkChild(wallet.ask("wc_sessionDelete", { code: 6000, message: "" }));
+      yield* until(service, (sessions) => sessions.length === 0);
+      const name = `walletconnect/app/session/${session.topic}`;
+      assert.isDefined(yield* Effect.orDie(kept.get(name)));
+      assert.deepStrictEqual(yield* service.sessions, []);
+      yield* Deferred.succeed(gate, undefined);
+      yield* waitFor(Effect.map(Effect.orDie(kept.get(name)), (now) => now === undefined));
+      assert.deepStrictEqual(yield* service.sessions, []);
+    }),
+  );
+
   it.effect("in one tab is over in the other at its next look", () =>
     Effect.gen(function* () {
       const { first, kept, relay } = yield* visited;
@@ -243,6 +448,8 @@ describe("a store", () => {
       const error = yield* Effect.flip(service.sessions);
       assert.strictEqual(error.reason, "Storage");
       assert.include(error.message, "could not list");
+      // what a page follows goes on, with what this program knows
+      assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(service.changes)), []);
     }),
   );
 
@@ -259,7 +466,8 @@ describe("a store", () => {
         (yield* service.sessions).map(({ topic }) => topic),
         [session.topic],
       );
-      assert.isDefined(yield* Effect.orDie(kept.get(name)));
+      // one that cannot be read is of no use, and may hold a key
+      assert.deepStrictEqual((yield* Effect.orDie(kept.keys)).toSorted(), ["other", name]);
     }),
   );
 

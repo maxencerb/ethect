@@ -93,14 +93,17 @@ describe("the conversation of the official SDK", () => {
         "eth_sendTransaction refused",
         "wallet_getCapabilities",
         "wallet_sendCalls",
-        "switch to a chain not approved, wallet refuses",
       ]) {
         const question = said(step, "dapp", "wc_sessionRequest");
         const asking = yield* Effect.forkChild(
           Effect.result(requested(session, question.message["params"].request)),
         );
         const asked = yield* wallet.next;
-        same(question);
+        if (step === "wallet_getCapabilities") {
+          // the SDK wakes the phone for it, and has it wait a quarter of an hour
+          const { message, tag } = question;
+          assert.deepInclude(last(), { message: shape(message), tag, prompt: false, ttl: 300 });
+        } else same(question);
         const { error, result } = said(step, "wallet").message;
         if (error === undefined) {
           yield* asked.succeed(result);
@@ -112,6 +115,16 @@ describe("the conversation of the official SDK", () => {
           assert.strictEqual(failure.code, error.code === 5000 ? 4001 : error.code);
         }
       }
+
+      // the SDK sends it, for the wallet to refuse
+      const switched = said(
+        "switch to a chain not approved, wallet refuses",
+        "dapp",
+        "wc_sessionRequest",
+      ).message;
+      const before = published.length;
+      const stays = yield* Effect.flip(requested(session, switched["params"].request));
+      assert.deepStrictEqual([stays.code, published.length], [4901, before]);
 
       // --- what the wallet says
       const events: Array<unknown> = [];
