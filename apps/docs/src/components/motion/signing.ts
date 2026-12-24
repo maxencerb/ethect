@@ -2251,8 +2251,36 @@ export const signing = {
         ],
       },
       {
+        label: "Inside a wallet",
+        summary: "Connect the wallet the page runs inside, as the page opens.",
+        demo: {
+          api: "Connection.reconnect → host",
+          moves: [
+            ["select", ["host", "last wallet"], "Wallet", "host"],
+            ["Wallet", "eth_accounts", "Accounts", "[]"],
+            ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Chain", "0x1"],
+          ],
+        },
+        names: ["Find", "Ask", "Prompt", "Connect"],
+        steps: [
+          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          [
+            "Wallet",
+            "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
+            "eth_accounts → []",
+          ],
+          [
+            "Wallet",
+            "Prompt with `eth_requestAccounts`, and the user approves.",
+            "eth_requestAccounts",
+          ],
+          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+        ],
+      },
+      {
         label: "Access revoked",
-        summary: "Try to reconnect after the user revoked account access.",
+        summary: "Outside a wallet, try to reconnect after the user revoked account access.",
         demo: {
           api: "Connection.reconnect → access revoked",
           moves: [
@@ -2278,7 +2306,7 @@ export const signing = {
       },
       {
         label: "Disconnect",
-        summary: "Close the local session while leaving wallet permissions unchanged.",
+        summary: "Close the session, and leave the permissions of an installed wallet unchanged.",
         demo: {
           api: "Connection.disconnect",
           moves: [
@@ -2292,12 +2320,12 @@ export const signing = {
           ["Program", "Stop waiting for any open connection prompt.", "Cancel prompt"],
           [
             "Service",
-            "Set `disconnected` and close the session to remove its listeners.",
+            "Set `disconnected`, with the wallet as `left`, and remove the listeners.",
             "Close session",
           ],
           [
             "Program",
-            "Leave the wallet’s permissions intact without sending a request.",
+            "Send an installed wallet no request. It keeps the permission it gave.",
             "Access unchanged",
           ],
         ],
@@ -2803,6 +2831,59 @@ export const signing = {
             "Receive `ChainMismatch` because the wallet is not on `8453`.",
             "ChainMismatch",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/eip1193/make": {
+    question: "What does an app get from a wallet you wrote?",
+    paths: [
+      {
+        label: "An answer",
+        summary: "Give the accounts, as any wallet does.",
+        demo: {
+          api: "Eip1193.make(answer)",
+          moves: [
+            ["Wallet", "eth_accounts", "Answer", '["0xf39F…"]'],
+            ["decode", '["0xf39F…"]', "Accounts", "1 account"],
+          ],
+        },
+        names: ["Answer", "Read"],
+        steps: [
+          ["Wallet", "Run your effect, and give what it succeeds with.", "eth_accounts"],
+          ["Program", "The app reads the accounts.", "accounts"],
+        ],
+      },
+      {
+        label: "A refusal",
+        summary: "Fail with a code, and the app knows why.",
+        demo: {
+          api: "Eip1193.make(answer)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Error", "4200", true],
+            ["decode", "4200", "Reason", "Unsupported", true],
+          ],
+        },
+        names: ["Refuse", "Read"],
+        steps: [
+          ["Wallet", "Your effect fails with `{ code: 4200, message }`.", "code: 4200"],
+          ["Program", "The app reads an `RpcError`: `UnsupportedMethod`.", "UnsupportedMethod"],
+        ],
+      },
+      {
+        label: "Closed",
+        summary: "Refuse everything once the scope is closed.",
+        demo: {
+          api: "Scope.close",
+          moves: [
+            ["store", "scope", "Wallet", "Closed"],
+            ["Wallet", "eth_accounts", "Error", "4900", true],
+          ],
+        },
+        names: ["Close", "Refuse"],
+        steps: [
+          ["Program", "The layer that made the wallet is closed.", "Scope closed"],
+          ["Wallet", "Refuse with `4900`, and run no effect.", "code: 4900"],
         ],
       },
     ],

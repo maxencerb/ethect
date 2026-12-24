@@ -184,8 +184,11 @@ anvil("guide: render on the server", (it) => {
 
       // A disconnection is stored too: the next visit does not connect behind the user's back.
       yield* app.click(Connection.disconnect);
-      yield* eventually(() => cookieOf(document) === '{"v":1}');
-      assert.deepStrictEqual(Connection.fromCookie(document.cookie), { status: "disconnected" });
+      yield* eventually(() => cookieOf(document) === '{"v":1,"left":"test.wallet"}');
+      assert.deepStrictEqual(Connection.fromCookie(document.cookie), {
+        status: "disconnected",
+        left: "test.wallet",
+      });
     }),
   );
 

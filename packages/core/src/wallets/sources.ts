@@ -12,7 +12,14 @@ const unchanged = Arr.makeEquivalence(Equivalence.strictEqual<Wallet>());
  * Several sources as one list: the lists one after the other, in the order the
  * sources are given. An id seen twice keeps the first.
  */
-export const all = (...sources: ReadonlyArray<Layer.Layer<Wallets>>): Layer.Layer<Wallets> =>
+export const all = <
+  const Sources extends ReadonlyArray<
+    // Whatever a source needs or fails with is in the type of the list it is part of.
+    Layer.Layer<Wallets, any, any>
+  >,
+>(
+  ...sources: Sources
+): Layer.Layer<Wallets, Layer.Error<Sources[number]>, Layer.Services<Sources[number]>> =>
   Layer.effect(Wallets)(
     Effect.gen(function* () {
       const built = yield* Effect.forEach(sources, (source) =>
@@ -35,3 +42,25 @@ export const all = (...sources: ReadonlyArray<Layer.Layer<Wallets>>): Layer.Laye
       };
     }),
   );
+
+/**
+ * The wallets of a source, each as `change` gives it: with another name, marked as the host of
+ * the page or not, with a `disconnect` of its own.
+ */
+export const map =
+  (change: (wallet: Wallet) => Wallet) =>
+  <E, R>(source: Layer.Layer<Wallets, E, R>): Layer.Layer<Wallets, E, R> =>
+    Layer.effect(Wallets)(
+      Effect.gen(function* () {
+        const { get, changes } = Context.get(yield* Layer.build(source), Wallets);
+        // A wallet that did not change is the same object still: the list is then the same one.
+        const changed = new WeakMap<Wallet, Wallet>();
+        const all = (wallets: ReadonlyArray<Wallet>) =>
+          wallets.map((wallet) => {
+            const known = changed.get(wallet) ?? change(wallet);
+            changed.set(wallet, known);
+            return known;
+          });
+        return { get: Effect.map(get, all), changes: Stream.map(changes, all) };
+      }),
+    );

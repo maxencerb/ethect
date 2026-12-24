@@ -11,7 +11,8 @@ import { Wallets } from "./service.ts";
 
 export { browser } from "./browser.ts";
 export { Wallets } from "./service.ts";
-export { all, of } from "./sources.ts";
+export { all, map, of } from "./sources.ts";
+export { storage } from "./storage.ts";
 
 /** A wallet the page can talk to. */
 export interface Wallet {
@@ -21,6 +22,31 @@ export interface Wallet {
   readonly icon?: string;
   /** Asked for when connecting: a wallet that loads an SDK or opens a session does it then. */
   readonly provider: Effect.Effect<Eip1193.Provider, Signer.Error>;
+  /**
+   * The page runs inside this wallet: in the browser of its app, or in a frame it opened.
+   * `Connection.reconnect` connects it, whether the page was connected before or not.
+   */
+  readonly host?: boolean;
+  /**
+   * Ends what the wallet keeps open for the app: a session with a phone, the keys of a popup.
+   * `Connection.disconnect` runs it and waits for it: for the connected wallet, for the one that
+   * is being asked, and for a remembered one whose `provider` never ran in this page.
+   *
+   * A `Connection.connect` to this same wallet waits for it to end, so that it opens something
+   * new and not what is being ended. Another wallet is connected at once. A wallet that may not
+   * answer puts its own limit on it.
+   */
+  readonly disconnect?: Effect.Effect<void>;
+  /**
+   * Gives up what the wallet shows for a connection nobody waits for any more: a popup, a code to
+   * scan. What the wallet has open already, a session, stays.
+   *
+   * `Connection` runs it when a connection is interrupted, or when another wallet is picked, and
+   * never when this one has answered. Nobody waits for it but a `Connection.connect` to this same
+   * wallet, which asks again once it has ended. As for `disconnect`, a wallet that may not answer
+   * puts its own limit on it.
+   */
+  readonly cancel?: Effect.Effect<void>;
 }
 
 /** The wallets known now. */

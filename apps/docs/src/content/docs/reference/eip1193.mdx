@@ -23,6 +23,7 @@ const watchChain = Eip1193.chainChanged(provider).pipe(
 | [`Provider`](#provider) | a type | An EIP-1193 provider. |
 | [`layer(provider)`](#layer) | `Layer<Transport \| Subscriptions \| Call.Reader>` | The transport over a provider, whatever chain the wallet is on, and the reader that batches. |
 | [`bare(provider)`](#bare) | `Layer<Transport \| Subscriptions>` | The transport over a provider alone, without the reader. |
+| [`make(answer)`](/reference/eip1193/make/) | `Effect<{ provider, emit }, never, R \| Scope>` | A provider of your own: an effect for each request. |
 | [`accountsChanged(provider)`](#accountschanged) | `Stream<ReadonlyArray<Address>, Eip1193.Error>` | The accounts the wallet exposes, each time they change. |
 | [`chainChanged(provider)`](#chainchanged) | `Stream<number, Eip1193.Error>` | The id of the chain the wallet is on, each time it changes. |
 | [`connect(provider)`](#connect) | `Stream<number, Eip1193.Error>` | The chain id, each time the provider becomes able to reach a chain. |
@@ -34,7 +35,8 @@ The streams need no transport and no layer: they listen on the provider you pass
 
 ## Provider
 
-The object a wallet injects or a wallet SDK hands out.
+The object a wallet injects or a wallet SDK hands out. [`Eip1193.make`](/reference/eip1193/make/) gives
+one that you write with effects.
 
 ```ts
 import type { Eip1193 } from "@ethect/core";

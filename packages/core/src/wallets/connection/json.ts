@@ -3,7 +3,9 @@
  *
  * ```text
  * connected, reconnecting   {"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}
- * anything else             {"v":1}
+ *                           and "host":true when the page was inside that wallet
+ * disconnected              {"v":1,"left":"io.metamask"} when the user left a wallet, or {"v":1}
+ * connecting                as disconnected: a prompt is no connection
  * ```
  */
 import { Option, Schema } from "effect";
@@ -24,16 +26,22 @@ const Stored = Schema.Struct({
     Schema.isInt(),
     Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
   ),
+  // Whatever else it is, the connection still reads.
+  host: Schema.optional(Schema.Unknown),
 });
 
-const read = Schema.decodeUnknownOption(Schema.fromJsonString(Stored));
+const Left = Schema.Struct({ v: Schema.Literal(1), left: Schema.String });
+
+const read = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([Stored, Left])));
 
 /** For a cookie or local storage. The accounts are written in their EIP-55 form. */
 export const toJson = (state: State): string => {
   const connection = remembered(state);
-  if (connection.status === "disconnected") return JSON.stringify({ v: 1 });
-  const { wallet, accounts, chainId } = connection;
-  return JSON.stringify({ v: 1, wallet, accounts: accounts.map(Address.checksum), chainId });
+  if (connection.status === "disconnected") {
+    return JSON.stringify({ v: 1, left: connection.left });
+  }
+  const { wallet, accounts, chainId, host } = connection;
+  return JSON.stringify({ v: 1, wallet, accounts: accounts.map(Address.checksum), chainId, host });
 };
 
 /**
@@ -43,10 +51,14 @@ export const toJson = (state: State): string => {
 export const fromJson = (text: string | undefined): Disconnected | Reconnecting =>
   Option.match(read(text), {
     onNone: () => disconnected,
-    onSome: ({ wallet, accounts, chainId }) => ({
-      status: "reconnecting",
-      wallet,
-      accounts,
-      chainId,
-    }),
+    onSome: (stored) =>
+      "left" in stored
+        ? { ...disconnected, left: stored.left }
+        : {
+            status: "reconnecting",
+            wallet: stored.wallet,
+            accounts: stored.accounts,
+            chainId: stored.chainId,
+            ...(stored.host === true && { host: true }),
+          },
   });

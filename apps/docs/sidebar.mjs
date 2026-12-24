@@ -88,6 +88,7 @@ export const parts = [
             label: "In a browser",
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
+              { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
@@ -348,6 +349,7 @@ export const parts = [
               { label: "fromLayer", slug: "reference/transport/from-layer" },
               { label: "subscriptionsOver", slug: "reference/transport/subscriptions-over" },
               { label: "Eip1193 events", slug: "reference/eip1193" },
+              { label: "Eip1193.make", slug: "reference/eip1193/make" },
             ],
           },
           { label: "Chains", badge: "Chain", slug: "reference/chain" },

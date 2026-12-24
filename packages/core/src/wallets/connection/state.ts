@@ -7,7 +7,7 @@ export const disconnected: Disconnected = { status: "disconnected" };
 
 /**
  * A state as storage gives it back: a connection is to be confirmed by its
- * wallet, and anything else is no connection.
+ * wallet, a wallet the user left stays so, and a prompt is no connection.
  */
 export const remembered = (state: State): Disconnected | Reconnecting =>
   state.status === "connected" || state.status === "reconnecting"
@@ -16,5 +16,8 @@ export const remembered = (state: State): Disconnected | Reconnecting =>
         wallet: state.wallet,
         accounts: state.accounts,
         chainId: state.chainId,
+        ...(state.host && { host: true }),
       }
-    : disconnected;
+    : state.left === undefined
+      ? disconnected
+      : { ...disconnected, left: state.left };

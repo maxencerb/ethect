@@ -9,7 +9,7 @@ import {
   type TransportError,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Context, Effect, type Layer, Semaphore, Stream } from "effect";
+import { Context, Effect, type Layer, type Scope, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
@@ -34,6 +34,28 @@ expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
 // bare without it
 expectType<Same<ReturnType<typeof Eip1193.layer>, Layer.Layer<Pushing | Call.Reader>>>();
 expectType<Same<ReturnType<typeof Eip1193.bare>, Layer.Layer<Pushing>>>();
+// a provider of your own needs what its effects need, for as long as its scope is open
+class Keys extends Context.Service<Keys, ReadonlyArray<Hex.Hex>>()("Keys") {}
+const written = Eip1193.make((method, params) =>
+  method === "eth_accounts" ? Keys : Effect.fail({ code: 4200, message: String(params) }),
+);
+expectType<
+  Same<
+    typeof written,
+    Effect.Effect<
+      {
+        readonly provider: Eip1193.Provider;
+        readonly emit: (event: string, payload: unknown) => void;
+      },
+      never,
+      Keys | Scope.Scope
+    >
+  >
+>();
+Eip1193.make(() => Effect.fail({ code: 3, message: "execution reverted", data: "0x" }));
+Eip1193.make(() => Effect.fail({} as RpcError.RpcError));
+// @ts-expect-error a wallet refuses with a code
+Eip1193.make(() => Effect.fail({ message: "no" }));
 
 // with its chain, each gives a layer of what it can do and the reader, which asks for its
 // platform piece

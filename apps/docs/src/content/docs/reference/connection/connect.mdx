@@ -1,13 +1,13 @@
 ---
 title: Connection.connect
-description: Connects the app to a wallet. connect asks the wallet for its accounts with a prompt, reconnect confirms a stored connection without one, and disconnect ends it.
+description: Connects the app to a wallet. connect asks the wallet the user picked, reconnect connects the wallet the page runs inside, or restores the last connection, and disconnect ends it.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Connects the app to a wallet. `connect` asks the wallet for its accounts with a prompt,
-[`reconnect`](#reconnect) confirms a stored connection without one, and
-[`disconnect`](#disconnect) ends it.
+Connects the app to a wallet. `connect` asks the wallet the user picked.
+[`reconnect`](#reconnect) connects without a click when the page opens, and
+[`disconnect`](#disconnect) ends the connection.
 
 ## Usage
 
@@ -40,8 +40,8 @@ as the page. The examples below leave it out.
 
 ### reconnect
 
-Confirms the connection that storage held: it looks for the remembered wallet and asks for its
-accounts, without a prompt. Run it once when the page has loaded.
+Run it once, when the page opens. It connects the wallet the page runs inside, its
+[host](/guides/inside-a-wallet/), or else confirms the connection that storage held.
 
 ```ts {5}
 import { Effect } from "effect";
@@ -49,28 +49,39 @@ import { Connection } from "@ethect/core";
 
 const onLoad = Effect.gen(function* () {
   const state = yield* Connection.reconnect;
-  // "connected", with what the wallet says now. Or "disconnected": the wallet is gone
+  // "connected", with what the wallet says now. Or "disconnected": there is none
   return state.status;
 });
 ```
 
-It only does something while the state is `reconnecting`, which is what a
-[stored connection](/reference/connection/layer/#what-storage-held) starts as. In any other
-state it gives the state, unchanged.
+If the state is `connected` or `connecting`, nothing happens. With no host and no remembered
+wallet, it stays `disconnected`.
+
+| The host | `reconnect` ends as |
+| --- | --- |
+| gives its accounts | `connected`, with no prompt |
+| has none to give yet, and its user approves the prompt | `connected` |
+| has none to give yet, and its user refuses | `disconnected`. The state has `left`, and the host is not asked again while that state is kept |
+| was left by the user: `left` names it | `disconnected`, and nothing is asked |
+| fails, or does not answer within `reconnectTimeout` | as with no host |
+
+The host goes before the remembered wallet. With no host, the remembered wallet is asked without
+a prompt.
 
 | The remembered wallet | `reconnect` ends as |
 | --- | --- |
 | is there, and still gives accounts | `connected`, with the accounts and the chain it has now |
 | announces itself within `reconnectTimeout` | the same, once it has |
 | does not show up in time | `disconnected` |
+| was the host of the page, and is not in the list: the page is open in a tab now | `disconnected`, at once |
 | is not in a list that cannot grow, such as `Wallets.of([])` on a server | `disconnected`, at once |
 | is there, and gives no account: the user removed the app | `disconnected` |
 | is there, and does not answer within `reconnectTimeout` | `disconnected` |
 | fails, or its provider cannot be had | `disconnected` |
 
-It never fails: a wallet that cannot be reconnected is a connection that is over. And it
-always ends, after twice
-[`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional) at most.
+It never fails: a wallet that cannot be reconnected is a connection that is over. Each wait lasts
+[`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional) at most. Only
+the prompt of a host has no limit: its user answers it.
 
 A wallet is waited for only where one may still announce itself: in a browser, with
 [`Wallets.browser`](/reference/wallets/#browser). The list of
@@ -79,19 +90,21 @@ where there is no `window`. There, a wallet that is not listed ends the reconnec
 
 ### disconnect
 
-Ends the connection: the wallet is no longer listened to, and the state is `disconnected`.
+Ends the connection: the wallet is no longer listened to, and the state is `disconnected`. The
+state keeps the `id` of the wallet as `left`.
 
 ```ts {4}
 import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
 const onDisconnect = Connection.disconnect.pipe(
-  Effect.andThen(Connection.get), // { status: "disconnected" }
+  Effect.andThen(Connection.get), // { status: "disconnected", left: "io.metamask" }
 );
 ```
 
-The wallet is asked nothing: the app forgets the wallet, and the wallet keeps the permission
-it gave. A `connect` whose prompt is still open is given up.
+An installed wallet is asked nothing, and keeps the permission it gave. A wallet that keeps a
+session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
+A `connect` whose prompt is still open is given up, and its wallet ends what it opened too.
 
 ## Returns
 
@@ -115,8 +128,9 @@ for now: a wallet that loads an SDK does it at this point.
 - **A refusal changes nothing.** The state goes back to the one it had: `disconnected`, or
   `connected` to the wallet that was connected before.
 - **One prompt at a time.** A second `connect` while one runs interrupts the first. The first
-  one does not fail: its fiber is interrupted. The wallet may still show its prompt, and what
-  the user answers there is not heard.
+  one does not fail: its fiber is interrupted. An extension may still show its prompt, and what
+  the user answers there is not heard. A wallet with [a `cancel`](/reference/wallets/#a-wallet-that-shows-something)
+  takes its popup or its code away.
 - **Giving up is safe.** Interrupt the fiber that runs `connect`, and the state goes back to
   the one it had.
 - **One wallet at a time.** When a wallet is connected, the one before is let go: it is no
@@ -124,13 +138,20 @@ for now: a wallet that loads an SDK does it at this point.
 - **`reconnect` is one for all who ask.** Several calls at once share one reconnection, and
   get the same state. A caller that gives up does not stop it: a component that mounts twice
   reconnects once.
-- **`reconnect` always ends.** The wallet is waited for up to `reconnectTimeout`, and its
-  answer for as long again. What waits for a reconnection, such as a send, cannot hang.
-- **`reconnect` does not wait for a list that cannot grow.** The stream of such a list ends
-  after its one list, so a wallet that is not in it will never be: the state is `disconnected`
-  at once, whatever `reconnectTimeout` is.
+- **The state is `connecting` while the host is asked**, before it prompts too. When the host is
+  also the remembered wallet, the state stays `reconnecting` until there is a prompt, so the
+  account on screen does not go away.
+- **A host that announces itself late is connected when it does.** `reconnect` has ended by then.
+- **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
+  warning.
+- **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this
+  page. A `connect` they refused counts too.
 - **`reconnect` does not undo what the user did meanwhile.** If the user connects another
   wallet, or disconnects, while it runs, it changes nothing.
+- **`disconnect` waits for the wallet, and the app does not have to.** The state changes first,
+  and another wallet can be connected at once. A `connect` to the same wallet waits until it has
+  ended. A wallet's own `disconnect` sets its own time limit. Interrupt `disconnect` to stop
+  waiting: the wallet still ends its session.
 - **A wallet without events still connects.** A provider that cannot be listened to is
   connected, and its state stays as it was when it answered.
 - **Nothing is thrown.** What a provider throws or rejects with is a failure in the error
@@ -159,20 +180,36 @@ Only the wallet is asked. The `Transport` of your program is never used.
 <Requests>
   <Phase when="`connect(wallet)`">
     <Request to="program" gives="`connecting`">the state</Request>
+    <Case when="the wallet's own `disconnect` or `cancel` still runs">it is waited for</Case>
     <Request to="program">the wallet's provider</Request>
     <Request to="wallet" method="eth_requestAccounts">the user sees a prompt</Request>
     <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
     <Case when="no account" gives="the state it had" fails='`SignerError` `"Unauthorized"`' />
+    <Case when="interrupted, or another wallet is picked, before that answer" gives="the state it had">the wallet's own `cancel` runs</Case>
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
     <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
     <Request to="program">the wallet before, if any, is no longer listened to</Request>
   </Phase>
   <Phase when="`reconnect`">
-    <Case when="the state is not `reconnecting`" gives="the state, unchanged">nothing is asked</Case>
-    <Request to="program">looks for a wallet with the remembered id among `Wallets`</Request>
+    <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
+    <Request to="program">looks for a wallet with `host: true` among `Wallets`</Request>
+    <Case when="there is one, and the user did not leave it">
+      <Request to="program" gives="`connecting`">the state</Request>
+      <Request to="wallet" method="eth_accounts">no prompt, up to `reconnectTimeout`</Request>
+      <Case when="no account">
+        <Request to="wallet" method="eth_requestAccounts">the user sees a prompt: no time limit</Request>
+        <Case when="4001" gives="`disconnected`, with `left`" />
+      </Case>
+      <Request to="wallet" method="eth_chainId">up to `reconnectTimeout`</Request>
+      <Case when="accounts" gives="`connected`, and listened to" />
+    </Case>
+    <Case when="it fails, or is too late">one warning in the log</Case>
+    <Case when="there is none, or it failed, and no wallet is remembered" gives="`disconnected`" />
+    <Request to="program">looks for a wallet with the remembered id</Request>
     <Case when="the list may still grow">waits for it, up to `reconnectTimeout` (2 s)</Case>
     <Case when="the list cannot grow, and lacks it" gives="`disconnected`, at once" />
+    <Case when="it was the host on the last visit, and is not in the list" gives="`disconnected`, at once" />
     <Case when="then, up to `reconnectTimeout` again for the three together">
       <Request to="program">the wallet's provider</Request>
       <Request to="wallet" method="eth_accounts">no prompt</Request>
@@ -182,7 +219,8 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Case when="none, no such wallet, or too late" gives="`disconnected`" />
   </Phase>
   <Phase when="`disconnect`">
-    <Request to="program">no request: the listeners are removed</Request>
-    <Request to="program" gives="`disconnected`">the state</Request>
+    <Request to="program" gives="`disconnected`, with `left`">the state</Request>
+    <Request to="program">the listeners are removed</Request>
+    <Case when="the connected wallet, one being asked, or the remembered one has a `disconnect` of its own">it runs, and is waited for</Case>
   </Phase>
 </Requests>
