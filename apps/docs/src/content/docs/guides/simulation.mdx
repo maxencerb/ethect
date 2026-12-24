@@ -73,6 +73,8 @@ With viem, `simulateContract` runs one call: a deposit that needs an approval re
   has sent nothing.
 - **It runs on the latest block.** Pass `block` for another one, and `stateOverride` to
   pretend an account holds what it does not.
+- **It runs now.** Pass `blockOverride: { time }` to see what the calls do later, once a deadline
+  has passed or a sale has opened.
 - **The user has to hold the 100 USDC.** A simulation says what sending would do: without the
   tokens it fails, as the deposit would.
 

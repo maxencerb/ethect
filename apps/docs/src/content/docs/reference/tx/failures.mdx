@@ -106,10 +106,10 @@ A call reverted: in its block, or before anything was sent.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
+| `reason` | `E \| Revert.Revert \| Tx.Unexplained` | why: one of the errors of the calls, a plain [`Revert`](/reference/revert/), or [`Tx.Unexplained`](#txunexplained) when nobody could say |
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
-| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas |
+| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, or of a transaction it could not run again |
 | `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
@@ -119,7 +119,7 @@ import { type Call, type Revert, Tx } from "@ethect/core";
 const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =>
   Tx.send(call).pipe(
     Effect.catchTag("TxReverted", (error) => {
-      const reason: E | Revert.Revert = error.reason;
+      const reason: E | Revert.Revert | Tx.Unexplained = error.reason;
       // nothing sent when the estimate found it, one reverted receipt when a block did
       return Effect.succeed([reason._tag, error.receipts.length] as const);
     }),
@@ -147,10 +147,10 @@ and a batch that reverts reverts with what that code gives. So the `reason` may 
 declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
 that failed, as 32 bytes, followed by what that call reverted with.
 
-A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`
-alone: there the node answers for each call, and says why one failed when it did not revert.
-A revert has no `cause`: its `reason` holds what the node said. What the node said ends the
-`message`:
+A `cause` is what the node said when the call failed and did not revert: it ran out of gas, or
+met an invalid opcode. It comes from a [simulation](/reference/tx/simulate/#behavior) with
+`eth_simulateV1`, or from a transaction [run again](#txunexplained). A revert has none: its
+`reason` holds what the node said. The `cause` ends the `message`:
 
 ```text
 The call at index 1 reverted: Reverted without data (the node said: out of gas)
@@ -158,8 +158,8 @@ The call at index 1 reverted: Reverted without data (the node said: out of gas)
 
 ### Tx.Reverted.schema
 
-`Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, or a
-plain [`Revert`](/reference/revert/). A custom error is known by its class: a revert crosses a
+`Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, a plain
+[`Revert`](/reference/revert/) or a [`Tx.Unexplained`](#txunexplained). A custom error is known by its class: a revert crosses a
 wire with its reason only when the class of the reason is listed. `errors` are the Schemas of
 the classes, [`Err.schema`](/reference/err/schema/) of each: a program that sends ships none of
 the machinery of custom errors.
@@ -194,6 +194,7 @@ that lists no error.
 | --- | --- | --- |
 | an error the list names | its tag and its fields, [by their Solidity types](/reference/err/schema/#how-a-field-is-written) | an instance of its class |
 | a `Revert.Reason`, a `Revert.Panic`, a `Revert.Unknown` | [its tag and its fields](/reference/revert/#as-a-schema) | the same |
+| a `Tx.Unexplained` | its tag and its `replay` | the same |
 | a custom error the list does not name | a `Revert.Unknown`: its `selector`, and as `data` the revert data it was read from | a `Revert.Unknown`. [`Err.decode`](/reference/err/decode/) reads its `data` as the error |
 | a reason no `Err.make` class built | a `Revert.Unknown` whose `selector` and `data` are `0x` | the same |
 
@@ -210,6 +211,50 @@ that lists no error.
 | `Tx.RevertedSchema<E>` | what `Tx.Reverted.schema` gives: `Schema.Codec<Tx.Reverted<E>, Tx.RevertedEncoded>`. `E` is the union of the instances of the classes listed |
 | `Tx.RevertedEncoded` | a `Tx.Reverted` as its Schema encodes it: `_tag`, `reason`, `call`, `receipts`, `cause`. `Schema.toCodecJson` writes each `bigint` in it as a decimal string |
 | `Tx.ReasonEncoded` | its `reason` as the Schema encodes it: `{ _tag }` and the fields of the error |
+
+## Tx.Unexplained
+
+The `reason` of a transaction that reverted in its block, when running it again did not say
+why. A receipt says that a transaction reverted, and not why.
+
+```ts {7-12}
+import { Effect } from "effect";
+import { Tx, type Hash } from "@ethect/core";
+
+const explain = (hash: Hash.Hash) =>
+  Tx.wait(hash).pipe(
+    Effect.map(() => "Done"),
+    Effect.catchReason("TxReverted", "TxUnexplained", ({ replay }) =>
+      Effect.succeed(
+        replay === "passes"
+          ? "Another transaction came first. Check the amounts, then try again"
+          : "It reverted. Your node cannot say why",
+      ),
+    ),
+  );
+```
+
+| `replay` | Means | Then |
+| --- | --- | --- |
+| `"passes"` | it does not revert when it is run again. A transaction before it in the block changed the outcome: someone bought first, or a limit was reached | [simulate](/reference/tx/simulate/) it on the latest block. If it passes, it can be sent again |
+| `"unanswered"` | the node could not run it as in its block. `cause` is what it said, when it answered | ask a node that has the state of older blocks |
+
+The transaction is run on the state of the block before, with the number, the time, the base
+fee, the recipient, the randomness and the gas limit of its own block. It pays the price it
+paid. A contract that looks at the clock answers as it did.
+
+- **A revert with no data is not unexplained.** It is a
+  [`Revert.Unknown`](/reference/revert/#what-is-unknown) whose `data` is `0x`: the contract gave
+  no reason.
+- **Neither is a transaction that used all its gas.** Its reason is the same `Revert.Unknown`,
+  and `cause` says what happened: `out of gas`.
+- **A node that takes no field of a block is asked again without them.** What reverts then is the
+  reason. What passes then says nothing of its own block: it is `"unanswered"`.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `replay` | `"passes" \| "unanswered"` | what running it again gave |
+| `message` | `string` | the same as a sentence, with what to do |
 
 ## Tx.Dropped
 

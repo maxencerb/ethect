@@ -1063,7 +1063,7 @@ export const operations = {
           api: "Tx.receipt(hash, { errors })",
           moves: [
             ["Node", "0xa1…7e", "Receipt", "#105 ✕", true],
-            ["Node", "replay #104", "Revert", "0x08c3…", true],
+            ["Node", "replay as in #105", "Revert", "0x08c3…", true],
             ["decode", "0x08c3…", "Error", "TxReverted", true],
           ],
         },
@@ -1072,7 +1072,7 @@ export const operations = {
           ["Node", "Return a receipt with a reverted status.", "Reverted receipt"],
           [
             "Transport",
-            "Look up the transaction and try `eth_call` at the preceding block to recover the reason.",
+            "Run the transaction again with `eth_call`, on the state of the block before and with the time of its own.",
             "Replay eth_call",
           ],
           [

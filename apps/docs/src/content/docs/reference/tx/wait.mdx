@@ -410,9 +410,10 @@ mined.
 - **Every transaction is waited for before the wait judges.** When all are as deep as asked,
   one that reverted fails the wait, with all the receipts.
 - **The reason of a revert is found by running the transaction again**, with `eth_call` on the
-  block before its own. A run that does not revert again, a node that no longer has that state,
-  or a transaction that does not say what it carries, leaves a `Revert.Unknown` with no data.
-  When the signer of a handle gives the reason, nothing is run.
+  state of the block before, and the number, the time and the other fields of its own block.
+  When that says nothing, the reason is
+  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
+- **When the signer of a handle gives the reason, nothing is run.**
 - **Only its signer knows which call of a handle reverted.** A wallet does not say, so the
   `TxReverted` of a wallet batch has no `call`. A hash from anywhere has none.
 - **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
@@ -435,7 +436,7 @@ mined.
 
 | Error | When |
 | --- | --- |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or that nobody could say |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it or forgot it, or the signer gave up on the batch |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands, three times in a row. `"UnknownBatch"`: the wallet does not know the id, at once. Or it says included and names no transaction, three heads in a row |
@@ -509,8 +510,9 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
   <Phase when="every transaction is deep enough">
     <Case when="one reverted" fails="`TxReverted`">
-      <Request to="node" method="eth_getTransactionByHash(hash)" />
-      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1)" />
+      <Request to="node" method="eth_getTransactionByHash(hash)">with the next, together</Request>
+      <Request to="node" method="eth_getBlockByHash(blockHash)">the fields of its block</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas, gasPrice }, block - 1, {}, { number, time, … })">asked again with no price and no fields when the node refuses</Request>
     </Case>
     <Case when="otherwise" gives="the receipts" />
   </Phase>

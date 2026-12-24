@@ -141,7 +141,8 @@ The type is [`StateOverride.StateOverride`](/rpc/types/state-override/).
 
 `Call.blockOverride(fields)`, the key `blockOverride`. Fields of the block to pretend: `number`,
 `time`, `baseFeePerGas`, and others. Fewer nodes take one than take a state override. Each read
-is then sent alone. The type is [`BlockOverride.BlockOverride`](/rpc/types/block-override/).
+is then sent alone. A `baseFeePerGas` is taken and has no effect on most nodes: a read pays
+nothing, and they run it with a base fee of 0. The type is [`BlockOverride.BlockOverride`](/rpc/types/block-override/).
 
 ```ts {5}
 import { Call, Erc4626, type Address } from "@ethect/core";
@@ -248,8 +249,8 @@ that way. What the effect succeeds with, fails with and requires does not change
 | Piped | Reaches |
 | --- | --- |
 | `Call.block` | every read inside: a contract's, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [state reads](/reference/call/state/). [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it), whose argument wins. [`Signature.verify`](/reference/signature/verify/), `verifyMessage` and `verifyTypedData`, which ask the node at that block |
-| `Call.stateOverride` | every read inside, as `Call.block`. And `Tx.simulate`, whose argument wins |
-| `Call.from`, `Call.gas`, `Call.blockOverride`, `Call.unbatched` | every read inside. Not a simulation |
+| `Call.stateOverride`, `Call.blockOverride` | every read inside, as `Call.block`. And `Tx.simulate`, whose argument wins |
+| `Call.from`, `Call.gas`, `Call.unbatched` | every read inside. Not a simulation |
 | `Call.fresh`, `Call.uncached` | every read inside that goes through the memory of its function. Not a simulation, not `Call.raw`, not a read of the state |
 | any of them | not the lookups of [ENS](/reference/ens/): they are at `latest`, whatever is piped around them. Not a send, not a JSON-RPC method called yourself |
 
