@@ -15,8 +15,8 @@ permissions:
 env:
   FOUNDRY_VERSION: v1.9.0 # pinned: the tests run against this anvil
 
-# Three jobs side by side, each under two minutes on a runner with two cores. Together they run
-# what `vp run ready` runs.
+# Jobs side by side, each a few minutes on a runner with two cores. The first two run what
+# `vp run ready` runs, and the last one what `vp run examples` runs.
 jobs:
   test:
     name: Tests (${{ matrix.shard }} of 2)
@@ -37,7 +37,7 @@ jobs:
       # worker per core, as vitest picks: with more, a test that counts on the pace of its
       # anvil is too slow for it.
       - name: Tests
-        run: vp run -r test -- --shard=${{ matrix.shard }}/2
+        run: vp run --filter './packages/*' test -- --shard=${{ matrix.shard }}/2
 
   # In this order: the type checkers and the docs gates read the built package.
   checks:
@@ -68,3 +68,26 @@ jobs:
         if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
         run: vp exec changeset status --since origin/main
         continue-on-error: true
+
+  # The apps of `examples/`, as a person uses them: in a browser, on anvils, with no network. They
+  # run beside each other, and a page is never skipped: without Chromium the job fails.
+  examples:
+    name: Examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      # The browser is the one of the Playwright of the lockfile.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - name: Chromium
+        run: node_modules/.bin/playwright install --with-deps --only-shell chromium
+        working-directory: examples/devnet
+      - name: Build the package, then type check and test each app
+        run: vp run examples

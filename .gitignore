@@ -38,3 +38,5 @@ packages/core/contracts/cache
 !.vscode/
 !.vscode/settings.json
 !.vscode/extensions.json
+examples/*/contracts/out
+examples/*/contracts/cache
