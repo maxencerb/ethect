@@ -15,7 +15,9 @@ import { MockProvider } from "../../src/testing.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
-import { pusher, until, watching } from "../harness/pushers.ts";
+import * as MockHttp from "../harness/mockHttp.ts";
+import { header, pusher, until, watching } from "../harness/pushers.ts";
+import { alone } from "../harness/transports.ts";
 
 const down = new TransportError.TransportError({
   reason: { _tag: "Unreachable" },
@@ -323,6 +325,34 @@ describe("the question, whoever is the first to ask", () => {
     }),
   );
 
+  it.effect("nor is the time of the request it sends the one of the first who asked", () =>
+    Effect.gen(function* () {
+      const a = node(Effect.never);
+      const server = MockHttp.make((body) => {
+        a.asked.push(body.method);
+        const answer = Effect.sync(() => MockHttp.json(MockHttp.result(body, "0x1")));
+        return body.method === "eth_chainId" ? Effect.delay(answer, "10 seconds") : answer;
+      });
+      // over HTTP, where the time of a request is kept
+      const http = Transport.fromLayer(
+        alone(Transport.http("http://node.test")).pipe(Layer.provide(server.layer)),
+      );
+      const [hurried, read] = yield* together(
+        { ...a, connector: http },
+        Eth.blockNumber().pipe(timeout("2 seconds")),
+        Eth.blockNumber(),
+      );
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(failureOf(hurried!), "Timeout");
+      yield* TestClock.adjust("8 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(read!), Result.succeed(1n));
+      assert.lengthOf(
+        a.asked.filter((method) => method === "eth_chainId"),
+        1,
+      );
+    }),
+  );
+
   it.effect("the time a read took is time the question had", () =>
     Effect.gen(function* () {
       const a = node(Effect.never);
@@ -391,6 +421,37 @@ describe("the chain of a transport that pushes", () => {
         a.push(1);
         yield* until(() => seen.length === 1);
       }).pipe(over(a.connector));
+    }),
+  );
+
+  it.effect("a question that its connection lost is no failure of the subscription", () =>
+    Effect.gen(function* () {
+      const lost = new TransportError.TransportError({
+        reason: { _tag: "ConnectionLost" },
+        message: "The socket closed before the node answered",
+      });
+      // more often than one question is asked again
+      let left = 6;
+      const byHand = Transport.fromLayer(
+        Layer.mergeAll(
+          Layer.succeed(Transport.Transport)({
+            request: () =>
+              Effect.suspend(() => (left-- > 0 ? Effect.fail(lost) : Effect.succeed("0x1"))),
+          }),
+          Layer.succeed(Transport.Subscriptions)({
+            subscribe: () => Stream.make(header(7)),
+            opened: () => Stream.make({ id: "0x1", items: Stream.make(header(7)) }),
+          }),
+        ),
+      );
+      const heads = yield* Eth.subscribe.newHeads().pipe(
+        Stream.map((head) => head.number),
+        Stream.runCollect,
+        over(byHand),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(heads), [7n]);
     }),
   );
 
