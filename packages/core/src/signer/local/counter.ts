@@ -48,8 +48,8 @@ export type Kept = {
   /** What it does, as one hash: `internal/content.ts`. */
   readonly content?: Hash.Hash;
   /**
-   * What was there before, when this one was cut short: the node may have refused this one, and still
-   * have that.
+   * What was there before, when this one was cut short: the node may have refused this one, and
+   * still have that.
    */
   readonly before?: ReadonlyArray<Hash.Hash>;
 } & (
