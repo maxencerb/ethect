@@ -16,6 +16,8 @@ const connect = Effect.gen(function* () {
   const inbox = yield* Queue.unbounded<string>();
   const sent: Array<string> = [];
   const closed: Array<Socket.CloseEvent> = [];
+  /** How many times it was told why, each time its connection was ended. */
+  const hungUp: Array<number> = [];
   const state = { behind: 0 };
   const exchange = Exchange.make({
     keptFor: 7 * 24 * 60 * 60 * 1000,
@@ -38,15 +40,18 @@ const connect = Effect.gen(function* () {
     }),
   });
   const serving = yield* Connection.serve({
-    behind: () => state.behind,
     client: "did:key:z6Mk",
     exchange,
-    limits: { requestsPerSecond: 10 },
+    limits: { message: undefined, requestsPerSecond: 10 },
     socket,
+    wire: {
+      behind: () => state.behind,
+      hangUp: Effect.sync(() => void hungUp.push(closed.length)),
+    },
   }).pipe(Effect.scoped, Effect.forkScoped);
   const send = (...frames: ReadonlyArray<string>) =>
     Effect.andThen(Queue.offerAll(inbox, frames), settled);
-  return { closed, exchange, send, sent, serving, state };
+  return { closed, exchange, hungUp, send, sent, serving, state };
 });
 
 const follow = () => request("irn_subscribe", { topic: topic() });
@@ -162,12 +167,17 @@ describe("a client on its socket", () => {
 
   it.effect("is let go when it does not read what it asks for", () =>
     Effect.gen(function* () {
-      const { closed, send, serving, state } = yield* connect;
+      const { closed, hungUp, send, sent, serving, state } = yield* connect;
       state.behind = 8_000_000;
       yield* send(follow());
       assert.lengthOf(closed, 0);
       state.behind = 8_000_001;
       yield* send(follow());
+      const count = sent.length;
+      yield* send(follow());
+      // nothing more is read of it, and it knows why before the connection ends
+      assert.lengthOf(sent, count);
+      assert.deepStrictEqual(hungUp, [1]);
       assert.deepStrictEqual(
         closed.map(({ code, reason }) => [code, reason]),
         [[1008, "This client does not read"]],

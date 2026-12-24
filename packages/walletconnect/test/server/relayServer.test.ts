@@ -3,17 +3,20 @@ import { assert, describe, it } from "@effect/vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
   Layer,
   Logger,
+  Option,
   Queue,
   References,
   Scope,
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as UrlParams from "effect/http/UrlParams";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Socket from "effect/socket/Socket";
@@ -21,14 +24,17 @@ import * as Signer from "@ethect/core/Signer";
 import * as Base58 from "../../src/relay/base58.ts";
 import { Relay } from "../../src/relay.ts";
 import type { RelayServer } from "../../src/server.ts";
+import { get } from "node:http";
 import { start, store } from "../harness/app.ts";
 import {
   idOf,
   open,
   type Raw,
   request,
+  rude,
   seed,
   serve,
+  served,
   tokenFor,
   topic,
 } from "../harness/ownRelay.ts";
@@ -42,6 +48,38 @@ const post = (topic: string, message: string, more: object = {}) => ({
   tag: 1108,
   ...more,
 });
+
+/** What a relay logs, by the level of each line. */
+const logging = () => {
+  const written: Array<string> = [];
+  const note = Logger.map(Logger.formatJson, (line) => void written.push(line));
+  return {
+    lines: (level?: string) =>
+      written.filter((line) => level === undefined || JSON.parse(line).level === level),
+    logged: <A, E, R>(self: Effect.Effect<A, E, R>) =>
+      self.pipe(
+        Effect.provide(Logger.layer([note])),
+        Effect.provideService(References.MinimumLogLevel, "All"),
+      ),
+  };
+};
+
+/** The client a token is of. */
+const idFrom = (token: string): string =>
+  JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()).iss;
+
+/** Waits for something to be there. */
+const until = <A>(look: () => A | undefined): Effect.Effect<A> =>
+  Effect.suspend(() => {
+    const found = look();
+    return found === undefined
+      ? Effect.andThen(Effect.sleep("5 millis"), until(look))
+      : Effect.succeed(found);
+  });
+
+/** Waits for a connection to be over, on the side of the relay. */
+const gone = (wire: { readonly destroyed: boolean }) =>
+  until(() => (wire.destroyed ? true : undefined));
 
 /** Sends a text, and gives the next frame that comes. */
 const said = ({ heard, send }: Raw, text: string) =>
@@ -237,6 +275,8 @@ describe("a relay on a port", () => {
         request("irn_batchSubscribe", { topics: "all" }),
         request("irn_subscribe", { topic: room }, "-1766530000000123"),
         request("irn_subscribe", { topic: room }, "17665300000.5"),
+        request("irn_subscribe", { topic: room }, '"0001766530000000123"'),
+        request("constructor", { topic: room }),
       ]) {
         const { error, id } = JSON.parse(yield* said(client, text));
         assert.deepStrictEqual([id, error.code, error.data], [0, -32600, "Serialization"], text);
@@ -276,7 +316,8 @@ describe("a relay on a port", () => {
   );
 });
 
-describe("who may connect to a relay", () => {
+// most of these wait for a connection that is refused, which is over in two seconds
+describe("who may connect to a relay", { concurrent: true }, () => {
   /** What a client reads that asks over HTTP. */
   const asked = (url: string, auth?: string) =>
     Effect.promise(async () => {
@@ -302,15 +343,83 @@ describe("who may connect to a relay", () => {
         [`${header}.${claims}.`, "Invalid signature"],
         [`${header}A.${claims}.${signature}`, "Invalid signature"],
         [tokenFor("wss://relay.example.com"), "Invalid audience"],
-        [tokenFor(url, seed(), 2 * 24 * 60 * minute), "expired"],
-        [tokenFor(url, seed(), -5 * minute), "not yet valid"],
+        // the clocks of two machines may be a minute apart, and no more
+        [tokenFor(url, seed(), 24 * 60 * minute + 90), "expired"],
+        [tokenFor(url, seed(), -90), "not yet valid"],
       ] as const) {
         const [status, body] = yield* asked(url, auth);
         assert.strictEqual(status, 401, why);
         assert.include(body, why);
       }
-      // a page of a browser opened at the address
-      assert.strictEqual((yield* asked(url, good))[0], 426);
+      // a page of a browser opened at the address, and clocks that are half a minute apart
+      for (const ago of [0, 24 * 60 * minute + 30, -30]) {
+        assert.strictEqual((yield* asked(url, tokenFor(url, seed(), ago)))[0], 426);
+      }
+    }),
+  );
+
+  it.live("says nothing of a token but what it can read", () =>
+    Effect.gen(function* () {
+      const url = yield* serve();
+      const secret = seed();
+      const claims = { iss: idFrom(tokenFor(url, secret)), aud: url, exp: "marker".repeat(50) };
+      const text = ["{}", JSON.stringify(claims)]
+        .map((part) => Buffer.from(part).toString("base64url"))
+        .join(".");
+      const signature = ed25519.sign(new TextEncoder().encode(text), secret);
+      const auth = `${text}.${Buffer.from(signature).toString("base64url")}`;
+      assert.notInclude((yield* asked(url, auth))[1], "marker");
+      const { code, reason } = yield* (yield* open(url, { query: { auth } })).closed;
+      assert.deepStrictEqual(
+        [code, reason],
+        [3000, "JWT validation error: JWT Token is expired: 0"],
+      );
+    }),
+  );
+
+  it.live("is a client of this machine, for a relay that does not know its own address", () =>
+    Effect.gen(function* () {
+      const { lines, logged } = logging();
+      yield* Effect.gen(function* () {
+        const url = yield* serve();
+        /** The status for a token of an address, asked for at the host of that address. */
+        const statusOf = (audience: string, host = "relay.example.com") =>
+          Effect.callback<number | undefined>((resume) => {
+            const path = `/?${new URLSearchParams({ auth: tokenFor(audience) }).toString()}`;
+            const { hostname, port } = new URL(url);
+            get({ hostname, port, path, headers: { host } }, (response) => {
+              response.resume();
+              resume(Effect.succeed(response.statusCode));
+            });
+          });
+        for (const own of [
+          "ws://localhost:8787",
+          "ws://localhost",
+          "wss://127.0.0.1:1",
+          "ws://127.1.2.3/v1",
+          "ws://[::1]:8787",
+        ]) {
+          assert.strictEqual(yield* statusOf(own), 426, own);
+        }
+        assert.deepStrictEqual(lines("WARN"), []);
+        // whoever stole a token of another relay writes that relay as the host
+        for (const other of [
+          "wss://relay.example.com",
+          "ws://192.168.1.5:8787",
+          "ws://localhost.example.com",
+          "ws://127.0.0.1.example.com",
+          "http://localhost",
+          "about:blank",
+          "marker",
+          "",
+        ]) {
+          assert.strictEqual(yield* statusOf(other), 401, other);
+        }
+      }).pipe(Effect.scoped, logged);
+      // it is said once, in words of the relay alone
+      assert.lengthOf(lines("WARN"), 1);
+      assert.include(lines("WARN")[0], "Give it the address clients use");
+      assert.notInclude(lines("WARN")[0], "example.com");
     }),
   );
 
@@ -378,6 +487,105 @@ describe("who may connect to a relay", () => {
     }),
   );
 
+  it.live("comes from the address that the request has", () =>
+    Effect.gen(function* () {
+      const seen: Array<string | undefined> = [];
+      const url = yield* serve({
+        allow: () =>
+          Effect.map(HttpServerRequest.HttpServerRequest, ({ headers, remoteAddress }) => {
+            seen.push(Option.getOrUndefined(remoteAddress), headers["origin"]);
+            return true;
+          }),
+      });
+      yield* asked(url, tokenFor(url));
+      assert.deepStrictEqual(seen, ["127.0.0.1", "https://example.com"]);
+    }),
+  );
+
+  it.live("is refused when `allow` fails, which the log says without its token", () =>
+    Effect.gen(function* () {
+      const { lines, logged } = logging();
+      yield* Effect.gen(function* () {
+        const url = yield* serve({ allow: () => Effect.die(new Error("The database is down")) });
+        const [status, body] = yield* asked(url, tokenFor(url));
+        assert.strictEqual(status, 500);
+        assert.include(body, "cannot say whether the client is allowed");
+        // not the code that sends a client away for good
+        assert.strictEqual((yield* (yield* open(url)).closed).code, 1011);
+      }).pipe(Effect.scoped, logged);
+      assert.lengthOf(lines("ERROR"), 2);
+      for (const line of lines("ERROR")) assert.include(line, "The database is down");
+      for (const line of lines()) assert.notInclude(line, "eyJ");
+    }),
+  );
+
+  it.effect("is refused when `allow` has not answered in ten seconds", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.now());
+      const { lines, logged } = logging();
+      yield* Effect.gen(function* () {
+        const wondering = yield* Queue.unbounded<string>();
+        const url = yield* serve({
+          allow: ({ id }) => Effect.andThen(Queue.offer(wondering, id), Effect.never),
+        });
+        const asking = yield* Effect.forkChild(asked(url, tokenFor(url)));
+        yield* Queue.take(wondering);
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual((yield* Fiber.join(asking))[0], 500);
+      }).pipe(Effect.scoped, logged);
+      assert.include(lines("ERROR")[0], "did not answer in 10 seconds");
+    }),
+  );
+
+  it.live("may leave while `allow` is asked, and nothing of it stays", () =>
+    Effect.gen(function* () {
+      const { lines, logged } = logging();
+      yield* Effect.gen(function* () {
+        const wondering = yield* Queue.unbounded<string>();
+        const answer = yield* Deferred.make<boolean>();
+        const { url, wires } = yield* served({
+          allow: ({ id }) => Effect.andThen(Queue.offer(wondering, id), Deferred.await(answer)),
+        });
+        const leaving = yield* rude(url, { auth: tokenFor(url) });
+        yield* Queue.take(wondering);
+        leaving.wire.destroy();
+        yield* Deferred.succeed(answer, true);
+        yield* gone(wires[0]!);
+        const next = yield* open(url);
+        assert.isString((yield* next.ask("irn_subscribe", { topic: topic() })).result);
+      }).pipe(Effect.scoped, logged);
+      assert.deepStrictEqual([...lines("ERROR"), ...lines("WARN")], []);
+    }),
+  );
+
+  it.live("is not heard any more once it is refused, whatever it goes on sending", () =>
+    Effect.gen(function* () {
+      const { url, wires } = yield* served();
+      const from = Date.now();
+      const flood = yield* rude(url, { useOnCloseEvent: "true" });
+      const text = "a".repeat(60_000);
+      const pour = () => {
+        while (!flood.wire.destroyed && flood.write(text));
+      };
+      flood.wire.on("drain", pour);
+      flood.wire.once("connect", pour);
+      yield* gone(yield* until(() => wires[0]));
+      assert.isBelow(Date.now() - from, 3000);
+      // what one read of a socket takes, a few times at most: it could have been hundreds of megabytes
+      assert.isBelow(wires[0]!.bytesRead, 1_000_000);
+    }),
+  );
+
+  it.live("reads the end at once when it is polite", () =>
+    Effect.gen(function* () {
+      const url = yield* serve();
+      const from = Date.now();
+      const refused = yield* open(url, { query: { auth: "" } });
+      assert.strictEqual((yield* refused.closed).code, 3000);
+      assert.isBelow(Date.now() - from, 1000);
+    }),
+  );
+
   it.live("signs for the address it was given, behind a proxy", () =>
     Effect.gen(function* () {
       const url = yield* serve({ url: "wss://relay.example.com", path: "/v1" });
@@ -389,6 +597,11 @@ describe("who may connect to a relay", () => {
       assert.strictEqual(yield* asks("wss://relay.example.com"), 426);
       assert.strictEqual(yield* asks("wss://relay.example.com/"), 426);
       assert.strictEqual(yield* asks(url), 401);
+      // an address that is none is that of nobody
+      const wrong = yield* serve({ url: "relay.example.com" as "wss://" });
+      for (const audience of ["relay.example.com", "garbage", "wss://relay.example.com"]) {
+        assert.strictEqual((yield* asked(wrong, tokenFor(audience)))[0], 401, audience);
+      }
     }),
   );
 });
@@ -430,6 +643,35 @@ describe("a client that takes too much", () => {
       assert.strictEqual((yield* leave).data, "MailboxFull");
       yield* TestClock.adjust("2 minutes");
       assert.isUndefined(yield* leave);
+    }),
+  );
+
+  it.live("has the limits of the page when one is given as `undefined`", () =>
+    Effect.gen(function* () {
+      const none = { messagesPerTopic: undefined, topicsPerSocket: undefined, keptFor: undefined };
+      const url = yield* serve({ limits: none as unknown as RelayServer.Limits });
+      const client = yield* open(url);
+      const room = topic();
+      const said = yield* Effect.forEach(Array(101), () =>
+        Effect.map(client.ask("irn_publish", post(room, "a")), ({ error }) => error?.data),
+      );
+      assert.deepStrictEqual(said.indexOf("MailboxFull"), 100);
+    }),
+  );
+
+  it.live("is let go when it does not read what it is answered", () =>
+    Effect.gen(function* () {
+      const { url, wires } = yield* served({ limits: { requestsPerSecond: 1_000_000 } });
+      const greedy = yield* rude(url, { auth: tokenFor(url) });
+      greedy.wire.pause();
+      const topics = Array.from({ length: 500 }, topic);
+      // each answer has 33 kilobytes, and none is read
+      for (let count = 0; count < 400; count++) {
+        greedy.write(request("irn_batchSubscribe", { topics }));
+      }
+      const wire = yield* until(() => wires[0]);
+      yield* gone(wire);
+      assert.isBelow(wire.bytesWritten, 13_000_000);
     }),
   );
 

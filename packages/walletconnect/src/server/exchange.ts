@@ -5,7 +5,8 @@
  * a topic        is of the first two clients that name it. A third one that follows it is told that
  *                all is well, and hears nothing: whoever photographs a code cannot listen to it
  * publish        kept for its time, and given to the other client of the topic
- * follow         what waits for this client comes first, the oldest first
+ * follow         what waits for this client comes first, the oldest first. To follow a topic again
+ *                gives again what was not said to be read
  *                a client on several sockets is given its messages on the last one that asked
  * read           a message the client says it has: forgotten
  * leave          what was given on a socket that is gone, and not read, is given again: on another
@@ -246,10 +247,11 @@ export const make = (limits: {
       for (const name of names) {
         const topic = enter(name, peer.id);
         if (topic === undefined) continue;
-        const others = (topic.peers.get(peer.id) ?? []).filter((other) => other !== peer);
-        const last = others.at(-1);
-        topic.peers.set(peer.id, [...others, peer]);
+        const sockets = topic.peers.get(peer.id) ?? [];
+        const last = sockets.at(-1);
+        topic.peers.set(peer.id, [...sockets.filter((other) => other !== peer), peer]);
         peer.topics.add(name);
+        // also from this socket, when it asks again: what it did not read comes once more
         if (last !== undefined) takeBack(last, name);
         give(peer, now, [name]);
         settle(name, now);

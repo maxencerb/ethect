@@ -4,7 +4,7 @@ import { Deferred, Effect, Layer, Queue, Redacted, type Scope } from "effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect, type Socket as Wire } from "node:net";
 import { sign } from "../../src/relay/token.ts";
 import { RelayServer } from "../../src/server.ts";
 
@@ -14,16 +14,73 @@ export const serve = (
   port = 0,
   around: Layer.Layer<never> = Layer.empty,
 ): Effect.Effect<string, never, Scope.Scope> =>
+  Effect.map(served(options, port, around), ({ url }) => url);
+
+/** The same, with the connections it has: what is under its sockets. */
+export const served = (
+  options: RelayServer.Options = {},
+  port = 0,
+  around: Layer.Layer<never> = Layer.empty,
+): Effect.Effect<
+  { readonly url: string; readonly wires: ReadonlyArray<Wire> },
+  never,
+  Scope.Scope
+> =>
   Effect.gen(function* () {
     const server = createServer();
+    const wires: Array<Wire> = [];
+    server.on("connection", (wire: Wire) => wires.push(wire));
     yield* Layer.build(
       HttpRouter.serve(RelayServer.layer(options), { disableListenLog: true }).pipe(
         Layer.provide(NodeHttpServer.layer(() => server, { port, host: "127.0.0.1" })),
         Layer.provide(around),
       ),
     ).pipe(Effect.orDie);
-    return `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`, wires };
   });
+
+/**
+ * A client that is no WebSocket of a browser: it writes frames, and neither reads what comes nor says
+ * goodbye.
+ */
+export const rude = (
+  url: string,
+  query: Record<string, string>,
+): Effect.Effect<
+  { readonly write: (text: string) => boolean; readonly wire: Wire },
+  never,
+  Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const { hostname, host, port } = new URL(url);
+    const wire = yield* Effect.acquireRelease(
+      Effect.sync(() => connect(Number(port), hostname)),
+      (wire) => Effect.sync(() => wire.destroy()),
+    );
+    wire.on("error", () => {});
+    wire.write(
+      [
+        `GET /?${new URLSearchParams(query).toString()} HTTP/1.1`,
+        `Host: ${host}`,
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Version: 13",
+        `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`,
+        "\r\n",
+      ].join("\r\n"),
+    );
+    return { wire, write: (text) => wire.write(framed(text)) };
+  });
+
+/** A text as one frame of a client, under a mask of zeros. */
+const framed = (text: string) => {
+  const body = Buffer.from(text);
+  const head = Buffer.alloc(14);
+  head[0] = 0x81;
+  head[1] = 0xff;
+  head.writeBigUInt64BE(BigInt(body.length), 2);
+  return Buffer.concat([head, body]);
+};
 
 /** Who a client is: the bytes its identity is made from. */
 export const seed = () => new Uint8Array(randomBytes(32));

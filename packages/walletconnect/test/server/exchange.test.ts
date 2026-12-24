@@ -261,9 +261,25 @@ describe("what a relay keeps", () => {
     app.publish("of T");
     app.publish("of U", { topic: U });
     wallet.leave(T);
-    wallet.follow(U);
     assert.deepStrictEqual(wallet.heard, ["of T", "of U"]);
     assert.deepStrictEqual(wallet.read(2), [false, true]);
+  });
+
+  it("gives what was not read again when its topic is followed again", () => {
+    const { join } = start();
+    const [app, wallet] = [join("app"), join("wallet")];
+    wallet.follow(T);
+    app.publish("read");
+    app.publish("not read");
+    wallet.read();
+    wallet.follow(T);
+    wallet.leave(T);
+    wallet.follow(T);
+    assert.deepStrictEqual(wallet.heard, ["read", "not read", "not read", "not read"]);
+    // under a new number each time: the ones before are of nothing now
+    assert.deepStrictEqual(wallet.read(3), [false, false, true]);
+    wallet.follow(T);
+    assert.lengthOf(wallet.heard, 4);
   });
 
   it("gives nothing to a socket that is gone", () => {
