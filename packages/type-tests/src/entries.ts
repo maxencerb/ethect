@@ -99,9 +99,9 @@ expectType<Same<Extract<keyof typeof Core, "Mnemonic">, never>>();
 expectType<Same<keyof typeof SignIn, "Siwe" | "Recap">>();
 // signing in is an entry of its own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, keyof typeof SignIn>, never>>();
-// and so are Safe accounts. `Safe` is types only, and no value
-expectType<Same<keyof typeof Safes, "Safe" | "SafeApp">>();
-expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp">, never>>();
+// and so are Safe accounts
+expectType<Same<keyof typeof Safes, "Safe" | "SafeApp" | "SafeQueue">>();
+expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp" | "SafeQueue">, never>>();
 // and so is what a chain of the OP Stack adds: three modules, and its contracts
 type Crossing = "Deposit" | "Withdrawal" | "Fee";
 type Predeployed = "OptimismPortal" | "GasPriceOracle" | "MintableErc20";

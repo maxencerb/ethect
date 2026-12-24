@@ -148,7 +148,7 @@ const found = (url: string): RegExp | undefined => {
  * Writes a text without a URL: wherever it is found, there is its name. A secret URL is
  * unwrapped for the time of the writing, and not kept.
  */
-const withoutUrl = (url: Url | URL): ((text: string) => string) => {
+export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
   const name = named(url);
   if (Redacted.isRedacted(url)) {
     return (text) => {
@@ -163,7 +163,7 @@ const withoutUrl = (url: Url | URL): ((text: string) => string) => {
 };
 
 /** The same for what a server answered, read as JSON or not: every text in it. */
-const throughout =
+export const throughout =
   (write: (text: string) => string) =>
   (body: unknown): unknown => {
     if (typeof body === "string") return write(body);

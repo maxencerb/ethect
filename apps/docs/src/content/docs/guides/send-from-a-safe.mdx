@@ -1,0 +1,531 @@
+---
+title: Send from a Safe
+description: Send from a Safe (Gnosis Safe), a multisig account. Your program signs as one of its owners, the others sign what it proposed, and Tx.wait gives the receipt whoever executes it.
+---
+
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A Safe (once Gnosis Safe) is a multisig: an account with several owners. A transaction runs once
+enough of them have signed it. That number is the **threshold**.
+
+`Safe.signer` makes a Safe the signer of your program. `Tx.submit` signs as one of its owners, and
+leaves the transaction to the others. It goes after those that already wait.
+
+```ts title="payroll.ts" {16-18,28}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+const TREASURY = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const usdc = Erc20(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+const ALICE = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+const Treasury = Layer.unwrap(
+  Effect.gen(function* () {
+    const owner = yield* Config.Redacted("OWNER_KEY");
+    const apiKey = yield* Config.Redacted("SAFE_API_KEY");
+    return Safe.signer(TREASURY).pipe(
+      Layer.provide(Signer.privateKey(owner)), // one of its owners
+      Layer.provideMerge(SafeQueue.layer({ apiKey })), // where the others find it: Safe{Wallet}
+    );
+  }),
+).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const payroll = Effect.gen(function* () {
+  // One transaction of the Safe, all or nothing, however many people it pays.
+  const pending = yield* Tx.submit([
+    usdc.transfer(ALICE, 2_000_000_000n),
+    usdc.transfer(BOB, 1_500_000_000n),
+  ]);
+  return yield* Tx.wait(pending); // the receipt, once an owner has executed it
+});
+
+await payroll.pipe(Effect.provide(Treasury), Effect.runPromise);
+```
+
+**A second run proposes the salaries a second time.** Store
+[`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) under the month, and look there before you submit.
+A submit that fails has proposed nothing, and can be made again.
+
+Get an API key at [developer.safe.global](https://developer.safe.global). Without one, Safe's service
+takes few requests: enough to try, not for production.
+
+:::caution[Try it with a small amount first]
+The queue has not been tried with Safe's live service yet. The transactions were tested on Safe's own
+contracts.
+:::
+
+What the submit does depends on the threshold, and on what waits already.
+
+| The Safe needs | `Tx.submit` | `Tx.wait` |
+| --- | --- | --- |
+| one signature, and nothing waits | the owner sends the transaction, and pays its gas | waits for the block |
+| one signature, and others wait first | the owner signs, and the transaction waits in the queue | waits until somebody executes it |
+| more | the owner signs, and the transaction waits in the queue. No gas is paid | waits for the other owners |
+
+You write the same program for all three, and a Safe that changes its threshold changes nothing in it.
+
+### Propose, and never execute
+
+`Safe.proposer` signs and leaves the transaction to the others, even when one signature is enough. It
+sends nothing, so its owner needs no ether, and can be a key in a KMS (a service that keeps the key
+and signs for you).
+
+```ts {8-9}
+import { Layer, type Redacted } from "effect";
+import { type Address, Signing } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+type Keys = { owner: Redacted.Redacted<string>; apiKey: Redacted.Redacted<string> };
+
+const bot = (treasury: Address.Address, { owner, apiKey }: Keys) =>
+  Safe.proposer(treasury).pipe(
+    Layer.provide(Signing.privateKey(owner)), // it only signs
+    Layer.provideMerge(SafeQueue.layer({ apiKey })),
+  );
+```
+
+Its key still counts as one owner: keep it as safe as any other.
+
+## Its place in the queue
+
+Each transaction of a Safe has a number, its **nonce**. The Safe runs them in that order, one at a
+time: number 43 waits until 42 has run. Those that wait are the **queue**.
+
+**By default, yours goes last**: after everything that waits already. Nothing that somebody else
+proposed is displaced.
+
+**To replace one that waits, give its nonce.** Two transactions then have the same place. The first
+one to be executed takes it, and the other never runs.
+
+```ts {7}
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+// The wrong amount was proposed at nonce 42: this one takes its place.
+const corrected = (usdc: Address.Address, to: Address.Address) =>
+  Erc20(usdc).transfer(to, 1_500_000_000n).pipe(
+    Tx.submit,
+    Tx.fields({ nonce: 42 }), // with `Safe.signer`, a nonce of the Safe
+  );
+```
+
+[`Safe.submitted(pending)`](/reference/safe/signer/#submitted) gives the nonce of what you
+submitted, and [`Safe.waiting(safe)`](/reference/safe/waiting/) lists what waits. To cancel
+one and put nothing instead, sign [`Safe.rejection`](/reference/safe/prepare/#rejection) of it.
+
+## Show a link before it is executed
+
+`Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle), in every case of the table. What it
+holds is read without asking anything.
+
+```ts title="link.ts" {7,9-10}
+import { Option } from "effect";
+import { Address, type Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// The transaction when the owner sent it at once, or the queue the others sign in.
+export const linkOf = (pending: Tx.Pending): Option.Option<string> =>
+  Option.map(Safe.submitted(pending), ({ safe, execution }) =>
+    execution?._tag === "Transactions"
+      ? `https://etherscan.io/tx/${execution.hashes[0]}`
+      : `https://app.safe.global/transactions/queue?safe=eth:${Address.checksum(safe)}`,
+  );
+```
+
+- **`safeTxHash` is the hash the owners sign.** It is not a transaction hash, so no explorer knows it.
+- **The wait outlives the program.** Keep [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson), and wait
+  again after a restart, with the same `Safe.signer` layer. The queue may have forgotten the
+  transaction: the node still knows.
+- **`Tx.wait` may say that nobody has the transaction**, with
+  [`TxLost`](/reference/tx/failures/#txlost). The answer of the queue was lost when it was proposed,
+  or an owner deleted it. The message of its `cause` says what to do: submit the same calls with
+  `Tx.fields({ nonce })`. It is the same transaction, which runs once.
+- **For a wait of days, wait again after a failure.** `Tx.wait` fails when your node does not answer
+  three times in a row, and the transaction waits still.
+  [`Safe.changes`](/reference/safe/status/#changes) goes on by itself while a service is down.
+
+## In a page
+
+In a page, the owner is the connected wallet. The person picks one of the Safes they own, and
+`Safe.signer(safe)` around a submit is all it takes to send from it.
+
+<Files>
+```ts title="treasury.ts" {23}
+import { Array, Effect, Stream } from "effect";
+import { Address, type Call, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Those of the saved Safes that this account owns. One that is not on this chain is left out.
+export const ownedBy = (owner: Address.Address, saved: ReadonlyArray<Address.Address>) =>
+  Effect.forEach(
+    saved,
+    (safe) =>
+      Safe.info(safe).pipe(
+        Effect.asSome,
+        Effect.catchTag("SafeError", () => Effect.succeedNone),
+      ),
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.map((read) => Array.getSomes(read).filter(({ owners }) => owners.includes(owner))),
+  );
+
+// The Safe sends, and the connected wallet signs as its owner.
+export const payFrom = (
+  safe: Address.Address,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) => Tx.submit(calls).pipe(Effect.provide(Safe.signer(safe)));
+
+type Status = Safe.Status | Safe.Missing;
+
+const sentence = ({ _tag, confirmedBy, notYet, required }: Status): string => {
+  if (_tag === "Confirming")
+    return `${confirmedBy.length} of ${required} signed. Not yet: ${notYet.map(Address.checksum).join(", ")}`;
+  if (_tag === "Confirmed") return "Signed. An owner has to execute it";
+  if (_tag === "Executed") return "Paid";
+  if (_tag === "Missing") return "The queue does not have this payment. Propose it again";
+  if (_tag === "Failed") return "The payment reverted, and nobody was paid";
+  return "The owners did something else instead";
+};
+
+// A sentence each time something changes. The last one is for good.
+export const progress = (pending: Tx.Pending) =>
+  Safe.changes(pending).pipe(
+    Stream.map(sentence),
+    Stream.catch(({ message }) => Stream.make(message)),
+  );
+```
+```tsx title="Pay.tsx" {23,29}
+import { useEffect, useMemo, useState } from "react";
+import { Effect } from "effect";
+import { Address, type Call, type Tx } from "@ethect/core";
+import type { Safe } from "@ethect/core/safe";
+import { run, useStream } from "./ethect";
+import { ownedBy, payFrom, progress } from "./treasury";
+
+type Props = {
+  owner: Address.Address; // the connected account
+  saved: ReadonlyArray<Address.Address>; // the Safes this person gave you
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>;
+};
+
+export function Pay({ owner, saved, calls }: Props) {
+  const [safes, setSafes] = useState<ReadonlyArray<Safe.Info>>([]);
+  const [paying, setPaying] = useState(false);
+  const [pending, setPending] = useState<Tx.Pending>();
+  const [error, setError] = useState("");
+
+  const onFailure = ({ message }: { message: string }) => setError(message);
+
+  useEffect(() => {
+    void run(Effect.match(ownedBy(owner, saved), { onSuccess: setSafes, onFailure }));
+  }, [owner, saved]);
+
+  const pay = async (safe: Address.Address) => {
+    setPaying(true); // one at a time: two submits at once would take the same nonce
+    setError("");
+    await run(Effect.match(payFrom(safe, calls), { onSuccess: setPending, onFailure }));
+    setPaying(false);
+  };
+
+  if (pending) return <Progress pending={pending} />;
+  return (
+    <>
+      {safes.map(({ address, owners, threshold }) => (
+        <button key={address} disabled={paying} onClick={() => void pay(address)}>
+          Pay from {Address.checksum(address)}, {threshold} of {owners.length}
+        </button>
+      ))}
+      <p>{error}</p>
+    </>
+  );
+}
+
+// "1 of 2 signed. Not yet: 0x7099…", then "Paid". "Signed. An owner has to execute it" comes
+// between, when the last owner signs without executing.
+function Progress({ pending }: { pending: Tx.Pending }) {
+  const sentences = useMemo(() => progress(pending), [pending]);
+  return <p>{useStream(sentences, "…")}</p>;
+}
+```
+```tsx title="ethect.tsx" {6,14}
+import { useEffect, useState } from "react";
+import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { SafeQueue } from "@ethect/core/safe";
+
+// The file of "Let the user pick a wallet", with the lines that are marked.
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Wallets.browser),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  // a route of your own server, which adds the API key
+  Layer.provideMerge(SafeQueue.layer({ url: "https://example.com/safe" })),
+  Layer.provide(FetchHttpClient.layer),
+);
+type Services = Layer.Success<typeof App>;
+
+// Built once, for the life of the page.
+export const runtime = ManagedRuntime.make(App);
+
+// Runs an effect from an event handler. A failure is in the Exit: nothing is thrown.
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+
+// The latest value of a stream, as React state.
+export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    const fiber = runtime.runFork(
+      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
+    );
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [stream]);
+  return value;
+}
+
+export const useWallets = () => useStream(Wallets.changes, []);
+export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+
+runtime.runFork(Connection.reconnect);
+```
+```ts title="server.ts"
+// Any server that takes a `Request` and gives a `Response`: the route is /safe/*
+const QUEUE = "https://api.safe.global/queue";
+const TRANSACTIONS = "/api/v1/multisig-transactions";
+
+export async function safeQueue(request: Request, apiKey: string): Promise<Response> {
+  const { pathname, search } = new URL(request.url);
+  const path = pathname.replace(/^\/safe/, "");
+  if (!path.startsWith(TRANSACTIONS)) return new Response(null, { status: 404 });
+  // Check your own session here first: every request counts for your key.
+  const answer = await fetch(`${QUEUE}${path}${search}`, {
+    method: request.method,
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    ...(request.method === "POST" && { body: await request.text() }),
+  });
+  const reset = answer.headers.get("x-ratelimit-reset"); // how long to wait after a 429
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: reset === null ? {} : { "x-ratelimit-reset": reset },
+  });
+}
+```
+</Files>
+
+- **Keep what was submitted.** Store `Tx.toJson(pending)`, as
+  [An app inside Safe\{Wallet}](/guides/inside-a-safe/#show-who-has-signed) does. Without it, a reload
+  forgets the payment, and the person may pay twice.
+- **Ask the person for the address of their Safe, and keep it.** Safe has a service that lists the
+  Safes of an owner. ethect does not call it. `Safe.info` says whether this account can sign.
+- **Keep the API key on your server.** Whatever is in a page is public. `server.ts` adds the key to
+  each request, and `SafeQueue.layer({ url })` asks your route in place of Safe's. Let only your
+  users call it.
+- **If your app is also opened in Safe\{Wallet}**, the Safe is there without any of this. See
+  [An app inside Safe\{Wallet}](/guides/inside-a-safe/).
+
+## Sign what somebody else proposed
+
+The other owners find the transaction in Safe\{Wallet}, and can sign it there. A program can do it
+too: it lists what waits, says what each one does, and signs once a person agrees.
+
+:::caution[Read it all before you sign]
+A signature can move everything the Safe holds.
+
+- **Show every line of [`Safe.describe`](/reference/safe/waiting/#describe).** A call your program does
+  not know says `UNKNOWN`, with its address, its amount and its data. Let nobody sign it on trust.
+- **A call to the Safe itself changes who controls it.** `addOwnerWithThreshold`, `changeThreshold`,
+  `enableModule` and `setGuard` deserve a second look.
+- **`DANGER` is the code of another contract, run as the Safe itself** (a `delegatecall`). It can take
+  all the Safe has. The one that runs a batch of calls is opened for you: you see the calls inside.
+- **`REFUND` is what the Safe pays beside the calls**, to whoever executes the transaction or to an
+  address. `Safe.prepare` never asks for one. `Safe.sign` refuses such a transaction, unless you say that
+  you expect it: `{ refund: true }`.
+- **Every line has the ether it sends**, also that of a function you know.
+- **Look for another transaction with the same nonce.** Only one of them will run. If you sign both,
+  whoever executes first chooses.
+- **The hash is computed here.** `Safe.waiting` and `Safe.sign` hash the fields again. A service that
+  names another hash than theirs fails with `"Mismatch"`, before the owner is asked for anything.
+:::
+
+```ts title="review.ts" {8,11,18,23-24,28}
+import { Array, Effect } from "effect";
+import { type Address, Erc20, type Hash } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// "#42", then "transfer(0x7099…, 2000000000) on 0xA0b8…", for each transaction that waits
+export const waiting = (safe: Address.Address, usdc: Address.Address) =>
+  Effect.gen(function* () {
+    const transactions = yield* Safe.waiting(safe);
+    return transactions.map((transaction) => {
+      // all it does and pays, with the names of the contracts you know
+      const lines = Safe.describe(transaction, [Erc20(usdc)]).map(({ text }) => text);
+      return { transaction, says: [`#${transaction.fields.nonce}`, ...lines].join("\n") };
+    });
+  });
+
+// The hash is the last part of a link of Safe{Wallet}: …&id=multisig_<safe>_<hash>
+export const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
+  Effect.map(Safe.waiting(safe), Array.findFirst((one) => one.safeTxHash === safeTxHash));
+
+// The person read it and agrees.
+export const approve = (transaction: Safe.Transaction) =>
+  Effect.gen(function* () {
+    const signed = yield* Safe.sign(transaction);
+    yield* Safe.propose(signed); // from here, the signature is in the queue
+    const { _tag } = yield* Safe.status(signed);
+    const { nonce } = yield* Safe.info(signed.safe);
+    // enough signatures, and its turn: this owner executes it, and pays the gas
+    if (_tag === "Confirmed" && signed.fields.nonce === nonce) yield* Safe.execute(signed);
+  });
+```
+
+All three run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in
+a page.
+
+- **`find` gives none** for a transaction that was executed, replaced, or never proposed.
+- **A transaction runs only after those before it.** When it is not its turn, `approve` saves the
+  signature and stops. Any owner can execute it later.
+
+## Without a service
+
+`SafeQueue.memory` keeps the transactions in your program, and asks nobody. With it, a Safe with a
+threshold of one needs a node and nothing else.
+
+```ts {7}
+import { Layer, type Redacted } from "effect";
+import { type Address, Signer } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+const alone = (safe: Address.Address, key: Redacted.Redacted<string>) =>
+  Safe.signer(safe).pipe(
+    Layer.provide([Signer.privateKey(key), SafeQueue.memory]),
+  );
+```
+
+With several owners, pass the transaction from one to the next as text: by mail, in a file, in a
+chat. Each program needs its owner and a node.
+
+<Files>
+```ts title="first-owner.ts" {8-9}
+import { Effect } from "effect";
+import { type Address, Erc20 } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+export const ask = (safe: Address.Address, usdc: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const calls = [Erc20(usdc).transfer(to, 2_000_000_000n)];
+    const transaction = yield* Safe.prepare(safe, calls, { note: "Invoice 1207" });
+    return Safe.toJson(yield* Safe.sign(transaction)); // send this text to the next owner
+  });
+```
+```ts title="last-owner.ts" {8,10}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Signs, and executes with the signatures of both. This owner pays the gas.
+export const finish = (text: string) =>
+  Effect.gen(function* () {
+    const transaction = yield* Safe.fromJson(text); // hashed again, its signatures checked
+    const signed = yield* Safe.sign(transaction);
+    return yield* Tx.wait(yield* Safe.execute(signed));
+  });
+```
+</Files>
+
+`Safe.prepare` takes the next nonce the Safe runs. To prepare a second transaction before the first
+has run, give it the nonce that follows.
+
+## What else changes
+
+| With a Safe | So |
+| --- | --- |
+| **The owner pays the gas**, from its own account | an owner that holds no ether only signs: use [`Safe.proposer`](/reference/safe/signer/#proposer) in place of `Safe.signer` |
+| **A transaction runs later**, maybe with other prices | [`Tx.fields`](/reference/tx/options/#fields) takes a nonce, and nothing else. A gas or a fee fails with `TxUnsupported` |
+| **Calls may revert at the time they run** | nothing of them is kept. What the owners signed stays `Confirmed`, and an owner can try again. What your program sent at once is `Failed`: [what to do then](/reference/safe/#safestatus) |
+| **A Safe deploys nothing itself** | a deployment fails with `TxUnsupported`. Call a factory contract |
+| **One owner cannot sign a message for all** | `Signer.signMessage` works with a threshold of one. For more, each owner signs [`Safe.messageTypedData`](/reference/safe/message/) |
+| **An owner may be another Safe** | give `Safe.signer(parent)` as its owner: [A Safe that a Safe owns](/reference/safe/signer/#a-safe-that-a-safe-owns) |
+
+A new Safe is one call, and its address is known before: see
+[`Safe.predict`](/reference/safe/deploy/). To add or remove an owner, call the Safe from itself, with
+[`Safe.Contract`](/reference/safe/info/#contract).
+
+## Coming from Safe's SDK
+
+The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the first four for you.
+
+| Safe's SDK | ethect |
+| --- | --- |
+| `createTransaction` | [`Safe.prepare`](/reference/safe/prepare/) |
+| `getTransactionHash` | `transaction.safeTxHash` |
+| `signTransaction` | [`Safe.sign`](/reference/safe/sign/) |
+| `proposeTransaction` | [`Safe.propose`](/reference/safe/propose/) |
+| `confirmTransaction` | `Safe.sign`, then `Safe.propose` |
+| `executeTransaction` | [`Safe.execute`](/reference/safe/execute/) |
+| `getPendingTransactions` | [`Safe.waiting`](/reference/safe/waiting/) |
+| `getTransaction` | [`Safe.status`](/reference/safe/status/) |
+| `decodeData` | [`Safe.describe`](/reference/safe/waiting/#describe), with the contracts you know |
+| `createRejectionTransaction` | [`Safe.rejection`](/reference/safe/prepare/#rejection) |
+| `approveTransactionHash` | [`Safe.Contract(safe).approveHash`](/reference/safe/info/#approve-on-chain) |
+| `getOwners`, `getThreshold`, `getNonce`, `getModules` | [`Safe.info`](/reference/safe/info/) |
+| `createAddOwnerTx`, `createSwapOwnerTx`, `createChangeThresholdTx`… | [`Safe.Contract(safe)`](/reference/safe/info/#contract), with `Safe.previous` |
+| `getAddress` of a Safe not deployed yet, `createSafeDeploymentTransaction` | [`Safe.predict`, `Safe.deploy`](/reference/safe/deploy/) |
+| `createMessage`, `signMessage` | [`Safe.messageTypedData`, `Safe.pack`](/reference/safe/message/) |
+| `deleteTransaction`, delegates, `getSafesByOwner`, the history | not in ethect |
+
+## Test it
+
+`SafeQueue.memory` plays the service, and the real contracts of Safe play the Safe. A
+[fork](/reference/testing/anvil-node/) of a chain has them, so a test makes a Safe of its own there.
+
+```ts {8-9}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Run it with a key of anvil: it pays for the deployment, and is the first owner.
+export const treasury = (owners: ReadonlyArray<Address.Address>) =>
+  Effect.gen(function* () {
+    const setup: Safe.Setup = { owners, threshold: 2 };
+    yield* Tx.send(yield* Safe.deploy(setup));
+    return yield* Safe.predict(setup);
+  });
+```
+
+ethect tests its own on the contracts Safe publishes, of versions 1.3.0, 1.4.1 and 1.5.0, and the queue
+against a service played in memory.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.submit(calls)`">
+    <Request to="node" method="eth_call">the version, the owners, the threshold and the nonce of the Safe, at one block</Request>
+    <Request to="other" label="the queue" method="GET …/multisig-transactions/queue">what waits, for the nonce. Not asked when you give one</Request>
+    <Request to="node" method="eth_getCode">for several calls: is Safe's contract that runs a batch there?</Request>
+    <Case when="one signature is enough">
+      <Request to="node" method="eth_estimateGas, eth_sendRawTransaction" gives="a `Tx.Handle`">`execTransaction`, sent by the owner. Sending it is its approval</Request>
+    </Case>
+    <Case when="more are needed">
+      <Request to="signer" label="the owner" method="signTypedData">the hash is computed here. The signature is checked before it goes anywhere</Request>
+      <Request to="other" label="the queue" method="POST …/multisig-transactions" gives="a `Tx.Handle`">the fields and the signature</Request>
+    </Case>
+  </Phase>
+  <Phase when="`Tx.wait(pending)`, at each new block">
+    <Request to="node" method="eth_call">the nonce of the Safe. It goes past that of the transaction once one of that nonce was executed</Request>
+    <Request to="node" method="eth_getLogs">then the logs of the Safe say in which transaction</Request>
+    <Request to="node" method="eth_getTransactionReceipt" gives="the receipt" />
+  </Phase>
+</Requests>
+
+Each step is also a function you can call on its own: see the
+[reference](/reference/safe/#one-step-at-a-time).

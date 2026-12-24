@@ -96,7 +96,7 @@ The package has one entry point per part of the library.
 | `@ethect/core/mnemonic` | `Mnemonic`: seed phrases. Each word list is an import after it, `@ethect/core/mnemonic/english` | [Seed phrases](/reference/mnemonic/) |
 | `@ethect/core/op-stack` | `Deposit`, `Withdrawal`, `Fee`, and the contracts `OptimismPortal`, `GasPriceOracle`, `MintableErc20` | [OP Stack](/reference/op-stack/) |
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
-| `@ethect/core/safe` | `Safe`, `SafeApp` | [Safe accounts](/reference/safe/) |
+| `@ethect/core/safe` | `Safe`, `SafeQueue`, `SafeApp` | [Safe accounts](/reference/safe/) |
 | `@ethect/core/siwe` | `Siwe`, and `Recap` for what a sign-in grants | [Sign in with Ethereum](/reference/siwe/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner` | [Testing](/reference/testing/) |
 | `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: what no mainnet runs yet. It can change in any release | [Frame transactions](/guides/frame-transactions/) |
@@ -144,7 +144,7 @@ built with `composite`, export a call, a read or a contract from a file that imp
 | `@ethect/core/mnemonic/<Module>` | `Mnemonic`. The other paths there are the [word lists](/reference/mnemonic/#the-word-lists) |
 | `@ethect/core/op-stack/<Module>` | `Deposit`, `Withdrawal`, `Fee`, `OptimismPortal`, `GasPriceOracle`, `MintableErc20` |
 | `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
-| `@ethect/core/safe/<Module>` | `Safe`, `SafeApp` |
+| `@ethect/core/safe/<Module>` | `Safe`, `SafeQueue`, `SafeApp` |
 | `@ethect/core/siwe/<Module>` | `Siwe`, `Recap` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestCoinbase`, `TestSafe`, `TestSigner`, `TestWallet` |
 | `@ethect/core/experimental/<Module>` | `Frame`, `FrameSigner`, `FrameTx`, `Prover` |

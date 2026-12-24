@@ -24,8 +24,27 @@ describe("the entry points", () => {
   });
 
   // TypeScript names a type through a module that exports it and has a path of its own.
-  it("SafeApp.ts names what its signatures hold through the public modules that export it", () => {
-    const imported = importsOf(resolve(src, "safe/SafeApp.ts")).map((file) => relative(src, file));
-    assert.includeMembers(imported, ["signer/Signer.ts", "tx/Tx.ts", "primitives/Address.ts"]);
+  it.each([
+    ["safe/SafeApp.ts", ["signer/Signer.ts", "tx/Tx.ts", "primitives/Address.ts"]],
+    ["safe/SafeQueue.ts", ["safe/Safe.ts", "primitives/Address.ts", "primitives/Hash.ts"]],
+    [
+      "safe/Safe.ts",
+      [
+        "safe/SafeQueue.ts",
+        "call/Call.ts",
+        "contract/Contract.ts",
+        "contract/Fn.ts",
+        "errors/AbiError.ts",
+        "primitives/Address.ts",
+        "primitives/Hash.ts",
+        "primitives/Hex.ts",
+        "signer/Signer.ts",
+        "transport/Transport.ts",
+        "tx/Tx.ts",
+      ],
+    ],
+  ])("%s names what its signatures hold through the public modules that export it", (file, all) => {
+    const imported = importsOf(resolve(src, file)).map((path) => relative(src, path));
+    assert.includeMembers(imported, all);
   });
 });

@@ -1,6 +1,7 @@
 import { Data } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
+import type { SafeQueueError } from "../internal/safeError.ts";
 
 /**
  * Error: a signer that cannot do what was asked of it, for a reason that is not the user's refusal.
@@ -64,9 +65,10 @@ export class SignerError extends Data.TaggedError("SignerError")<{
   readonly nonce?: number;
   /**
    * What the wallet or the node answered, when it answered: its refusal, or an answer that
-   * cannot be read, which the `CodecError` holds as its `value`.
+   * cannot be read, which the `CodecError` holds as its `value`. For a Safe,
+   * why the queue of its transactions failed.
    */
-  readonly cause?: RpcError | CodecError;
+  readonly cause?: RpcError | CodecError | SafeQueueError;
 }> {}
 
 /**

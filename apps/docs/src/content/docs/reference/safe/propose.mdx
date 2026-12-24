@@ -1,0 +1,125 @@
+---
+title: Safe.propose
+description: Leaves a signed transaction of a Safe to its other owners, in the queue. With no service, Safe.toJson and Safe.fromJson pass it by hand, as text.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Leaves a transaction and its signatures to the other owners, in the
+[`SafeQueue`](/reference/safe/queue/). [`Safe.waiting`](/reference/safe/waiting/) is the other side:
+what the owners still have to sign or execute.
+
+## Usage
+
+```ts {7,9}
+import { Effect } from "effect";
+import type { Address, Call } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const ask = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    const nonce = yield* Safe.nextNonce(safe); // after everything that waits
+    const transaction = yield* Safe.prepare(safe, calls, { nonce, note: "Salaries of May" });
+    return yield* Safe.propose(yield* Safe.sign(transaction));
+  });
+```
+
+The next owner does the same with a transaction of `Safe.waiting`: the queue has it already, and
+gets the signature that is new.
+
+## Returns
+
+`Effect<Tx.Handle, Safe.Error | SafeQueue.Error, SafeQueue>`
+
+The same handle [`Safe.signer`](/reference/safe/signer/) gives, for
+[`Safe.status`](/reference/safe/status/) and [`Tx.wait`](/reference/tx/wait/). `Tx.wait` asks a
+signer about it, so run it with `Safe.signer(safe)`.
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Safe.Transaction`](/reference/safe/#safetransaction)
+
+With one signature at least.
+
+## Pass it by hand
+
+With no service, a transaction goes from one owner to the next as text: by mail, in a file or in a
+chat. `Safe.toJson` writes it with its signatures, and `Safe.fromJson` reads it and checks it.
+
+```ts {7,12}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// The first owner
+export const signed = (transaction: Safe.Transaction) =>
+  Effect.map(Safe.sign(transaction), Safe.toJson);
+
+// The last one, who also pays
+export const finish = (text: string) =>
+  Effect.gen(function* () {
+    const transaction = yield* Safe.fromJson(text);
+    const complete = yield* Safe.sign(transaction);
+    return yield* Tx.wait(yield* Safe.execute(complete));
+  });
+```
+
+### toJson
+
+- **Type:** `(transaction: Safe.Transaction) => string`
+
+It cannot fail. The amounts are hex quantities, and the addresses are in their EIP-55 form.
+
+```json
+{"safe":"0x5FbD…","chainId":1,"safeTxHash":"0x9f…e1","fields":{"to":"0xA0b8…","value":"0x0","data":"0xa9059cbb…","operation":"call","safeTxGas":"0x0","baseGas":"0x0","gasPrice":"0x0","gasToken":"0x0000…","refundReceiver":"0x0000…","nonce":42},"confirmations":[{"owner":"0xf39F…","signature":"0x…"}],"since":{"block":"0x1480f20","nonce":40},"note":"Invoice 1207"}
+```
+
+### fromJson
+
+- **Type:** `(text: string) => Effect<Safe.Transaction, Safe.Error>`
+
+The transaction a text holds. The text comes from anywhere, so it is held to what it says:
+
+- the hash is computed again from the fields;
+- each signature of a key is recovered to the owner it names;
+- the `calls` are read from the fields, and are not in the text.
+
+The checks prove that nobody changed the text. They do not say that you want what it does: read it
+with [`Safe.describe`](/reference/safe/waiting/#describe).
+
+## Behavior
+
+- **A signature is checked before it leaves.** It has to be of the owner it names, for this hash.
+- **The queue is asked for the signatures it has** when it has the transaction already. It gets those
+  that are new, also when another owner signs at the same moment.
+- **A failure says that the queue does not have it.** When its answer was lost, the queue may have it:
+  you get the handle, and the log has a warning. [`Safe.status`](/reference/safe/status/#safemissing) says
+  `Missing` when it did not arrive: propose the same transaction again.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `"NotEnough"` | `Safe.propose` of a transaction nobody signed |
+| `SafeError` | `"Signature"` | a signature it has is not of the owner it names |
+| `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields. For a text: it was changed on its way |
+| `SafeError` | `"Unreadable"` | `Safe.fromJson`: the text is no transaction of a Safe |
+| `SafeQueueError` | | the queue failed: see [its reasons](/reference/safe/queue/#failures) |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.propose(transaction)`">
+    <Request to="program">hashes the fields, and recovers each owner from its signature</Request>
+    <Request to="other" label="the queue" method="SafeQueue.put" gives="a `Tx.Handle`">the transaction, or the signatures it lacks</Request>
+  </Phase>
+  <Phase when="`Safe.fromJson(text)`">
+    <Request to="program">reads the text, by its Schema</Request>
+    <Request to="program">hashes the fields, and compares with `safeTxHash`</Request>
+    <Request to="program" gives="a `Safe.Transaction`">recovers each owner from its signature</Request>
+  </Phase>
+</Requests>

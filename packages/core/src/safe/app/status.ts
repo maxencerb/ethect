@@ -25,6 +25,7 @@
  */
 import { type Duration, Effect, Schedule } from "effect";
 import { SafeAppError } from "../../internal/safeAppError.ts";
+import { growing } from "../growing.ts";
 import type * as Safe from "../Safe.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { info, transaction, type Transaction } from "./answers.ts";
@@ -55,9 +56,6 @@ const statusOf = ({ detailedExecutionInfo, txHash, txStatus }: Transaction): Saf
         : { _tag: txStatus === "SUCCESS" ? "Executed" : "Failed", ...progress, hash: txHash };
   }
 };
-
-/** The pauses between two questions while Safe's service fails. */
-const growing = Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("1 minute")]);
 
 /** Asks again when the next answer may be better. */
 const again = <A>(
@@ -104,7 +102,3 @@ export const patiently = (safeTxHash: string): Asked =>
 
 /** The same, asked until Safe{Wallet} can say. */
 export const persistently = (safeTxHash: string): Asked => again(asked(safeTxHash), growing);
-
-/** Whether nothing can happen to it any more. */
-export const isOver = ({ _tag }: Safe.Status): boolean =>
-  _tag !== "Confirming" && _tag !== "Confirmed";

@@ -198,7 +198,8 @@ wallet and a key give the same reasons, and `cause` is the node's `RpcError`.
 [When a send fails](/guides/send-errors/) has a sentence to show for each.
 
 The `cause` of an `"Unknown"` is the refusal of the wallet, an `RpcError`. For an answer that
-cannot be read it is a `CodecError`, with the answer as its `value`.
+cannot be read it is a `CodecError`, with the answer as its `value`. For
+[a Safe](/reference/safe/signer/#errors), it is a `SafeQueueError`.
 
 ## Under the hood
 
