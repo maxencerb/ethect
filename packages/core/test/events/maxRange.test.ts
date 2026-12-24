@@ -119,9 +119,9 @@ describe("maxRange", () => {
       }).pipe(Stream.runCollect, over(node));
       assert.deepStrictEqual(
         pages.map((page) => page.toBlock),
-        [3n, 7n, 9n],
+        [1n, 5n, 9n],
       );
-      assert.deepStrictEqual(ranges(node), ["0..3", "4..7", "8..9"]);
+      assert.deepStrictEqual(ranges(node), ["0..1", ...Array(8).fill("one block")]);
     }),
   );
 

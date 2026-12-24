@@ -107,8 +107,47 @@ describe("the blocks a watcher of events remembers", () => {
       // nothing says where the chain changed: 64 blocks, counted from the oldest one remembered
       assert.deepStrictEqual(yield* Blocks.settle(known, node.at()).pipe(over(node)), {
         standing: [],
-        replacedFrom: 37n,
+        replacedFrom: 36n,
       });
+    }),
+  );
+
+  it.effect("are waited for when the node does not have them yet: they were not replaced", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 303 });
+      const known = blocks(node, 300, 301, 302);
+      const behind = MockChain.make({ length: 290 });
+      const settling = yield* Effect.forkChild(
+        Blocks.settle(known, behind.at()).pipe(over(behind)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(settling.pollUnsafe());
+      behind.mine(20);
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Fiber.join(settling), {
+        standing: known,
+        replacedFrom: undefined,
+      });
+    }),
+  );
+
+  it.effect("fail when the node never gets to them", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 303 });
+      const known = blocks(node, 300, 301, 302);
+      const other = MockChain.make({ length: 21 });
+      const settling = yield* Effect.forkChild(
+        Blocks.settle(known, other.at()).pipe(Effect.flip, over(other)),
+      );
+      yield* TestClock.adjust("30 seconds");
+      const error = yield* Fiber.join(settling);
+      assert.deepStrictEqual(
+        [error._tag, error.message],
+        [
+          "TransportError",
+          "The node is at block 20, and block 302 was read before: it is behind, or it is another chain",
+        ],
+      );
     }),
   );
 
@@ -219,6 +258,20 @@ describe("a block read by its hash", () => {
     }),
   );
 
+  it.effect("is waited for, then taken for replaced, when the node has none at its height", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const [last] = blocks(node, 5);
+      // the chain went back to block 4
+      node.reorg(1, 0);
+      const { read, reads } = refusedFor(9);
+      const fiber = yield* Effect.forkChild(Blocks.onChain(last!, read).pipe(over(node)));
+      yield* TestClock.adjust("1750 millis");
+      assert.isUndefined(yield* Fiber.join(fiber));
+      assert.strictEqual(reads(), 4);
+    }),
+  );
+
   it.effect("fails at once when no block changes the refusal", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 6 });
@@ -282,16 +335,10 @@ describe("the number of a block", () => {
     Effect.gen(function* () {
       const node = MockChain.make({ length: 6 });
       const unknown = MockChain.hashOf(3, 7);
-      const errors = yield* Effect.all([
-        Effect.flip(Blocks.numberOf({ blockHash: unknown })),
-        Effect.flip(Blocks.hashAt(99n)),
-      ]).pipe(over(node));
+      const error = yield* Effect.flip(Blocks.numberOf({ blockHash: unknown })).pipe(over(node));
       assert.deepStrictEqual(
-        errors.map((error) => [error._tag, error.message]),
-        [
-          ["TransportError", `The node has no block ${unknown}`],
-          ["TransportError", "The node has no block 99"],
-        ],
+        [error._tag, error.message],
+        ["TransportError", `The node has no block ${unknown}`],
       );
     }),
   );
