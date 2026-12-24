@@ -20,7 +20,17 @@
  * it was asked with: another tab may have disconnected, or connected again
  * ```
  */
-import { Deferred, Effect, Equal, Option, Predicate, Result, Schema, Semaphore } from "effect";
+import {
+  Deferred,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Semaphore,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { Emitter } from "../internal/emitter.ts";
 import { codes } from "../internal/rpcCodes.ts";
@@ -32,6 +42,7 @@ import { layer as http } from "../transport/http.ts";
 import type { Params } from "../transport/jsonRpc.ts";
 import { Transport } from "../transport/service.ts";
 import {
+  ended,
   type Failure,
   internal,
   Refused,
@@ -444,9 +455,9 @@ export const make = Effect.fnUntraced(function* (options: {
       removeListener: events.removeListener,
       request: ({ method, params }) =>
         Effect.runPromiseWith(context)(
-          Effect.result(answer(params === undefined ? { method } : { method, params })),
-        ).then((result) =>
-          Result.isSuccess(result) ? result.success : Promise.reject(thrown(result.failure)),
+          Effect.exit(answer(params === undefined ? { method } : { method, params })),
+        ).then((exit) =>
+          Exit.isSuccess(exit) ? exit.value : Promise.reject(thrown(ended(exit.cause))),
         ),
     },
   };

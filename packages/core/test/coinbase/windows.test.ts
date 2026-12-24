@@ -1,5 +1,5 @@
 import { assert, describe, it, vi } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Layer, Logger, References, Scope } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Logger, References, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { CoinbaseWallet, Popup } from "../../src/coinbase.ts";
@@ -180,13 +180,49 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
       );
       const { provider } = Context.get(context, CoinbaseWallet.CoinbaseWallet);
       for (const count of [1, 2]) {
-        yield* Effect.promise(() =>
-          provider.request({ method: "eth_requestAccounts" }).then(
-            () => assert.fail("it opened"),
-            () => {},
-          ),
-        );
+        // `ask` takes an error with a code, and throws for any other
+        const error = yield* Effect.flip(ask(provider)("eth_requestAccounts"));
+        assert.strictEqual(error.code, -32603);
+        assert.include(error.message, "The page failed");
+        // what it says may be anything, and is left out
+        assert.notInclude(error.message, "a window of the app's own");
         assert.strictEqual(left, count);
+      }
+    }),
+  );
+
+  it.effect("a browser with no `randomUUID` is refused first, and nothing opens", () =>
+    Effect.gen(function* () {
+      const { subtle } = crypto;
+      const getRandomValues = crypto.getRandomValues.bind(crypto);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubGlobal("crypto", { subtle, getRandomValues })),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
+      const { layer, window } = played();
+      const request = yield* over(layer);
+      const error = yield* Effect.flip(request("eth_requestAccounts"));
+      assert.strictEqual(error.code, -32603);
+      assert.include(error.message, "gives no cryptography");
+      assert.deepStrictEqual(window.opened, []);
+    }),
+  );
+
+  it.effect("a wallet that is not on https is refused before anything opens, or is local", () =>
+    Effect.gen(function* () {
+      for (const url of ["http://keys.example.com/connect", "http://localhost.example.com"]) {
+        const { layer, window } = played();
+        const request = yield* over(layer, Http.none, { url });
+        const error = yield* Effect.flip(request("eth_requestAccounts"));
+        assert.strictEqual(error.code, -32603);
+        assert.include(error.message, "is not on https");
+        assert.deepStrictEqual(window.opened, []);
+      }
+      for (const url of ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"]) {
+        const { layer, window } = played();
+        const request = yield* over(layer, Http.none, { url });
+        yield* refused(request("eth_requestAccounts"));
+        assert.strictEqual(window.opened.length, 1, url);
       }
     }),
   );
@@ -251,6 +287,90 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
       yield* Scope.close(scope, Exit.void);
       assert.strictEqual((yield* Fiber.join(fiber)).code, 4900);
       assert.isTrue(window.closed);
+    }),
+  );
+});
+
+describe("CoinbaseWallet: a window that takes its time to open", () => {
+  /** A popup the browser refuses once, and that then opens after a while. */
+  const slow = (refusals: number) => {
+    const windows: Array<{ closed: boolean }> = [];
+    let asked = 0;
+    const layer = Layer.succeed(Popup.Popup)({
+      available: true,
+      open: () =>
+        Effect.gen(function* () {
+          if (asked++ < refusals) return yield* new Popup.Refused({ message: "no" });
+          yield* Effect.sleep(5);
+          const window = { closed: false };
+          windows.push(window);
+          yield* Effect.addFinalizer(() => Effect.sync(() => void (window.closed = true)));
+          return {
+            post: () => Effect.void,
+            focus: Effect.void,
+            closed: Effect.sync(() => window.closed),
+          };
+        }),
+    });
+    return { layer, windows };
+  };
+
+  const built = (popup: Layer.Layer<Popup.Popup>) =>
+    Effect.map(
+      Layer.build(
+        CoinbaseWallet.onPopup(options).pipe(
+          Layer.provide([popup, Http.none.layer, KeyValueStore.layerMemory]),
+        ),
+      ),
+      Context.get(CoinbaseWallet.CoinbaseWallet),
+    );
+
+  it.live("the button twice, and connecting again meanwhile, open one window", () =>
+    Effect.gen(function* () {
+      const { layer, windows } = slow(1);
+      const app = yield* built(layer);
+      const shown: Array<CoinbaseWallet.Blocked | undefined> = [];
+      yield* Effect.forkChild(
+        Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => void shown.push(blocked))),
+      );
+      yield* until(() => shown.length === 1);
+      const connecting = yield* refused(ask(app.provider)("eth_requestAccounts"));
+      yield* until(() => shown.length === 2);
+      const { open } = shown[1]!;
+      yield* Effect.all([open, open, Effect.sleep(1).pipe(Effect.andThen(open))], {
+        concurrency: "unbounded",
+      }).pipe(Effect.forkChild);
+      yield* refused(ask(app.provider)("eth_requestAccounts"));
+      yield* until(() => windows.length > 0);
+      yield* Effect.sleep(20);
+      assert.deepStrictEqual(windows, [{ closed: false }]);
+      yield* app.disconnect;
+      assert.strictEqual((yield* Fiber.join(connecting)).code, 4001);
+      assert.deepStrictEqual(windows, [{ closed: true }]);
+    }),
+  );
+
+  it.live("two requests at once open one window", () =>
+    Effect.gen(function* () {
+      const { layer, windows } = slow(0);
+      const app = yield* built(layer);
+      yield* refused(ask(app.provider)("eth_requestAccounts"));
+      yield* refused(ask(app.provider)("wallet_connect", [{ version: "1" }]));
+      yield* until(() => windows.length > 0);
+      yield* Effect.sleep(20);
+      assert.strictEqual(windows.length, 1);
+    }),
+  );
+
+  it.live("given up while it opens: it closes, and the request is over", () =>
+    Effect.gen(function* () {
+      const { layer, windows } = slow(0);
+      const app = yield* built(layer);
+      const connecting = yield* refused(ask(app.provider)("eth_requestAccounts"));
+      yield* app.cancel;
+      yield* until(() => windows.length > 0);
+      yield* until(() => windows[0]!.closed);
+      assert.strictEqual((yield* Fiber.join(connecting)).code, 4001);
     }),
   );
 });

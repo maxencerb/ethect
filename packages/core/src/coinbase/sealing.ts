@@ -29,16 +29,19 @@ const CURVE = { name: "ECDH", namedCurve: "P-256" };
 const digits = (bytes: ArrayBuffer) => Hex.fromBytes(new Uint8Array(bytes)).slice(2);
 const bytes = (hex: string) => new Uint8Array(fromDigits(hex));
 
-/** The browser's own cryptography. It gives it to a page served over https, and to localhost. */
+/**
+ * The browser's own cryptography. It gives it to a page served over https, and to localhost. The
+ * first browsers that had `subtle` had no `randomUUID`, which names the requests and the window.
+ */
 export const available: Effect.Effect<SubtleCrypto, Failure> = Effect.suspend(() => {
-  const subtle = globalThis.crypto?.subtle as SubtleCrypto | undefined;
-  return subtle === undefined
+  const crypto = globalThis.crypto as Partial<Crypto> | undefined;
+  return crypto?.subtle === undefined || crypto.randomUUID === undefined
     ? Effect.fail(
         internal(
-          "The browser gives no cryptography to this page: it has to be served over https, or from localhost",
+          "The browser gives no cryptography to this page: it has to be served over https, or from localhost, to a browser of 2022 or later",
         ),
       )
-    : Effect.succeed(subtle);
+    : Effect.succeed(crypto.subtle);
 });
 
 const subtly = <A>(

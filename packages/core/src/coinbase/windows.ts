@@ -3,10 +3,12 @@
  * waits in it when it closes.
  *
  * ```text
- * a page that is not served over https                       fails, and nothing opens
+ * a page, or a wallet, that is not served over https         fails, and nothing opens
  * use        opens the window, before anything else. It is there already: focused
  *   refused by the browser, somebody listens to `blocked`    waits for `open`, or for `cancel`
  *   refused by the browser, nobody does                      fails at once
+ *   asked for again while it opens                           the same window, once it is there
+ *   given up while it opens                                  closed as soon as it is there
  * PopupLoaded        the page says who it is, and the requests go out
  * PopupUnload, or the window is gone                         what waits is refused: 4001
  * the page fails, and nobody else asks in it                 the window is closed
@@ -16,7 +18,6 @@
  * ```
  */
 import {
-  Cause,
   Clock,
   Deferred,
   type Duration,
@@ -30,7 +31,7 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { Blocked } from "./CoinbaseWallet.ts";
-import { type Failure, internal, Refused, rejected } from "./failures.ts";
+import { ended, type Failure, internal, Refused, rejected } from "./failures.ts";
 import { type Page, Popup } from "./Popup.ts";
 import * as Protocol from "./protocol.ts";
 import * as Sealing from "./sealing.ts";
@@ -64,6 +65,13 @@ interface Waiting {
   readonly window: Deferred.Deferred<Opened, Failure>;
 }
 
+/** A window that is on its way. */
+interface Opening {
+  readonly window: Deferred.Deferred<Opened, Failure | undefined>;
+  /** Why nobody wants it any more. */
+  stopped?: Failure;
+}
+
 export interface Windows {
   /**
    * Asks in the window of the wallet: opened for it, or the one that is there. What the wallet
@@ -86,7 +94,25 @@ const refused = internal(
   "The browser blocked the popup of the wallet: open it from a click, or show `CoinbaseWallet.blocked`",
 );
 
-const broken = internal("The page failed while the wallet was asked");
+/** The hosts of this machine. */
+const isLocal = (host: string) =>
+  ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".localhost");
+
+/** The address to open, if nobody on the way can answer in place of the wallet. */
+const addressOf = (url: string): Effect.Effect<URL, Failure> =>
+  Effect.try({
+    try: () => Protocol.address(new URL(url)),
+    catch: () => internal(`The address of the wallet is not a URL: ${url}`),
+  }).pipe(
+    Effect.filterOrFail(
+      ({ hostname, protocol }) =>
+        protocol === "https:" || (protocol === "http:" && isLocal(hostname)),
+      ({ origin }) =>
+        internal(
+          `The address of the wallet is not on https: ${origin}. Whoever is on the network could answer in its place`,
+        ),
+    ),
+  );
 
 /** The policies that leave a window the page opened its opener. */
 const sharing = ["", "unsafe-none", "same-origin-allow-popups"];
@@ -120,6 +146,7 @@ export const make = Effect.fnUntraced(function* (options: {
   let listeners = 0;
   let current: Opened | undefined;
   let waiting: Waiting | undefined;
+  let opening: Opening | undefined;
 
   /** Whoever waits for a window gets this one, or the reason there is none. */
   const settle = (exit: Exit.Exit<Opened, Failure>) =>
@@ -130,14 +157,20 @@ export const make = Effect.fnUntraced(function* (options: {
       return SubscriptionRef.set(blocked, undefined);
     });
 
+  /** Whoever waits for a window, or for the one that opens now, gets none. */
+  const stop = (failure: Failure) =>
+    Effect.suspend(() => {
+      if (opening !== undefined) opening.stopped = failure;
+      return settle(Exit.fail(failure));
+    });
+
   /** Opens the window now, or fails with `undefined` when the browser refuses. */
-  const attempt: Effect.Effect<Opened, Failure | undefined> = Effect.gen(function* () {
+  const start = Effect.fnUntraced(function* (
+    mine: Opening,
+  ): Effect.fn.Return<Opened, Failure | undefined> {
     // In the click: nothing here waits.
     yield* Sealing.available;
-    const url = yield* Effect.try({
-      try: () => Protocol.address(new URL(options.url)),
-      catch: () => internal(`The address of the wallet is not a URL: ${options.url}`),
-    });
+    const url = yield* addressOf(options.url);
     const loaded = Deferred.makeUnsafe<string>();
     const ready = Deferred.makeUnsafe<void>();
     const over = Deferred.makeUnsafe<never, Failure>();
@@ -172,6 +205,10 @@ export const make = Effect.fnUntraced(function* (options: {
       Effect.onError(() => Scope.close(own, Exit.void)),
       Effect.mapError(() => undefined),
     );
+    if (mine.stopped !== undefined) {
+      yield* Scope.close(own, Exit.void);
+      return yield* Effect.fail(mine.stopped);
+    }
 
     /** Runs what needs the window for as long as it is open. */
     const within = <A>(effect: Effect.Effect<A, Failure>) =>
@@ -228,6 +265,19 @@ export const make = Effect.fnUntraced(function* (options: {
     return opened;
   });
 
+  /** One window at a time: asked for again while it opens, it is the same one. */
+  const attempt: Effect.Effect<Opened, Failure | undefined> = Effect.suspend(() => {
+    if (opening !== undefined) return Deferred.await(opening.window);
+    const mine: Opening = { window: Deferred.makeUnsafe() };
+    opening = mine;
+    return Effect.onExit(start(mine), (exit) =>
+      Effect.sync(() => {
+        opening = undefined;
+        Deferred.doneUnsafe(mine.window, exit);
+      }),
+    ).pipe(Effect.uninterruptible);
+  });
+
   /** Waits for somebody to click, when somebody is there to show the button. */
   const click = (method: string): Effect.Effect<Opened, Failure> =>
     Effect.suspend(() => {
@@ -240,7 +290,7 @@ export const make = Effect.fnUntraced(function* (options: {
       return SubscriptionRef.set(blocked, {
         method,
         open: still(attempt),
-        cancel: still(settle(Exit.fail(rejected("The popup of the wallet was not opened")))),
+        cancel: still(stop(rejected("The popup of the wallet was not opened"))),
       }).pipe(Effect.andThen(Deferred.await(mine.window)));
     });
 
@@ -264,8 +314,8 @@ export const make = Effect.fnUntraced(function* (options: {
           Effect.onExit((exit) => {
             const left = --window.users;
             if (Exit.isSuccess(exit) || left > 0) return Effect.void;
-            const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-            return error instanceof Refused ? Effect.void : window.end(error ?? broken);
+            const error = ended(exit.cause);
+            return error instanceof Refused ? Effect.void : window.end(error);
           }),
           Effect.mapError((error) => (error instanceof Refused ? error.failure : error)),
         );
@@ -278,12 +328,15 @@ export const make = Effect.fnUntraced(function* (options: {
       Effect.acquireRelease(
         Effect.sync(() => void listeners++),
         // Nobody shows the button any more: what waits for it would wait for ever.
-        () => Effect.suspend(() => (--listeners === 0 ? settle(Exit.fail(refused)) : Effect.void)),
+        () =>
+          Effect.suspend(() =>
+            --listeners === 0 && waiting !== undefined ? stop(refused) : Effect.void,
+          ),
       ).pipe(Effect.as(SubscriptionRef.changes(blocked))),
     ),
     end: (failure) =>
       Effect.andThen(
-        settle(Exit.fail(failure)),
+        stop(failure),
         Effect.suspend(() => current?.end(failure) ?? Effect.void),
       ),
   };

@@ -109,6 +109,28 @@ describe("CoinbaseWallet: where a request is answered", () => {
     }),
   );
 
+  it.live("what the wallet can do on every chain, `0x0` (EIP-5792), is in each answer", () =>
+    Effect.gen(function* () {
+      const kept = store();
+      const coinbase = yield* wallet();
+      yield* Effect.scoped(
+        Effect.flatMap(page(coinbase, kept.layer), (app) => app.ask("eth_requestAccounts")),
+      );
+      const [[key, session]] = [...kept.values] as [[string, string]];
+      const every = { paymasterService: { supported: true } };
+      const own = { atomic: { status: "supported" } };
+      const capabilities = { "0x0": every, "0x1": own, "0x2105": own };
+      kept.values.set(key, JSON.stringify({ ...JSON.parse(session), capabilities }));
+      const app = yield* page(coinbase, kept.layer);
+      const said = (...chains: ReadonlyArray<string>) =>
+        app.ask("wallet_getCapabilities", [wire.alice, ...(chains.length === 0 ? [] : [chains])]);
+      assert.deepStrictEqual(yield* said(), capabilities);
+      assert.deepStrictEqual(yield* said("0x1"), { "0x0": every, "0x1": own });
+      // a chain it does not have is left out, and what holds on every chain is not
+      assert.deepStrictEqual(yield* said("0xa"), { "0x0": every });
+    }),
+  );
+
   it.live("a chain the wallet named is switched to here, another one asks the person", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
