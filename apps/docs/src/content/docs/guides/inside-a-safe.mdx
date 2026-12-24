@@ -186,7 +186,7 @@ export const progress = (pending: Tx.Pending) =>
     Stream.map(sentence),
     Stream.onEnd(forget(pending.from)),
     Stream.catch(({ message, reason }) =>
-      // In no Safe: `settled` waits for the block, and forgets it.
+      // In no Safe, or paid with another wallet: `settled` waits for the block, and forgets it.
       reason === "Outside" ? Stream.fromEffect(paid(pending)) : Stream.make(message),
     ),
   );
@@ -356,5 +356,5 @@ only, and sends nothing to any other site.
   </Phase>
 </Requests>
 
-`SafeApp.changes` asks the same `getTxBySafeTxHash`, every 5 s. The
+`SafeApp.changes` asks which Safe it is, then the same `getTxBySafeTxHash`, every 5 s. The
 [reference](/reference/safe/app/) lists the rest.
