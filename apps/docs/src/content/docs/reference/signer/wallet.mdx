@@ -312,8 +312,8 @@ or it has forgotten it, and the batch may still be mined. See
   wallet is asked. So does one call of a contract account.
 - **A contract stays one.** The code of an account is asked before each single call, until it is
   a contract: that answer is kept while the layer lives. A key is asked for again, since the
-  first transaction of a smart account may deploy it. A node that does not answer changes
-  nothing: the call goes by `eth_sendTransaction`.
+  first transaction of a smart account may deploy it. The node has 2 seconds. When it fails or
+  takes longer, the account counts as a key and the call goes by `eth_sendTransaction`.
 - **Several calls are atomic or refused.** With `atomic: false`, several calls fail with
   `TxUnsupported` `"atomic"` before the wallet is asked: a wallet takes several calls only as
   one.

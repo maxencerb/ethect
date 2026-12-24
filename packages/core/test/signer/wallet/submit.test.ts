@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Random } from "effect";
+import { Effect, Fiber, Random } from "effect";
+import { TestClock } from "effect/testing";
 import { type Hex, RpcError, type Signer, type Tx } from "../../../src/index.ts";
 import {
   alice,
@@ -188,6 +189,21 @@ describe("Signer.wallet: one call of a key", () => {
       assert.strictEqual(pending._tag, "Transactions");
       assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
     }).pipe(node(1, code)),
+  );
+
+  it.effect("is asked for its transaction after 2 seconds, with a node that says nothing", () =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      const sending = yield* Effect.forkChild(signer.submit(submission), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("1999 millis");
+      assert.deepStrictEqual(asked(provider), []);
+      yield* TestClock.adjust("1 millis");
+      assert.strictEqual((yield* Fiber.join(sending))._tag, "Transactions");
+      assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
+    }).pipe(node(1, () => Effect.never)),
   );
 
   it.effect("is asked for again at the next call: its first transaction may deploy it", () => {

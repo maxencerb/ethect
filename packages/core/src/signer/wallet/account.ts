@@ -10,7 +10,8 @@
  *   0xef0100…                      a key that runs the code of a contract (EIP-7702): it still
  *                                  signs its own transactions. Asked again next time
  *   anything else                  a contract, for the life of the signer
- *   the node does not answer       taken for a key: nothing is held up for it
+ *   the node fails, or says        taken for a key: the wallet is asked then, whatever the node
+ *   nothing for 2 seconds          does. Asked again next time
  * ```
  */
 import { Effect } from "effect";
@@ -40,6 +41,7 @@ export const make = (): IsContract => {
           if (is) contracts.add(key);
           return is;
         }),
+        Effect.timeout("2 seconds"),
         Effect.orElseSucceed(() => false),
       );
     });
