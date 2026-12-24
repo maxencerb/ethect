@@ -93,7 +93,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | SIWE | [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | unit helpers such as `parseEther` | by decision: Effect's `BigDecimal` does it. See [Amounts and decimals](/guides/amounts/) |
-| every chain | [`@ethect/core/chains`](/reference/chains/) has the most used ones. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
+| every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | mnemonics and HD accounts | [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | `TxUnsupported`, with the reason `"signing"` |
 | automatic retries and timeouts | `Effect.retry` and `Effect.timeout` on the call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
