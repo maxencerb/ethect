@@ -1,7 +1,7 @@
 import { assert, describe, it, layer } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import { Address, Delegation } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Address, Amount, Delegation, Transaction } from "@ethect/core";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { Chain, KEY_FILE, PAYER } from "../contracts/local.ts";
 import { parse } from "../src/file.ts";
@@ -141,16 +141,23 @@ layer(Chain, { excludeTestServices: true })("the account", (it) => {
 
   it.effect("pays no more for the gas than was shown", () =>
     Effect.gen(function* () {
-      const { accept, record } = yield* setUp(`${HEADER}alice.eth,1,USDC\nbob.eth,1,USDC\n`);
       // the first time, it also takes the code that pays several at once
       for (const isFirst of [true, false]) {
-        const payroll = isFirst
-          ? { accept, record }
-          : yield* setUp(`${HEADER}alice.eth,2,USDC\nbob.eth,2,USDC\n`);
-        const run = yield* payroll.accept();
+        const { unlock, record } = yield* setUp(
+          `${HEADER}alice.eth,${isFirst ? 1 : 2},USDC\nbob.eth,1,USDC\n`,
+        );
+        const run = yield* unlock();
+        yield* run.says("to pay");
+        // the fees go up while the person reads
+        const block = yield* Eth.getBlockByNumber("latest", false);
+        yield* Anvil.setNextBlockBaseFeePerGas((block!.baseFeePerGas! * 3n) / 2n);
+        yield* Anvil.mine();
+        yield* run.type("yes");
         assert.strictEqual(yield* run.ended, 0, run.output());
         const [, shown] = /Gas {3}([\d.]+) ETH/.exec(run.output())!;
-        assert.isAtMost(Number(payroll.record().paid.gas) / 1e18, Number(shown));
+        const { transaction } = yield* Transaction.parse(record().raw);
+        const most = transaction.gas! * transaction.maxFeePerGas!;
+        assert.strictEqual(Amount.format(most, 18), shown);
         assert.strictEqual(run.output().includes("EIP-7702"), isFirst);
       }
     }),

@@ -36,6 +36,7 @@ export const pay = Effect.fnUntraced(function* (
     saved = record;
   });
 
+  // Until a batch can be signed without being sent: the only place between the two is the broadcast.
   yield* Tx.submit(payments.map(callOf), { fields: price!.fields[0]! }).pipe(
     Tx.batch("atomic"),
     Effect.provideService(Tx.Broadcast, {
@@ -142,11 +143,12 @@ export const finish = Effect.fnUntraced(function* (file: string, record: Record)
     }),
   );
 
-  const { blockNumber, gasUsed, effectiveGasPrice = 0n } = receipt;
+  const { blockNumber, blockHash, gasUsed, effectiveGasPrice = 0n } = receipt;
   // It was looked at before. A node forgets the state of old blocks, so once is enough.
-  if (record.paid?.block === blockNumber) return { ...record, paid: record.paid };
+  if (record.paid?.blockHash === blockHash) return { ...record, paid: record.paid };
   const paid = {
     block: blockNumber,
+    blockHash,
     gas: gasUsed * effectiveGasPrice,
     doubts: yield* doubtsOf(record, receipt),
   };

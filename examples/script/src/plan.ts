@@ -55,8 +55,8 @@ const priceOf = Effect.fnUntraced(function* (
 ) {
   const [first, ...others] = payments.map(callOf);
   if (others.length === 0) return yield* Tx.estimate(first!, { from: payer });
-  // `Tx.estimate` counts a transaction per call. The one that is sent is measured here: the account
-  // calls itself, with the code it is about to have.
+  // Until `Tx.estimate` prices the batch of a key: it counts a transaction per call. The one that is
+  // sent is measured here: the account calls itself, with the code it is about to have.
   const data = BATCH.encode(
     yield* Effect.forEach([first!, ...others], (call) => Call.encode(call)),
   );

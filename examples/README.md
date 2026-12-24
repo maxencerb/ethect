@@ -1,6 +1,6 @@
 # Examples
 
-Seven apps to read, run, and copy to start your own. Each is a folder with its own README.
+Eight apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -11,6 +11,7 @@ Seven apps to read, run, and copy to start your own. Each is a folder with its o
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                                |
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash              |
+| [`script`](./script)                 | A payroll paid from the terminal, in one transaction | a key file and its password, a dry run, a batch from a key, a run cut in the middle       |
 
 ```sh
 vp install
@@ -40,6 +41,8 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 | `Erc20` reads the `approve` of USDT                             | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`         |
 | the library has a reason for a wallet without ether for the gas | `errors.ts`, `weth/src/main.ts`            | `feat/send-errors`        |
 | a revert is read on the block it was mined in                   | `swap/src/swap.ts`                         | `fix/replay-block`        |
+| `Tx.estimate` prices the batch of a key                         | `script/src/plan.ts`                       | none yet                  |
+| a batch can be signed without being sent                        | `script/src/pay.ts`                        | none yet                  |
 | `TestWallet` gives gas a margin                                 | `devnet/src/wallets.ts`                    | none yet                  |
 
 ## `devnet`

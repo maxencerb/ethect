@@ -18,6 +18,7 @@ export const Record = Schema.Struct({
   paid: Schema.optionalKey(
     Schema.Struct({
       block: Schema.BigIntFromString,
+      blockHash: Hash.schema,
       /** What the gas cost, in wei. */
       gas: Schema.BigIntFromString,
       /** The numbers of the lines the chain has no trace of. */

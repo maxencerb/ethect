@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { assert, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
+import { AnvilNode } from "@ethect/core/testing";
 import { Chain } from "../contracts/local.ts";
 import { balances, paidNobody, paidOnce, PAYROLL, setUp, silentNode } from "./support.ts";
 
@@ -100,6 +101,23 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("pays once", (it
       const second = yield* payroll.accept();
       assert.strictEqual(yield* second.ended, 0, second.output());
       yield* paidOnce(before);
+    }),
+  );
+
+  it.effect("when a reorg takes the payment back: the next run sends it again", () =>
+    Effect.gen(function* () {
+      const payroll = yield* setUp(PAYROLL);
+      const before = yield* balances;
+      yield* (yield* payroll.accept()).ended;
+      yield* AnvilNode.reorg(1);
+      yield* paidNobody(before);
+      const { hash, paid } = payroll.record();
+
+      const run = yield* payroll.start();
+      assert.strictEqual(yield* run.ended, 0, run.output());
+      yield* paidOnce(before);
+      assert.strictEqual(payroll.record().hash, hash);
+      assert.notStrictEqual(payroll.record().paid.blockHash, paid.blockHash);
     }),
   );
 
