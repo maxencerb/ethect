@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { readFileSync } from "node:fs";
 import { base, optimism, unichain } from "../../src/chains.ts";
 import { type Hash, Transport } from "../../src/index.ts";
-import { Deposit } from "../../src/op-stack.ts";
+import { Deposit, Withdrawal } from "../../src/op-stack.ts";
 import { Receipt } from "../../src/rpc.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
@@ -46,6 +46,33 @@ describe("Deposit.of", () => {
       const others = Object.values(chains).filter((other) => other !== chain);
       for (const other of others) assert.deepStrictEqual(Deposit.of(other, receipt).hashes, []);
     }
+  });
+
+  it("gives no hash for a deposit of a version it does not know, whose bytes mean something else", () => {
+    const [{ chain, receipt }] = recorded as [(typeof recorded)[number]];
+    const next = `0x${"01".padStart(64, "0")}` as Hash.Hash;
+    const logs = receipt.logs.map((log) =>
+      log.address === chain.opStack.portal
+        ? { ...log, topics: [...log.topics.slice(0, 3), next] }
+        : log,
+    );
+    assert.deepStrictEqual(Deposit.of(chain, { ...receipt, logs } as typeof receipt).hashes, []);
+  });
+});
+
+describe("Deposit.erc20 and Withdrawal.erc20", () => {
+  // the ends of the arguments of `bridgeERC20To` and of `withdrawTo`: the gas, then the data
+  const token = base.opStack.portal;
+  const gasOf = (call: { readonly data: unknown }) =>
+    (call.data as { readonly args: ReadonlyArray<unknown> }).args.at(-2);
+
+  it("buy enough gas for a token when none is said, and what is said", () => {
+    const deposit = { token, remoteToken: token, to: token, amount: 1n };
+    assert.strictEqual(gasOf(Deposit.erc20(base, deposit)), 200_000n);
+    assert.strictEqual(gasOf(Deposit.erc20(base, { ...deposit, gas: 5n })), 5n);
+    const withdrawal = { token, to: token, amount: 1n };
+    assert.strictEqual(gasOf(Withdrawal.erc20(withdrawal)), 200_000n);
+    assert.strictEqual(gasOf(Withdrawal.erc20({ ...withdrawal, gas: 5n })), 5n);
   });
 });
 

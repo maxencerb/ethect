@@ -1,16 +1,21 @@
 /**
  * Deposits: ether, ERC-20 tokens and calls, from the chain an OP Stack chain settles on. Each is
  * a call for the L1, which `Tx.send` takes. It becomes a transaction of the L2 whose hash is
- * known from the receipt of the L1.
+ * known from the receipt of the L1. That hash holds the hash of the block of the L1: a few
+ * confirmations there make sure the block stays, and the L2 waits for as many anyway.
  *
  * ```ts
- * const sent = yield* Deposit.ether(base, { to, value }).pipe(Tx.send, Transport.on(mainnet))
+ * const sent = yield* Tx.send(Deposit.ether(base, { to, value }), { confirmations: 5 }).pipe(
+ *   Transport.on(mainnet),
+ * )
  * const [arrived] = yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base))
  * ```
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
+import { bytes32 } from "../abi/types/fixedBytes.ts";
+import { indexed } from "../abi/types/indexed.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
@@ -22,14 +27,12 @@ import type * as Transport from "../transport/Transport.ts";
 import { value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { wait as waitFor } from "../tx/wait.ts";
-import { bridgeERC20To } from "./bridge.ts";
+import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
+import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
 import * as Portal from "./OptimismPortal.ts";
+import { L2_MESSENGER } from "./predeploys.ts";
 
-/** What the portal buys for ether sent to it with no more said: enough for a transfer. */
-const TRANSFER_GAS = 100_000n;
-
-/** What the interfaces of the bridges buy for a token: enough to mint one. */
-const TOKEN_GAS = 200_000n;
+export { DepositMissing as Missing, DepositUndelivered as Undelivered };
 
 /** Ether to deposit. */
 export interface Ether {
@@ -159,7 +162,8 @@ const hashOf = ({
 /**
  * The transactions of `chain` that a receipt of the L1 creates, those of ERC-20 tokens included.
  * They are the `Tx.Transactions` of the L2: `Deposit.wait` waits for them, and `Tx.toJson`
- * stores them. A receipt with no deposit to `chain` gives no hash.
+ * stores them. A receipt with no deposit to `chain` gives no hash, and the wait for none fails:
+ * a deposit sent on another chain than the L1 looks like this.
  *
  * ```text
  * service   none
@@ -180,13 +184,37 @@ export const of = (chain: Chain.OpStack, receipt: Receipt.Receipt): Tx.Transacti
   };
 };
 
+/** The messenger of the L2 keeps a message that fails, and its transaction succeeds. */
+const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
+
+/** Fails when a message that came with a deposit failed on the L2. */
+const delivered = (
+  receipts: ReadonlyArray<Receipt.Receipt>,
+): Effect.Effect<void, DepositUndelivered> => {
+  const logs = receipts.flatMap((receipt) => receipt.logs);
+  const [failed] = Ev.decode(
+    FailedRelayedMessage,
+    logs.filter(({ address }) => address === L2_MESSENGER),
+  );
+  return failed === undefined
+    ? Effect.void
+    : Effect.fail(new DepositUndelivered({ messageHash: failed.msgHash, receipts }));
+};
+
 /**
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
  * The transport is the one of the L2: `Transport.on(base)`.
  *
  * It is `Tx.wait` without `Tx.Dropped`. A deposit is in a block of the L1: the L2 has to include
- * it, however long its node says nothing of the hash. One that reverts on the L2 fails with
- * `Tx.Reverted`, and its ether is then on the L2, at the address that sent it.
+ * it, however long its node says nothing of the hash. That holds as long as the block does. If
+ * the L1 replaces it, the hash is another one and this waits for ever: ask for 5 confirmations
+ * of the deposit first. The L2 takes the blocks of the L1 later than that, so no time is lost.
+ *
+ * It fails when the deposit did not do what it was for:
+ *
+ * - `Tx.Reverted`: the call reverted on the L2. Its ether is there, at the address that sent it.
+ * - `Deposit.Undelivered`: a token was not given on the L2. The bridge of the L1 holds it.
+ * - `Deposit.Missing`: there is nothing to wait for, as after a deposit sent on the wrong chain.
  *
  * ```text
  * service   Transport, of the L2
@@ -198,9 +226,16 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
   options?: Tx.WaitOptions<Errors>,
 ): Effect.Effect<
   ReadonlyArray<Receipt.Receipt>,
-  Tx.Reverted<InstanceType<Errors[number]>> | Transport.UnknownChain | Transport.Error,
+  | Tx.Reverted<InstanceType<Errors[number]>>
+  | DepositMissing
+  | DepositUndelivered
+  | Transport.UnknownChain
+  | Transport.Error,
   Transport.Transport
 > =>
-  Effect.catchTag(waitFor(deposits, options), "TxDropped", () =>
-    Effect.suspend(() => wait(deposits, options)),
-  );
+  deposits.hashes.length === 0
+    ? Effect.fail(new DepositMissing({ chainId: deposits.chainId }))
+    : waitFor(deposits, options).pipe(
+        Effect.tap(delivered),
+        Effect.catchTag("TxDropped", () => Effect.suspend(() => wait(deposits, options))),
+      );

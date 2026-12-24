@@ -5,12 +5,16 @@ import { getL2TransactionHashes, getSourceHash, serializeTransaction } from "vie
 import { base, mainnet, optimism, unichain } from "../../src/chains.ts";
 import { Address, Erc20, Ev, Transport, Tx } from "../../src/index.ts";
 import { Deposit, MintableErc20, OptimismPortal } from "../../src/op-stack.ts";
-import { GasLimitTooLow, TransactionDeposited } from "../../src/op-stack/OptimismPortal.ts";
-import { Eth, type Receipt } from "../../src/rpc.ts";
+import {
+  GasLimitTooLow,
+  OutOfGas,
+  TransactionDeposited,
+} from "../../src/op-stack/OptimismPortal.ts";
+import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
 import * as Token from "../fixtures/contracts/Token.ts";
 import { Token as Minting } from "../contract/definitions.ts";
 import { deploy } from "../harness/deploy.ts";
-import { alice, local } from "./kit.ts";
+import { alice, answering, local } from "./kit.ts";
 
 // Deposits through the real portal and the real bridge of Base, on an anvil that stands for
 // Ethereum. The anvil that stands for Base runs as a chain of the OP Stack: it takes the
@@ -81,7 +85,7 @@ local(
 );
 
 local(
-  "an ERC-20 token deposited goes from the bridge of Ethereum to the one of Base",
+  "a token deposited for one that is not its pair stays in the bridge, and the wait says so",
   Effect.gen(function* () {
     const token = yield* deploy(Token).pipe(Transport.on(mainnet));
     const remoteToken = "0x00000000000000000000000000000000000000c1" as Address.Address;
@@ -98,7 +102,53 @@ local(
     assert.strictEqual(deposits.hashes.length, 1);
     assert.deepStrictEqual(deposits.hashes, byViem(receipt));
     assert.deepStrictEqual(deposits.hashes, yield* derived(receipt));
+
+    // the transaction of Base succeeds all the same: only the messenger says that nothing came
+    const failed = yield* Effect.flip(Deposit.wait(deposits).pipe(Transport.on(base)));
+    assert(failed._tag === "DepositUndelivered");
+    assert.deepStrictEqual(
+      failed.receipts.map(({ status, transactionHash }) => ({ status, transactionHash })),
+      [{ status: "success", transactionHash: deposits.hashes[0]! }],
+    );
+    const [log] = failed.receipts[0]!.logs;
+    assert.strictEqual(log!.address, "0x4200000000000000000000000000000000000007");
+    assert.strictEqual(log!.topics[1], failed.messageHash);
+    assert.include(failed.message, failed.messageHash);
+    assert.include(failed.message, log!.address);
   }),
+);
+
+local(
+  "a token deposited for its pair is minted on Base by the bridge",
+  Effect.gen(function* () {
+    // the recorded Base has cbETH, and the token it stands for is put at its address of Ethereum
+    const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
+    const token = yield* MintableErc20(CBETH).remoteToken().pipe(Transport.on(base));
+    yield* Effect.gen(function* () {
+      yield* Anvil.setCode(token, yield* Eth.getCode(yield* deploy(Token), "latest"));
+      yield* Tx.send(Minting(token).mint(alice.address, 1_000n));
+    }).pipe(Transport.on(mainnet));
+    const receipts = yield* Tx.send([
+      Erc20(token).approve(base.opStack.l1StandardBridge, 300n),
+      Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 300n }),
+    ]).pipe(Transport.on(mainnet));
+    const deposits = Deposit.of(base, receipts.at(-1)!);
+    yield* derived(receipts.at(-1)!);
+    const [arrived] = yield* Deposit.wait(deposits).pipe(Transport.on(base));
+    assert.strictEqual(arrived!.transactionHash, deposits.hashes[0]);
+    assert.strictEqual(yield* Erc20(CBETH).balanceOf(TO).pipe(Transport.on(base)), 300n);
+  }),
+);
+
+local(
+  "a deposit sent on Base succeeds there, and the wait for it says that there is none",
+  Effect.gen(function* () {
+    const receipt = yield* Tx.send(Deposit.ether(base, { to: TO, value: 1n }));
+    assert.strictEqual(receipt.status, "success");
+    const none = yield* Effect.flip(Deposit.wait(Deposit.of(base, receipt)));
+    assert(none._tag === "DepositMissing");
+    assert.strictEqual(none.chainId, base.id);
+  }).pipe(Transport.on(base)),
 );
 
 local(
@@ -151,6 +201,14 @@ local(
     );
     assert(refused._tag === "TxReverted");
     assert.instanceOf(refused.reason, GasLimitTooLow);
+    // more than the portal sells in one block of Ethereum
+    const tooMuch = yield* Deposit.ether(base, { to: TO, value: 1n, gas: 30_000_000n }).pipe(
+      Tx.send,
+      Transport.on(mainnet),
+      Effect.flip,
+    );
+    assert(tooMuch._tag === "TxReverted");
+    assert.instanceOf(tooMuch.reason, OutOfGas);
   }),
 );
 
@@ -164,5 +222,15 @@ local(
     }).pipe(Transport.on(base));
     assert.strictEqual(remoteToken, "0xbe9895146f7af43049ca1c1ae358b0541ea49704");
     assert.strictEqual(bridge, "0x4200000000000000000000000000000000000010");
+
+    // the first tokens of the stack say the same as `l1Token()` and `l2Bridge()`, and no more
+    const old = "0x00000000000000000000000000000000000000d1" as Address.Address;
+    const code = answering({ "0xc01e1bd6": BigInt(TO), "0xae1f6aaf": BigInt(bridge) });
+    yield* Anvil.setCode(old, code).pipe(Transport.on(base));
+    const said = yield* Effect.all({
+      remoteToken: MintableErc20(old).remoteToken(),
+      bridge: MintableErc20(old).bridge(),
+    }).pipe(Transport.on(base));
+    assert.deepStrictEqual(said, { remoteToken: TO, bridge });
   }),
 );

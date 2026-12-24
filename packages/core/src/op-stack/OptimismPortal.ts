@@ -64,13 +64,25 @@ export class L1CDMCallFailed extends Err.make("OptimismPortal_L1CDMCallFailed", 
 /** The gas token of the chain is not ether: no ether goes in or out. */
 export class NotAllowedOnCGTMode extends Err.make("OptimismPortal_NotAllowedOnCGTMode", {}) {}
 
+/**
+ * The deposits of this block of the L1 buy more gas than the portal sells in one, 20,000,000 on
+ * most chains: this one alone, or with those before it. A later block may take it.
+ */
+export class OutOfGas extends Err.make("OutOfGas", {}) {}
+
 /** The proof is too recent. */
 export class ProofNotOldEnough extends Err.make("OptimismPortal_ProofNotOldEnough", {}) {}
 
 /** Nobody proved the withdrawal, or not the account that was named. */
 export class Unproven extends Err.make("OptimismPortal_Unproven", {}) {}
 
-const depositErrors = [BadTarget, CalldataTooLarge, GasLimitTooLow, NotAllowedOnCGTMode] as const;
+const depositErrors = [
+  BadTarget,
+  CalldataTooLarge,
+  GasLimitTooLow,
+  NotAllowedOnCGTMode,
+  OutOfGas,
+] as const;
 
 /** What a deposit reverts with. */
 export type DepositError = InstanceType<(typeof depositErrors)[number]>;

@@ -4,6 +4,9 @@ import type * as Address from "../primitives/Address.ts";
 /** GasPriceOracle: what a transaction costs beside its gas. */
 export const GAS_PRICE_ORACLE = "0x420000000000000000000000000000000000000f" as Address.Address;
 
+/** L2CrossDomainMessenger: it runs the messages of the L1, those of the bridge among them. */
+export const L2_MESSENGER = "0x4200000000000000000000000000000000000007" as Address.Address;
+
 /** L2StandardBridge: the tokens of the L1, minted and burnt. */
 export const L2_STANDARD_BRIDGE = "0x4200000000000000000000000000000000000010" as Address.Address;
 
