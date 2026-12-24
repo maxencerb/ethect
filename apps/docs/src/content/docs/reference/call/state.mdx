@@ -156,10 +156,10 @@ The time of the block, in seconds since 1970.
 
 `Call.Read<number>`
 
-The id of the chain. Alone it is [`Transport.chainId`](/reference/transport/chains/#chainid): not
-asked of a transport given for a chain, by [`Transport.layer`](/reference/transport/layer/) or
-under [`Transport.on`](/reference/transport/chains/), asked once of any other, and each time of
-a wallet given for no chain.
+The id of the chain. Alone it is [`Transport.chainId`](/reference/transport/chains/#chainid). A
+transport given for a chain, by [`Transport.layer`](/reference/transport/layer/) or under
+[`Transport.on`](/reference/transport/chains/), knows it once its node was checked, with the
+first request. Any other is asked once, and a wallet given for no chain each time.
 
 ## baseFee
 

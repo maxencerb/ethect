@@ -130,8 +130,8 @@ node of that chain, and sends for that chain.
 - **Each chain has its own blocks and its own nonces.** A key that signs on two chains has a
   counter on each.
 - **Inside it, the node is on that chain.** The node you gave for Base is asked its chain id
-  once. One that is on another chain fails with `TransportUnknownChain`, before anything is
-  read.
+  once, with the first request. One that is on another chain fails that request and all others
+  with a `TransportError`, and no transaction is sent to it.
 - **Inside it, the chain is known.** Reads are merged at the Multicall3 of that chain, and its
   blocks are asked for at its pace, without finding either out: see
   [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
@@ -153,10 +153,10 @@ export const onlyOn = (expected: number) =>
   );
 ```
 
-Reading `Call.chainId` asks nothing of a transport given for a chain, by `Transport.layer` or
-under `Transport.on`: the node was checked when the transport was built. A transport provided
-without a chain is asked once, and the answer is kept. A wallet given for no chain is asked each
-time: its user can move it.
+The node of a transport given for a chain, by `Transport.layer` or under `Transport.on`, is
+checked once. When `Call.chainId` is the first thing you read, it waits for that check. After it,
+nothing is asked. A transport provided without a chain is asked once, and the answer is kept. A
+wallet given for no chain is asked each time: its user can move it.
 
 ## The wallet is on a chain too
 
@@ -227,7 +227,7 @@ Each chain has its node, and the wallet is asked only to sign.
 
 <Requests>
   <Phase when="`Transport.on(base)`">
-    <Request to="node" label="node of Base" method="eth_chainId">the first time anything is on that chain. 0x2105: kept. Another id: `TransportUnknownChain`</Request>
+    <Request to="node" label="node of Base" method="eth_chainId">with the first request on that chain. 0x2105: kept. Another id fails every request</Request>
     <Request to="program">every other time: nothing is sent</Request>
   </Phase>
   <Phase when="the two balances">

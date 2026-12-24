@@ -267,8 +267,8 @@ describe("Transport.eip1193", () => {
         Effect.provide(Transport.layer(chain(8453).pipe(Transport.eip1193(provider)))),
         Effect.flip,
       );
-      assert.strictEqual(error._tag, "TransportUnknownChain");
-      assert.strictEqual(error.message, "The transport given for chain 8453 is on chain 1");
+      assert.strictEqual(error._tag, "TransportError");
+      assert.strictEqual(error.message, "The transport eip1193 given for chain 8453 is on chain 1");
     }),
   );
 });

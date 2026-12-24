@@ -73,7 +73,7 @@ export const messageOf = (error: unknown) =>
     // by its tag
     Effect.catchTag("EnforcedPause", () => Effect.succeed("The vault is paused")),
     // by the reason of a failure that has several
-    Effect.catchReason("RpcError", "LimitExceeded", () => Effect.succeed("The node is busy")),
+    Effect.catchReason("RpcError", "RateLimited", () => Effect.succeed("The node is busy")),
     // every failure has a message, and data that is no failure is a `SchemaError`
     Effect.catch((failure) => Effect.succeed(failure.message)),
   );

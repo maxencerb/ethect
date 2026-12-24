@@ -1,12 +1,27 @@
-import { Clock, Effect, Exit, Layer, References, Request, RequestResolver, Tracer } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  References,
+  Request,
+  RequestResolver,
+  Tracer,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
+import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Connector, located } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
+import { limited } from "./timeout.ts";
+import { oneAnswer } from "./together.ts";
 import { attributesOf, named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -18,6 +33,28 @@ interface Call extends Request.Request<unknown, Error> {
 }
 const Call = Request.of<Call>();
 
+/** What to run when nobody waits for a call any more, once it left. */
+const left = new WeakMap<Call, () => void>();
+
+/** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
+const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/**
+ * The wait a `Retry-After` header asks for: a number of seconds, in digits, or the date it ends.
+ * Nothing when there is none, or when it is anything else.
+ */
+const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
+  if (header === undefined) return Effect.succeed({});
+  if (/^\d{1,10}$/.test(header)) {
+    return Effect.succeed({ retryAfter: Duration.seconds(Number(header)) });
+  }
+  const date = httpDate.test(header) ? Date.parse(header) : NaN;
+  if (Number.isNaN(date)) return Effect.succeed({});
+  return Effect.map(Clock.currentTimeMillis, (now) => ({
+    retryAfter: Duration.millis(Math.max(0, date - now)),
+  }));
+};
+
 /** Sends a request, and says of its span what came back. */
 type Send = (
   request: HttpClientRequest.HttpClientRequest,
@@ -27,6 +64,8 @@ type Send = (
 /** What came back, as JSON, and the failure of whatever in it is not a JSON-RPC answer. */
 interface Answer {
   readonly json: unknown;
+  /** Reads a message of it, with the HTTP status it came with. */
+  readonly read: (message: unknown) => JsonRpc.Message;
   readonly unanswered: () => Error;
 }
 
@@ -101,11 +140,9 @@ export const layer = (
       // is not a JSON-RPC answer: the HTTP status when it is an error status, the body itself
       // otherwise. That failure is made once, when there is one: a batch shares it.
       const send: Send = Effect.fnUntraced(function* (request, answered) {
-        const [status, text] = yield* client.execute(request).pipe(
+        const [{ status, headers }, text] = yield* client.execute(request).pipe(
           Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          Effect.flatMap((response) =>
-            Effect.all([Effect.succeed(response.status), response.text]),
-          ),
+          Effect.flatMap((response) => Effect.all([Effect.succeed(response), response.text])),
           Effect.mapError((cause) =>
             seal(
               new TransportError({
@@ -116,19 +153,24 @@ export const layer = (
             ),
           ),
         );
+        // An error status, kept with whatever error the body holds.
+        const http =
+          status >= 200 && status < 300
+            ? undefined
+            : { status, ...(yield* retryAfter(headers["retry-after"])) };
         let failure: Error | undefined;
         const unanswered = (): Error =>
           (failure ??= seal(
-            status >= 200 && status < 300
+            http === undefined
               ? JsonRpc.malformed(text)
               : new TransportError({
-                  reason: { _tag: "HttpStatus", status, body: text },
+                  reason: { _tag: "HttpStatus", body: text, ...http },
                   message: `${name} answered with HTTP status ${status}`,
                 }),
           ));
         answered(status, unanswered);
         const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
-        return { json, unanswered };
+        return { read: (message: unknown) => JsonRpc.read(message, http), json, unanswered };
       });
       const post = inSpan(attributesOf(url), options.traceHeaders === true, send);
 
@@ -147,20 +189,21 @@ export const layer = (
       const single: Transport["Service"]["request"] = (method, params) =>
         written(JsonRpc.request(nextId++, method, params)).pipe(
           Effect.flatMap(exchange),
-          Effect.flatMap(({ json, unanswered }) => {
-            const message = JsonRpc.read(json);
+          Effect.flatMap(({ read, json, unanswered }) => {
+            const message = read(json);
             return message._tag === "Answer"
               ? Effect.mapError(message.outcome, seal)
               : Effect.fail(unanswered());
           }),
         );
-      if (options.batch === undefined) return Transport.of({ request: single });
+      const within = limited(name);
+      if (options.batch === undefined) return Transport.of({ request: within(single) });
 
       // The outcome of each call of a batch, by its id as text.
-      const outcomes = ({ json, unanswered }: Answer) => {
+      const outcomes = ({ read, json, unanswered }: Answer) => {
         if (!Array.isArray(json)) {
           // An error in place of the batch is the answer to every call in it.
-          const message = JsonRpc.read(json);
+          const message = read(json);
           const refusal: JsonRpc.Outcome =
             message._tag === "Answer" && Exit.isFailure(message.outcome)
               ? Exit.mapError(message.outcome, seal)
@@ -171,7 +214,7 @@ export const layer = (
         // that is not JSON-RPC only fails the call it names.
         const byId = new Map<string, JsonRpc.Outcome>();
         for (const element of json) {
-          const message = JsonRpc.read(element);
+          const message = read(element);
           if (message._tag === "Answer") {
             byId.set(String(message.id), Exit.mapError(message.outcome, seal));
           }
@@ -202,14 +245,38 @@ export const layer = (
             }
           }
           if (calls.size === 0) return;
-          const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`), outcomes));
-          for (const [id, entry] of calls) {
-            entry.completeUnsafe(Exit.isFailure(answer) ? answer : answer.value(id));
+          // The request is aborted once each of its calls was given up.
+          const abandoned = Deferred.makeUnsafe<undefined>();
+          let waited = calls.size;
+          for (const { request } of calls.values()) {
+            left.set(request, () => {
+              if (--waited === 0) Deferred.doneUnsafe(abandoned, Exit.void as Exit.Exit<undefined>);
+            });
           }
+          const answer = yield* Effect.exit(
+            Effect.raceFirst(
+              Effect.map(exchange(`[${texts.join(",")}]`), outcomes),
+              Deferred.await(abandoned),
+            ),
+          );
+          const ended = Array.from(calls, ([id, entry]) => ({
+            entry,
+            outcome: Exit.isFailure(answer) ? answer : (answer.value?.(id) ?? Exit.interrupt()),
+          }));
+          // Said before a call goes on: it may be asked again at once.
+          oneAnswer(ended.flatMap(({ outcome }) => Option.toArray(Exit.findErrorOption(outcome))));
+          for (const { entry, outcome } of ended) entry.completeUnsafe(outcome);
         }),
       });
       return Transport.of({
-        request: (method, params) => Effect.request(Call({ method, params }), resolver),
+        request: within((method, params) =>
+          Effect.suspend(() => {
+            const call = Call({ method, params });
+            return Effect.onInterrupt(Effect.request(call, resolver), () =>
+              Effect.sync(() => left.get(call)?.()),
+            );
+          }),
+        ),
       });
     }),
   );

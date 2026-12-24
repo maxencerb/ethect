@@ -116,7 +116,7 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
     }).pipe(Effect.scoped),
   );
 
-  it.effect("given to a chain, it is asked no more than its check", () =>
+  it.effect("given to a chain, it is asked once whether it is on it", () =>
     Effect.gen(function* () {
       const current = { node: FakeNode.make({ chainId: 10 }) };
       const provider = walletOver(current);

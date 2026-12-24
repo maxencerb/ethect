@@ -141,7 +141,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
 | `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
-| `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
+| `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `Timeout`, `WrongChain`… |
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
 | `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none |
@@ -189,30 +189,27 @@ wrote in your source, when the file loads, so a typo stops the program before it
 
 `RpcError` and `TransportError` are about the node or the wallet, whatever you asked. Each has
 a `reason` too: `Effect.catchReason("TransportError", "Unreachable", handler)` handles a node
-that is not there. Three rules cover most cases.
+that is not there. A read that met a busy or absent node was already
+[asked again](/guides/transports/#when-a-node-fails).
 
-```ts {8-12,14}
-import { Effect, Schedule } from "effect";
+```ts {8-9}
+import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { ownerOf } from "./nft";
 
-const patient = (nft: Address.Address, tokenId: bigint) =>
+// the node is away or busy: show nothing, and let the other failures through
+const ownerOrNone = (nft: Address.Address, tokenId: bigint) =>
   ownerOf(nft, tokenId).pipe(
-    // A read can be repeated: it changes nothing.
-    Effect.retry({
-      while: (error) => error._tag === "TransportError",
-      schedule: Schedule.exponential("250 millis"),
-      times: 4,
-    }),
-    // No transport gives up by itself: the limit is yours.
-    Effect.timeout("10 seconds"),
+    Effect.catchTag("TransportError", () => Effect.succeed(undefined)),
+    Effect.catchReason("RpcError", "RateLimited", () => Effect.succeed(undefined)),
   );
 ```
 
 - **Retry a read, not a send.** When no answer comes back, the node may still have taken the
-  transaction. A second `Tx.send` signs a second transaction.
-- **Nothing times out by itself.** `Effect.timeout` interrupts the call: over HTTP the request
-  is aborted.
+  transaction. A second `Tx.send` signs a second transaction. The layer does
+  not repeat it to the same node.
+- **A node that says nothing is a failure.** After 30 seconds the reason is `Timeout`. A node
+  over its rate is an `RpcError` with the reason `RateLimited`, or an `HttpStatus` 429.
 - **Not found is not a failure.** A block or a receipt the node does not have is `null`, and
   an ENS name with no address is an empty `Option`.
 

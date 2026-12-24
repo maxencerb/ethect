@@ -113,6 +113,19 @@ describe("a secret URL stays secret, over HTTP", () => {
     }),
   );
 
+  it.effect("a key that the start of an answer cuts in two is not in the message", () =>
+    Effect.gen(function* () {
+      const body = `${"x".repeat(95)} ${marker} is over its rate`;
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(Redacted.make(httpUrl), () => Effect.succeed(new Response(body))),
+      );
+      assert.strictEqual(
+        error.message,
+        `The answer is not valid JSON-RPC: ${"x".repeat(95)} <red…`,
+      );
+    }),
+  );
+
   it.effect("is named by its label in the message, and keeps what else a failure says", () =>
     Effect.gen(function* () {
       const keyed = Redacted.make(httpUrl, { label: "mainnet" });

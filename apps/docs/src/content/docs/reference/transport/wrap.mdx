@@ -41,7 +41,7 @@ const Base = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const block = await Eth.blockNumber().pipe(Effect.provide(Base), Effect.runPromise);
-// Base base.example eth_chainId       the check of the layer
+// Base base.example eth_chainId       which chain is it on: asked once
 // Base base.example eth_blockNumber
 ```
 
@@ -332,7 +332,8 @@ What `request` is told, as its third argument. The `subscribe` of a
 - **A wrap is the transport of its chain.** [What the chain sets](/reference/transport/layer/#what-the-chain-sets)
   applies through it: where Multicall3 is, how often blocks come, and its id, which is not
   asked again.
-- **It is given every request.** The `eth_chainId` of the layer, each
+- **It is given every request.** The one `eth_chainId` of the layer, each try of a request that
+  is [asked again](/reference/transport/retries/), each
   [merged read](/reference/call/batching/) as the one `eth_call` it becomes, and each call of a
   JSON-RPC [batch](/rpc/guides/batching/) on its own: the batch is made below, in the HTTP
   transport.
@@ -368,7 +369,7 @@ A wrap adds no failure of its own.
 | Error | When |
 | --- | --- |
 | a `Transport.Error` | what `request` fails with: the failure of the node, or one it made |
-| `TransportUnknownChain`, from the layer | the node is on another chain, or the chain was given no transport and has no public URL: as [without the wrap](/reference/transport/layer/#errors) |
+| `TransportUnknownChain`, from the layer | the chain was given no transport and has no public URL: as [without the wrap](/reference/transport/layer/#errors) |
 
 ## Under the hood
 
@@ -377,7 +378,9 @@ A wrap adds no failure of its own.
 <Requests>
   <Phase when="the layer is built">
     <Request to="program">the transport that is wrapped is built, then `init` is called with `{ chain, transport }`, once</Request>
-    <Request to="program" label="`request`" method="eth_chainId">the check of `Transport.layer`, given to `request` like any other</Request>
+  </Phase>
+  <Phase when="the first request">
+    <Request to="program" label="`request`" method="eth_chainId">which chain the node is on, given to `request` like any other</Request>
     <Case when="`request` sends it on">
       <Request to="node" method="eth_chainId" />
     </Case>

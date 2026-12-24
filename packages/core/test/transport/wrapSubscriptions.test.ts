@@ -215,9 +215,12 @@ describe("Transport.wrapSubscriptions", () => {
             ),
           ),
         );
-        assert.deepStrictEqual(seen.slice(2), [
+        assert.deepStrictEqual(seen, [
           "outer subscribes newHeads",
           "inner subscribes newHeads",
+          // the chain is asked once there is a connection, and the node takes nothing before
+          "outer eth_chainId",
+          "inner eth_chainId",
           // the call of the subscription is a request: through the wraps of requests, under both
           "outer eth_subscribe",
           "inner eth_subscribe",
@@ -271,7 +274,7 @@ describe("Transport.wrapSubscriptions", () => {
         assert.deepStrictEqual(heads, [1n, 7n]);
       }).pipe(over(chain(1).pipe(Transport.fallback([member, b.connector]))));
       // the second member has no wrap of its own
-      assert.deepStrictEqual(seen, ["a eth_chainId", "a subscribes newHeads", "a eth_subscribe"]);
+      assert.deepStrictEqual(seen, ["a subscribes newHeads", "a eth_chainId", "a eth_subscribe"]);
     }),
   );
 

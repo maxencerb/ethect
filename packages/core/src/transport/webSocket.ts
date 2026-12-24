@@ -6,7 +6,7 @@ import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { reveal, sealing, type Url } from "./url.ts";
+import { named, reveal, sealing, type Url } from "./url.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
@@ -55,7 +55,7 @@ export const layer = (
   url: Url,
   options?: SocketTransport.Options,
 ): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
-  SocketTransport.layer(Framing.messages, { keepAlive: "30 seconds", ...options }).pipe(
+  SocketTransport.layer(Framing.messages, named(url), { keepAlive: "30 seconds", ...options }).pipe(
     // asked for at each connection: a secret URL is unwrapped there, and nowhere else
     Layer.provide(Socket.layerWebSocket(Effect.sync(() => reveal(url)))),
     sealed(url),

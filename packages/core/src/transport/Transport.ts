@@ -55,9 +55,12 @@ export { ipc } from "./ipc.ts";
 export { measured } from "./measured.ts";
 export { measuredSubscriptions } from "./measuredSubscriptions.ts";
 export { metrics } from "./metrics.ts";
+export { isTransient } from "./failures.ts";
 export { isNodeFailure } from "./nodeFailure.ts";
+export { Retries } from "./retries.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
+export { Timeout } from "./timeout.ts";
 export { webSocket } from "./webSocket.ts";
 export { weighted } from "./weighted.ts";
 export { wrap } from "./wrap.ts";
@@ -215,7 +218,7 @@ export interface Member {
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
 }
 
-/** Whether a failure is worth asking another member. */
+/** Whether a failure is worth asking again, of another member or of the same node. */
 export type When = (error: Error) => boolean;
 
 /** How `Transport.fallback` and `Transport.weighted` move on from a member that fails. */

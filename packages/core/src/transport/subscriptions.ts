@@ -1,4 +1,5 @@
 import { Effect, Fiber, PubSub, type Scope, Stream } from "effect";
+import { isGone } from "./failures.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
 import { remaking } from "./through.ts";
@@ -68,10 +69,7 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
           return Stream.unwrap(
             replaced
               ? // The connection went before the node answered: the next one takes over.
-                Effect.catchReasons(taken, "TransportError", {
-                  ConnectionLost: () => Effect.succeed(Stream.never),
-                  Unreachable: () => Effect.succeed(Stream.never),
-                })
+                Effect.catchIf(taken, isGone, () => Effect.succeed(Stream.never))
               : taken,
           );
         }),

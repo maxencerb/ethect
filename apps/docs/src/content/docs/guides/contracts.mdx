@@ -47,10 +47,8 @@ This is a sample balance. The balance at the latest block can change between run
 <summary>Exact requests</summary>
 
 <Requests>
-  <Phase when="Build the mainnet transport">
-    <Request to="node" method="eth_chainId">once when checking the chain</Request>
-  </Phase>
   <Phase when="`yield* Erc20(USDC).balanceOf(me)`">
+    <Request to="node" method="eth_chainId">once, with the first request: is this node on mainnet?</Request>
     <Request to="node" method='eth_call({ to, data }, "latest")' />
   </Phase>
 </Requests>

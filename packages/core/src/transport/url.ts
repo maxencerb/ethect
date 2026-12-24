@@ -1,6 +1,7 @@
 import { Redacted } from "effect";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { malformed } from "./jsonRpc.ts";
 import type { Error } from "./service.ts";
 import type { Url } from "./Transport.ts";
 
@@ -254,22 +255,24 @@ export const sealing = (url: Url | URL): ((error: Error) => Error) => {
     const message = write(error.message);
     if (error._tag === "RpcError") {
       // what the node sent, as it classified: only its words are read again
+      const { code, data, reason, http } = error;
       return new RpcError({
-        code: error.code,
+        code,
         message,
-        data: sealed(error.data),
-        reason: error.reason,
+        ...(data === undefined ? {} : { data: sealed(data) }),
+        reason,
+        ...(http === undefined ? {} : { http }),
       });
     }
     const { reason } = error;
+    if (reason._tag === "MalformedResponse") {
+      // its message is the start of the body: cut from what is written without the URL, since a
+      // key that was cut in two is found no more
+      return malformed(throughout(write)(reason.body), error.cause && keep(error.cause));
+    }
     return new TransportError({
       // a body is what the server said, which may repeat the path it was asked
-      reason:
-        reason._tag === "HttpStatus"
-          ? { ...reason, body: write(reason.body) }
-          : reason._tag === "MalformedResponse"
-            ? { ...reason, body: throughout(write)(reason.body) }
-            : reason,
+      reason: reason._tag === "HttpStatus" ? { ...reason, body: write(reason.body) } : reason,
       message,
       // a failure that had no cause gets none
       ...(error.cause === undefined ? {} : { cause: keep(error.cause) }),

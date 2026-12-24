@@ -363,8 +363,8 @@ address, and nothing else. A call is read or sent on the node the program is giv
 
 - **A transport given for a chain is on that chain.** With
   [`Transport.layer(chain)`](/reference/transport/layer/), or under
-  [`Transport.on(chain)`](/reference/transport/chains/), the node was asked once, and one that
-  is on another chain fails with `TransportUnknownChain`.
+  [`Transport.on(chain)`](/reference/transport/chains/), the node is asked once, and one that
+  is on another chain fails every request.
 - **Nothing says that this chain is the one of the contract.** A program that must be on one
   chain checks it first, and fails with an error of its own:
 
@@ -388,8 +388,8 @@ const assets = onlyOn(1).pipe(
 );
 ```
 
-Reading [`Call.chainId`](/reference/call/state/) asks nothing of a transport given for a
-chain. Any other is asked once, `eth_chainId`, and the answer is kept. A wallet given for no
+Reading [`Call.chainId`](/reference/call/state/) waits for the check of a transport given for a
+chain, and asks nothing after it. Any other is asked once, `eth_chainId`, and the answer is kept. A wallet given for no
 chain is asked each time: its user can move it. [Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
 chains.
 
