@@ -333,8 +333,13 @@ An id only its signer can resolve: a wallet batch today, a user operation tomorr
 | `_tag` | `"Handle"` | |
 | `kind` | `"eip5792"`, or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
+| `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
 | `chainId` | `number` | the chain they are on |
+
+With `hashes`, the wait follows them on your node and asks the wallet too, until one of the two
+knows how the batch ended. A wallet on a phone may be closed, and one that sped the batch up may
+still be looking for the first hash.
 
 `Tx.Handle.Status` is where a handle stands, as its signer says.
 

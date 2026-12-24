@@ -223,7 +223,7 @@ const Patient = Signer.wallet(provider, { capabilitiesRequestTimeout: "10 second
 | `accounts` | `eth_accounts` | the accounts, the first being the active one |
 | `capabilities(account, chainId)` | `wallet_getCapabilities(account, [chainId])` | `atomic`, `unattended: false`, and `all` it reports for the chain. No capability after `capabilitiesRequestTimeout` |
 | `submit`, one call and no capability | `eth_sendTransaction({ from, to, data, value, …fields })` | `{ _tag: "Transactions", hashes: [hash] }` |
-| `submit`, several calls or a capability | `wallet_sendCalls({ version: "2.0.0", id, from, chainId, atomicRequired: true, calls, capabilities })` | `{ _tag: "Handle", kind: "eip5792", id }` |
+| `submit`, several calls or a capability | `wallet_sendCalls({ version: "2.0.0", id, from, chainId, atomicRequired: true, calls, capabilities })` | `{ _tag: "Handle", kind: "eip5792", id }`, and `hashes` when the wallet names its transactions |
 | `status(handle)` | `wallet_getCallsStatus(id)` | [where the batch stands](#the-status-of-a-batch) |
 | `signMessage(account, message)` | `personal_sign(message, account)` | the signature |
 | `signTypedData(account, data)` | `eth_signTypedData_v4(account, json)`, on the chain of its domain | the signature |
@@ -249,6 +249,11 @@ what the wallet means is unambiguous: `"PENDING"` and `"CONFIRMED"` are 100 and 
 that is not a string and a missing `chainId` are not needed, and block numbers may be JSON
 numbers. Only an answer without a `status`, or with a receipt that has no 32-byte
 `transactionHash`, cannot be read.
+
+Some wallets, such as Uniswap Wallet, name the transactions of a batch as they take it, under
+`capabilities.caip345` in the answer of `wallet_sendCalls`. They are the `hashes` of the
+[handle](/reference/tx/wait/#txhandle), when they are on the chain of the calls. Once they are in a
+block, `Tx.wait` needs no answer of the wallet.
 
 A wallet that does not know the batch says nothing of it: it is not the wallet that took it,
 or it has forgotten it, and the batch may still be mined. See
