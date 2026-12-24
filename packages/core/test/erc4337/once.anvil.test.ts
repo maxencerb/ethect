@@ -644,24 +644,41 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     Effect.gen(function* () {
       const { token } = yield* setup;
       const node = yield* Transport.Transport;
-      let until = 0;
+      let behind = false;
+      let looks = 0;
+      const counted = betweenNode(
+        (request) => (method, params) =>
+          Effect.tap(request(method, params), () =>
+            Effect.sync(() => {
+              if (behind && method === "eth_getLogs") looks += 1;
+            }),
+          ),
+      );
       yield* Effect.gen(function* () {
         const { pay } = yield* ready(token);
         const pending = yield* Tx.submit(pay);
-        until = Date.now() + 300;
+        behind = true;
         const wait = Tx.wait(pending);
+        const caughtUp = Effect.sync(() => {
+          behind = false;
+        });
         yield* Effect.all(
           [
             wait,
             wait,
-            // a wait looks again at each block
-            Effect.andThen(Effect.sleep(400), node.request("anvil_mine", ["0x1"])),
+            // both found nothing, and a wait looks again at each block
+            Effect.sleep("5 millis").pipe(
+              Effect.repeat({ until: () => looks >= 2 }),
+              Effect.andThen(caughtUp),
+              Effect.andThen(node.request("anvil_mine", ["0x1"])),
+            ),
           ],
           { concurrency: "unbounded" },
         );
       }).pipe(
         Effect.provide(Mine()),
-        late(() => Date.now() < until),
+        counted,
+        late(() => behind),
       );
     }).pipe(Effect.provide(TestBundler.layer())),
   );
