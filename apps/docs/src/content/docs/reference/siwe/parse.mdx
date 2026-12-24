@@ -46,7 +46,7 @@ const isSignIn = (text: string) => Result.isSuccess(Siwe.parseResult(text));
 
 | Field | Type | Is |
 | --- | --- | --- |
-| `text` | `string` | the text as it was given, which is what was signed |
+| `text` | `string` | the text, unchanged |
 | `version` | `"1"` | the version of the format |
 | `issuedAt` | `DateTime.Utc` | always there. The other times are `DateTime.Utc` when the message has them |
 
@@ -54,12 +54,10 @@ A message is also fields to make another with: `Siwe.make({ ...message, nonce })
 
 ## Behavior
 
-- **To the letter.** The order of the lines, the empty ones, and what each value is made of. A
-  text with one more space, one more line or `\r\n` is refused.
-- **Beside the reference.** It agrees with the parser of `@signinwithethereum/siwe`, which
-  MetaMask uses, on the test vectors of the project and on hundreds of thousands of changed
-  messages. One difference is on purpose: a domain with no host, such as `user@`, is refused
-  here.
+- **Strict.** One more space, one more line, or `\r\n`, and the text is refused.
+- **Same rules as the reference parser**, `@signinwithethereum/siwe`, but for one: a domain with
+  no host, such as `user@`, is refused.
+- **A text has 65,536 characters at most.** A longer one is refused before it is read.
 - **A wrong checksum is refused.** An address all in lowercase has none, and is read.
 - **A time is a moment.** `2026-01-31T14:00:00+02:00` is read as noon in UTC. `text` keeps how
   it was written.

@@ -27,10 +27,11 @@ const onPick = (wallet: Wallets.Wallet, nonce: string) =>
   }).pipe(Effect.provide(App));
 ```
 
-The app is then connected, as after
-[`Connection.connect`](/reference/connection/connect/), and what it gives goes to your server as
-with [`Siwe.signIn`](/reference/siwe/sign-in/). In an app, `App` is one of the layers of the
-runtime, built once.
+The app is then connected, as after [`Connection.connect`](/reference/connection/connect/). Send
+the result to your server, as with [`Siwe.signIn`](/reference/siwe/sign-in/).
+
+- **`chainId` is the chain your server reads.** The wallet's own is not known yet.
+- **`App` is built once**, in the runtime of your app. It holds the connection.
 
 ## Returns
 
@@ -56,8 +57,9 @@ What the message says. The account is the one the user picks in the wallet.
 
 - **The same code for every wallet.** A wallet that does not know the method, or that connects
   and leaves the sign-in out, is asked for a signature next.
-- **What the wallet signed is looked at.** A message for another account, another domain or
-  another nonce is dropped, and the wallet is asked with `personal_sign`.
+- **A wrong answer is not used.** Every field that was sent is compared with the message the
+  wallet signed. If one is different, or if the signature cannot be one, the wallet is asked again
+  with `personal_sign`.
 - **The state is `connecting` while the prompt is open**, as with `Connection.connect`, and a
   second `connect` takes the place of the first.
 - **Refusing the second prompt leaves the app connected.** The user is connected and not signed
@@ -67,7 +69,7 @@ What the message says. The account is the one the user picks in the wallet.
 
 | Error | When |
 | --- | --- |
-| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field is not as EIP-4361 has it: no prompt was opened |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field EIP-4361 does not allow: no prompt was opened |
 | `SignerRejected` | the user refused, whichever prompt it was |
 | `SignerError` | the wallet did not connect, or did not sign: the errors of [`Connection.connect`](/reference/connection/connect/#errors) |
 
@@ -81,8 +83,8 @@ Only the wallet is asked.
   <Request to="program" gives="`connecting`">the state</Request>
   <Request to="wallet" method="wallet_connect">with the capability `signInWithEthereum`: the fields of the message</Request>
   <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
-  <Case when="anything but a signature">kept for the last row: the wallet has not signed</Case>
-  <Request to="wallet" method="eth_requestAccounts">no second prompt on a wallet that has just connected</Request>
+  <Case when="anything but a signature">it goes on: the wallet is asked to sign at the end</Case>
+  <Request to="wallet" method="eth_requestAccounts">the first prompt, when the wallet does not know `wallet_connect`. No prompt otherwise</Request>
   <Request to="wallet" method="eth_chainId" />
   <Request to="program" gives="`connected`">the state</Request>
   <Case when="the wallet has not signed">

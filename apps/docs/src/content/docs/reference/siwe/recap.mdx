@@ -1,29 +1,30 @@
 ---
 title: Sign-in capabilities (Recap)
-description: ReCaps, ERC-5573. What a sign-in lets your site do for the account, granted in the same signature and written out for the user.
+description: Ask for permissions in the same signature as the sign-in. The user reads each one, and your server reads them back as data. ReCaps, ERC-5573.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-ReCaps ([ERC-5573](https://eips.ethereum.org/EIPS/eip-5573)): what a sign-in lets your site do
-for the account, granted in the same signature. The message holds the grants twice: as data in
-its last resource, and as sentences the user reads at the end of its statement.
+Ask for permissions in the same signature as the sign-in, such as "this site may read my files".
+The user reads each one in the wallet, and your server reads them back as data. The format is
+ReCap ([ERC-5573](https://eips.ethereum.org/EIPS/eip-5573)).
 
-```ts {6,8,14,21}
+```ts {6-9,15,22}
 import { Effect, Option } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
 const signIn = (nonce: string) =>
   Effect.gen(function* () {
-    const files = { att: { "https://api.example.com": { "files/read": [{}] } } };
-    // the statement and the resources of the message
-    const granting = yield* Recap.fields(files, { statement: "Sign in to Example." });
+    const grant = yield* Recap.fields(
+      { att: { "https://api.example.com": { "files/read": [{}] } } }, // [{}]: no restriction
+      { statement: "Sign in to Example." },
+    );
     return yield* Siwe.signIn({
       domain: location.host,
       uri: location.origin,
       chainId: 1,
       nonce,
-      ...granting,
+      ...grant, // the statement and the resources of the message
     });
   });
 
@@ -38,9 +39,10 @@ const mayRead = (message: Siwe.Message) =>
 
 The user reads, in the wallet:
 
-```text
-Sign in to Example. I further authorize the stated URI to perform the following actions on my behalf: (1) 'files': 'read' for 'https://api.example.com'.
-```
+> `Sign in to Example. I further authorize the stated URI to perform the following actions on my behalf: (1) 'files': 'read' for 'https://api.example.com'.`
+
+The message holds the grants twice: as these sentences, at the end of its statement, and as data,
+in its last resource.
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -65,7 +67,7 @@ const recap: Recap.Recap = {
   att: {
     "https://api.example.com": {
       "files/read": [{}], // no restriction
-      "files/write": [{ maxBytes: 1_000_000 }], // up to your server to hold to
+      "files/write": [{ maxBytes: 1_000_000 }], // your server applies it
     },
   },
 };
@@ -74,9 +76,10 @@ const recap: Recap.Recap = {
 | Field | Is |
 | --- | --- |
 | `att` | the actions of each resource. An action is written `namespace/name`. Any one of its restrictions allows it: `[{}]` allows it as it is, `[]` never does |
-| `prf` | optional: the CIDs of the ReCaps this one comes from |
+| `prf` | optional: the ids (CIDs) of earlier ReCaps this one is based on. Most apps leave it out |
 
-What a restriction means is between you and your users: nothing here applies it.
+**Your server applies the restrictions.** `Recap` only carries them. A
+restriction is JSON, with 100 levels at most.
 
 ## fields
 
@@ -139,6 +142,7 @@ wrong.
 | When | From |
 | --- | --- |
 | no resource, no action on one, or an action that is not `namespace/name` | `encode`, `decode`, `fields`, `of` |
+| a restriction of more than 100 levels | `encode`, `decode`, `fields`, `of` |
 | a URI that is no ReCap | `decode`, `of` |
 | a ReCap in your own resources already | `fields` |
 | a message whose statement does not say what it grants | `of` |

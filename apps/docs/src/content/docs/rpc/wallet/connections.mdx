@@ -42,7 +42,8 @@ const signedIn = Effect.gen(function* () {
 
 - **JSON-RPC:** `wallet_connect`
 - **Returns:** an object with `accounts`, a list. Each entry has the `address` of a connected
-  account and, when the wallet sends them, the `capabilities` granted for it.
+  account and, when the wallet sends them, the `capabilities` granted for it. What each one holds
+  is `unknown`: check it before you read inside.
 - A capability is sent as you wrote it. The `chainId` of `signInWithEthereum` above stays the
   string `"0x1"`.
 

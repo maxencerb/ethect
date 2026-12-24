@@ -1,12 +1,12 @@
 ---
 title: Siwe.verify
-description: Checks a sign-in on your server. The message, your rules, the signature of the account it names, and the nonce, which it takes.
+description: Checks a sign-in on your server, and gives the message. Its address is who signed in, and its nonce is used up.
 ---
 
 import { Case, Request, Requests, Trace } from '~/components/docs';
 
-Checks a sign-in on your server: the message, your rules, the signature of the account it names,
-and the nonce, which it takes. It gives the message, whose `address` is who signed in.
+Checks a sign-in on your server, and gives the message. Its `address` is who signed in. The nonce
+is used up.
 
 ## Usage
 
@@ -53,18 +53,38 @@ const outcome = (signed: Siwe.Signed) =>
 ### Confirm an action
 
 A signed-in user can be asked to sign again, before something that matters. Expect the account
-of the session.
+of the session, and the sentence they had to read.
 
-```ts {5}
+```ts {8-9}
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
-const confirm = (signed: Siwe.Signed, account: Address.Address) =>
-  Siwe.verify(signed, { domain: "app.example.com", address: account });
+// `account` is the one of the session, and `project` the one your server is about to delete.
+const confirmDelete = (signed: Siwe.Signed, account: Address.Address, project: string) =>
+  Siwe.verify(signed, {
+    domain: "app.example.com",
+    address: account,
+    statement: `Delete the project ${project}.`,
+  });
 ```
 
-The `statement` is what the user read. It is not one of the rules: compare it, in the message
-that is given, with what you are about to do.
+**Without `statement`, the signature of a login passes too**: it is for the same site and the same
+account. A statement is [plain ASCII](/reference/siwe/make/#behavior): put an id in it when a name
+can hold anything else.
+
+A [ReCap](/reference/siwe/recap/) adds its own sentences to the statement. Expect them as well:
+
+```ts {7}
+import { Effect } from "effect";
+import { Recap, Siwe } from "@ethect/core/siwe";
+
+const verify = (signed: Siwe.Signed, recap: Recap.Recap) =>
+  Effect.gen(function* () {
+    // The sentence of your site, followed by those of the ReCap.
+    const { statement } = yield* Recap.fields(recap, { statement: "Sign in to Example." });
+    return yield* Siwe.verify(signed, { domain: "app.example.com", statement });
+  });
+```
 
 ## Returns
 
@@ -84,7 +104,8 @@ The text and its signature, as the browser sent them.
 ### Expected
 
 `Siwe.Expected` is what your server expects. `domain` is required. A rule that is left out is
-not checked.
+not checked. A rule that is there and holds `undefined` refuses every message, so an account
+missing from a session never means "any account".
 
 | Field | Type | The message has to be |
 | --- | --- | --- |
@@ -93,18 +114,22 @@ not checked.
 | `scheme` | `string`, optional | for this scheme. A message without one is for `https` |
 | `address` | [`Address`](/reference/primitives/address/), optional | of this account |
 | `chainId` | `number`, optional | for this chain |
+| `statement` | `string`, optional | with this statement, the whole of it |
 
-:::caution[Write the domain down]
-Never read it from the request, whose `Host` header is what the sender writes. The domain is
-what stops a signature made for another site.
+:::caution[The domain comes from your settings]
+Never read it from the request: a sender can put any domain there. It is what stops a signature
+made for another site.
 :::
 
 ## Behavior
 
 - **The cheapest rules come first.** The text, your rules, the times. Then the signature, and
   the nonce last.
-- **A nonce is taken by a sign-in that passed everything else.** One that fails for another
-  reason can be sent again, and so can one your node did not answer for.
+- **Only a sign-in that passes uses up the nonce.** After any other failure, it can be sent
+  again.
+- **It takes whatever the browser sent.** A message has 65,536 characters at most and a signature
+  32,768 bytes. Beyond, or when one is not what it should be, it fails with `SiweMalformed`
+  before anything reads it. See [the two limits](#the-two-limits).
 - **The signature of a key costs no request.** It is read in your program, on whatever chain the
   message names.
 - **A contract account is asked on its own chain.** Deployed (ERC-1271) or not yet (ERC-6492).
@@ -115,14 +140,26 @@ what stops a signature made for another site.
 - **The time is the `Clock` of Effect.** A test moves it with `TestClock`.
 - **What is checked is the text that came**, byte for byte, and never one written again.
 
+### The two limits
+
+Both are far above what a sign-in needs, and low enough to cost your server nothing.
+
+| | At most | What needs the most |
+| --- | --- | --- |
+| the text | 65,536 characters | a ReCap of a hundred grants |
+| the signature | 32,768 bytes | the wallet of many owners, 65 bytes each, that is not deployed yet: its signature holds the call that deploys it (ERC-6492) |
+
+The signature of a key has 65 bytes. Your route also limits the size of a body, before it reads
+it.
+
 ## Refused
 
 `Siwe.Refused` is a tagged error: its `_tag` is `"SiweRefused"`, and its `reason` is the rule.
 
 | `reason` | When |
 | --- | --- |
-| `"Domain"`, `"Scheme"`, `"Uri"`, `"Address"` | the message is for another one than expected |
-| `"Chain"` | it is for another chain than expected, or no key signed it and the transport is on another chain than the message |
+| `"Domain"`, `"Scheme"`, `"Uri"`, `"Address"`, `"Statement"` | the message has another one than expected |
+| `"Chain"` | it is for another chain than `chainId`. Or no key signed it, and your node is on another chain than the message, so a contract cannot be asked |
 | `"NotYetValid"` | the time is before its `notBefore` |
 | `"Expired"` | the time is at its `expirationTime`, or past it |
 | `"Signature"` | the account did not sign this text |
@@ -132,7 +169,7 @@ what stops a signature made for another site.
 
 | Error | When |
 | --- | --- |
-| [`SiweMalformed`](/reference/siwe/make/#malformed) | the text is no sign-in message |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | the text is no sign-in message, or the signature is no hex |
 | [`SiweRefused`](#refused) | a rule failed |
 | [`SiweNoncesError`](/reference/siwe/nonces/#nonceserror) | the store of the nonces did not answer |
 | [`Transport.Error`](/reference/transport/) | the node did not answer about a contract account |
@@ -145,7 +182,7 @@ The last two say nothing about the user: answer 500 or 503, and let them try aga
 
 <Requests>
   <Request to="program">reads the text</Request>
-  <Case when="it is no sign-in message" fails="`SiweMalformed`" />
+  <Case when="it is no sign-in message, or too long" fails="`SiweMalformed`" />
   <Request to="program">compares the fields with yours, and the times with the `Clock`</Request>
   <Case when="a rule fails" fails="`SiweRefused`" />
   <Request to="program">recovers who signed the EIP-191 hash of the text</Request>

@@ -29,7 +29,10 @@ const nonceRoute = async () => {
 ### noncesInMemory
 
 Nonces in the memory of the process, for one server. A restart forgets them, and a user who was
-signing in asks for another. Those nobody uses are removed as new ones are given.
+signing in asks for another. Expired nonces are removed when a new one is made.
+
+**Build it once.** Each time the layer is built, it starts with no nonce. Provided anew in each
+request, it refuses every sign-in.
 
 ```ts {3}
 import { Siwe } from "@ethect/core/siwe";
@@ -53,9 +56,10 @@ const Nonces = Siwe.noncesInKeyValueStore().pipe(
 );
 ```
 
-:::caution[For one process]
-A `KeyValueStore` reads and removes in two steps. Two servers over one store could each take the
-same nonce. Give them [a store that does it in one](#nonces).
+:::caution[For one process, and one store]
+A `KeyValueStore` reads and removes in two steps. In one process, build the store once: the layers
+over it then take turns. Two servers, or two stores over one folder, could each take the same
+nonce. Give them [a store that does it in one](#nonces).
 :::
 
 ## Returns
@@ -79,12 +83,14 @@ answer it.
 ## Nonces
 
 `Siwe.Nonces` is the service that keeps them. A store of your own, for several servers, is a
-layer of two functions. Here in Postgres:
+layer of two functions.
 
 | Member | Type | Does |
 | --- | --- | --- |
 | `keep(nonce)` | `Effect<void, Siwe.NoncesError>` | keeps a nonce that was just made, for as long as you decide |
 | `take(nonce)` | `Effect<boolean, Siwe.NoncesError>` | takes it out, and says whether it was there and in time |
+
+The same in Postgres:
 
 ```ts {11-16}
 import { Effect, Layer } from "effect";
@@ -107,13 +113,20 @@ export const NoncesInSql = Layer.effect(Siwe.Nonces)(
 );
 ```
 
-`take` has to be one step for the store: of all those who ask for one nonce at once, one is told
+`take` has to read and delete in one step. If two requests bring the same nonce, only one may get
 `true`. The guide has [the same over Redis](/guides/sign-in/#several-servers).
+
+A nonce nobody uses stays in the table. Delete the old rows from time to time:
+
+```sql
+DELETE FROM nonces WHERE given_at < now() - interval '10 minutes'
+```
 
 ## NoncesError
 
 `Siwe.NoncesError` is a tagged error: its `_tag` is `"SiweNoncesError"`, and its `cause` is what
-the store failed with. Nothing is known of the nonce: the user can try again.
+the store failed with. The nonce may or may not have been used. Ask the
+user to sign in again.
 
 ## Under the hood
 

@@ -1,12 +1,13 @@
 ---
 title: Siwe.signIn
-description: Writes the sign-in message and has the signer in context sign it. What it gives is what your server verifies.
+description: Writes the sign-in message and has the connected wallet, or any other signer, sign it. What it gives is what your server verifies.
 ---
 
 import { Case, Request, Requests, Trace } from '~/components/docs';
 
-Writes the sign-in message and has the signer in context sign it. What it gives is what your
-server [verifies](/reference/siwe/verify/).
+Writes the sign-in message and has the connected wallet, or any other
+[signer](/reference/signer/), sign it. What it gives is what your server
+[verifies](/reference/siwe/verify/).
 
 ## Usage
 
@@ -26,8 +27,8 @@ const signIn = (nonce: string) =>
   });
 ```
 
-It runs with any [signer](/reference/signer/): in a page,
-[`Signer.connected`](/reference/signer/connected/) is the wallet the user picked.
+In a page, the signer is [`Signer.connected`](/reference/signer/connected/): the wallet the user
+picked.
 
 ### From a script
 
@@ -66,7 +67,7 @@ default now.
 
 ## Behavior
 
-- **The nonce is your server's.** Ask for a new one for each sign-in: it is taken once.
+- **The nonce comes from your server**, a new one for each sign-in.
 - **`domain` is the page's.** A wallet compares it with the site that asks, and warns the user
   when they differ. `location.host` has the port, which `localhost:3000` needs.
 - **A field that is wrong opens no prompt.** The message is made first.
@@ -75,7 +76,7 @@ default now.
 
 | Error | When |
 | --- | --- |
-| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field is not as EIP-4361 has it |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field EIP-4361 does not allow |
 | `SignerRejected` | the user refused to sign |
 | [`SignerError`](/reference/signer/#failures) | no wallet is connected, or the signer cannot sign |
 

@@ -10,34 +10,58 @@ message that names your site and holds a nonce, and a server checks it. The impo
 `@ethect/core/siwe`. To add it to an app, start with
 [the guide](/guides/sign-in/).
 
-```ts {8-13,20}
-import { Effect, Layer } from "effect";
+```ts {9,18,20}
+import { Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Signer, Transport } from "@ethect/core";
+import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
 
-// In the browser: the signer in context signs the message.
-const signIn = (nonce: string): Effect.Effect<
-  Siwe.Signed,
-  Siwe.Malformed | Signer.Rejected | Signer.Error,
-  Signer.Signer
-> => Siwe.signIn({ domain: location.host, uri: location.origin, chainId: 1, nonce });
+// In the browser: the connected wallet signs. The result goes to your server.
+const signIn = (nonce: string) =>
+  Siwe.signIn({ domain: location.host, uri: location.origin, chainId: 1, nonce });
 
-// On the server: `Siwe.nonce` gives the nonce, and `Siwe.verify` takes it back.
-const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)).pipe(
-  Layer.provide(FetchHttpClient.layer),
+// On the server. Built once, for its whole life: the nonces are kept in it.
+const server = ManagedRuntime.make(
+  Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  ),
 );
+// Before the user signs, and after.
+const giveNonce = () => server.runPromise(Siwe.nonce);
 const accountOf = (signed: Siwe.Signed) =>
-  Effect.gen(function* () {
-    const { address } = yield* Siwe.verify(signed, { domain: "app.example.com" });
-    return address; // who signed in
-  }).pipe(Effect.provide(Server));
+  Siwe.verify(signed, { domain: "app.example.com" }).pipe(
+    Effect.map(({ address }) => address), // who signed in
+    server.runPromise,
+  );
 ```
+
+## The message
+
+What the user reads in the wallet, and what they sign:
+
+```text
+app.example.com wants you to sign in with your Ethereum account:
+0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+
+Sign in to Example.
+
+URI: https://app.example.com
+Version: 1
+Chain ID: 1
+Nonce: 9f2c4a7be01d43d58c6b1f0e7a92d354
+Issued At: 2026-01-31T12:00:00.000Z
+```
+
+[`Siwe.make`](/reference/siwe/make/) writes it, and [`Siwe.parse`](/reference/siwe/parse/) reads
+it. `signIn` and `verify` call them for you. Use them alone to show a message, or to build one
+yourself.
+
+## Exports
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Siwe.signIn(fields)`](/reference/siwe/sign-in/) | function | Has the signer in context sign the message. |
+| [`Siwe.signIn(fields)`](/reference/siwe/sign-in/) | function | Has the connected wallet, or any other signer, sign the message. |
 | [`Siwe.connect(wallet, fields)`](/reference/siwe/connect/) | function | The same, in the prompt that connects the wallet. |
 | [`Siwe.nonce`](/reference/siwe/nonces/) | effect | A nonce for one sign-in. |
 | [`Siwe.verify(signed, expected)`](/reference/siwe/verify/) | function | Checks a sign-in, and gives its message. |
@@ -56,7 +80,7 @@ const accountOf = (signed: Siwe.Signed) =>
 | [`Siwe.Refused`](/reference/siwe/verify/#refused) | error | A message that breaks a rule, and which rule. |
 | [`Siwe.NoncesError`](/reference/siwe/nonces/#nonceserror) | error | The store of the nonces did not answer. |
 
-What a sign-in can also grant is a module of the same entry point: [`Recap`](/reference/siwe/recap/).
+To ask for permissions in the same signature, see [`Recap`](/reference/siwe/recap/).
 
 ## Signed
 
@@ -77,26 +101,6 @@ const read = (body: unknown) =>
 | `signature` | [`Hex`](/reference/primitives/hex/) | the signature of that text |
 
 The server needs nothing else. The address, the domain and the nonce are in the text.
-
-## The message
-
-What the user reads in the wallet, and what they sign:
-
-```text
-app.example.com wants you to sign in with your Ethereum account:
-0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
-
-Sign in to Example.
-
-URI: https://app.example.com
-Version: 1
-Chain ID: 1
-Nonce: 9f2c4a7be01d43d58c6b1f0e7a92d354
-Issued At: 2026-01-31T12:00:00.000Z
-```
-
-[`Siwe.make`](/reference/siwe/make/) writes it, and [`Siwe.parse`](/reference/siwe/parse/) reads
-it. They are what `signIn` and `verify` use, for a program that is neither.
 
 ## What a program ships
 
