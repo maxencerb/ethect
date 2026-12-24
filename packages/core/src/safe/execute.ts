@@ -22,6 +22,7 @@ import * as Calls from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import { SafeError } from "../internal/safeError.ts";
+import { besides } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
@@ -114,7 +115,8 @@ export const send = (
   Transport.Transport
 > =>
   Effect.flatMap(Calls.encode(running(transaction, signatures) as Call.Call), (call) =>
-    sender.submit({ calls: [call], atomic: true, from, chainId: transaction.chainId }),
+    // the Safe says what became of its transaction, and not the receipt of who executed it
+    besides(sender.submit({ calls: [call], atomic: true, from, chainId: transaction.chainId })),
   ).pipe(
     Effect.catchTag("EstimateReverted", (outer) =>
       Effect.flatMap(inner(transaction), (found) => Effect.fail(found ?? outer)),

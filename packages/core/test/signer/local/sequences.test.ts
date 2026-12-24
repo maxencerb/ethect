@@ -2,6 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { type Signer, Transport, Tx } from "../../../src/index.ts";
+import { Synced } from "../../../src/internal/synced.ts";
+import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
 import { Alice, bob, pay } from "./kit.ts";
 import * as Ledger from "./ledger.ts";
@@ -9,6 +11,7 @@ import * as Ledger from "./ledger.ts";
 // Whatever a program, its node and the chain do, in any order: a payment is paid once at most, and
 // what a wait called over stays over. Each seed is a sequence of steps. One that fails says its
 // seed and its steps: `SEED=17 vp test run test/signer/local/sequences.test.ts` runs it alone.
+// Each seed runs twice: as `Tx.submit` sends, and as `Tx.send` does with `Tx.sync`.
 
 const SEEDS = 400;
 const only = process.env["SEED"];
@@ -86,10 +89,14 @@ interface Waited {
   readonly taken: number;
 }
 
-const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof Ledger.make>) {
+const run = Effect.fnUntraced(function* (
+  seed: number,
+  node: ReturnType<typeof Ledger.make>,
+  isSynced: boolean,
+) {
   const next = random(seed);
   if (next(4) === 0) Object.assign(node.state, { client: "besu", base: gwei });
-  const said: Array<string> = [node.state.client];
+  const said: Array<string> = [node.state.client, ...(isSynced ? ["Tx.sync"] : [])];
   const payments: Array<Payment> = [];
   /** What was cut short, by its value, and by its nonce when the program chose it. */
   const cut = new Set<bigint | number | undefined>();
@@ -117,7 +124,8 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
   const over = Effect.fnUntraced(function* <A, E, R>(
     effect: Effect.Effect<A, E, R>,
     seconds: number,
-    every = Number.POSITIVE_INFINITY,
+    // an answer that is held has blocks to wait for: some come in time
+    every = isSynced ? 2 + next(8) : Number.POSITIVE_INFINITY,
   ) {
     const fiber = yield* Effect.forkChild(here(Effect.exit(effect)));
     for (let second = 1; second <= seconds && fiber.pollUnsafe() === undefined; second++) {
@@ -165,7 +173,10 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
       if (nonce !== undefined && nonceOf(payment) === nonce)
         payment.isGivenUp = payment.isGivenAway = true;
     }
-    const sending = Tx.submit(pay(bob.address, paid), { fields });
+    const synced: Synced = { receipts: new Map(), first: heldFor("5 seconds") };
+    const sending = Tx.submit(pay(bob.address, paid), { fields }).pipe(
+      Effect.provideService(Synced, isSynced ? synced : undefined),
+    );
     // it takes the nonce of its authorization too
     const delegates = nonce === undefined && next(4) === 0;
     if (delegates) said.push("  delegates");
@@ -184,12 +195,19 @@ const run = Effect.fnUntraced(function* (seed: number, node: ReturnType<typeof L
     for (const payment of payments) {
       if (nonceOf(payment) === pending.nonces![0]) payment.isGivenAway = true;
     }
+    // the wait of the send takes the receipt that came
+    const isMined = synced.receipts.size > 0;
+    if (isMined) {
+      const end = yield* ending(pending).pipe(Effect.provideService(Synced, synced));
+      check(Exit.isSuccess(end), `${paid} is mined, and its wait does not say so`);
+      said.push("  mined, in the answer");
+    }
     payments.push({
       call,
       value: paid,
       first: pending,
       last: pending,
-      told: "nothing",
+      told: isMined ? "mined" : "nothing",
       isGivenUp: false,
       isCancelled: false,
       isGivenAway: false,
@@ -415,13 +433,16 @@ describe("whatever happens, in any order", () => {
   const seeds =
     only === undefined ? Array.from({ length: SEEDS }, (_, seed) => seed) : [Number(only)];
   const together = 25;
-  for (let from = 0; from < seeds.length; from += together) {
-    const some = seeds.slice(from, from + together);
-    it.effect(`paid once at most, and over is over: seeds ${some[0]} to ${some.at(-1)}`, () =>
-      Effect.forEach(some, (seed) => {
-        const node = Ledger.make();
-        return run(seed, node).pipe(Effect.provide(Alice), node.provide);
-      }),
-    );
+  for (const isSynced of [false, true]) {
+    for (let from = 0; from < seeds.length; from += together) {
+      const some = seeds.slice(from, from + together);
+      const which = `seeds ${some[0]} to ${some.at(-1)}${isSynced ? ", with Tx.sync" : ""}`;
+      it.effect(`paid once at most, and over is over: ${which}`, () =>
+        Effect.forEach(some, (seed) => {
+          const node = Ledger.make();
+          return run(seed, node, isSynced).pipe(Effect.provide(Alice), node.provide);
+        }),
+      );
+    }
   }
 });

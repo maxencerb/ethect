@@ -30,6 +30,7 @@ import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
 import { perTransport } from "../../internal/perTransport.ts";
+import { besides } from "../../internal/synced.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -38,7 +39,7 @@ import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
 import { Reverted } from "../../signer/Estimate.ts";
-import { Broadcast } from "../../signer/local/broadcast.ts";
+import { toTheNode } from "../../signer/local/broadcast.ts";
 import { deliver, heardAgain, isLost } from "../../signer/local/deliver.ts";
 import { onChain } from "../../signer/onChain.ts";
 import * as Refusals from "../../signer/refusals.ts";
@@ -115,9 +116,6 @@ interface Sent {
   /** Whether a `Tx.Broadcast` of the program took it: the node may never see it. */
   isElsewhere: boolean;
 }
-
-/** Whether what is signed goes to the node of the transport. A program may send it elsewhere. */
-const toTheNode = Effect.map(Broadcast, ({ send }) => send === sendRawTransaction);
 
 /** The node does not have a transaction, no block does, and its nonce is free. */
 interface Absent {
@@ -386,8 +384,9 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     const sent: Sent = { hash, chainId, nonce, until, raw: undefined, isElsewhere: false };
     mine.sent.set(hash, sent);
     if (last === undefined || last.chainId !== chainId || last.nonce <= nonce) mine.last = sent;
-    // a failure says that nothing went out. In doubt, the hash: a wait says what became of it
-    yield* Effect.tapError(deliver({ raw, hash }), () =>
+    // a failure says that nothing went out. In doubt, the hash: a wait says what became of it. It
+    // reads the receipt itself, so nothing is held for one
+    yield* Effect.tapError(besides(deliver({ raw, hash })), () =>
       Effect.sync(() => {
         mine.sent.delete(hash);
         mine.last = last;

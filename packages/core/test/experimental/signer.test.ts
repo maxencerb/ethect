@@ -71,6 +71,18 @@ describe("a signer of frame transactions: sending", () => {
     }),
   );
 
+  it.live("its wait reads the receipt itself: Tx.sync changes nothing", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const sending = yield* Effect.forkChild(Tx.send(pay("a1")).pipe(Tx.sync(), on(node)));
+      yield* waiting(node, 1);
+      node.mine();
+      assert.strictEqual((yield* Fiber.join(sending)).status, "success");
+      assert.lengthOf(node.asked("eth_sendRawTransactionSync"), 0);
+      assert.lengthOf(node.asked("eth_sendRawTransaction"), 1);
+    }),
+  );
+
   it.effect("the handle of what was sent is its hash, and is written as any other", () =>
     Effect.gen(function* () {
       const node = Node.make();

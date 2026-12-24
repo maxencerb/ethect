@@ -4,7 +4,7 @@
  * key of the verb's second argument, which wins. A key given as `undefined`, piped or as an
  * argument, is not set: what is said further out holds.
  */
-import { Context, Effect } from "effect";
+import { Context, type Duration, Effect } from "effect";
 import { Write } from "../contract/internal/bound.ts";
 import type * as Call from "../call/Call.ts";
 import { type Delegating as Request, delegating } from "../delegation/request.ts";
@@ -33,6 +33,20 @@ const said =
  */
 export const confirmations = (depth: number | "safe" | "finalized") =>
   said({ confirmations: depth });
+
+/**
+ * Option: a send inside gets its receipt in the answer of the node, when it is mined `within` that
+ * long, 5 seconds by default. The key `sync` of `Tx.send`. It is for `Tx.send` alone, which waits
+ * anyway: `Tx.submit` gives its pending as soon as the node has the transaction. And for a signer
+ * that signs here, whose bytes go to the node: with a `Tx.Broadcast` of one's own, that is called.
+ *
+ * ```text
+ * RPC   eth_sendRawTransactionSync(raw, within), in the place of eth_sendRawTransaction and of the
+ *       first eth_getTransactionReceipt. Of several transactions, for the last one: the receipts of
+ *       the others are asked for once it is mined
+ * ```
+ */
+export const sync = (within: Duration.Input = "5 seconds") => said({ sync: within });
 
 /**
  * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and

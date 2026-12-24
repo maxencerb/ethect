@@ -4,7 +4,7 @@
  */
 import { Effect, Layer } from "effect";
 import { keccak256, parseTransaction } from "viem";
-import { Block, type Hash, type Hex, Transport } from "../../../src/index.ts";
+import { Block, type Hash, type Hex, RpcError, Transport } from "../../../src/index.ts";
 import { refusal } from "../../harness/mockPool.ts";
 import { alice, ANVIL, bob } from "./kit.ts";
 
@@ -232,12 +232,33 @@ export const make = () => {
     }
   };
 
+  /** The receipt, once it is mined. The node looks twice a second, for as long as it is given. */
+  const holding = (
+    hash: Hash.Hash,
+    left: number,
+  ): Effect.Effect<ReturnType<typeof receiptOf>, Transport.Error> =>
+    Effect.suspend(() => {
+      const found = find(hash);
+      if (found?.block !== undefined) return Effect.succeed(receiptOf(found.entry, found.block));
+      if (left <= 0) {
+        const message = "The transaction was added to the mempool but wasn't processed in time";
+        return Effect.fail(RpcError.fromWire({ code: 4, message }));
+      }
+      return Effect.delay(holding(hash, left - 500), 500);
+    });
+
   const transport = Transport.Transport.of({
     request: (method, params) =>
       Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
         const given = params as ReadonlyArray<unknown>;
-        if (method !== "eth_sendRawTransaction") return Effect.sync(() => answer(method, given));
-        const arriving = Effect.suspend(() => take(given[0] as Hex.Hex));
+        const isHeld = method === "eth_sendRawTransactionSync";
+        if (!isHeld && method !== "eth_sendRawTransaction") {
+          return Effect.sync(() => answer(method, given));
+        }
+        const taking = Effect.suspend(() => take(given[0] as Hex.Hex));
+        const arriving: Effect.Effect<unknown, Transport.Error> = isHeld
+          ? Effect.flatMap(taking, (hash) => holding(hash, given[1] as number))
+          : taking;
         const arrived = state.arrivesIn === 0 ? arriving : Effect.delay(arriving, state.arrivesIn);
         return Effect.flatMap(Effect.exit(arrived), (exit) =>
           state.answersIn === 0 ? exit : Effect.delay(exit, state.answersIn),

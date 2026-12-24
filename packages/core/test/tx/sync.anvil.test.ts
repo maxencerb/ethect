@@ -1,0 +1,347 @@
+import { assert } from "@effect/vitest";
+import { Duration, Effect, Fiber, Layer } from "effect";
+import { type Hex, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { Safe, SafeQueue } from "../../src/safe.ts";
+import { Apart } from "../../src/transport/apart.ts";
+import { TestSigner } from "../../src/testing.ts";
+import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
+import * as Refusing from "../harness/refusing.ts";
+import * as Safes from "../harness/safes.ts";
+import { Alice, alice, bob, mined, pay } from "../signer/local/kit.ts";
+import { Batching, deployed } from "../delegation/kit.ts";
+import { eventually, quickly } from "./kit.ts";
+
+// What is asked of the node once a transaction is signed, when a program says `Tx.sync()`: the
+// whole list, in order. Every case pays once.
+
+const SYNC = "eth_sendRawTransactionSync";
+const RAW = "eth_sendRawTransaction";
+const RECEIPT = "eth_getTransactionReceipt";
+
+const payment = pay(bob.address, 7n);
+
+/** The methods asked from the first transaction on. */
+const sinceSent = ({ requests }: ReturnType<typeof Counting.make>) => {
+  const methods = requests.map(({ method }) => method);
+  return methods.slice(methods.findIndex((method) => method.startsWith(RAW)));
+};
+
+/** A node whose answer to the method is what a test says, given the one it had. */
+const answering = (
+  answer: (
+    given: Effect.Effect<unknown, Transport.Error>,
+  ) => Effect.Effect<unknown, Transport.Error>,
+) =>
+  Effect.updateService(Transport.Transport, ({ request }) =>
+    Transport.Transport.of({
+      request: (method, params) =>
+        method === SYNC ? answer(request(method, params)) : request(method, params),
+    }),
+  );
+
+const gone = new TransportError.TransportError({
+  reason: { _tag: "ConnectionLost" },
+  message: "The connection was lost",
+});
+
+/** A deployment that reverts. */
+const reverting = { data: "0x60006000fd" as Hex.Hex, value: 0n };
+
+anvil("Tx.sync: the receipt in the answer of the send", (it) => {
+  it.effect("one call: one request once it is signed", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const receipt = yield* Tx.send(payment).pipe(Tx.sync(), requests.provide);
+      assert.strictEqual(receipt.status, "success");
+      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      assert.deepStrictEqual(receipt, (yield* Eth.getTransactionReceipt(receipt.transactionHash))!);
+      assert.strictEqual(yield* mined(alice.address), 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("the node holds its answer for 5 seconds, or for what is said: the verb wins", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.send(payment);
+        yield* Tx.send(payment, { sync: "2 seconds" });
+        yield* Tx.send(payment, { sync: 0 });
+      }).pipe(Tx.sync(), requests.provide);
+      yield* Tx.send(payment).pipe(Tx.sync("1500 micros"), requests.provide);
+      const sent = requests.requests.filter(({ method }) => method.startsWith(RAW));
+      assert.deepStrictEqual(
+        sent.map(({ method, params }) => [method, (params as ReadonlyArray<unknown>)[1]]),
+        [
+          [SYNC, 5000],
+          [SYNC, 2000],
+          [RAW, undefined],
+          [SYNC, 2],
+        ],
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("three calls: the last one goes this way, and the two others are read together", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const receipts = yield* Tx.send([payment, payment, payment]).pipe(
+        Tx.sync(),
+        requests.provide,
+      );
+      assert.deepStrictEqual(sinceSent(requests), [RAW, RAW, SYNC, RECEIPT, RECEIPT]);
+      const nonces = yield* Effect.forEach(receipts, ({ transactionHash }) =>
+        Effect.map(Eth.getTransactionByHash(transactionHash), (found) => found?.nonce),
+      );
+      assert.deepStrictEqual(nonces, [0, 1, 2]);
+      assert.strictEqual(yield* mined(alice.address), 3);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("confirmations: 2: the wait goes on from that receipt", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const sending = yield* Effect.forkChild(
+        Tx.send(payment).pipe(Tx.sync(), Tx.confirmations(2), requests.provide),
+      );
+      // the node said how deep it is, and the wait looks for the next head
+      yield* eventually(() => sinceSent(requests).includes("eth_getBlockByNumber"));
+      yield* Chain.mine(1);
+      const receipt = yield* Fiber.join(sending);
+      assert.strictEqual(receipt.status, "success");
+      // read once more at the head that makes it deep enough, as any other
+      assert.deepStrictEqual(
+        sinceSent(requests).filter((method) => method !== "eth_getBlockByNumber"),
+        [SYNC, "eth_blockNumber", RECEIPT],
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("it reverts: Tx.Reverted, with the receipt that came", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const error = yield* Tx.send(reverting, { fields: { gas: 100_000n } }).pipe(
+        Tx.sync(),
+        requests.provide,
+        Effect.flip,
+      );
+      assert.instanceOf(error, Tx.Reverted);
+      assert.strictEqual((error as Tx.Reverted).receipts[0]?.status, "reverted");
+      const asked = sinceSent(requests);
+      assert.strictEqual(asked[0], SYNC);
+      assert.notInclude(asked, RECEIPT);
+      assert.strictEqual(yield* mined(alice.address), 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a node without the method: sent the other way, and the next send does not ask", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      yield* Effect.gen(function* () {
+        yield* Tx.send(payment);
+        assert.deepStrictEqual(sinceSent(requests).slice(0, 3), [SYNC, RAW, RECEIPT]);
+        yield* Tx.send(payment);
+      }).pipe(Tx.sync(), requests.provide, Refusing.over({ methods: [SYNC] }));
+      assert.strictEqual(requests.count(SYNC), 1);
+      assert.strictEqual(requests.count(RAW), 2);
+      assert.strictEqual(yield* mined(alice.address), 2);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("not mined in time: it is not sent again, and the wait goes on", () =>
+    Effect.gen(function* () {
+      yield* Chain.automine(false);
+      const requests = Counting.make();
+      const sending = yield* Effect.forkChild(
+        Tx.send(payment).pipe(Tx.sync("50 millis"), requests.provide),
+      );
+      yield* eventually(() => requests.count(RECEIPT) > 0);
+      yield* Chain.mine(1);
+      assert.strictEqual((yield* Fiber.join(sending)).status, "success");
+      assert.deepStrictEqual(sinceSent(requests).slice(0, 2), [SYNC, RECEIPT]);
+      assert.strictEqual(requests.count(SYNC) + requests.count(RAW), 1);
+      assert.strictEqual(yield* mined(alice.address), 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  for (const [what, losing] of [
+    ["the node has it", (given: Effect.Effect<unknown, Transport.Error>) => given],
+    ["it never arrived", () => Effect.void],
+  ] as const) {
+    it.effect(`the answer is lost, and ${what}: the same bytes the other way, paid once`, () =>
+      Effect.gen(function* () {
+        const requests = Counting.make();
+        const receipt = yield* Tx.send(payment).pipe(
+          Tx.sync(),
+          requests.provide,
+          answering((given) => Effect.andThen(losing(given), Effect.fail(gone))),
+        );
+        assert.strictEqual(receipt.status, "success");
+        const sent = requests.requests.filter(({ method }) => method.startsWith(RAW));
+        assert.deepStrictEqual(
+          sent.map(({ method }) => method),
+          [SYNC, RAW],
+        );
+        const [first, again] = sent.map(({ params }) => (params as ReadonlyArray<unknown>)[0]);
+        assert.strictEqual(first, again);
+        assert.strictEqual(yield* mined(alice.address), 1);
+      }).pipe(Effect.provide(Alice), quickly),
+    );
+  }
+
+  it.effect("the receipt of another transaction is no answer", () =>
+    Effect.gen(function* () {
+      const other = `0x${"11".repeat(32)}`;
+      const requests = Counting.make();
+      const receipt = yield* Tx.send(payment).pipe(
+        Tx.sync(),
+        requests.provide,
+        answering((given) =>
+          Effect.map(given, (receipt) => ({ ...(receipt as object), transactionHash: other })),
+        ),
+      );
+      assert.notStrictEqual(receipt.transactionHash, other);
+      assert.strictEqual(requests.count(RECEIPT), 1);
+      assert.strictEqual(yield* mined(alice.address), 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  for (const [code, reason] of [
+    [5, "TransactionNotReady"],
+    [6, "NonceGap"],
+  ] as const) {
+    it.effect(`the code ${code}: nothing was sent, and the nonce is the next one's`, () =>
+      Effect.gen(function* () {
+        const requests = Counting.make();
+        const error = yield* Tx.send(payment).pipe(
+          Tx.sync(),
+          requests.provide,
+          answering(() => Effect.fail(RpcError.fromWire({ code, message: "not added" }))),
+          Effect.flip,
+        );
+        assert.instanceOf(error, RpcError.RpcError);
+        assert.strictEqual((error as RpcError.RpcError).reason._tag, reason);
+        assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+        yield* Tx.send(payment).pipe(Tx.sync());
+        assert.strictEqual(yield* mined(alice.address), 1);
+      }).pipe(Effect.provide(Alice), quickly),
+    );
+  }
+
+  it.effect("a Tx.Broadcast of the program is called, and nothing else gets the bytes", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const relayed: Array<Hex.Hex> = [];
+      const transport = yield* Transport.Transport;
+      const send = (raw: Hex.Hex) => {
+        relayed.push(raw);
+        return Effect.provideService(Eth.sendRawTransaction(raw), Transport.Transport, transport);
+      };
+      const receipt = yield* Tx.send(payment).pipe(
+        Tx.sync(),
+        Effect.provideService(Tx.Broadcast, { send }),
+        requests.provide,
+      );
+      assert.strictEqual(receipt.status, "success");
+      assert.strictEqual(relayed.length, 1);
+      assert.strictEqual(requests.count(SYNC) + requests.count(RAW), 0);
+      assert.strictEqual(requests.count(RECEIPT), 1);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a Tx.Broadcast that gives receipts: none is asked for, of one call or of three", () =>
+    Effect.gen(function* () {
+      const requests = Counting.make();
+      const sequencer = { send: (raw: Hex.Hex) => Eth.sendRawTransactionSync(raw) };
+      const provided = Effect.provideService(Tx.Broadcast, sequencer);
+      yield* Tx.send(payment).pipe(provided, requests.provide);
+      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      const three = Counting.make();
+      yield* Tx.send([payment, payment, payment]).pipe(provided, three.provide);
+      assert.deepStrictEqual(sinceSent(three), [SYNC, SYNC, SYNC]);
+      // whoever submits and waits asks: the receipt is not in the pending
+      const apart = Counting.make();
+      yield* Tx.submit(payment).pipe(
+        Effect.flatMap((pending) => Tx.wait(pending)),
+        provided,
+        apart.provide,
+      );
+      assert.deepStrictEqual(sinceSent(apart), [SYNC, RECEIPT]);
+      assert.strictEqual(yield* mined(alice.address), 5);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a batch of an account that delegates is one transaction, with its receipt", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const requests = Counting.make();
+      const receipts = yield* Tx.send([payment, payment]).pipe(
+        Tx.sync(),
+        requests.provide,
+        Effect.provide(Batching),
+      );
+      assert.strictEqual(new Set(receipts.map((receipt) => receipt.transactionHash)).size, 1);
+      assert.strictEqual(receipts[0]!.type, "eip7702");
+      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+    }).pipe(quickly),
+  );
+
+  it.effect("a Safe says itself what became of its transaction: nothing changes", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: [alice.address] });
+      const requests = Counting.make();
+      yield* Tx.send(payment).pipe(
+        Tx.sync(),
+        requests.provide,
+        Effect.provide(Safe.signer(safe).pipe(Layer.provide(Alice))),
+        Effect.provide(SafeQueue.memory),
+      );
+      assert.strictEqual(requests.count(RAW), 1);
+      assert.strictEqual(requests.count(SYNC), 0);
+    }).pipe(quickly),
+  );
+
+  it.effect("the request has the time that is held, and leaves out of a batch", () =>
+    Effect.gen(function* () {
+      const given: Array<readonly [Duration.Input, boolean]> = [];
+      yield* Tx.send(payment).pipe(
+        Tx.sync("1 minute"),
+        answering((answer) =>
+          Effect.gen(function* () {
+            given.push([yield* Transport.Timeout, yield* Apart]);
+            return yield* answer;
+          }),
+        ),
+      );
+      assert.deepStrictEqual(
+        given.map(([timeout, apart]) => [Duration.toMillis(timeout), apart]),
+        [[70_000, true]],
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("Tx.submit gives its pending as before", () =>
+    Effect.gen(function* () {
+      yield* Chain.automine(false);
+      const requests = Counting.make();
+      const pending = yield* Tx.submit(payment).pipe(Tx.sync(), requests.provide);
+      assert.strictEqual(pending._tag, "Transactions");
+      assert.deepStrictEqual(sinceSent(requests), [RAW]);
+      assert.strictEqual(yield* mined(alice.address), 0);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a wallet sends by itself: nothing changes", () =>
+    Effect.gen(function* () {
+      const without = Counting.make();
+      yield* Tx.send(payment).pipe(Effect.provide(TestSigner.layer()), without.provide);
+      const requests = Counting.make();
+      yield* Tx.send(payment).pipe(Tx.sync(), Effect.provide(TestSigner.layer()), requests.provide);
+      assert.strictEqual(requests.count(SYNC) + requests.count(RAW), 0);
+      assert.strictEqual(requests.count("eth_sendTransaction"), 1);
+      assert.strictEqual(without.count("eth_sendTransaction"), 1);
+    }).pipe(quickly),
+  );
+});

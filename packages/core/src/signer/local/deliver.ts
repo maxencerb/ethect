@@ -6,8 +6,10 @@
  * again a transaction that may be mined.
  *
  * ```text
- * eth_sendRawTransaction
+ * eth_sendRawTransaction, or a `Tx.Broadcast` of the program
  *   a hash                       the hash
+ *   a receipt                    the hash, and the receipt goes to the wait. That of another
+ *                                transaction is no answer
  *   no answer                    the same bytes again, for 2 minutes, then the hash, in doubt
  *   words that nobody knows      the same bytes again, for 3 seconds. The same to the end:
  *                                eth_getTransactionByHash
@@ -34,17 +36,26 @@
  *   any refusal, after an        eth_getTransactionByHash
  *   answer that was lost, or       there           the hash
  *   words that nobody knows        anything else   the hash, in doubt
+ *
+ * The first time with `Tx.sync`, and no `Tx.Broadcast` of the program: `tx/sync.ts`
+ *   eth_sendRawTransactionSync
+ *   a receipt                    as above
+ *   not mined in time            the hash
+ *   anything else                as above. What is sent again goes with eth_sendRawTransaction
  * ```
  */
 import { Cause, Context, Data, Duration, Effect, Schedule } from "effect";
 import type { CodecError } from "../../errors/CodecError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
+import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import { Synced } from "../../internal/synced.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { isGone, isRateLimited } from "../../transport/failures.ts";
+import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import * as Transport from "../../transport/service.ts";
-import { Broadcast } from "./broadcast.ts";
+import { Broadcast, toTheNode } from "./broadcast.ts";
 import * as Refusals from "../refusals.ts";
 
 const SEND = "eth_sendRawTransaction";
@@ -149,6 +160,12 @@ export interface Delivered {
   readonly doubt?: Transport.Error;
 }
 
+const ofAnother = (hash: Hash.Hash, { transactionHash }: Receipt.Receipt) =>
+  new TransportError({
+    reason: { _tag: "MalformedResponse", body: null },
+    message: `The answer to the transaction ${hash} is the receipt of another one, ${transactionHash}`,
+  });
+
 /**
  * Sends signed bytes through `Tx.Broadcast`, and gives the hash of the transaction once a node has
  * it, or may have it. A broadcast that answers with no hash gave no answer: its `CodecError` is
@@ -166,6 +183,8 @@ export const deliver: (signed: {
   function* ({ raw, hash }) {
     const { send } = yield* Broadcast;
     const held = yield* Held;
+    const synced = yield* Synced;
+    let first = (yield* toTheNode) ? synced?.first : undefined;
     const sure: Delivered = { hash };
     /** What came instead of the last answer that was lost. */
     let lost: Transport.Error | undefined;
@@ -193,8 +212,21 @@ export const deliver: (signed: {
       return there._tag === "Success" ? yield* error : { hash, doubt: there.failure };
     });
 
-    return yield* ask(doubtFirst(send(raw))).pipe(
-      Effect.as(sure),
+    /** The bytes, handed over once. A receipt that comes with the answer is the wait's. */
+    const sending = Effect.suspend(() => {
+      const now: Broadcast["send"] | Exclude<Synced["first"], undefined> = first ?? send;
+      first = undefined;
+      return now(raw);
+    }).pipe(
+      Effect.flatMap((answer) => {
+        if (typeof answer !== "object") return Effect.succeed(sure);
+        if (answer.transactionHash !== hash) return Effect.fail(ofAnother(hash, answer));
+        synced?.receipts.set(hash, answer);
+        return Effect.succeed(sure);
+      }),
+    );
+
+    return yield* ask(doubtFirst(sending)).pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {
           if (isLost(error)) lost = error;

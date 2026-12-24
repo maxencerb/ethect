@@ -197,7 +197,11 @@ describe("types of the local signers", () => {
     expectTypeOf<Tx.Broadcast["send"]>().toEqualTypeOf<
       (
         raw: Hex.Hex,
-      ) => Effect.Effect<Hash.Hash, Transport.Error | CodecError.CodecError, Transport.Transport>
+      ) => Effect.Effect<
+        Hash.Hash | Tx.Receipt,
+        Transport.Error | CodecError.CodecError,
+        Transport.Transport
+      >
     >();
     // it fails as a method of the JSON-RPC layer does: such a method is one, as it is
     const plain: Tx.Broadcast = { send: Eth.sendRawTransaction };
