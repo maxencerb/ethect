@@ -1,9 +1,10 @@
 /**
  * The publish step of `.github/workflows/release.yml`, which changesets/action runs as its
- * script (`vp run changeset:publish`).
+ * script.
  *
- *   node packages/core/scripts/publish.ts          publishes, then tags
- *   node packages/core/scripts/publish.ts --plan   says whether there is something to do
+ *   node packages/core/scripts/publish.ts             publishes, then tags. In GitHub's Actions alone
+ *   node packages/core/scripts/publish.ts --plan      says whether there is something to do
+ *   node packages/core/scripts/publish.ts --dry-run   `npm publish --dry-run`: no upload, no tag
  *
  * It is not `changeset publish`, and not `bun publish`:
  *
@@ -24,11 +25,26 @@
  * is published by hand, and the workflow of that version then finds it there and tags it.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { modeOf } from "./publish-mode.ts";
+
+// Before anything else: a run that is not to publish does not get as far as npm.
+const mode = modeOf(process.argv.slice(2), process.env);
+if (typeof mode !== "string") {
+  console.error(mode.refused);
+  process.exit(1);
+}
 
 /** The version of a package that was never released. */
 const UNRELEASED = "0.0.0";
@@ -77,11 +93,18 @@ const releaseOf = (root: string): Release => {
   return { root, name, version, tag: `${name}@${version}` };
 };
 
+/** A folder of its own, removed when the script ends, whatever ends it. */
+const temporary = (name: string): string => {
+  const folder = mkdtempSync(join(tmpdir(), `ethect-${name}-`));
+  process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+};
+
 /**
  * Where npm is run: a folder that is no project. Inside this one it refuses every command,
  * since `devEngines` of the root names bun (`EBADDEVENGINES`).
  */
-const outside = mkdtempSync(join(tmpdir(), "ethect-npm-"));
+const outside = temporary("npm");
 
 /** Whether this version is on npm. A version that is not there makes `npm view` fail, or print nothing. */
 const published = ({ tag, version }: Release): boolean => {
@@ -124,7 +147,7 @@ const planOf = (release: Release): Plan => {
 const plans = PACKAGES.map((root) => planOf(releaseOf(root)));
 for (const { why } of plans) console.log(why);
 
-if (process.argv.includes("--plan")) {
+if (mode === "plan") {
   // the workflow skips the checks and the publish step when there is nothing to do
   const todo = plans.some(({ publish, tag }) => publish || tag);
   const output = process.env["GITHUB_OUTPUT"];
@@ -147,7 +170,7 @@ const publish = ({ root, tag, version }: Release): void => {
     throw new Error(`${root}/dist is not built: run \`vp run -r build\` first.`);
   }
 
-  const destination = mkdtempSync(join(tmpdir(), "ethect-pack-"));
+  const destination = temporary("pack");
   run("bun", ["pm", "pack", "--destination", destination], root);
   const tarball = readdirSync(destination).find((file) => file.endsWith(".tgz"));
   if (tarball === undefined) throw new Error("bun pm pack wrote no tarball");
@@ -162,6 +185,11 @@ const publish = ({ root, tag, version }: Release): void => {
   // no `--provenance`: with trusted publishing npm attaches one by itself when the repository
   // is public, and a private repository gets none
   const upload = ["publish", join(destination, tarball), "--access", "public", "--tag", distTag];
+  if (mode === "dry-run") {
+    run("npm", [...upload, "--dry-run"], outside);
+    console.log(`${tag} would be published with the npm tag ${distTag}. Nothing was uploaded.`);
+    return;
+  }
   run("npm", upload, outside);
   console.log(`Published ${tag} with the npm tag ${distTag}.`);
 };
@@ -170,7 +198,7 @@ const publish = ({ root, tag, version }: Release): void => {
 // goes on from there.
 for (const plan of plans) if (plan.publish) publish(plan.release);
 
-if (plans.some(({ tag }) => tag)) {
+if (mode === "publish" && plans.some(({ tag }) => tag)) {
   // creates the tags here and reports them through CHANGESETS_OUTPUT: the action pushes them
   const changeset = join(
     dirname(createRequire(import.meta.url).resolve("@changesets/cli/package.json")),
