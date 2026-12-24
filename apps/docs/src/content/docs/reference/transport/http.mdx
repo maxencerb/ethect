@@ -199,8 +199,8 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
   [a URL from the environment](/guides/transports/#a-url-from-the-environment).
 - **A URL needs its `https://`, or `http://`.** Without it the layer fails in the same way,
   before anything is sent. In a page, a path such as `/rpc` is a URL of your own site.
-- **The `data` of a node's error is passed on as it is.** It holds the bytes of a revert,
-  which no text is taken out of.
+- **The `data` of a node's error is written without the URL too.** Bytes in hex stay as they
+  are: they are those of a revert.
 - **What you add to the `HttpClient` yourself still sees the request.** A client that logs
   its requests logs their URL.
 

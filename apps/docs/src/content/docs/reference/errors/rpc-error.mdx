@@ -63,7 +63,7 @@ side.
   with `reason.data` `undefined`.
 - **`http.retryAfter` is written in milliseconds**, and read back as a `Duration`.
 - **`message` and `data` are what the node said.** The package adds nothing to them. Over a
-  [secret URL](/reference/transport/http/#url), the message is written without it.
+  [secret URL](/reference/transport/http/#url), both are written without it.
 - **`new` checks nothing.** With fields of their types, it never throws.
 
 [`Transport.Error`](/reference/transport/#types) is the Schema of an `RpcError` or a
