@@ -1,7 +1,7 @@
 /**
  * What the signing primitives fail with. Each module exports its own under a
  * short name: `Secp256k1.InvalidKey`, `Signature.Error`, `Transaction.Error`,
- * `TypedData.Error`.
+ * `TypedData.Error`, `Rlp.Error`.
  */
 import { Data } from "effect";
 
@@ -25,13 +25,19 @@ export class SignatureError extends Data.TaggedError("SignatureError")<{
   readonly message: string;
 }> {}
 
-/** A transaction that cannot be serialised. */
+/** Bytes that are not the RLP of one item. `message` says at which byte, and why. */
+export class RlpError extends Data.TaggedError("RlpError")<{
+  readonly message: string;
+}> {}
+
+/** A transaction that cannot be serialised, or bytes that are none. */
 export class TransactionError extends Data.TaggedError("TransactionError")<{
   /**
-   * - `"UnsupportedType"`: a type this library does not serialise
+   * - `"UnsupportedType"`: a type this library does not know
    * - `"InvalidField"`: a field its type does not have, lacks, or cannot hold
+   * - `"InvalidBytes"`: bytes that are cut, or not written as a transaction is
    */
-  readonly reason: "UnsupportedType" | "InvalidField";
+  readonly reason: "UnsupportedType" | "InvalidField" | "InvalidBytes";
   /** Names the type or the field. */
   readonly message: string;
 }> {}

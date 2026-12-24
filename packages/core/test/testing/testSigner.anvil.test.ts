@@ -9,6 +9,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { beyond, parsed } from "../signer/parsed.ts";
 
 const ANVIL = 31337;
 
@@ -155,6 +156,34 @@ anvil("TestSigner: one transaction per call", (it) => {
       assert.strictEqual(receipt.status, "reverted");
       const sent = yield* Eth.getTransactionByHash(receipt.transactionHash);
       assert.strictEqual(sent!.gas, 100_000n);
+    }).pipe(Effect.provide(Plain)),
+  );
+
+  it.effect("sends the call, with the fees of a transaction that was read and given whole", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const pending = yield* submit(alice, [call(bob, "0x", 5n)], { fields: parsed });
+      const { transactionHash } = yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
+      const mined = (yield* Eth.getTransactionByHash(transactionHash))!;
+      assert.deepStrictEqual([mined.to, mined.value, mined.input], [bob, 5n, "0x"]);
+      assert.strictEqual(mined.type === "eip1559" && mined.chainId, ANVIL);
+      assert.strictEqual(mined.type === "eip1559" && mined.maxFeePerGas, parsed.maxFeePerGas);
+    }).pipe(Effect.provide(Plain)),
+  );
+
+  it.effect("refuses a transaction of blobs or of authorizations, and sends nothing", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const counter = Counting.make();
+      const calls = [call(bob, "0x"), call(bob, "0x")];
+      const refused = yield* Effect.forEach(beyond, ([, fields]) =>
+        Effect.flip(submit(alice, calls, { atomic: false, fields: [{}, fields] })),
+      ).pipe(counter.provide);
+      assert.deepStrictEqual(
+        refused.map(({ message }) => message),
+        beyond.map(([type]) => `TestSigner sends no transaction of type ${type}`),
+      );
+      assert.deepStrictEqual(counter.requests, []);
     }).pipe(Effect.provide(Plain)),
   );
 

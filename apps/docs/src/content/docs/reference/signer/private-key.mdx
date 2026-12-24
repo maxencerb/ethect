@@ -155,8 +155,8 @@ A key that has to be written down is a [seed phrase](/guides/seed-phrases/):
   fails with `Signer.Estimate.Reverted`, which holds the revert data.
 - **Several calls are several transactions**, with nonces in a row. They are not atomic: a
   call after the first can be refused, and `Tx.Partial` then says what went out.
-- **A transaction that cannot be signed is found first.** A type this library does not
-  serialise, or a tip above its cap, fails before the node is asked anything.
+- **A transaction that cannot be signed is found first.** A type this signer does not
+  send, or a tip above its cap, fails before the node is asked anything.
 - **It signs for the chain of the transport.** Calls for another chain fail with
   `"ChainMismatch"`.
 - **It gives transaction hashes, never a handle.** Any node says where they stand.
@@ -172,7 +172,7 @@ A key that has to be written down is a [seed phrase](/guides/seed-phrases/):
 | `Tx.Unsupported` | `"atomic"` | several calls that must succeed or fail as one |
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability asked for without `optional` |
 | `Tx.Unsupported` | `"gas"` | several calls with no gas set, on a node that has no `eth_simulateV1` |
-| `Tx.Unsupported` | `"signing"` | a transaction type this library does not serialise: `eip4844`, `eip7702` |
+| `Tx.Unsupported` | `"signing"` | a transaction type it does not send: `eip4844`, `eip7702`, or the type of a chain's own |
 | `Signer.Estimate.Reverted` | | a call would revert: nothing was sent. `call` is its index, `data` what it reverted with |
 | `Tx.Partial` | | a call after the first was refused. `sent` holds what went out |
 | `RpcError` | | the node refused the transaction: no funds, a fee too low |

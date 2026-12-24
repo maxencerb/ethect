@@ -30,6 +30,7 @@ export * as Signer from "./signer/Signer.ts";
 export * as Signing from "./signer/Signing.ts";
 export * as TypedData from "./signer/TypedData.ts";
 export * as Signature from "./crypto/Signature.ts";
+export * as Transaction from "./crypto/Transaction.ts";
 export * as Wallets from "./wallets/Wallets.ts";
 export * as Connection from "./wallets/Connection.ts";
 export * as Block from "./chain/Block.ts";

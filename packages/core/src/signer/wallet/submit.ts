@@ -18,7 +18,7 @@
  * | 5750                                                 | `TxUnsupported` `"upgradeRejected"` |
  * | 5720, a duplicate id                                 | none: the handle of that id         |
  */
-import { Effect, Random } from "effect";
+import { Effect, Predicate, Random } from "effect";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -134,5 +134,9 @@ export const make = (wallet: Link, chain: Chain): Submit => {
     return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
   });
 
-  return (request) => (isPlain(request) ? one(request) : batch(request));
+  return (request) => {
+    const refused = fieldsOf(request).map(Request.refused).find(Predicate.isNotUndefined);
+    if (refused !== undefined) return Effect.fail(refused);
+    return isPlain(request) ? one(request) : batch(request);
+  };
 };

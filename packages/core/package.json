@@ -49,6 +49,7 @@
     "./Signing": "./dist/signer/Signing.mjs",
     "./TypedData": "./dist/signer/TypedData.mjs",
     "./Signature": "./dist/crypto/Signature.mjs",
+    "./Transaction": "./dist/crypto/Transaction.mjs",
     "./Wallets": "./dist/wallets/Wallets.mjs",
     "./Connection": "./dist/wallets/Connection.mjs",
     "./Block": "./dist/chain/Block.mjs",

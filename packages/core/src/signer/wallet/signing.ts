@@ -9,11 +9,11 @@
  *                 a wallet without the method → TxUnsupported "signing"
  * ```
  */
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
+import * as Bytes from "../../crypto/bytes.ts";
 import { chainId as chainOfTransport } from "../../internal/chainId.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hash from "../../primitives/Hash.ts";
-import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import { SignerError } from "../errors.ts";
@@ -54,6 +54,8 @@ export const messages = (
 /** What a wallet signs without sending, for its `Sender`: a transaction. */
 export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["signTransaction"] =>
   Effect.fnUntraced(function* (account, call, fields) {
+    const refused = Request.refused(fields);
+    if (refused !== undefined) return yield* refused;
     // the chain of the caller's transport is the chain the transaction is for
     const chainId = yield* chainOfTransport;
     const raw = yield* chain.on(
@@ -71,10 +73,15 @@ export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["sign
         ),
       ),
     );
-    const bytes = Result.getOrUndefined(Hex.toBytesResult(raw));
+    const bytes = Bytes.whole(raw);
     const signed = bytes === undefined ? undefined : Signed.read(bytes);
     if (bytes === undefined || signed === undefined) {
       return yield* unknown("The wallet answered eth_signTransaction with no transaction");
+    }
+    if (signed === "unsigned") {
+      return yield* unknown(
+        "The wallet answered eth_signTransaction with a transaction that is not signed",
+      );
     }
     if (signed.chainId !== undefined && signed.chainId !== chainId) {
       return yield* new SignerError({

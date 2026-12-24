@@ -2,6 +2,7 @@
  * Bytes, as the signing primitives build them: joined, read from hex, and
  * written from the integers a transaction holds.
  */
+import { Result } from "effect";
 import * as Hex from "../primitives/Hex.ts";
 
 /** No byte at all. */
@@ -45,6 +46,13 @@ export const sized = (hex: unknown, size: number): Uint8Array | undefined =>
   Hex.isHex(hex) && hex.length === 2 + size * 2 ? fromDigits(hex, 2) : undefined;
 
 /**
+ * The bytes of hex with two digits for each of them, or `undefined` for anything else. Half a
+ * byte would be read as if a zero stood before it, and not be what was given.
+ */
+export const whole = (hex: Hex.Hex): Uint8Array | undefined =>
+  hex.length % 2 === 0 ? Result.getOrUndefined(Hex.toBytesResult(hex)) : undefined;
+
+/**
  * A non-negative integer as big-endian bytes with no leading zero, which makes
  * zero no byte at all: how RLP writes a number.
  */
@@ -54,3 +62,7 @@ export const fromUint = (value: bigint): Uint8Array => {
   const digits = value.toString(16);
   return fromDigits(digits.length % 2 === 0 ? digits : `0${digits}`);
 };
+
+/** The non-negative integer big-endian bytes hold: no byte at all is zero. */
+export const toUint = (bytes: Uint8Array): bigint =>
+  bytes.length === 0 ? 0n : BigInt(Hex.fromBytes(bytes));

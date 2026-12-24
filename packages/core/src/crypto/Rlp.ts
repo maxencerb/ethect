@@ -2,6 +2,10 @@
  * Recursive Length Prefix: how Ethereum writes bytes and lists of them, and
  * what a transaction is before it is hashed, signed or sent.
  */
+import { Result } from "effect";
+import { RlpError } from "./errors.ts";
+
+export { RlpError as Error } from "./errors.ts";
 
 /** What RLP encodes: bytes, or a list of what it encodes. */
 export type Item = Uint8Array | ReadonlyArray<Item>;
@@ -79,4 +83,79 @@ export const encode = (item: Item, before: Uint8Array = empty): Uint8Array => {
 
   write(item);
   return out;
+};
+
+/** Where the content of an item is, `[start, end)`, and whether it is a list. */
+interface Content {
+  readonly start: number;
+  readonly end: number;
+  readonly list: boolean;
+}
+
+const malformed = (at: number, why: string) =>
+  Result.fail(new RlpError({ message: `The item at byte ${at} ${why}` }));
+
+/** The content of the item at `at`, which has to end by `limit`: where the list that holds it does. */
+const contentAt = (
+  bytes: Uint8Array,
+  at: number,
+  limit: number,
+): Result.Result<Content, RlpError> => {
+  const first = bytes[at]!;
+  if (first < 0x80) return Result.succeed({ start: at, end: at + 1, list: false });
+  const list = first >= 0xc0;
+  const said = first - (list ? 0xc0 : 0x80);
+  // up to 55, it is the length. Above, how many bytes the length takes is what it exceeds 55 by
+  const size = Math.max(said - 55, 0);
+  const start = at + 1 + size;
+  let length = size === 0 ? said : 0;
+  for (let index = at + 1; index < start; index++) length = length * 0x100 + (bytes[index] ?? 0);
+  if (start + length > limit) return malformed(at, "says it is longer than the bytes that follow");
+  // each value has one encoding, so that the same bytes always have the same hash
+  if (size > 0 && (length <= 55 || bytes[at + 1] === 0)) {
+    return malformed(at, "writes its length in more bytes than it takes");
+  }
+  if (!list && length === 1 && bytes[start]! < 0x80) {
+    return malformed(at, "is a single byte below 0x80 written with a length");
+  }
+  return Result.succeed({ start, end: start + length, list });
+};
+
+/**
+ * Decodes the one item `bytes` are the encoding of: what {@link encode} gives back the same
+ * bytes for, and nothing else. An item is a view of `bytes`, not a copy.
+ *
+ * Written as a loop over the lists that are open: nesting costs whoever writes the bytes one
+ * byte a level, and a call for each would let them exhaust the stack.
+ */
+export const decode = (bytes: Uint8Array): Result.Result<Item, RlpError> => {
+  const whole: Array<Item> = [];
+  const open: Array<{ readonly items: Array<Item>; readonly end: number }> = [];
+  let inner = { items: whole, end: bytes.length };
+  for (let at = 0; at < bytes.length;) {
+    if (inner.items === whole && whole.length === 1) {
+      return Result.fail(
+        new RlpError({ message: `The item ends at byte ${at}, and more follows` }),
+      );
+    }
+    const content = contentAt(bytes, at, inner.end);
+    if (Result.isFailure(content)) return Result.fail(content.failure);
+    const { start, end, list } = content.success;
+    if (list) {
+      const items: Array<Item> = [];
+      inner.items.push(items);
+      open.push(inner);
+      inner = { items, end };
+      at = start;
+    } else {
+      inner.items.push(bytes.subarray(start, end));
+      at = end;
+    }
+    // what ends here ends every list it was the last item of
+    while (at === inner.end && open.length > 0) inner = open.pop()!;
+  }
+  const [item] = whole;
+  return item === undefined
+    ? Result.fail(new RlpError({ message: "There are no bytes to decode" }))
+    : Result.succeed(item);
 };

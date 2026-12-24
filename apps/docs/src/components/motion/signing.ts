@@ -3578,4 +3578,249 @@ export const signing = {
       },
     ],
   },
+  "reference/transaction/parse": {
+    question: "How do bytes become a transaction again?",
+    paths: [
+      {
+        label: "Signed",
+        summary: "Read a WETH deposit that was mined, with its signature.",
+        demo: {
+          api: "Transaction.parse(raw)",
+          moves: [
+            ["decode", "0x02f8…3425", "Type", "eip1559"],
+            ["decode", "122 bytes", "Transaction", "12 items"],
+            ["pack", ["chain 1", "nonce 15649", "2.9 ETH"], "Transaction", "9 fields"],
+            ["pack", ["1", "0xa6ea…20aa", "0x0556…3425"], "Signature", "r, s, parity"],
+          ],
+        },
+        names: ["Type", "List", "Fields", "Signed"],
+        steps: [
+          ["Program", "Take the type from the first byte, `0x02`.", "First byte: 0x02"],
+          ["Program", "Read the bytes that follow as one RLP list.", "RLP list"],
+          ["Program", "Read the first 9 items, each as the field it is in this type.", "9 fields"],
+          ["Program", "Read the last 3 as `yParity`, `r` and `s`.", "yParity, r, s"],
+        ],
+      },
+      {
+        label: "Not signed",
+        summary: "Read the bytes of a payment that waits for its signature.",
+        demo: {
+          api: "Transaction.parse(unsigned)",
+          moves: [
+            ["decode", "0x02ef…80c0", "Type", "eip1559"],
+            ["decode", "48 bytes", "Transaction", "9 items"],
+            ["pack", ["chain 1", "nonce 7", "0.01 ETH"], "Transaction", "9 fields"],
+            ["test", ["9 items", "12 if signed"], "Signature", "undefined"],
+          ],
+        },
+        names: ["Type", "List", "Fields", "End"],
+        steps: [
+          ["Program", "Take the type from the first byte.", "First byte: 0x02"],
+          ["Program", "Read an RLP list of 9 items, where a signed one has 12.", "RLP list"],
+          ["Program", "Read every item as its field.", "9 fields"],
+          ["Program", "Give no signature: nothing follows the fields.", "No signature"],
+        ],
+      },
+      {
+        label: "Written another way",
+        summary: "Refuse a nonce that starts with a zero byte, as a node does.",
+        demo: {
+          api: "Transaction.parse → InvalidBytes",
+          moves: [
+            ["decode", "0x02f8…3425", "Type", "eip1559"],
+            ["decode", "123 bytes", "Transaction", "12 items"],
+            ["test", ["nonce", "0x003d21"], "Error", "InvalidBytes", true],
+          ],
+        },
+        names: ["Type", "List", "Refuse"],
+        steps: [
+          ["Program", "Take the type from the first byte.", "First byte: 0x02"],
+          ["Program", "Read the RLP list and its 12 items.", "RLP list"],
+          [
+            "Program",
+            "Fail on the nonce: other bytes for the same number would have another hash.",
+            "Leading zero",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/transaction/sender": {
+    question: "Who sent a transaction that does not name its sender?",
+    paths: [
+      {
+        label: "Signed",
+        summary: "Find the account behind a WETH deposit from its bytes alone.",
+        demo: {
+          api: "Transaction.sender(raw)",
+          moves: [
+            ["decode", "0x02f8…3425", "Transaction", "9 fields"],
+            ["pack", ["0x02", "9 fields"], "Transaction", "55 bytes"],
+            ["hash", "55 bytes", "Digest", "0xae8c…32ef"],
+            ["pack", ["0xae8c…32ef", "r, s, parity"], "Sender", "Public key"],
+            ["hash", "Public key", "Sender", "0x977f…5f74"],
+          ],
+        },
+        names: ["Read", "Write", "Digest", "Recover", "Address"],
+        steps: [
+          ["Program", "Read the fields and the signature.", "Transaction.parse"],
+          ["Program", "Write the fields again, without the signature.", "What was signed"],
+          ["Program", "Hash those bytes: it is what the account signed.", "Transaction.digest"],
+          ["Program", "Recover the public key from the hash and the signature.", "Recover key"],
+          ["Program", "Take the address of that key.", "0x977f…5f74"],
+        ],
+      },
+      {
+        label: "Not signed",
+        summary: "Bytes without a signature have no sender.",
+        demo: {
+          api: "Transaction.sender → InvalidBytes",
+          moves: [
+            ["decode", "0x02ef…80c0", "Transaction", "9 fields"],
+            ["test", ["signature", "undefined"], "Error", "InvalidBytes", true],
+          ],
+        },
+        names: ["Read", "Refuse"],
+        steps: [
+          ["Program", "Read the fields. No signature follows them.", "Transaction.parse"],
+          ["Program", "Fail: there is no key to recover.", "No sender"],
+        ],
+      },
+    ],
+  },
+  "reference/transaction/serialize": {
+    question: "What are the bytes of a payment, before and after it is signed?",
+    paths: [
+      {
+        label: "To be signed",
+        summary: "Write a payment of 0.01 ETH for the machine that signs it.",
+        demo: {
+          api: "Transaction.serialize(payment)",
+          moves: [
+            ["test", ["maxFeePerGas", "set"], "Type", "eip1559"],
+            ["pack", ["chain 1", "nonce 7", "0.01 ETH"], "List", "9 items"],
+            ["pack", ["0x02", "9 items"], "Bytes", "49 bytes"],
+          ],
+        },
+        names: ["Type", "Fields", "Bytes"],
+        steps: [
+          ["Program", "Choose the type from the fields that are set.", "Type: eip1559"],
+          [
+            "Program",
+            "Write each field of that type in order, and fail on one that does not fit.",
+            "9 fields",
+          ],
+          ["Program", "Write the list as RLP after the byte of the type.", "0x02 and RLP"],
+        ],
+      },
+      {
+        label: "To be sent",
+        summary: "Write the same payment with its signature at the end.",
+        demo: {
+          api: "Transaction.serialize(payment, signature)",
+          moves: [
+            ["pack", ["chain 1", "nonce 7", "0.01 ETH"], "List", "9 items"],
+            ["pack", ["1", "0xcba6…0738", "0x710f…05fa"], "List", "12 items"],
+            ["pack", ["0x02", "12 items"], "Bytes", "117 bytes"],
+          ],
+        },
+        names: ["Fields", "Signed", "Bytes"],
+        steps: [
+          ["Program", "Write the same 9 fields.", "9 fields"],
+          ["Program", "Add `yParity`, `r` and `s` after them.", "yParity, r, s"],
+          ["Program", "Write the list as RLP: these are the bytes a node takes.", "0x02 and RLP"],
+        ],
+      },
+      {
+        label: "Legacy",
+        summary: "Put the chain where the signature goes, so that it is signed too.",
+        demo: {
+          api: "Transaction.serialize(legacy)",
+          moves: [
+            ["test", ["gasPrice", "set"], "Type", "legacy"],
+            ["pack", ["nonce 7", "30 gwei", "0.01 ETH"], "List", "6 items"],
+            ["pack", ["6 items", "chain 1", "0, 0"], "List", "9 items"],
+            ["pack", ["no type", "9 items"], "Bytes", "44 bytes"],
+          ],
+        },
+        names: ["Type", "Fields", "Chain", "Bytes"],
+        steps: [
+          ["Program", "Choose `legacy`: `gasPrice` is set, and no access list.", "Type: legacy"],
+          ["Program", "Write its 6 fields. The chain is not one of them.", "6 fields"],
+          [
+            "Program",
+            "Add the chain id and two zeros, as EIP-155 says: the signature is for that chain.",
+            "EIP-155",
+          ],
+          ["Program", "Write the list as RLP, with no byte before it.", "RLP"],
+        ],
+      },
+    ],
+  },
+  "reference/transaction/digest": {
+    question: "What does an account sign when it signs a transaction?",
+    paths: [
+      {
+        label: "Payment",
+        summary: "Hash a payment of 0.01 ETH, written without a signature.",
+        demo: {
+          api: "Transaction.digest(payment)",
+          moves: [
+            ["pack", ["0x02", "9 fields"], "Bytes", "49 bytes"],
+            ["hash", "49 bytes", "Digest", "0x6ba6…5e85"],
+          ],
+        },
+        names: ["Write", "Hash"],
+        steps: [
+          ["Program", "Write the transaction without a signature.", "Transaction.serialize"],
+          ["Program", "Hash the 49 bytes with Keccak-256.", "0x6ba6…5e85"],
+        ],
+      },
+      {
+        label: "Another chain",
+        summary: "The same payment on another chain is something else to sign.",
+        demo: {
+          api: "Transaction.digest({ …payment, chainId: 10 })",
+          moves: [
+            ["pack", ["0x02", "chain 10", "8 fields"], "Bytes", "49 bytes"],
+            ["hash", "49 bytes", "Digest", "0x0160…91ea"],
+          ],
+        },
+        names: ["Write", "Hash"],
+        steps: [
+          ["Program", "Write the same transaction with `chainId` 10.", "One byte differs"],
+          [
+            "Program",
+            "Get another hash: a signature for one chain is none for the other.",
+            "0x0160…91ea",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/transaction/hash": {
+    question: "How is the hash known before the transaction is sent?",
+    paths: [
+      {
+        label: "Signed payment",
+        summary: "Hash the very bytes a node will be given.",
+        demo: {
+          api: "Transaction.hash(payment, signature)",
+          moves: [
+            ["pack", ["0x02", "9 fields", "r, s, parity"], "Bytes", "117 bytes"],
+            ["hash", "117 bytes", "Hash", "0x9f1e…e7af"],
+          ],
+        },
+        names: ["Write", "Hash"],
+        steps: [
+          [
+            "Program",
+            "Write the transaction with its signature: what will be sent.",
+            "Transaction.serialize",
+          ],
+          ["Program", "Hash the 117 bytes with Keccak-256, as every node will.", "0x9f1e…e7af"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

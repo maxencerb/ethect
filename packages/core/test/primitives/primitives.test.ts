@@ -302,7 +302,35 @@ describe("Hex", () => {
         `${long.slice(0, 100)}z${long.slice(101)}`,
       ]) {
         const error = yield* Effect.flip(Hex.toBytes(hex));
-        assert.strictEqual(error.message, `Expected a 0x-prefixed hex string, got ${hex}`);
+        const shown = hex.length > 100 ? `${hex.slice(0, 100)}…` : hex;
+        assert.strictEqual(error.message, `Expected a 0x-prefixed hex string, got ${shown}`);
+      }
+    }),
+  );
+
+  it.effect("says what it was given in a few words, whatever its size", () =>
+    Effect.gen(function* () {
+      const megabytes = `0x${"00".repeat(1_000_000)}zz` as const;
+      const notText = `0x${"00".repeat(1_000_000)}ff` as const;
+      const [from, word] = [Address.zero, Hash.keccak256(Uint8Array.of())];
+      const failures = [
+        [megabytes, yield* Effect.flip(Hex.toBytes(megabytes))],
+        [notText, yield* Effect.flip(Hex.toUtf8(notText))],
+        [megabytes, yield* Effect.flip(Address.make(megabytes))],
+        [
+          notText,
+          yield* Effect.flip(Address.fromCreate({ from: notText as Address.Address, nonce: 0 })),
+        ],
+        [
+          notText,
+          yield* Effect.flip(Address.fromCreate2({ from, salt: notText, initCodeHash: word })),
+        ],
+      ] as const;
+      for (const [given, { message, value }] of failures) {
+        assert.isBelow(message.length, 200);
+        assert.include(message, "0x0000");
+        // the whole of it is on the failure, for a program that wants it
+        assert.strictEqual(value, given);
       }
     }),
   );

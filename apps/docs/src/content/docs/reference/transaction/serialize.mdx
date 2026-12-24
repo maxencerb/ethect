@@ -1,0 +1,136 @@
+---
+title: Transaction.serialize
+description: Writes a transaction as bytes. With a signature, the bytes are ready to send. Without one, they are what the account has to sign.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Writes a transaction as bytes. With a signature, the bytes are ready to send. Without one, they
+are what the account has to sign.
+
+## Usage
+
+Write a transaction on one machine, and sign it on another that is offline.
+
+```ts {18,26}
+import { Effect } from "effect";
+import { Address, type Signature, Transaction } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const payment: Transaction.Unsigned = {
+  chainId: 1,
+  nonce: 7,
+  to: Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"),
+  value: 10n ** 16n,
+  data: "0x",
+  gas: 21_000n,
+  maxFeePerGas: 30n * 10n ** 9n,
+  maxPriorityFeePerGas: 10n ** 9n,
+};
+
+/** What the machine that signs is given. */
+const toSign = Effect.gen(function* () {
+  return yield* Transaction.serialize(payment);
+});
+// "0x02ef0107843b9aca008506fc23ac0082520894d8da6bf26964af9d7eed9e03e53415d37aa96045872386f26fc1000080c0"
+
+/** Sends it, once the signature is back. */
+const send = (signature: Signature.Signature) =>
+  Effect.gen(function* () {
+    // the same bytes, with the signature at the end
+    const raw = yield* Transaction.serialize(payment, signature);
+    return yield* Eth.sendRawTransaction(raw);
+  });
+```
+
+To sign and send from one program, use [`Tx.send`](/reference/tx/send/). For a key in a KMS, use
+[`Signer.fromSign`](/reference/signer/from-sign/): it writes the bytes for you.
+
+## Returns
+
+`Effect<Hex.Hex, Transaction.Error>`
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Transaction.Unsigned`](#unsigned)
+
+Every field is yours to give: nothing is estimated, and one that is missing is a failure.
+
+### signature (optional)
+
+- **Type:** [`Signature.Signature`](/reference/signature/from-hex/#signature)
+
+The `r`, `s` and `yParity` of the account's signature of the
+[`digest`](/reference/transaction/digest/). [`Signature.fromHex`](/reference/signature/from-hex/)
+reads one from its 65 bytes.
+
+## Unsigned
+
+A transaction before it is signed. What a field may be:
+
+| Field | Type | In |
+| --- | --- | --- |
+| `chainId` | `number \| undefined` | every type. `undefined` only in a `legacy` one |
+| `to` | `Address \| undefined` | every type. `undefined` creates a contract, except in `eip4844` and `eip7702` |
+| `data` | `Hex` | every type |
+| `value` | `bigint` | every type |
+| `nonce` | `number` | every type |
+| `gas` | `bigint` | every type |
+| `type` | `string` | every type, and optional: see [Types](/reference/transaction/#types) |
+| `gasPrice` | `bigint` | `legacy`, `eip2930` |
+| `maxFeePerGas`, `maxPriorityFeePerGas` | `bigint` | `eip1559`, `eip4844`, `eip7702` |
+| `accessList` | [`AccessList`](/rpc/types/access-list/) | all but `legacy`. Left out, it is empty |
+| `maxFeePerBlobGas` | `bigint` | `eip4844` |
+| `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844`, with one at least |
+| `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | `eip7702`, with one at least |
+
+One interface holds the five types. TypeScript does not check the fields against the type.
+`serialize` does, and fails on one that is missing or does not belong.
+
+## serializeResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {4-5}
+import { Result } from "effect";
+import { type Signature, Transaction } from "@ethect/core";
+
+const bytesOf = (transaction: Transaction.Unsigned, signature: Signature.Signature) =>
+  Result.getOrUndefined(Transaction.serializeResult(transaction, signature));
+```
+
+- **Parameters:** `transaction`, `signature`, as above.
+- **Returns:** `Result<Hex.Hex, Transaction.Error>`. `serialize` is this function lifted into an
+  `Effect`.
+
+## Behavior
+
+- **Without a `chainId`, a `legacy` transaction can be sent on every chain.** Whoever has its
+  bytes can. Set the `chainId`, unless you want that.
+- **The signature is written as it is.** It is not checked against the transaction or against an
+  account: [`sender`](/reference/transaction/sender/) of the bytes says whose it is. An `r` or an
+  `s` of zero is refused, since no signature has one.
+- **A field its type has no place for is a failure**, not one that is left out: what you sign is
+  what you wrote.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Transaction.Error` | `"InvalidField"` | a field is missing, is not one of the type, or holds what does not fit, such as a negative `value` |
+| `Transaction.Error` | `"InvalidField"` | `maxPriorityFeePerGas` is above `maxFeePerGas` |
+| `Transaction.Error` | `"InvalidField"` | an entry of `blobVersionedHashes` does not start with `0x01`, the one version there is |
+| `Transaction.Error` | `"InvalidField"` | the `r` or the `s` of the signature is zero |
+| `Transaction.Error` | `"UnsupportedType"` | `type` is none of [the five](/reference/transaction/#types) |
+
+`error.message` names the field.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the fields are written as a list in RLP, the encoding Ethereum uses for lists of bytes, after the byte of the type</Request>
+</Requests>

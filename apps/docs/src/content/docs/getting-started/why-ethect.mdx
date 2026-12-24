@@ -98,7 +98,7 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has ten. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
-| blob and EIP-7702 transactions signed with a key | `TxUnsupported`, with the reason `"signing"` |
+| blob and EIP-7702 transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | automatic retries and timeouts | `Effect.retry` and `Effect.timeout` on the call. [`Transport.fallback`](/reference/transport/fallback/) asks another node |
 | account abstraction, OP Stack and ZKsync extensions | none |
 

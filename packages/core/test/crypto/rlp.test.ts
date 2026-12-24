@@ -1,12 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Schema } from "effect";
-import { toRlp } from "viem";
+import { Result, Schema } from "effect";
+import { fromRlp, toRlp } from "viem";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import { Hex } from "../../src/index.ts";
+import { ok } from "./keys.ts";
 
 const encoder = new TextEncoder();
 const text = (value: string) => encoder.encode(value);
 const hex = (item: Rlp.Item) => Hex.fromBytes(Rlp.encode(item));
+
+/** An item with its bytes as hex: what two decoders are compared by. */
+const plain = (item: Rlp.Item | Hex.Hex | ReadonlyArray<unknown>): unknown =>
+  typeof item === "string"
+    ? item
+    : item instanceof Uint8Array
+      ? Hex.fromBytes(item)
+      : item.map((each) => plain(each as Rlp.Item));
+
+/** Why bytes are not RLP. Decoding them has to fail. */
+const refusal = (bytes: Uint8Array) => {
+  const error = ok(Result.flip(Rlp.decode(bytes)));
+  assert.strictEqual(error._tag, "RlpError");
+  return error.message;
+};
 
 /** Bytes, and lists of them nested to any depth. */
 const Item: Schema.Codec<Rlp.Item> = Schema.Union([
@@ -78,5 +94,73 @@ describe("Rlp", () => {
 
   it.prop("encodes nested lists as viem does", [Item], ([item]) => {
     assert.strictEqual(hex(item), toRlp(item as never));
+  });
+
+  it.prop("decodes what it encodes, as viem does", [Item], ([item]) => {
+    const encoded = Rlp.encode(item);
+    const decoded = ok(Rlp.decode(encoded));
+    assert.deepStrictEqual(plain(decoded), plain(item));
+    // viem reads `0x` as no bytes, and refuses to decode one byte of it
+    if (encoded.length > 1) assert.deepStrictEqual(plain(decoded), plain(fromRlp(encoded)));
+  });
+
+  it("decodes a length that takes several bytes", () => {
+    for (const length of [55, 56, 255, 256, 65_535, 65_536]) {
+      const list = [new Uint8Array(length).fill(0xab), [Uint8Array.of()]];
+      assert.deepStrictEqual(plain(ok(Rlp.decode(Rlp.encode(list)))), plain(list));
+    }
+  });
+
+  it.each<readonly [name: string, bytes: Hex.Hex, why: string]>([
+    ["no byte", "0x", "no bytes"],
+    ["a byte below 0x80 with a length", "0x8100", "single byte below 0x80"],
+    ["a length of 1 written after its own size", "0xb801ff", "more bytes than it takes"],
+    ["a length of 55 written after its own size", `0xb837${"ab".repeat(55)}`, "more bytes"],
+    ["a length that starts with a zero", `0xb90038${"ab".repeat(56)}`, "more bytes"],
+    ["a list whose length of 1 is written after its size", "0xf801c0", "more bytes"],
+    ["bytes after the item", "0x83646f6700", "more follows"],
+    ["bytes after a list", "0xc0c0", "more follows"],
+    ["bytes shorter than their length", "0x83646f", "longer than the bytes"],
+    ["a list shorter than its length", "0xc883636174", "longer than the bytes"],
+    ["an item longer than the list that holds it", "0xc283646f67", "longer than the bytes"],
+    ["a length cut short", "0xb9ff", "longer than the bytes"],
+    ["a length that no file has", `0xbf${"ff".repeat(8)}`, "longer than the bytes"],
+  ])("refuses %s", (_, bytes, why) => {
+    assert.include(refusal(ok(Hex.toBytesResult(bytes))), why);
+  });
+
+  it("refuses an encoding cut at any byte, and one that goes on", () => {
+    const encoded = Rlp.encode([text("cat"), [[], [new Uint8Array(60).fill(0xab)]], text("dog")]);
+    for (let end = 0; end < encoded.length; end++) refusal(encoded.subarray(0, end));
+    refusal(Uint8Array.of(...encoded, 0));
+  });
+
+  it("decodes lists nested deeper than a stack goes", () => {
+    const depth = 100_000;
+    // each list holds the next: from the innermost out, a header is the size of what it holds
+    const headers: Array<ReadonlyArray<number>> = [];
+    let size = 0;
+    for (let level = 0; level < depth; level++) {
+      const digits = size.toString(16);
+      const length = [...ok(Hex.toBytesResult(`0x${digits.length % 2 ? "0" : ""}${digits}`))];
+      const header = size <= 55 ? [0xc0 + size] : [0xf7 + length.length, ...length];
+      headers.push(header);
+      size += header.length;
+    }
+    const bytes = new Uint8Array(headers.toReversed().flat());
+    let item = ok(Rlp.decode(bytes));
+    let levels = 0;
+    while (!(item instanceof Uint8Array)) {
+      levels++;
+      const [inner] = item;
+      if (inner === undefined) break;
+      item = inner;
+    }
+    assert.strictEqual(levels, depth);
+  });
+
+  it.prop("decodes nothing that it would write another way", [Schema.Uint8Array], ([bytes]) => {
+    const decoded = Rlp.decode(bytes);
+    if (Result.isSuccess(decoded)) assert.deepStrictEqual(Rlp.encode(decoded.success), bytes);
   });
 });
