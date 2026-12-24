@@ -1,0 +1,126 @@
+import { fileURLToPath } from "node:url";
+import { describe } from "vite-plus/test";
+import { Erc20 } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { Addresses } from "@ethect/examples-devnet";
+import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
+
+const fork = process.env["MAINNET_RPC_URL"];
+const test = appTest(fileURLToPath(new URL("..", import.meta.url)), fork ? { fork } : {});
+
+const connect = async ({ page, approve }: App, wallet = "Plain Wallet") => {
+  await page.getByRole("button", { name: wallet }).click();
+  await approve();
+  await expect(page.getByLabel("Amount")).toBeVisible();
+  await expect(page.getByRole("button", { name: wallet })).toBeHidden();
+};
+
+const status = ({ page }: App) => page.getByRole("status");
+
+const submit = async ({ page }: App, amount: string, button: "Wrap" | "Unwrap") => {
+  await page.getByLabel("Amount").fill(amount);
+  await page.getByRole("button", { name: button, exact: true }).click();
+};
+
+describe.concurrent("weth", () => {
+  test("wraps, unwraps, and shows both balances", async ({ app }) => {
+    await connect(app);
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
+    await expect(app.page.locator("#weth")).toHaveText("0");
+
+    await submit(app, "1.5", "Wrap");
+    await app.approve();
+    await expect(status(app)).toHaveText("Wrapped 1.5 ether");
+    await expect(app.page.locator("#weth")).toHaveText("1.5");
+
+    await submit(app, "0.5", "Unwrap");
+    await app.approve();
+    await expect(status(app)).toHaveText("Unwrapped 0.5 ether");
+    await expect(app.page.locator("#weth")).toHaveText("1");
+  });
+
+  test("says so when the user refuses to connect, then to send", async ({ app }) => {
+    await app.page.getByRole("button", { name: "Plain Wallet" }).click();
+    await app.reject();
+    await expect(status(app)).toHaveText("You refused in your wallet");
+
+    await connect(app);
+    await submit(app, "1", "Wrap");
+    await app.reject();
+    await expect(status(app)).toHaveText("You refused in your wallet");
+    await expect(app.page.getByRole("button", { name: "Wrap", exact: true })).toBeEnabled();
+  });
+
+  test("refuses what is no amount, and more than the account holds", async ({ app }) => {
+    await connect(app);
+    for (const typed of ["", "abc", "0", "-1", "1,5", "1e3", "0.0000000000000000001"]) {
+      await submit(app, typed, "Wrap");
+      await expect(status(app)).toHaveText(`"${typed}" is not an amount of ether`);
+    }
+    await submit(app, "10001", "Wrap");
+    await expect(status(app)).toHaveText("You hold 10,000 ether only");
+    await submit(app, "1", "Unwrap");
+    await expect(status(app)).toHaveText("You hold 0 wrapped ether only");
+  });
+
+  test("says so when nothing is left for the gas", async ({ app }) => {
+    await connect(app);
+    await submit(app, "10000", "Wrap");
+    await app.approve();
+    await expect(status(app)).toHaveText("Keep some ether to pay for the gas");
+  });
+
+  test("brings a wallet back from another chain", async ({ app }) => {
+    await connect(app);
+    await app.run(app.wallets.plain.setChain(1));
+    await submit(app, "1", "Wrap");
+    await app.approve(); // the switch
+    await app.approve(); // the transaction
+    await expect(status(app)).toHaveText("Wrapped 1 ether");
+  });
+
+  test("follows the account of the wallet, and what others send to it", async ({ app }) => {
+    await connect(app);
+    const [, , carol, dave] = await app.run(Eth.accounts());
+    await app.run(app.wallets.plain.setAccounts([carol!]));
+    await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
+    await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: 10n ** 18n }));
+    await expect(app.page.locator("#ether")).toHaveText("10,001");
+  });
+
+  test("waits for a node that is down, and goes on when it is back", async ({ app }) => {
+    app.node("down");
+    await connect(app);
+    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
+    app.node("up");
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
+    await expect(app.page.getByRole("alert")).toBeHidden();
+  });
+
+  test("connects a wallet while the node keeps the page waiting", async ({ app }) => {
+    app.node("silent");
+    await app.page.reload();
+    await connect(app);
+    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
+    app.node("up");
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
+  });
+
+  test("says that a node asks for less, when it answers 429", async ({ app }) => {
+    await connect(app);
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
+    app.node("busy");
+    await submit(app, "1", "Wrap");
+    await expect(status(app)).toHaveText(/The network does not answer/);
+  });
+
+  test("keeps the wrapped ether of the account on chain", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "2", "Wrap");
+    await app.approve();
+    await expect(status(app)).toHaveText("Wrapped 2 ether");
+    const [alice] = await app.run(Eth.accounts());
+    const held = await app.run(Erc20(Addresses.WETH).balanceOf(alice!));
+    expect(held).toBe(2n * 10n ** 18n);
+  });
+});

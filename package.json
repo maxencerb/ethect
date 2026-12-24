@@ -5,11 +5,13 @@
   "workspaces": [
     "packages/*",
     "apps/*",
-    "tools/*"
+    "tools/*",
+    "examples/*"
   ],
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run -r test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
+    "ready": "vp check && vp run --filter './packages/*' test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
+    "examples": "vp run @ethect/core#build && vp run --filter './examples/*' typecheck && vp run --filter './examples/*' test",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "dev": "vp run @ethect/docs#dev",
     "prepare": "vp config",
@@ -73,8 +75,11 @@
       "typescript-7": "npm:typescript@^7.0.2"
     },
     "examples": {
+      "@effect/sql-sqlite-node": "4.2.1",
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
+      "@vitejs/plugin-react": "^6.4.0",
+      "playwright": "1.66.1",
       "react": "^19.3.1",
       "react-dom": "^19.3.1"
     },

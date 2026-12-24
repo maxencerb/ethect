@@ -1,0 +1,23 @@
+# How the contracts of every example are compiled. Each `contracts/foundry.toml` extends this file.
+# `vpx examples/devnet/scripts/bytecode.ts` compiles them all, and writes their bytecode beside the
+# sources. It is checked in: nobody needs forge to run an example.
+[profile.default]
+src = "."
+out = "out"
+cache_path = "cache"
+libs = []
+# An app imports from the contracts of the devnet: `import {Token} from "devnet/Token.sol"`.
+remappings = ["devnet/=../../devnet/contracts/"]
+allow_paths = ["../../devnet/contracts"]
+# The same compiler and settings for everyone, so that compiling again gives the same bytes.
+solc = "0.8.30"
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+# No metadata hash at the end of the code: it would change with the path of a source.
+bytecode_hash = "none"
+cbor_metadata = false
+
+[lint]
+lint_on_build = false

@@ -1,0 +1,317 @@
+import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
+import { describe } from "vite-plus/test";
+import { Call, Erc20, Tx } from "@ethect/core";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { TestSigner } from "@ethect/core/testing";
+import { Addresses, Devnet } from "@ethect/examples-devnet";
+import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
+
+const fork = process.env["MAINNET_RPC_URL"];
+const test = appTest(fileURLToPath(new URL("..", import.meta.url)), fork ? { fork } : {});
+
+const STEAKHOUSE = "Steakhouse USDC";
+const STEAKHOUSE_USDT = "Steakhouse USDT";
+
+const card = ({ page }: App, vault: string) => page.getByRole("article", { name: vault });
+const status = ({ page }: App) => page.getByRole("status");
+const deposited = (app: App, vault: string) =>
+  card(app, vault).locator("dl div", { hasText: "Your deposit" }).locator("dd");
+
+const connect = async (app: App, wallet: string) => {
+  await app.page.getByRole("button", { name: wallet }).click();
+  await app.approve();
+  await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+};
+
+const submit = async (app: App, action: "Deposit" | "Withdraw", vault: string, amount: string) => {
+  const form = card(app, vault).locator("form");
+  await form.getByRole("button", { name: action, exact: true }).click();
+  if (amount === "Max") await form.getByRole("button", { name: "Max" }).click();
+  else await form.getByLabel("Amount").fill(amount);
+  await form.locator("> button").click();
+};
+
+/** What a wallet was asked that its user has to answer. */
+const prompts = async (app: App, wallet: "batching" | "plain") =>
+  (await app.run(app.wallets[wallet].requests))
+    .map(({ method }) => method)
+    .filter((method) => /eth_send|wallet_send|signTyped/.test(method));
+
+/** Sends from an account the wallets do not hold. */
+const elsewhere = <A, E>(call: Call.Call<A, E>) =>
+  Effect.gen(function* () {
+    const accounts = yield* Eth.accounts();
+    return yield* Tx.send(call).pipe(
+      Effect.provide(TestSigner.layer({ unattended: true, accounts: [accounts[5]!] })),
+    );
+  });
+
+describe.concurrent("morpho-deposit", () => {
+  test("lists the vaults with their rate, before any wallet", async ({ app }) => {
+    const vault = card(app, STEAKHOUSE);
+    await expect(vault).toContainText("Total deposits");
+    await expect(vault.locator("dd").first()).toHaveText(/^\d+\.\d\d%$/);
+    await expect(vault.locator("form")).toHaveCount(0);
+  });
+
+  test.skipIf(fork)("computes the rate the markets pay, less the fee", async ({ app }) => {
+    // 6% on what is borrowed, 90% of it, compounded, less 5%: (e^0.054 - 1) × 0.95
+    await expect(card(app, STEAKHOUSE).locator("dd").first()).toHaveText("5.27%");
+    await expect(card(app, STEAKHOUSE).locator("dd").nth(1)).toHaveText("52,000,000 USDC");
+  });
+
+  test("approves and deposits in one step when the wallet batches", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    expect(await prompts(app, "batching")).toEqual(["wallet_sendCalls"]);
+  });
+
+  test("signs a permit when it does not, and leaves no allowance", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await app.approve();
+    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    expect(await prompts(app, "plain")).toEqual(["eth_signTypedData_v4", "eth_sendTransaction"]);
+    const [, bob] = await app.run(Eth.accounts());
+    const usdc = Erc20(Addresses.USDC);
+    expect(await app.run(usdc.allowance(bob!, Addresses.VAULT_BUNDLES))).toBe(0n);
+  });
+
+  test("approves USDT, which has no permit, from zero each time", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    const [, bob] = await app.run(Eth.accounts());
+    const usdt = Erc20(Addresses.USDT);
+    await app.run(
+      usdt
+        .approve(Addresses.STEAKHOUSE_USDT, 1n)
+        .pipe(Tx.send, Effect.provide(TestSigner.layer({ unattended: true, accounts: [bob!] }))),
+    );
+    await submit(app, "Deposit", STEAKHOUSE_USDT, "100");
+    await app.approve();
+    await app.approve();
+    await app.approve();
+    await expect(status(app)).toHaveText("Deposited 100 USDT in Steakhouse USDT");
+    expect(await prompts(app, "plain")).toEqual(Array(3).fill("eth_sendTransaction"));
+  });
+
+  test("goes on from the approval when the deposit was refused", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await submit(app, "Deposit", STEAKHOUSE_USDT, "100");
+    await app.approve();
+    await app.reject();
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was sent");
+    await submit(app, "Deposit", STEAKHOUSE_USDT, "100");
+    await app.approve(); // the deposit alone
+    await expect(status(app)).toHaveText("Deposited 100 USDT in Steakhouse USDT");
+    expect(await prompts(app, "plain")).toEqual(Array(2).fill("eth_sendTransaction"));
+  });
+
+  test("withdraws a part, then everything", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    // The wallet measures the gas at the time of the last block. In the block of the deposit no
+    // interest is due yet, and paying it out takes more gas than that.
+    await app.run(Anvil.mine());
+    await submit(app, "Withdraw", STEAKHOUSE, "40");
+    await app.approve();
+    await expect(status(app)).toHaveText("Withdrew 40 USDC from Steakhouse USDC");
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(59\.99|60) USDC$/);
+    await app.run(Anvil.mine());
+    await submit(app, "Withdraw", STEAKHOUSE, "Max");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+    const [alice] = await app.run(Eth.accounts());
+    expect(await app.run(Erc20(Addresses.STEAKHOUSE_USDC).balanceOf(alice!))).toBe(0n);
+  });
+
+  test("says what is wrong with an amount", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    const input = card(app, STEAKHOUSE).getByLabel("Amount");
+    const problem = card(app, STEAKHOUSE).getByRole("alert");
+    for (const typed of ["abc", "0", "-1", "1,5", "1e3", "0.0000001"]) {
+      await input.fill(typed);
+      await expect(problem).toHaveText("This is not an amount of USDC");
+    }
+    await input.fill("10001");
+    await expect(problem).toHaveText("You have 10,000 USDC");
+  });
+
+  test.skipIf(fork)("says that a vault is full, and asks for no signature", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    const vault = Devnet.Vault(Addresses.STEAKHOUSE_USDC);
+    await app.run(elsewhere(vault.setCap(0n)));
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await expect(status(app)).toHaveText(
+      "This vault is full. Try a smaller amount, or another vault",
+    );
+    expect(await prompts(app, "batching")).toEqual([]);
+  });
+
+  test.skipIf(fork)("says why when the vault fills up as the user signs", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(app.page.locator("dialog[data-wallet]")).toContainText("Send a transaction");
+    await app.run(elsewhere(Devnet.Vault(Addresses.STEAKHOUSE_USDC).setCap(0n)));
+    await app.approve();
+    await expect(status(app)).toHaveText(
+      "This vault is full. Try a smaller amount, or another vault",
+    );
+  });
+
+  test.skipIf(fork)("says that a vault cannot pay back now", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    const vault = Devnet.Vault(Addresses.STEAKHOUSE_USDC);
+    await app.run(elsewhere(vault.setIlliquid(10n ** 18n)));
+    await submit(app, "Withdraw", STEAKHOUSE, "50");
+    await expect(status(app)).toHaveText(/has lent too much to pay this back now/);
+  });
+
+  for (const [wallet, name] of [
+    ["batching", "Batching Wallet"],
+    ["plain", "Plain Wallet"],
+  ] as const) {
+    test(`finds its transaction again after a reload: ${wallet}`, async ({ app }) => {
+      await connect(app, name);
+      await app.run(Anvil.setAutomine(false));
+      await submit(app, "Deposit", STEAKHOUSE, "100");
+      await app.approve();
+      if (wallet === "plain") await app.approve();
+      await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
+      await app.page.reload();
+      await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
+      await expect(
+        card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" }),
+      ).toBeDisabled();
+      await app.run(Anvil.mine());
+      await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+      await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    });
+  }
+
+  test("shows in a second tab what the first one signed", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    const second = await app.page.context().newPage();
+    await second.goto(app.page.url());
+    await expect(second.getByRole("article", { name: STEAKHOUSE }).locator("form")).toBeVisible();
+    await app.run(Anvil.setAutomine(false));
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(second.getByRole("status")).toHaveText(/^Depositing 100 USDC/);
+    await app.run(Anvil.mine());
+    await expect(second.getByRole("status")).toHaveText(/^Deposited 100 USDC/);
+    await expect(status(app)).toHaveText(/^Deposited 100 USDC/);
+  });
+
+  for (const [outcome, says] of [
+    ["sped up", "Deposited 100 USDC in Steakhouse USDC"],
+    ["cancelled", "You replaced the transaction in your wallet. Nothing was moved"],
+  ] as const) {
+    test(`follows a transaction the user ${outcome}`, async ({ app }) => {
+      await connect(app, "Plain Wallet");
+      await app.run(Anvil.setAutomine(false));
+      await submit(app, "Deposit", STEAKHOUSE, "100");
+      await app.approve();
+      // The page asks what it carries, to know it again under another hash.
+      const looked = app.page.waitForResponse((response) =>
+        Boolean(response.request().postData()?.includes("eth_getTransactionByHash")),
+      );
+      await app.approve();
+      await looked;
+
+      const { provider, requests } = app.wallets.plain;
+      const [, bob] = await app.run(Eth.accounts());
+      const last = (await app.run(requests)).findLast(
+        ({ method }) => method === "eth_sendTransaction",
+      );
+      const [sent] = last!.params as [object];
+      const nonce = await app.run(Eth.getTransactionCount(bob!, "latest"));
+      await provider.request({
+        method: "eth_sendTransaction",
+        params: [
+          {
+            ...(outcome === "sped up" ? sent : { from: bob, to: bob }),
+            nonce: `0x${nonce.toString(16)}`,
+            maxFeePerGas: "0x174876e800",
+            maxPriorityFeePerGas: "0x2540be400",
+          },
+        ],
+      });
+      while ((await status(app).textContent()) !== says) await app.mine();
+    });
+  }
+
+  test("keeps a batch its wallet cannot tell about, until the user forgets it", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await app.run(Anvil.setAutomine(false));
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
+    // The same account, in the wallet that did not take the batch.
+    const [alice] = await app.run(Eth.accounts());
+    await app.run(app.wallets.plain.setAccounts([alice!]));
+    await app.page.getByRole("button", { name: "Disconnect" }).click();
+    await app.page.getByRole("button", { name: "Plain Wallet" }).click();
+    await app.approve();
+    // A wallet that cannot say is asked for a few blocks.
+    const forget = app.page.getByRole("button", { name: "Forget it" });
+    while (!(await forget.isVisible())) await app.mine();
+    await expect(status(app)).toContainText("This wallet does not know the transaction");
+    await forget.click();
+    await expect(status(app)).toHaveCount(0);
+  });
+
+  test("asks the wallet to come back from another chain", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await app.run(app.wallets.batching.setChain(1));
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await expect(app.page.locator("dialog[data-wallet]")).toContainText("Switch chain");
+    await app.reject();
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was sent");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await app.approve();
+    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+  });
+
+  test("keeps the connection over a reload, and forgets it when asked", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await app.page.reload();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+    await app.page.getByRole("button", { name: "Disconnect" }).click();
+    await expect(app.page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await app.page.reload();
+    await expect(app.page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+  });
+
+  test("shows the position of another account when the wallet changes", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    const [, , carol] = await app.run(Eth.accounts());
+    await app.run(app.wallets.batching.setAccounts([carol!]));
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+    await expect(status(app)).toHaveCount(0);
+  });
+
+  test("says that the network does not answer, and goes on when it does", async ({ app }) => {
+    app.node("busy");
+    await app.page.reload();
+    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
+    app.node("up");
+    await expect(card(app, STEAKHOUSE)).toBeVisible();
+    await expect(app.page.getByRole("alert")).toHaveCount(0);
+  });
+});
