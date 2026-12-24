@@ -23,6 +23,6 @@ const [arrived] = yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(
 - `Fee.estimate` gives the gas, the fee of the L1 and the fee of the operator of a call. `Fee.paid` reads them in a receipt.
 - `OptimismPortal`, `GasPriceOracle` and `MintableErc20` are the contracts underneath.
 
-Chains of the OP Stack hold the contracts this needs. `Chain.OpStack` is the type of a chain with a `sourceId` and an `opStack`, the addresses of its portal and of its bridge. `base`, `optimism` and their test networks are now of that type, which is still a `Chain.Chain`. `unichain` and `unichainSepolia` are new at `@ethect/core/chains`.
+Chains of the OP Stack hold the contracts this needs. `Chain.OpStack` is the type of a chain with a `sourceId` and an `opStack`, the addresses of its portal and of its bridge. `base`, `optimism` and their test networks, `worldchain`, `ink`, `soneium` and `zora` are of that type, which is still a `Chain.Chain`. `unichain` and `unichainSepolia` are new at `@ethect/core/chains`.
 
 A `Receipt` keeps four optional fields that these chains add: `l1Fee`, `operatorFeeScalar`, `operatorFeeConstant` and `daFootprintGasScalar`.

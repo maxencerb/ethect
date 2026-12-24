@@ -185,15 +185,15 @@ takes. `Chain.make` gives one when the fields have both `sourceId` and `opStack`
 import { Address, Chain } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const ink = Chain.make({
-  id: 57_073,
-  name: "Ink",
+const lisk = Chain.make({
+  id: 1135,
+  name: "Lisk",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: ["https://rpc-gel.inkonchain.com"] },
+  rpc: { http: ["https://rpc.api.lisk.com"] },
   sourceId: mainnet.id,
   opStack: {
-    portal: Address.makeUnsafe("0x5d66C1782664115999C47c9fA5cd031f495D3e4F"),
-    l1StandardBridge: Address.makeUnsafe("0x88FF1e5b602916615391F55854588EFcBB7663f0"),
+    portal: Address.makeUnsafe("0x26dB93F8b8b4f7016240af62F7730979d353f9A7"),
+    l1StandardBridge: Address.makeUnsafe("0x2658723Bf70c7667De6B25F99fcce13A16D25d08"),
   },
 });
 ```

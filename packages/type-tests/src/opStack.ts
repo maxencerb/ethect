@@ -1,6 +1,6 @@
 /** Deposits, withdrawals and fees, as an application uses them: from the entry point of their own. */
 import { type Address, Call, Chain, Erc20, Signer, Transport, Tx } from "@ethect/core";
-import { base, mainnet, optimism } from "@ethect/core/chains";
+import { base, ink, mainnet, mantle, optimism } from "@ethect/core/chains";
 import { Deposit, Fee, GasPriceOracle, MintableErc20, Withdrawal } from "@ethect/core/op-stack";
 import { type DateTime, Effect, Schema } from "effect";
 import { expectType, type Same } from "./assert.js";
@@ -30,6 +30,9 @@ expectType<
 
 // @ts-expect-error Ethereum settles on no other chain
 Deposit.ether(mainnet, { to: user, value: 1n });
+// @ts-expect-error Mantle has a token of its own for gas, and no `opStack`
+Deposit.ether(mantle, { to: user, value: 1n });
+expectType<Same<typeof ink, Chain.OpStack>>();
 // @ts-expect-error a call needs its gas: nothing on the L1 can estimate it
 Deposit.ether(base, { to: user, value: 1n, data: "0x12" });
 // @ts-expect-error a token is two addresses, one on each chain

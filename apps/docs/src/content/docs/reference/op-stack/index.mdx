@@ -45,9 +45,9 @@ A send does not: ether sent on the wrong chain is lost.
 ## The chains it takes
 
 A [`Chain.OpStack`](/reference/chain/#opstack) is a chain with the addresses of its portal and
-its bridge. Six chains of [`@ethect/core/chains`](/reference/chains/#the-op-stack) are one:
-`base`, `optimism`, `unichain` and their test networks. Any other chain is refused when the
-program is compiled.
+its bridge. Ten chains of [`@ethect/core/chains`](/reference/chains/#the-op-stack) are one:
+`base`, `optimism`, `unichain` and their test networks, `worldchain`, `ink`, `soneium` and
+`zora`. Any other chain is refused when the program is compiled.
 
 ```ts {10,15-20}
 import { Address, Chain } from "@ethect/core";
@@ -57,19 +57,19 @@ import { Deposit } from "@ethect/core/op-stack";
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 // a chain that is not in the registry
-const ink = Chain.make({
-  id: 57_073,
+const lisk = Chain.make({
+  id: 1135,
   sourceId: mainnet.id,
-  name: "Ink",
+  name: "Lisk",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: ["https://rpc-gel.inkonchain.com"] },
+  rpc: { http: ["https://rpc.api.lisk.com"] },
   // both contracts are on Ethereum
   opStack: {
-    portal: Address.makeUnsafe("0x5d66C1782664115999C47c9fA5cd031f495D3e4F"),
-    l1StandardBridge: Address.makeUnsafe("0x88FF1e5b602916615391F55854588EFcBB7663f0"),
+    portal: Address.makeUnsafe("0x26dB93F8b8b4f7016240af62F7730979d353f9A7"),
+    l1StandardBridge: Address.makeUnsafe("0x2658723Bf70c7667De6B25F99fcce13A16D25d08"),
   },
 });
-const deposit = Deposit.ether(ink, { to: TO, value: 1n });
+const deposit = Deposit.ether(lisk, { to: TO, value: 1n });
 
 // @ts-expect-error Ethereum is no chain of the OP Stack
 Deposit.ether(mainnet, { to: TO, value: 1n });
