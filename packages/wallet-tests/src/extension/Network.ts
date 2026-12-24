@@ -34,6 +34,7 @@ export interface Request {
 export interface Answer {
   readonly status?: number;
   readonly type?: string;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly body: string;
 }
 
@@ -154,7 +155,8 @@ export const serve = (options: {
       const status = answered === undefined ? 404 : (answered.status ?? 200);
       log.push(`${status} ${request.method} ${host}${request.path} ${methodsOf(body)}`);
       const type = answered?.type ?? "application/json";
-      response.writeHead(status, { ...cors, "content-type": type }).end(answered?.body);
+      const headers = { ...cors, ...answered?.headers, "content-type": type };
+      response.writeHead(status, headers).end(answered?.body);
     };
 
     const listening = (server: Server) =>
