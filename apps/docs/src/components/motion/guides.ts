@@ -1846,6 +1846,136 @@ export const guides = {
       },
     ],
   },
+  "guides/no-eth": {
+    question: "How does a person with no ETH pay?",
+    paths: [
+      {
+        label: "With a permit",
+        summary: "The person signs an allowance. The shop sends it, and pays the gas.",
+        demo: {
+          api: "signPayment → collect",
+          moves: [
+            ["Wallet", "permit 100", "Signature", "0x5f…1b"],
+            ["pack", ["permit", "transferFrom"], "Calls", "2"],
+            ["Node", "2 signed", "Payment", "100 USDC"],
+          ],
+        },
+        names: ["Sign", "Build", "Send"],
+        steps: [
+          ["Wallet", "The person signs a permit for the price. It costs nothing.", "Permit.sign"],
+          [
+            "Program",
+            "The server writes both calls, with the price of its own order.",
+            "permit + transferFrom",
+          ],
+          [
+            "Node",
+            "The key of the shop signs both, and its ETH pays for them.",
+            "eth_sendRawTransaction",
+          ],
+        ],
+      },
+      {
+        label: "With a paymaster",
+        summary: "The wallet asks a service of yours to pay for the calls.",
+        demo: {
+          api: "Tx.send(calls, { capabilities })",
+          moves: [
+            ["Wallet", "capabilities", "Paymaster", "true"],
+            ["Wallet", "sendCalls", "Batch", "ID 0x7"],
+            ["Wallet", "status 0x7", "Payment", "Done"],
+          ],
+        },
+        names: ["Check", "Submit", "Wait"],
+        steps: [
+          [
+            "Wallet",
+            "It says that it takes a `paymasterService` on this chain.",
+            "wallet_getCapabilities",
+          ],
+          [
+            "Wallet",
+            "It is given the URL of the service with the calls, and asks it to pay.",
+            "wallet_sendCalls",
+          ],
+          ["Wallet", "It says when the calls are in a block.", "wallet_getCallsStatus"],
+        ],
+      },
+    ],
+  },
+  "guides/send-once": {
+    question: "Why does a second click not pay twice?",
+    paths: [
+      {
+        label: "Two clicks",
+        summary: "One click holds the lock, so the other never reaches the wallet.",
+        demo: {
+          api: "payOnce(order, call)",
+          moves: [
+            ["store", "asked", "Kept", "asked"],
+            ["Wallet", "pay 100", "Hash", "0xa1…7e"],
+            ["test", ["click 2", "lock free"], "Click 2", "Busy", true],
+            ["Node", "0xa1…7e", "Payment", "Paid"],
+          ],
+        },
+        names: ["Keep", "Ask", "Click 2", "Receipt"],
+        steps: [
+          [
+            "Program",
+            "The first click takes the lock, and keeps that the wallet is about to be asked.",
+            '"asked"',
+          ],
+          ["Wallet", "The person signs. The hash is kept as soon as it comes.", "Tx.submit"],
+          ["Program", "The second click finds the lock taken. It asks nobody.", "Busy"],
+          ["Node", "The payment is in a block: the order is kept as paid.", "Tx.wait"],
+        ],
+      },
+      {
+        label: "A reload",
+        summary: "The next visit waits for the hash the last one kept.",
+        demo: {
+          api: "payOnce(order, call)",
+          moves: [
+            ["decode", "storage", "Pending", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Payment", "Paid"],
+            ["store", "paid", "Kept", "paid"],
+          ],
+        },
+        names: ["Restore", "Receipt", "Keep"],
+        steps: [
+          ["Program", "The page finds a pending payment for this order.", "Tx.fromJson"],
+          ["Node", "It waits for its receipt. The wallet is not opened.", "Tx.wait"],
+          ["Program", "Later visits show that the order is paid.", '"paid"'],
+        ],
+      },
+      {
+        label: "No answer",
+        summary: "The wallet was asked, and said nothing. Only the person can tell.",
+        demo: {
+          api: "payOnce(order, call)",
+          moves: [
+            ["Wallet", "pay 100", "Answer", "none", true],
+            ["store", "asked", "Kept", "asked"],
+            ["store", "asked", "Next", "Ask the user"],
+          ],
+        },
+        names: ["Ask", "Give up", "Look"],
+        steps: [
+          ["Wallet", "Its window stays open for two minutes.", "eth_sendTransaction"],
+          [
+            "Program",
+            "The page stops waiting. The window may still be signed, so the mark stays.",
+            "Unsure",
+          ],
+          [
+            "Program",
+            "The person looks in their wallet, and says whether the payment is there.",
+            "Ask the user",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/transaction-button": {
     question: "Why does the deposit button need one click or two?",
     paths: [

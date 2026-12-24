@@ -94,9 +94,11 @@ export const parts = [
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Simulate before sending", slug: "guides/simulation" },
               { label: "When a send fails", slug: "guides/send-errors" },
+              { label: "Send once, never twice", slug: "guides/send-once" },
               // The guide on speeding up or cancelling a transaction goes here, after what else can go
               // wrong.
               { label: "Approve with a signature", slug: "guides/signed-approvals" },
+              { label: "When a user has no ETH", slug: "guides/no-eth" },
               { label: "Send from a Safe", slug: "guides/send-from-a-safe" },
               { label: "Bridge to an L2", slug: "guides/bridge" },
             ],
