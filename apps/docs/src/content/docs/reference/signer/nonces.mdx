@@ -83,6 +83,7 @@ still runs. The transaction may then be on its way. Only this is a refusal:
 | --- | --- |
 | words a client refuses with: no funds, a fee too low, too much gas | a refusal, whatever the code |
 | `-32600`, `-32601`, `-32602`, `-32700`, `-32004` | a refusal: no node read the transaction |
+| `5`, `6`, of [`eth_sendRawTransactionSync`](/reference/tx/broadcast/#the-receipt-in-the-same-request) | a refusal: the transaction was not added to the pool |
 | `-32000`, `-32003`, `-32010`, `3` | a refusal, unless it says "timeout", "timed out", "deadline" or "unavailable" |
 | HTTP 401 and 403 | a refusal: the server passed the request to no node |
 | HTTP 429, too many requests | no node was asked. The same bytes are sent again, for 2 minutes, then the send fails |

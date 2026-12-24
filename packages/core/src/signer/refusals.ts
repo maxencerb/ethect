@@ -234,6 +234,9 @@ const unread: ReadonlySet<number> = new Set([
   codes.InvalidParams,
   codes.MethodNotFound,
   codes.MethodNotSupported,
+  // of `eth_sendRawTransactionSync` (EIP-7966): the node did not add it to its pool
+  codes.TransactionNotReady,
+  codes.NonceGap,
 ]);
 
 /** The codes clients refuse a transaction with. Some give them to a request that took too long too. */
@@ -275,6 +278,7 @@ export const isBusy = (error: Error): boolean => statusOf(error) === 429;
  * a refusal   words that are known, whatever the code
  *             the request never got to the pool: it could not be written, -32700, -32600, -32601,
  *             -32602, -32004, or the server let nothing in: HTTP 401, 403, 429
+ *             5 and 6, the two EIP-7966 has for a transaction that was not added to it
  *             -32000, -32003, -32010, 3, and nothing in the words about time
  *             of a bundler: -32500 to -32508, and -32521
  * no answer   the same four, with "timeout", "timed out", "deadline" or "unavailable"

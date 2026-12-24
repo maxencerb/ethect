@@ -226,6 +226,8 @@ describe("whether an answer says that the transaction was not taken", () => {
     ["there is no such method", said(-32601, "timeout is not a method")],
     ["it has no transaction in it", said(-32602, "no")],
     ["the method is not supported", said(-32004, "no")],
+    ["EIP-7966, of one that is not ready", said(5, "no", `0x${"11".repeat(32)}`)],
+    ["EIP-7966, of one above a gap", said(6, "no", "0x5")],
     ["words that are known, whatever the code", said(-32603, "insufficient funds")],
     [
       "words that are known, in the error of the node",
@@ -255,6 +257,7 @@ describe("whether an answer says that the transaction was not taken", () => {
     ["the first code of gateways", said(-32011, "no backends available for method")],
     ["the last one", said(-32020, "mirror node upstream failure")],
     ["a code nobody knows", said(1, "no")],
+    ["EIP-7966, of one that is in the pool", said(4, "not processed", `0x${"11".repeat(32)}`)],
     [
       "Hardhat, once the transaction is mined",
       said(-32603, "Transaction reverted: invalid signature"),
