@@ -1,22 +1,24 @@
 import { BigDecimal } from "effect";
 import { Address } from "@ethect/core";
 import { show } from "./amounts.ts";
-import type { Shown } from "./page.ts";
+import type { Page } from "./page.ts";
 import type { Account, Holding } from "./portfolio.ts";
+import { priceKey } from "./prices.ts";
 
 const amount = ({ units, decimals }: Holding) =>
-  decimals === undefined ? `${units} units` : show(units, decimals);
+  decimals === undefined ? `${units} units` : show(units, decimals, 4);
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-const valueOf = ({ units, decimals, symbol }: Holding, prices: Shown["prices"]) => {
-  const price = prices?.[symbol];
+const valueOf = (chain: number, holding: Holding, prices: Page["prices"]) => {
+  const { units, decimals } = holding;
+  const price = prices?.[priceKey(chain, holding)];
   if (price === undefined || decimals === undefined) return undefined;
   return BigDecimal.toNumberUnsafe(BigDecimal.make(units, decimals)) * price;
 };
 
-export function App({ typed, shown }: { typed: ReadonlyArray<string>; shown: Shown }) {
-  const { accounts, chains } = shown.portfolio;
+export function App({ page, isOld }: { readonly page: Page; readonly isOld: boolean }) {
+  const { accounts, chains } = page.portfolio;
   return (
     <main>
       <h1>Portfolio</h1>
@@ -25,14 +27,15 @@ export function App({ typed, shown }: { typed: ReadonlyArray<string>; shown: Sho
           name="of"
           aria-label="Addresses or names"
           placeholder="alice.eth, 0x…"
-          defaultValue={typed.join(", ")}
+          defaultValue={page.typed.join(", ")}
         />
         <button>Show</button>
       </form>
       {accounts.length === 0 && (
         <p>Type one or several addresses or ENS names to see what they hold on every chain.</p>
       )}
-      {accounts.length > 0 && !shown.prices && (
+      {isOld && <p role="alert">The server does not answer. These amounts may be old.</p>}
+      {accounts.length > 0 && !page.prices && (
         <p role="alert">Prices cannot be had now. Amounts are shown without their value.</p>
       )}
       {chains.map(
@@ -44,13 +47,13 @@ export function App({ typed, shown }: { typed: ReadonlyArray<string>; shown: Sho
           ),
       )}
       {accounts.map((account) => (
-        <Holdings key={account.typed} account={account} shown={shown} />
+        <Holdings key={account.typed} account={account} page={page} />
       ))}
     </main>
   );
 }
 
-function Holdings({ account, shown }: { account: Account; shown: Shown }) {
+function Holdings({ account, page }: { account: Account; page: Page }) {
   const title = account.name ?? account.typed;
   if (!account.address) {
     return (
@@ -60,10 +63,10 @@ function Holdings({ account, shown }: { account: Account; shown: Shown }) {
       </section>
     );
   }
-  const rows = shown.portfolio.chains.flatMap(({ name, holdings }) =>
+  const rows = page.portfolio.chains.flatMap(({ id, name, holdings }) =>
     holdings
       .filter(({ owner }) => owner === account.address)
-      .map((holding) => ({ holding, chain: name, value: valueOf(holding, shown.prices) })),
+      .map((holding) => ({ holding, chain: name, value: valueOf(id, holding, page.prices) })),
   );
   const total = rows.reduce((sum, { value }) => sum + (value ?? 0), 0);
   return (
@@ -92,7 +95,7 @@ function Holdings({ account, shown }: { account: Account; shown: Shown }) {
               </tr>
             ))}
           </tbody>
-          {shown.prices && (
+          {page.prices && (
             <tfoot>
               <tr>
                 <th colSpan={3}>Total</th>

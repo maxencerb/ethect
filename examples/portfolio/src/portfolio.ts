@@ -90,6 +90,9 @@ const findAccount = (typed: string): Effect.Effect<Account, never, Ens.Ens> =>
       ),
   });
 
+/** How a contract answers that is not what it should be. */
+const ODD = ["AbiError", "RevertReason", "RevertPanic", "RevertUnknown"] as const;
+
 /** One token, for every owner. */
 const readToken = (token: Address.Address, owners: ReadonlyArray<Address.Address>) =>
   Effect.all(
@@ -118,6 +121,8 @@ const readChain = (
 ): Effect.Effect<ChainState, never, Transport.Chains | Call.Reader> => {
   const chain = known.find(({ id }) => id === settings.id);
   const name = chain?.name ?? `Chain ${settings.id}`;
+  const without = (problem: string) =>
+    Effect.succeed({ id: settings.id, name, holdings: [], silent: [], problem });
   return Effect.all(
     {
       ether: Call.all(owners.map((owner) => Call.balance(owner))),
@@ -125,14 +130,7 @@ const readChain = (
       tokens: Effect.forEach(
         settings.tokens,
         (token) =>
-          readToken(token, owners).pipe(
-            Effect.catchTags({
-              AbiError: () => Effect.succeed(short(token)),
-              RevertReason: () => Effect.succeed(short(token)),
-              RevertPanic: () => Effect.succeed(short(token)),
-              RevertUnknown: () => Effect.succeed(short(token)),
-            }),
-          ),
+          readToken(token, owners).pipe(Effect.catchTag(ODD, () => Effect.succeed(short(token)))),
         together,
       ),
     },
@@ -149,18 +147,15 @@ const readChain = (
     })),
     Transport.on(settings.id),
     Effect.timeout(PATIENCE),
-    Effect.catch((error) =>
-      Effect.succeed({
-        id: settings.id,
-        name,
-        holdings: [],
-        silent: [],
-        problem:
-          error._tag === "TransportError" && error.reason._tag === "WrongChain"
-            ? `${name} is not where its node is.`
-            : `${name} does not answer.`,
-      }),
+    // Each by its name: a mistake of this program is not taken for a chain that is away.
+    Effect.catchTag("TransportUnknownChain", () => without(`${name} has no node.`)),
+    Effect.catchReason("TransportError", "WrongChain", () =>
+      without(`${name} is not where its node is.`),
     ),
+    Effect.catchTag(["TransportError", "RpcError", "TimeoutError"], () =>
+      without(`${name} does not answer.`),
+    ),
+    Effect.catchTag(ODD, () => without(`${name} answers what cannot be read.`)),
   );
 };
 

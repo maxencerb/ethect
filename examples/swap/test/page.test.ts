@@ -34,25 +34,25 @@ const swap = async (app: App, amount: string, from: string, to: string) => {
 describe.concurrent("swap", () => {
   test("swaps a token in three prompts, or in one", async ({ app }) => {
     await connect(app, "Plain Wallet");
-    await swap(app, "1000", "USDC", "WETH");
-    for (const asked of ["Send a transaction", "Sign typed data", "Send a transaction"]) {
-      await expect(app.page.locator("dialog[data-wallet]")).toContainText(asked);
+    await swap(app, "1000", "USDC", "ETH");
+    for (const doing of ["Approving USDC", "Allowing the swap of USDC", "Swapping 1,000 USDC"]) {
+      await expect(status(app)).toContainText(doing);
       await app.approve();
     }
-    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ WETH$/);
+    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ ETH$/);
 
     await button(app, "Disconnect").click();
     await connect(app, "Batching Wallet");
-    await swap(app, "1000", "USDC", "WETH");
+    await swap(app, "1000", "USDC", "ETH");
     await app.approve();
-    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ WETH$/);
+    await expect(status(app)).toHaveText(/^Swapped 1,000 USDC for 0\.\d+ ETH$/);
   });
 
   test("says what went wrong, and takes the next try", async ({ app }) => {
     await connect(app, "Plain Wallet");
     await swap(app, "1", "ETH", "USDC");
     await app.reject();
-    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was sent");
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was swapped");
     await button(app, "Swap").click();
     await app.approve();
     await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
@@ -71,6 +71,75 @@ describe.concurrent("swap", () => {
     await app.run(Anvil.setCode(QUOTER, "0x5f5ffd"));
     await fill(app, "1", "ETH", "USDC");
     await expect(button(app, "No pool for this swap")).toBeDisabled();
+  });
+
+  test("swaps once when it is clicked twice", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await fill(app, "1", "ETH", "USDC");
+    await button(app, "Swap").dblclick();
+    await app.approve();
+    await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
+    await expect(app.page.locator("dialog[data-wallet]")).toHaveCount(0);
+    const asked = await app.run(app.wallets.plain.requests);
+    expect(asked.filter(({ method }) => method === "eth_sendTransaction").length).toBe(1);
+  });
+
+  test("says at once that it was clicked", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await fill(app, "1", "ETH", "USDC");
+    await expect(button(app, "Swap")).toBeEnabled();
+    app.node("silent");
+    await button(app, "Swap").click();
+    await expect(status(app)).toHaveText("Checking…");
+    await expect(button(app, "Swapping…")).toBeDisabled();
+  });
+
+  test("asks about a prompt that was open when the page was left", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await swap(app, "1", "ETH", "USDC");
+    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
+    await app.page.reload();
+    await expect(status(app)).toContainText("Your wallet may have sent this");
+    await fill(app, "1", "ETH", "USDC");
+    await expect(button(app, "Look at your wallet first")).toBeDisabled();
+    await button(app, "It is not: start again").click();
+    await button(app, "Swap").click();
+    await app.approve();
+    await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
+  });
+
+  test("asks about a prompt that its wallet left without an answer", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await swap(app, "1", "ETH", "USDC");
+    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
+    // The wallet is gone when its user approves, as an extension that is updated.
+    const wallets = await app.page.evaluate(() => (window as { __wallets?: string }).__wallets);
+    await app.page.route(`${wallets}/**`, (route) => route.abort());
+    await app.approve();
+    await expect(status(app)).toContainText("Your wallet may have sent this");
+  });
+
+  test("keeps what was filled in when a wallet connects", async ({ app }) => {
+    await fill(app, "123", "USDT", "ETH");
+    await app.page.getByLabel("Slippage").selectOption("0.1%");
+    await button(app, "Plain Wallet").click();
+    await app.approve();
+    await expect(button(app, "Swap")).toBeEnabled();
+    await expect(app.page.getByLabel("You pay")).toHaveValue("123");
+    await expect(app.page.getByLabel("Token to pay")).toHaveValue("USDT");
+    await expect(app.page.getByLabel("Slippage")).toHaveValue("10");
+  });
+
+  test.skipIf(fork)("warns of a price that the swap itself moves", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await fill(app, "10", "ETH", "USDC");
+    await expect(button(app, "Swap")).toBeEnabled();
+    await expect(app.page.getByRole("alert")).toHaveCount(0);
+    await fill(app, "1000", "ETH", "USDC");
+    await expect(button(app, "Swap anyway")).toBeEnabled();
+    await expect(app.page.getByRole("alert")).toHaveText(
+      /^This swap moves the price: you get \d+% less/,
+    );
   });
 
   test("shows no price while the node is silent about it", async ({ app }) => {

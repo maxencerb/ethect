@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { Abi, Address, Tx } from "@ethect/core";
+import { Abi, Address, Contract, Erc20, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { deploy, deployToken, Token } from "@ethect/examples-devnet";
-import { PERMIT2, QUOTER, ROUTER, TOKENS, Weth, WETH } from "../src/contracts.ts";
+import { PERMIT2, QUOTER, ROUTER, TOKENS, WETH } from "../src/contracts.ts";
 import * as Permit2 from "./bytecode/Permit2.ts";
 import * as Pool from "./bytecode/Pool.ts";
 import * as Pools from "./bytecode/Pools.ts";
@@ -13,6 +13,9 @@ import * as UniversalRouter from "./bytecode/UniversalRouter.ts";
 /** Where Uniswap keeps its pools on Ethereum. */
 const POOLS = Address.makeUnsafe("0x1F98431c8aD98523631AE4a59f267346ea31F984");
 
+/** Wrapped ether: whoever sends it ether holds as much of it. */
+const Ether = Contract.extend(Erc20, Abi.parse(["function deposit() payable"]));
+
 const addressOf = (symbol: string) => TOKENS.find((token) => token.symbol === symbol)!.address;
 const DAI = addressOf("DAI");
 
@@ -22,8 +25,8 @@ const openPool = (token: Address.Address, decimals: number, fee: number, ether: 
     yield* Tx.send(Abi.fromJson(Pools.abi)(POOLS).create(WETH, token, fee));
     const pool = yield* Abi.fromJson(Pools.abi)(POOLS).getPool(WETH, token, fee);
     const wei = ether * 10n ** 18n;
-    yield* Weth(WETH).deposit().pipe(Tx.value(wei), Tx.send);
-    yield* Tx.send(Weth(WETH).transfer(pool, wei));
+    yield* Ether(WETH).deposit().pipe(Tx.value(wei), Tx.send);
+    yield* Tx.send(Ether(WETH).transfer(pool, wei));
     yield* Tx.send(Token(token).mint(pool, 2000n * ether * 10n ** BigInt(decimals)));
     yield* Tx.send(Abi.fromJson(Pool.abi)(pool).sync(WETH, token));
   });

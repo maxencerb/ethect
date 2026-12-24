@@ -10,7 +10,6 @@ export const USDT = Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831e
 export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
 /** The interest rate model of the markets of Morpho. */
 export const IRM = Address.makeUnsafe("0x870aC11D48B15DB9a138Cf899d20F13F79Ba00BC");
-export const VAULT_BUNDLES = Address.makeUnsafe("0x02912516d49dE997db75B9D7858faAE59209650B");
 
 export const STEAKHOUSE_USDC = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 export const GAUNTLET_USDC = Address.makeUnsafe("0xdd0f28e19C1780eb6396170735D45153D261490d");

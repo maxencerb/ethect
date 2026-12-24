@@ -70,20 +70,63 @@ describe.concurrent("morpho-deposit", () => {
     expect(await prompts(app, "batching")).toEqual(["wallet_sendCalls"]);
   });
 
-  test("signs a permit when it does not, and leaves no allowance", async ({ app }) => {
+  test("approves, then deposits, when it does not, and leaves no allowance", async ({ app }) => {
     await connect(app, "Plain Wallet");
-    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await submit(app, "Deposit", STEAKHOUSE, "1.239999");
     await app.approve();
     await app.approve();
-    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
-    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
-    expect(await prompts(app, "plain")).toEqual(["eth_signTypedData_v4", "eth_sendTransaction"]);
+    await expect(status(app)).toHaveText("Deposited 1.239999 USDC in Steakhouse USDC");
+    expect(await prompts(app, "plain")).toEqual(Array(2).fill("eth_sendTransaction"));
     const [, bob] = await app.run(Eth.accounts());
     const usdc = Erc20(Addresses.USDC);
-    expect(await app.run(usdc.allowance(bob!, Addresses.VAULT_BUNDLES))).toBe(0n);
+    expect(await app.run(usdc.allowance(bob!, Addresses.STEAKHOUSE_USDC))).toBe(0n);
   });
 
-  test("approves USDT, which has no permit, from zero each time", async ({ app }) => {
+  test("says at once that it was clicked, and takes no second click", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    app.node("silent");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await expect(status(app)).toHaveText("Checking…");
+    await card(app, STEAKHOUSE).getByLabel("Amount").fill("100");
+    await expect(
+      card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" }),
+    ).toBeDisabled();
+  });
+
+  test("asks about a prompt that was open when the page was left", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    for (const [answer, says] of [
+      ["It is there", "It counts once it is in a block"],
+      ["It is not: start again", undefined],
+    ] as const) {
+      await submit(app, "Deposit", STEAKHOUSE, "100");
+      await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
+      await app.page.reload();
+      await expect(status(app)).toContainText("Your wallet may have sent this");
+      await card(app, STEAKHOUSE).getByLabel("Amount").fill("100");
+      const button = card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" });
+      await expect(button).toBeDisabled();
+      await app.page.getByRole("button", { name: answer }).click();
+      if (says === undefined) await expect(status(app)).toHaveCount(0);
+      else await expect(status(app)).toContainText(says);
+      await expect(button).toBeEnabled();
+    }
+  });
+
+  test("shows what an account does when the wallet comes back to it", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    const [alice, , carol] = await app.run(Eth.accounts());
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
+    await app.run(app.wallets.batching.setAccounts([carol!]));
+    await expect(status(app)).toHaveCount(0);
+    await app.run(app.wallets.batching.setAccounts([alice!]));
+    await expect(status(app)).toContainText("confirm in your wallet");
+    await app.approve();
+    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+  });
+
+  test("approves USDT from zero each time", async ({ app }) => {
     await connect(app, "Plain Wallet");
     const [, bob] = await app.run(Eth.accounts());
     const usdt = Erc20(Addresses.USDT);
@@ -105,7 +148,7 @@ describe.concurrent("morpho-deposit", () => {
     await submit(app, "Deposit", STEAKHOUSE_USDT, "100");
     await app.approve();
     await app.reject();
-    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was sent");
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was moved");
     await submit(app, "Deposit", STEAKHOUSE_USDT, "100");
     await app.approve(); // the deposit alone
     await expect(status(app)).toHaveText("Deposited 100 USDT in Steakhouse USDT");
@@ -127,6 +170,25 @@ describe.concurrent("morpho-deposit", () => {
     await app.run(Anvil.mine());
     await submit(app, "Withdraw", STEAKHOUSE, "Max");
     await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+    const [alice] = await app.run(Eth.accounts());
+    expect(await app.run(Erc20(Addresses.STEAKHOUSE_USDC).balanceOf(alice!))).toBe(0n);
+  });
+
+  test.skipIf(fork)("withdraws everything, also what was earned since Max", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("100 USDC");
+    const form = card(app, STEAKHOUSE).locator("form");
+    await form.getByRole("button", { name: "Withdraw", exact: true }).click();
+    await form.getByRole("button", { name: "Max" }).click();
+    const earned = 1_000_000n * Devnet.DOLLAR;
+    await app.run(elsewhere(Devnet.Dollar(Addresses.USDC).mint(Addresses.STEAKHOUSE_USDC, earned)));
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("101.92 USDC");
+    await form.locator("> button").click();
+    await app.approve();
+    await expect(status(app)).toHaveText("Withdrew everything from Steakhouse USDC");
     await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
     const [alice] = await app.run(Eth.accounts());
     expect(await app.run(Erc20(Addresses.STEAKHOUSE_USDC).balanceOf(alice!))).toBe(0n);
@@ -184,10 +246,11 @@ describe.concurrent("morpho-deposit", () => {
   ] as const) {
     test(`finds its transaction again after a reload: ${wallet}`, async ({ app }) => {
       await connect(app, name);
-      await app.run(Anvil.setAutomine(false));
       await submit(app, "Deposit", STEAKHOUSE, "100");
+      if (wallet === "plain") await app.approve(); // the approval
+      await expect(status(app)).toContainText("Depositing 100 USDC");
+      await app.run(Anvil.setAutomine(false));
       await app.approve();
-      if (wallet === "plain") await app.approve();
       await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
       await app.page.reload();
       await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
@@ -214,15 +277,40 @@ describe.concurrent("morpho-deposit", () => {
     await expect(status(app)).toHaveText(/^Deposited 100 USDC/);
   });
 
+  test("keeps what two tabs signed at the same time", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    const page = await app.page.context().newPage();
+    await page.goto(app.page.url());
+    const second = { ...app, page };
+    await expect(deposited(second, STEAKHOUSE)).toHaveText("0 USDC");
+    await app.run(Anvil.setAutomine(false));
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await submit(second, "Deposit", STEAKHOUSE, "200");
+    for (const tab of [app, second]) {
+      await tab.page
+        .locator("dialog[data-wallet]")
+        .getByRole("button", { name: "Approve" })
+        .click();
+    }
+    await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
+    await expect(status(second)).toHaveText("Depositing 200 USDC in Steakhouse USDC…");
+    expect(await page.evaluate(() => Object.keys(localStorage).length)).toBe(2);
+    await app.run(Anvil.mine());
+    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+    await expect(status(second)).toHaveText("Deposited 200 USDC in Steakhouse USDC");
+    expect(await page.evaluate(() => Object.keys(localStorage).length)).toBe(0);
+  });
+
   for (const [outcome, says] of [
     ["sped up", "Deposited 100 USDC in Steakhouse USDC"],
     ["cancelled", "You replaced the transaction in your wallet. Nothing was moved"],
   ] as const) {
     test(`follows a transaction the user ${outcome}`, async ({ app }) => {
       await connect(app, "Plain Wallet");
-      await app.run(Anvil.setAutomine(false));
       await submit(app, "Deposit", STEAKHOUSE, "100");
-      await app.approve();
+      await app.approve(); // the approval
+      await expect(status(app)).toContainText("Depositing 100 USDC");
+      await app.run(Anvil.setAutomine(false));
       // The page asks what it carries, to know it again under another hash.
       const looked = app.page.waitForResponse((response) =>
         Boolean(response.request().postData()?.includes("eth_getTransactionByHash")),
@@ -252,7 +340,7 @@ describe.concurrent("morpho-deposit", () => {
     });
   }
 
-  test("keeps a batch its wallet cannot tell about, until the user forgets it", async ({ app }) => {
+  test("keeps a batch its wallet cannot tell about, until the user looked", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await app.run(Anvil.setAutomine(false));
     await submit(app, "Deposit", STEAKHOUSE, "100");
@@ -265,7 +353,7 @@ describe.concurrent("morpho-deposit", () => {
     await app.page.getByRole("button", { name: "Plain Wallet" }).click();
     await app.approve();
     // A wallet that cannot say is asked for a few blocks.
-    const forget = app.page.getByRole("button", { name: "Forget it" });
+    const forget = app.page.getByRole("button", { name: "It is not: start again" });
     while (!(await forget.isVisible())) await app.mine();
     await expect(status(app)).toContainText("This wallet does not know the transaction");
     await forget.click();
@@ -278,7 +366,7 @@ describe.concurrent("morpho-deposit", () => {
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await expect(app.page.locator("dialog[data-wallet]")).toContainText("Switch chain");
     await app.reject();
-    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was sent");
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was moved");
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await app.approve();
     await app.approve();

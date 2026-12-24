@@ -3,6 +3,7 @@ import { Abi, Address, type Hex, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { deploy, deployToken, Local, Token } from "@ethect/examples-devnet";
+import type { Prices } from "../src/prices.ts";
 import { type ChainSettings, known } from "../src/settings.ts";
 import * as NamelessToken from "./bytecode/NamelessToken.ts";
 import * as Names from "./bytecode/Names.ts";
@@ -42,6 +43,16 @@ const furnish = (id: number) =>
     yield* Tx.send(names.set("bob.eth", dnsName("bob.eth"), bob!));
     return [usdc, weth, nameless, paused];
   });
+
+/** Made up, for the chains below: ether and the first two tokens of each. */
+export const fakePrices = (chains: ReadonlyArray<ChainSettings>): Prices =>
+  Object.fromEntries(
+    chains.flatMap(({ id, tokens: [usdc, weth] }) => [
+      [`${id}:ether`, 2000],
+      [`${id}:${usdc}`, 1],
+      [`${id}:${weth}`, 2000],
+    ]),
+  );
 
 /** A node for each chain of the page, with something in it. They stop with the scope. */
 export const startChains = Effect.forEach(

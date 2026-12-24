@@ -115,5 +115,5 @@ button img {
   border-radius: 8px;
 }
 [role="status"] button {
-  margin-left: 0.75rem;
+  margin: 0.5rem 0.75rem 0 0;
 }

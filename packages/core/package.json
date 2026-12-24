@@ -152,7 +152,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp pack",
+    "build": "vp pack --no-report",
     "dev": "vp pack --watch",
     "test": "vp test",
     "check": "vp check",

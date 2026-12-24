@@ -7,10 +7,9 @@ export interface Quote {
   readonly path: Hex.Hex;
   readonly amountIn: bigint;
   readonly amountOut: bigint;
+  /** How much the swap itself moves the price: `0.05` is 5% less than a small swap gives. */
+  readonly impact: number;
 }
-
-/** Whether the two are ether and its wrapped token: one is changed for the other, one for one. */
-export const isWrap = (from: Token, to: Token) => from.address === to.address;
 
 /** The fees a pool of Uniswap may take, in millionths. */
 const FEES = [100, 500, 3000, 10_000];
@@ -29,24 +28,28 @@ const paths = (from: Token, to: Token): ReadonlyArray<Hex.Hex> => {
   ];
 };
 
+const ratio = (a: bigint, b: bigint) => Number(a) / Number(b);
+
 /** The best quote of every path, or `undefined` when no pool takes the amount. */
 export const bestQuote = (from: Token, to: Token, amountIn: bigint) =>
   Effect.gen(function* () {
-    if (isWrap(from, to)) return { path: "0x", amountIn, amountOut: amountIn } satisfies Quote;
     const candidates = paths(from, to);
     // A path without a pool reverts: it is left out, and the others are answered.
     const answers = yield* Call.all(
       candidates.map((path) => Quoter(QUOTER).quoteExactInput(path, amountIn)),
       { mode: "result" },
     );
-    return answers
-      .flatMap((answer, i): ReadonlyArray<Quote> =>
+    const [best] = answers
+      .flatMap((answer, i) =>
         Result.isSuccess(answer) && answer.success.amountOut > 0n
           ? [{ path: candidates[i]!, amountIn, amountOut: answer.success.amountOut }]
           : [],
       )
-      .reduce<Quote | undefined>(
-        (best, quote) => (best && best.amountOut >= quote.amountOut ? best : quote),
-        undefined,
-      );
+      .toSorted((a, b) => (a.amountOut > b.amountOut ? -1 : 1));
+    if (best === undefined) return undefined;
+
+    const little = amountIn < 100n ? amountIn : amountIn / 100n;
+    const { amountOut } = yield* Quoter(QUOTER).quoteExactInput(best.path, little);
+    const [price, asked] = [ratio(amountOut, little), ratio(best.amountOut, amountIn)];
+    return { ...best, impact: 1 - asked / price } satisfies Quote;
   });

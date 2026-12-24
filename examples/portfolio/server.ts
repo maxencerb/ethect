@@ -17,7 +17,7 @@ const port = Number(process.env["PORT"] ?? 3000);
 
 const built = new URL("dist/server/server.js", import.meta.url).href;
 const { makeServer } = (await import(built)) as typeof import("./src/server.tsx");
-const pages = makeServer(settings, `http://localhost:${port}`);
+const pages = makeServer(settings);
 
 const client = new URL("dist/client/", import.meta.url);
 const template = await readFile(new URL("index.html", client), "utf8");
@@ -38,5 +38,8 @@ createServer((request, response) => {
       response.writeHead(answered.status, Object.fromEntries(answered.headers));
       response.end(await answered.bytes());
     })
-    .catch(() => response.writeHead(500).end("The page could not be made."));
+    .catch((error) => {
+      console.error(error);
+      response.writeHead(500).end("The page could not be made.");
+    });
 }).listen(port, () => console.log(`http://localhost:${port}/?of=vitalik.eth`));
