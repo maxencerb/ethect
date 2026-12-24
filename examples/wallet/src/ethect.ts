@@ -30,13 +30,7 @@ const metadata = {
 const Apps = DEV
   ? Wallet.onRelay({ metadata }).pipe(
       Layer.provide(
-        Relay.acrossTabs(
-          Relay.webSocket({
-            url: VITE_RELAY_URL ?? "ws://localhost:8787",
-            // Until `Wallet.pair` says that the relay is away: after 10 seconds it blames the link.
-            requestTimeout: "5 seconds",
-          }),
-        ),
+        Relay.acrossTabs(Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })),
       ),
     )
   : Wallet.layer({ metadata, projectId: VITE_REOWN_PROJECT_ID ?? "" });

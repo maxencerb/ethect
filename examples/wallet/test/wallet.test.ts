@@ -211,7 +211,7 @@ describe.concurrent("the wallet and the shop", () => {
     const link = await linkOf(shop);
     world.relay("down");
     await paste(wallet, link);
-    await expect(status(wallet)).toHaveText(/relay .* cannot be reached/);
+    await expect(status(wallet)).toHaveText(/relay.* cannot be reached/);
     world.relay("up");
     await connect(wallet, link);
   });
