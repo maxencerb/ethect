@@ -2788,11 +2788,11 @@ export const signing = {
         steps: [
           [
             "Service",
-            "After one event-loop turn, find `window.ethereum` still unannounced.",
+            "After one event-loop turn, find `window.ethereum` and no announced wallet.",
             "window.ethereum",
           ],
           ["Program", "Show it as `Browser wallet` with ID `injected`.", "Browser wallet"],
-          ["Wallet", "Announce the same provider object under its own name.", "Named provider"],
+          ["Wallet", "Announce itself, with this provider or another.", "Named provider"],
           [
             "Service",
             "Remove `injected` and publish the named wallet only once.",

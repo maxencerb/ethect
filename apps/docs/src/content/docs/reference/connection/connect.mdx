@@ -126,6 +126,9 @@ for now: a wallet that loads an SDK does it at this point.
   reconnects once.
 - **`reconnect` always ends.** The wallet is waited for up to `reconnectTimeout`, and its
   answer for as long again. What waits for a reconnection, such as a send, cannot hang.
+- **`reconnect` does not wait for `"injected"`.** `window.ethereum` is in the list
+  [while no wallet has announced itself](/reference/wallets/#browser). Where one has, the state is
+  `disconnected` at once, and the user picks their wallet by its name.
 - **`reconnect` does not wait for a list that cannot grow.** The stream of such a list ends
   after its one list, so a wallet that is not in it will never be: the state is `disconnected`
   at once, whatever `reconnectTimeout` is.
@@ -173,6 +176,7 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Request to="program">looks for a wallet with the remembered id among `Wallets`</Request>
     <Case when="the list may still grow">waits for it, up to `reconnectTimeout` (2 s)</Case>
     <Case when="the list cannot grow, and lacks it" gives="`disconnected`, at once" />
+    <Case when='it is `"injected"`, and the list lacks it' gives="`disconnected`, at once" />
     <Case when="then, up to `reconnectTimeout` again for the three together">
       <Request to="program">the wallet's provider</Request>
       <Request to="wallet" method="eth_accounts">no prompt</Request>

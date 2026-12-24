@@ -205,11 +205,6 @@ export const rainbow: Extension = {
     },
   ],
   differs: {
-    discovery: {
-      because:
-        "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
-      facts: { listed: 2 },
-    },
     permissions: {
       because:
         "It cannot be asked what it permits. Given its permission back, it disconnects the page as it should, and answers -32603 all the same.",

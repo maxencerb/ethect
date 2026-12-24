@@ -5,7 +5,7 @@
     "discovery": {
       "name": true,
       "icon": true,
-      "listed": 2
+      "listed": 1
     },
     "connect": {
       "refused": "SignerRejected",
@@ -103,7 +103,6 @@
     }
   },
   "because": {
-    "discovery": "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
     "permissions": "It cannot be asked what it permits. Given its permission back, it disconnects the page as it should, and answers -32603 all the same.",
     "transaction": "It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.",
     "capabilities": "It upgrades an account to a smart account with its first batch.",

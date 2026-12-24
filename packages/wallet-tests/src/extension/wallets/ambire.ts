@@ -72,11 +72,6 @@ export const ambire: Extension = {
     },
   ],
   differs: {
-    discovery: {
-      because:
-        "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
-      facts: { listed: 2 },
-    },
     permissions: {
       because:
         "It names no permission before the app asked for one with `wallet_requestPermissions`.",

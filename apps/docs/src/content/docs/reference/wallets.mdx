@@ -29,7 +29,7 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Wallets.browser`](#browser) | layer | Injected wallets: EIP-6963 announcements, and `window.ethereum` when no wallet announced it. |
+| [`Wallets.browser`](#browser) | layer | Injected wallets: EIP-6963 announcements, or `window.ethereum` when there is none. |
 | [`Wallets.of(wallets)`](#of) | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
 | [`Wallets.all(...sources)`](#all) | layer | Several sources as one list. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
@@ -43,7 +43,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`. It is what a stored connection remembers. |
+| `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`, listed when no wallet announced itself. It is what a stored connection remembers. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
@@ -89,16 +89,20 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 | The page has | The list has |
 | --- | --- |
 | wallets that announce themselves | one wallet each, with `id` its reverse domain name, in the order they announced |
-| `window.ethereum`, which no wallet announced | one more wallet: `id: "injected"`, `name: "Browser wallet"`, no icon |
-| `window.ethereum`, which a wallet announced | that wallet once, under its own name |
+| `window.ethereum`, and no wallet that announces itself | one wallet: `id: "injected"`, `name: "Browser wallet"`, no icon |
+| both | the wallets that announce themselves, and no `"injected"` |
 | no `window`: a server | nothing, for good |
 
 - **The list grows.** A wallet that loads after the page announces itself later:
   [`changes`](#changes) gives the list again.
 - **`"injected"` comes one turn of the event loop after the layer is built.** By then the
   wallets that were there have announced themselves, so a wallet is never shown twice.
-- **`"injected"` goes when its wallet announces itself.** A wallet that later announces the
-  object in `window.ethereum` takes its place, under its own id.
+- **`"injected"` goes when a wallet announces itself**, even a moment later. Rabby, Rainbow and
+  Ambire announce one object and leave another in `window.ethereum`: with both in the list, their
+  users would see one wallet under two names.
+- **A wallet that does not announce itself is hidden beside one that does.** Wallets have announced
+  themselves for years, so few are left. To keep `window.ethereum` in your list whatever else is
+  there, [add it yourself](#windowethereum-beside-the-others).
 - **The same id again replaces the wallet**, in the place it had. An announcement that
   changes nothing is not said again.
 
@@ -133,6 +137,24 @@ const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
 ```
 
 A wallet that two sources know is listed once: the first one is kept.
+
+### window.ethereum beside the others
+
+A source of your own can hold `window.ethereum`, for the users of an old wallet that does not
+announce itself. The users of Rabby, Rainbow and Ambire then see theirs twice.
+
+```ts {7,10}
+import { Effect } from "effect";
+import { type Eip1193, Wallets } from "@ethect/core";
+
+const Injected = (provider: Eip1193.Provider) =>
+  Wallets.of([
+    // The id `browser` gives it too: the wallet is listed once, and a connection to it is found again.
+    { id: "injected", name: "Browser wallet", provider: Effect.succeed(provider) },
+  ]);
+
+const Sources = (provider: Eip1193.Provider) => Wallets.all(Wallets.browser, Injected(provider));
+```
 
 ## get
 
@@ -191,8 +213,8 @@ No request is sent to any wallet: listing wallets asks them nothing.
     <Request to="program">what is not an announcement is left out</Request>
   </Phase>
   <Phase when="one turn of the event loop later">
-    <Case when="`window.ethereum` exists, and no announced wallet has that object as its provider" gives='one more wallet: `{ id: "injected", name: "Browser wallet", provider }`' />
-    <Case when="a wallet later announces that object" gives='`"injected"` is removed' />
+    <Case when="`window.ethereum` exists, and no wallet announced itself" gives='one wallet: `{ id: "injected", name: "Browser wallet", provider }`' />
+    <Case when="a wallet announces itself later" gives='`"injected"` is removed' />
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>

@@ -5,7 +5,7 @@
     "discovery": {
       "name": true,
       "icon": true,
-      "listed": 2
+      "listed": 1
     },
     "connect": {
       "refused": "SignerRejected",
@@ -101,7 +101,6 @@
     }
   },
   "because": {
-    "discovery": "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
     "capabilities": "It has no EIP-5792: the user signs each call.",
     "batch": "It has no EIP-5792: the user signs each call.",
     "atomic": "It has no EIP-5792: the user signs each call.",

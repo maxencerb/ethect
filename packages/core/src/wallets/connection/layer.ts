@@ -14,7 +14,8 @@
  *                           accounts → the accounts. None, or a failure → disconnected
  *
  * reconnect               only while `reconnecting`
- *                         waits for the remembered wallet among `Wallets`, up to `reconnectTimeout`
+ *                         waits for the remembered wallet among `Wallets`, up to `reconnectTimeout`,
+ *                         and one turn for "injected", which announces nothing
  *                         its provider, eth_accounts, eth_chainId: up to `reconnectTimeout` again
  *                           accounts → connected. None, or too late → disconnected
  *
@@ -42,7 +43,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type SignerRejected, SignerError } from "../../signer/errors.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { type Wallet as Listed, Wallets } from "../service.ts";
+import { INJECTED, type Wallet as Listed, Wallets } from "../service.ts";
 import { Connection, noWallet, type Session } from "./service.ts";
 import {
   type Connected,
@@ -202,15 +203,25 @@ export const layer = (
 
       const patience = options.reconnectTimeout ?? "2 seconds";
 
-      /** The remembered wallet, once the page has it: wallets announce themselves one by one. */
+      /**
+       * The remembered wallet, once the page has it: wallets announce themselves one by one.
+       * `window.ethereum` announces nothing. The page has it one turn after it was read, which
+       * was before this, or it has it no more: another wallet took its place.
+       */
       const awaited = (id: string) =>
-        wallets.changes.pipe(
-          Stream.flattenIterable,
-          Stream.filter((wallet) => wallet.id === id),
-          Stream.runHead,
-          Effect.flatMap(Effect.fromOption),
-          Effect.timeout(patience),
-        );
+        id === INJECTED
+          ? Effect.yieldNow.pipe(
+              Effect.andThen(wallets.get),
+              Effect.map(Arr.findFirst((wallet) => wallet.id === id)),
+              Effect.flatMap(Effect.fromOption),
+            )
+          : wallets.changes.pipe(
+              Stream.flattenIterable,
+              Stream.filter((wallet) => wallet.id === id),
+              Stream.runHead,
+              Effect.flatMap(Effect.fromOption),
+              Effect.timeout(patience),
+            );
 
       const confirm = Effect.fnUntraced(
         function* (from: Reconnecting) {

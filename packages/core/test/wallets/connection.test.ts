@@ -16,6 +16,7 @@ import {
   wallet as scripted,
 } from "../signer/wallet/scripted.ts";
 import { announcing, app, EVENTS, interrupted, listed, turn, until, user, watched } from "./app.ts";
+import { extension, page } from "./page.ts";
 
 const carol = `0x${"c4".repeat(20)}` as Address.Address;
 
@@ -553,6 +554,57 @@ describe("Connection.reconnect", () => {
       }).pipe(app({ initial: stored }, source.layer));
     }),
   );
+
+  describe("to the wallet of window.ethereum", () => {
+    const injected = { ...stored, wallet: "injected" };
+
+    it.effect("finds it, asked as soon as the page is there", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("injected", [alice]));
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    // Nothing moves the clock in these: a reconnection that waited would not end.
+    it.effect("is disconnected at once when another wallet has announced itself", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        window.install(extension("io.rabby", "Rabby"));
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    it.effect("is disconnected at once when the page has no wallet any more", () =>
+      Effect.gen(function* () {
+        yield* page;
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, disconnected);
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    it.effect("finds it in a source of the app, beside the wallets that announce themselves", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        const provider = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        window.install(extension("io.rabby", "Rabby"));
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("injected", [alice]));
+        }).pipe(
+          app(
+            { initial: injected },
+            Wallets.all(Wallets.browser, Wallets.of([listed("injected", provider)])),
+          ),
+        );
+      }),
+    );
+  });
 
   it.effect("waits as long as reconnectTimeout says", () =>
     Effect.gen(function* () {

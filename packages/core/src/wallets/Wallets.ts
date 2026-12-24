@@ -15,7 +15,10 @@ export { all, of } from "./sources.ts";
 
 /** A wallet the page can talk to. */
 export interface Wallet {
-  /** Stable across visits: the wallet's reverse domain name, `"injected"` for `window.ethereum`. */
+  /**
+   * Stable across visits: the wallet's reverse domain name, or `"injected"` for `window.ethereum`,
+   * which is listed while no wallet has announced itself.
+   */
   readonly id: string;
   readonly name: string;
   readonly icon?: string;

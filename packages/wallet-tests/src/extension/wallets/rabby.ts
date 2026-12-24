@@ -149,11 +149,6 @@ export const rabby: Extension = {
   nodeOf: () => undefined,
   routes: [route],
   differs: {
-    discovery: {
-      because:
-        "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
-      facts: { listed: 2 },
-    },
     capabilities: {
       because: NO_BATCH,
       facts: { atomic: "unsupported", names: [], everyChain: false },

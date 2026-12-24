@@ -5,7 +5,7 @@
     "discovery": {
       "name": true,
       "icon": true,
-      "listed": 2
+      "listed": 1
     },
     "connect": {
       "refused": "SignerRejected",
@@ -106,7 +106,6 @@
     }
   },
   "because": {
-    "discovery": "The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.",
     "permissions": "It names no permission before the app asked for one with `wallet_requestPermissions`.",
     "transaction": "It runs a transaction first, and does not let the user sign one that would revert.",
     "capabilities": "It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.",

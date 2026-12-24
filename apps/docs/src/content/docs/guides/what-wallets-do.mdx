@@ -72,13 +72,11 @@ are the ones that ran.
 
 ### Rabby Wallet
 
-- **The page finds the wallet.** The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.
 - It has no EIP-5792: the user signs each call.
 - **What the wallet answers, word for word.** It has no method of EIP-5792. A chain it does not know is -32603, with the 4902 inside, and an account it does not hold is -32602.
 
 ### Rainbow
 
-- **The page finds the wallet.** The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.
 - **The app reads its permission, and gives it back.** It cannot be asked what it permits. Given its permission back, it disconnects the page as it should, and answers -32603 all the same.
 - **One transaction: refused, sent from another chain, and one that reverts.** It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.
 - **The app asks what the wallet can do.** It upgrades an account to a smart account with its first batch.
@@ -90,7 +88,6 @@ are the ones that ran.
 
 ### Ambire
 
-- **The page finds the wallet.** The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.
 - **The app reads its permission, and gives it back.** It names no permission before the app asked for one with `wallet_requestPermissions`.
 - **One transaction: refused, sent from another chain, and one that reverts.** It runs a transaction first, and does not let the user sign one that would revert.
 - **The app asks what the wallet can do.** It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.
