@@ -3,11 +3,12 @@
  * nobody is told that nothing was done when it may have been.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Fiber, Latch, Logger, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Latch, Logger, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Envelope from "../../src/protocol/envelope.ts";
 import { RelayError } from "../../src/relay/errors.ts";
+import { alone } from "../../src/relay/locks.ts";
 import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
@@ -50,6 +51,20 @@ const cut = () => {
     }),
   };
   return line;
+};
+
+/** Has a store fail in what it does with some names, from here on. */
+const failing = (
+  store: KeyValueStore.KeyValueStore,
+  method: "get" | "set" | "remove",
+  isOne: (name: string) => boolean,
+) => {
+  const before = store[method] as (...all: ReadonlyArray<string>) => Effect.Effect<unknown>;
+  const broken = new KeyValueStore.KeyValueStoreError({ method, message: "broken" });
+  Object.assign(store, {
+    [method]: (name: string, ...rest: ReadonlyArray<string>) =>
+      Effect.suspend(() => (isOne(name) ? Effect.fail(broken) : before(name, ...rest))),
+  });
 };
 
 /** Real time for the timers and the locks of the platform, which the clock of a test does not move. */
@@ -408,6 +423,56 @@ describe("a request that is out of bounds", () => {
   );
 });
 
+describe("an answer", () => {
+  it.effect("says whether the app gets it: a refusal is one, and what comes too late is none", () =>
+    Effect.gen(function* () {
+      const { app, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      const asked = Effect.gen(function* () {
+        yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+        return yield* Phone.next(wallet.requests);
+      });
+      const one = yield* asked;
+      assert.isTrue(yield* one.answerWith(work));
+      assert.isFalse(yield* one.answerWith(work));
+      const two = yield* asked;
+      const poor = new Wallet.Refusal({ code: -32000, message: "insufficient funds" });
+      assert.isTrue(yield* two.answerWith(Effect.fail(poor)));
+      const three = yield* asked;
+      yield* three.reject;
+      assert.isFalse(yield* three.answerWith(work));
+      const four = yield* asked;
+      yield* TestClock.adjust("15 minutes");
+      assert.isFalse(yield* four.answerWith(work));
+      const five = yield* asked;
+      yield* app.say("wc_sessionDelete", { code: 6000, message: "" });
+      yield* five.over;
+      assert.isFalse(yield* five.answerWith(work));
+      assert.strictEqual(times(), 1);
+    }),
+  );
+
+  it.effect("that is given up before it began leaves the question as it was", () =>
+    Effect.gen(function* () {
+      const { app, store, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      const request = yield* Phone.next(wallet.requests);
+      const [name] = (yield* store.keys).filter((key) => key.includes("/request/"));
+      // another tab is at it
+      const there = yield* Effect.scope.pipe(Effect.flatMap(Scope.fork));
+      yield* Scope.provide(alone(name!), there);
+      const answering = yield* Effect.forkChild(request.answerWith(work));
+      yield* settled;
+      yield* Fiber.interrupt(answering);
+      yield* Scope.close(there, Exit.void);
+      assert.strictEqual(times(), 0);
+      assert.isTrue(yield* request.answerWith(work));
+      assert.strictEqual(yield* asking, "0x01");
+    }),
+  );
+});
+
 describe("a yes that comes late", () => {
   it.effect("does nothing once the time is over: the app may have asked again", () =>
     Effect.gen(function* () {
@@ -710,15 +775,98 @@ describe("a fault of the wallet", () => {
     }),
   );
 
-  it.effect("in what its store reads leaves a no as it is", () =>
+  it.effect("in what its store reads of a session leaves a no as it is, and does nothing", () =>
+    Effect.gen(function* () {
+      for (const says of ["yes", "no"]) {
+        const { app, store, wallet } = yield* Phone.reached();
+        const { times, work } = counted();
+        const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+        const request = yield* Phone.next(wallet.requests);
+        // the request is read, under its lock: nobody did it
+        failing(store, "get", (name) => name.includes("/session/"));
+        yield* says === "yes" ? request.answerWith(work) : request.reject;
+        const { code, message } = yield* Effect.flip(asking);
+        assert.strictEqual(code, says === "yes" ? -32603 : 4001);
+        assert.strictEqual(message.includes("did nothing"), says === "yes");
+        assert.strictEqual(times(), 0);
+      }
+    }),
+  );
+
+  it.effect("in what its store reads of a request says so: another tab may have paid", () =>
+    Effect.gen(function* () {
+      for (const says of ["yes", "no"]) {
+        const { app, close, relay, store, wallet } = yield* Phone.reached();
+        const { times, work } = counted();
+        const theirs = { ...store };
+        const tab = yield* Phone.open(relay, theirs);
+        yield* tab.sessions;
+        const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+        yield* Phone.next(wallet.requests);
+        const there = yield* Phone.next(tab.requests);
+        // the other tab sent it, and is closed before the app was told
+        const [name] = (yield* store.keys).filter((key) => key.includes("/request/"));
+        const paid = { ...JSON.parse((yield* store.get(name!))!), params: null, state: "done" };
+        const answer = `{"id":${paid.id},"jsonrpc":"2.0","result":"0xpaid"}`;
+        yield* close;
+        yield* store.set(name!, JSON.stringify({ ...paid, answer }));
+
+        failing(theirs, "get", (name) => name.includes("/request/"));
+        yield* says === "yes" ? there.answerWith(work) : there.reject;
+        const { code, message } = yield* Effect.flip(asking);
+        assert.strictEqual(code, -32603);
+        assert.include(message, "could not read what it kept of this request");
+        assert.include(message, "Look in the wallet before you ask again");
+        assert.strictEqual(times(), 0);
+
+        // and what the other one kept is still there for the next start
+        yield* settled;
+        assert.include(yield* store.get(name!), "0xpaid");
+      }
+    }),
+  );
+
+  it.effect("in what its store reads as a request comes says so, and shows nothing", () =>
     Effect.gen(function* () {
       const { app, store, wallet } = yield* Phone.reached();
-      const asking = yield* app.ask("personal_sign", sign);
-      const { reject } = yield* Phone.next(wallet.requests);
-      const broken = new KeyValueStore.KeyValueStoreError({ method: "get", message: "broken" });
-      Object.assign(store, { get: () => Effect.fail(broken) });
-      yield* reject;
-      assert.strictEqual((yield* Effect.flip(asking)).code, 4001);
+      const { get } = store;
+      for (const at of [1, 2]) {
+        let read = 0;
+        failing(store, "get", (name) => name.includes("/request/") && ++read === at);
+        const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+        const { code, message } = yield* Effect.flip(asking);
+        assert.strictEqual(code, -32603);
+        assert.include(message, "could not read what it kept of this request");
+        assert.strictEqual(read, at);
+        Object.assign(store, { get });
+      }
+      const waiting = yield* Effect.forkChild(Phone.next(wallet.requests));
+      yield* settled;
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* Fiber.interrupt(waiting);
+    }),
+  );
+
+  it.effect("in what its store wrote is not asked again, though it said that it failed", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, store } = yield* Phone.reached();
+      const { set } = store;
+      const full = new KeyValueStore.KeyValueStoreError({ method: "set", message: "full" });
+      let times = 0;
+      Object.assign(store, {
+        set: (name: string, value: string) =>
+          name.includes("/request/") && ++times === 1
+            ? Effect.andThen(set(name, value), Effect.fail(full))
+            : set(name, value),
+      });
+      const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      assert.include((yield* Effect.flip(asking)).message, "did nothing");
+      yield* close;
+      const again = yield* Phone.open({ ...relay, subscribe: () => Effect.void }, store);
+      const waiting = yield* Effect.forkChild(Phone.next(again.requests));
+      yield* settled;
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* Fiber.interrupt(waiting);
     }),
   );
 
@@ -832,8 +980,8 @@ describe("two tabs of a wallet", () => {
       yield* settled;
       assert.strictEqual(times(), 0);
       yield* Deferred.succeed(gate, undefined);
-      yield* Fiber.join(first);
-      yield* Fiber.join(second);
+      assert.isTrue(yield* Fiber.join(first));
+      assert.isFalse(yield* Fiber.join(second));
       assert.strictEqual(times(), 1);
       assert.strictEqual(yield* asking, "0x01");
     }),

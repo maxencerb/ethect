@@ -161,7 +161,8 @@ export const handle = (
 
 /**
  * Does what a request asks, and tells the app what came of it: after the person said yes. The
- * same as `request.answerWith(handle(request))`.
+ * same as `request.answerWith(handle(request))`, and like it `false` when nobody waited any more, and
+ * nothing was done.
  */
-export const answer = (request: Request): Effect.Effect<void, never, Needs> =>
+export const answer = (request: Request): Effect.Effect<boolean, never, Needs> =>
   request.answerWith(handle(request));

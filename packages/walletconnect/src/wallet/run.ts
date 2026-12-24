@@ -8,14 +8,19 @@
  *
  * nobody waits for an answer any more      the handler is interrupted, and what it shows closes
  * the handler has begun to answer          it goes on to its end, whatever closes meanwhile
+ * that answer fails, and nobody waits      it has 5 seconds to say why, then it is interrupted
  * the handler fails, or breaks             it is logged, and the next one is heard
+ * it ends, and gave no answer              the same: the question still waits
  * ```
  */
-import { Effect, Stream } from "effect";
+import { Effect, Latch, Stream } from "effect";
 import type * as Signer from "@ethect/core/Signer";
 import type * as Transport from "@ethect/core/Transport";
 import { answer } from "./handle.ts";
 import { type Proposal, type Request, Wallet } from "./service.ts";
+
+/** How long a handler has to say why its answer failed, when nobody waits for another one. */
+const SAYING = "5 seconds";
 
 /** Marks that a handler gives its answer, for as long as that does not fail. */
 type Answering = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -27,18 +32,28 @@ const heard = <R>(
   handler: (answering: Answering) => Effect.Effect<unknown, unknown, R>,
 ): Effect.Effect<void, never, R> =>
   Effect.suspend(() => {
-    let answers = false;
+    /** Closed while it gives its answer, and from then on: open again when that failed. */
+    const silent = Latch.makeUnsafe(true);
     const answering: Answering = (work) =>
       Effect.suspend(() => {
-        answers = true;
-        return Effect.onError(work, () => Effect.sync(() => void (answers = false)));
+        silent.closeUnsafe();
+        return Effect.onError(work, () => Effect.sync(() => silent.openUnsafe()));
       });
-    // Its own answer ends the wait as well, and what it does after that is still to be done.
-    const left = Effect.andThen(
-      over,
-      Effect.suspend(() => (answers ? Effect.never : Effect.void)),
+    const ended = Effect.suspend(() =>
+      silent.isOpen()
+        ? Effect.logWarning(
+            `${what} was not answered: its handler ended, and the question still waits`,
+          )
+        : Effect.void,
     );
-    return Effect.raceFirst(handler(answering), left);
+    const left = Effect.gen(function* () {
+      yield* over;
+      if (silent.isOpen()) return;
+      // Its own answer ends the wait as well, and what it does after that is still to be done.
+      yield* silent.await;
+      yield* Effect.sleep(SAYING);
+    });
+    return Effect.raceFirst(Effect.andThen(handler(answering), ended), left);
   }).pipe(
     Effect.asVoid,
     Effect.catchCause((cause) =>

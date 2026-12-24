@@ -46,7 +46,7 @@ const batchOf = Effect.fnUntraced(function* ({ session }: Request, id: string) {
 });
 
 /** What an app is told of calls that are out. */
-const answered = ({ id, pending, whole }: Batch) => ({
+const toldOf = ({ id, pending, whole }: Batch) => ({
   id,
   // An app that has the hashes may ask a node, and would take a part for the whole.
   ...(pending?._tag === "Transactions" && whole
@@ -95,7 +95,7 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
         ),
       );
       yield* batches.set(session, batch);
-      return answered(batch);
+      return toldOf(batch);
     }),
   );
 });

@@ -41,7 +41,7 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {18,26,30,54}
+```ts title="wallet.ts" {18,27,32,57}
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -66,8 +66,10 @@ const onProposal = (proposal: Wallet.Proposal) =>
 const onRequest = (request: Wallet.Request) =>
   Effect.gen(function* () {
     const yes = yield* confirm(request);
+    if (yes !== true) return yield* request.reject;
     // Signs or sends with the signer below, then tells the app.
-    yield* yes === true ? Wallet.answer(request) : request.reject;
+    const isAnswered = yield* Wallet.answer(request);
+    if (!isAnswered) yield* tell("This question was over: nothing was signed here");
   });
 
 const App = Layer.effectDiscard(
@@ -91,12 +93,18 @@ const App = Layer.effectDiscard(
 );
 
 export const runtime = ManagedRuntime.make(App);
-runtime.runFork(Effect.void); // opens the wallet now: apps may have asked while it was closed
+// Opens the wallet now: apps may have asked while it was closed. A key that is no key is said here.
+runtime.runPromise(Effect.void).catch(console.error);
 
 // The text of the code the user scanned, or of the link they tapped.
 export const scanned = (text: string) =>
   runtime.runPromise(Wallet.pair(text).pipe(Effect.catch((error) => tell(error.message))));
 ```
+
+:::caution
+Before real money: show the app, the chain, the account and the most the fee can be. Say in words what `data`
+does. Keep the key out of the page.
+:::
 
 That is a whole wallet. Three rules protect the person who uses it. The code above follows them, so keep
 them when you change it.
@@ -121,7 +129,7 @@ waits for the answer any more.
 | is asked for a signature | runs your `onRequest`. The app waits until `request.expiresAt`, often 15 minutes |
 | says yes | runs `Wallet.answer`, which signs or sends, and tells the app |
 | says no | runs `reject`. The app reads that the user refused |
-| takes too long, or closes the app | the question closes, and nothing is signed |
+| takes too long, or disconnects in the app | the question closes, and nothing is signed |
 | closes the wallet before answering | asks the same question at its next start, if the app still waits |
 
 An app also asks which account and which chain it has. Nobody has to see that: `Wallet.run` answers it at once,
@@ -143,9 +151,10 @@ also while a question is open.
 `request.session.app`. The name and the address of an app are what it says of itself: nobody has checked
 them.
 
-```ts {16,19,22,29,32}
+```ts {16,19,29,44-45}
 import { BigDecimal } from "effect";
 import { Address, type Call } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 const ether = (wei: bigint) => `${BigDecimal.format(BigDecimal.make(wei, 18))} ETH`;
@@ -155,8 +164,7 @@ const describe = ({ data, to, value }: Call.Encoded) => {
   return `Send ${ether(value)} to ${where}${data === "0x" ? "" : `, with ${data}`}`;
 };
 
-// The text to put above the two buttons.
-export const title = ({ ask }: Wallet.Request): string => {
+const what = (ask: Wallet.Ask): string => {
   switch (ask._tag) {
     case "Message":
       return `Sign: ${ask.text ?? ask.message}`;
@@ -165,20 +173,31 @@ export const title = ({ ask }: Wallet.Request): string => {
       return Wallet.visible(`Sign ${primaryType}: ${JSON.stringify({ domain, message }, null, 2)}`);
     }
     case "Transaction": {
-      if (ask.sends) return describe(ask.call);
-      // The app sends it itself, with the fee it set: say the most it costs. A rollup adds its data fee.
-      const { gas, gasPrice, maxFeePerGas = gasPrice } = ask.fields;
-      const most =
-        gas === undefined || maxFeePerGas === undefined
-          ? "with the fee your signer finds"
-          : `for ${ether(ask.call.value + gas * maxFeePerGas)} at most, fee included`;
-      return `Sign, and do not send: ${describe(ask.call)}, ${most}`;
+      const { call, fields, sends } = ask;
+      const { gas, gasPrice, maxFeePerGas = gasPrice } = fields;
+      const isKnown = gas !== undefined && maxFeePerGas !== undefined;
+      return [
+        describe(call),
+        // A rollup adds its data fee to this.
+        isKnown
+          ? `At most ${ether(call.value + gas * maxFeePerGas)}, fee included`
+          : "The fee is not known: your node did not say",
+        ...(sends ? [] : ["The app gets it signed, and sends it itself"]),
+      ].join("\n");
     }
     case "Calls":
-      return ask.calls.map(describe).join("\n");
+      return [...ask.calls.map(describe), "The fee of each is added"].join("\n");
     default:
       return "Answer the app";
   }
+};
+
+// The text to put above the two buttons.
+export const title = ({ ask, chainId, session }: Wallet.Request): string => {
+  const { name, url } = session.app;
+  const chain = [mainnet, base].find(({ id }) => id === chainId)?.name;
+  const account = "from" in ask ? `, from ${Address.checksum(ask.from)}` : "";
+  return `${name} (${url}) asks, on ${chain}${account}:\n${what(ask)}`;
 };
 ```
 
@@ -189,11 +208,75 @@ allow: "Let 0x7099… spend all your USDC".
   as `⟨U+202E⟩`. This is done for `ask.text` and for the name of an app. For the strings of typed data, do it with
   [`Wallet.visible`](/walletconnect/wallet/#visible).
 - **The fee and the nonce are your wallet's.** What an app wrote of them for a transaction you send is not used,
-  and not in `ask`. Otherwise a person could pay a fee nobody showed them, or have a pending transaction
-  replaced.
+  and not in `ask`. Otherwise an app could have a pending transaction replaced. It can still set `gas`, and a
+  large one makes a large fee: that is why `title` says the most.
 - **Some requests never reach your screen.** ethect refuses an account, a chain or a method that is not in the
   session, typed data for another chain, and `eth_sign`, which signs bytes nobody can read.
   [The full list](/walletconnect/wallet/request/#what-an-app-cannot-do).
+
+### The most it can cost
+
+The fee of a transaction is found when it is sent, which is too late to show it. Find it before the question
+instead, and set it in `ask.fields`:
+
+```ts {14,16,18}
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (question: Wallet.Request) => Effect.Effect<boolean>;
+
+const priced = (request: Wallet.Request) =>
+  Effect.gen(function* () {
+    const { ask } = request;
+    if (ask._tag !== "Transaction" || !ask.sends) return request;
+    const { call, fields, from } = ask;
+    // The app may have set `gas`, to any number.
+    const gas = fields.gas ?? (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
+    // Twice the price of now: it still holds if the price goes up meanwhile.
+    const maxFeePerGas = 2n * (yield* Eth.gasPrice());
+    // Your signer uses what is set here, and finds the rest.
+    return { ...request, ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } } };
+  }).pipe(
+    Transport.on(request.chainId),
+    Effect.timeout("5 seconds"),
+    Effect.orElseSucceed(() => request), // `title` says that the fee is not known
+  );
+
+export const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
+  const request = yield* priced(asked);
+  const yes = yield* confirm(request); // shows `title(request)`
+  yield* yes === true ? Wallet.answer(request) : request.reject;
+});
+```
+
+The request that is shown is the one that is answered, so the fee can go no higher than the user read.
+`Calls` have no `fields`: your signer finds the fee of each.
+
+### Say what came of it
+
+`Wallet.answer` gives `true` when the app has its answer, and `false` when nobody waited any more: another tab
+answered, or the time was over. Then nothing was done here.
+
+The answer can also be that the signer failed. To say "Done" only when it was, listen to the work itself:
+
+```ts {7-12}
+import { Effect } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const tell: (text: string) => Effect.Effect<void>;
+
+const answer = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const isAnswered = yield* request.answerWith(
+    Wallet.handle(request).pipe(
+      Effect.tap(() => tell("Done")),
+      Effect.tapError(({ message }) => tell(message)),
+    ),
+  );
+  if (!isAnswered) yield* tell("This question was over: nothing was signed here");
+});
+```
 
 ## Nothing is done twice
 
@@ -206,6 +289,7 @@ writes down that it begins, and only then signs.
 | The wallet closes once it has sent, before the app was told | At the next start: the hash. |
 | The network is away when the answer is ready | The answer, once the network is back. |
 | The relay gives a request a second time | Nothing new: it was answered. |
+| The store cannot be read | "Look in the wallet before you ask again". Nothing is signed: it may have been done before, or in another tab. |
 | The user says yes too late | Nothing, and nothing is signed. The app may have asked again. |
 | Your node does not answer while a transaction is sent | "It may have been sent". Never that the user refused. |
 

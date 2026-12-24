@@ -109,8 +109,8 @@ export type Ask =
       readonly text?: string;
     }
   /**
-   * EIP-712. A field that the types do not declare is not signed, and is not here. Its strings are as
-   * the app wrote them: show them through {@link visible}.
+   * EIP-712. A field that the types do not declare is not signed, and is not here. Its strings and its
+   * numbers are as the app wrote them, `"0x1"` or `"01"` for 1: show them through {@link visible}.
    */
   | {
       readonly _tag: "TypedData";
@@ -161,11 +161,15 @@ export interface Request {
    * not begin again: at its next start the app is told that it may have been done. Of two answers
    * to a request, the first one counts, and the work of the second is not done.
    *
+   * It gives `true` when this is the answer the app gets, a refusal included, and `false` when nobody
+   * waited any more: the time was over, the session ended, or another answer came first. Then the work
+   * is not done.
+   *
    * A defect of the work is logged, and the app is told that it may have been done.
    */
   readonly answerWith: <R>(
     work: Effect.Effect<object | string | number | boolean | null, Refusal, R>,
-  ) => Effect.Effect<void, never, R>;
+  ) => Effect.Effect<boolean, never, R>;
   /** The person said no. */
   readonly reject: Effect.Effect<void>;
   /** Done once nobody waits for an answer: it was given, the session ended, or the time is over. */

@@ -290,6 +290,68 @@ describe("a wallet that runs", () => {
     }),
   );
 
+  it.effect("closes a question whose answer fails once nobody waits, after it said why", () =>
+    Effect.gen(function* () {
+      const { events, open, show } = screens();
+      const gate = yield* Deferred.make<void>();
+      const { app, relay, wallet } = yield* running(
+        {
+          onProposal: ({ approve }) =>
+            approve({ chains: App.chains, accounts: [alice] }).pipe(
+              Effect.catch(({ message }) =>
+                Effect.andThen(
+                  Effect.sync(() => void events.push(message)),
+                  show("again?"),
+                ),
+              ),
+            ),
+        },
+        {
+          relayOf: (relay) => ({
+            ...relay,
+            publish: (message) =>
+              message.tag === 1102 && Deferred.isDoneUnsafe(gate) === false
+                ? Effect.andThen(
+                    Deferred.await(gate),
+                    Effect.fail(new RelayError({ reason: "Unreachable", message: "away" })),
+                  )
+                : relay.publish(message),
+          }),
+        },
+      );
+      const { uri } = yield* Dapp.show(relay);
+      yield* wallet.pair(uri);
+      yield* settled;
+      // its yes is on its way while the time of the code ends, and then it does not get through
+      yield* TestClock.adjust("5 minutes");
+      yield* settled;
+      assert.deepStrictEqual(events, []);
+      yield* Deferred.succeed(gate, undefined);
+      yield* settled;
+      assert.deepStrictEqual(events, ["away", "open again?"]);
+      yield* TestClock.adjust("5 seconds");
+      yield* settled;
+      assert.deepStrictEqual(open, []);
+      // the next app is shown
+      yield* app;
+    }),
+  );
+
+  it.effect("says that a handler ended with no answer, and that the question still waits", () =>
+    Effect.gen(function* () {
+      const { app, logged, wallet } = yield* running({
+        onRequest: (request) => (textOf(request) === "left" ? Effect.void : Wallet.answer(request)),
+      });
+      const one = yield* app;
+      yield* one.ask("personal_sign", message("left"));
+      assert.strictEqual(yield* Effect.flatten(one.ask("personal_sign", message("ok"))), "0x5161");
+      yield* settled;
+      assert.lengthOf(logged, 1);
+      assert.include(logged[0], "personal_sign of Test dapp was not answered");
+      assert.strictEqual(textOf(yield* Phone.next(wallet.requests)), "left");
+    }),
+  );
+
   it.effect("closes its screens when it is stopped, and leaves what waits", () =>
     Effect.gen(function* () {
       const { events, show } = screens();

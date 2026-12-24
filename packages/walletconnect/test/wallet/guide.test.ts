@@ -37,7 +37,9 @@ const open = ({
   const onRequest = (request: Wallet.Request) =>
     Effect.gen(function* () {
       const yes = yield* confirm(request);
-      yield* yes === true ? Wallet.answer(request) : request.reject;
+      if (yes !== true) return yield* request.reject;
+      const isAnswered = yield* Wallet.answer(request);
+      if (!isAnswered) yield* tell("This question was over: nothing was signed here");
     });
 
   const App = Layer.effectDiscard(Effect.forkScoped(Wallet.run({ onProposal, onRequest }))).pipe(
@@ -49,7 +51,7 @@ const open = ({
   );
 
   const runtime = ManagedRuntime.make(App);
-  runtime.runFork(Effect.void);
+  runtime.runPromise(Effect.void).catch(console.error);
 
   const scanned = (text: string) =>
     runtime.runPromise(Wallet.pair(text).pipe(Effect.catch((error) => tell(error.message))));

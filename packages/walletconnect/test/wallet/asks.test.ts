@@ -154,6 +154,66 @@ describe("typed data", () => {
     }
   });
 
+  it("has names that are identifiers, for its fields and for its types", () => {
+    const named = (field: string, type = "A") => ({
+      types: { [type]: [{ name: field, type: "uint256" }] },
+      primaryType: type,
+      domain: {},
+      message: { [field]: 1 },
+    });
+    const wrong = [
+      "",
+      "a b",
+      "a,uint256 b",
+      "a(",
+      "a)",
+      "a\n",
+      "1a",
+      "a-b",
+      "a[]",
+      "\u00e9",
+      `a${String.fromCodePoint(0xfe0f)}`,
+      "a".repeat(257),
+    ];
+    for (const name of wrong) {
+      for (const data of [named(name), named("a", name)]) {
+        assert.strictEqual(codeOf("eth_signTypedData_v4", alice, data), -32602, name);
+      }
+    }
+    // some apps have a colon in the name of a type, and none in that of a field
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, named("a:b")), -32602);
+    const long = "a".repeat(256);
+    for (const data of [
+      named("a", "Exchange:Send"),
+      named("$a_1"),
+      named("_", "$"),
+      named("A9"),
+      named(long, long),
+    ]) {
+      assert.deepStrictEqual(asked("eth_signTypedData_v4", alice, data).data, data);
+    }
+    // a type is a list of fields, also one that nothing uses
+    const { types } = named("a");
+    const data = { ...named("a"), types: { ...types, B: "uint256" } };
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, data), -32602);
+    // the app is told which one
+    const result = read("eth_signTypedData_v4", alice, named("a b"));
+    assert.include(Result.isFailure(result) ? result.failure.message : "", '"a b" is no name');
+  });
+
+  it("declares 64 types at most: whoever signs reads each with those it is made of", () => {
+    const many = (count: number) => ({
+      types: Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [`T${index}`, [{ name: "a", type: "bool" }]]),
+      ),
+      primaryType: "T0",
+      domain: {},
+      message: { a: true },
+    });
+    assert.isUndefined(codeOf("eth_signTypedData_v4", alice, many(64)));
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, many(65)), -32602);
+  });
+
   it("has each field once: of two of one name, both are signed and one is seen", () => {
     const types = {
       A: [
@@ -305,6 +365,10 @@ describe("a transaction", () => {
     const nothing = { to: alice, gas: null, nonce: null, type: null, data: null, value: null };
     assert.deepStrictEqual(asked("eth_sendTransaction", nothing).fields, {});
     assert.strictEqual(asked("eth_sendTransaction", { data: "0x6000" }).call.to, undefined);
+    // the largest there is, and one with zeros before it
+    const most = `0x00${"f".repeat(64)}`;
+    const { value } = asked("eth_sendTransaction", { to: alice, value: most }).call;
+    assert.strictEqual(value, 2n ** 256n - 1n);
   });
 
   it("that cannot be read, or not in one way, is refused", () => {
@@ -318,6 +382,8 @@ describe("a transaction", () => {
       { to: alice, value: "5" },
       { to: alice, value: -5 },
       { to: alice, value: "0xzz" },
+      { to: alice, value: `0x1${"0".repeat(64)}` },
+      { to: alice, value: `0x${"f".repeat(300_000)}` },
       { to: alice, gas: "much" },
       { to: alice, accessList: [{ address: "0x" }] },
       { to: alice, chainId: "0xa" },

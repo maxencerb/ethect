@@ -86,7 +86,7 @@ export const shown = ({ ask }: Wallet.Request): string | undefined => {
 };
 
 export const answer = (request: Wallet.Request) => Wallet.answer(request);
-expectType<Same<ReturnType<typeof answer>, Effect.Effect<void, never, Needs>>>();
+expectType<Same<ReturnType<typeof answer>, Effect.Effect<boolean, never, Needs>>>();
 export const handled = (request: Wallet.Request) => Wallet.handle(request);
 expectType<
   Same<
@@ -97,13 +97,10 @@ expectType<
 
 declare const watch: Effect.Effect<boolean, Wallet.Refusal, Transport.Transport>;
 export const own = (request: Wallet.Request) => request.answerWith(watch);
-expectType<Same<ReturnType<typeof own>, Effect.Effect<void, never, Transport.Transport>>>();
+expectType<Same<ReturnType<typeof own>, Effect.Effect<boolean, never, Transport.Transport>>>();
 export const wrong = (request: Wallet.Request) =>
   // @ts-expect-error an app is told a code and a message: any other failure is turned into one
   request.answerWith(Effect.fail("no"));
-export const twice = (request: Wallet.Request) =>
-  // @ts-expect-error `Wallet.answer` tells the app itself: its work is `Wallet.handle`
-  request.answerWith(Wallet.answer(request));
 export const silent = (request: Wallet.Request) =>
   // @ts-expect-error an app told of nothing would take it for done: `null` says that there is nothing
   request.answerWith(Effect.void);
