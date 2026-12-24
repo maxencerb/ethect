@@ -116,6 +116,23 @@ describe("Transaction.schema", () => {
     }),
   );
 
+  it.effect("a nonce that no number holds is absent, and only for a type it has no name for", () =>
+    Effect.gen(function* () {
+      const strange = { ...base, type: "0x6" };
+      // the greatest a number holds is one, the next is none
+      assert.strictEqual(
+        (yield* decode({ ...strange, nonce: "0x1fffffffffffff" })).nonce,
+        Number.MAX_SAFE_INTEGER,
+      );
+      for (const nonce of ["0x20000000000000", "0xffffffffffffffff"]) {
+        assert.notProperty(yield* decode({ ...strange, nonce }), "nonce");
+        yield* Effect.flip(decode({ ...wire.eip1559, nonce }));
+      }
+      // what is no quantity is the node's mistake, whatever the type
+      yield* Effect.flip(decode({ ...strange, nonce: "one" }));
+    }),
+  );
+
   it.effect(
     "reads what a type it has no name for leaves out as absent, and only for such a type",
     () =>

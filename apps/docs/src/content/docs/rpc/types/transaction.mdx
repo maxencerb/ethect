@@ -194,6 +194,9 @@ const moved = (block: Block.Full): bigint =>
 `to` keeps two meanings apart. `null` is what the node sent, as for a deposit that creates a
 contract. `undefined` is a type that has no single target.
 
+A `nonce` over 2^53 - 1 is absent too: a `number` cannot hold it. No account gets there by
+sending, but a chain may give such a nonce a meaning of its own.
+
 Geth and op-geth write placeholders instead: `to: null` with `input: "0x"` for a frame
 transaction, `to: null` and `nonce: "0x0"` for a `0x7d`.
 
