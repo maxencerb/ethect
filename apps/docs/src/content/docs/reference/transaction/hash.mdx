@@ -49,7 +49,7 @@ The same as a `Result`, for code that is not inside an `Effect`.
 import { Result } from "effect";
 import { type Hash, type Signature, Transaction } from "@ethect/core";
 
-const isIts = (hash: Hash.Hash, transaction: Transaction.Unsigned, signature: Signature.Signature) =>
+const matches = (hash: Hash.Hash, transaction: Transaction.Unsigned, signature: Signature.Signature) =>
   Result.getOrUndefined(Transaction.hashResult(transaction, signature)) === hash;
 ```
 
@@ -59,10 +59,17 @@ const isIts = (hash: Hash.Hash, transaction: Transaction.Unsigned, signature: Si
 
 ## Behavior
 
-- **For bytes you already have, hash them**: [`Hash.keccak256`](/reference/primitives/hash/#keccak256)
-  gives the same, and nothing needs to be read.
 - **It is not what the account signs.** That is the
   [`digest`](/reference/transaction/digest/), which has no signature in it.
+- **For bytes you already have, hash them.** [`Hash.keccak256`](/reference/primitives/hash/#keccak256)
+  gives the same, and nothing needs to be read:
+
+```ts {4}
+import { Effect } from "effect";
+import { Hash, Hex } from "@ethect/core";
+
+const hashOf = (raw: Hex.Hex) => Effect.map(Hex.toBytes(raw), Hash.keccak256);
+```
 
 ## Errors
 

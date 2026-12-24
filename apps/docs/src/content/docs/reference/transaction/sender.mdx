@@ -73,8 +73,15 @@ const senderOf = (raw: Hex.Hex) =>
 
 - **It proves who signed, and nothing more.** The account may have no balance, or have used the
   nonce already. Only a node says whether the transaction can be mined.
-- **Any change to the bytes gives another address**, or a failure. The answer is right for the
-  bytes you pass, so check their fields with [`parse`](/reference/transaction/parse/) too.
+- **The address is right for the fields in these bytes.** Change a field and you get another
+  address, or a failure. Check the fields with [`parse`](/reference/transaction/parse/).
+- **Use the sender and the nonce to tell whether you have seen a transaction.** An account can
+  sign one transaction twice, and get other bytes and another hash.
+- **A signature whose `s` is above half of the order of the curve is refused.** Every signature
+  has such a mirror, which gives the same account and another hash. No chain takes it since
+  Homestead, in 2016 (EIP-2).
+- **A `legacy` transaction without a `chainId` is the exception.** It may be in a block from
+  before that rule, so its sender is given for either `s`.
 
 ## Errors
 
@@ -82,7 +89,7 @@ const senderOf = (raw: Hex.Hex) =>
 | --- | --- | --- |
 | `Transaction.Error` | `"InvalidBytes"` | the bytes are no transaction, or one that is not signed |
 | `Transaction.Error` | `"UnsupportedType"` | its type is none of [the five](/reference/transaction/#types) |
-| `Signature.Error` | | no key gives this signature |
+| `Signature.Error` | | no key gives this signature, or its `s` is one no chain takes |
 
 ## Under the hood
 

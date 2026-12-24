@@ -120,8 +120,8 @@ const result = Eth.call({
   `commitments`, `proofs` and the signatures of `authorizationList` are yours too, and nothing
   in the library builds them. To have the fields filled, signed and sent, use
   [`Tx.send`](/reference/tx/send/).
-- **Numbers.** Wei and gas are `bigint`. `nonce` and `chainId` are `number`. See
-  [values on the wire](/rpc/guides/values/).
+- **Numbers.** Wei and gas are `bigint`. `nonce` and `chainId` are `number`, and `bigint` in an
+  authorization. See [values on the wire](/rpc/guides/values/).
 
 ### A transaction read from a node
 

@@ -2860,7 +2860,7 @@ export const signing = {
             ["decode", "0x02ef…80c0", "Type", "eip1559"],
             ["decode", "48 bytes", "Transaction", "9 items"],
             ["pack", ["chain 1", "nonce 7", "0.01 ETH"], "Transaction", "9 fields"],
-            ["store", "no more items", "Signature", "undefined"],
+            ["test", ["9 items", "12 if signed"], "Signature", "undefined"],
           ],
         },
         names: ["Type", "List", "Fields", "End"],

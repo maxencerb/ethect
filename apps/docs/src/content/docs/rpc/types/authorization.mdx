@@ -44,10 +44,10 @@ const targets = (list: Authorization.List) =>
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `chainId` | `number` | the chain the authorization is for, or `0` for every chain |
-| `nonce` | `number` | the nonce of the account that signed |
+| `chainId` | `bigint` | the chain the authorization is for, or `0n` for every chain |
+| `nonce` | `bigint` | the nonce of the account that signed |
 | `address` | `Address` | the contract whose code the account runs |
-| `yParity` | `number` | the parity bit of the signature, `0` or `1` |
+| `yParity` | `number` | the parity bit of the signature: `0` or `1`, in one that is valid |
 | `r` | `Hex` | the first half of the signature |
 | `s` | `Hex` | the second half of the signature |
 
@@ -57,7 +57,11 @@ const targets = (list: Authorization.List) =>
   the `r`, `s` and `yParity` of a request come from a wallet or from a signer of your own.
 - **`address` is the contract, not the signer.** The account that signed is not a field. It is
   recovered from the signature.
-- **A `chainId` of `0` is valid on every chain.**
+- **A `chainId` of `0n` is valid on every chain.**
+- **Nothing in it is checked by the chain before it is in a block.** A block can hold an
+  authorization for chain 2^255, or one no account signed. The chain passes over it, and the
+  transaction is mined. That is why `chainId` and `nonce` are `bigint` here, and a `number` in a
+  transaction.
 - **`r` and `s` are hex, not numbers.** A node sends them as quantities, so they can be shorter
   than 32 bytes. They are kept as the node sent them.
 - **On the account.** Once the transaction is mined, the code of the account is `0xef0100`
