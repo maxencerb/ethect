@@ -182,7 +182,7 @@ anvil("The account of a key that runs a contract", (it) => {
         assert.deepStrictEqual(
           operations.map(({ factory, eip7702Auth }) => [factory, eip7702Auth !== undefined]),
           [
-            ["0x7702", true],
+            [`0x7702${"00".repeat(18)}`, true],
             [undefined, false],
           ],
         );

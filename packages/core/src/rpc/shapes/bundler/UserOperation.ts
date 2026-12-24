@@ -5,7 +5,7 @@
  * the factory and the paymaster each have fields of their own. Entry point 0.6 takes
  * {@link v06Schema}, where each is one string of bytes. {@link anySchema} is either.
  */
-import { Schema, Struct } from "effect";
+import { Schema, SchemaTransformation, Struct } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
@@ -35,6 +35,23 @@ const shared = {
  */
 export const DELEGATED = "0x7702";
 
+/** The same flag as the 20 bytes that stand where a factory does. */
+export const DELEGATED_BYTES = `${DELEGATED}${"00".repeat(18)}` as const;
+
+/**
+ * A factory, or the flag. The flag is written as 20 bytes, which every bundler takes: Rundler
+ * estimates nothing for the short one. Either is read.
+ */
+const Factory = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.Union([Address.wireSchema, Schema.Literal(DELEGATED)]),
+    SchemaTransformation.transform<string, string>({
+      decode: (value) => (value === DELEGATED_BYTES ? DELEGATED : value),
+      encode: (value) => (value === DELEGATED ? DELEGATED_BYTES : value),
+    }),
+  ),
+);
+
 /**
  * An operation for an entry point from 0.7.
  *
@@ -44,7 +61,7 @@ export const DELEGATED = "0x7702";
  */
 export const schema = Schema.Struct({
   ...shared,
-  factory: nullish(Schema.Union([Address.wireSchema, Schema.Literal(DELEGATED)])),
+  factory: nullish(Factory),
   factoryData: nullish(Hex.schema),
   paymaster: nullish(Address.wireSchema),
   paymasterVerificationGasLimit: nullish(Quantity.schema),

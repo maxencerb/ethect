@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { formatUserOperationRequest } from "viem/account-abstraction";
 import { Address, Eip1193 } from "../../src/index.ts";
-import { BundlerRpc, type Method, PaymasterRpc, type UserOperation } from "../../src/rpc.ts";
+import { BundlerRpc, type Method, PaymasterRpc, UserOperation } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 
 const address = Schema.decodeSync(Address.schema);
@@ -49,7 +49,8 @@ const written = {
   maxFeePerGas: "0x77359400",
   maxPriorityFeePerGas: "0xf4240",
   signature: "0x1234",
-  factory: "0x7702",
+  // as an address, which is what some bundlers read
+  factory: `0x7702${"00".repeat(18)}`,
   factoryData: "0xabcd",
   paymaster: wire(paymaster),
   paymasterData: "0x99",
@@ -72,7 +73,7 @@ const raw = (method: Method.Any, payload: unknown): MockProvider.Handler => ({
 const against = (provider: MockProvider.MockProvider) => Effect.provide(Eip1193.layer(provider));
 
 describe("BundlerRpc", () => {
-  it.effect("writes an operation as viem does", () => {
+  it.effect("writes an operation as viem does, the flag of a delegation apart", () => {
     const provider = MockProvider.make([
       raw(BundlerRpc.sendUserOperation, hash),
       raw(BundlerRpc.estimateUserOperationGas, {
@@ -102,7 +103,10 @@ describe("BundlerRpc", () => {
         { [wire(sender)]: { balance: "0x1" } },
       ]);
 
-      const { eip7702Auth: _, ...expected } = formatUserOperationRequest(operation as never);
+      const { eip7702Auth: _, ...expected } = formatUserOperationRequest({
+        ...operation,
+        factory: written.factory,
+      } as never);
       const { eip7702Auth: __, ...sent } = first!.params[0] as Record<string, unknown>;
       const lower = (value: object) => JSON.parse(JSON.stringify(value).toLowerCase());
       assert.deepStrictEqual(lower(sent), lower(expected));
@@ -182,6 +186,12 @@ describe("BundlerRpc", () => {
       const pending = yield* BundlerRpc.getUserOperationByHash(hash);
       assert.deepStrictEqual(pending?.userOperation, operation);
       assert.isNull(pending?.blockNumber);
+      // the flag of a delegation, as other bundlers write it
+      const short = yield* Schema.decodeUnknownEffect(UserOperation.schema)({
+        ...written,
+        factory: "0x7702",
+      });
+      assert.strictEqual(short.factory, "0x7702");
       assert.deepStrictEqual(yield* BundlerRpc.supportedEntryPoints(), [entryPoint]);
       assert.strictEqual(yield* BundlerRpc.chainId(), 8453);
     }).pipe(against(provider));

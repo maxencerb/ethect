@@ -7,7 +7,7 @@ import { Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { DELEGATED, type V06 } from "../../rpc/shapes/bundler/UserOperation.ts";
+import { DELEGATED, DELEGATED_BYTES, type V06 } from "../../rpc/shapes/bundler/UserOperation.ts";
 import type { Version } from "../EntryPoint.ts";
 import type { Packed, Unsigned, UserOperation } from "../UserOperation.ts";
 
@@ -19,9 +19,6 @@ export const fail = (message: string) => Result.fail(new AbiError({ message }));
 const slice = (hex: Hex.Hex, from: number, to?: number): Hex.Hex =>
   `0x${hex.slice(2 + from * 2, to === undefined ? undefined : 2 + to * 2)}`;
 
-/** `"0x7702"` as the 20 bytes that stand where a factory does. */
-const MARKER = `${DELEGATED}${"00".repeat(18)}` as const;
-
 /** A number of 16 bytes: a gas limit or a fee, as a packed operation holds them. */
 const uint128 = (name: keyof Unsigned, value: bigint): Written<Hex.Hex> =>
   value >= 0n && value < 1n << 128n
@@ -30,13 +27,15 @@ const uint128 = (name: keyof Unsigned, value: bigint): Written<Hex.Hex> =>
 
 /** The factory and its data as one, and `"0x"` for an operation that deploys nothing. */
 const initCodeOf = ({ factory, factoryData = "0x" }: Unsigned): Hex.Hex =>
-  factory === undefined ? "0x" : Hex.concat(factory === DELEGATED ? MARKER : factory, factoryData);
+  factory === undefined
+    ? "0x"
+    : Hex.concat(factory === DELEGATED ? DELEGATED_BYTES : factory, factoryData);
 
 const factoryOf = (initCode: Hex.Hex): Pick<Unsigned, "factory" | "factoryData"> => {
   if (initCode === "0x") return {};
   const factory = slice(initCode, 0, 20);
   return {
-    factory: factory === MARKER ? DELEGATED : (factory as Address.Address),
+    factory: factory === DELEGATED_BYTES ? DELEGATED : (factory as Address.Address),
     factoryData: slice(initCode, 20),
   };
 };
