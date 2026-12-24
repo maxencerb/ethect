@@ -2,7 +2,7 @@
  * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
  * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
  */
-import { Cache, Context, Effect, type Fiber, Predicate, Result } from "effect";
+import { Cache, Context, Effect, Equal, type Fiber, Predicate, Result } from "effect";
 import { type Failed, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { about, read as revertOf } from "../contract/internal/error.ts";
@@ -13,7 +13,8 @@ import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
 import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
-import { cached, keyOf, memoryOf, Pending, type Sink } from "./cache/memory.ts";
+import { cached, isOfNode, keyOf, memoryOf, Pending, type Sink, under } from "./cache/memory.ts";
+import { patienceOf } from "./patience.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -232,21 +233,31 @@ export const plan = (
 
 /**
  * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
- * revert is kept as the node gave it, and decoded here with the reader's own call.
+ * revert is kept as the node gave it, and decoded here with the reader's own call. A read that
+ * failed under the time limit of another reader is asked again under this one's.
  */
 export const run = (
   pending: Pending,
   call: Internal.Any,
 ): Effect.Effect<any, any, Transport.Transport> =>
   Effect.provideService(
-    Effect.mapError(
+    Effect.catch(
       pending.fresh
         ? Cache.refresh(pending.memory.cache, pending.key)
         : Cache.get(pending.memory.cache, pending.key),
       (error) =>
-        (error as Revert.Unknown)?._tag === "RevertUnknown"
-          ? failureOf(call, error as Revert.Unknown)
-          : ofCall(error, call),
+        Effect.withFiber((fiber) => {
+          if ((error as Revert.Unknown)?._tag === "RevertUnknown") {
+            return Effect.fail(failureOf(call, error as Revert.Unknown));
+          }
+          // The failure of a node is not kept, so the next read of the key is a new one. Readers
+          // with the same patience share it: each asking in its turn would make the last one wait
+          // as many times as there are readers.
+          return isOfNode(error) &&
+            !Equal.equals(under.get(error as object), patienceOf(fiber.context))
+            ? run(pending, call)
+            : Effect.fail(ofCall(error, call));
+        }),
     ),
     Pending,
     pending,
