@@ -212,7 +212,11 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
   it.effect("a refusal is a sentence, and the state is as it was", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: () => Effect.succeed(false),
+      });
       yield* Effect.gen(function* () {
         assert.strictEqual(yield* onPick(wallet.wallet), "You refused the connection");
         assert.deepStrictEqual(yield* program, { status: "disconnected" });
@@ -289,7 +293,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const refusing = yield* TestWallet.make({
         accounts: [bob],
-        approve: ({ method }) => method !== "eth_sendTransaction",
+        approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
       });
       yield* Effect.gen(function* () {
         const pending = yield* pay(wallet.wallet, bob, 1n);

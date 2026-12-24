@@ -186,7 +186,7 @@ where your code meets the outside.
 | --- | --- |
 | a script | with `Effect.runPromise`, once, at the end of the file |
 | an app that runs effects from event handlers | on a `ManagedRuntime` built once: see [the setup of the wallet picker](/guides/wallet-selection/#the-setup) |
-| a server | with `Effect.runPromise` in each handler: see [Render on the server](/guides/ssr/#reading-on-the-server) |
+| a server | on a `ManagedRuntime` built once, with what belongs to a visitor provided for each request: see [Render on the server](/guides/ssr/#reading-on-the-server) |
 | a test | with `it.effect` of `@effect/vitest`: see [Testing](/guides/testing/) |
 
 A layer is built where it is provided. Provide the transport once, around the whole program:

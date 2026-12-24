@@ -1,6 +1,6 @@
 ---
 title: Transport.chains
-description: Every chain of an app, as a list, each with its node, and the reader that batches. Transport.on says which chain a part of a program is on. Transport.bareChains gives the chains alone.
+description: Every chain of an app, as a list, each with its node, and the reader that batches. Transport.on says which chain a part of a program is on. Transport.bareChains gives the chains alone, and Transport.fromChains the node of one of them for a layer.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -8,7 +8,8 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 Every chain of an app, each with its node, and the [reader](/reference/call/reader/) that
 batches. [`Transport.on`](#on) says which chain a part of a program is on, and
 [`Transport.chainId`](#chainid) gives the chain of the transport in context.
-[`Transport.bareChains`](#barechains) gives the chains alone.
+[`Transport.bareChains`](#barechains) gives the chains alone, and
+[`Transport.fromChains`](#fromchains) the node of one of them, for a layer.
 
 ## Usage
 
@@ -271,6 +272,50 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 | --- | --- | --- |
 | `chain` | `Chain.Any \| number` | The chain, alone or with a transport, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
 
+## fromChains
+
+`Transport.on` puts an effect or a stream on a chain. `Transport.fromChains(chain)` does it for a
+layer that takes a transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of
+an app are on mainnet: when the app reads mainnet too, both use one node.
+
+```ts {8-11}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Call, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Ens.layer().pipe(
+  // the names, on the mainnet of the list below
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(
+    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const profile = (user: Address.Address) =>
+  Effect.all(
+    {
+      name: Ens.name(user), // these two leave as one eth_call
+      onMainnet: Call.balance(user).pipe(Transport.on(mainnet)),
+      onBase: Call.balance(user).pipe(Transport.on(base)),
+    },
+    { concurrency: "unbounded" },
+  ).pipe(Effect.provide(App));
+```
+
+- **Returns:** `Layer<Transport.Transport, Transport.UnknownChain, Transport.Chains>`. It is the
+  same transport that `Transport.on` gives: built once, with one HTTP client.
+- **Its type does not have [`Subscriptions`](/reference/transport/#subscriptions)**: whether a chain
+  can push is not known from its id. `Block.watch` finds them when it can, and polls when it cannot.
+- **Kept in a constant, it is one layer.** Effect builds a layer once in a build: one
+  `fromChains(1)` given to two `Transport.chains` in one build has the list that was built first.
+  Write the call at each place.
+- **`chain`** is a `Chain.Any | number`, as for [`Transport.on`](#on): only the id is read.
+- **It fails the layer** with [`TransportUnknownChain`](#unknownchain) when the chain is not in the
+  list, or when nothing reaches it. No request is made when the layer is built.
+
 ## chainId
 
 - **Type:** `Effect<number, Transport.Error, Transport>`
@@ -348,11 +393,11 @@ their types, it never throws.
 
 | Error | From | When |
 | --- | --- | --- |
-| `TransportUnknownChain` | `Transport.on` | the chain is not in the list, or it has nothing to reach it |
+| `TransportUnknownChain` | `Transport.on`, `Transport.fromChains` | the chain is not in the list, or nothing reaches it |
 | `TransportError`, reason `WrongChain` | every request on a chain | its node is on another chain. The reason has both ids |
 | `RpcError`, `TransportError` | `Transport.chainId` | a transport provided without a chain could not say its chain |
 
-Building the layer does not fail: a node that is away shows when it is used.
+Building `Transport.chains` does not fail: a node that is away shows when it is used.
 
 ## Under the hood
 
@@ -361,7 +406,7 @@ Building the layer does not fail: a node that is away shows when it is used.
 Only the `Transport` of the chain is asked.
 
 <Requests>
-  <Phase when="`Transport.on(base)`, the first time anything is on that chain">
+  <Phase when="`Transport.on(base)`, the first time anything is on that chain, or a layer over `Transport.fromChains(base)`">
     <Request to="program">the transport of Base is built: the one it was piped into, or HTTP at its public URL</Request>
   </Phase>
   <Phase when="the first request on that chain">

@@ -112,10 +112,11 @@ export const user = (...refused: ReadonlyArray<string>) => {
     prompts,
     /** From now on the user says yes to everything. */
     relent: () => void (refusing = []),
-    approve: ({ method }: { readonly method: string }) => {
-      prompts.push(method);
-      return !refusing.includes(method);
-    },
+    approve: ({ method }: { readonly method: string }) =>
+      Effect.sync(() => {
+        prompts.push(method);
+        return !refusing.includes(method);
+      }),
   };
 };
 

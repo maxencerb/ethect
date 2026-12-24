@@ -54,6 +54,29 @@ const profile = (user: Address.Address) =>
   }).pipe(Effect.provide(App));
 ```
 
+### On a node your app already has
+
+An app that reads mainnet has a node there. [`Transport.fromChains`](/reference/transport/chains/#fromchains)
+gives it to the names: one node, one URL, and a lookup leaves with the reads of mainnet made at the
+same time. Building it asks no node. It fails with `TransportUnknownChain` when mainnet is not in the
+list.
+
+```ts {8}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Ens.layer().pipe(
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(
+    Transport.chains([mainnet.pipe(Transport.http("https://rpc.example.com")), base]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
 ### A node whose URL holds a key
 
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
@@ -143,8 +166,9 @@ A layer that provides [the service](/reference/ens/#the-service). It needs a
 [`Transport`](/reference/transport/), which becomes the transport of the names, a
 [`Call.Reader`](/reference/call/reader/), which reads them, and Effect's `HttpClient`, which
 the gateways of offchain names and the metadata of NFT avatars are asked with.
-[`Transport.layer`](/reference/transport/layer/) gives the first two. It cannot fail to be
-built.
+[`Transport.layer`](/reference/transport/layer/) gives the first two, and so does
+[`Transport.fromChains`](/reference/transport/chains/#fromchains) beside `Transport.chains`. `Ens.layer`
+itself cannot fail to be built.
 
 ## Parameters
 
@@ -185,7 +209,6 @@ named by the name's resolver.
   app's reads: none of them reaches the reads of ENS.
 - **A lookup goes past the cache.** Each one asks the node: no
   [rule](/reference/call/caching/) or memory of your program keeps what ENS reads.
-
 - **The default resolver was created at block 23,085,558.** On another chain there is no
   contract at its address: a lookup then fails with an `EnsError` that says so.
 

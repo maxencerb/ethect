@@ -76,7 +76,7 @@ const polled = <E, R>(
  */
 const heads = Stream.unwrap(
   Effect.gen(function* () {
-    const pushes = yield* Effect.serviceOption(Subscriptions);
+    const pushes = yield* Pushed.pusher;
     const every = yield* Interval;
     /** How often a block comes, where the transport was given for a chain that says it. */
     const blockTime = chainOf(yield* Transport)?.blockTime;

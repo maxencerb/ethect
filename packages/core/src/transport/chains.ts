@@ -4,7 +4,7 @@ import type * as Chain from "../chain/Chain.ts";
 import { reader as batched } from "../call/batching/reader.ts";
 import { complete } from "../call/complete.ts";
 import { Reader } from "../call/Reader.ts";
-import { register } from "../internal/chain.ts";
+import { register, silence } from "../internal/chain.ts";
 import { checked } from "./checked.ts";
 import { closedOf } from "./closed.ts";
 import { type Connected, isConnected, nameOf, nowhere } from "./connector.ts";
@@ -96,7 +96,10 @@ const onChain = (
       const provided = Context.make(Transport, service);
       const pusher = Context.getOption(context as Context.Context<never>, Subscriptions);
       return Option.match(pusher, {
-        onNone: () => provided,
+        onNone: () => {
+          silence(service);
+          return provided;
+        },
         onSome: (subscriptions) =>
           Context.add(
             provided,
@@ -175,7 +178,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Con
       /** The transport of a chain that is used after the layer was released: it says so. */
       const over = (chain: Chain.Any) =>
         Context.make(Transport, { request: () => Effect.fail(closedOf(chain)) });
-      const given = [...byId.keys()].join(", ");
+      const given = byId.size === 0 ? "no chain" : [...byId.keys()].join(", ");
       return Chains.of({
         get: (chainId) =>
           byId.has(chainId)
@@ -193,6 +196,22 @@ export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Con
       });
     }),
   ) as Layer.Layer<Chains, never, Needs<Entries[number]>>;
+
+/**
+ * Layer: the node of one chain of `Transport.chains`, for a layer that takes a transport, as
+ * `Ens.layer` does. It is the transport the rest of the program has on that chain: one node,
+ * one HTTP client, and reads that leave together. The chain is said by itself or by its id, as
+ * for `Transport.on`.
+ *
+ * No request is made when the layer is built. A chain that is not in the list fails it with
+ * `TransportUnknownChain`.
+ */
+export const fromChains = (
+  chain: Chain.Any | number,
+): Layer.Layer<Transport, TransportUnknownChain, Chains> =>
+  Layer.effectContext(
+    Chains.use((chains) => chains.get(typeof chain === "number" ? chain : chain.id)),
+  );
 
 // Declared in the file of their module, `Transport`.
 export type { Needs, On, Provides } from "./Transport.ts";

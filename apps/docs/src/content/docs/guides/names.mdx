@@ -93,6 +93,9 @@ export const profile = (user: Address.Address) =>
   }).pipe(Effect.provide(App));
 ```
 
+- **An app that reads mainnet too shares its node with the names**: give them
+  [`Transport.fromChains(mainnet)`](/reference/transport/chains/#fromchains) in place of
+  `Transport.layer(mainnet)`. A lookup and a read of mainnet then leave as one request.
 - **Nothing you do to your program changes where the names are read.** Not the transport
   around the call, not [`Transport.on`](/guides/multi-chain/).
 - **`Ens.name` is checked to point back.** Anyone can claim any name for their account. The

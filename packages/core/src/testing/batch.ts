@@ -98,6 +98,13 @@ export const gasOf = (
     (estimate) => added(estimate, blockGas),
   );
 
+/** An account with `Batch.sol`'s code, as it is written down: see {@link Batches.placed}. */
+export interface Lent {
+  readonly account: Address.Address;
+  readonly own: Hex.Hex;
+  readonly pending: ReadonlyArray<Hash.Hash>;
+}
+
 /** An account that has `Batch.sol`'s code for now, and the batches that still need it there. */
 interface Placed {
   readonly transport: Transport["Service"];
@@ -107,6 +114,8 @@ interface Placed {
   readonly pending: Set<Hash.Hash>;
   /** Kept there until the scope closes: the account is a contract. */
   held: boolean;
+  /** From the memory of a wallet: the node may have been restarted since, and have none of it. */
+  readonly remembered?: boolean;
 }
 
 /** Sends batches, and puts back the code of the accounts that sent them. */
@@ -129,29 +138,60 @@ export interface Batches {
   readonly settle: Effect.Effect<void, Error>;
   /** Makes an account of the transport in context a contract, which runs batches, until the scope closes. */
   readonly hold: (account: Address.Address) => Effect.Effect<void, Error, Transport>;
+  /** The accounts that have `Batch.sol`'s code now, with the code to put back. */
+  readonly placed: Effect.Effect<ReadonlyArray<Lent>>;
 }
 
 /**
  * Batches that leave no account changed: when the scope closes, every account
  * that still has `Batch.sol`'s code gets its own back.
  */
-export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(function* () {
+export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.suspend(() => over([]));
+
+/** The same, over accounts of the node in context that `Batches.placed` said have the code. */
+export const resume = (
+  lent: ReadonlyArray<Lent>,
+): Effect.Effect<Batches, never, Scope.Scope | Transport> =>
+  Transport.use((transport) =>
+    over(
+      lent.map((entry) => ({
+        ...entry,
+        transport,
+        pending: new Set(entry.pending),
+        held: false,
+        remembered: true,
+      })),
+    ),
+  );
+
+const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
   // One change of code at a time: a second batch must not take the first one's code for the account's own.
   const lock = yield* Semaphore.make(1);
-  const placed = new Set<Placed>();
+  const placed = new Set<Placed>(found);
 
   const restore = (entry: Placed) =>
-    ask(setCode(entry.account, entry.own)).pipe(
-      Effect.provideService(Transport, entry.transport),
-      Effect.andThen(Effect.sync(() => void placed.delete(entry))),
-    );
+    Effect.gen(function* () {
+      const there = !entry.remembered || (yield* ask(getCode(entry.account, "latest"))) === runtime;
+      if (there) yield* ask(setCode(entry.account, entry.own));
+      placed.delete(entry);
+    }).pipe(Effect.provideService(Transport, entry.transport));
 
   const place = (transport: Transport["Service"], account: Address.Address) =>
     Effect.gen(function* () {
-      const own = yield* ask(getCode(account, "latest"));
-      yield* ask(setCode(account, runtime));
+      const code = yield* ask(getCode(account, "latest"));
+      // Left there by a wallet that is gone, such as one of a page that was closed: no code of its own.
+      const own = code === runtime ? "0x" : code;
+      // Written down before the node is asked: whoever is stopped meanwhile knows what to put back.
       const entry: Placed = { transport, account, own, pending: new Set(), held: false };
       placed.add(entry);
+      yield* ask(setCode(account, runtime)).pipe(
+        Effect.tapError(() =>
+          Effect.ensuring(
+            Effect.ignore(restore(entry)),
+            Effect.sync(() => placed.delete(entry)),
+          ),
+        ),
+      );
       return entry;
     });
 
@@ -232,5 +272,8 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
   yield* Effect.addFinalizer(() =>
     Effect.forEach([...placed], (entry) => Effect.ignore(restore(entry)), { discard: true }),
   );
-  return { send, settle, hold };
+  const lent = Effect.sync(() =>
+    [...placed].map(({ account, own, pending }) => ({ account, own, pending: [...pending] })),
+  );
+  return { send, settle, hold, placed: lent } satisfies Batches;
 });

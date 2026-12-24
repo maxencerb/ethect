@@ -53,6 +53,8 @@ export interface Options {
    * that offers no fee, and the fee offered in one that does.
    */
   readonly fee?: "zeroed" | "echoed";
+  /** What every account holds. By default nobody can be asked for. */
+  readonly balance?: bigint;
   /** What the contracts answer. By default, the last word of the calldata. */
   readonly contract?: (call: Asked) => Answer;
   /** Runs before every request is answered: where a test holds a request, or fails it. */
@@ -71,6 +73,7 @@ const selectors = {
   getCurrentBlockTimestamp: toFunctionSelector("getCurrentBlockTimestamp()"),
   getBasefee: toFunctionSelector("getBasefee()"),
   getBlockHash: toFunctionSelector("getBlockHash(uint256)"),
+  getEthBalance: toFunctionSelector("getEthBalance(address)"),
   arbChainID: toFunctionSelector("arbChainID()"),
   arbBlockNumber: toFunctionSelector("arbBlockNumber()"),
   arbBlockHash: toFunctionSelector("arbBlockHash(uint256)"),
@@ -134,6 +137,9 @@ export const make = (options: Options = {}) => {
     if (data.startsWith(selectors.getBlockHash)) {
       const kept = arbos ? undefined : hashOf(BigInt(`0x${data.slice(10)}`), block, 256);
       return kept ?? word(0);
+    }
+    if (data.startsWith(selectors.getEthBalance) && options.balance !== undefined) {
+      return word(options.balance);
     }
     return reverted;
   };
@@ -216,6 +222,9 @@ export const make = (options: Options = {}) => {
     // the only code this node is asked for is the one of ArbSys
     if (method === "eth_getCode") {
       return String(given[0]).toLowerCase() === ARBSYS && options.arbos ? "0xfe" : "0x";
+    }
+    if (method === "eth_getBalance" && options.balance !== undefined) {
+      return `0x${options.balance.toString(16)}`;
     }
     const answer = chain.answer(method, given);
     const header = method.startsWith("eth_getBlockBy") && answer !== null;

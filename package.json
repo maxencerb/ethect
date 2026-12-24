@@ -55,6 +55,7 @@
     "@signinwithethereum/siwe": "^4.2.2",
     "@types/node": "^26.6.11",
     "effect": "^4.2.1",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "viem": "^2.58.8",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",

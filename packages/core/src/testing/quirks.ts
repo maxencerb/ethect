@@ -32,8 +32,10 @@ export interface Wallet {
   readonly standing: (
     hash: Hash.Hash,
   ) => Effect.Effect<Receipt.Receipt | "pending" | "dropped", Failure>;
-  /** Has `wallet_getCallsStatus` know a transaction as a batch, whose id is its hash. */
-  readonly follow: (hash: Hash.Hash) => Effect.Effect<void, Failure>;
+  /** Has `wallet_getCallsStatus` know a transaction of an account as a batch, whose id is its hash. */
+  readonly follow: (hash: Hash.Hash, from: Address.Address) => Effect.Effect<void, Failure>;
+  /** The batches it sent, by the hash of their transaction: those of before a reload are there. */
+  readonly ops: Map<string, { readonly from: Address.Address; readonly chainId: number }>;
   /** What a wallet that answers as EIP-5792 writes it answers. */
   readonly standard: (method: string, params: unknown) => Effect.Effect<unknown, unknown>;
 }
@@ -83,7 +85,7 @@ const without = (code: number, message: (method: string) => string) =>
  */
 const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   /** What its activity keeps of a batch, by the hash of its transaction. */
-  const ops = new Map<string, { readonly from: Address.Address; readonly chainId: number }>();
+  const ops = wallet.ops;
   /** Its answer when it finds nothing: the same for every id it cannot read. */
   const invalid = refusal(-32602, "invalid identifier passed");
 
@@ -328,10 +330,10 @@ const safe = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
         Effect.gen(function* () {
           const { to, data, value } = sendCallsOf(params);
           // Its owners decide the rest: a nonce, or fees, are not read.
-          const from = wallet.accounts()[0];
+          const from = wallet.accounts()[0]!;
           const sent = yield* wallet.standard("eth_sendTransaction", [{ from, to, data, value }]);
           const hash = sent as Hash.Hash;
-          yield* wallet.follow(hash);
+          yield* wallet.follow(hash, from);
           return propose(from, hash, 1);
         }),
     },

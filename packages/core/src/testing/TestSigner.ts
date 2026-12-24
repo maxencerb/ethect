@@ -29,12 +29,28 @@ export interface Options {
   readonly atomic?: "supported" | "ready" | "unsupported";
   /** Whether it says it signs without asking anyone, as a local key does. Default `false`. */
   readonly unattended?: boolean;
-  /** The accounts it holds, which the node must have unlocked. Default: the ten of anvil. */
+  /** The accounts it holds, which the node must have unlocked. Default: `TestSigner.accounts`. */
   readonly accounts?: ReadonlyArray<Address.Address>;
 }
 
-/** The accounts anvil starts with, unlocked: those of its published test mnemonic. */
-const anvilAccounts = [
+type Account = Address.Address;
+
+/**
+ * List: the ten accounts anvil starts with, unlocked and with 10,000 ether each. They are those
+ * of its published test mnemonic: `const [alice, bob] = TestSigner.accounts`.
+ */
+export const accounts: readonly [
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+] = [
   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
   "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
   "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
@@ -45,7 +61,7 @@ const anvilAccounts = [
   "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
   "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
   "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
-] as ReadonlyArray<Hex.Hex> as ReadonlyArray<Address.Address>;
+] satisfies ReadonlyArray<Hex.Hex> as never;
 
 /** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
 const KIND = "batch";
@@ -89,7 +105,7 @@ const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
 
 const service = (
-  { atomic = "unsupported", unattended = false, accounts = anvilAccounts }: Options,
+  { atomic = "unsupported", unattended = false, accounts: given = accounts }: Options,
   batches: Batch.Batches,
 ): Both => {
   /** One call as its own transaction: its hash. */
@@ -156,7 +172,7 @@ const service = (
       return handle;
     }).pipe(Effect.mapError(explained));
 
-  const held = Effect.succeed(accounts);
+  const held = Effect.succeed(given);
   return {
     signer: {
       accounts: held,

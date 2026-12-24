@@ -2,13 +2,24 @@
  * What the watchers of a node that pushes have in common: how a subscription of a kind is
  * taken on each connection, and what happens when the node does not push or a connection goes.
  */
-import { Data, Effect, Stream } from "effect";
+import { Data, Effect, Option, Stream } from "effect";
 import type * as Subscription from "../rpc/Subscription.ts";
 import { isGone, isRateLimited } from "../transport/failures.ts";
 import { hereOf, onceHere } from "../transport/here.ts";
-import type { Error, Subscriptions } from "../transport/service.ts";
+import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { ask } from "./ask.ts";
+import { pushesNothing } from "./chain.ts";
 import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
+
+/**
+ * What the transport in context pushes with. A layer only adds to what is around it, so one
+ * whose node cannot push leaves the `Subscriptions` of a transport outside it in sight: those
+ * are of another node, on another chain perhaps, and are not taken for its own.
+ */
+export const pusher = Effect.gen(function* () {
+  if (pushesNothing(yield* Transport)) return Option.none<Subscriptions["Service"]>();
+  return yield* Effect.serviceOption(Subscriptions);
+});
 
 /**
  * Whether a failure of `eth_subscribe` says that the node does not push: it answered with an

@@ -19,7 +19,11 @@ describe("Wallets.revoking", () => {
       const { safe: _, ...others } = TestWallet.profiles;
       for (const like of [undefined, ...Object.values(others)]) {
         const asking = user();
-        const made = yield* testWallet({ approve: asking.approve, ...(like && { like }) });
+        const made = yield* testWallet({
+          approve: asking.approve,
+          permitted: false,
+          ...(like && { like }),
+        });
         yield* Effect.gen(function* () {
           const [wallet] = yield* Wallets.get;
           yield* Connection.connect(wallet!);

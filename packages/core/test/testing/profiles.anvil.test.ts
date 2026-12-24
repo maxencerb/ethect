@@ -471,7 +471,8 @@ anvil("TestWallet: the permissions of each wallet", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const prompts: Array<string> = [];
-      const approve = ({ method }: { readonly method: string }) => prompts.push(method) > 0;
+      const approve = ({ method }: { readonly method: string }) =>
+        Effect.sync(() => prompts.push(method) > 0);
       const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby, approve });
       assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), named);
       assert.deepStrictEqual(yield* ask(wallet, "wallet_requestPermissions", eth_accounts), named);
@@ -489,7 +490,7 @@ anvil("TestWallet: the permissions of each wallet", (it) => {
       const wallet = yield* TestWallet.make({
         accounts: [alice],
         like: ambire,
-        approve: () => false,
+        approve: () => Effect.succeed(false),
       });
       assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), []);
       const given = yield* ask(wallet, "wallet_requestPermissions", eth_accounts);

@@ -359,7 +359,10 @@ anvil("guides/sign-in", (it) => {
       for (const { signIn, prompts } of wallets) {
         const server = yield* serverOf();
         const someone = user();
-        const { app, wallet } = yield* page({ approve: someone.approve, signIn }, false);
+        const { app, wallet } = yield* page(
+          { approve: someone.approve, permitted: false, signIn },
+          false,
+        );
         const signingIn = yield* fieldsOf(server);
         assert.strictEqual(signingIn.chainId, local.id);
         const exit = yield* app.click(onPick(server, wallet, signingIn));

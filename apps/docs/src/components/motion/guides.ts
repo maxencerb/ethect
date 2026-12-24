@@ -1723,7 +1723,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "On a fresh node, set `approve: () => false` on `TestWallet`.",
+            "On a fresh node, give `TestWallet` an `approve` that answers `false`.",
             "Refuse prompts",
           ],
           ["Wallet", "Return error `4001` without forwarding the transaction.", "Error 4001"],

@@ -2,7 +2,7 @@ import { Effect, Option, Stream } from "effect";
 import * as Pushed from "../../internal/pushed.ts";
 import { logs } from "../../rpc/namespaces/eth/subscribe.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
-import { type Error, Subscriptions, type Transport } from "../../transport/service.ts";
+import type { Error, Subscriptions, Transport } from "../../transport/service.ts";
 import type { Asked, Source } from "../Source.ts";
 import { installed } from "./filter.ts";
 import * as Given from "./given.ts";
@@ -37,10 +37,7 @@ const pushed = (asked: Asked, given: Given.Given): Stream.Stream<Log.Log, Error,
     );
 
   return Stream.unwrap(
-    Effect.map(
-      Effect.serviceOption(Subscriptions),
-      Option.match({ onNone: () => filtered, onSome: over }),
-    ),
+    Effect.map(Pushed.pusher, Option.match({ onNone: () => filtered, onSome: over })),
   );
 };
 

@@ -176,7 +176,12 @@
     "@scure/bip39": "catalog:",
     "@signinwithethereum/siwe": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:examples",
+    "@types/react-dom": "catalog:examples",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
+    "react": "catalog:examples",
+    "react-dom": "catalog:examples",
     "typescript": "catalog:",
     "viem": "catalog:",
     "vite-plus": "catalog:"
