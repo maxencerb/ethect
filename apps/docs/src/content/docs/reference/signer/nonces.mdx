@@ -82,7 +82,7 @@ still runs. The transaction may then be on its way.
 
 | The answer | Is | It costs |
 | --- | --- | --- |
-| words a client refuses with, whatever the code: no funds, a fee too low. A revert. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. HTTP 401 and 403 | a refusal | nothing |
+| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. HTTP 401 and 403 | a refusal | nothing |
 | `-32000`, `-32003`, `-32010` or `3`, in other words | a refusal, once the same bytes are refused so again | 3 seconds |
 | the same four in the words of a lost connection: "timeout", "502 Bad Gateway", "EOF". Any other code. HTTP 502, or no connection | no answer | up to 2 minutes |
 
