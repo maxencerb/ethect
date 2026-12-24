@@ -91,7 +91,8 @@ const became = ({ receipt, settled, instead, lost }: Followed): Lookout.Over["be
 /** Tells its signer what became of a transaction, which gives its nonce. */
 const tell = (tx: Followed) => {
   const { hash, sent } = tx.instead?.of ?? tx;
-  return Lookout.tell({ hash, nonce: sent?.nonce, became: became(tx) }, sent?.from);
+  const by = tx.instead?.dropped.replacedBy ?? tx.lost?.replacedBy;
+  return Lookout.tell({ hash, nonce: sent?.nonce, became: became(tx), by }, sent?.from);
 };
 
 /** The transactions as they stood at the last head looked at, and the breaks counted by then. */

@@ -244,15 +244,19 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
  * What a wait concluded of a transaction, and the nonce it had when it is kept here.
  *
  * What is kept at a nonce may be another transaction than the one waited for: its replacement, or
- * the one that was to replace it. It stays only when it may still be the one that is mined there.
+ * the one that was to replace it. It stays only when it is what is mined there. The program was told
+ * that the payment is over, and may have signed it again.
  */
-export const over = (counter: Counter, { hash, nonce, became }: Over): number | undefined => {
+export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
   const kept = nonceOf(counter, hash);
   const at = nonce ?? kept;
   if (at === undefined) return undefined;
-  if (became !== "lost") mined(counter, at);
-  if ((became === "mined") !== (kept === at)) forget(counter, at);
-  if (became === "lost" && kept !== undefined) {
+  if (became !== "lost") {
+    mined(counter, at);
+    const there = became === "mined" ? hash : by;
+    if (there === undefined || nonceOf(counter, there) !== at) forget(counter, at);
+  } else if (kept !== undefined) {
+    forget(counter, kept);
     if (kept < counter.floor) {
       // the node has nothing there: what was mined at it, or above, is not any more
       counter.floor = kept;
