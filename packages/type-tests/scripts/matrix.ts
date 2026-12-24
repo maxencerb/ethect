@@ -25,12 +25,17 @@
  * through a module the program has loaded: a public type declared in a private file is found
  * only if what the program imports loads its module. In one program with the files above, some
  * file always does. Alone, a program finds out.
+ *
+ * Then the table of the docs that says what to provide for each service an error names: the
+ * words are those of each checker, and what the page gives makes the program compile
+ * (`missing.ts`).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as Missing from "./missing.ts";
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(packageDir, "../..");
@@ -236,11 +241,33 @@ const main = (): number => {
     return false;
   };
 
+  const table = Missing.rows(repoRoot);
+  const gaps = Missing.unmatched(repoRoot, table);
+  if (gaps.length > 0) {
+    failures += 1;
+    console.log(`FAIL  ${"the page".padEnd(13)} what is missing\n${report(gaps.join("\n"))}`);
+  }
+  const missing = gaps.length > 0 ? undefined : Missing.projects(packageDir, table);
+
   const alone = aloneProjectsOf();
   const each = `${ALONE} (${alone.length} programs, each alone)`;
   for (const checker of selectedCheckers(process.argv.slice(2))) {
     for (const project of PROJECTS) {
       run(checker, project, [checker.command(join(repoRoot, project))]);
+    }
+    if (missing !== undefined) {
+      const label = `what is missing, as the docs say it (${table.length} names)`;
+      const command = checker.command(missing.without);
+      if (!("unavailable" in command)) {
+        const [bin = "", ...args] = command;
+        const { stdout, stderr } = spawnSync(bin, args, { cwd: repoRoot, encoding: "utf8" });
+        const wrong = Missing.misquoted(table, `${stdout}${stderr}`);
+        if (wrong.length > 0) {
+          failures += 1;
+          console.log(`FAIL  ${checker.label.padEnd(13)} ${label}\n${report(wrong.join("\n"))}`);
+        }
+      }
+      run(checker, label, [checker.command(missing.provided)]);
     }
     const { emit } = checker;
     if (emit === undefined) {

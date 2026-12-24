@@ -39,6 +39,6 @@ const asked = (account: Account): Signatures => ({
     ),
 });
 
-/** An account that signs transactions, messages and typed data itself. */
+/** Layer: an account that signs transactions, messages and typed data itself. */
 export const make = (account: Account, options?: LocalOptions): Layer.Layer<Signer | Sender> =>
   both(Effect.succeed(local(asked(account), options)));

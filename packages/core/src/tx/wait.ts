@@ -55,7 +55,7 @@ const ofHashes = (
     return followed(hash, nonce === undefined ? undefined : { from, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
-    succeeded(receipts, source, (transaction) => transaction),
+    succeeded(receipts, source, (call) => ({ call, alone: receipts.length === 1 })),
   );
 };
 
@@ -163,7 +163,7 @@ const ofHandle = Effect.fnUntraced(function* (
   // Its transactions are not one per call: which call reverted is the signer's to say.
   const { call, data } = outcome._tag === "reverted" ? outcome : {};
   // A signer that says what it reverted with is believed, and nothing is run again.
-  if (data === undefined) yield* succeeded(receipts, source, () => call);
+  if (data === undefined) yield* succeeded(receipts, source, () => ({ call }));
   if (outcome._tag === "included") return receipts;
   // Here with no data when the signer says it reverted and no receipt does: nothing says why.
   return yield* reverted({ call, data }, source, receipts);
@@ -234,7 +234,7 @@ export const wait: {
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     return follow([followed(pending)], options.confirmations).pipe(
-      Effect.flatMap((receipts) => succeeded(receipts, { errors }, () => undefined)),
+      Effect.flatMap((receipts) => succeeded(receipts, { errors }, () => ({}))),
       Effect.map(([receipt]) => receipt),
     );
   });

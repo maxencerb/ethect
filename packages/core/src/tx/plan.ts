@@ -55,7 +55,7 @@ const notAsOne = () =>
 // `src/internal/` left out: a program that exports what one of them gives, with
 // `declaration: true`, has to be able to name every part of it.
 
-/** How many signatures the calls take, and what is in each. Asks nothing of the user. */
+/** Says how many signatures the calls take, and what is in each. Asks nothing of the user. */
 export const plan: <
   const I extends Call.Call<any, any, any> | ReadonlyArray<Call.Call<any, any, any>>,
 >(

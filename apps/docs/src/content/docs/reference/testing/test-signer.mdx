@@ -122,7 +122,7 @@ const careful = (call: Call.Call<unknown, unknown>) =>
   );
 ```
 
-Set `transaction.gas` to send a call that reverts anyway: what is set is not estimated, and
+Set `fields.gas` to send a call that reverts anyway: what is set is not estimated, and
 anvil mines the transaction as reverted.
 
 ### Another account
@@ -228,7 +228,7 @@ Every request goes to the node of the `Transport` in context, when `submit` or `
     <Request to="program">no request: what the options say</Request>
   </Phase>
   <Phase when="`submit`, one call">
-    <Request to="node" method="eth_estimateGas(call)">unless `transaction.gas` is set</Request>
+    <Request to="node" method="eth_estimateGas(call)">unless `fields.gas` is set</Request>
     <Request to="node" method="eth_sendTransaction(call)" gives="its hash" />
   </Phase>
   <Phase when="`submit`, several, not as one">

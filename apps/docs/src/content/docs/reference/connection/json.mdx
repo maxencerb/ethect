@@ -125,7 +125,7 @@ What storage holds, or `undefined` when it holds nothing.
   a signature, on the server.
 - **Accounts are written in EIP-55,** as every address ethect writes.
 - **Addresses are read as addresses.** An account in any case is read as the lowercase
-  address, so what was stored in lowercase before reads as it did. One that is not 20 bytes of
+  address, lowercase or EIP-55. One that is not 20 bytes of
   hex makes the whole text read as `disconnected`.
 - **The version is checked.** Text with another `v` than `1` reads as `disconnected`.
 - **What it does not know is left out.** Other fields in the text are ignored.

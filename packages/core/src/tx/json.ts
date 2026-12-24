@@ -80,17 +80,17 @@ export const schema = checked as pendingSchema;
 const text = textOf(schema);
 
 /**
- * A pending as text: `JSON.stringify` of what the schema encodes it to. It cannot fail. What
- * the schema refuses, such as a chain id that is no count or a negative fee, which no signer
- * gives, is written as it is, and {@link fromJson} reads none from it.
+ * Writes a pending as text: `JSON.stringify` of what the schema encodes it to. It cannot fail. What
+ * the schema refuses, such as a chain id that is no count or a negative fee, which no signer gives,
+ * is written as it is, and {@link fromJson} reads none from it.
  */
 export const toJson = (pending: Pending): string => text.toJson(pending);
 
 /**
- * The pending a text holds. It never fails: nothing stored, and what is no
- * pending, are none. It reads what {@link toJson} wrote, what it wrote before
- * addresses were checksummed, and what `JSON.stringify` wrote of a pending
- * before one held its fees. Its addresses are lowercase, read in any case.
+ * Reads the pending a text holds. It never fails: nothing stored, and what is no pending, are none.
+ * It reads what {@link toJson} wrote, what it wrote before addresses were checksummed, and what
+ * `JSON.stringify` wrote of a pending before one held its fees. Its addresses are lowercase, read
+ * in any case.
  */
 export const fromJson = (stored: string | null | undefined): Option.Option<Pending> =>
   text.fromJson(stored);

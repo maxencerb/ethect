@@ -199,7 +199,7 @@ anvil("guides/errors", (it) => {
       const text = yield* giveMessage(nft, alice, 2n);
       assert.match(
         text,
-        /^TxReverted: The call at index 0, transferFrom\(.+, 2\) at 0x\w+, reverted with data no declared/,
+        /^TxReverted: transferFrom\(.+, 2\) at 0x\w+ reverted with data no declared/,
       );
     }).pipe(Effect.provide(Alice), quickly),
   );

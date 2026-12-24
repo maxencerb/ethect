@@ -4,7 +4,7 @@ import { randomBytes } from "../../crypto/random.ts";
 import * as Hex from "../../primitives/Hex.ts";
 
 /**
- * A new private key each time it is run, as `Signer.privateKey` takes it. Its random bytes are
+ * Makes a new private key each time it is run, as `Signer.privateKey` takes it. Its random bytes are
  * those of Effect's `WebCrypto` reference, `globalThis.crypto` unless a program replaces it.
  */
 export const generatePrivateKey: Effect.Effect<Redacted.Redacted<string>> = Effect.map(

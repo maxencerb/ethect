@@ -315,13 +315,13 @@ Transaction hashes: any node knows where they stand.
 | `chainId` | `number` | the chain they are on |
 
 `fields` is what [replaces a stuck transaction](/reference/tx/submit/#a-stuck-transaction):
-given back as the `transaction` of a submit, with more fees, nothing has to be kept aside.
+given back as the `fields` of a submit, with more fees, nothing has to be kept aside.
 What a signer does not know is absent, and never guessed.
 
 | The signer | `nonces` | `fields`, per transaction |
 | --- | --- | --- |
 | a local key | its nonce | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set |
-| a wallet, one call | absent | absent. A wallet answers the hash, and decides the rest itself, also when `transaction` set some |
+| a wallet, one call | absent | absent. A wallet answers the hash, and decides the rest itself, also when `fields` set some |
 | [`TestSigner`](/reference/testing/test-signer/) | absent | absent: the node signs |
 
 ### Tx.Handle

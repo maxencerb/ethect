@@ -45,7 +45,7 @@ const following = <A>(
   });
 
 /**
- * The wallet the app is connected to, whichever it is at the time. It signs and sends. The
+ * Layer: the wallet the app is connected to, whichever it is at the time. It signs and sends. The
  * options are those of `Signer.wallet`, for the signer of each wallet.
  */
 export const connected = (options?: Options): Layer.Layer<Signer | Sender, never, Connection> =>

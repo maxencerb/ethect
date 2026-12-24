@@ -123,7 +123,7 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
   );
 
 /**
- * An EIP-1193 provider as the transport of the chain it is piped into:
+ * Transport: an EIP-1193 provider, for the chain it is piped into:
  * `mainnet.pipe(Transport.eip1193(provider))`. Reads go through the wallet, to its node.
  *
  * A wallet changes chain when its user says so. As the transport of a chain it is checked

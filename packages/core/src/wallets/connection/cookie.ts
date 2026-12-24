@@ -83,8 +83,8 @@ const seconds = (maxAge: Duration.Input | undefined): number => {
 const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
 
 /**
- * The connection as the text of a cookie, with its attributes: to give to
- * `document.cookie`, or to send as a `Set-Cookie` header. Never throws.
+ * Writes the connection as the text of a cookie, with its attributes: to give to `document.cookie`,
+ * or to send as a `Set-Cookie` header. Never throws.
  */
 export const toCookie = (
   state: State,

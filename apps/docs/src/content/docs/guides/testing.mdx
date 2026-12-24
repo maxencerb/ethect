@@ -100,6 +100,9 @@ released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
 | save and restore the chain | [`Anvil.snapshot`](/rpc/anvil/history/#snapshot), [`Anvil.revert`](/rpc/anvil/history/#revert) |
 | start from mainnet | `AnvilNode.layer({ args: ["--fork-url", url] })` |
 
+An impersonated account sends, and signs no message: anvil has no key for it. A test of a login
+or of a permit uses one of anvil's ten accounts, or a [`Signer.privateKey`](/reference/signer/private-key/).
+
 ## The user is the test
 
 `TestWallet` is a wallet over the node: what it signs and sends really happens there. The
@@ -247,7 +250,7 @@ the second test reads its own token. Nothing is added beside the transport for t
 | Beside the transport | The test |
 | --- | --- |
 | nothing | keeps answers within the test, on its own transport. The cache runs as it does in the app |
-| `Call.caching(false)` | off: every read goes past the cache, as before rules existed. Nothing is kept, and no read shares another's lookup. The reader that batches still sends the same call of one wave once |
+| `Call.caching(false)` | off: every read goes past the cache. Nothing is kept, and no read shares another's lookup. The reader that batches still sends the same call of one wave once |
 
 - **A fork of a chain is not local.** `AnvilNode.layer({ args: ["--fork-url", url] })` given as
   `mainnet` is chain 1, and shares the memory of mainnet: give it
@@ -255,7 +258,7 @@ the second test reads its own token. Nothing is added beside the transport for t
   transport. A chain of your own for development needs it too, unless it says `local: true`.
 - **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so
   does a function whose definition, `Fn.rules` or `Call.rule` says `cache`. A `balanceOf` is
-  asked at each read, as before, in every test.
+  asked at each read, in every test.
 - **A test that mines and reads again** at `"latest"` gets a new answer for a function with no
   rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
   [`Call.fresh`](/reference/call/options/#fresh) on that read.

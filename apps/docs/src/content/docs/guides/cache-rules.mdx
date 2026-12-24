@@ -216,10 +216,8 @@ export const Morpho = Contract.make({
   20 rows are 20 `Call.all` issued together: one request.
 - **The ERC-4626 position stays two requests.** The worth of the shares needs the shares: the
   second `Call.all` starts when the first has answered.
-- **The balances have no rule.** Each run asks them, as before. On the reader that batches, the
+- **The balances have no rule.** Each run asks them. On the reader that batches, the
   same call in one wave is still sent once.
-- **Before this version**, each `Call.all` was a request of its own, and nothing was kept: the
-  20 rows sent `decimals` and `symbol` 20 times, at each run.
 
 ## An answer that may be missing
 
@@ -566,30 +564,24 @@ wallet gives it its chain to keep answers: see
 
 `Call.caching(false)` turns off every read of the program, `Call.rule(fn, false)` in
 `Call.caching` the reads of one function, and `.pipe(Call.uncached)` the reads it is piped on.
-Each sends those reads past the cache, as before rules existed: nothing is kept, no read joins the
+Each sends those reads past the cache: nothing is kept, no read joins the
 same read on its way, and a read at a block hash is asked too. To keep nothing for a function
 and still ask once for two reads of one call at once, give it
 `Call.rule(fn, { capacity: 0 })`: see [`Call.caching`](/reference/call/caching/#turned-off). A
 test that starts its own anvil keeps its answers apart without any of these: see
 [On a local chain](#on-a-local-chain).
 
-## What changes for a program written before
+## What a kept answer changes
 
-| Before | Now |
-| --- | --- |
-| `Erc20.decimals`, `symbol` and `name` were asked at each read | asked once per token and chain, or per transport on a [local chain](#on-a-local-chain) as `anvil`. `Call.uncached` asks every time, and so does every read under `Call.caching(false)`, and every read through a [wallet given for no chain](/reference/eip1193/#what-it-keeps) |
-| a read of a function with a rule that started while the same read was on its way asked again | it waits for that answer. At `"latest"`, it is the answer of the block the first read saw |
-| a read at a block hash was asked at each read | an answer the contract gave is kept for good, in memory: see [At a block hash](/reference/call/caching/#at-a-block-hash) |
-| each read checked the hex of its answer | a read that joins another, or is answered from memory, gets it as the read that asked checked it |
-| each `Call.all` was a request of its own, at once | what is kept is not asked, and the rest leaves with the other reads of the wave. With a `window`, it waits for the window |
-| the reader that batches had `callMany` | it has none: a reader that wraps it gets the calls of a `Call.all` through `call` |
-| every call of a `Call.all` was of one block | the calls it sends are. One taken from memory, or from a read on its way, can be of an earlier block at a tag that moves |
-
-What stays: a function with no rule, `balanceOf` and every function a program defines without
-`cache`, is read as before, at the same cost. A read of the state rides in its call.
-`Call.all([balanceOf(me), Call.blockNumber])` gives a balance and the number of the block it was
-read at: at a tag that moves, every call that has a block is asked in that request. See
-[`Call.all`](/reference/call/all/#with-the-state-of-the-chain).
+- **A read that starts while the same one is on its way waits for it.** At `"latest"`, it gets
+  the answer of the block the first read saw.
+- **The calls a `Call.all` sends are of one block.** One taken from memory, or from a read on its
+  way, can be of an earlier block at a tag that moves.
+- **The hex of an answer is checked once**, as the read that asked checks it. A read that joins
+  it, or is answered from memory, gets it so.
+- **A read of the state rides in its call.** `Call.all([balanceOf(me), Call.blockNumber])` gives a
+  balance and the number of the block it was read at: at a tag that moves, every call that has a
+  block is asked in that request. See [`Call.all`](/reference/call/all/#with-the-state-of-the-chain).
 
 ## Under the hood
 

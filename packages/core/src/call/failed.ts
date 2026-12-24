@@ -14,7 +14,7 @@ export interface Failed {
 }
 
 /**
- * The call that failed, as data for a report: that of a read, inside `Call.all` too, and that of
+ * Gives the call that failed, as data for a report: that of a read, inside `Call.all` too, and that of
  * a `Tx.Reverted` whose call is known. None for a failure of the node, which every read of one
  * request shares, for several calls a wallet ran as one, and for an error read back from JSON.
  *
@@ -39,7 +39,7 @@ export const callOf = (error: unknown): Option.Option<Failed> => {
 };
 
 /**
- * The tags of a read that failed for the contract, where the node answered: what
+ * List: the tags of a read that failed for the contract, where the node answered: what
  * `Effect.catchTag` takes. An error the contract declares is added by its name,
  * `[...Call.contractTags, "Paused"]`. What is left is the node's: `Transport.Error`.
  *

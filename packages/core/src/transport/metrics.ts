@@ -39,8 +39,8 @@ export const pushed: Metric.Counter<number> = Metric.counter("ethect_transport_p
 });
 
 /**
- * The metrics `Transport.measured` and `Transport.measuredSubscriptions` update, for a program
- * that reads them itself.
+ * List: the metrics `Transport.measured` and `Transport.measuredSubscriptions` update, for a
+ * program that reads them itself.
  */
 export const metrics: {
   /**

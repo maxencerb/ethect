@@ -276,7 +276,7 @@ describe("Tx.submit: what the signer answers", () => {
             const to = [TOKEN, VAULT][call];
             assert.strictEqual(
               error.message,
-              `The call at index ${call}, poke() at ${to}, reverted: Paused()`,
+              `The ${["first", "second"][call]} call, poke() at ${to}, reverted: Paused()`,
             );
             assert.strictEqual(Option.getOrUndefined(Call.callOf(error))?.to, to);
             return error.reason;
@@ -353,7 +353,7 @@ describe("Tx.submit: what the signer answers", () => {
       const partial = new Tx.Partial({
         sent: { _tag: "Transactions", hashes: [], from: bob, chainId: 1 },
         failedAt: 1,
-        message: "The call at index 1 was refused",
+        message: "The second call was refused",
       });
       const signer = scripted({
         capabilities: () => Effect.succeed({ ...none, unattended: true }),

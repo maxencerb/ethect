@@ -113,6 +113,16 @@ export const swapped = () => Abi.encode([Abi.uint256, Abi.string], ["one", 1n]);
 // @ts-expect-error hex starts with 0x, in a list too
 export const unprefixedInList = () => Abi.encode([Abi.bytes], ["1234"]);
 
+// the same as a `Result`
+const now = Abi.encodeResult([Abi.uint256, Abi.string], [1n, "one"]);
+expectType<Same<typeof now, Result.Result<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<ReturnType<typeof oneNow>, Result.Result<Hex.Hex, AbiError.AbiError>>>();
+const oneNow = () => Abi.encodeResult(Abi.uint256, 1n);
+// @ts-expect-error a number is not a uint256
+export const narrowNow = () => Abi.encodeResult(Abi.uint256, 1);
+// @ts-expect-error one value is missing
+export const tooFewNow = () => Abi.encodeResult([Abi.uint256, Abi.string], [1n]);
+
 // --- a type of one's own ------------------------------------------------------
 type Usdc = bigint & Brand.Brand<"Usdc">;
 const Usdc = Schema.BigInt.pipe(Schema.brand("Usdc"));

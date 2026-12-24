@@ -12,7 +12,7 @@ const refusals: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether a failure is the node's, and not the answer to the call: the default `when` of
+ * Tells whether a failure is the node's, and not the answer to the call: the default `when` of
  * `Transport.fallback` and `Transport.weighted`.
  *
  * ```text

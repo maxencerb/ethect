@@ -51,13 +51,13 @@ const failures = [
   [
     new Signer.Estimate.Reverted({ call: 1, data: "0x" }),
     "EstimateReverted",
-    "The call at index 1 would revert",
+    "The second call would revert",
   ],
   [new Signer.Estimate.Reverted({ data: "0x" }), "EstimateReverted", "A call would revert"],
   [
     new Tx.Reverted({ reason: new Revert.Reason({ message: "paused" }), call: 1, receipts: [] }),
     "TxReverted",
-    "The call at index 1 reverted: paused",
+    "The second call reverted: paused",
   ],
   [
     new Tx.Reverted({ reason: new Revert.Panic({ code: 0x12 }), receipts: [] }),
@@ -81,9 +81,9 @@ const failures = [
     "The wallet cannot run calls as one",
   ],
   [
-    new Tx.Partial({ sent, failedAt: 1, message: "The call at index 1 was refused" }),
+    new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" }),
     "TxPartial",
-    "The call at index 1 was refused",
+    "The second call was refused",
   ],
   [
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
@@ -119,7 +119,9 @@ describe("failures", () => {
       readonly _tag = "Paused";
     }
     const failure = new Tx.Reverted({ reason: new Paused(), call: 0, receipts: [] });
-    assert.strictEqual(failure.message, "The call at index 0 reverted: Paused");
+    assert.strictEqual(failure.message, "The first call reverted: Paused");
+    const eleventh = new Tx.Reverted({ reason: new Paused(), call: 10, receipts: [] });
+    assert.strictEqual(eleventh.message, "Call number 11 reverted: Paused");
   });
 
   it.effect("each is caught by its tag, which takes it out of the failures", () =>

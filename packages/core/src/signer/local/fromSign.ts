@@ -27,6 +27,6 @@ export const signatures = ({ address, sign }: Digests): Signatures => {
   return { address, transaction: signed, message: signed, typedData: signed };
 };
 
-/** Anything that signs a digest: a KMS, an HSM. The three signatures are built from it. */
+/** Layer: anything that signs a digest: a KMS, an HSM. The three signatures are built from it. */
 export const fromSign = (signer: Digests, options?: LocalOptions): Layer.Layer<Signer | Sender> =>
   both(Effect.succeed(local(signatures(signer), options)));

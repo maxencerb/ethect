@@ -16,7 +16,7 @@ const unreachable = (error: Error) =>
 const chain = Effect.mapError(transportChainId, unreachable);
 
 /**
- * What the signer can do for an account on a chain. Default: its first account.
+ * Reads what the signer can do for an account on a chain. Default: its first account.
  *
  * With a `chainId` it needs a `Sender` and nothing else. Without one, the chain
  * is the one of the transport in context, which it then needs.

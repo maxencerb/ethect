@@ -3,7 +3,7 @@ import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 
 /**
- * A signer that cannot do what was asked of it, for a reason that is not the user's refusal.
+ * Error: a signer that cannot do what was asked of it, for a reason that is not the user's refusal.
  * Exported as `Signer.Error`. It is no Schema, so that a program that only signs ships none:
  * `Err.schema(Signer.Error)` is its Schema, which writes a `cause` as its own class.
  */
@@ -25,7 +25,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
 }> {}
 
 /**
- * The user refused what the wallet asked: to connect, to sign, to switch chain. Exported as
+ * Error: the user refused what the wallet asked: to connect, to sign, to switch chain. Exported as
  * `Signer.Rejected`. `Err.schema(Signer.Rejected)` is its Schema.
  */
 export class SignerRejected extends Data.TaggedError("SignerRejected")<{

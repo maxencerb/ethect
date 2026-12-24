@@ -73,11 +73,11 @@ export interface Caching<E = never, R = never> {
 }
 
 /**
- * The program's rule for one function: in `functions` of `Call.caching`, it takes the place of
- * what the definition says field by field, for every copy of the function a contract makes. A
- * function given a rule here has a memory even when its definition says nothing. `false`: off,
- * its reads go past the cache, as `Call.uncached`: nothing kept, in memory or in the store, and
- * no read shared with the same read on its way, at a block hash too.
+ * Gives the program's rule for one function: in `functions` of `Call.caching`, it takes the place
+ * of what the definition says field by field, for every copy of the function a contract makes. A
+ * function given a rule here has a memory even when its definition says nothing. `false`: off, its
+ * reads go past the cache, as `Call.uncached`: nothing kept, in memory or in the store, and no read
+ * shared with the same read on its way, at a block hash too.
  *
  * ```ts
  * Call.caching({ functions: [Call.rule(Erc20.symbol, { timeToLive: "1 day" })] })
@@ -145,12 +145,12 @@ const keeping =
   };
 
 /**
- * How the program keeps answers, whatever its reader: a layer beside the reader's. Its memory
- * is made when `Call.caching` is called: a layer kept in a constant is one memory however often
- * it is provided, and one made inside a function is a new memory at each call. Inside another
+ * Layer: how the program keeps answers, whatever its reader. It goes beside the reader's. Its
+ * memory is made when `Call.caching` is called: a layer kept in a constant is one memory however
+ * often it is provided, and one made inside a function is a new memory at each call. Inside another
  * `Call.caching`, the inner one holds, whole. `false`: off, every read goes past the cache, as
- * `Call.uncached` does for one: nothing kept, and no read shared with the same read on its way,
- * at a block hash too.
+ * `Call.uncached` does for one: nothing kept, and no read shared with the same read on its way, at
+ * a block hash too.
  *
  * ```text
  * service   gives how reads keep their answers; with a store, needs what the store needs
@@ -189,16 +189,16 @@ export const caching: {
 }) as never;
 
 /**
- * The memory of a function for the transport, as Effect's `Cache`: the one of its chain, or its
- * own on a local chain, under `shared: false` or given for no chain. `Cache.set`,
- * `invalidate`, `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys
- * `Call.keyOf` gives. Made if it is not yet. `Cache.get` on it reads what is not kept, at the
- * latest block for a key without one: it needs the transport and the reader. A revert is kept
- * as the node gave it, a `Revert.Unknown`: a read of the function decodes it with the errors of
- * its own contract, `Cache.get` gives it as it is. Under a rule that keeps nothing, `Cache.set`
- * keeps nothing either. A function with no rule is read past its memory, except at a block
- * hash: what is set there is not found by its reads at another block. A function that is off
- * (`Call.caching(false)`, `Call.rule(fn, false)`) is read past it at every block.
+ * Gives the memory of a function for the transport, as Effect's `Cache`: the one of its chain, or
+ * its own on a local chain, under `shared: false` or given for no chain. `Cache.set`, `invalidate`,
+ * `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys `Call.keyOf` gives. Made if
+ * it is not yet. `Cache.get` on it reads what is not kept, at the latest block for a key without
+ * one: it needs the transport and the reader. A revert is kept as the node gave it, a
+ * `Revert.Unknown`: a read of the function decodes it with the errors of its own contract,
+ * `Cache.get` gives it as it is. Under a rule that keeps nothing, `Cache.set` keeps nothing either.
+ * A function with no rule is read past its memory, except at a block hash: what is set there is not
+ * found by its reads at another block. A function that is off (`Call.caching(false)`,
+ * `Call.rule(fn, false)`) is read past it at every block.
  *
  * ```text
  * service   Transport
@@ -260,10 +260,10 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
 };
 
 /**
- * The key of a read in the memory of its function: `<block>:<address>:<calldata>`, and
- * `:<from>` with a sender, in lowercase. A function kept for `"Infinity"` has no block in its
- * key: the rule is the one of the `Call.caching` in context, so the key is too. The block is
- * the one given, else the one piped around, else `"latest"`.
+ * Gives the key of a read in the memory of its function: `<block>:<address>:<calldata>`, and
+ * `:<from>` with a sender, in lowercase. A function kept for `"Infinity"` has no block in its key:
+ * the rule is the one of the `Call.caching` in context, so the key is too. The block is the one
+ * given, else the one piped around, else `"latest"`.
  *
  * ```text
  * service   none

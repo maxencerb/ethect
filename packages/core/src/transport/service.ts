@@ -8,7 +8,7 @@ import type { Error, Opened, Params } from "./Transport.ts";
 // Declared in the file of their module, `Transport`.
 export type { Error, Opened } from "./Transport.ts";
 
-/** Sends JSON-RPC calls to a node or wallet. */
+/** Service: sends JSON-RPC calls to a node or wallet. */
 export class Transport extends Context.Service<
   Transport,
   {
@@ -17,7 +17,7 @@ export class Transport extends Context.Service<
   }
 >()("@ethect/core/Transport") {}
 
-/** Opens `eth_subscribe` subscriptions. Provided by transports that can push. */
+/** Service: opens `eth_subscribe` subscriptions. Provided by transports that can push. */
 export class Subscriptions extends Context.Service<
   Subscriptions,
   {

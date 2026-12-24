@@ -224,9 +224,9 @@ export declare namespace pendingSchema {
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
 /**
- * The schema of a {@link Pending}: it decodes JSON data to a pending and encodes one to the data
- * {@link toJson} writes as text. For a pending in data a framework keeps, such as the arguments of
- * a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
+ * Schema: reads and writes a {@link Pending}: it decodes JSON data to a pending and encodes one to
+ * the data {@link toJson} writes as text. For a pending in data a framework keeps, such as the
+ * arguments of a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
  *
  * - **Encoding** writes each `bigint` as a hex quantity, each address in its EIP-55 form, and the
  *   nonces and the chain id as numbers. A key set to `undefined` is left out.
@@ -281,12 +281,16 @@ export interface Broadcast {
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
-/** How signed bytes go out: a reference, whose default sends them with `eth_sendRawTransaction`. */
+/** Reference: how signed bytes go out. Its default sends them with `eth_sendRawTransaction`. */
 export const Broadcast: Context.Reference<Broadcast> = broadcast;
 
 /** How calls are simulated. */
 export interface SimulateOptions {
-  /** The sender of every call. */
+  /**
+   * The sender of every call: give it. Without one, here or in a `Tx.from` around the program, it
+   * is the zero address. That one holds tokens sent there to burn them: a transfer of WETH it
+   * could pay gives `true`, and reverts for your user.
+   */
   readonly from?: Address.Address;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;

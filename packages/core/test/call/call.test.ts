@@ -91,7 +91,7 @@ describe("Call.encode", () => {
       assert.strictEqual(tooMuch._tag, "AbiError");
       assert.match(
         tooMuch.message,
-        /^transfer: Cannot encode uint256, value 1 of \(address,uint256\)/,
+        /^transfer: Cannot encode uint256, the second of \(address,uint256\)/,
       );
       const upper = "0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266" as Address.Address;
       const spelled = yield* Effect.flip(Call.encode({ to: TOKEN, data: Token.balanceOf(upper) }));

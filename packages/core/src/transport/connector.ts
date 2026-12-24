@@ -102,7 +102,7 @@ export const located =
   };
 
 /**
- * A layer of your own as a connector: a transport you wrote, or the mock of a test. The layer
+ * Transport: a layer of your own, such as a transport you wrote or the mock of a test. The layer
  * provides `Transport`, and `Subscriptions` too when it can push.
  *
  * The chain is not given to the layer: the layer is one node, and `Transport.layer` or

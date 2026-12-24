@@ -59,17 +59,17 @@ const dataOf = (receipt: Receipt.Receipt): Effect.Effect<Hex.Hex, never, Transpo
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
  * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
- * transaction was, by its place among them, when that is known.
+ * transaction was, by its place among them, and whether it was alone, when that is known.
  */
 export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
   source: Declared.Source,
-  callOf: (transaction: number) => number | undefined,
+  callOf: (transaction: number) => Omit<Declared.Known, "data">,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
   Effect.fnUntraced(function* (receipts, source, callOf) {
     const index = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[index];
     if (reverted === undefined) return receipts;
-    const known = { call: callOf(index), data: yield* dataOf(reverted) };
+    const known = { ...callOf(index), data: yield* dataOf(reverted) };
     return yield* Declared.reverted(known, source, receipts);
   });

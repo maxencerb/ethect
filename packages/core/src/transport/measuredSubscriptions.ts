@@ -18,8 +18,8 @@ import type { Wrap } from "./Transport.ts";
 import { wrapSubscriptions } from "./wrapSubscriptions.ts";
 
 /**
- * Metrics for the subscriptions of a transport, as a wrap:
- * `base.pipe(Transport.webSocket(url), Transport.measuredSubscriptions)`.
+ * Wrap: metrics for the subscriptions of a transport, `base.pipe(Transport.webSocket(url),
+ * Transport.measuredSubscriptions)`.
  *
  * Each time a node takes a subscription, `subscriptions` of `Transport.metrics` counts one:
  * when it is first made, and again on each connection that replaces a lost one. Each item the

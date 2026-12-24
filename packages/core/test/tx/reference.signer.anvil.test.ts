@@ -252,7 +252,7 @@ anvil("reference: TestSigner", (it) => {
       // nothing was approved: the token refuses to move
       assert.match(
         yield* careful({ to: vault, data: Vault.deposit(1n, alice) }),
-        /^call 0 would revert: The call at index 0, deposit\(1, 0x\w+\) at 0x\w+, reverted: ERC20InsufficientAllowance\(/,
+        /^call 0 would revert: deposit\(1, 0x\w+\) at 0x\w+ reverted: ERC20InsufficientAllowance\(/,
       );
       assert.strictEqual(yield* careful({ to: bob, value: 1n }), "sent: Transactions");
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before + 1);

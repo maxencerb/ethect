@@ -97,12 +97,12 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
 | `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
 | `writeContract` | [`Erc20(address).transfer(recipient, amount).pipe(Tx.send)`](/reference/tx/send/) | It waits for the block and gives the receipt |
-| `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it. USDT needs no ABI of its own |
+| `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | `from` is viem's `account`: without it, the call is made from the zero address. Several calls, each seeing the ones before it. USDT needs no ABI of its own |
 | `deployContract` | [`Tx.send({ data: bytecode })`](/reference/tx/send/): a call without `to` | The arguments of the constructor go after the code, encoded with [`Abi.encode`](/reference/abi/encode/) |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
 | `decodeFunctionData` | [`Fn.decodeCall([Erc20.transfer], data)`](/reference/fn/decode-call/) | It takes the functions you know, and gives `name`, `args` and the function itself |
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
-| `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
+| `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])`. Outside an effect, [`Abi.encodeResult`](/reference/abi/encode/#encoderesult) gives a `Result` |
 | `encodePacked(["address", "uint256"], […])` | [`Abi.encodePacked([Abi.address, Abi.uint256], […])`](/reference/abi/encode-packed/) | What Solidity does not pack fails: a list of lists of any length, which viem packs |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | Its message says the function, the arguments and the contract, except that of `Revert.Reason`, which is the words of the contract. [`Call.callOf`](/reference/call/#callcallof) gives them as data for every one |

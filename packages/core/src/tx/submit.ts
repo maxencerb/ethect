@@ -70,7 +70,10 @@ const offered = Effect.fnUntraced(function* (
   );
 });
 
-/** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
+/**
+ * Submits one signature: a step, or calls to sign as one. Hands them to the network, and does not
+ * wait.
+ */
 export const submit: <
   const I extends
     | Step<any, any>

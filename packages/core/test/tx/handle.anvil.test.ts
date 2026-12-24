@@ -513,7 +513,7 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
             // the call it names is in the message, and given as data
             assert.strictEqual(
               error.message,
-              `The call at index ${call}, poke() at ${to}, reverted: Paused()`,
+              `The ${["first", "second"][call]} call, poke() at ${to}, reverted: Paused()`,
             );
             const asked = Option.getOrUndefined(Call.callOf(error));
             assert.deepStrictEqual([asked?.to, asked?.function], [to, "poke"]);
@@ -553,7 +553,8 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
   it.effect("a call alone in its signature is the one that reverted, named or not", () =>
     Effect.gen(function* () {
       const one = yield* failing([poke[1]], "supported", {});
-      assert.deepStrictEqual([one.call, one.message.startsWith("The call at index 0")], [0, true]);
+      // with no other beside it, it has no place to say
+      assert.deepStrictEqual([one.call, one.message], [0, `poke() at ${to} reverted: Paused()`]);
       const third = yield* failing([poke[0], poke[0], poke[1]], "unsupported", {}, 2);
       assert.strictEqual(third.call, 2);
       assert.instanceOf(third.reason, PausedThere);

@@ -143,6 +143,40 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
   secrets from the environment with `Config.Redacted`, so neither is ever a plain string.
 - **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
 
+### The compiler names what is missing
+
+A program that lacks something does not compile where it runs, at `Effect.runPromise`. The error is
+long. Near its end, one line names a service:
+
+```txt
+Type 'HttpClient' is not assignable to type 'never'
+```
+
+Run without a type check, the program stops with `Service not found: effect/HttpClient`. On a
+`ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
+
+| It names | Provide |
+| --- | --- |
+| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node |
+| `HttpClient` | `FetchHttpClient.layer`, after the transport |
+| `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
+| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
+| `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
+| `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
+| `Connection` | [`Connection.layer()`](/reference/connection/layer/) |
+| `Wallets` | [`Wallets.browser`](/reference/wallets/), after the connection |
+| `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
+| `Scope` | nothing: pipe the program to `Effect.scoped` |
+| `unknown` | nothing: fix the error above it first, most often a write without `Tx.send` |
+
+- **A write without `Tx.send`** is a call that is not sent. Under `yield*` it has an error of its own:
+  `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator`.
+- **Order matters.** A layer gets what it needs from the layers provided after it:
+  `program.pipe(Effect.provide(Transport.layer(chain)), Effect.provide(FetchHttpClient.layer))`. In
+  the other order, the transport still lacks its `HttpClient`.
+- **One at a time.** That line names one service of several, and the line above it lists them:
+  `Type 'Sender | Transport'`. Add a layer, and read the next one.
+
 ## Run it at the edge
 
 `Effect.runPromise` turns a program that needs nothing more into a `Promise`. Call it once,

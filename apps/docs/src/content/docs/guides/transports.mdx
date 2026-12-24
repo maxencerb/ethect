@@ -93,6 +93,9 @@ absent URL then fails the layer with `TransportUnknownChain`, and the message sa
 A URL in a page is public, with its key: restrict the key to your domain where the provider
 allows it.
 
+To fail instead, read it with `Config.Redacted("RPC_URL")`: a missing one is a `ConfigError`, and
+the URL stays out of the logs.
+
 ## Choosing one
 
 | You have | Use | Subscriptions |

@@ -47,7 +47,7 @@ const message = (receiver: Address.Address) =>
   Fn.encode(deposit(2n ** 256n, receiver)).pipe(
     Effect.catchTag("AbiError", (error) => Effect.succeed(error.message)),
   );
-// "deposit: Cannot encode uint256, value 0 of (uint256,address):
+// "deposit: Cannot encode uint256, the first of (uint256,address):
 //  1157…9936 does not fit in uint256"
 ```
 

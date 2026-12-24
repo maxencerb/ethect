@@ -57,7 +57,10 @@ import { type Answer, answer, type Asks, over, switchTo } from "./wallet.ts";
 const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
 const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
 
-/** `initial` is what storage held: a cookie on a server, the same cookie on the client. */
+/**
+ * Layer: the connection of an app. `initial` is what storage held: a cookie on a server, the same
+ * cookie on the client.
+ */
 export const layer = (
   options: {
     readonly initial?: State;

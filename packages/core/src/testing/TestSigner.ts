@@ -2,7 +2,9 @@
 import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
+import { lone } from "../internal/beside.ts";
 import { beyond, set } from "../internal/fields.ts";
+import { callAt } from "../internal/place.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -92,10 +94,15 @@ const service = (
   batches: Batch.Batches,
 ): Both => {
   /** One call as its own transaction: its hash. */
-  const one = (from: Address.Address, { to, data, value }: Call.Encoded, fields?: Tx.Fields) =>
+  const one = (
+    from: Address.Address,
+    { to, data, value }: Call.Encoded,
+    fields: Tx.Fields | undefined,
+    alone: boolean,
+  ) =>
     Effect.gen(function* () {
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
-      const gas = yield* gasOf(request, (data) => new Reverted({ call: 0, data }));
+      const gas = yield* gasOf(request, (data) => lone(new Reverted({ call: 0, data }), alone));
       return yield* ask(sendTransaction({ ...request, gas }));
     });
 
@@ -110,14 +117,14 @@ const service = (
       const hashes: Array<Hash.Hash> = [];
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
-        const hash = yield* one(from, call, fields(index)).pipe(
+        const hash = yield* one(from, call, fields(index), calls.length === 1).pipe(
           Effect.mapError((error) =>
             index === 0
               ? error
               : new TxPartial({
                   sent: sent(),
                   failedAt: index,
-                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
+                  message: `${callAt(index)} was refused after ${index} went out: ${error.message}`,
                 }),
           ),
         );

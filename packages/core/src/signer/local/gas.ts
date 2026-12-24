@@ -7,6 +7,7 @@ import { Effect, Predicate } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { lone } from "../../internal/beside.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -108,7 +109,7 @@ export const of: (
     if (only !== undefined && calls.length === 1) {
       const gas = yield* single(from, only, fields[0] ?? {}).pipe(
         Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-          Effect.fail(new Reverted({ call: 0, data })),
+          Effect.fail(lone(new Reverted({ call: 0, data }), true)),
         ),
       );
       return [gas];

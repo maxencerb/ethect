@@ -36,7 +36,6 @@ const found = await program.pipe(Effect.provide(Names), Effect.runPromise);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Ens.layer(options?)`](/reference/ens/layer/) | layer | ENS through its Universal Resolver, on the chain of the transport it is given. It needs the transport and a reader, which [`Transport.layer`](/reference/transport/layer/) gives, and an `HttpClient`, for offchain names and avatars. |
-
 | [`Ens.address(name, options?)`](/reference/ens/address/) | function | The address a name points to. |
 | [`Ens.name(address, options?)`](/reference/ens/name/) | function | The primary name of an address, checked to point back to it. |
 | [`Ens.text(name, key)`](/reference/ens/text/) | function | A text record of a name. |

@@ -55,9 +55,9 @@ export const signatures = (
   );
 
 /**
- * A local key. Always a `Redacted`: a plain string does not compile, and the key is never
- * written anywhere. A value that is not a key fails the layer with `SignerError` `"InvalidKey"`.
- * It uses the `Transport` of whoever calls it: one key works on several chains.
+ * Layer: a local key. Always a `Redacted`: a plain string does not compile, and the key is never
+ * written anywhere. A value that is not a key fails the layer with `SignerError` `"InvalidKey"`. It
+ * uses the `Transport` of whoever calls it: one key works on several chains.
  */
 export const privateKey = (
   key: Redacted.Redacted<string>,
