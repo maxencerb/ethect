@@ -360,7 +360,7 @@ them: `Tx.wait(pending, { errors })`, [`Tx.receipt(hash, { errors })`](/referenc
 | passes | reverts | `Tx.Unexplained`, `"inconclusive"` | what it reverts with after |
 | reverts | passes | `Tx.Unexplained`, `"inconclusive"` | what it reverts with before |
 | passes | passes | `Tx.Unexplained`, `"inconclusive"` | none |
-| one of the two could not be run | | `Tx.Unexplained`, `Unanswered` | what the other one reverts with, if it does |
+| one of the two could not be run | | `Tx.Unexplained`, `"unanswered"` | what the other one reverts with, if it does |
 
 The receipt has a word too. What runs out of gas uses all it was given, and what reverts leaves
 some. When both runs say what the receipt disproves, the `reason` is `"inconclusive"` as well. When
@@ -379,7 +379,7 @@ the block there was no allowance yet: run there alone, the deposit says
 - **Neither is a transaction that ran out of gas**, both times it is run again. Its reason is the
   same `Revert.Unknown`, and [`outOfGas`](#out-of-gas) is `true`.
 - **It takes ten seconds at most.** The revert is said even when the node says nothing more: that
-  is `Unanswered`. What it said in time is `likely`.
+  is `"unanswered"`. What it said in time is `likely`.
 - **Some nodes give a reason in words, and no data.** The `reason` is then a `Revert.Unknown`, and
   the words are in the `cause`.
 

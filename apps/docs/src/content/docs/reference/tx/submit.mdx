@@ -39,7 +39,7 @@ is. Calls are planned first, and have to be one step.
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 // Planned first, and they must be one step. On a wallet that does not batch:
-// `TxUnsupported` "atomic", and nothing is signed.
+// `TxUnsupported` `Atomic`, and nothing is signed.
 const deposit = (
   usdc: Address.Address,
   vault: Address.Address,
@@ -66,7 +66,7 @@ To have them as one transaction or not at all, say it with [`batch`](#optionsbat
 import { type Call, Tx } from "@ethect/core";
 
 const allOrNothing = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
-  // a key alone: `TxUnsupported` "atomic"
+  // a key alone: `TxUnsupported` `Atomic`
   Tx.submit(calls, { batch: "atomic" });
 ```
 

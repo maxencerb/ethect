@@ -4689,7 +4689,7 @@ export const signing = {
         names: ["Hash", "Compare", "Stop"],
         steps: [
           ["Program", "Hash the fields the queue gave.", "EIP-712 hash"],
-          ["Program", "It is not the hash the queue names.", 'SafeError "Mismatch"'],
+          ["Program", "It is not the hash the queue names.", "SafeError Mismatch"],
           ["Program", "The owner is asked for nothing.", "Nothing is signed"],
         ],
       },
@@ -4748,7 +4748,7 @@ export const signing = {
         names: ["Read", "Hash", "Stop"],
         steps: [
           ["Program", "Read the text by its Schema.", "Schema"],
-          ["Program", "The fields have another hash than the text says.", 'SafeError "Mismatch"'],
+          ["Program", "The fields have another hash than the text says.", "SafeError Mismatch"],
           ["Program", "There is no transaction to sign.", "Nothing is given"],
         ],
       },

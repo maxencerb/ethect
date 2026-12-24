@@ -43,7 +43,7 @@ import { Ens } from "@ethect/core/ens";
 // the same lookup as "vitalik.eth": one request, for the same name
 const typed = Ens.address("  Vitalik.ETH".trim());
 
-// refused before anything is sent: EnsError "InvalidName"
+// refused before anything is sent: `EnsError` `InvalidName`
 const refused = Ens.address("vitalik .eth").pipe(
   Effect.catchTag("EnsError", (error) => Effect.succeed(error.message)),
   // Not a valid name: Invalid label "vitalik ": disallowed character: " " {20}
