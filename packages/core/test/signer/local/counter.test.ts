@@ -625,6 +625,32 @@ describe("what is known to be mined", () => {
     ),
   );
 
+  it.effect("stays so when a reorg took both back before, and the one above is mined again", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        Counter.mined(counter, 6);
+        const { accept } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        yield* accepted(counter, 6, 1, hashOf("66"));
+        assert.strictEqual(counter.floor, 6);
+        Counter.over(counter, { hash: hashOf("66"), nonce: 6, became: "mined" });
+        yield* accept;
+        assert.deepStrictEqual([counter.floor, kept(counter)], [7, [5, 6]]);
+      }),
+    ),
+  );
+
+  it.effect("is what is mined since, when the node takes one below what was mined before", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        Counter.mined(counter, 9);
+        const { accept } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        for (const nonce of [7, 6]) Counter.mined(counter, nonce);
+        yield* accept;
+        assert.deepStrictEqual([counter.floor, counter.going.size], [8, 0]);
+      }),
+    ),
+  );
+
   it.effect("stays so when more fees for it are cut once it is mined", () =>
     five((counter) =>
       Effect.gen(function* () {

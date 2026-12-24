@@ -104,6 +104,12 @@ interface Cut extends Known {
   readonly at: number;
 }
 
+/** Something that is on its way to the node. */
+interface Going {
+  /** The floor, if the node takes it: its nonce, or the first above what is mined since it left. */
+  floor: number;
+}
+
 /** A nonce the node has nothing at, below one of ours, or below one that is known to be mined. */
 export interface Gap {
   readonly nonce: number;
@@ -134,6 +140,8 @@ export interface Counter {
   readonly handed: Map<number, boolean>;
   /** The nonces something is on its way to, with what was kept at the one it replaces. */
   readonly taken: Map<number, Kept | undefined>;
+  /** All that is on its way. */
+  readonly going: Set<Going>;
   /** The turns at each nonce, for as long as a send has or awaits one: see {@link inTurn}. */
   readonly turns: Map<number, { readonly turn: Semaphore.Semaphore; asked: number }>;
   /** The first nonce above all that is known to be mined, unless the chain went back. */
@@ -182,6 +190,7 @@ export const of = (
         cut: [],
         handed: new Map(),
         taken: new Map(),
+        going: new Set(),
         turns: new Map(),
         floor: 0,
         closed: 0,
@@ -458,9 +467,10 @@ export const mined = (counter: Counter, nonce: number): void => {
   counter.next = Math.max(counter.next, counter.floor);
   counter.holes = counter.holes.filter((hole) => hole >= counter.floor);
   counter.cut = counter.cut.filter(({ nonce, count }) => nonce + count > counter.floor);
+  for (const going of counter.going) going.floor = Math.max(going.floor, nonce + 1);
 };
 
-/** Nothing is mined at a nonce any more, nor above it: the chain went back. */
+/** Nothing is mined at a nonce, nor above it. If something was, the chain went back. */
 const unmined = (counter: Counter, nonce: number): void => {
   if (nonce >= counter.floor) return;
   counter.floor = nonce;
@@ -689,8 +699,9 @@ const place = <A extends Sent, E, R>(
         for (const at of nonces) counter.taken.set(at, undefined);
         counter.taken.set(nonce, counter.sent.get(nonce));
         counter.sent.delete(nonce);
-        const isMined = nonce < counter.floor;
-        return { holes, theirs, isMined, signed: undefined as Sent | undefined };
+        const going = { floor: nonce, holes, theirs, signed: undefined as Sent | undefined };
+        counter.going.add(going);
+        return going;
       }),
       (going): Effect.Effect<A | undefined, E, R> =>
         going === undefined
@@ -701,14 +712,15 @@ const place = <A extends Sent, E, R>(
       (going, exit) =>
         Effect.map(Clock.currentTimeMillis, (now) => {
           if (going === undefined) return;
+          counter.going.delete(going);
           // read again: a wait or a reset may have forgotten it since
           const kept = counter.taken.get(nonce);
           for (const at of nonces) counter.taken.delete(at);
           if (kept !== undefined) counter.sent.set(nonce, kept);
           if (Exit.isSuccess(exit)) {
-            // The node takes one where something was mined before. What was mined since says nothing
-            // of the chain: with `Tx.sync`, the answer for a nonce above may be the first one.
-            if (going.isMined) unmined(counter, nonce);
+            // The node takes none where something is mined. But what is mined since is: with
+            // `Tx.sync`, the answer for a nonce above may be the first one.
+            unmined(counter, going.floor);
             return keep(counter, nonce, exit.value!, count);
           }
           const { signed } = going;
