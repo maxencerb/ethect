@@ -1595,6 +1595,25 @@ describe("Tx.wait: over, when a chain proves it", () => {
     }),
   );
 
+  it.effect(
+    "a third one took the nonce, and the node still has the other: that third one is it",
+    () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const C = hashOf(0xcc);
+        replace(node);
+        node.state.transactions.set(C, transaction(C, 5));
+        yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(Tx.wait({ ...said([A], [5]), others: [[C]] }));
+          yield* settle;
+          yield* untilOver(node, waiting);
+          const error = yield* Effect.flip(Fiber.join(waiting));
+          assert.instanceOf(error, Tx.Dropped);
+          assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", B]);
+        }).pipe(node.provide);
+      }),
+  );
+
   it.effect("forgotten at two heads, then its nonce taken: the two are counted apart", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
@@ -1680,6 +1699,99 @@ describe("Tx.wait: over, when a chain proves it", () => {
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Dropped);
         assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", B]);
+      }).pipe(node.provide);
+    }),
+  );
+});
+
+describe("Tx.wait: the first of two that its signer sent at a nonce is in a block", () => {
+  const B = hashOf(0xbb);
+  /** B went out in the place of A, with more fees. */
+  const sped: Tx.Transactions = {
+    _tag: "Transactions",
+    hashes: [B],
+    others: [[A]],
+    nonces: [5],
+    fields: [{ nonce: 5 }],
+    contents: [contentOf({ to: bob, data: "0x", value: 1n })],
+    from: alice,
+    chainId: 1,
+  };
+
+  /** One of the two is in the block at the head. */
+  const include = (node: Node, hash: Hash.Hash) => {
+    const block = node.chain.wireAt();
+    node.state.count = 6;
+    node.state.passedAt = Number(block.number);
+    node.state.transactions.set(hash, transaction(hash, 5, block));
+    node.state.receipts.set(hash, receipt(hash, block));
+  };
+
+  /** A wait that has seen the first one in its block, which a reorg then takes back. */
+  const takenBack = (node: Node) =>
+    Effect.gen(function* () {
+      include(node, A);
+      const waiting = yield* Effect.forkChild(Tx.wait(sped, { confirmations: 3 }));
+      yield* until(() => node.count("eth_getTransactionByHash") === 1);
+      yield* settle;
+      node.chain.reorg(1);
+      node.state.count = 5;
+      node.state.receipts.clear();
+      node.state.transactions.clear();
+      return waiting;
+    });
+
+  it.effect("a reorg, and the other one is mined: it is found by its hash", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      yield* Effect.gen(function* () {
+        const waiting = yield* takenBack(node);
+        node.chain.mine();
+        include(node, B);
+        yield* TestClock.adjust("1 second");
+        yield* settle;
+        for (const _ of [2, 3]) {
+          node.chain.mine();
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+        }
+        const [got] = yield* Fiber.join(waiting);
+        assert.strictEqual(got?.transactionHash, B);
+        // no block was searched for what took the nonce
+        assert.deepStrictEqual(node.countedAt, []);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("a reorg, and the node has neither: no sign that they are lost", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      yield* Effect.gen(function* () {
+        const waiting = yield* takenBack(node);
+        for (let head = 0; head < 20; head++) {
+          node.chain.mine();
+          yield* TestClock.adjust("10 seconds");
+          yield* settle;
+        }
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* Fiber.interrupt(waiting);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("and the node has no receipt of it: asked again for a minute, then that failure", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      include(node, A);
+      node.state.receipts.clear();
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(sped));
+        yield* until(() => node.count("eth_getTransactionByHash") > 0);
+        yield* untilOver(node, waiting);
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, TransportError.TransportError);
+        assert.include(error.message, `${A} is in block`);
+        assert.include(error.message, "has no receipt of it");
       }).pipe(node.provide);
     }),
   );
@@ -1963,6 +2075,56 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
       }
     }),
   );
+
+  /** B went out in the place of A, and the node refuses B from then on. */
+  const refusedInstead = Effect.gen(function* () {
+    const signer = listening(1, new Map([[B, 5]]));
+    signer.state.word = RpcError.fromWire({ code: -32000, message: "txpool is full" });
+    yield* signer.leave;
+    const waiting = yield* Effect.forkChild(Tx.wait({ ...said([A], [5]), others: [[B]] }));
+    yield* settle;
+    return { signer, waiting };
+  });
+
+  it.effect("lost with what was sent in its place: its signer is told of both", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      yield* Effect.gen(function* () {
+        const { signer, waiting } = yield* refusedInstead;
+        yield* untilOver(node, waiting);
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Tx.Lost);
+        assert.deepStrictEqual([error.reason, error.nonce], ["unknownTransaction", 5]);
+        assert.deepStrictEqual(signer.told, [
+          [A, "lost", 5],
+          [B, "lost", 5],
+        ]);
+      }).pipe(node.provide);
+    }),
+  );
+
+  for (const [what, hash] of [
+    ["the first", A],
+    ["the one in its place", B],
+  ] as const) {
+    it.effect(`the node has ${what} after all: nothing is lost`, () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        yield* Effect.gen(function* () {
+          const { signer, waiting } = yield* refusedInstead;
+          node.state.transactions.set(hash, transaction(hash, 5));
+          for (let head = 0; head < 20; head++) {
+            node.chain.mine();
+            yield* TestClock.adjust("10 seconds");
+            yield* settle;
+          }
+          assert.isUndefined(waiting.pollUnsafe());
+          assert.deepStrictEqual(signer.told, []);
+          yield* Fiber.interrupt(waiting);
+        }).pipe(node.provide);
+      }),
+    );
+  }
 
   it.effect("its nonce is taken: the failure does not say to send it again there", () =>
     Effect.gen(function* () {

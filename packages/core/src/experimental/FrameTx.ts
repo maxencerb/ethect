@@ -21,7 +21,7 @@ import * as Hex from "../primitives/Hex.ts";
 import type * as CoreReceipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import { deliver } from "../signer/local/deliver.ts";
-import { onChain } from "../signer/local/onChain.ts";
+import { onChain } from "../signer/onChain.ts";
 import type * as Transport from "../transport/service.ts";
 import * as Declared from "../tx/declared.ts";
 import type { TxReverted, TxUnsupported } from "../tx/errors.ts";

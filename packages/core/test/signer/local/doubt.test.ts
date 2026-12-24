@@ -175,6 +175,29 @@ describe("the answer to a transaction is lost", () => {
 });
 
 describe("the node refuses what it lost", () => {
+  it.effect("and a cancellation in its place: the wait of the payment ends, with those words", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        // neither of the two arrived
+        node.state.fates = ["never", "exceeds block gas limit", "never"];
+        const paid = yield* over(node, submit);
+        assert(paid._tag === "Success");
+        node.state.always = "insufficient funds for gas * price + value";
+        const fees = { maxFeePerGas: 10n ** 12n, maxPriorityFeePerGas: 10n ** 11n };
+        const cancelled = yield* over(node, Tx.cancel(paid.success, { fees }));
+        assert(cancelled._tag === "Success");
+        const waited = yield* over(node, Tx.wait(cancelled.success));
+        assert(waited._tag === "Failure");
+        assert.instanceOf(waited.failure, Tx.Lost);
+        assert.strictEqual(waited.failure.transaction, paid.success.hashes[0]);
+        assert.include(waited.failure.message, "refuses it: insufficient funds");
+        // the payment itself was never sent again
+        assert.strictEqual(distinct(node.sends).length, 2);
+        assert.strictEqual(node.sends.lastIndexOf(node.sends[0]!), 1);
+      }),
+    ),
+  );
+
   it.effect("a send behind it fails for the same reason, names it, and signs nothing", () =>
     on((node) =>
       Effect.gen(function* () {

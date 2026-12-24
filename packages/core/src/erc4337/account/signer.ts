@@ -23,6 +23,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { irreplaceable } from "../../signer/irreplaceable.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
@@ -274,6 +275,9 @@ const make = Effect.fnUntraced(function* (
   const sender: Sender["Service"] = {
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
+    replace: irreplaceable(
+      "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
+    ),
     submit: Effect.fnUntraced(function* ({
       calls,
       from,

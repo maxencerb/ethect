@@ -1,0 +1,262 @@
+---
+title: Speed up or cancel
+description: Tx.speedUp sends what waits to be mined again, with more fees. Tx.cancel sends nothing in its place. Both take the nonce of the first transaction, so one of them is mined and never two.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+`Tx.speedUp` sends what waits to be mined again, with more fees. `Tx.cancel` sends an empty
+transaction in its place. Both use the nonce of the first one: one of them is mined, and never two.
+
+They are for a signer that signs in your program, such as
+[`Signer.privateKey`](/reference/signer/private-key/). A wallet has buttons of its own.
+
+## Usage
+
+A bot that raises its fees every three blocks, up to a limit, and cancels after five tries.
+
+```ts title="insist.ts" {15,17}
+import { Effect, Option } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const gwei = 10n ** 9n;
+
+const insist = <A, E>(call: Call.Call<A, E>) =>
+  Effect.gen(function* () {
+    let pending = yield* Tx.submit(call);
+    // refused, or at the limit: what was sent before still stands, so it is still waited for
+    const orAsBefore = Effect.orElseSucceed(() => pending);
+    for (let raises = 0; raises < 5; raises++) {
+      const receipts = yield* Tx.wait(pending).pipe(Effect.timeoutOption("36 seconds"));
+      if (Option.isSome(receipts)) return receipts.value;
+      pending = yield* Tx.speedUp(pending, { limit: 200n * gwei }).pipe(orAsBefore);
+    }
+    return yield* Tx.wait(yield* Tx.cancel(pending).pipe(orAsBefore));
+  });
+```
+
+What it gives says what became of the call, and not of the last transaction:
+
+```ts {6,11}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+
+const outcome = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(
+    // the call was made: at its first fees, at its last, or before a cancellation could stop it
+    Effect.map(([receipt]) => `Paid: ${receipt?.transactionHash}`),
+    Effect.catchTag("TxDropped", ({ reason, replacedBy }) =>
+      Effect.succeed(
+        // it will never be made
+        reason === "cancelled" ? `Cancelled by ${replacedBy}` : `Replaced by ${replacedBy}`,
+      ),
+    ),
+  );
+```
+
+### Two buttons, after a reload
+
+A [stored pending](/reference/tx/storing/) is all they need. It holds the call and its fees.
+
+```ts title="buttons.ts" {12,15-16,19-20}
+import { Effect, Semaphore } from "effect";
+import { Tx } from "@ethect/core";
+
+const one = Semaphore.makeUnsafe(1);
+const store = (pending: Tx.Pending) =>
+  Effect.sync(() => localStorage.setItem("payment", Tx.toJson(pending)));
+
+/** Runs one of the two on what is stored, and stores what it gives. One press at a time. */
+const pressed = (press: typeof Tx.speedUp) =>
+  Effect.gen(function* () {
+    const stored = yield* Effect.fromOption(Tx.fromJson(localStorage.getItem("payment")));
+    return yield* Effect.tap(press(stored), store);
+  }).pipe(
+    // of a list, one was refused: `sent` has those that were replaced
+    Effect.tapErrorTag("TxPartial", ({ sent }) => store(sent)),
+    Semaphore.withPermit(one),
+  );
+
+const speedUp = pressed(Tx.speedUp);
+const cancel = pressed(Tx.cancel);
+```
+
+- **Store what they give.** It has every hash that was sent, so a wait finds the one that is mined
+  at once. With the pending of before, a wait finds it 10 seconds after it is mined. In another
+  program, it can end in a `Tx.Lost` when nothing is mined for two minutes.
+- **A page closed before it stored a cancellation does not know of it.** Press cancel again, not
+  speed up.
+- **The text is trusted.** What it says was sent is what is sent again: keep it where only your
+  program writes.
+
+### Fees of your own
+
+```ts {7}
+import { Tx } from "@ethect/core";
+
+const gwei = 10n ** 9n;
+
+const now = (pending: Tx.Pending) =>
+  Tx.speedUp(pending, {
+    fees: { maxFeePerGas: 90n * gwei, maxPriorityFeePerGas: 5n * gwei },
+  });
+```
+
+Another call at that nonce is a [submit](/reference/tx/submit/) with `fields: { nonce }`.
+
+## A cancellation is a race
+
+Both transactions are out, and a block takes one of them. `Tx.cancel` gives a pending when its
+transaction left. It does not say that the payment was stopped: `Tx.wait` does.
+
+| Mined | `Tx.wait` of any of the pendings |
+| --- | --- |
+| the first transaction | gives its receipt |
+| one with more fees | gives its receipt: it is the same call |
+| the cancellation | fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), `"cancelled"`. `replacedBy` is its hash |
+
+After a reorg, the wait follows whichever is mined then.
+
+## The fees
+
+By default each fee is an eighth higher than it was, plus one wei. When the node suggests more
+now, it is what the node suggests. A node takes a replacement only for enough more:
+
+| Client | Asks for |
+| --- | --- |
+| Geth, reth, Erigon, Nethermind | a tenth more, on `maxFeePerGas` and on `maxPriorityFeePerGas` |
+| Besu | a tenth more on what is paid, base fee included |
+
+- **On Besu, a tenth more on what is paid, base fee included.** When the first raise is refused, it
+  is sent once more with a tenth of the base fee in the tip. When that is over the `limit`, or you
+  gave the `fees`, you get the refusal: `"ReplacementUnderpriced"`.
+- **`limit` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
+  limit. When the limit is less than a tenth more, nothing is sent.
+- **There is no `limit` unless you give one.** Ten presses, one after the other, multiply the fees by
+  3.25.
+- **The gas limit and the `value` stay as they were.** Only the price of gas changes. A cancellation
+  has the same gas limit and uses a small part of it: what is not used is not paid.
+
+## Tx.speedUp
+
+- **Type:** `(pending: Tx.Pending, options?: Tx.ReplaceOptions) => Effect<Tx.Transactions, Signer.Rejected | Tx.Unsupported | Tx.Partial | Signer.Error | Transport.Error, Sender | Transport>`
+
+Sends each transaction that is not mined again, with more fees, the first one first. After a
+`Tx.cancel` it speeds the cancellation up, and never sends the payment again.
+
+## Tx.cancel
+
+- **Type:** the same
+
+Sends an empty transaction, from the account to itself, in the place of each one that is not
+mined. The last one goes first: if one is refused, what is left is the start of the list.
+
+## What they give
+
+The pending, for the same calls, with what was sent. Give it to
+[`Tx.wait`](/reference/tx/wait/), to `Tx.speedUp` or to `Tx.cancel`.
+
+| Field | After `Tx.speedUp` | After `Tx.cancel` |
+| --- | --- | --- |
+| `hashes` | the new hash | as it was: a cancellation is not the call |
+| `others` | and the one before | and the hash of the cancellation |
+| `fields` | the new fees | those of the cancellation |
+| `calls` | as they were | the cancellation: what is sped up next |
+
+## Tx.ReplaceOptions
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `limit` | `bigint`, in wei | none |
+| `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other is an eighth higher, and the node is not asked |
+
+A transaction priced by `gasPrice` keeps its type, and has its `gasPrice` raised. With `fees`, it
+takes `gasPrice`, or `maxFeePerGas` when that is what you give.
+
+## Behavior
+
+- **A nonce that was used is no failure.** When the transaction was mined in between, nothing is
+  sent, the pending comes back, and `Tx.wait` says at once what was mined.
+- **After a cancellation left your program, nothing in it sends the payment again.** The signer
+  forgets the first bytes [before the new ones leave](/reference/signer/nonces/#what-the-node-forgets).
+  A `Tx.speedUp` with the pending of before sends nothing.
+- **Once the signer knows that the nonce was used, nothing is sent in its place.** A wait on the same
+  transport said so, or the node did. A reorg that takes it back changes nothing: you may have
+  signed the payment again. [`Nonces.reset`](/reference/signer/nonces/) forgets it.
+- **When all of them are lost**, the wait fails with one `Tx.Lost`. Its `nonce` is where to
+  [send the payment again](/reference/tx/failures/#sent-again-at-its-nonce).
+- **Another payment at that nonce is left alone.** After a `Tx.Lost`, the signer gives the nonce to
+  the next send. Neither function then replaces that one, in the same program and on the same
+  transport.
+- **An answer that is lost is no failure.** The new transaction may have arrived: the pending has
+  its hash too.
+- **One that is cut short, by a timeout for one, may have left.** The signer remembers it, and your
+  pending does not. Press the same one again. After a cancellation cut short, `Tx.speedUp` sends
+  nothing.
+- **Two at once take turns.** The second one looks at what the first one left.
+- **What went through a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours** has to be replaced
+  through the same one: provide it around both.
+- **Several transactions** are replaced each at its own nonce. The node is asked for the count of the
+  account first, and what is mined is left alone. The chain and the account are checked before that.
+
+## Errors
+
+After any of them, what was sent before still stands: the pending you have is good, and can be
+waited for. `Tx.wait` follows what cannot be replaced, too.
+
+| Error | Reason | When |
+| --- | --- | --- |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"replacement"` | it is a batch or an operation: it has no nonce that your program can take. Do it in the wallet |
+| `Tx.Unsupported` | `"replacement"` | the pending does not hold the call that was sent: a wallet sent it, or it was stored without its `calls` |
+| `Tx.Unsupported` | `"replacement"` | the transaction carries [blobs](/guides/blobs/#when-it-is-stuck): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
+| `Tx.Unsupported` | `"replacement"` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
+| `Tx.Unsupported` | `"replacement"` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
+| [`Signer.Error`](/reference/signer/#failures) | `"ReplacementUnderpriced"` | a tenth more is over the `limit`, or the node asks for more |
+| `Signer.Error` | `"InsufficientFunds"` | the account cannot pay the new fees |
+| `Signer.Error` | `"Unauthorized"`, `"ChainMismatch"` | the signer does not hold the account, or the transport is on another chain |
+| [`Signer.Rejected`](/reference/signer/) | | whoever holds the key said no |
+| [`Tx.Partial`](/reference/tx/failures/#txpartial) | | of several transactions, some were replaced and one was not. `sent` is the pending to go on with |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached |
+
+```ts {6-7}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+
+const raise = (pending: Tx.Pending, limit: bigint) =>
+  Tx.speedUp(pending, { limit }).pipe(
+    Effect.catchTag("SignerError", (error) =>
+      error.reason === "ReplacementUnderpriced"
+        ? Effect.as(Effect.logWarning(`Still waiting, at ${limit} wei`), pending)
+        : Effect.fail(error),
+    ),
+  );
+```
+
+A signer of your own says how, or that it cannot, with
+[`replace`](/reference/signer/#replace-a-transaction).
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.speedUp(pending)` or `Tx.cancel(pending)`">
+    <Case when="no `fees` given">
+      <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+      <Request to="node" method="eth_maxPriorityFeePerGas">beside it: the tip. `eth_gasPrice` alone for a transaction priced by `gasPrice`</Request>
+    </Case>
+    <Case when="several transactions">
+      <Request to="signer" method="accounts">it has to hold the account, and the transport to be on its chain</Request>
+      <Request to="node" method='eth_getTransactionCount(from, "latest")'>beside them: which ones are mined</Request>
+    </Case>
+    <Request to="signer" method="replace({ call, from, chainId, fields, replaces })" repeat="once per transaction that is not mined" />
+    <Request to="node" method="eth_sendRawTransaction">at the nonce of the first one</Request>
+    <Case when='"replacement transaction underpriced", and no `fees` given'>
+      <Request to="node" method="eth_sendRawTransaction">once more, with a tenth of the base fee in the tip: Besu asks for it</Request>
+    </Case>
+    <Case when='"nonce too low"' gives="the pending as it was">it was mined in between</Case>
+  </Phase>
+  <Phase when="`Tx.wait(pending)`, once the nonce is used">
+    <Request to="node" method="eth_getTransactionByHash" repeat="once per hash in `others`">only when the last one has no receipt: the one in a block is what took the nonce</Request>
+  </Phase>
+</Requests>

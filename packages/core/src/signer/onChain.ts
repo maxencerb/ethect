@@ -1,7 +1,7 @@
 import { Effect } from "effect";
-import { chainId as transportChainId } from "../../internal/chainId.ts";
-import type { Error, Transport } from "../../transport/service.ts";
-import { SignerError } from "../errors.ts";
+import { chainId as transportChainId } from "../internal/chainId.ts";
+import type { Error, Transport } from "../transport/service.ts";
+import { SignerError } from "./errors.ts";
 
 /** A transaction is for the chain of the transport it is sent on. */
 export const onChain = (chainId: number): Effect.Effect<void, SignerError | Error, Transport> =>

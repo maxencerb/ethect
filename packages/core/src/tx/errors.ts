@@ -331,7 +331,8 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
     | "gas"
     | "signing"
     | "simulation"
-    | "creation";
+    | "creation"
+    | "replacement";
   readonly message: string;
 }> {}
 
@@ -359,6 +360,9 @@ export class TxNoContract extends Data.TaggedError("TxNoContract")<{
  * Error: a list was stopped half way. The calls before `failedAt` went out, and that one did not. Wait
  * for `sent`, then send the calls from `failedAt` on.
  *
+ * After `Tx.speedUp` or `Tx.cancel`, a part of the transactions were replaced, and one was not.
+ * Every call went out long before: `failedAt` is their number, and no call is left to send.
+ *
  * It is no Schema: `Err.schema(Tx.Partial)` is its Schema, which writes what went out as
  * `Tx.pendingSchema` writes a pending. `new` checks nothing, and never throws.
  */
@@ -367,7 +371,7 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
   readonly sent: Transactions;
   /** The receipts of those that are in a block already. A key sends several before any is. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
-  /** The first call that did not go out: its index among the calls given. */
+  /** The first call that did not go out: its index among the calls given, or their number. */
   readonly failedAt: number;
   /** Why it did not, as it would have failed alone. */
   readonly cause:
@@ -381,6 +385,9 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
     | TransportError;
 }> {
   override get message(): string {
+    if (this.sent.others !== undefined) {
+      return `Some of the transactions were replaced, and one was not: ${this.cause.message}`;
+    }
     const calls = this.failedAt === 1 ? "1 call" : `${this.failedAt} calls`;
     return `${calls} went out, and ${placeOf(this.failedAt)} did not: ${this.cause.message}`;
   }

@@ -170,7 +170,7 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
     TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
     TxNoContract: ({ to, chainId }) => `No contract at ${to} on chain ${chainId}`,
-    TxPartial: ({ failedAt }) => `Only the first ${failedAt} went out`,
+    TxPartial: () => "Not all of it went out",
     SignerRejected: () => "You declined in your wallet",
     SignerError: ({ reason, cause }) =>
       reason === "InsufficientFunds"

@@ -3,6 +3,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { layer as eip1193 } from "../../transport/provider.ts";
 import { Transport } from "../../transport/service.ts";
+import { irreplaceable } from "../irreplaceable.ts";
 import type { Both, Signer } from "../service.ts";
 import * as Account from "./account.ts";
 import * as Capabilities from "./capabilities.ts";
@@ -88,6 +89,7 @@ export const make = (
         accounts,
         capabilities,
         submit: Submit.make(wallet, chain, Account.make(), capabilities),
+        replace: irreplaceable("speed it up or cancel it in the wallet. `Tx.wait` follows it"),
         status: Status.make(wallet),
         signTransaction: Signing.transaction(wallet, chain),
       },

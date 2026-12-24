@@ -12,6 +12,7 @@ import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
+import { irreplaceable } from "../signer/irreplaceable.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
 import { explained } from "../signer/unsent.ts";
@@ -218,6 +219,7 @@ const service = (
             ? yield* asOne(from, chainId, calls, fields(0))
             : yield* each(from, chainId, calls, fields);
         }),
+      replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),
       status: (handle) =>
         Effect.gen(function* () {
           if (handle.kind !== KIND) {

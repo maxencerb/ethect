@@ -20,7 +20,7 @@ import type * as Call from "../../call/Call.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { contentOf } from "../../internal/content.ts";
+import { contentOf, empty } from "../../internal/content.ts";
 import { blobbed, set, uncreatable } from "../../internal/fields.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
@@ -30,6 +30,8 @@ import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import { toCode } from "../../delegation/code.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender, Three } from "../service.ts";
+import { onChain } from "../onChain.ts";
+import * as Refusals from "../refusals.ts";
 import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
@@ -40,7 +42,6 @@ import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import * as Look from "./look.ts";
 import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
-import { onChain } from "./onChain.ts";
 import {
   type Authorizations as Authorizes,
   authorizer,
@@ -66,6 +67,14 @@ interface Standing {
   readonly nonce: number;
   readonly code?: Hex.Hex;
 }
+
+/** Where something is sent: `Counter.at`, or one that may send nothing, which is `undefined`. */
+type Place<N extends undefined> = <A extends Counter.Kept, E, R>(
+  counter: Counter.Counter,
+  nonce: number,
+  sending: Counter.Sending<A, E, R>,
+  count: number,
+) => Effect.Effect<A | N, E, R>;
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
@@ -217,31 +226,44 @@ export const sender = (
    * the node forgets it, or never got it: beside a later send, or by a wait on this transport. It
    * takes `count` nonces.
    */
-  const send = (transaction: Prepared, count = 1) =>
-    Effect.fnUntraced(function* (nonce: number) {
-      const counter = yield* Counter.of(address, transaction.chainId);
-      const shown = yield* toTheNode;
-      const sending = Effect.gen(function* () {
-        const signed = yield* sign({ ...transaction, nonce });
-        const { hash, doubt } = yield* deliver(signed);
-        const isTaken = doubt === undefined;
-        // in doubt, the next look sends these bytes again at once if the node has not got them
-        const at = isTaken ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY;
-        const kept = shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined, isTaken };
-        return { ...kept, doubt };
+  const sendAs =
+    <N extends undefined>(place: Place<N>) =>
+    (transaction: Prepared, count = 1) =>
+      Effect.fnUntraced(function* (nonce: number) {
+        const counter = yield* Counter.of(address, transaction.chainId);
+        const shown = yield* toTheNode;
+        const content = contentOf(transaction);
+        /** What is kept of it. In doubt, the next look sends it again if the node has not got it. */
+        const kept = (hash: Hash.Hash, raw: Hex.Hex, isTaken: boolean, now: number) =>
+          shown
+            ? { content, hash, raw, at: isTaken ? now : Number.NEGATIVE_INFINITY }
+            : { content, hash, raw: undefined, isTaken };
+        yield* Lookout.leave({
+          account: address,
+          chainId: transaction.chainId,
+          look: Look.ofWaits(counter),
+          word: (asked, now) => Counter.word(counter, asked, now),
+          quiet: Look.quiet(counter),
+          over: (over) => Counter.over(counter, over),
+        });
+        const sent = yield* place(
+          counter,
+          nonce,
+          Effect.fnUntraced(function* (leaves) {
+            const { hash: signed, raw } = yield* sign({ ...transaction, nonce });
+            leaves(kept(signed, raw, false, 0));
+            const { hash, doubt } = yield* deliver({ hash: signed, raw });
+            const now = yield* Clock.currentTimeMillis;
+            return { ...kept(hash, raw, doubt === undefined, now), hash, content, doubt };
+          }),
+          count,
+        );
+        if (sent === undefined) return sent;
+        const { hash, doubt } = sent;
+        if (doubt !== undefined) Counter.doubt(counter);
+        return { hash, nonce, content, doubt };
       });
-      const { hash, doubt } = yield* Counter.at(counter, nonce, sending, count);
-      if (doubt !== undefined) Counter.doubt(counter);
-      yield* Lookout.leave({
-        account: address,
-        chainId: transaction.chainId,
-        look: Look.ofWaits(counter),
-        word: (asked, now) => Counter.word(counter, asked, now),
-        quiet: Look.quiet(counter),
-        over: (over) => Counter.over(counter, over),
-      });
-      return { hash, nonce, doubt };
-    });
+  const send = sendAs<never>(Counter.at);
 
   /**
    * An empty transaction of the account to itself: what takes a nonce nothing else will. Its gas is
@@ -249,12 +271,13 @@ export const sender = (
    */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
     const market = yield* Fees.market;
-    const empty = { to: address, data: "0x", value: 0n } as const;
+    const nothing = empty(address);
     const { fees, gas } = yield* Effect.all(
-      { fees: Fees.of({}, market), gas: Gas.alone(address, empty, {}, market.blockGas) },
+      { fees: Fees.of({}, market), gas: Gas.alone(address, nothing, {}, market.blockGas) },
       { concurrency: "unbounded" },
     );
-    return yield* send({ ...empty, ...fees, chainId, gas: gas.limit })(nonce);
+    const transaction = { ...nothing, ...fees, chainId, gas: gas.limit };
+    return yield* sendAs<undefined>(Counter.inHole)(transaction)(nonce);
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
@@ -378,13 +401,15 @@ export const sender = (
 
       const hashes: Array<Hash.Hash> = [];
       const used: Array<number> = [];
+      const contents: Array<Hash.Hash> = [];
       const sent = (): Tx.Transactions => ({
         _tag: "Transactions",
         hashes: [...hashes],
         nonces: [...used],
         // what each one went out with: enough to send another one in its place
         fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
-        contents: used.map((_, index) => contentOf(prepared[index]!)),
+        contents: [...contents],
+        calls: calls.slice(0, used.length),
         from,
         chainId,
       });
@@ -393,7 +418,7 @@ export const sender = (
       for (const [index, { nonce: at }] of fields.entries()) {
         const delegates = index === 0 && delegate !== undefined;
         const count = counts[index]!;
-        const { hash, nonce, doubt } = yield* one(
+        const { hash, nonce, content, doubt } = yield* one(
           chainId,
           at,
           count,
@@ -406,6 +431,7 @@ export const sender = (
         );
         hashes.push(hash);
         used.push(nonce);
+        contents.push(content);
         // two minutes with no answer: the next one would wait as long, behind this one
         if (doubt !== undefined && hashes.length < calls.length) return yield* stopped(doubt);
       }
@@ -413,6 +439,28 @@ export const sender = (
         yield* Effect.forkDetach(Look.beside(counter));
       }
       return sent();
+    }),
+    replace: Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces }) {
+      yield* held(from);
+      yield* onChain(chainId);
+      const set = yield* sendable(fields, { fields });
+      const own = yield* Effect.fromResult(ownOf(address, chainId, set));
+      const instead = sendAs<undefined>((counter, nonce, sending, count) =>
+        Counter.instead(counter, nonce, replaces, sending, count),
+      );
+      const { nonce, gas } = fields;
+      return yield* instead(
+        { ...call, ...set, gas, chainId },
+        1 + own.length,
+      )(nonce).pipe(
+        Effect.map((sent) => sent?.hash),
+        // something is mined there: these bytes went nowhere
+        Effect.catchIf(
+          (error) => Refusals.of(error) === "nonceTooLow",
+          () => Effect.undefined,
+        ),
+        Effect.mapError(explained),
+      );
     }),
     status: (handle) =>
       Effect.fail(

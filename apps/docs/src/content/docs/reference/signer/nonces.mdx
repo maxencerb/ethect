@@ -329,32 +329,8 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   [beside the fees and the gas](#what-the-node-forgets).
 - **A nonce that is set does not go through the strategy.** `fields: { nonce }` is used
   as it is. Once the node accepted it, the counter is at least that nonce plus one.
-- **A stuck transaction is replaced by sending at its nonce.** The same nonce, the same gas
-  and twice both fees replace it. Nothing, sent to yourself, cancels it.
-  [How nonces are managed](/guides/nonces/) has both.
-
-```ts {12-18}
-import { type Call, Tx } from "@ethect/core";
-
-const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-/**
- * Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. `sent`
- * is what the transaction went out with: `Tx.submit` gave it, in the `fields` of its pending.
- */
-const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-  Tx.submit(call, {
-    fields: {
-      // its nonce, and its gas too: a node may measure the call on top of the transaction it
-      // replaces
-      ...sent,
-      // most nodes replace a transaction only when both fees are at least a tenth higher
-      maxFeePerGas: twice(sent.maxFeePerGas),
-      maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
-      gasPrice: twice(sent.gasPrice), // a transaction priced the old way has this one alone
-    },
-  });
-```
+- **A stuck transaction is replaced at its nonce**, with [`Tx.speedUp` or
+  `Tx.cancel`](/reference/tx/speed-up/).
 
 ## Errors
 

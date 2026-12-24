@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { type Hash, Transport } from "../../../src/index.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { alice } from "./kit.ts";
@@ -23,12 +23,46 @@ const hashOf = (byte: string) => `0x${byte.repeat(32)}` as Hash.Hash;
 
 /** A node accepted a transaction that takes `count` nonces. */
 const accepted = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
-  Counter.at(counter, nonce, Effect.succeed({ hash, raw: undefined, isTaken: false }), count);
+  Counter.at(counter, nonce, () => Effect.succeed({ hash, raw: undefined, isTaken: false }), count);
 
 /** The nonces something is kept at. */
 const kept = ({ sent }: Counter.Counter) => [...sent.keys()].sort((a, b) => a - b);
 
 describe("the nonces of a transaction that authorizes", () => {
+  it.effect(
+    "are not those a program chose for a send of its own, and what is passed over is next",
+    () =>
+      five((counter) =>
+        Effect.gen(function* () {
+          yield* Counter.settle(counter);
+          const chosen = yield* Deferred.make<never>();
+          yield* Effect.forkChild(Counter.at(counter, 6, () => Deferred.await(chosen)));
+          yield* Effect.yieldNow;
+          assert.strictEqual(yield* Counter.peek(counter, 2), 7);
+          assert.deepStrictEqual([yield* take(counter, 2), yield* take(counter)], [7, 5]);
+          assert.strictEqual(yield* take(counter), 9);
+        }),
+      ),
+  );
+
+  it.effect("are given to what replaces it, unless the program sent something at the second", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        const content = hashOf("cc");
+        const sending = () =>
+          Effect.succeed({ hash: hashOf("bb"), raw: undefined, isTaken: false, content });
+        const instead = Counter.instead(counter, 5, [content], sending, 2);
+        yield* take(counter, 2);
+        yield* Counter.at(counter, 5, sending, 2);
+        assert.isDefined(yield* instead);
+        assert.deepStrictEqual(kept(counter), [5, 6]);
+        yield* accepted(counter, 6);
+        assert.isUndefined(yield* instead);
+        assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
   it.effect("are two in a row, and the first is given", () =>
     five((counter) =>
       Effect.gen(function* () {
@@ -208,7 +242,7 @@ describe("the nonces of a transaction that authorizes", () => {
       Effect.gen(function* () {
         yield* take(counter, 2);
         yield* accepted(counter, 5, 2);
-        const refusal = Effect.fail(new Error("refused"));
+        const refusal = () => Effect.fail(new Error("refused"));
         yield* Effect.flip(Counter.at(counter, 5, refusal, 2));
         assert.deepStrictEqual(kept(counter), [5, 6]);
         yield* Effect.flip(Counter.at(counter, 5, refusal));
