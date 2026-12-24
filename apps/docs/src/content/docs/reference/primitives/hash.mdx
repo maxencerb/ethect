@@ -29,6 +29,9 @@ const orderId = (maker: Address.Address, nonce: bigint) =>
   );
 ```
 
+The bytes of a signed transaction are hashed the same way, which gives the hash of the transaction:
+`Hash.keccak256Hex(raw)`. From its fields, it is [`Transaction.hash`](/reference/transaction/hash/).
+
 For `keccak256(abi.encodePacked(…))`, write [`Abi.encodePacked`](/reference/abi/encode-packed/)
 in place of `Abi.encode`.
 

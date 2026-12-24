@@ -64,6 +64,30 @@ With the official SDK, it is the option `relayUrl: "ws://localhost:8787"`. The S
 32 zeros will do. `@walletconnect/universal-provider` 2.21.8 and `@reown/walletkit` 1.2.10 were tried on it, with the
 other half of this package and with each other. Later versions were not.
 
+### On a free port
+
+In a test, let the machine choose: `port: 0`. The server says which one it got.
+
+```ts {13,16}
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { NodeHttpServer } from "@effect/platform-node";
+import { Effect, Layer } from "effect";
+import { HttpRouter } from "effect/http";
+import { RelayServer } from "@ethect/walletconnect/server";
+
+/** Serves a relay until the scope closes, and gives its address. */
+const serve = Effect.gen(function* () {
+  const server = createServer();
+  yield* Layer.build(
+    HttpRouter.serve(RelayServer.layer()).pipe(
+      Layer.provide(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
+    ),
+  );
+  return `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+```
+
 ## layer
 
 - **Type:** `(options?: RelayServer.Options) => Layer<never, never, HttpRouter>`
