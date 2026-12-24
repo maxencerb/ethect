@@ -104,7 +104,7 @@ page.
   </Phase>
   <Phase when="`Tx.submit(step)`, with a local key">
     <Request to="node">the fees and the gas that are not set</Request>
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>beside them: the nonce, and whether an earlier one is missing. Every field set: the first time</Request>
     <Request to="program">the transaction is signed</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="once per call" />
   </Phase>

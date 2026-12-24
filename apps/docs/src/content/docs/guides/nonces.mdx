@@ -1,6 +1,6 @@
 ---
 title: How nonces are managed
-description: Send twenty transactions at once from one key. The signer keeps one counter per account, asks the node once, and knows what to do with each answer of the node.
+description: Send twenty transactions at once from one key. The signer keeps one counter per account, knows what to do with each answer of the node, and sends again what the node forgot.
 ---
 
 import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -54,7 +54,7 @@ unless the account was given a `nonceManager`. Here the counter is the default.
 ## One counter, one lock
 
 The signer keeps one counter per account, on each chain and each node it sends through. It
-asks the node once where the account stands, with
+starts where the node says the account stands, with
 `eth_getTransactionCount(account, "pending")`. Then it counts by itself.
 
 A lock is held while one transaction is signed and handed to the node. It is not held while
@@ -117,7 +117,37 @@ Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` t
 
 ## When it goes wrong
 
-**Two processes on one key.** Each has its own counter, and both hand out the same nonce.
+**A transaction the node forgot.** A reorg takes its block back, or the pool drops it. Every
+transaction after it then waits, for good. The signer reads the node's count beside the fees of
+each send, and sees that the nonce is free again. It sends the same bytes once more, logs a
+warning, and goes on with yours. A `Tx.wait` does the same after a reorg.
+
+**A nonce is missing.** Sometimes the signer has nothing to send again: another program sent the
+transaction, you set a nonce too high, or the account can no longer pay for it. Your send then
+fails with a `Signer.Error` whose `reason` is `"MissingNonce"`, and nothing is sent behind the
+hole. `nonce` says which one to fill.
+
+```ts title="fill.ts" {9-11}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+/** Sends a call. A nonce that is missing below it is taken first, by nothing sent to yourself. */
+export const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
+  Tx.submit(call).pipe(
+    Effect.catchTag("SignerError", (error) =>
+      error.reason === "MissingNonce"
+        ? Effect.andThen(Tx.submit({ to: me }, { fields: { nonce: error.nonce } }), Tx.submit(call))
+        : Effect.fail(error),
+    ),
+  );
+```
+
+[What the node forgets](/reference/signer/nonces/#what-the-node-forgets) has every case, and when
+the signer looks.
+
+**Two processes on one key.** Each has its own counter. A send sees what the other process sent
+before, and goes on after it. Two sends at the same moment take the same nonce, and so do sends
+with [every field set](/guides/fast-sending/#set-every-field), which ask nothing.
 
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
@@ -181,7 +211,10 @@ for a signer that signs in your program, such as
 
 <Requests>
   <Phase when="the first send of an account">
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>once: then the counter is the truth</Request>
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>where the counter starts</Request>
+  </Phase>
+  <Phase when="every send that asks for its fees or its gas">
+    <Request to="node" method='eth_getTransactionCount(account, "pending")'>beside them: is an earlier nonce missing? Sends at the same time share it</Request>
   </Phase>
   <Phase when="every send">
     <Request to="node" method="eth_sendRawTransaction(signed)" repeat="one per transaction, under the lock" />

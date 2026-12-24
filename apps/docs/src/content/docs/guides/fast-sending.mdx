@@ -67,10 +67,10 @@ set is a request less.
 | the chain | `eth_chainId`, once per node | the transport was given for a chain, with [`Transport.layer`](/reference/transport/layer/) or under [`Transport.on`](/reference/transport/chains/#on) |
 | the fees | `eth_getBlockByNumber("latest")` and `eth_maxPriorityFeePerGas` | `maxFeePerGas` and `maxPriorityFeePerGas` are set |
 | the gas | `eth_estimateGas`. For several calls, one `eth_simulateV1` | `gas` is set |
-| the nonce | `eth_getTransactionCount`, once per account | the account sent before: the signer counts |
+| the nonce | `eth_getTransactionCount` | the fees and the gas are set, and the account sent before: the signer counts |
 | the send | `eth_sendRawTransaction` | never: it is the one request left |
 
-With nothing set, a send is four requests, and six the first time. With the gas and the fees
+With nothing set, a send is five requests, and six the first time. With the gas and the fees
 set it is one.
 
 - **`maxFeePerGas` is a cap, not a price.** You pay the base fee of the block plus your tip,
@@ -79,6 +79,9 @@ set it is one.
 - **Leave the nonce to the signer.** It counts without asking: see
   [How nonces are managed](/guides/nonces/). With `Signer.Nonces.pipelined`, several sends of
   one block leave together.
+- **What the node forgot is found after a send.** Every ten seconds at most, the count is read
+  once the transaction is out: a reorg may have lost an earlier one, and yours waits behind it.
+  The signer [sends it again](/reference/signer/nonces/#what-the-node-forgets).
 - **A gas limit that is set is not checked.** A call that would revert is no longer found
   before it is sent: it is mined, reverts, and costs its gas.
 
@@ -123,8 +126,8 @@ export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
 
 `fire` is one request per call, and gives one hash per call.
 [`Tx.wait`](/reference/tx/wait/) gives the receipts afterwards, for all of them at once. Left
-to `Tx.send(calls)`, the same two calls take three requests more: the fees, and one
-`eth_simulateV1`. The two transactions are not atomic: the second can be mined when the first
+to `Tx.send(calls)`, the same two calls take four requests more: two for the fees, the count of
+the account, and one `eth_simulateV1`. The two transactions are not atomic: the second can be mined when the first
 reverted.
 
 ## A relay
@@ -152,7 +155,8 @@ export const ViaRelay = Layer.effect(Tx.Broadcast)(
 ```
 
 The nonce is still counted on your node, and the receipt is still awaited there. Only the
-bytes go to the relay.
+bytes go to the relay. When the relay gave up on a transaction,
+[`Signer.Nonces.reset`](/reference/signer/nonces/#reset) lets the next one take its nonce.
 
 A relay that takes a bundle wants the signed transactions, not a send.
 `Signer.signTransaction` signs and sends nothing.
@@ -174,7 +178,7 @@ export const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>, fi
 ```
 
 The counter does not know what you sent elsewhere. Once the bundle is mined, the next send
-finds "nonce too low", reads the count again and goes on.
+finds "nonce too low", or reads the count beside its fees. It goes on after the bundle.
 
 ## Under the hood
 
@@ -192,9 +196,10 @@ and takes the bytes unless `Tx.Broadcast` says otherwise.
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>
   </Phase>
   <Phase when="`Tx.submit(call, { fields: { gas, maxFeePerGas, maxPriorityFeePerGas } })`">
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time</Request>
     <Request to="program">the transaction is signed, in your program</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)">through `Tx.Broadcast`</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>after the send, every ten seconds at most: did the node forget one?</Request>
   </Phase>
   <Phase when="`Tx.wait(pending)`">
     <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="then at each new block, until it is in one">asked first</Request>

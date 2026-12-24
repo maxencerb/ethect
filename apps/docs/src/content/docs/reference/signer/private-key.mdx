@@ -144,6 +144,7 @@ once.
 | `Signer.Error` | `"InvalidKey"` | the value is no key: the layer is not built |
 | `Signer.Error` | `"Unauthorized"` | `from` is not the address of the key |
 | `Signer.Error` | `"ChainMismatch"` | the calls are for another chain than the transport's |
+| `Signer.Error` | `"MissingNonce"` | an earlier nonce of the account [is missing](/reference/signer/nonces/#a-missing-nonce): nothing was sent |
 | `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap. Or `status`: a local signer gives no handle |
 | `Tx.Unsupported` | `"atomic"` | several calls that must succeed or fail as one |
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability asked for without `optional` |
@@ -176,8 +177,10 @@ Signing happens in the process. Everything else is asked of the `Transport` in c
         <Request to="node" method="eth_simulateV1">of the sequence: what each call used, and half as much again</Request>
       </Case>
     </Case>
+    <Case when="the first send, or one that asks for the fees or the gas: in the same round">
+      <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce the node expects. An earlier one is missing: [sent again, or a failure](/reference/signer/nonces/#what-the-node-forgets)</Request>
+    </Case>
     <Case when="then for each call, in order">
-      <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time only: then the counter is the truth</Request>
       <Request to="program">the transaction is signed, here</Request>
       <Request to="node" method="eth_sendRawTransaction(raw)" gives="its hash">through `Tx.Broadcast`</Request>
     </Case>

@@ -72,7 +72,7 @@ transaction. The receipt tells you which block included it, and
     <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
     <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
     <Request to="node" method="eth_estimateGas" />
-    <Request to="node" method='eth_getTransactionCount(me, "pending")'>the first nonce</Request>
+    <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce</Request>
     <Request to="program">sign the transaction with the local key</Request>
     <Request to="node" method="eth_sendRawTransaction" />
   </Phase>

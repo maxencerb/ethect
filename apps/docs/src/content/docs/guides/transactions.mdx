@@ -78,8 +78,8 @@ when the script first asks for them.
   <Request to="node" method="eth_chainId">once per node</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
+  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, and whether an earlier one is missing</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
-  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
   <Request to="node" method="eth_sendRawTransaction">the approval</Request>
   <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
   <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
