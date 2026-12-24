@@ -206,8 +206,9 @@ const touched = Effect.gen(function* () {
 
 ## Behavior
 
-- **`null` means the node has nothing to give.** The block does not exist, or it has no such
-  uncle or access list. The two uncle counts on anvil are the exception noted above.
+- **`null` means the node has no such block, or no such uncle.** A block with no access list is an
+  error on most nodes: see [`Eth.getBlockAccessList`](#getblockaccesslist). The two uncle counts on
+  anvil are the exception noted above.
 - **Counts and positions are `number`.** A transaction count, an uncle count and an `index` are
   small: they are not `bigint`. See [values on the wire](/rpc/guides/values/).
 - **Hashes are checked before sending.** A `blockHash` that is not 32 bytes of hex fails with a

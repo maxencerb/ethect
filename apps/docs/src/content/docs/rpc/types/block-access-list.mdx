@@ -44,7 +44,8 @@ the state of an account, this one is what a block changed in it.
 | `codeChanges` | `ReadonlyArray<{ index: number; code: Hex }>` | each code the account was given |
 
 Every change carries an `index`: `0` for the system calls that open the block, then each
-transaction from `1`, in the order of the block.
+transaction from `1`, in the order of the block, and one more for what closes the block, such as
+withdrawals.
 
 ## Behavior
 
