@@ -80,7 +80,7 @@ describe("Transport.Retries, by default", () => {
     }),
   );
 
-  it.effect("calls that fail together are asked again together", () =>
+  it.effect("calls that left on their own each have a pause of their own", () =>
     Effect.gen(function* () {
       const a = node(() => Effect.fail(down));
       yield* run(
@@ -91,8 +91,8 @@ describe("Transport.Retries, by default", () => {
         a.connector,
       );
       assert.lengthOf(a.asked, 80);
-      // a batch leaves again as one batch
-      assert.strictEqual(new Set(a.times()).size, 4);
+      // even when they failed in the same millisecond: they do not come back at once
+      assert.isAbove(new Set(a.times()).size, 40);
     }),
   );
 

@@ -9,11 +9,12 @@
  * the server asks to wait    that long at least, up to 10 seconds. Longer fails at once
  * ```
  */
-import { Clock, Context, Duration, Effect, Random, Schedule } from "effect";
+import { Context, Duration, Effect, Schedule } from "effect";
 import { isRateLimited, isTransient } from "./failures.ts";
 import { isHeld, isRead } from "./methods.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
+import { pause, spread } from "./together.ts";
 import type { When } from "./Transport.ts";
 
 /** How the layer of a chain sends a failed request again: see the reference of the same name. */
@@ -51,7 +52,9 @@ export const Retries: Context.Reference<Retries> = Context.Reference<Retries>(
   { defaultValue: () => ({}) },
 );
 
-const pauses = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3)]);
+const pauses = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3)]).pipe(
+  Schedule.modifyDelay(({ duration, input }) => spread(duration, input as Error)),
+);
 
 /** The longest a server is waited for when it says how long. */
 const patience = Duration.seconds(10);
@@ -72,24 +75,12 @@ const askedFor = (error: Error): Duration.Duration => {
 
 /** Sends calls again as `Retries` says, for one transport. */
 export const patient = (): Through => {
-  // The calls of a batch fail together. They wait as long, so that they leave together again:
-  // a pause of its own for each would send as many requests as there were calls.
-  let drawn = { at: -1, factor: 1 };
-  const spread = Schedule.modifyDelay(pauses, ({ duration }) =>
-    Effect.flatMap(Effect.all([Clock.currentTimeMillis, Random.next]), ([at, random]) =>
-      Effect.sync(() => {
-        if (drawn.at !== at) drawn = { at, factor: 0.8 + 0.4 * random };
-        return Duration.times(duration, drawn.factor);
-      }),
-    ),
-  );
-
   return (request) => (method, params) => {
     const read = isRead(method);
     if (!read && !isHeld(method)) return request(method, params);
     // Nothing is read of the settings for a call that is answered.
     return Effect.catch(request(method, params), (first) =>
-      Effect.flatMap(Retries, ({ when = isTransient, schedule = spread }) => {
+      Effect.flatMap(Retries, ({ when = isTransient, schedule = pauses }) => {
         const again = (error: Error): boolean =>
           (read || isRateLimited(error)) &&
           !settled.has(error.reason._tag) &&
@@ -107,7 +98,7 @@ export const patient = (): Through => {
         return Effect.retry(next, {
           while: again,
           schedule: Schedule.modifyDelay(schedule, ({ duration, input }) =>
-            Effect.succeed(Duration.max(duration, askedFor(input as Error))),
+            pause(Duration.max(duration, askedFor(input as Error)), input as Error),
           ),
         });
       }),

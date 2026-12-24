@@ -1,9 +1,11 @@
 import {
   Clock,
+  Deferred,
   Duration,
   Effect,
   Exit,
   Layer,
+  Option,
   References,
   Request,
   RequestResolver,
@@ -19,6 +21,7 @@ import { type Connector, located } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
+import { oneAnswer } from "./together.ts";
 import { attributesOf, named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -29,6 +32,9 @@ interface Call extends Request.Request<unknown, Error> {
   readonly params: JsonRpc.Params;
 }
 const Call = Request.of<Call>();
+
+/** What to run when nobody waits for a call any more, once it left. */
+const left = new WeakMap<Call, () => void>();
 
 /** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
 const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
@@ -239,14 +245,38 @@ export const layer = (
             }
           }
           if (calls.size === 0) return;
-          const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`), outcomes));
-          for (const [id, entry] of calls) {
-            entry.completeUnsafe(Exit.isFailure(answer) ? answer : answer.value(id));
+          // The request is aborted once each of its calls was given up.
+          const abandoned = Deferred.makeUnsafe<undefined>();
+          let waited = calls.size;
+          for (const { request } of calls.values()) {
+            left.set(request, () => {
+              if (--waited === 0) Deferred.doneUnsafe(abandoned, Exit.void as Exit.Exit<undefined>);
+            });
           }
+          const answer = yield* Effect.exit(
+            Effect.raceFirst(
+              Effect.map(exchange(`[${texts.join(",")}]`), outcomes),
+              Deferred.await(abandoned),
+            ),
+          );
+          const ended = Array.from(calls, ([id, entry]) => ({
+            entry,
+            outcome: Exit.isFailure(answer) ? answer : (answer.value?.(id) ?? Exit.interrupt()),
+          }));
+          // Said before a call goes on: it may be asked again at once.
+          oneAnswer(ended.flatMap(({ outcome }) => Option.toArray(Exit.findErrorOption(outcome))));
+          for (const { entry, outcome } of ended) entry.completeUnsafe(outcome);
         }),
       });
       return Transport.of({
-        request: within((method, params) => Effect.request(Call({ method, params }), resolver)),
+        request: within((method, params) =>
+          Effect.suspend(() => {
+            const call = Call({ method, params });
+            return Effect.onInterrupt(Effect.request(call, resolver), () =>
+              Effect.sync(() => left.get(call)?.()),
+            );
+          }),
+        ),
       });
     }),
   );
