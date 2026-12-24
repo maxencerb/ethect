@@ -3,6 +3,7 @@ import { describeMove, type Demo } from "./demo.ts";
 import { network } from "./network.ts";
 import { operations } from "./operations.ts";
 import { signing } from "./signing.ts";
+import { smartAccounts } from "./smartAccounts.ts";
 
 export type Actor =
   | "Program"
@@ -51,7 +52,13 @@ export interface Trace {
   }[];
 }
 
-export const traces: Record<string, Trace> = { ...guides, ...network, ...operations, ...signing };
+export const traces: Record<string, Trace> = {
+  ...guides,
+  ...network,
+  ...operations,
+  ...signing,
+  ...smartAccounts,
+};
 
 export function traceFor(slug: string): Trace {
   if (!Object.hasOwn(traces, slug)) throw new Error(`Missing execution trace for ${slug}`);

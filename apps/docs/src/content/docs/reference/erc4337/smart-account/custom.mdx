@@ -1,0 +1,137 @@
+---
+title: An account of your own
+description: Write a SmartAccount.SmartAccount for any ERC-4337 contract. Its address, how it encodes calls and how it signs, with a complete example.
+---
+
+Any ERC-4337 contract can be the signer of a program. Write a `SmartAccount.SmartAccount`: its
+address, how it takes calls and how it signs.
+
+## Usage
+
+`SimpleAccount`, of the authors of ERC-4337, for entry point 0.8:
+
+```ts title="simple-account.ts" {30,32-42}
+import { Effect } from "effect";
+import { type _, Abi, type Address, Contract, Fn, Signer } from "@ethect/core";
+import { EntryPoint, type SmartAccount } from "@ethect/core/erc4337";
+
+const Factory = Contract.make({
+  createAccount: Fn.nonpayable<[owner: _, salt: _]>()("createAccount", {
+    inputs: [Abi.address, Abi.uint256],
+  }),
+  getAddress: Fn.view<[owner: _, salt: _]>()("getAddress", {
+    inputs: [Abi.address, Abi.uint256],
+    output: Abi.address,
+  }),
+});
+const executeBatch = Fn.nonpayable<[calls: _]>()("executeBatch", {
+  inputs: [
+    Abi.array(
+      Abi.struct({ to: Abi.address, value: Abi.uint256, data: Abi.bytes }),
+    ),
+  ],
+});
+const refuses = () =>
+  Effect.fail(
+    new Signer.Error({ reason: "Unknown", message: "It signs no message" }),
+  );
+
+export const simpleAccount = (factory: Address.Address) =>
+  Effect.gen(function* () {
+    const owner = yield* Signer.address;
+    const { signDigest } = yield* Signer.Digests;
+    const address = yield* Factory(factory).getAddress(owner, 0n);
+    const account: SmartAccount.SmartAccount = {
+      address,
+      entryPoint: EntryPoint.v08,
+      deployment: {
+        factory,
+        factoryData: yield* Fn.encode(Factory.createAccount(owner, 0n)),
+      },
+      encodeCalls: (calls) => Fn.encode(executeBatch(calls)),
+      stubSignature: `0x${"f".repeat(31)}${"0".repeat(33)}7${"a".repeat(63)}1c`,
+      signUserOperation: ({ hash }) => signDigest(owner, hash),
+      signMessage: refuses,
+      signTypedData: refuses,
+    };
+    return account;
+  });
+```
+
+It is used as the others are. `Signer.Digests` is what a contract that checks a bare hash
+needs. This account reads its address from the factory, so it needs a `Transport` too.
+
+```ts
+import type { Address } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+import { simpleAccount } from "./simple-account";
+
+const signer = (factory: Address.Address) =>
+  SmartAccount.signer(simpleAccount(factory));
+```
+
+:::tip[Test it against the real contract]
+What the library cannot check is that your contract reads what you write. Run it with
+[`TestBundler`](/reference/testing/test-bundler/): a wrong signature is refused there as it is
+on a real chain.
+:::
+
+## SmartAccount
+
+The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
+
+| Member | Holds | Used |
+| --- | --- | --- |
+| `address` | the address, whether the account exists or not | always |
+| `entryPoint` | one of [`EntryPoint`](/reference/erc4337/entry-point/) | it decides how the operation is written and hashed |
+| `encodeCalls(calls)` | the data the entry point calls the account with, for one or several [`Execution`](#execution) | each operation |
+| `stubSignature` | a signature of the length of a real one | to estimate the gas, before anybody signs |
+| `signUserOperation(signing)` | the signature of an operation, from a [`Signing`](#signing) | each operation, once |
+| `signMessage(message, chainId)` | what `isValidSignature` accepts for a message | `Signer.signMessage` |
+| `signTypedData(data, chainId)` | the same for typed data | `Signer.signTypedData` |
+| `deployment` (optional) | `{ factory, factoryData }`. Left out, the account exists | the first operation, and messages signed before it |
+| `delegation` (optional) | `{ address, authorize }`: the contract an account of a key runs (EIP-7702) | an account that has no code |
+| `nonceKey(lane)` (optional) | the nonce key of the operations that run side by side, counted from `0n` | an account that reads something in the key |
+| `minimumGas` (optional) | gas an estimate misses | after each estimate |
+| `revert(data)` (optional) | which call reverted and with what, when the account wraps it | a call that reverts |
+
+**The stub has to fail in the right way.** The account must read it to its end and answer that
+it is wrong. A stub that makes the contract revert leaves no estimate.
+
+### Execution
+
+The type `SmartAccount.Execution`: a call to run. It always has a `to`, because an account
+deploys nothing.
+
+| Field | Type |
+| --- | --- |
+| `to` | `Address` |
+| `value` | `bigint` |
+| `data` | `Hex` |
+
+### Signing
+
+The type `SmartAccount.Signing`: what `signUserOperation` is given. Most accounts sign `hash`.
+One that signs typed data makes it with
+[`UserOperation.typedData`](/reference/erc4337/user-operation/hash/#typeddata).
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `operation` | [`UserOperation.Unsigned`](/reference/erc4337/user-operation/#unsigned) | the operation |
+| `hash` | `Hash` | its hash |
+| `entryPoint` | `EntryPoint.EntryPoint` | where it runs |
+| `chainId` | `number` | on which chain |
+
+## An account with modules
+
+A modular account (ERC-7579) often says in the nonce which module checks the signature. Give it
+with `nonceKey`, and keep the lane in the low bits:
+
+```ts {4}
+import type { Address } from "@ethect/core";
+
+const nonceKeyOf = (validator: Address.Address) => (lane: bigint) =>
+  (BigInt(validator) << 32n) | lane;
+```
+
+Each contract packs it its own way: read its documentation.

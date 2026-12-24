@@ -12,6 +12,8 @@ export const devices = {
   Backup: "Node",
   Relay: "Service",
   Gateway: "Service",
+  Bundler: "Service",
+  Paymaster: "Service",
   KMS: "Service",
   Device: "Signer",
   Mock: "Service",

@@ -1,0 +1,106 @@
+---
+title: SmartAccount.simple7702
+description: The account of a key, as a smart account that keeps its address (EIP-7702). Its first operation upgrades it. SmartAccount.simple7702Delegated is for one that is upgraded already.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The account of a key, as a smart account that keeps its address and what it holds
+([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Its first operation upgrades it.
+
+## Usage
+
+```ts {6-7}
+import { Layer, type Redacted } from "effect";
+import { Signer } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const upgraded = (key: Redacted.Redacted<string>) =>
+  SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
+    Layer.provide(Signer.privateKey(key)),
+  );
+```
+
+With a paymaster, a key that holds no ETH can act at once: the bundler sends the transaction
+and the paymaster pays for it.
+
+### simple7702Delegated
+
+For an account that is upgraded already. It only needs what signs typed data, so a wallet can
+be its owner.
+
+```ts {4}
+import { SmartAccount } from "@ethect/core/erc4337";
+
+// it needs a Signer.Signer, and no Signer.Authorizer
+const App = SmartAccount.sponsored(SmartAccount.simple7702Delegated());
+```
+
+They are two functions, because upgrading takes a signature that browser wallets do not give to
+an app. A program that upgrades with a wallet does not compile.
+
+## Returns
+
+| Function | Type |
+| --- | --- |
+| `simple7702(options?)` | `Effect<SmartAccount, Signer.Error, Signer \| Authorizer>` |
+| `simple7702Delegated(options?)` | `Effect<SmartAccount, Signer.Error, Signer>` |
+
+[`Signer.privateKey`](/reference/signer/private-key/) and
+[`Signer.fromSign`](/reference/signer/from-sign/) give both services.
+
+## Parameters
+
+Both take the type `SmartAccount.Simple7702Options`.
+
+### options.owner (optional)
+
+- **Type:** `Address`
+- **Default:** the first account of the signer
+
+Which account of the signer it is.
+
+### options.version (optional)
+
+- **Type:** `"0.8" | "0.9"`
+- **Default:** `"0.8"`
+
+The entry point its operations go through. There is one contract for each, and an account runs
+one of them at a time.
+
+## Behavior
+
+- **It upgrades once.** Each operation reads the code of the account. An account without code
+  gets an authorization in that operation, and later ones have none.
+- **Another contract is left alone.** An account that delegates elsewhere may hold state and
+  owners there. Its operations are refused, with reason `"Deployment"`, before anything is
+  signed. `Delegation.set` replaces it, if that is what you want.
+- **The upgrade stays when the calls revert.** The chain reads the authorization first.
+- **The key still works as before.** It can send transactions of its own. One that is sent
+  between the preparation of the first operation and its block makes the authorization stale:
+  the operation is refused.
+- **Messages are signed by the key**, as they were before.
+- **It says which call reverted**, when there were several.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Signer.Error` | `"Unauthorized"` | the signer does not hold `owner`, or holds no account |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="each operation">
+    <Request to="node" method="eth_getCode">what the account runs</Request>
+    <Case when="nothing yet">
+      <Request to="node" method="eth_getTransactionCount">the nonce the authorization is for</Request>
+      <Request to="signer" label="the key">signs the authorization. The operation covers it</Request>
+    </Case>
+    <Case when="another contract" fails="`Signer.Error`">nothing is signed</Case>
+  </Phase>
+</Requests>
+
+The rest is that of [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/#under-the-hood).

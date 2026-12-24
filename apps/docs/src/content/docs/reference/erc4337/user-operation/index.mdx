@@ -1,0 +1,81 @@
+---
+title: User operations (UserOperation)
+description: A user operation is what a smart account runs. The steps of Tx.send, one at a time - prepare, sign, send - and the types they pass.
+---
+
+A user operation is what a smart account runs: its calls, the gas they may use, what it pays,
+and a signature. [`Tx.send`](/reference/tx/send/) makes, signs and sends them for you. The
+functions here are its steps.
+
+```ts {10-12}
+import { Effect } from "effect";
+import type { Call } from "@ethect/core";
+import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
+
+const inSteps = (
+  account: SmartAccount.SmartAccount,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
+  Effect.gen(function* () {
+    const operation = yield* UserOperation.prepare(account, calls);
+    const signed = yield* UserOperation.sign(account, operation);
+    return yield* UserOperation.send(account.entryPoint, signed); // its hash
+  });
+```
+
+Use them to show the cost before the person signs, to sign on one machine and send from
+another, or to be [your own bundler](/reference/erc4337/entry-point/#handleops).
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`UserOperation.prepare(account, calls, options?)`](/reference/erc4337/user-operation/prepare/) | function | An operation from calls, ready to be signed. |
+| [`UserOperation.prepareSponsored(account, calls, options?)`](/reference/erc4337/user-operation/prepare/#preparesponsored) | function | The same, that a [`Paymaster`](/reference/erc4337/paymaster/) pays for. |
+| [`UserOperation.sign(account, operation)`](/reference/erc4337/user-operation/prepare/#sign) | function | Has the owner of the account sign it. |
+| [`UserOperation.send(entryPoint, operation)`](/reference/erc4337/user-operation/prepare/#send) | function | Gives it to the bundler. |
+| [`UserOperation.refused(error)`](/reference/erc4337/user-operation/refused/) | function | Why a `Tx.send` was refused. |
+| [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/#refused) | error | An operation was refused. |
+| `UserOperation.Reverted` | error | A call would revert. The same class as `Signer.Estimate.Reverted`. |
+| [`UserOperation.Reason`](/reference/erc4337/user-operation/refused/#reasons) | type | What was wrong with it. |
+| [`UserOperation.hash(operation, on)`](/reference/erc4337/user-operation/hash/) | function | The hash that is signed. |
+| [`UserOperation.typedData(operation, on)`](/reference/erc4337/user-operation/hash/#typeddata) | function | The typed data a wallet shows, from entry point 0.8. |
+| [`UserOperation.pack(operation)`](/reference/erc4337/user-operation/hash/#pack) | function | As the contract takes it, from entry point 0.7. |
+| [`UserOperation.unpack(packed)`](/reference/erc4337/user-operation/hash/#unpack) | function | Back from there. |
+| [`UserOperation.logs(receipt, options)`](/reference/erc4337/user-operation/hash/#logs) | function | The logs of one operation in the receipt of a bundle. |
+| [`UserOperation.UserOperation`](#unsigned) | type | A signed operation: an `Unsigned`, and its `signature`. |
+| [`UserOperation.Unsigned`](#unsigned) | type | An operation nobody signed yet. |
+| [`UserOperation.Gas`](#gas) | type | Its gas limits. |
+| [`UserOperation.Fees`](#gas) | type | What it pays per gas. |
+| [`UserOperation.PrepareOptions`](/reference/erc4337/user-operation/prepare/#parameters) | type | The options of `prepare`. |
+| [`UserOperation.On`](/reference/erc4337/user-operation/hash/#parameters) | type | Where an operation runs: `entryPoint` and `chainId`. |
+| [`UserOperation.Packed`](/reference/erc4337/user-operation/hash/#pack) | type | A packed operation. |
+
+## Unsigned
+
+An operation has one form in a program, for every version of the entry point. The version
+decides how it is sent and hashed.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `sender` | `Address` | the account |
+| `nonce` | `bigint` | its key, 192 bits, then its place in the series of that key, 64 bits |
+| `callData` | `Hex` | what the entry point calls the account with |
+| `factory`, `factoryData` (optional) | `Address`, `Hex` | what deploys the account. `factory` is `"0x7702"` when the operation upgrades the account of a key |
+| `paymaster`, `paymasterData` (optional) | `Address`, `Hex` | who pays, when it is not the account |
+| `eip7702Auth` (optional) | [`Authorization`](/rpc/types/authorization/) | what the key signed to be upgraded |
+
+It has the fields of [`Gas` and `Fees`](#gas) too. A `UserOperation.UserOperation` adds
+`signature`.
+
+## Gas
+
+| Field | Of | Limits or sets |
+| --- | --- | --- |
+| `callGasLimit` | `Gas` | the calls |
+| `verificationGasLimit` | `Gas` | the deployment, and the check of the signature |
+| `preVerificationGas` | `Gas` | what the bundler pays around them: the data of the operation first of all |
+| `paymasterVerificationGasLimit` (optional) | `Gas` | the check of the paymaster, from entry point 0.7 |
+| `paymasterPostOpGasLimit` (optional) | `Gas` | what the paymaster does after the calls, from 0.7 |
+| `maxFeePerGas` | `Fees` | the most it pays per gas |
+| `maxPriorityFeePerGas` | `Fees` | the tip in it |
+
+The most an operation costs is the sum of its limits, times `maxFeePerGas`.

@@ -1,0 +1,43 @@
+---
+title: PaymasterData
+description: The fields a paymaster service gives a user operation it pays for (ERC-7677), and those an estimate is made with.
+---
+
+The fields a paymaster service gives a user operation it pays for
+([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)). They come from
+[`PaymasterRpc`](/rpc/paymasterrpc/).
+
+```ts {5}
+import type { PaymasterData } from "@ethect/core/rpc";
+
+// "Paid by Test dapp", for the person who signs
+const paidBy = ({ sponsor }: PaymasterData.Stub) =>
+  sponsor && `Paid by ${sponsor.name}`;
+```
+
+## Schemas
+
+| Schema | Type | Describes |
+| --- | --- | --- |
+| `PaymasterData.schema` | `PaymasterData.PaymasterData` | the fields to send with |
+| `PaymasterData.stubSchema` | `PaymasterData.Stub` | the fields to estimate with: the same, `sponsor` and `isFinal` |
+| `PaymasterData.sponsorSchema` | `PaymasterData.Sponsor` | who pays, as it wants to be shown: `name`, and `icon` as a data URI |
+
+## Fields
+
+All are optional: the first four are for entry points from 0.7, and the fifth for 0.6.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `paymaster` | `Address` | the contract that pays |
+| `paymasterData` | `Hex` | what it reads: often a signature of the service |
+| `paymasterVerificationGasLimit` | `bigint` | the gas of its check |
+| `paymasterPostOpGasLimit` | `bigint` | the gas it uses after the calls |
+| `paymasterAndData` | `Hex` | the contract and its data, in one string |
+
+A `Stub` has two more:
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `sponsor` | `Sponsor` | who pays |
+| `isFinal` | `boolean` | `true`: these are the real fields already |

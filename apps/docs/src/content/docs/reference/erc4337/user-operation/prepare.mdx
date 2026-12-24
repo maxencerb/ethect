@@ -1,0 +1,147 @@
+---
+title: UserOperation.prepare
+description: Makes a user operation from calls. Its nonce, its gas and its fees, with nothing signed and nothing sent. Then sign and send, the two steps after it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Makes a user operation from calls. It finds the nonce, the gas and the fees. Nothing is sent,
+and the operation is not signed. [`sign`](#sign) and [`send`](#send) are the two steps after it.
+
+## Usage
+
+Show what an operation can cost, then send it if the person agrees:
+
+```ts {16,18-19}
+import { Effect } from "effect";
+import type { Call } from "@ethect/core";
+import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
+
+declare const agree: (most: bigint) => Effect.Effect<boolean>;
+
+const mostOf = (it: UserOperation.Unsigned) =>
+  (it.callGasLimit + it.verificationGasLimit + it.preVerificationGas) *
+  it.maxFeePerGas;
+
+const confirmed = (
+  account: SmartAccount.SmartAccount,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
+  Effect.gen(function* () {
+    const operation = yield* UserOperation.prepare(account, calls);
+    if (!(yield* agree(mostOf(operation)))) return undefined;
+    const signed = yield* UserOperation.sign(account, operation);
+    return yield* UserOperation.send(account.entryPoint, signed);
+  });
+```
+
+`account` comes from [`SmartAccount.coinbase`](/reference/erc4337/smart-account/coinbase/) or
+another account: `const account = yield* SmartAccount.coinbase()`.
+
+### prepareSponsored
+
+The same, for an operation that a [`Paymaster`](/reference/erc4337/paymaster/) pays for. It needs
+the service, and takes the same parameters. The paymaster signs the result: do not change it.
+
+### sign
+
+`UserOperation.sign(account, operation)` has the owner sign, and gives a
+`UserOperation.UserOperation`. It takes the chain from the `Bundler`, and sends no request.
+
+### send
+
+`UserOperation.send(entryPoint, operation)` gives a signed operation to the bundler, and gives
+back its hash. When the bundler does not answer, it is given the same bytes again for two
+minutes. It fails with [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/).
+
+It does not wait for a block. [`BundlerRpc.getUserOperationReceipt`](/rpc/bundlerrpc/#getuseroperationreceipt)
+says what became of an operation. `Tx.send` and `Tx.wait` do that for you, with
+[`SmartAccount.signer`](/reference/erc4337/smart-account/signer/).
+
+## Returns
+
+| Function | Gives | Needs |
+| --- | --- | --- |
+| `prepare` | `UserOperation.Unsigned` | `Bundler`, `Transport` |
+| `prepareSponsored` | `UserOperation.Unsigned` | `Bundler`, `Paymaster`, `Transport` |
+| `sign` | `UserOperation.UserOperation` | `Bundler` |
+| `send` | `Hash` | `Bundler` |
+
+## Parameters
+
+### account
+
+- **Type:** `SmartAccount.SmartAccount`
+
+### calls
+
+- **Type:** `ReadonlyArray<Call>`
+
+What it runs, all or nothing.
+
+### options.nonceKey (optional)
+
+- **Type:** `bigint`
+- **Default:** the first key of the account
+
+Which series of nonces it takes. Two operations with two keys do not wait for each other. Two
+with one key need two nonces: prepare the second once the first is in a block.
+
+### options.fees (optional)
+
+- **Type:** `UserOperation.Fees`
+- **Default:** those of the [`Bundler`](/reference/erc4337/bundler/#fees)
+
+### options.gas (optional)
+
+- **Type:** `Partial<UserOperation.Gas>`
+- **Default:** what the bundler estimates
+
+The limits you give are used as they are. With every limit given, the bundler is not asked.
+
+## Behavior
+
+- **An upgrade is signed here.** For an account of a key that has no code yet, the key signs its
+  authorization while the operation is prepared: the hash covers it.
+- **The estimate runs the calls.** One that reverts fails with `UserOperation.Reverted`:
+  `data` is the revert data, and `call` the index of the call when the account says it.
+  [`Err.decode`](/reference/err/decode/) reads the data.
+- **An account that cannot pay is told how much.** Some bundlers refuse to estimate for an
+  account without ETH. They are asked once more, as if it had some.
+
+## Errors
+
+| Error | From | When |
+| --- | --- | --- |
+| [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) | `prepare`, `send` | the bundler, the entry point or the paymaster refused it |
+| `UserOperation.Reverted` | `prepare` | a call reverts |
+| `Tx.Unsupported` | `prepare` | reason `"creation"`: a call without a `to` |
+| `Signer.Rejected`, `Signer.Error` | `prepare`, `sign` | the owner did not sign |
+| `AbiError` | all | a call, or a value of the operation, does not encode |
+| `RpcError`, `TransportError` | `prepare`, `send` | the node or the bundler did not answer |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`prepare`">
+    <Case when="together">
+      <Request to="node" method="eth_call">`getNonce(account, key)` of the entry point</Request>
+      <Request to="node" method="eth_getCode">for an account that can be deployed or upgraded</Request>
+      <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
+    </Case>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">`prepareSponsored`</Request>
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`UserOperation.Reverted`" />
+    <Request to="other" label="the paymaster" method="pm_getPaymasterData">`prepareSponsored`</Request>
+  </Phase>
+  <Phase when="`sign`">
+    <Request to="signer" label="the owner">signs the hash, or the typed data</Request>
+  </Phase>
+  <Phase when="`send`">
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="the hash" />
+    <Case when="the nonce is used, maybe by this very operation">
+      <Request to="other" label="the bundler" method="eth_getUserOperationByHash" />
+    </Case>
+  </Phase>
+</Requests>

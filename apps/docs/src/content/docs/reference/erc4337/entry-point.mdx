@@ -1,0 +1,94 @@
+---
+title: Entry points (EntryPoint)
+description: The contract that checks and runs user operations. Its four versions, its functions and events, and handleOps for a program that is its own bundler.
+---
+
+The entry point is the contract that checks each user operation and has the account run it. It
+has the same address on every chain. An account is made for one version of it.
+
+```ts {7}
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { EntryPoint } from "@ethect/core/erc4337";
+
+// what an account, or a paymaster, left there to pay for its operations
+const depositOf = (account: Address.Address) =>
+  EntryPoint.Contract(EntryPoint.v08.address).balanceOf(account);
+```
+
+You rarely name one: the account does. It is for a deposit, the events of operations, or
+your own bundler.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `EntryPoint.v06` | constant | Entry point 0.6. Coinbase Smart Wallet uses it. |
+| `EntryPoint.v07` | constant | Entry point 0.7. |
+| `EntryPoint.v08` | constant | Entry point 0.8, the first that knows EIP-7702. |
+| `EntryPoint.v09` | constant | Entry point 0.9. |
+| [`EntryPoint.Contract`](#contract) | contract | What every version has. |
+| [`EntryPoint.handleOps(options)`](#handleops) | function | Operations as a call you can send. |
+| `EntryPoint.EntryPoint` | type | `{ version, address }`. |
+| `EntryPoint.Version` | type | `"0.6" \| "0.7" \| "0.8" \| "0.9"`. |
+| [`EntryPoint.HandleOptions`](#handleops) | type | The options of `handleOps`. |
+| [`EntryPoint.Refusal`](#handleops) | type | What `handleOps` reverts with. |
+
+An entry point at another address is `{ version, address }`: the version says how operations are
+written and hashed.
+
+## Contract
+
+`EntryPoint.Contract(address)` is a [contract](/reference/contract/) like any other.
+
+| Definition | Is |
+| --- | --- |
+| `EntryPoint.Contract.getNonce` | the next nonce of an account, on one of its keys |
+| `EntryPoint.Contract.balanceOf` | the deposit of an account or of a paymaster |
+| `EntryPoint.Contract.depositTo` | adds to a deposit. Payable |
+| `EntryPoint.Contract.withdrawTo` | takes from your own deposit |
+| `EntryPoint.Contract.UserOperationEvent` | event: an operation ran, with its cost |
+| `EntryPoint.Contract.UserOperationRevertReason` | event: its calls reverted, with what |
+| `EntryPoint.Contract.AccountDeployed` | event: it was the first of its account |
+| `EntryPoint.Contract.FailedOp`, `EntryPoint.Contract.FailedOpWithRevert` | errors: an operation of a bundle was refused |
+
+## handleOps
+
+`EntryPoint.handleOps({ entryPoint, operations, beneficiary })` makes a call of signed
+operations. Send it with any signer that has ETH: your program is then its own bundler, with
+no service.
+
+```ts {14-20}
+import { Effect } from "effect";
+import { type Call, Signer, Tx } from "@ethect/core";
+import type { SmartAccount } from "@ethect/core/erc4337";
+import { EntryPoint, UserOperation } from "@ethect/core/erc4337";
+
+// The signer here is a key with ETH: it pays first, then the account pays back.
+const bundle = (
+  account: SmartAccount.SmartAccount,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
+  Effect.gen(function* () {
+    const operation = yield* UserOperation.prepare(account, calls);
+    const signed = yield* UserOperation.sign(account, operation);
+    return yield* Tx.send(
+      EntryPoint.handleOps({
+        entryPoint: account.entryPoint,
+        operations: [signed],
+        beneficiary: yield* Signer.address,
+      }),
+    );
+  });
+```
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `entryPoint` | `EntryPoint` | where they run. All of them have to be for it |
+| `operations` | `ReadonlyArray<UserOperation>` | the signed operations |
+| `beneficiary` | `Address` | who is given what they pay for their gas |
+
+One refused operation reverts the whole transaction. The error is an `EntryPoint.Refusal`: a
+`FailedOp` or a `FailedOpWithRevert`, with the index of the operation and a `reason` like
+`"AA21 didn't pay prefund"`.
+
+An operation with an `eip7702Auth` needs a transaction that carries it. `handleOps` is only the
+call: a real bundler does both.

@@ -1,0 +1,134 @@
+---
+title: Bundlers (Bundler)
+description: The bundler of a program, the server that puts the operations of smart accounts in blocks. It is given as a node is, with its own URL, and says what an operation pays per gas.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A bundler is a server that takes the operations of smart accounts and puts them in blocks. You
+give one as you give a node, with its own URL.
+
+```ts {7}
+import { Config, Effect, Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler } from "@ethect/core/erc4337";
+
+const App = Effect.map(Config.Redacted("BUNDLER_URL"), (url) =>
+  Bundler.layer(base.pipe(Transport.http(url))),
+).pipe(Layer.unwrap);
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Bundler.layer(chain, options?)`](#layer) | layer | A bundler, from its chain and how it is reached. |
+| [`Bundler.ask(effect)`](#ask) | function | Sends a request to the bundler, and not to the node. |
+| [`Bundler.pimlicoFees`](#fees), [`Bundler.rundlerFees`](#fees), [`Bundler.nodeFees`](#fees) | effects | Three ways to know what an operation pays per gas. |
+| [`Bundler.Bundler`](#the-service) | service | The bundler of a program. |
+| [`Bundler.Options`](#layer) | type | `fees`. |
+| [`Bundler.Fees`](#fees) | type | What gives the fees of an operation. |
+
+## layer
+
+`Bundler.layer(chain, options?)` gives a `Layer<Bundler, Transport.UnknownChain, R>`. `R` is
+what the connector needs: an `HttpClient` for `Transport.http`.
+
+- **chain**: a chain with a [connector](/reference/transport/). Retries, headers and
+  [`fallback`](/reference/transport/fallback/) over two services work as for a node.
+- **options.fees** (optional): what an operation pays per gas. See [below](#fees).
+
+It asks the bundler for its chain once. One that serves another chain fails the layer.
+
+:::note[Your node is still needed]
+A bundler serves the few methods of ERC-7769. Your reads go to your node, and so do the nonce
+and the receipt of an operation. Many services have both at one URL: give that URL twice.
+:::
+
+## Fees
+
+A bundler refuses an operation that pays too little per gas. No standard says how to know what
+it takes, so by default the first of these that answers is used:
+
+| | Asks | Is for |
+| --- | --- | --- |
+| `Bundler.pimlicoFees` | `pimlico_getUserOperationGasPrice` | Pimlico, and any bundler that runs Alto. The `fast` price |
+| `Bundler.rundlerFees` | `rundler_getUserOperationGasPrice` | Alchemy, and any bundler that runs Rundler |
+| `Bundler.nodeFees` | your node, as for a transaction | any other |
+
+Name one to save the first questions, or write your own `Bundler.Fees`: an effect that gives
+`maxFeePerGas` and `maxPriorityFeePerGas`.
+
+```ts {9-15}
+import { Effect, type Redacted } from "effect";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler } from "@ethect/core/erc4337";
+
+// what the node suggests, with a tip ten percent higher
+const generous = (url: Redacted.Redacted<string>) =>
+  Bundler.layer(base.pipe(Transport.http(url)), {
+    fees: Effect.map(Bundler.nodeFees, (fees) => {
+      const more = fees.maxPriorityFeePerGas / 10n;
+      return {
+        maxPriorityFeePerGas: fees.maxPriorityFeePerGas + more,
+        maxFeePerGas: fees.maxFeePerGas + more,
+      };
+    }),
+  });
+```
+
+For one operation, give the fees to the send:
+[`Tx.fees`](/reference/tx/options/), or `transaction.maxFeePerGas`.
+
+## ask
+
+`Bundler.ask(effect)` sends the requests of an effect to the bundler. It is for the methods of
+[`BundlerRpc`](/rpc/bundlerrpc/), and for those your service adds.
+
+```ts {4}
+import { Bundler } from "@ethect/core/erc4337";
+import { BundlerRpc } from "@ethect/core/rpc";
+
+const entryPoints = BundlerRpc.supportedEntryPoints().pipe(Bundler.ask);
+// ["0x5ff1…2789", "0x0000…a032", "0x4337…f108"]
+```
+
+## The service
+
+`Bundler.Bundler` holds three members. A bundler of your own is a `Layer.succeed` of it.
+
+| Member | Type | Holds |
+| --- | --- | --- |
+| `transport` | `Transport` | how it is reached |
+| `chainId` | `number` | the chain its operations run on |
+| `fees` | `Bundler.Fees` | what an operation pays per gas |
+
+In a test, use [`TestBundler.layer`](/reference/testing/test-bundler/).
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `Transport.UnknownChain` | the bundler serves another chain, or did not answer |
+
+A refused operation is a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/),
+not a failure of this layer.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Bundler.layer`, once">
+    <Request to="other" label="the bundler" method="eth_chainId" fails="`Transport.UnknownChain`">it has to serve the chain you named</Request>
+  </Phase>
+  <Phase when="the default fees, for each operation">
+    <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice" />
+    <Case when="it does not have the method. It is not asked for it again">
+      <Request to="other" label="the bundler" method="rundler_getUserOperationGasPrice" />
+    </Case>
+    <Case when="nor that one">
+      <Request to="node" method="eth_getBlockByNumber">the fees of a transaction</Request>
+    </Case>
+  </Phase>
+</Requests>

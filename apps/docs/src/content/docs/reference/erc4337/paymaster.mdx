@@ -1,0 +1,120 @@
+---
+title: Paymasters (Paymaster)
+description: Who pays for the gas of an operation when the account does not. A service that sponsors it (ERC-7677), or a contract of your own that you sign for.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A paymaster is a contract that pays for the gas of an operation. `Paymaster.layer` is a service
+that has one and pays for your users ([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)).
+
+```ts {8-12}
+import { Layer, type Redacted } from "effect";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
+
+const sponsoredBy = (url: Redacted.Redacted<string>) =>
+  SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
+    Layer.provide(
+      Paymaster.layer(base.pipe(Transport.http(url)), {
+        context: { policyId: "example" },
+      }),
+    ),
+  );
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Paymaster.layer(chain, options?)`](#layer) | layer | A service that sponsors operations. |
+| [`Paymaster.Paymaster`](#a-paymaster-of-your-own) | service | Who pays: `stub` and `data`. |
+| [`Paymaster.Options`](#layer) | type | `context`. |
+| [`Paymaster.Request`](#a-paymaster-of-your-own) | type | The operation to pay for, its entry point and its chain. |
+| [`Paymaster.Stub`](#a-paymaster-of-your-own) | type | The fields an estimate is made with: a `Sponsorship`, and `isFinal`. |
+| [`Paymaster.Sponsorship`](#a-paymaster-of-your-own) | type | The fields that say who pays: `paymaster`, `paymasterData`, and its two gas limits. |
+
+## layer
+
+`Paymaster.layer(chain, options?)` gives a `Layer<Paymaster, Transport.UnknownChain, R>`. `R`
+is what the connector needs.
+
+- **chain**: a chain with a [connector](/reference/transport/). It is often the URL of your
+  bundler.
+- **options.context** (optional): what your service asks for, in its own words. Often the id of
+  a policy, or the token your user pays it in.
+
+:::caution[Whoever has the URL spends your money]
+Set limits in the policy of your service. In a browser, use the URL of your own server, which
+adds the key of the service.
+:::
+
+## A paymaster of your own
+
+Your contract may take a signature of yours: "I pay for this one". Write the service with
+`Layer.succeed`. It has two members, and each gets a `Paymaster.Request`:
+
+| Member | Asked | Gives |
+| --- | --- | --- |
+| `stub(request)` | before the gas is estimated | a `Stub`: fields of the length of the real ones. With `isFinal: true` they are the real ones, and `data` is not asked |
+| `data(request)` | once the gas and the fees are known | a `Sponsorship`: the real fields |
+
+```ts title="my-paymaster.ts" {13-26}
+import { Effect, Layer } from "effect";
+import type { Address, Hash, Hex } from "@ethect/core";
+import { Paymaster, UserOperation } from "@ethect/core/erc4337";
+
+// 65 bytes that the contract reads as a wrong signature
+const NOT_SIGNED: Hex.Hex = `0x${"ff".repeat(65)}`;
+
+export const mine = (
+  paymaster: Address.Address,
+  sign: (hash: Hash.Hash) => Effect.Effect<Hex.Hex>,
+) =>
+  Layer.succeed(Paymaster.Paymaster)({
+    stub: () =>
+      Effect.succeed({
+        paymaster,
+        paymasterData: NOT_SIGNED,
+        paymasterVerificationGasLimit: 60_000n,
+        paymasterPostOpGasLimit: 0n,
+      }),
+    data: ({ operation, ...on }) =>
+      Effect.gen(function* () {
+        // whatever your contract hashes: it must not cover its own signature
+        const unsigned = { ...operation, paymasterData: "0x" as const };
+        const hash = yield* UserOperation.hash(unsigned, on);
+        return { paymaster, paymasterData: yield* sign(hash) };
+      }),
+  });
+```
+
+To refuse, fail with a `UserOperation.Refused` of reason `"Paymaster"`. Its `message` is what
+your user reads. The paymaster needs a deposit in the entry point: `depositTo` of
+[`EntryPoint.Contract`](/reference/erc4337/entry-point/#contract).
+
+## Behavior
+
+- **It signs the gas and the fees.** Nothing in the operation changes after `data`.
+- **It is asked for every operation.** It may pay for one and not for the next.
+- **A refusal is not a failure of the network.** What the service answers with an error is a
+  [refusal](/reference/erc4337/user-operation/refused/) of reason `"Paymaster"`, with its words. A
+  service that is down, or that limits your requests, is an `RpcError` or a `TransportError`.
+- **Nothing pays by itself instead.** To fall back on the account, catch the refusal and send
+  again with [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/).
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Paymaster.layer`, once">
+    <Request to="other" label="the paymaster" method="eth_chainId" fails="`Transport.UnknownChain`" />
+  </Phase>
+  <Phase when="each operation">
+    <Request to="other" label="the paymaster" method="pm_getPaymasterStubData" fails="a refusal">would it pay?</Request>
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas">the gas, with those fields</Request>
+    <Case when="unless the first answer was final">
+      <Request to="other" label="the paymaster" method="pm_getPaymasterData" fails="a refusal">it signs that it pays</Request>
+    </Case>
+  </Phase>
+</Requests>

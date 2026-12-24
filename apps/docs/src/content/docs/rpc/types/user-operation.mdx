@@ -1,0 +1,82 @@
+---
+title: UserOperation
+description: A user operation as a bundler takes it and gives it back (ERC-7769), in the form of each entry point. With its gas, its fees and its receipt.
+---
+
+A user operation as a bundler takes it and gives it back
+([ERC-7769](https://eips.ethereum.org/EIPS/eip-7769)). A program uses the one of
+[`@ethect/core/erc4337`](/reference/erc4337/user-operation/), which has one form for every entry point.
+
+```ts {9}
+import { Effect } from "effect";
+import type { Hash } from "@ethect/core";
+import { Bundler } from "@ethect/core/erc4337";
+import { BundlerRpc, type UserOperation } from "@ethect/core/rpc";
+
+const costOf = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const found: UserOperation.OperationReceipt | null =
+      yield* BundlerRpc.getUserOperationReceipt(hash);
+    return found?.actualGasCost; // in wei
+  }).pipe(Bundler.ask);
+```
+
+## Schemas
+
+| Schema | Type | Describes |
+| --- | --- | --- |
+| `UserOperation.schema` | `UserOperation.UserOperation` | an operation for an entry point from 0.7 |
+| `UserOperation.v06Schema` | `UserOperation.V06` | an operation for entry point 0.6 |
+| `UserOperation.anySchema` | `UserOperation.Any` | either form |
+| `UserOperation.unsignedSchema` | `UserOperation.Unsigned` | either form, without its signature: what a paymaster is shown |
+| `UserOperation.gasSchema` | `UserOperation.Gas` | the gas limits an estimate gives |
+| `UserOperation.feesSchema` | `UserOperation.Fees` | `maxFeePerGas` and `maxPriorityFeePerGas` |
+| `UserOperation.foundSchema` | `UserOperation.Found` | an operation the bundler knows, and its block |
+| `UserOperation.receiptSchema` | `UserOperation.OperationReceipt` | what became of an operation |
+
+| Constant | Is |
+| --- | --- |
+| `UserOperation.DELEGATED` | `"0x7702"`, the `factory` of an operation that upgrades the account of a key |
+| `UserOperation.DELEGATED_BYTES` | the same as 20 bytes, as it is sent |
+
+## The two forms
+
+Both have these fields:
+
+| Field | Type |
+| --- | --- |
+| `sender` | `Address` |
+| `nonce` | `bigint` |
+| `callData`, `signature` | `Hex` |
+| `callGasLimit`, `verificationGasLimit`, `preVerificationGas` | `bigint` |
+| `maxFeePerGas`, `maxPriorityFeePerGas` | `bigint` |
+| `eip7702Auth` (optional) | [`Authorization`](/rpc/types/authorization/) |
+
+They differ in the factory and the paymaster:
+
+| From entry point 0.7 | Entry point 0.6 |
+| --- | --- |
+| `factory`, `factoryData` (optional) | `initCode`: both in one string, `"0x"` for none |
+| `paymaster`, `paymasterData` and its two gas limits (optional) | `paymasterAndData`: in one string, `"0x"` for none |
+
+## OperationReceipt
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `userOpHash` | `Hash` | the hash of the operation |
+| `sender` | `Address` | the account |
+| `nonce` | `bigint` | its nonce |
+| `success` | `boolean` | whether its calls ran without a revert |
+| `reason` (optional) | `string` | what they reverted with. Most bundlers write the data in hex, some a text |
+| `actualGasCost` | `bigint` | what it paid, in wei |
+| `actualGasUsed` | `bigint` | the gas it paid for |
+| `logs` | [`Log[]`](/rpc/types/log/) | those of this operation |
+| `receipt` | [`Receipt`](/rpc/types/receipt/) | the receipt of the whole transaction |
+| `entryPoint` (optional) | `Address` | absent when the bundler leaves it out |
+| `paymaster` (optional) | `Address` | who paid. Some bundlers write the zero address when the account did |
+
+## Behavior
+
+- **`"0x7702"` is sent as 20 bytes.** One bundler of two refuses the short form. Either is read.
+- **`null` is a field left out.** A bundler may write `null` for a factory or a paymaster that
+  is not there.
