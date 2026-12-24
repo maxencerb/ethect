@@ -1913,7 +1913,7 @@ export const guides = {
           api: "payOnce(order, call)",
           moves: [
             ["store", "asked", "Kept", "asked"],
-            ["Wallet", "pay 100", "Hash", "0xa1…7e"],
+            ["Wallet", "pay 100", "Payment", "0xa1…7e"],
             ["test", ["click 2", "lock free"], "Click 2", "Busy", true],
             ["Node", "0xa1…7e", "Payment", "Paid"],
           ],

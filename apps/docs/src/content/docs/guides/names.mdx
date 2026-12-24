@@ -55,6 +55,9 @@ const outcome = await recipient("vitalik.eth").pipe(Effect.provide(Names), Effec
   gives an address or `null`.
 - **`Names`** is what the lookups run with. The import is `@ethect/core/ens`, an entry point
   of its own: an app that resolves no name ships none of it.
+- **Names add about 34 kB to a page that reads contracts, compressed.** 27 kB of it is the table that
+  normalises a name. When few people type one, load it then:
+  `const { Ens } = await import("@ethect/core/ens")`.
 - **The name is passed as it was typed.** It is normalised for you: `Vitalik.ETH` is
   `vitalik.eth`. With viem you call `normalize` first.
 

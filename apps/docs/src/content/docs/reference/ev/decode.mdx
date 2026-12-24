@@ -63,6 +63,24 @@ const sorted = (receipt: Tx.Receipt) => {
 };
 ```
 
+### The type of a decoded event
+
+`Ev.Of<typeof Deposit>` is one of what `Ev.decode` gives, with its fields and its `log`. Name it for
+a function, a prop or a row of a table.
+
+```ts {5}
+import { Erc4626, Ev } from "@ethect/core";
+
+const { Deposit } = Erc4626;
+/** `assets`, `shares`, `sender`, `owner`, and the `log` it was read from. */
+type Deposit = Ev.Of<typeof Deposit>;
+
+const line = ({ owner, assets, log }: Deposit) =>
+  `${owner} deposited ${assets} in block ${log.blockNumber}`;
+```
+
+`Ev.Of<typeof Deposit | typeof Transfer>` is either of the two, told apart by `_tag`.
+
 ### Two events of one signature
 
 ERC-20 and ERC-721 both declare `Transfer(address,address,uint256)`, so their logs have the

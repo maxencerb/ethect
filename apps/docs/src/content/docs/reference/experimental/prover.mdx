@@ -20,10 +20,6 @@ const program = Effect.gen(function* () {
 });
 ```
 
-```ts
-import { Prover } from "@ethect/core/experimental";
-```
-
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Prover.privateKey(key)`](#privatekey) | function | The prover of a private key. |
@@ -36,14 +32,14 @@ Give it to [`FrameTx.prepare`](/reference/experimental/frame-tx/#prepare) in `pr
 
 ## privateKey
 
-`(key: Redacted<string>) => Effect<Prover.Secp256k1, Signer.Error>`
+- **Type:** `(key: Redacted<string>) => Effect<Prover.Secp256k1, Signer.Error>`
 
 The key is always a `Redacted`, and is never written anywhere. A value that is no key fails with
 `Signer.Error` `"InvalidKey"`.
 
 ## fromSign
 
-`(signer: { address, sign }) => Prover.Secp256k1`
+- **Type:** `(signer: { address, sign }) => Prover.Secp256k1`
 
 `sign` takes 32 bytes and gives `r ‖ s ‖ v` in 65 bytes, or `r ‖ s` in 64. A signature that is not by
 `address` fails with `Signer.Error` `"InvalidKey"`, before a node sees it.

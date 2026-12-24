@@ -109,7 +109,7 @@ const funded = (user: Address.Address) =>
 
 ## blockNumber
 
-`Call.Read<bigint>`
+- **Type:** `Call.Read<bigint>`
 
 The number of the block the read is at. Beside others it is read inside their `eth_call`: it is
 the number of the block those reads ran at, and there is no request before it.
@@ -148,13 +148,13 @@ const snapshot = (user: Address.Address) =>
 
 ## timestamp
 
-`Call.Read<bigint>`
+- **Type:** `Call.Read<bigint>`
 
 The time of the block, in seconds since 1970.
 
 ## chainId
 
-`Call.Read<number>`
+- **Type:** `Call.Read<number>`
 
 The id of the chain. Alone it is [`Transport.chainId`](/reference/transport/chains/#chainid). A
 transport given for a chain, by [`Transport.layer`](/reference/transport/layer/) or under
@@ -163,7 +163,7 @@ first request. Any other is asked once, and a wallet given for no chain each tim
 
 ## baseFee
 
-`Call.Read<bigint>`
+- **Type:** `Call.Read<bigint>`
 
 The base fee of the block, in wei per gas. On a chain that has none, the read fails with a
 [`Revert.Unknown`](/reference/revert/#what-is-unknown) that has no data.
@@ -193,13 +193,13 @@ Everywhere else it is read inside the call:
 
 ## gasLimit
 
-`Call.Read<bigint>`
+- **Type:** `Call.Read<bigint>`
 
 The gas limit of the block.
 
 ## balance
 
-`(account: Address.Address) => Call.Read<bigint>`
+- **Type:** `(account: Address.Address) => Call.Read<bigint>`
 
 The ether `account` holds, in wei.
 
@@ -209,7 +209,7 @@ address, and that balance is what it reads there.
 
 ## blockHash
 
-`(block: bigint) => Call.Read<Hash.Hash>`
+- **Type:** `(block: bigint) => Call.Read<Hash.Hash>`
 
 The hash of the block of that number. For a block the node does not have, 32 zero bytes.
 

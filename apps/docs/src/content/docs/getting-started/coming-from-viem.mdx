@@ -99,7 +99,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
 | `writeContract` | [`Tx.send`](/reference/tx/send/), piped on `Erc20(address).transfer(to, amount)` | It waits for the block and gives the receipt |
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | `from` is viem's `account`: without it, the call is made from the zero address. Several calls, each seeing the ones before it. USDT needs no ABI of its own |
-| `deployContract({ abi, bytecode, args })` | [`Deploy.fromJson(abi, bytecode)(…args).pipe(Tx.send)`](/guides/deploy/) | [`Deploy.deployed(receipt)`](/reference/deploy/#deployed) is its address. A contract to deploy is a value, as `ContractFactory` is in ethers |
+| `deployContract` | [`Deploy.fromJson(abi, bytecode)`](/guides/deploy/), given its arguments and piped to `Tx.send` | [`Deploy.deployed(receipt)`](/reference/deploy/#deployed) is its address. A contract to deploy is a value, as `ContractFactory` is in ethers |
 | no `salt` in `deployContract`: you call a factory yourself | [`Deploy.deterministic(salt)`](/reference/deploy/#deterministic), piped before `Tx.send` | A constructor that reverts says its error, and a contract that is there already is `AlreadyDeployed` |
 | `encodeDeployData` | [`Deploy.initCode(deployment)`](/reference/deploy/#initcode) | |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
@@ -107,7 +107,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
 | `encodeFunctionResult` | [`Fn.encodeOutput(Erc20.balanceOf, 7n)`](/reference/fn/encode-output/) | It takes the function, not its name |
 | `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])`. Outside an effect, [`Abi.encodeResult`](/reference/abi/encode/#encoderesult) gives a `Result` |
-| `encodePacked(["address", "uint256"], […])` | [`Abi.encodePacked([Abi.address, Abi.uint256], […])`](/reference/abi/encode-packed/) | What Solidity does not pack fails: a list of lists of any length, which viem packs |
+| `encodePacked(["address"], […])` | [`Abi.encodePacked([Abi.address], […])`](/reference/abi/encode-packed/) | What Solidity does not pack fails: a list of lists of any length, which viem packs |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `encodeErrorResult` | [`Err.encode(error)`](/reference/err/encode/) | It takes the error itself |
 | `encodeEventTopics` | [`Ev.encode(Erc20.Transfer, fields)`](/reference/ev/encode/) | It gives the `data` too, and takes every field. For a filter, use the `args` of [`Ev.logs`](/reference/ev/logs/) |
@@ -121,7 +121,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | --- | --- | --- |
 | `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
 | `generatePrivateKey()` | [`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) | An effect, and the key is a `Redacted` |
-| `mnemonicToAccount(phrase, { addressIndex })` | [`Mnemonic.signer(phrase, { paths: [Mnemonic.path(n)] })`](/reference/mnemonic/signer/) | From `@ethect/core/mnemonic`. One signer, one account per path. Check the phrase first with [`Mnemonic.make`](/reference/mnemonic/make/) |
+| `mnemonicToAccount(phrase)` | [`Mnemonic.signer(phrase, { paths })`](/reference/mnemonic/signer/) | From `@ethect/core/mnemonic`. One signer, one account per path. `Mnemonic.path(n)` is viem's `addressIndex`. Check the phrase first with [`Mnemonic.make`](/reference/mnemonic/make/) |
 | `accountIndex`, `changeIndex`, `path` | the path as a string: `"m/44'/60'/1'/0/0"` | [Which account is at which path](/guides/seed-phrases/#which-account-is-at-which-path) |
 | `generateMnemonic(english)` | [`Mnemonic.generate(english)`](/reference/mnemonic/generate/) | `{ words: 24 }` where viem takes 256 bits. Ten lists, [each an import](/reference/mnemonic/#the-word-lists) |
 | none: ox has `Keystore` | [`Keystore.decrypt(file, password)`](/reference/keystore/#decrypt) | The files of geth, Foundry and ethers. The key it gives goes to `Signer.privateKey` |
@@ -147,13 +147,13 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint` |
 | `signatureToCompactSignature`, `serializeCompactSignature`, `parseCompactSignature` | [`Signature.toCompact`](/reference/signature/to-compact/), [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) | One step: between the parts and the 64 bytes |
 | `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/) | `parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes that carry blobs are refused |
-| `recoverTransactionAddress({ serializedTransaction })` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
+| `recoverTransactionAddress` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata) | Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/) | The calls are encoded for you, and the first batch delegates. See [Batch from a key](/guides/batch-from-a-key/) |
 | `signAuthorization`, `prepareAuthorization` | [`Signer.signAuthorization(delegate)`](/reference/signer/sign-authorization/) | For a transaction someone else sends |
-| `signAuthorization({ executor: "self" })`, then `sendTransaction({ authorizationList })` | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) after a send | One step, at the right nonce |
-| `sendTransaction({ authorizationList })` | `Tx.send(call, { fields: { authorizationList } })` | An authorization the chain is sure to pass over fails before it is sent |
+| `signAuthorization`, with `executor: "self"`, then `sendTransaction` | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) after a send | One step, at the right nonce |
+| `sendTransaction`, with an `authorizationList` | `Tx.send(call, { fields })`, with the same in `fields` | An authorization the chain is sure to pass over fails before it is sent |
 | `getDelegation` | [`Delegation.of(account)`](/reference/delegation/of/) | An `Option` |
 | `recoverAuthorizationAddress`, `verifyAuthorization` | [`Signature.recoverAuthorization`](/reference/signature/recover-authorization/), [`Delegation.check`](/reference/delegation/check/) | `check` also asks the node whether the chain would apply it |
 | `hashAuthorization` | [`Delegation.digest`](/reference/delegation/check/#digest) | |
@@ -229,9 +229,9 @@ this table.
 | `getAddress(text)`, for one you were given | [`Address.make(text)`](/reference/primitives/address/#make) | A failure, and no throw |
 | `getAddress(address)`, for display | [`Address.checksum`](/reference/primitives/address/#checksum) | |
 | `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress) | A mixed-case address with a wrong checksum is `false` in both |
-| `getContractAddress`, `getCreateAddress` | [`Address.fromCreate({ from, nonce })`](/reference/primitives/address/#fromcreate) | The nonce is a `number` |
-| `getCreate2Address` | [`Address.fromCreate2({ from, salt, initCodeHash })`](/reference/primitives/address/#fromcreate2) | A salt is 32 bytes. viem pads a shorter one |
-| `keccak256(encodeAbiParameters(types, values))` | [`Abi.encode(types, values).pipe(Effect.flatMap(Hash.keccak256Hex))`](/reference/primitives/hash/#the-hash-of-an-encoding) | |
+| `getContractAddress`, `getCreateAddress` | [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | The nonce is a `number` |
+| `getCreate2Address` | [`Address.fromCreate2`](/reference/primitives/address/#fromcreate2) | A salt is 32 bytes. viem pads a shorter one |
+| `keccak256(encodeAbiParameters(…))` | `Abi.encode(…)`, then [`Hash.keccak256Hex`](/reference/primitives/hash/#the-hash-of-an-encoding) | |
 | `keccak256(hex)` | [`Hash.keccak256Hex(hex)`](/reference/primitives/hash/#keccak256hex) | |
 | `keccak256(bytes)` | [`Hash.keccak256(bytes)`](/reference/primitives/hash/#keccak256) | |
 | `keccak256(toBytes("Transfer(…)"))` | [`Hash.keccak256Utf8("Transfer(…)")`](/reference/primitives/hash/#keccak256utf8) | |
@@ -309,11 +309,11 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 | viem | ethect | What differs |
 | --- | --- | --- |
-| `createPublicClient({ chain, transport: http(url) })` | [`Transport.layer`](/reference/transport/layer/) of `chain.pipe(Transport.http(url))` | A layer, and no client. A node on another chain fails every request |
+| `createPublicClient` | [`Transport.layer`](/reference/transport/layer/) of `chain.pipe(Transport.http(url))` | A layer, and no client. A node on another chain fails every request |
 | `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
-| `http(url)`, where `url` may be `undefined` | [`url ? chain.pipe(Transport.http(url)) : chain`](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
+| `http(url)`, where `url` may be `undefined` | [the chain with `url`, or alone](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | Calls made together leave as one JSON-RPC batch |
-| `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
+| `http(url, { retryCount })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
 | `http(url, { timeout })` | [`Transport.Timeout`](/reference/transport/retries/#timeout) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |

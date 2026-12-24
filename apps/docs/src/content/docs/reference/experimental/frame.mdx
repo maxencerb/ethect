@@ -34,10 +34,6 @@ const steps = (
   });
 ```
 
-```ts
-import { Frame } from "@ethect/core/experimental";
-```
-
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Frame.call(call, options?)`](#call) | function | A call of the account, on its own. |
@@ -52,21 +48,21 @@ import { Frame } from "@ethect/core/experimental";
 
 ## call
 
-`(call, options?: { gas?: Frame.Gas }) => Effect<Frame.Draft, AbiError>`
+- **Type:** `(call, options?: { gas?: Frame.Gas }) => Effect<Frame.Draft, AbiError>`
 
 A call of the account. When it fails, the frames after it still run. It needs a `to`: a frame
 creates no contract.
 
 ## batch
 
-`(calls) => Effect<ReadonlyArray<Frame.Draft>, AbiError>`
+- **Type:** `(calls) => Effect<ReadonlyArray<Frame.Draft>, AbiError>`
 
 Calls of the account that go together. When one fails, those before it are undone and those after
 it do not run. The frames after the batch still do.
 
 ## verify
 
-`(options?) => Frame.Draft`
+- **Type:** `(options?) => Frame.Draft`
 
 Asks an account to accept the transaction. A transaction needs a yes to sending from its `sender`,
 and a yes to paying from whoever pays. With no option, the sender says both.
@@ -105,7 +101,7 @@ geth, reth and ethrex refuse such a transaction when anyone sends it to them tod
 
 ## expiry
 
-`(at: DateTime) => Frame.Draft`
+- **Type:** `(at: DateTime) => Frame.Draft`
 
 No block takes the transaction after this time. It goes before every
 [`verify`](#verify): nodes pass on no other order. A block says its time in seconds, so a part of
@@ -113,7 +109,7 @@ a second is dropped.
 
 ## entryPoint
 
-`(options: { target, data?, atomic?, gas? }) => Frame.Draft`
+- **Type:** `(options: { target, data?, atomic?, gas? }) => Frame.Draft`
 
 A call whose caller is the entry point of the protocol, `0x00000000000000000000000000000000000000aa`,
 and not the account. A contract that serves many accounts can be called this way after them.

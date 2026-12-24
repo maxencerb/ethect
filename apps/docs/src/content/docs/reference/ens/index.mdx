@@ -203,11 +203,13 @@ ships nothing of it. The tables of ENSIP-15 are the largest part.
 | --- | --- |
 | imports nothing from `@ethect/core/ens` | none of it |
 | uses the four lookups, the layer and its transport | 111 kB, 54 kB compressed |
-| of which normalisation: the tables, 28 kB, and the algorithm | 36 kB, 25 kB compressed |
-| already reads contracts, and adds the names | 51 kB more |
+| of which normalisation: the tables, 28 kB, and the algorithm | 39 kB, 27 kB compressed |
+| already reads contracts, and adds the names | 58 kB more, 34 kB compressed |
 
 The rest is what any read of a contract ships: the ABI codec, and the reader that merges reads.
-The tables are read the first time a name is normalised, not when the module loads.
+The tables are read the first time a name is normalised, not when the module loads. A page can load
+the module itself later, when somebody types a name, with
+`const { Ens } = await import("@ethect/core/ens")`.
 
 ## The service
 

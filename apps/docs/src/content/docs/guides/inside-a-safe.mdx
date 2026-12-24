@@ -284,8 +284,9 @@ it is over it is forgotten, and the next visit has the button again.
 **Let the user forget it.** An owner can delete a transaction in Safe\{Wallet} before it is
 executed. Safe\{Wallet} then answers as when its service is down, so your page cannot tell, and
 goes on asking. "Forget this payment" brings the button back, and changes nothing in the Safe.
-`Tx.wait` does not go on for ever then: it fails with `SignerError` after about half an hour with no
-answer. That is no outcome, and the payment may still be there.
+
+`Tx.wait` gives up after about half an hour with no answer: it fails with `SignerError`. That is no
+outcome, and the payment may still be there.
 
 **A wallet that does not batch refuses several salaries**, and the page shows why. To pay there too,
 one signature per person, plan the calls with [`Tx.plan`](/reference/tx/plan/) and show a row for

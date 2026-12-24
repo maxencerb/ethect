@@ -69,9 +69,8 @@ library works with it unchanged.
 
 ## Behavior
 
-- **A handle is no transaction hash.** Its `id` is the hash the owners sign.
-- **A Safe that is not activated signs nothing.** Its contract is not on the chain yet. A submit is
-  refused before the owner is asked, and says to activate the Safe first.
+### The window of Safe\{Wallet}
+
 - **Closing the window is a refusal.** `SignerRejected`, also when the owner has signed a message
   and the others have not. That signature is kept:
   [`SafeApp.signedMessage`](/reference/safe/app/signed-message/) finds it.
@@ -96,12 +95,21 @@ library works with it unchanged.
 - **A user who leaves takes the window along.** The tab they close or reload holds Safe\{Wallet} too:
   what they had not signed is gone. What they had signed is in the queue. Keep its handle to find it
   again, as [the guide](/guides/inside-a-safe/) does.
+
+### What was signed
+
+- **A handle is no transaction hash.** Its `id` is the hash the owners sign.
 - **A short outage of Safe's service ends no wait.** Where a transaction stands is asked again for
   ten minutes. `Tx.wait` fails with `SignerError` when that gave nothing three times in a row, after
   about half an hour. The transaction still waits for its owners: wait again. One that an owner
   deleted looks the same.
 - **What a transaction signs is checked.** `"0x"` is given once the Safe itself says that it signed
   this message.
+
+### What is refused
+
+- **A Safe that is not activated signs nothing.** Its contract is not on the chain yet. A submit is
+  refused before the owner is asked, and says to activate the Safe first.
 - **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message
   than yours. Both are refused before the owner is asked.
 - **A deployment is refused**, with `TxUnsupported` `"creation"`: a Safe calls contracts, and

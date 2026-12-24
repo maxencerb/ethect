@@ -146,24 +146,29 @@ The contract the account runs its batches through.
 
 ## Behavior
 
+### The delegation
+
 - **It delegates once, in the first batch.** The next ones carry no authorization, unless a
   delegation this signer sent is still waiting to be mined.
 - **It never replaces another contract.** An account that delegates elsewhere fails a batch
   with `Tx.Unsupported` `"atomic"`. That contract may hold owners and state. To replace it, say
   so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
 - **A delegation outlives the batch.** It stays when the batch reverts in its block.
+- **Another device with the same key can end the delegation** between the send and the block. The
+  batch then succeeds and runs nothing. If that can happen to you, read
+  [`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt.
+- **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
+
+### A batch
+
 - **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
   all its calls. Any of these fails with `"atomic"`.
 - **One pending transaction at a time**, on most nodes, for as long as the account delegates. The
   signer waits for up to two minutes for the one before it. For many at once, use another key.
-- **Another device with the same key can end the delegation** between the send and the block. The
-  batch then succeeds and runs nothing. If that can happen to you, read
-  [`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt.
 - **Only accounts with a key batch this way.** In [`Signer.all`](/reference/signer/all/), a wallet
   beside a key does as before.
 - **The pending says so.** [`Tx.Transactions`](/reference/tx/wait/#txtransactions) has one hash
   and `atomic: true`, and [`Tx.wait`](/reference/tx/wait/) reads which call reverted.
-- **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
 - **On anvil, a transaction sent right behind the first batch may stay in the pool.** anvil
   holds it back and does not look at it again. Wait for the first batch in a test.
 

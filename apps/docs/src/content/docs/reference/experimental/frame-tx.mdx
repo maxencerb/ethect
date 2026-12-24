@@ -35,10 +35,6 @@ const pay = (
   });
 ```
 
-```ts
-import { FrameTx } from "@ethect/core/experimental";
-```
-
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`FrameTx.prepare(transaction)`](#prepare) | function | Fills in the nonce, the fees and the limits. |
@@ -60,7 +56,7 @@ import { FrameTx } from "@ethect/core/experimental";
 
 ## prepare
 
-`(transaction) => Effect<FrameTx.Unsigned, FrameTx.Invalid | Tx.Reverted | Tx.Unsupported | Transport.Error, Transport>`
+- **Type:** `(transaction) => Effect<FrameTx.Unsigned, FrameTx.Invalid | Tx.Reverted | Tx.Unsupported | Transport.Error, Transport>`
 
 The transaction, with what you left out: its nonce, its fees, and the limits of each frame.
 
@@ -102,7 +98,7 @@ const fixed = (me: Prover.Secp256k1, vault: Address.Address) =>
 
 ## sign
 
-`(transaction: FrameTx.Unsigned) => Effect<FrameTx.Signed, FrameTx.Invalid | Signer.Rejected | Signer.Error>`
+- **Type:** `(transaction: FrameTx.Unsigned) => Effect<FrameTx.Signed, FrameTx.Invalid | Signer.Rejected | Signer.Error>`
 
 Asks each [prover](/reference/experimental/prover/) of the transaction, in turn. No node is
 asked, and nothing is sent. A proof that has not the length its prover said fails with
@@ -110,7 +106,7 @@ asked, and nothing is sent. A proof that has not the length its prover said fail
 
 ## submit
 
-`(transaction: FrameTx.Signed) => Effect<Hash.Hash, FrameTx.Invalid | Signer.Error | Transport.Error, Transport>`
+- **Type:** `(transaction: FrameTx.Signed) => Effect<Hash.Hash, FrameTx.Invalid | Signer.Error | Transport.Error, Transport>`
 
 Hands the transaction to the network, and gives its hash. [`Tx.wait(hash)`](/reference/tx/wait/)
 waits for its block, and needs no signer. With no answer, the same bytes go again for two
@@ -119,7 +115,7 @@ minutes. On another chain than the one the transaction names, it fails with `Sig
 
 ## get
 
-`(hash: Hash.Hash) => Effect<Option<FrameTx.Signed>, FrameTx.Invalid | Transport.Error, Transport>`
+- **Type:** `(hash: Hash.Hash) => Effect<Option<FrameTx.Signed>, FrameTx.Invalid | Transport.Error, Transport>`
 
 The transaction, pending or in a block. `Option.none()` when the node does not know it. A
 transaction of another type fails with `FrameTx.Invalid`.
@@ -129,7 +125,7 @@ mode, a flag, nonce keys. [`check`](#check) refuses them.
 
 ## receipt
 
-`(hash: Hash.Hash) => Effect<Option<FrameTx.Receipt>, FrameTx.Invalid | Transport.Error, Transport>`
+- **Type:** `(hash: Hash.Hash) => Effect<Option<FrameTx.Receipt>, FrameTx.Invalid | Transport.Error, Transport>`
 
 The receipt, with what became of each frame. `Option.none()` when the transaction is in
 no block. A transaction that failed is given too, where `Tx.receipt` and `Tx.wait` fail.
@@ -155,13 +151,13 @@ const failed = Effect.fnUntraced(function* (hash: Hash.Hash) {
 
 ## serialize
 
-`(transaction: FrameTx.Signed) => Effect<Hex.Hex, FrameTx.Invalid>`
+- **Type:** `(transaction: FrameTx.Signed) => Effect<Hex.Hex, FrameTx.Invalid>`
 
 The bytes a node takes, for one you do not send through [`submit`](#submit).
 
 ## parse
 
-`(raw: Hex.Hex) => Effect<FrameTx.Signed, FrameTx.Invalid>`
+- **Type:** `(raw: Hex.Hex) => Effect<FrameTx.Signed, FrameTx.Invalid>`
 
 Reads bytes. `serialize` gives the same bytes back.
 
@@ -178,14 +174,14 @@ const senderOf = Effect.fnUntraced(function* (raw: Hex.Hex) {
 
 ## hash
 
-`(transaction: FrameTx.Unsigned | FrameTx.Signed) => Effect<Hash.Hash, FrameTx.Invalid>`
+- **Type:** `(transaction: FrameTx.Unsigned | FrameTx.Signed) => Effect<Hash.Hash, FrameTx.Invalid>`
 
 What the provers sign, and what a node knows the transaction by. It is the same before the
 transaction is signed and after: the proofs are left out of it.
 
 ## check
 
-`(transaction: T) => Effect<T, FrameTx.Invalid>`
+- **Type:** `(transaction: T) => Effect<T, FrameTx.Invalid>`
 
 The transaction, when every rule of the text that needs no node holds. `prepare`, `serialize` and
 `hash` check it for you.
@@ -197,7 +193,7 @@ give a `Result`, for code that is not inside an `Effect`.
 
 ## maxGas
 
-`(transaction: FrameTx.Unsigned | FrameTx.Signed) => bigint`
+- **Type:** `(transaction: FrameTx.Unsigned | FrameTx.Signed) => bigint`
 
 The most gas the transaction can use: its base cost, its bytes, and both limits of each frame.
 What is not used is not paid. By the text: `hegota-devnet-1` charges 3,000 more.
