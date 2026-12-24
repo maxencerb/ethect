@@ -15,11 +15,12 @@
  * ```
  *
  * One rule more for what sends: `eth_sendRawTransaction`, `eth_sendRawTransactionSync` and
- * `eth_sendUserOperation`. A member that gave no answer may have what it was given, and then what another one refuses says nothing of it:
- * its failure stays the result, unless one after it takes the same. `signer/refusals.ts` tells a
- * refusal from no answer, here and for the signer. What is not known to be a refusal is no answer:
- * the next one is asked, unless a `when` of the program says otherwise. A transaction that was not
- * mined in the time `eth_sendRawTransactionSync` was given is in the pool: nobody else is asked.
+ * `eth_sendUserOperation`. A member that gave no answer may have what it was given, and then what
+ * another one refuses says nothing of it: its failure stays the result, unless one after it takes
+ * the same. `signer/refusals.ts` tells a refusal from no answer, here and for the signer. What is
+ * not known to be a refusal is no answer: the next one is asked, unless a `when` of the program
+ * says otherwise. A transaction that was not mined in the time `eth_sendRawTransactionSync` was
+ * given is in the pool: nobody else is asked.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isMismatch, type Strategy } from "./merged.ts";
