@@ -85,8 +85,8 @@ export const most = (from: Address.Address, to: Address.Address) =>
 
 - **The gas** costs no more than its limit at the fee cap. The chain holds to that.
 - **The part of Ethereum** has no cap: the chain takes the price of the moment the transaction is in
-  a block. `maxFee` counts it twice. The price of Ethereum rises by an eighth a block at most, so it
-  takes six blocks, about 72 seconds, to double. A transaction signed later than that can cost more.
+  a block. `maxFee` counts it twice. The price of Ethereum rises by an eighth a block at most, so
+  twice holds for five blocks, about 60 seconds. A transaction in a block after that can cost more.
 - **The operator** is counted for the whole limit.
 
 ## paid

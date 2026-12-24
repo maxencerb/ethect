@@ -45,7 +45,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.changes(withdrawal, options?)`](/reference/op-stack/withdrawal/status/#changes) | function | The status as a stream. |
 | [`Withdrawal.prove(withdrawal, games)`](/reference/op-stack/withdrawal/prove/) | function | The call that proves it on Ethereum. |
 | [`Withdrawal.finalize(withdrawal, proof)`](#finalize) | function | The call that finalises it on Ethereum. |
-| [`Withdrawal.retry(undelivered)`](#retry) | function | The call that asks again for a token that did not come out. |
+| [`Withdrawal.retry(undelivered)`](#retry) | function | The call that asks again for what the messenger did not hand over. |
 | [`Withdrawal.toJson(withdrawal)`](#withdrawaltojson), [`Withdrawal.fromJson(text)`](#withdrawalfromjson) | function | A withdrawal as text, and back. |
 | [`Withdrawal.schema`](#withdrawalschema) | schema | A withdrawal in data of your own. |
 | [`Withdrawal.Withdrawal`](#the-withdrawal) | type | What the later steps need. |
@@ -148,11 +148,16 @@ export const find = (hash: Hash.Hash) =>
 What a withdrawal moves. No node is asked. The `sender`, the `target` and the `value` of a token's
 withdrawal say nothing of the token: it is a call inside the call, which this reads.
 
-```ts {7}
+```ts {8,12}
 import type { Address } from "@ethect/core";
 import { Withdrawal } from "@ethect/core/op-stack";
 
+// cbETH: on Base, and on Ethereum
 const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
+const CBETH_L1 = "0xbe9895146f7af43049ca1c1ae358b0541ea49704" as Address.Address;
+
+const isCbEth = ({ token, remoteToken }: Withdrawal.Moved.Token) =>
+  token === CBETH && remoteToken === CBETH_L1;
 
 export const title = (withdrawal: Withdrawal.Withdrawal) => {
   const moved = Withdrawal.describe(withdrawal);
@@ -160,7 +165,7 @@ export const title = (withdrawal: Withdrawal.Withdrawal) => {
     case "Ether":
       return `${moved.amount} wei`;
     case "Token":
-      return moved.token === CBETH ? "cbETH" : `A token at ${moved.token}`;
+      return isCbEth(moved) ? "cbETH" : `A token at ${moved.token}`;
     case "Message":
       return `A call of ${moved.to}`;
   }
@@ -177,6 +182,12 @@ A `Moved` is one of three, told apart by `_tag`.
 
 A withdrawal that only looks like one of the bridge is a `Message`. Its sender is the one the L2
 wrote.
+
+:::caution[Compare both addresses of a token]
+The sender chose both. Anyone can start a withdrawal of a worthless token that names USDC as its
+`remoteToken`: it never gives any. Compare `token` and `remoteToken` with the tokens you know before
+you show a name.
+:::
 
 ## finalize
 
@@ -200,29 +211,44 @@ const finish = (withdrawal: Withdrawal.Withdrawal, proof: Withdrawal.Proof) =>
   );
 ```
 
-### Whether the ether arrived
+### Whether it arrived
 
-A [`Finalized`](/reference/op-stack/withdrawal/status/#status) status says that a withdrawal is
-over, and tells of a token that did not come out. Of ether, only an event of
-[the portal](/reference/op-stack/optimism-portal/) tells, in the receipt of `finalize`. When a
-contract refused the ether, it is lost.
+The transaction of `finalize` succeeds even when what the withdrawal carries was refused. Two places
+tell, and a page that does not know how a withdrawal was started reads both: `Withdrawal.describe`
+says `"Ether"` for the first two rows.
 
-```ts {6}
-import { Ev, type Tx } from "@ethect/core";
-import { OptimismPortal } from "@ethect/core/op-stack";
+| Refused | What tells | Then |
+| --- | --- | --- |
+| ether of [`Withdrawal.ether`](#ether) | `success: false` in the event [`WithdrawalFinalized`](/reference/op-stack/optimism-portal/) | it is lost |
+| a token, or ether sent over the bridge | [`undelivered`](/reference/op-stack/withdrawal/status/#undelivered) of a `Finalized` status. The event says `success: true` | [`Withdrawal.retry`](#retry) hands it over |
+| a message to the portal, or to the messenger of Ethereum | `success: false` in the event | nothing makes the call again, and its ether is lost |
 
-/** Of the receipt of `Withdrawal.finalize`. */
-export const arrived = (receipt: Tx.Receipt) =>
-  Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).every(({ success }) => success);
+```ts {11,13}
+import { Effect } from "effect";
+import { Ev, Transport, type Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { OptimismPortal, Withdrawal } from "@ethect/core/op-stack";
+
+/** With the receipt of `Withdrawal.finalize`. */
+export const arrived = (withdrawal: Withdrawal.Withdrawal, receipt: Tx.Receipt) =>
+  Effect.gen(function* () {
+    const status = yield* Withdrawal.status(withdrawal);
+    // the messenger has it: `Withdrawal.retry` hands it over
+    if (status._tag === "Finalized" && status.undelivered) return false;
+    return Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).some(
+      ({ withdrawalHash, success }) => withdrawalHash === withdrawal.hash && success,
+    );
+  }).pipe(Transport.on(mainnet));
 ```
 
 ## retry
 
 - **Type:** `(undelivered: Withdrawal.Undelivered) => Withdrawal.Retry`
 
-The call that asks again for a token that did not come out, for Ethereum. It takes the
-[`undelivered`](/reference/op-stack/withdrawal/status/#undelivered) of a `Finalized` status. No node
-is asked. Anyone can send the call, and the token goes to who the withdrawal was for.
+The call that asks again for what the messenger of Ethereum did not hand over: a token, or ether sent
+over the bridge. It takes the [`undelivered`](/reference/op-stack/withdrawal/status/#undelivered) of a
+`Finalized` status. No node is asked. Anyone can send the call, and what it gives goes to who the
+withdrawal was for.
 
 ```ts {10-11}
 import { Effect } from "effect";
@@ -243,10 +269,10 @@ export const receive = (withdrawal: Withdrawal.Withdrawal) =>
 | Field | Type | Is |
 | --- | --- | --- |
 | `call` | [`Call.Call`](/reference/call/) | the message, for the messenger of Ethereum |
-| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the withdrawal asked for |
+| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the withdrawal asked for, and 16,777,216 at most. Ethereum takes no transaction with more |
 
-Send it with its `fields`. With too little gas the messenger succeeds and the token does not come
-out, so a wallet or a node that estimates the gas finds too little.
+Send it with its `fields`. With too little gas the messenger succeeds and hands nothing
+over, so a wallet or a node that estimates the gas finds too little.
 
 ## The withdrawal
 
