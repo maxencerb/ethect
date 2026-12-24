@@ -2822,6 +2822,59 @@ export const signing = {
       },
     ],
   },
+  "reference/eip1193/make": {
+    question: "What does an app get from a wallet you wrote?",
+    paths: [
+      {
+        label: "An answer",
+        summary: "Give the accounts, as any wallet does.",
+        demo: {
+          api: "Eip1193.make(answer)",
+          moves: [
+            ["Wallet", "eth_accounts", "Answer", '["0xf39F…"]'],
+            ["decode", '["0xf39F…"]', "Accounts", "1 account"],
+          ],
+        },
+        names: ["Answer", "Read"],
+        steps: [
+          ["Wallet", "Run your effect, and give what it succeeds with.", "eth_accounts"],
+          ["Program", "The app reads the accounts.", "accounts"],
+        ],
+      },
+      {
+        label: "A refusal",
+        summary: "Fail with a code, and the app knows why.",
+        demo: {
+          api: "Eip1193.make(answer)",
+          moves: [
+            ["Wallet", "wallet_watchAsset", "Error", "4200", true],
+            ["decode", "4200", "Reason", "Unsupported", true],
+          ],
+        },
+        names: ["Refuse", "Read"],
+        steps: [
+          ["Wallet", "Your effect fails with `{ code: 4200, message }`.", "code: 4200"],
+          ["Program", "The app reads an `RpcError`: `UnsupportedMethod`.", "UnsupportedMethod"],
+        ],
+      },
+      {
+        label: "Closed",
+        summary: "Refuse everything once the scope is closed.",
+        demo: {
+          api: "Scope.close",
+          moves: [
+            ["store", "scope", "Wallet", "Closed"],
+            ["Wallet", "eth_accounts", "Error", "4900", true],
+          ],
+        },
+        names: ["Close", "Refuse"],
+        steps: [
+          ["Program", "The layer that made the wallet is closed.", "Scope closed"],
+          ["Wallet", "Refuse with `4900`, and run no effect.", "code: 4900"],
+        ],
+      },
+    ],
+  },
   "reference/wallets": {
     question: "How does the picker find wallets without asking for accounts?",
     paths: [
