@@ -20,6 +20,7 @@ import {
   keeping,
   local,
   makeAlerts,
+  mineAtPrice,
   minedBy,
   pooled,
   pooledBecome,
@@ -79,8 +80,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
         yield* saved(world).pipe(eventually(({ notes }) => notes.length === 0));
         // a folder where the file is written first: every write fails
         yield* Effect.promise(() => mkdir(`${world.file}.tmp`));
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         const [alert] = yield* alerts.sent.pipe(eventually((sent) => sent.length > 0));
         assert.include(alert, "was not sent");
         yield* emptyBlock;
@@ -102,8 +102,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
       const { raws, network } = yield* recorded(true);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(1);
         for (let i = 0; i < 3; i++) yield* emptyBlock;
         yield* calm;
@@ -132,8 +131,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
       );
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(1);
       }).pipe(run);
 
@@ -156,8 +154,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
       const { raws, network } = yield* recorded();
       const [second] = yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         const [first] = yield* pooledBecome(1);
         return yield* pooled.pipe(eventually(([sent]) => sent?.hash !== first?.hash));
       }).pipe(
@@ -192,8 +189,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
       const { raws, network } = yield* recorded();
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         const [first] = yield* pooledBecome(1);
         const [second] = yield* pooled.pipe(eventually(([sent]) => sent?.hash !== first?.hash));
         // the first version is the one that is mined, and Alice is out of danger by then
@@ -226,8 +222,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
       yield* atRisk(world, ALICE);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
-        yield* priceBecomes(world, 2_800);
-        yield* Anvil.mine();
+        yield* mineAtPrice(world, 2_800);
         yield* pooledBecome(1);
         // as after a reorg that took the approval back, and left it out
         yield* Anvil.setNonce(KEEPER, 0);
@@ -261,8 +256,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
       const alerts = Layer.succeed(Alerts)({ send: () => Effect.die("a bug") });
       const keeper = yield* Effect.forkScoped(keep(world, { alerts }));
       yield* holdBlocks;
-      yield* priceBecomes(world, 2_800);
-      yield* Anvil.mine();
+      yield* mineAtPrice(world, 2_800);
       yield* pooledBecome(1);
       // it reverts, and the alert of that is where the bug is
       yield* priceBecomes(world, 3_000);
