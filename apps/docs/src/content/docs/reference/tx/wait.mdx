@@ -368,8 +368,9 @@ transport, only the node can say.
 - **Which call reverted is not always known.** The `TxReverted` has a `call` when the signer or the
   code that ran the batch says it, as `Delegation.simple7702` does. A hash from anywhere has none.
 - **The reason is read out of what the account reverted with.** It is the error of the call for the
-  accounts of [`Delegation.batching`](/reference/delegation/batching/), and for those Rainbow and
-  MetaMask upgrade. The code of another wallet may [hide it](/reference/tx/failures/#txreverted).
+  accounts of [`Delegation.batching`](/reference/delegation/batching/), and for those Rainbow
+  upgrades. MetaMask gives no receipt for a batch that reverted, and the code of another wallet may
+  hide the error: [which wallet gives what](/reference/tx/failures/#txreverted).
 
 ### A batch with its transactions named
 

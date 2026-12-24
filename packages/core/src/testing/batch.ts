@@ -44,17 +44,21 @@ export const request = (from: Address.Address, calls: ReadonlyArray<Packed>) => 
   data: pack(calls),
 });
 
+/** `ASKED` of `Batch.sol`: "which call failed?", in ASCII. */
+const ASKED: Hex.Hex = "0x77686963682063616c6c206661696c65643f0000000000000000000000000000";
+
 /**
  * The state a batch of `account` is estimated on: the account with the code
- * its transaction will find there.
+ * its transaction will find there, asked to say which call fails. The
+ * transaction itself does not say: no wallet does.
  */
 export const override = (account: Address.Address): StateOverride.StateOverride => ({
-  [account]: { code: runtime },
+  [account]: { code: runtime, stateDiff: { [ASKED]: `0x${"1".padStart(64, "0")}` } },
 });
 
 /**
- * What a batch that fails reverts with, taken apart: which call failed, and
- * what that call reverted with. `Batch.sol` writes the first before the second.
+ * What an estimate over {@link override} fails with, taken apart: which call
+ * failed, and what that call reverted with.
  */
 export const failure = (
   data: Hex.Hex | undefined,

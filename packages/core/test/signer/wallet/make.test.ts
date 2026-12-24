@@ -39,8 +39,8 @@ describe("the services of a wallet signer, built from a provider", () => {
       const secondScope = yield* Scope.make();
       const one = yield* Scope.provide(make(first), firstScope);
       const two = yield* Scope.provide(make(second, { onWrongChain: "fail" }), secondScope);
-      assert.deepStrictEqual(listeners(first), [1, 1]);
-      assert.deepStrictEqual(listeners(second), [1, 1]);
+      assert.deepStrictEqual(listeners(first), [1, 0]);
+      assert.deepStrictEqual(listeners(second), [1, 0]);
 
       // each asks its own wallet
       assert.deepStrictEqual(yield* one.signer.accounts, [alice]);
@@ -52,7 +52,7 @@ describe("the services of a wallet signer, built from a provider", () => {
       // the wallet changes: the first signer is closed, and the second is as it was
       yield* Scope.close(firstScope, Exit.void);
       assert.deepStrictEqual(listeners(first), [0, 0]);
-      assert.deepStrictEqual(listeners(second), [1, 1]);
+      assert.deepStrictEqual(listeners(second), [1, 0]);
       yield* two.sender.submit({ ...submission, chainId: 10 });
       yield* Scope.close(secondScope, Exit.void);
       assert.deepStrictEqual(listeners(second), [0, 0]);

@@ -25,7 +25,8 @@ const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(
 const ask = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>
   Effect.tryPromise({
     try: () => wallet.provider.request({ method, params }),
-    catch: (failure) => failure as { readonly code: number; readonly message: string },
+    catch: (failure) =>
+      failure as { readonly code: number; readonly message: string; readonly data?: unknown },
   });
 
 /** The error a wallet rejects a request with, as it sends it. */
@@ -51,8 +52,24 @@ const hashIn = (id: unknown) => {
   return String(id).slice("Transaction:".length) as Hash.Hash;
 };
 
+/** A chain an app offers. */
+const added = {
+  chainId: "0xa",
+  chainName: "Test chain",
+  rpcUrls: ["https://example.com"],
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+};
+
+/** What a wallet says of several calls, by chain. */
+const statuses = (capabilities: unknown) =>
+  Object.fromEntries(
+    Object.entries(capabilities as Record<string, { atomic: { status: string } }>).map(
+      ([chainId, { atomic }]) => [chainId, atomic.status],
+    ),
+  );
+
 anvil("TestWallet like Ambire", (it) => {
-  it.effect("finds an account by its checksum, and refuses it in lowercase", () =>
+  it.effect("batches for an account asked about by its checksum, and in lowercase for none", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({
@@ -61,9 +78,15 @@ anvil("TestWallet like Ambire", (it) => {
         chains: [ANVIL, 10],
       });
       // The access check reads any case, then the state is looked up under the checksum.
-      assert.deepStrictEqual(yield* refusal(wallet, "wallet_getCapabilities", [alice]), {
-        code: -32602,
-        message: `account with address ${alice} does not exist`,
+      const none = {
+        atomicBatch: { supported: false },
+        auxiliaryFunds: { supported: false },
+        paymasterService: { supported: false },
+        atomic: { status: "unsupported" },
+      };
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getCapabilities", [alice]), {
+        "0x7a69": none,
+        "0xa": none,
       });
       // Every chain it knows, whatever was asked, each with `atomicBatch` and `atomic`.
       const each = {
@@ -97,6 +120,50 @@ anvil("TestWallet like Ambire", (it) => {
       ]);
       const hash = hashIn((sent as { readonly id: unknown }).id);
       assert.strictEqual((yield* Chain.mined(hash)).from, alice);
+    }),
+  );
+
+  it.effect("runs a batch on the chain it names, and asks for nothing it does not have", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        like: ambire,
+        chains: [10, ANVIL],
+      });
+      const calls = [{ to: probe, data: set(7n), capabilities: { unknown: {} } }];
+      const more = { from: alice, capabilities: { unknown: {} } };
+      const sent = yield* ask(wallet, "wallet_sendCalls", [sendCalls(calls, more)]);
+      const { id } = sent as { readonly id: string };
+      assert.strictEqual((yield* Chain.mined(hashIn(id))).status, "success");
+      // known on that chain, once the app is there
+      yield* wallet.setChain(ANVIL);
+      const status = yield* ask(wallet, "wallet_getCallsStatus", [id]);
+      assert.strictEqual((status as { readonly status: number }).status, 200);
+      assert.deepStrictEqual(
+        yield* refusal(wallet, "wallet_sendCalls", [sendCalls(calls, { ...more, chainId: "0x1" })]),
+        { code: 4901, message: "Transaction failed - unknown network" },
+      );
+    }),
+  );
+
+  it.effect("batches on no chain the app gave it, and names a permission it was asked for", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire, chains: [ANVIL] });
+      yield* ask(wallet, "wallet_addEthereumChain", [added]);
+      const can = yield* ask(wallet, "wallet_getCapabilities", [Address.checksum(alice)]);
+      assert.deepStrictEqual(statuses(can), { "0x7a69": "supported", "0xa": "unsupported" });
+
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), []);
+      yield* ask(wallet, "wallet_requestPermissions", [{ eth_accounts: {} }]);
+      assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), [
+        {
+          parentCapability: "eth_accounts",
+          caveats: [{ type: "restrictReturnedAccounts", value: [alice] }],
+        },
+      ]);
     }),
   );
 
@@ -269,7 +336,7 @@ anvil("TestWallet like MetaMask", (it) => {
           chains: [ANVIL, 10],
         });
         assert.deepStrictEqual(yield* ask(wallet, "wallet_getCapabilities", [alice]), {
-          "0x7a69": { atomic: { status: "supported" } },
+          "0x7a69": { atomic: { status: "supported" }, auxiliaryFunds: { supported: true } },
         });
         const two = [
           { to: probe, data: set(7n) },
@@ -287,6 +354,50 @@ anvil("TestWallet like MetaMask", (it) => {
         });
         assert.deepStrictEqual(yield* ask(cannot, "wallet_getCapabilities", [alice]), {});
       }),
+  );
+
+  it.effect("has none of the accounts on a chain the app gave it, until it asks again", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        like: { ...metamask, eip7702: [ANVIL, 10] },
+        chains: [ANVIL],
+      });
+      const sign = ask(wallet, "personal_sign", ["0x01", alice]);
+      yield* ask(wallet, "wallet_addEthereumChain", [added]);
+      yield* sign;
+      yield* ask(wallet, "wallet_switchEthereumChain", [{ chainId: "0xa" }]);
+      const requests = [
+        sign,
+        ask(wallet, "eth_sendTransaction", [{ from: alice, to: alice }]),
+        ask(wallet, "wallet_sendCalls", [
+          sendCalls([{ to: alice, data: "0x" }], { chainId: "0xa", from: alice }),
+        ]),
+      ];
+      for (const request of requests) assert.strictEqual((yield* Effect.flip(request)).code, 4100);
+      yield* ask(wallet, "wallet_requestPermissions", [{ eth_accounts: {} }]);
+      yield* sign;
+    }),
+  );
+});
+
+anvil("TestWallet like MetaMask and Rainbow", (it) => {
+  it.effect("answers 4001 when the user refuses the upgrade of their account", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const approve = ({ method }: TestWallet.Request) => Effect.succeed(method !== "upgrade");
+      for (const like of [{ ...metamask, eip7702: [ANVIL] }, rainbow]) {
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          like,
+          atomic: "ready",
+          approve,
+        });
+        const request = sendCalls([{ to: alice, data: "0x" }], { from: alice });
+        assert.strictEqual((yield* refusal(wallet, "wallet_sendCalls", [request])).code, 4001);
+      }
+    }),
   );
 });
 
@@ -350,6 +461,30 @@ anvil("TestWallet like Rainbow", (it) => {
   );
 });
 
+anvil("TestWallet like Rainbow: chains and permissions", (it) => {
+  it.effect("batches on no chain the app gave it", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rainbow, chains: [ANVIL] });
+      yield* ask(wallet, "wallet_addEthereumChain", [added]);
+      const can = yield* ask(wallet, "wallet_getCapabilities", [alice]);
+      assert.deepStrictEqual(statuses(can), { "0x7a69": "supported", "0xa": "unsupported" });
+    }),
+  );
+
+  it.effect("reads no permission, and answers an error to one it takes back", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rainbow });
+      assert.strictEqual((yield* refusal(wallet, "wallet_getPermissions", [])).code, -32004);
+      assert.strictEqual((yield* refusal(wallet, "wallet_unknown", [])).code, -32004);
+      const revoke = refusal(wallet, "wallet_revokePermissions", [{ eth_accounts: {} }]);
+      assert.strictEqual((yield* revoke).code, -32603);
+      assert.deepStrictEqual(yield* ask(wallet, "eth_accounts", []), []);
+    }),
+  );
+});
+
 anvil("TestWallet like Rabby", (it) => {
   it.effect("has no EIP-5792: -32601 for each of its methods, whatever `atomic` says", () =>
     Effect.gen(function* () {
@@ -375,6 +510,65 @@ anvil("TestWallet like Rabby", (it) => {
       assert.isUndefined(yield* Effect.promise(() => wallet.provider.request(request)));
       // what is not EIP-5792 is answered as before
       assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+    }),
+  );
+
+  it.effect("signs and sends for the account it is on, and no other", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice, bob], like: rabby });
+      const other = { code: -32602, message: "from should be same as current address" };
+      for (const [method, params] of [
+        ["personal_sign", ["0x01", bob]],
+        ["eth_signTypedData_v4", [bob, "{}"]],
+        ["eth_sendTransaction", [{ from: bob, to: alice }]],
+      ] as const) {
+        assert.deepStrictEqual(yield* refusal(wallet, method, params), other);
+      }
+      // in any case, its own account signs
+      yield* ask(wallet, "personal_sign", ["0x01", Address.checksum(alice)]);
+    }),
+  );
+
+  it.effect("holds the 4902 of a chain it does not know in an internal error", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby });
+      const message =
+        'Unrecognized chain ID "0x2105". Try adding the chain using wallet_switchEthereumChain first.';
+      assert.deepStrictEqual(
+        yield* refusal(wallet, "wallet_switchEthereumChain", [{ chainId: "0x2105" }]),
+        { code: -32603, message, data: { originalError: { code: 4902, message } } },
+      );
+      // a chain it knows is switched to as anywhere
+      yield* Wallet.switchEthereumChain({ chainId: ANVIL }).pipe(through(wallet));
+    }),
+  );
+});
+
+anvil("TestWallet like any of them", (it) => {
+  it.effect.each([
+    { like: ambire, code: -32600 },
+    { like: metamask, code: -32603 },
+    { like: rabby, code: -32602 },
+    { like: rainbow, code: -32600 },
+  ])("signs typed data for the chain it is on: $like._tag refuses another", ({ like, code }) =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like });
+      const mail = (chainId: number) =>
+        JSON.stringify({
+          domain: { chainId },
+          primaryType: "Mail",
+          types: {
+            EIP712Domain: [{ name: "chainId", type: "uint256" }],
+            Mail: [{ name: "contents", type: "string" }],
+          },
+          message: { contents: "Hello" },
+        });
+      const elsewhere = refusal(wallet, "eth_signTypedData_v4", [alice, mail(8453)]);
+      assert.strictEqual((yield* elsewhere).code, code);
+      yield* ask(wallet, "eth_signTypedData_v4", [alice, mail(ANVIL)]);
     }),
   );
 });

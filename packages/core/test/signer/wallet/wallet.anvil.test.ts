@@ -499,7 +499,8 @@ anvil("Signer.wallet: capabilities and listeners", (it) => {
       const during = yield* Effect.andThen(Signer.accounts, listeners).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );
-      assert.isTrue(during.every((count) => count > 0));
+      // nothing is subscribed to: it hears of accounts, and of no message
+      assert.deepStrictEqual(during, [1, 0]);
       assert.deepStrictEqual(yield* listeners, [0, 0]);
     }),
   );

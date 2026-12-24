@@ -48,16 +48,14 @@ const reverting = (at: Address.Address) => {
   );
 };
 
-/** Waits for a batch that reverts, and gives its block. Why holds the index of its call, then its error. */
+/** Waits for a batch that reverts, and gives its block. Why is the error of its call, as wallets give it. */
 const reverted = (pending: Tx.Pending) =>
   Tx.wait(pending).pipe(
     Effect.flip,
     Effect.map((error) => {
       assert.instanceOf(error, Tx.Reverted);
       assert.instanceOf(error.reason, Revert.Unknown);
-      const { data } = error.reason;
-      assert.strictEqual(BigInt(data.slice(0, 66)), 1n);
-      assert.instanceOf(Err.decode([Failed], `0x${data.slice(66)}`), Failed);
+      assert.instanceOf(Err.decode([Failed], error.reason.data), Failed);
       return error.receipts[0]!.blockNumber;
     }),
   );

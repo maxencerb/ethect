@@ -1,0 +1,7 @@
+{
+  "name": "@metamask/keyring-controller",
+  "version": "28.3.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js"
+}

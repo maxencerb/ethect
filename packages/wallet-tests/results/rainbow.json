@@ -1,0 +1,120 @@
+{
+  "name": "Rainbow",
+  "version": "1.6.3",
+  "facts": {
+    "discovery": {
+      "name": true,
+      "icon": true,
+      "listed": 1
+    },
+    "connect": {
+      "refused": "SignerRejected",
+      "after": "disconnected",
+      "account": "the first"
+    },
+    "reconnect": {
+      "before": "reconnecting",
+      "after": "connected",
+      "account": "the first",
+      "sameChain": true
+    },
+    "account": {
+      "told": true,
+      "signs": true
+    },
+    "chains": {
+      "known": "switched",
+      "unknown": "SignerError UnknownChain",
+      "refused": "SignerRejected",
+      "added": "switched",
+      "there": true
+    },
+    "permissions": {
+      "held": "RpcError MethodNotSupported",
+      "revoked": "RpcError InternalError",
+      "told": true
+    },
+    "signatures": {
+      "refused": "SignerRejected",
+      "refusedData": "SignerRejected",
+      "message": true,
+      "typedData": true
+    },
+    "typedElsewhere": {
+      "signed": true,
+      "there": true
+    },
+    "transaction": {
+      "refused": "SignerRejected",
+      "sent": "sent",
+      "received": 5,
+      "left": 995,
+      "reverts": "SignerRejected"
+    },
+    "capabilities": {
+      "atomic": "ready",
+      "names": [
+        "atomic"
+      ],
+      "everyChain": true
+    },
+    "batch": {
+      "refused": "SignerRejected",
+      "signatures": 1,
+      "ended": "included",
+      "again": "included",
+      "deposited": 80
+    },
+    "atomic": {
+      "ended": "included in one"
+    },
+    "batchReverts": {
+      "ended": "SignerRejected",
+      "approvalKept": false
+    },
+    "batchReload": {
+      "kept": "Handle",
+      "ended": "included",
+      "deposited": 40
+    },
+    "unknownBatch": {
+      "ended": "SignerError UnknownBatch"
+    },
+    "elsewhere": {
+      "signatures": 2,
+      "ended": "included"
+    },
+    "locked": {
+      "state": "connected",
+      "planned": "1 signatures",
+      "whileLocked": "waits",
+      "unlocked": "signed"
+    },
+    "lockedReturn": {
+      "comesBack": "connected"
+    },
+    "answers": {
+      "refusedSignature": "refused: 4001",
+      "refusedTransaction": "refused: 4001",
+      "anotherAccount": "refused: 4001",
+      "typedElsewhere": "refused: -32600",
+      "unknownChain": "refused: -32600",
+      "unknownMethod": "refused: -32004",
+      "sendCalls": "{ id: 32 bytes }",
+      "callsStatus": "{ atomic: true, chainId: hex, id: 32 bytes, receipts: [{ blockHash: 32 bytes, blockNumber: hex, gasUsed: hex, logs: [], status: hex, transactionHash: 32 bytes }], status: number, version: string }",
+      "unknownBatch": "refused: 5730",
+      "batchElsewhere": "refused: 5710",
+      "unknownCapability": "refused: 5700"
+    }
+  },
+  "because": {
+    "permissions": "It has no method to read them. Given its permission back, it disconnects the page, and answers -32603 all the same.",
+    "transaction": "It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.",
+    "capabilities": "The first batch asks the user to upgrade their account.",
+    "batchReverts": "The same: it is not sent, and the user can only refuse.",
+    "elsewhere": "It batches on the chains it has a contract on, and on no other.",
+    "locked": "It answers for its account while it is locked, and a request to sign waits for the password.",
+    "lockedReturn": "It answers for its account while it is locked.",
+    "answers": "It asks its user to sign for an account it does not hold. The id of a batch is a hash."
+  }
+}

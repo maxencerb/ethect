@@ -1,0 +1,7 @@
+{
+  "name": "@metamask/transaction-controller",
+  "version": "75.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js"
+}

@@ -287,6 +287,21 @@ describe("Err.decode", () => {
     assert.strictEqual(error.data, insufficient);
   });
 
+  // Rainbow upgrades an account to Uniswap's Calibur, which reverts a batch with `CallFailed(bytes)`:
+  // the error of the call is inside. `Tx.wait` opens it, for it knows what the account was called
+  // with. `Err.decode` has the bytes alone, which any contract may give. To be made an `it` the day
+  // it opens them too.
+  it.fails("the error of a call that Rainbow's account wraps is read", () => {
+    const wrapped = encodeErrorResult({
+      abi: [
+        { type: "error", name: "CallFailed", inputs: [{ name: "reason", type: "bytes" }] },
+      ] as const,
+      args: [insufficient],
+    });
+    assert.strictEqual(wrapped.slice(0, 10), "0xa5fa8d2b");
+    assert.instanceOf(Err.decode([InsufficientBalance], wrapped), InsufficientBalance);
+  });
+
   it("nothing is a Revert.Unknown, and so is data shorter than a selector", () => {
     for (const data of ["0x", "0x08c379"] as const) {
       const error = Err.decode([InsufficientBalance], data);
