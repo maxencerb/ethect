@@ -62,9 +62,11 @@ of Safe, which has to be on that chain. A second one, for a Safe that is there a
 ## Behavior
 
 - **It does not look at the chain.** It gives the address also for a chain where Safe published
-  nothing. `Safe.deploy` goes to an empty address there, and makes no Safe.
-- **It is the address other tools of Safe give** for the same setup and the same salt: it was compared
-  with Safe's `protocol-kit`. Safe\{Wallet} adds a mark of its own to the Safes it makes, so its
+  nothing. `Safe.deploy` goes to an empty address there: its transaction succeeds, and makes no Safe.
+- **On a chain you have not used, read [`Safe.info`](/reference/safe/info/) after the deployment.** Without
+  the factory, `Tx.send` succeeds all the same.
+- **It is the address other tools of Safe give** for the same setup and the same salt: the tests hold it
+  to what Safe's `protocol-kit` 9 gives. Safe\{Wallet} adds a mark of its own to the Safes it makes, so its
   addresses differ.
 - **On any chain but Ethereum, the Safe writes one more event per transaction**, which Safe's service
   reads. The Safe finds out by itself when it is made, and the address stays the same.

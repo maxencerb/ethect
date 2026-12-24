@@ -64,6 +64,10 @@ call of the Safe to itself, which only uses the nonce.
 The nonce after the last transaction that waits in the [queue](/reference/safe/queue/), or the next
 one of the Safe when none does. It is where `Safe.signer` puts a transaction.
 
+The last one is the last that an owner signed. One that nobody signed, at a nonce far away, holds
+nothing. One that is there at the next nonce keeps its place: a delegate of the Safe proposes with no
+signature of an owner.
+
 ## rejection
 
 - **Type:** `(transaction: Safe.Transaction) => Effect<Safe.Transaction, Safe.Error>`

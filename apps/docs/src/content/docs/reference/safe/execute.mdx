@@ -10,19 +10,24 @@ account pays the gas.
 
 ## Usage
 
-```ts {10}
+```ts {10,12}
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
-// Executes the first transaction that waits. The signer in context pays.
+// Executes the first transaction that waits, once its owners signed it. The signer in context pays.
 const next = (safe: Address.Address) =>
   Effect.gen(function* () {
     const [first] = yield* Safe.waiting(safe);
-    if (first === undefined) return [];
-    return yield* Tx.wait(yield* Safe.execute(first));
+    if (first === undefined) return undefined;
+    yield* Tx.wait(yield* Safe.execute(first));
+    // the transaction is in a block: were its calls made?
+    return yield* Safe.status(first); // Executed, or Failed
   });
 ```
+
+A transaction made elsewhere may have a `safeTxGas`. Its calls can then fail while the transaction that
+runs them succeeds: `Tx.wait` gives its receipt, and `Safe.status` says `Failed`.
 
 ### With gas and fees of your own
 
@@ -54,7 +59,11 @@ With the signatures it has: of `Safe.waiting`, `Safe.sign` or `Safe.fromJson`.
 
 ### options (optional)
 
-`from`: which account of the sender sends it. The default is its first one.
+| Option | Type | Is |
+| --- | --- | --- |
+| `from` | `Address.Address` | which account of the sender sends it. The default is its first one |
+| `approve` | `boolean` | sending it is the approval of that account, when it is an owner and a signature is missing |
+| `refund` | `boolean` | with `approve`: that owner expects the [refund](/reference/safe/waiting/#saferefund) of the transaction |
 
 ## Who counts
 
@@ -65,10 +74,19 @@ enough.
 | --- | --- |
 | signed | the `confirmations`, each one checked, of the owners the Safe has now |
 | approved the hash on chain, with [`approveHash`](/reference/safe/info/#approve-on-chain) | the node |
-| sends the transaction | the account `from`, when somebody else approved too |
+| sends the transaction | the account `from`, with `approve: true` |
 
-Sending alone is no reason to run what somebody else made. A transaction that no owner signed or
-approved by its hash is refused, also when an owner sends it.
+**An owner who sends it does not approve it, unless you say so.** A program that pays for the
+transactions of others would approve them unseen. Without `approve: true`, a transaction that lacks a
+signature is not sent, and the message says how many it has.
+
+```ts {5}
+import { Safe } from "@ethect/core/safe";
+
+// This owner read it, and gives the last signature by sending it.
+const agreeAndPay = (transaction: Safe.Transaction) =>
+  Safe.execute(transaction, { approve: true });
+```
 
 ## Behavior
 
@@ -82,7 +100,9 @@ approved by its hash is refused, also when an owner sends it.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeError` | `"NotEnough"` | owners still have to sign. The message says which have not |
+| `SafeError` | `"NotEnough"` | owners still have to sign. The message says which have not, and when `approve: true` would do |
+| `SafeError` | `"Refund"` | with `approve: true`: the Safe would also pay whoever executes it, and nobody said that this is expected |
+| `SafeError` | `"NoMultiSend"` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
 | `SafeError` | `"Nonce"` | the nonce is used, or a transaction before this one has to run first |
 | `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields |
 | `TxReverted` | | a call inside reverts |

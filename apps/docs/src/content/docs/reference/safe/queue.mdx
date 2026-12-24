@@ -45,7 +45,7 @@ looked for.
 | Option | Type | Is |
 | --- | --- | --- |
 | `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes few requests: enough to try, not for production |
-| `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. `https://api.safe.global/queue` by default |
+| `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
 | `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
 
 - **The key goes to Safe's own hosts only**, `api.safe.global` and `api.5afe.dev`, over https. With a
@@ -77,7 +77,7 @@ yours.
 
 | Field | Type | Does |
 | --- | --- | --- |
-| `put` | `(entry: SafeQueue.Entry) => Effect<void, SafeQueue.Error>` | keeps a transaction, or adds the signatures that are new to the one it has |
+| `put` | `(entry: SafeQueue.Entry) => Effect<void, SafeQueue.Error>` | keeps a transaction, or adds the signatures that are new to the one it has. A failure says that it does not have it. When it may, say it with `mayHaveIt: true` |
 | `get` | `({ safe, chainId, safeTxHash }) => Effect<SafeQueue.Entry, SafeQueue.Error>` | the transaction of a hash, or `"NotFound"` |
 | `waiting` | `({ safe, chainId }) => Effect<ReadonlyArray<SafeQueue.Entry>, SafeQueue.Error>` | those that were not executed. It may give more: `Safe.waiting` asks the Safe |
 
@@ -102,6 +102,9 @@ both names.
 | `"Unavailable"` | it did not answer, or answered that it is broken, three times | try later. A given nonce goes on without it |
 | `"Unreadable"` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
 
+`mayHaveIt` is `true` when a transaction was given and an answer was lost: the queue has it, or not.
+[`Safe.propose`](/reference/safe/propose/#behavior) and `Tx.submit` then give the handle.
+
 The class is no Schema: [`Err.schema(SafeQueue.Error)`](/reference/err/schema/) is its Schema.
 
 Safe's service takes a `note` of 200 characters, and an `origin` with a name of 100 and a URL of 200.
@@ -113,7 +116,7 @@ Longer ones are `"Refused"`.
 
 <Requests>
   <Phase when="`put`">
-    <Request to="other" label="the queue" method="POST /api/v1/multisig-transactions">the fields, the signatures, your app</Request>
+    <Request to="other" label="the queue" method="POST /api/v1/multisig-transactions">the fields, the signatures, your app. It answers with the transaction it keeps: any other success is read back by its hash</Request>
     <Case when="it has the transaction already (409)">
       <Request to="other" label="the queue" method="GET …/{safeTxHash}">the signatures it has</Request>
       <Request to="other" label="the queue" method="POST …/{safeTxHash}/signatures">those it does not have</Request>
@@ -128,5 +131,6 @@ Longer ones are `"Refused"`.
 </Requests>
 
 - **No answer in 15 seconds, or a 5xx**, is asked again after 0.5 and 1 second.
+- **Three times at most** are the signatures added, when other owners sign at the same moment.
 - **A 429 is waited for** when the service says that it takes requests again within 30 seconds, three
   times at most.

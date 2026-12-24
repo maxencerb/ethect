@@ -40,7 +40,10 @@ Of `Safe.prepare`, `Safe.waiting` or `Safe.fromJson`.
 
 ### options (optional)
 
-`owner`: which account of the signer signs. The default is its first one that owns the Safe.
+| Option | Type | Is |
+| --- | --- | --- |
+| `owner` | `Address.Address` | which account of the signer signs. The default is its first one that owns the Safe |
+| `refund` | `boolean` | signs a transaction that has a [refund](/reference/safe/waiting/#saferefund). It is refused otherwise |
 
 ## hash
 
@@ -76,6 +79,12 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 
 - **The hash and the calls are checked first.** When they are not those of the fields, it fails with
   `"Mismatch"`, and the owner is asked for nothing.
+- **What was checked is what is signed.** It works on a copy: changing the transaction meanwhile changes
+  nothing.
+- **A refund is refused**, unless you say that you expect it. A program that signs by itself reads no
+  description.
+- **A signature that is there under the name of this owner is checked.** One that is not theirs gives its
+  place to a true one.
 - **The signature is checked before you have it.** It has to be of the owner, for this hash. A wallet
   that signs with another account fails with `"Signature"`.
 - **An owner can be a contract**, such as another Safe. Its signature is checked with the contract
@@ -87,6 +96,8 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 | Error | Reason | When |
 | --- | --- | --- |
 | `SafeError` | `"Mismatch"` | the hash, or the calls, are not those of the fields |
+| `SafeError` | `"Refund"` | the Safe would also pay whoever executes it. The message says how much |
+| `SafeError` | `"NoMultiSend"` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
 | `SafeError` | `"NotAnOwner"` | no account of the signer owns the Safe. The message lists both |
 | `SafeError` | `"Contract"` | the owner is a contract, and the Safe is older than 1.5.0 |
 | `SafeError` | `"Signature"` | the signer answered with a signature that is not of the owner |
@@ -100,6 +111,9 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 <Requests>
   <Phase when="`Safe.sign(transaction)`">
     <Request to="program">hashes the fields, and compares with `safeTxHash`</Request>
+    <Case when="it has several calls">
+      <Request to="node" method="eth_getCode">of the contract that runs them. Asked once per transport</Request>
+    </Case>
     <Request to="node" method="eth_call">the owners of the Safe, now</Request>
     <Request to="node" method="eth_getCode">of the owner: a key, or a contract?</Request>
     <Request to="signer" label="the owner" method="Signer.signTypedData">`SafeTx`, with its ten fields: what a wallet shows</Request>

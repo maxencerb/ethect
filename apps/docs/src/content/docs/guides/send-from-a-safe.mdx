@@ -51,6 +51,7 @@ await payroll.pipe(Effect.provide(Treasury), Effect.runPromise);
 
 **A second run proposes the salaries a second time.** Store
 [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) under the month, and look there before you submit.
+A submit that fails has proposed nothing, and can be made again.
 
 Get an API key at [developer.safe.global](https://developer.safe.global). Without one, Safe's service
 takes few requests: enough to try, not for production.
@@ -141,6 +142,9 @@ export const linkOf = (pending: Tx.Pending): Option.Option<string> =>
 - **The wait outlives the program.** Keep [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson), and wait
   again after a restart, with the same `Safe.signer` layer. The queue may have forgotten the
   transaction: the node still knows.
+- **`Tx.wait` may say that nobody has the transaction**, with `SignerError` `"UnknownBatch"`. The answer
+  of the queue was lost when it was proposed, or an owner deleted it. Its message says what to do:
+  submit the same calls with `Tx.fields({ nonce })`. It is the same transaction, which runs once.
 - **For a wait of days, wait again after a failure.** `Tx.wait` fails when your node does not answer
   three times in a row, and the transaction waits still.
   [`Safe.changes`](/reference/safe/status/#changes) goes on by itself while a service is down.
@@ -176,11 +180,14 @@ export const payFrom = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
 ) => Tx.submit(calls).pipe(Effect.provide(Safe.signer(safe)));
 
-const sentence = ({ _tag, confirmedBy, notYet, required }: Safe.Status): string => {
+type Status = Safe.Status | Safe.Missing;
+
+const sentence = ({ _tag, confirmedBy, notYet, required }: Status): string => {
   if (_tag === "Confirming")
     return `${confirmedBy.length} of ${required} signed. Not yet: ${notYet.map(Address.checksum).join(", ")}`;
   if (_tag === "Confirmed") return "Signed. An owner has to execute it";
   if (_tag === "Executed") return "Paid";
+  if (_tag === "Missing") return "The queue does not have this payment. Propose it again";
   if (_tag === "Failed") return "The payment reverted, and nobody was paid";
   return "The owners did something else instead";
 };
@@ -337,7 +344,9 @@ A signature can move everything the Safe holds.
 - **`DANGER` is the code of another contract, run as the Safe itself** (a `delegatecall`). It can take
   all the Safe has. The one that runs a batch of calls is opened for you: you see the calls inside.
 - **`REFUND` is what the Safe pays beside the calls**, to whoever executes the transaction or to an
-  address. `Safe.prepare` never asks for one. Do not sign a refund you did not expect.
+  address. `Safe.prepare` never asks for one. `Safe.sign` refuses such a transaction, unless you say that
+  you expect it: `{ refund: true }`.
+- **Every line has the ether it sends**, also that of a function you know.
 - **Look for another transaction with the same nonce.** Only one of them will run. If you sign both,
   whoever executes first chooses.
 - **The hash is computed here.** `Safe.waiting` and `Safe.sign` hash the fields again. A service that

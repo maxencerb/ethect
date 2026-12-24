@@ -1,6 +1,6 @@
 ---
 title: Safe.status
-description: Where a transaction of a Safe stands. Which owners have signed, which have not, and the transaction that executed it. Safe.changes follows it.
+description: Where a transaction of a Safe stands. Which owners have signed, which have not, the transaction that executed it, or that nobody has it. Safe.changes follows it.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -25,10 +25,35 @@ const missing = (pending: Tx.Pending) =>
 
 ## Returns
 
-`Effect<Safe.Status, Safe.Error | SafeQueue.Error | Transport.UnknownChain | Transport.Error, SafeQueue | Call.Reader | Transport>`
+`Effect<Safe.Status | Safe.Missing, Safe.Error | SafeQueue.Error | Transport.UnknownChain | Transport.Error, SafeQueue | Call.Reader | Transport>`
 
 A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Executed`, `Failed` or
-`Replaced`.
+`Replaced`. Or [`Safe.Missing`](#safemissing).
+
+### Safe.Missing
+
+The queue does not have the transaction, and the Safe did not run it. Its answer was lost when it was
+proposed, or an owner deleted it. It has the fields of a [`Safe.Progress`](/reference/safe/#safeprogress),
+and the `_tag` `"Missing"`.
+
+**Propose the same transaction again.** With the same calls and the same nonce it has the same hash, so
+it runs once, whether the first one arrived or not.
+
+```ts {7,9}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const ensured = (pending: Tx.Pending, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    const { _tag, nonce } = yield* Safe.status(pending);
+    if (_tag !== "Missing") return pending;
+    return yield* Tx.submit(calls).pipe(Tx.fields({ nonce }));
+  });
+```
+
+A queue may show what it was given a moment later: ask twice before you do it. `Tx.wait` does, and then
+fails with `SignerError` `"UnknownBatch"`.
 
 ## Parameters
 
@@ -42,10 +67,10 @@ transaction itself. For what was submitted in a page opened in Safe\{Wallet}, as
 
 ## changes
 
-- **Type:** `(transaction: Tx.Pending | Safe.Transaction, options?: { every?: Duration.Input }) => Stream<Safe.Status, …, SafeQueue | Call.Reader | Transport>`
+- **Type:** `(transaction: Tx.Pending | Safe.Transaction, options?: { every?: Duration.Input }) => Stream<Safe.Status | Safe.Missing, …, SafeQueue | Call.Reader | Transport>`
 
 The status now, then each time it changes. The stream ends with the last state: `Executed`,
-`Failed` or `Replaced`.
+`Failed` or `Replaced`. It goes on after `Missing`.
 
 ```ts {6}
 import { Effect, Stream } from "effect";
@@ -63,19 +88,21 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
 // "Executed, 2 of 2"
 ```
 
-An owner who executes approves by sending. The status then goes from `Confirming` to `Executed`, and
-`confirmedBy` does not have that owner: show the count while it is `Confirming`.
+An owner who executes with [`approve: true`](/reference/safe/execute/#who-counts) approves by sending. The
+status then goes from `Confirming` to `Executed`, and `confirmedBy` does not have that owner: show the
+count while it is `Confirming`.
 
 `every` is how often it is asked. The default is 15 seconds.
 
 ## Behavior
 
-- **The end comes from the node.** A queue that is down, or that has forgotten the transaction, does
-  not hide that it was executed.
+- **The end comes from the node.** A queue that is down, that lies, or that has forgotten the
+  transaction, does not hide that it was executed.
 - **The signatures are checked**, and count for the owners the Safe has now. An owner who approved the
   hash on chain counts too.
-- **`Replaced` is said 10 blocks after another transaction took the nonce.** A program sends again
-  when it reads it, so the logs get the time to say otherwise.
+- **`Replaced` is proven.** A program sends again when it reads it. The Safe leaves one log per nonce it
+  uses, and they are counted since the transaction was made: none is missing, and the one that took this
+  nonce is 10 blocks deep, so that no reorg undoes it. With a node whose logs are late, nothing is said.
 - **An execution that reverts leaves it `Confirmed`** when the owners signed it: it can be tried again.
   One your program sent at once is `Failed`. See [what you can do then](/reference/safe/#safestatus).
 - **`changes` goes on through an outage.** When the queue or the node does not answer, it asks less and
@@ -100,7 +127,7 @@ An owner who executes approves by sending. The status then goes from `Confirming
     <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe</Request>
     <Request to="other" label="the queue" method="SafeQueue.get">the signatures it has. One that has no such transaction is no failure</Request>
     <Case when="the nonce of the Safe is past that of the transaction">
-      <Request to="node" method="eth_getLogs">`ExecutionSuccess` and `ExecutionFailure` of the Safe, from the block it was made at</Request>
+      <Request to="node" method="eth_getLogs">`ExecutionSuccess` and `ExecutionFailure` of the Safe, from the block it was made at. They are counted</Request>
     </Case>
     <Case when="an owner sent it at once">
       <Request to="node" method="eth_getTransactionReceipt">of that transaction. When it reverted, the logs say if the Safe ran it later</Request>

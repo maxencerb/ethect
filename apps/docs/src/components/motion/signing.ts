@@ -3200,7 +3200,7 @@ export const signing = {
           api: "Safe.changes(pending)",
           moves: [
             ["Node", "nonce = 43", "Nonce 42", "Used"],
-            ["Node", "eth_getLogs", "Logs", "Not there"],
+            ["Node", "eth_getLogs", "Logs", "3 of 3"],
             ["wait", "10 blocks", "Logs", "Settled"],
             ["store", "For good", "Status", "Replaced"],
           ],
@@ -3208,8 +3208,8 @@ export const signing = {
         names: ["Used", "Look", "Wait", "Replaced"],
         steps: [
           ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
-          ["Node", "No execution in the logs of the Safe has this hash.", "eth_getLogs"],
-          ["Program", "Ask again for 10 blocks, in case the node was late.", "10 blocks"],
+          ["Node", "One log per nonce used, and none has this hash.", "eth_getLogs"],
+          ["Program", "Ask again until the other one is 10 blocks deep.", "10 blocks"],
           ["Program", "It never will be executed: a program can send again.", "Replaced"],
         ],
       },

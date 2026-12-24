@@ -73,7 +73,7 @@ export const finish = (text: string) =>
 It cannot fail. The amounts are hex quantities, and the addresses are in their EIP-55 form.
 
 ```json
-{"safe":"0x5FbD…","chainId":1,"safeTxHash":"0x9f…e1","fields":{"to":"0xA0b8…","value":"0x0","data":"0xa9059cbb…","operation":"call","safeTxGas":"0x0","baseGas":"0x0","gasPrice":"0x0","gasToken":"0x0000…","refundReceiver":"0x0000…","nonce":42},"confirmations":[{"owner":"0xf39F…","signature":"0x…"}],"since":"0x1480f20","note":"Invoice 1207"}
+{"safe":"0x5FbD…","chainId":1,"safeTxHash":"0x9f…e1","fields":{"to":"0xA0b8…","value":"0x0","data":"0xa9059cbb…","operation":"call","safeTxGas":"0x0","baseGas":"0x0","gasPrice":"0x0","gasToken":"0x0000…","refundReceiver":"0x0000…","nonce":42},"confirmations":[{"owner":"0xf39F…","signature":"0x…"}],"since":{"block":"0x1480f20","nonce":40},"note":"Invoice 1207"}
 ```
 
 ### fromJson
@@ -93,7 +93,10 @@ with [`Safe.describe`](/reference/safe/waiting/#describe).
 
 - **A signature is checked before it leaves.** It has to be of the owner it names, for this hash.
 - **The queue is asked for the signatures it has** when it has the transaction already. It gets those
-  that are new.
+  that are new, also when another owner signs at the same moment.
+- **A failure says that the queue does not have it.** When its answer was lost, the queue may have it:
+  you get the handle, and the log has a warning. [`Safe.status`](/reference/safe/status/#safemissing) says
+  `Missing` when it did not arrive: propose the same transaction again.
 
 ## Errors
 

@@ -74,6 +74,7 @@ show a transaction to a person, to ask several owners, or to do without a servic
 | Export | Description |
 | --- | --- |
 | [`Safe.Status`](#safestatus) | Where a transaction stands, from the first signature to its execution. |
+| [`Safe.Missing`](/reference/safe/status/#safemissing) | Where a transaction stands that neither the queue nor the Safe has. |
 | [`Safe.Progress`](#safeprogress) | What every state of it says: its hash, its nonce, who signed. |
 | [`Safe.Info`](#safeinfo) | A Safe: its owners, its threshold, its nonce, and what acts for it. |
 | [`Safe.Transaction`](#safetransaction) | A transaction, with the signatures it has. |
@@ -117,7 +118,7 @@ After `"Failed"` you can submit the same calls again: the two can never both run
 | Field | Type | Holds |
 | --- | --- | --- |
 | `safeTxHash` | `Hash.Hash` | What the owners sign. It is no transaction hash: no node knows it. |
-| `nonce` | `number` | Its place in the queue. A Safe executes its transactions in this order. |
+| `nonce` | `number` | Its place in the queue. A Safe executes its transactions in this order. One sent at once may run at a later one. |
 | `required` | `number` | How many owners have to sign it. |
 | `confirmedBy` | `ReadonlyArray<Address.Address>` | The owners who have. |
 | `notYet` | `ReadonlyArray<Address.Address>` | The owners who have not. Only some of them may have to. |
@@ -147,7 +148,7 @@ After `"Failed"` you can submit the same calls again: the two can never both run
 | `fields` | [`Safe.Fields`](#safefields) | what is hashed |
 | `calls` | `ReadonlyArray<Safe.Action>` | what it does, read from `fields`: each call of a batch, or the one call it is |
 | `confirmations` | `ReadonlyArray<Safe.Confirmation>` | the signatures it has |
-| `since` | `bigint` | the block from which its execution is looked for |
+| `since` | `{ block: bigint, nonce: number }` | the nonce of the Safe at the block it was made at. What the Safe ran since is counted from there |
 | `note` | `string`, optional | a line for the owners |
 | `origin` | [`SafeQueue.Origin`](/reference/safe/queue/), optional | the app that asked for it |
 | `proposedBy`, `proposedAt` | `Address.Address`, `DateTime.Utc`, optional | who left it in the queue, and when |
@@ -204,6 +205,7 @@ Nothing was sent when a function fails with it.
 | `"Signature"` | a signature is not of the owner it names |
 | `"NotEnough"` | owners still have to sign |
 | `"Nonce"` | the nonce is used, or one before it still waits |
+| `"Refund"` | the Safe would also pay whoever executes it, and nobody said that this is expected. Nothing was signed |
 | `"NoMultiSend"` | several calls, on a chain without the contract of Safe that runs them |
 | `"Setup"` | owners given twice, a threshold they cannot reach |
 | `"Unreadable"` | a text that is no transaction, or a pending that is not of a Safe |

@@ -97,8 +97,8 @@ const paid = (transaction: Safe.Transaction, token: Address.Address): bigint => 
 ### Safe.Refund
 
 A transaction can have the Safe pay whoever executes it, or an address, for the gas. It is paid
-whether the calls succeed or fail. `Safe.prepare` never asks for one: **do not sign a refund you did
-not expect**.
+whether the calls succeed or fail. `Safe.prepare` never asks for one. [`Safe.sign`](/reference/safe/sign/)
+refuses a transaction that has one, unless you say `{ refund: true }`.
 
 | Field | Type | Holds |
 | --- | --- | --- |

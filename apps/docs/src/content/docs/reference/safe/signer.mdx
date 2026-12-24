@@ -43,15 +43,16 @@ one to be executed takes it, and the other never runs.
 transaction reverts, anyone can take the signature from it, and execute it later. With the same nonce,
 only one of the two can run.
 
-```ts {6}
-import { Effect, Option } from "effect";
+```ts {7-8}
+import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 const replace = (pending: Tx.Pending, by: Call.Call<unknown, unknown>) =>
-  Effect.flatMap(Effect.fromOption(Safe.submitted(pending)), ({ nonce }) =>
-    Tx.submit(by).pipe(Tx.fields({ nonce })),
-  );
+  Effect.gen(function* () {
+    const { nonce } = yield* Safe.status(pending);
+    return yield* Tx.submit(by).pipe(Tx.fields({ nonce }));
+  });
 ```
 
 ### In a page
@@ -163,13 +164,15 @@ const hashOf = (pending: Tx.Pending) =>
 | --- | --- | --- |
 | `safe`, `chainId` | `Address.Address`, `number` | whose transaction it is |
 | `safeTxHash` | `Hash.Hash` | what the owners sign. No node knows it |
-| `nonce` | `number` | its place in the queue |
-| `since` | `bigint` | the block from which its execution is looked for |
+| `nonce` | `number`, optional | its place in the queue. Absent when it was sent at once and you gave none: another transaction may get in before it |
+| `since` | `{ block: bigint, nonce: number }` | the nonce of the Safe at the block it was made at. What the Safe ran since is counted from there |
 | `execution` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what the owner sent, when one signature was enough |
 | `signedBy` | `Address.Address`, optional | the owner who signed what was sent at once. Absent when sending it was the approval |
 
 ## Behavior
 
+- **A submit that fails has proposed nothing.** When the answer of the queue was lost, you get the handle:
+  submitting again would pay twice. See [`Safe.Missing`](/reference/safe/status/#safemissing).
 - **One submit at a time.** Two at once, through the same layer, take two nonces in a row.
 - **The owner sends, and pays the gas.** When no account of the `Sender` is an owner, its first one
   sends and pays.
@@ -195,7 +198,8 @@ const hashOf = (pending: Tx.Pending) =>
 | --- | --- | --- |
 | `SignerError` | `"Unauthorized"` | the signer holds no owner of the Safe. For a message: the threshold is more than one |
 | `SignerError` | `"ChainMismatch"` | the `Transport` is on another chain |
-| `SignerError` | `"Unknown"` | the address is no Safe, or the queue failed. The message says it. When the queue cannot tell the next nonce, give one |
+| `SignerError` | `"Unknown"` | the address is no Safe, or the queue failed. The message says it. When the queue cannot tell the next nonce, give one. The `cause` is the [`SafeQueueError`](/reference/safe/queue/#failures), with its `retryAt` |
+| `SignerError` | `"UnknownBatch"` | from `Tx.wait`: nobody has the transaction, neither the queue nor the node, and the Safe did not run it. It is no proof that nothing will run: the message says what to do |
 | `TxUnsupported` | `"atomic"` | several calls that cannot be one transaction: they have different nonces, or the chain has no contract of Safe that runs several. [`Tx.send`](/reference/tx/send/) sends them one by one |
 | `TxUnsupported` | `"creation"` | a call that deploys a contract |
 | `TxUnsupported` | `"capability"` | a capability that is not optional: a Safe has none |
@@ -227,6 +231,7 @@ const hashOf = (pending: Tx.Pending) =>
     </Case>
     <Case when="it was left in the queue">
       <Request to="node" method="eth_call" repeat="at each new block">the nonce of the Safe</Request>
+      <Request to="other" label="the queue" method="SafeQueue.get" repeat="once a minute at most">does it have the transaction still?</Request>
       <Request to="node" method="eth_getLogs">once it is past that of the transaction: `ExecutionSuccess` or `ExecutionFailure`</Request>
       <Request to="node" method="eth_getTransactionReceipt" gives="the receipt" />
     </Case>
