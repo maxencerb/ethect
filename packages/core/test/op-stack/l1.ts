@@ -60,6 +60,8 @@ export interface State {
   /** Default {@link NOW}. A test moves it. */
   readonly now?: () => bigint;
   readonly type: number;
+  /** Whether the withdrawal is finalised. Default no. */
+  readonly finalized?: () => boolean;
   readonly games: ReadonlyArray<Game>;
   /** Each account that proved the withdrawal, as often as it did, and the place of its game. */
   readonly proofs: ReadonlyArray<{
@@ -132,6 +134,7 @@ export const make = (state: State) => {
     state.games[state.games.findIndex((_, index) => at(index) === to)];
 
   const now = state.now ?? (() => NOW);
+  const finalized = state.finalized ?? (() => false);
   const answer = (to: string, name: string, args: ReadonlyArray<any>): unknown => {
     const trusted = (of: (game: Game) => boolean) => {
       const game = ofGame(args[0].toLowerCase());
@@ -148,6 +151,7 @@ export const make = (state: State) => {
       state.proofs.findLast((proof) => proof.by === by.toLowerCase() && proof.deleted !== true);
     switch (name) {
       case "finalizedWithdrawals":
+        return finalized();
       case "paused":
         return false;
       case "anchorStateRegistry":
@@ -173,7 +177,7 @@ export const make = (state: State) => {
           used?.status === 2 &&
           now() - proof!.at > 7n * DAY &&
           now() - (used.resolvedAt ?? now()) > 84n * HOUR;
-        if (!isOver) throw new Reverted("0x12345678");
+        if (!isOver || finalized()) throw new Reverted("0x12345678");
         return undefined;
       }
       case "respectedGameType":

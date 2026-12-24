@@ -8,6 +8,7 @@
  * the proofs made for it           of one account when it is named, else of all that made one
  *   deleted since                  not looked at: it is all zeros
  *                                  OptimismPortal.checkWithdrawal, and how the game of each goes
+ *   used since the first read      → Finalized
  *   one the portal takes now       → ReadyToFinalize
  *   one whose game is sound        → ChallengePeriod, with the proof that ends first
  * the games                        candidates.ts
@@ -69,17 +70,26 @@ const proofOf = Effect.fnUntraced(function* (
   const made = yield* Definitions.provenWithdrawals(hash, submitter).at(address);
   if (made.timestamp === 0n) return undefined;
   const proof = { submitter, game: made.disputeGameProxy, provenAt: at(made.timestamp) };
-  const [checked, course] = yield* Effect.all(
+  const [[checked, finalized], course] = yield* Effect.all(
     [
-      // a revert says no, whatever its reason: only a failure of the node is one here
-      all([Definitions.checkWithdrawal(hash, submitter).at(address)], { mode: "result" }),
+      // A revert says no, whatever its reason: only a failure of the node is one here. It reverts
+      // too once the withdrawal is finalised, which a block since the first read may have done:
+      // the two are of one block.
+      all(
+        [
+          Definitions.checkWithdrawal(hash, submitter).at(address),
+          Definitions.finalizedWithdrawals(hash).at(address),
+        ],
+        { mode: "result" },
+      ),
       Games.course(portal.registry, made.disputeGameProxy),
     ],
     { concurrency: "unbounded" },
   );
   return {
     proof,
-    taken: Result.isSuccess(checked[0]),
+    taken: Result.isSuccess(checked),
+    finalized: Result.getOrElse(finalized, () => false),
     course,
     moment: finalizableAt(portal, course, made.timestamp),
   };
@@ -126,6 +136,7 @@ export const status: (
     (account) => proofOf(withdrawal, portal, account),
     { concurrency: PAGE },
   )).filter((one) => one !== undefined);
+  if (made.some((one) => one.finalized)) return { _tag: "Finalized" };
   const taken = made.find((one) => one.taken);
   if (taken !== undefined) return { _tag: "ReadyToFinalize", proof: taken.proof };
   const [first] = made
