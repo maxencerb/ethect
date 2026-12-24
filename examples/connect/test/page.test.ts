@@ -95,8 +95,11 @@ describe.concurrent("every kind of wallet, in one list", () => {
 
   test("connects the app around the page, after its user agreed", async ({ app }) => {
     const { page } = app;
-    // What the browser of Coinbase Wallet has: one provider, with this flag and no name.
+    // What the browser of Coinbase Wallet has: one provider, with this flag and no name, and no
+    // extension that announces itself.
     await page.addInitScript(() => {
+      const event = "eip6963:announceProvider";
+      window.addEventListener(event, (announced) => announced.stopImmediatePropagation(), true);
       let accounts: ReadonlyArray<string> = [];
       const answers = {
         eth_accounts: () => accounts,

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import type { Address } from "@ethect/core";
-import { useConnection } from "./hooks.ts";
+import { type Address, Connection } from "@ethect/core";
+import { remembered } from "./ethect.ts";
+import { useStream } from "./hooks.ts";
 import { useLive } from "./live.ts";
 import { Holdings, holdings } from "./Holdings.tsx";
 import { countText, ListForm } from "./ListForm.tsx";
@@ -13,7 +14,7 @@ const inSafe = `https://app.safe.global/share/safe-app?appUrl=${encodeURICompone
 
 /** The page in a tab of its own: a wallet of the browser pays. */
 export function TabPage() {
-  const connection = useConnection();
+  const connection = useStream(Connection.changes, remembered);
   const [account] = connection.status === "connected" ? connection.accounts : [];
   return (
     <>

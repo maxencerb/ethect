@@ -3,16 +3,16 @@ import { assert, describe, it } from "@effect/vitest";
 
 // Each app has all it needs, so that its folder can be copied: some files are in several of them.
 const pages = ["swap", "morpho-deposit"];
-const all = [...pages, "bridge", "treasury"];
+const all = [...pages, "bridge", "treasury", "connect", "sign-in", "gasless"];
 const copies: ReadonlyArray<readonly [file: string, apps: ReadonlyArray<string>]> = [
   ["src/activity.ts", pages],
   ["src/pending.ts", pages],
   ["src/ethect.ts", pages],
   ["src/Status.tsx", pages],
   ["src/WalletPicker.tsx", [...pages, "bridge"]],
-  ["src/live.ts", [...pages, "treasury"]],
+  ["src/live.ts", [...pages, "treasury", "gasless"]],
   ["src/hooks.ts", all],
-  ["src/main.tsx", [...all, "connect"]],
+  ["src/main.tsx", all],
 ];
 
 describe("a file that several apps have", () => {

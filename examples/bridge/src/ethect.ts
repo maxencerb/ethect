@@ -24,6 +24,3 @@ const runtime = ManagedRuntime.make(App);
 
 /** Runs an effect that handles its failures: from a click, or for the life of the page. */
 export const run = <A>(effect: Effect.Effect<A, never, Services>) => runtime.runFork(effect);
-
-/** What the page shows before the wallets answer: the connection of the last visit. */
-export const firstConnection: Connection.State = Connection.fromCookie(document.cookie);

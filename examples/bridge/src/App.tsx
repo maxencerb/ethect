@@ -1,13 +1,15 @@
-import { Call } from "@ethect/core";
+import { Call, Connection } from "@ethect/core";
 import { BridgeForm } from "./BridgeForm.tsx";
 import { ethereum, l2 } from "./chains.ts";
-import { useConnection } from "./hooks.ts";
+import { useStream } from "./hooks.ts";
 import { useLive } from "./live.ts";
 import { Transfers } from "./Transfers.tsx";
 import { WalletPicker } from "./WalletPicker.tsx";
 
+const remembered = Connection.fromCookie(document.cookie);
+
 export function App() {
-  const connection = useConnection();
+  const connection = useStream<Connection.State>(Connection.changes, remembered);
   const account = connection.status === "connected" ? connection.accounts[0] : undefined;
   return (
     <main>

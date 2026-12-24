@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Connection, Wallets } from "@ethect/core";
 import { Account } from "./Account.tsx";
 import { inWords } from "./errors.ts";
-import { run, useStream } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useStream } from "./hooks.ts";
 import { Picker } from "./Picker.tsx";
 
 const remembered = Connection.fromCookie(document.cookie);

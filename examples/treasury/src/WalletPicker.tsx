@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import { useState } from "react";
-import { Connection, type Wallets } from "@ethect/core";
+import { Connection, Wallets } from "@ethect/core";
 import { inWords } from "./errors.ts";
 import { run } from "./ethect.ts";
-import { useWallets } from "./hooks.ts";
+import { useStream } from "./hooks.ts";
 
 export function WalletPicker({ connection }: { readonly connection: Connection.State }) {
-  const wallets = useWallets();
+  const wallets = useStream(Wallets.changes, []);
   const [error, setError] = useState("");
 
   if (connection.status === "connected" || connection.status === "reconnecting") {

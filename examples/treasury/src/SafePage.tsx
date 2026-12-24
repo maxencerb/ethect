@@ -1,9 +1,10 @@
 import { Effect, Schedule, Stream } from "effect";
 import { useMemo, useRef, useState } from "react";
+import { Connection } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
 import { inWords } from "./errors.ts";
-import { chain, run } from "./ethect.ts";
-import { useConnection, useStream } from "./hooks.ts";
+import { chain, remembered, run } from "./ethect.ts";
+import { useStream } from "./hooks.ts";
 import { useLive } from "./live.ts";
 import { Holdings, holdings } from "./Holdings.tsx";
 import { ListForm } from "./ListForm.tsx";
@@ -40,7 +41,7 @@ type Asking =
 
 function Safe({ info }: { readonly info: SafeApp.Info }) {
   const { address, owners, threshold, readOnly } = info;
-  const isConnected = useConnection().status === "connected";
+  const isConnected = useStream(Connection.changes, remembered).status === "connected";
   const held = useLive(useMemo(() => holdings(address), [address]));
   const nameOf = useOwners(owners);
   const { runs, problem, add } = useRuns(address);

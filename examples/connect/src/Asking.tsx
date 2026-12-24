@@ -2,7 +2,8 @@ import { QRCodeSVG } from "qrcode.react";
 import type { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { WalletConnect } from "@ethect/walletconnect";
-import { run, useStream } from "./ethect.ts";
+import { run } from "./ethect.ts";
+import { useStream } from "./hooks.ts";
 
 interface Props {
   readonly wallet: Pick<Wallets.Wallet, "id" | "name">;

@@ -1,15 +1,17 @@
 import { useMemo } from "react";
-import type { Address } from "@ethect/core";
+import { type Address, Connection } from "@ethect/core";
 import { isBusy, useActivity } from "./activity.ts";
-import { useConnection } from "./hooks.ts";
+import { useStream } from "./hooks.ts";
 import { useLive } from "./live.ts";
 import { Status } from "./Status.tsx";
 import { VaultCard } from "./VaultCard.tsx";
 import { apys, positions, type VaultInfo, vaults } from "./vaults.ts";
 import { WalletPicker } from "./WalletPicker.tsx";
 
+const remembered = Connection.fromCookie(document.cookie);
+
 export function App() {
-  const connection = useConnection();
+  const connection = useStream<Connection.State>(Connection.changes, remembered);
   const account = connection.status === "connected" ? connection.accounts[0] : undefined;
   const listed = useLive(vaults);
   const rates = useLive(apys);

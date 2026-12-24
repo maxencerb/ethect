@@ -1,7 +1,6 @@
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { type Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { useEffect, useState } from "react";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -67,13 +66,3 @@ const runtime = ManagedRuntime.make(App);
 
 /** Runs an effect that handles its failures, from a click. */
 export const run = <A>(effect: Effect.Effect<A, never, Services>) => runtime.runFork(effect);
-
-/** The latest value of a stream, as React state. Give it the same stream each time. */
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const fiber = run(Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))));
-    return () => void run(Fiber.interrupt(fiber));
-  }, [stream]);
-  return value;
-}
