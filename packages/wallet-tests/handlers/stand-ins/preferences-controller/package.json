@@ -1,0 +1,7 @@
+{
+  "name": "@metamask/preferences-controller",
+  "version": "24.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js"
+}

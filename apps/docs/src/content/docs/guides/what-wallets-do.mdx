@@ -1,0 +1,100 @@
+---
+title: What each wallet does
+description: What MetaMask, Rabby, Rainbow and Ambire do when an app connects, sends a batch, offers a chain or meets a locked wallet. Written from tests that run ethect in a browser against each extension.
+---
+
+Wallets do not all do the same with the same request. Some run an approval and a deposit as one,
+some ask twice, and some refuse on a chain where another does not. `Tx.plan` asks the wallet of
+your user what it can do, and gives the steps for that one: your page is written once.
+
+```ts title="deposit.ts" {7,10}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const deposit = (calls: ReadonlyArray<Call.Any>) =>
+  Effect.gen(function* () {
+    // one step for both calls on a wallet that batches, one for each on another
+    const steps = yield* Tx.plan(calls);
+    for (const step of steps) {
+      const pending = yield* Tx.submit(step); // one prompt
+      yield* Tx.wait(pending);
+    }
+  });
+```
+
+What follows is what each extension did, when ethect was run against it in a browser. The versions
+are the ones that ran.
+
+{/* Written by the tests of the wallets, from here */}
+
+|  | MetaMask | Rabby Wallet | Rainbow | Ambire |
+| --- | --- | --- | --- | --- |
+| Version tested | 13.61.1 | 0.94.21 | 1.6.3 | 7.3.2 |
+| Found by the page (EIP-6963) | yes | yes | yes | yes |
+| Found again after a reload, with no prompt | yes | yes | yes | yes |
+| Tells the page of another account | yes | yes | yes | yes |
+| Takes a chain the app offers | yes | yes | yes | yes |
+| Signs messages and typed data | yes | yes | yes | yes |
+| Several calls as one | yes, once the account is upgraded | no | yes, once the account is upgraded | yes |
+| An approval and a deposit | one signature | two signatures | one signature | one signature |
+| The same, on a chain the app gave it | refused, until the app asks for the accounts again | two signatures | two signatures | two signatures |
+| A transaction that reverts | sent, and the error is read | sent, and the error is read | not sent: the user can only refuse | not sent: the user can only refuse |
+| A batch that reverts | sent, and the wallet does not say why | no batch | not sent: the user can only refuse | not sent: the user can only refuse |
+| Locked while the page is open | still connected, and a signature waits for the password | disconnected | still connected, and a signature waits for the password | disconnected |
+| Locked when the page comes back | connected | disconnected | connected | disconnected |
+
+## The codes they refuse with
+
+`Connection`, `Signer` and `Tx` read these for you. They matter to a program that
+[talks to a wallet directly](/guides/wallets/).
+
+|  | MetaMask | Rabby Wallet | Rainbow | Ambire |
+| --- | --- | --- | --- | --- |
+| The user refuses a signature | `4001` | `4001` | `4001` | `4001` |
+| The user refuses a transaction | `4001` | `4001` | `4001` | `4001` |
+| An account the page is not connected with | `4100` | `-32602` | `4001` | `4100` |
+| A chain it does not know | `4902` | `-32603` | `-32600` | `4902` |
+| A method it does not have | `-32601` | `-32601` | `-32004` | `-32601` |
+| The status of a batch it does not know | `5730` | `-32601` | `5730` | `-32602` |
+| A batch on a chain it does not know | `-32602` | `-32601` | `5710` | `4901` |
+| A batch that asks for a capability it does not have | `5700` | `-32601` | `5700` | `4001` |
+
+## What each does its own way
+
+### MetaMask
+
+- **The app asks what the wallet can do.** The first batch asks the user to upgrade their account, so it says `ready` until then. It names only the chains it batches on.
+- **An approval, and a deposit over the cap of the vault.** It says a batch that reverted failed with status 500, and gives no receipt: there is no error to read.
+- **Two payments on a chain the wallet was given by the app.** It batches only on the chains of its own list. On a chain it was just given, it refuses the account it is connected with (4100) until the app asks for `eth_accounts` again with `wallet_requestPermissions`.
+- **The wallet locks while the app is open.** It says nothing to the app: the connection stays, and a request waits for the password.
+- **The page is loaded again with the wallet locked.** It gives its accounts to a page it knows, locked or not.
+- **What the wallet answers, word for word.** A method it does not have is -32601, as in JSON-RPC, and a batch for another chain than its own is -32602.
+
+### Rabby Wallet
+
+- **The page finds the wallet.** The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.
+- It has no EIP-5792: the user signs each call.
+- **What the wallet answers, word for word.** It has no method of EIP-5792. A chain it does not know is -32603, with the 4902 inside, and an account it does not hold is -32602.
+
+### Rainbow
+
+- **The page finds the wallet.** The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.
+- **The app reads its permission, and gives it back.** It cannot be asked what it permits. Given its permission back, it disconnects the page as it should, and answers -32603 all the same.
+- **One transaction: refused, sent from another chain, and one that reverts.** It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.
+- **The app asks what the wallet can do.** It upgrades an account to a smart account with its first batch.
+- **An approval, and a deposit over the cap of the vault.** As a transaction that reverts: it does not send it, and its user can only refuse.
+- **Two payments on a chain the wallet was given by the app.** It batches on the chains it has a contract on, and on no other.
+- **The wallet locks while the app is open.** It answers for its account while it is locked, and a request to sign waits for the password.
+- **The page is loaded again with the wallet locked.** It answers for its account while it is locked.
+- **What the wallet answers, word for word.** It asks its user to sign for an account it does not hold. A chain it does not know is an invalid request, -32600, a method it does not have is -32004, and the id of a batch is a hash.
+
+### Ambire
+
+- **The page finds the wallet.** The object it leaves in `window.ethereum` is not the one it announces: a page that shows both lists it twice.
+- **The app reads its permission, and gives it back.** It names no permission before the app asked for one with `wallet_requestPermissions`.
+- **One transaction: refused, sent from another chain, and one that reverts.** It runs a transaction first, and does not let the user sign one that would revert.
+- **The app asks what the wallet can do.** It also sponsors transactions with a paymaster, and says `atomicBatch`, the older name of `atomic`.
+- **An approval, and a deposit over the cap of the vault.** It runs a batch first, and does not let the user sign one that would revert.
+- **The app asks about a batch the wallet never took.** It answers -32602 for an id it does not know, where EIP-5792 has 5730.
+- **Two payments on a chain the wallet was given by the app.** On a chain it was just given it has no batch: each call is a transaction.
+- **What the wallet answers, word for word.** The id of a batch is a string of its own, `Transaction:0x…`, and its status gives that id in parts, no chain at the top, and block numbers that are not hex. An unknown capability is not refused by the wallet: the user sees the batch.

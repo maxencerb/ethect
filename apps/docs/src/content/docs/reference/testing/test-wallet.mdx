@@ -292,6 +292,9 @@ until its password is typed, `wallet_getCapabilities` included: `silent:
 of that release (`sources`). A weekly check fetches those files at each wallet's latest release,
 and fails when one has changed: the profile is then read again.
 
+Each profile is also run through the same scenarios as the extension it stands for, and the two are
+compared: [What each wallet does](/guides/what-wallets-do/) has what they were seen to do.
+
 Only what a profile names differs from [what it answers](#what-it-answers) as EIP-5792 writes
 it. `atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792.
 

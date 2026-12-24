@@ -92,6 +92,7 @@ export const parts = [
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
+              { label: "What each wallet does", slug: "guides/what-wallets-do" },
             ],
           },
           {

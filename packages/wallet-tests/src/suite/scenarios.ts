@@ -440,7 +440,6 @@ const shape = (value: unknown): string => {
       .join(", ")} }`;
   if (typeof value !== "string") return typeof value === "number" ? "number" : String(value);
   if (/^0x[0-9a-fA-F]{64}$/.test(value)) return "32 bytes";
-  if (/^0x0[0-9a-f]+$/.test(value)) return "padded hex";
   return /^0x[0-9a-f]*$/.test(value) ? "hex" : "string";
 };
 

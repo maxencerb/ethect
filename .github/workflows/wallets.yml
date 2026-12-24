@@ -1,0 +1,61 @@
+# The real wallets: each extension in a Chromium, against local chains (`packages/wallet-tests`).
+# They are downloaded from the releases of each wallet, pinned by their SHA-256, and nothing they
+# ask leaves the runner once they run.
+#
+# Never on a pull request: a run takes minutes, and depends on code that is not in this repository.
+name: Real wallets
+
+on:
+  schedule:
+    - cron: "41 3 * * *" # every night, 03:41 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: wallets-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FOUNDRY_VERSION: v1.9.0 # the anvil of `ci.yml`
+
+jobs:
+  extension:
+    name: ${{ matrix.wallet }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        wallet: [ambire, metamask, rabby, rainbow]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      # What was downloaded. The browser profile where the wallet is set up is made again each
+      # night: that is a part of what is tested.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ethect-wallet-tests/releases
+            ~/.cache/ethect-wallet-tests/code
+          key: wallet-${{ matrix.wallet }}-${{ hashFiles(format('packages/wallet-tests/src/extension/wallets/{0}.ts', matrix.wallet)) }}
+      - name: Chromium
+        run: vp exec playwright install --with-deps chromium
+        working-directory: packages/wallet-tests
+      - name: Every scenario, on the extension
+        run: vp test run test/extensions/${{ matrix.wallet }}.test.ts
+        working-directory: packages/wallet-tests
+      # What the browser did: `playwright show-trace` opens the traces.
+      - name: Keep what a failure left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.wallet }}
+          path: packages/wallet-tests/artifacts
+          retention-days: 14
