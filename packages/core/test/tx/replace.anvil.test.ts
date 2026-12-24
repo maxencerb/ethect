@@ -209,7 +209,7 @@ anvil("Tx.speedUp", (it) => {
           how(first, { limit: 110n * gwei - 1n }).pipe(requests.provide),
         );
         assert(error._tag === "SignerError");
-        assert.strictEqual(error.reason, "ReplacementUnderpriced");
+        assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
         assert.include(error.message, "110000000000 wei");
       }
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
@@ -255,7 +255,10 @@ anvil("Tx.cancel", (it) => {
       yield* Chain.mine();
       const error = yield* Effect.flip(Tx.wait(next));
       assert(error._tag === "TxDropped");
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", next.others![0]![1]]);
+      assert.deepStrictEqual(
+        [error.reason._tag, error.replacedBy],
+        ["Cancelled", next.others![0]![1]],
+      );
       assert.strictEqual(yield* balance, had);
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -308,7 +311,7 @@ anvil("Tx.wait: one of several at a nonce", (it) => {
     Effect.gen(function* () {
       const said = yield* wait;
       if (which === "the cancellation") {
-        assert.deepStrictEqual(said, { reason: "cancelled", replacedBy: winner });
+        assert.deepStrictEqual(said, { reason: { _tag: "Cancelled" }, replacedBy: winner });
       } else assert.deepStrictEqual(said, { paid: winner });
     });
 
@@ -354,7 +357,7 @@ anvil("Tx.wait: one of several at a nonce", (it) => {
       const last = yield* Tx.cancel(first);
       const cancellation = last.others![0]!.at(-1)!;
       yield* Chain.mine();
-      const said = { reason: "cancelled", replacedBy: cancellation } as const;
+      const said = { reason: { _tag: "Cancelled" }, replacedBy: cancellation } as const;
       assert.deepStrictEqual(yield* end(last), said);
       // the node has neither any more
       yield* Chain.reorg(1);
@@ -439,8 +442,8 @@ anvil("Tx.speedUp and Tx.cancel of several transactions", (it) => {
       assert(error._tag === "TxDropped");
       // the first payment was made: its receipt is there
       assert.deepStrictEqual(
-        [error.reason, error.transaction, error.receipts.map((one) => one.transactionHash)],
-        ["cancelled", first.hashes[1], [first.hashes[0]]],
+        [error.reason._tag, error.transaction, error.receipts.map((one) => one.transactionHash)],
+        ["Cancelled", first.hashes[1], [first.hashes[0]]],
       );
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -449,7 +452,7 @@ anvil("Tx.speedUp and Tx.cancel of several transactions", (it) => {
 anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
   const refused = (error: unknown, says: string) => {
     assert.instanceOf(error, Tx.Unsupported);
-    assert.strictEqual(error.reason, "replacement");
+    assert.strictEqual(error.reason._tag, "Replacement");
     assert.include(error.message, says);
   };
 

@@ -101,7 +101,7 @@ const hostIn: Wanted = (list) => list.find((wallet) => wallet.host);
 
 /** The wallet is there, and has no account to give without a prompt. */
 const isUnauthorized = (error: SignerRejected | SignerError) =>
-  error._tag === "SignerError" && error.reason === "Unauthorized";
+  error._tag === "SignerError" && error.reason._tag === "Unauthorized";
 
 /**
  * Whether the user left this host. `"injected"` names no wallet: one left under that id has
@@ -115,7 +115,7 @@ const isLeft = (from: Disconnected | Reconnecting, host: Listed) =>
 /** Why a wallet that was asked did not connect. */
 type Failure = SignerRejected | SignerError | Cause.TimeoutError;
 
-const broke = new SignerError({ reason: "Unknown", message: "The wallet broke" });
+const broke = new SignerError({ reason: { _tag: "Unknown" }, message: "The wallet broke" });
 
 /** A failure for the log. What an unreadable answer held stays out of it. */
 const why = (error: Exclude<Failure, SignerRejected>): string => {

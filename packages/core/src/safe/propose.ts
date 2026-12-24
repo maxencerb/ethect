@@ -47,7 +47,7 @@ export const leave: (
     const { confirmations, safeTxHash } = transaction;
     if (confirmations.length === 0) {
       return yield* new SafeError({
-        reason: "NotEnough",
+        reason: { _tag: "NotEnough" },
         message: `No owner signed ${safeTxHash}: sign it first, with Safe.sign. A queue takes what an owner signed`,
       });
     }
@@ -57,7 +57,7 @@ export const leave: (
     );
     if (wrong !== undefined) {
       return yield* new SafeError({
-        reason: "Signature",
+        reason: { _tag: "Signature" },
         message: `The signature of ${wrong.owner} is not one of ${safeTxHash}`,
       });
     }

@@ -245,12 +245,12 @@ describe("a relay over a WebSocket", () => {
       const sent = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
       yield* until(() => live.asked("irn_publish").length === 1);
       yield* Scope.close(page, Exit.void);
-      assert.strictEqual((yield* Fiber.join(sent)).reason, "Unconfirmed");
+      assert.strictEqual((yield* Fiber.join(sent)).reason._tag, "Unconfirmed");
       const error = yield* Effect.flip(relay.publish(message("two")));
-      assert.strictEqual(error.reason, "Closed");
+      assert.strictEqual(error.reason._tag, "Closed");
       assert.include(error.message, "ManagedRuntime");
-      assert.strictEqual((yield* Effect.flip(listening(relay))).reason, "Closed");
-      assert.strictEqual((yield* Effect.flip(relay.refresh(topic))).reason, "Closed");
+      assert.strictEqual((yield* Effect.flip(listening(relay))).reason._tag, "Closed");
+      assert.strictEqual((yield* Effect.flip(relay.refresh(topic))).reason._tag, "Closed");
     }),
   );
 
@@ -259,7 +259,7 @@ describe("a relay over a WebSocket", () => {
       const live = yield* LiveRelay.make;
       const relay = yield* client(live);
       const error = yield* Effect.flip(relay.publish(message("a".repeat(400_000))));
-      assert.strictEqual(error.reason, "TooLong");
+      assert.strictEqual(error.reason._tag, "TooLong");
       assert.strictEqual(live.dialed.length, 0);
     }),
   );
@@ -354,7 +354,7 @@ describe("a socket that is lost", () => {
       assert.isBelow(dials.at(-1)!, 20);
       assert.isAbove(dials.at(-1)!, 10);
       const error = yield* Fiber.join(failing);
-      assert.strictEqual(error.reason, "Unreachable");
+      assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "relay.example.com cannot be reached");
       assert.include(error.message, "Nothing was sent");
     }),
@@ -429,7 +429,7 @@ describe("a message that went out", () => {
       assert.isUndefined(failing.pollUnsafe());
       yield* TestClock.adjust("1 second");
       const error = yield* Fiber.join(failing);
-      assert.strictEqual(error.reason, "Unconfirmed");
+      assert.strictEqual(error.reason._tag, "Unconfirmed");
       assert.include(error.message, "the other side may have it");
     }),
   );
@@ -447,7 +447,7 @@ describe("a message that went out", () => {
       live.saying.set("irn_publish", { error: { code: -32000, message: "Duplicate" } });
       live.drop();
       const error = yield* Fiber.join(failing);
-      assert.strictEqual(error.reason, "Unconfirmed");
+      assert.strictEqual(error.reason._tag, "Unconfirmed");
       assert.include(error.message, "Duplicate");
     }),
   );
@@ -467,7 +467,7 @@ describe("a message that went out", () => {
       yield* settled;
       // another one, which nobody has, is told at once
       const error = yield* Effect.flip(one.publish(message("next")));
-      assert.strictEqual(error.reason, "ProjectId");
+      assert.strictEqual(error.reason._tag, "ProjectId");
       yield* settled;
       assert.isUndefined(publishing.pollUnsafe());
     }),
@@ -482,7 +482,7 @@ describe("a message that went out", () => {
       yield* settled;
       yield* TestClock.adjust("30 seconds");
       const error = yield* Fiber.join(failing);
-      assert.strictEqual(error.reason, "Unreachable");
+      assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "Nothing was sent");
       live.unreachable = false;
       yield* TestClock.adjust("10 seconds");
@@ -590,7 +590,7 @@ describe("a relay that refuses", () => {
       const live = yield* LiveRelay.make;
       live.saying.set("irn_publish", { result: false });
       const error = yield* Effect.flip((yield* client(live)).publish(message("one")));
-      assert.strictEqual(error.reason, "Refused");
+      assert.strictEqual(error.reason._tag, "Refused");
     }),
   );
 
@@ -613,7 +613,7 @@ describe("a relay that refuses", () => {
           { concurrency: "unbounded" },
         );
         for (const error of [publishing, subscribing]) {
-          assert.strictEqual(error.reason, reason);
+          assert.strictEqual(error.reason._tag, reason);
           assert.include(error.message, said);
           assert.include(error.message, advice);
         }
@@ -633,7 +633,7 @@ describe("a relay that refuses", () => {
       const live = yield* LiveRelay.make;
       const relay = yield* client(live);
       const short = yield* Effect.flip(relay.publish(message("one", { ttl: 1 })));
-      assert.strictEqual(short.reason, "Refused");
+      assert.strictEqual(short.reason._tag, "Refused");
       assert.include(short.message, "refused irn_publish: Message: TtlTooShort");
       // one it could not read is answered with the id 0
       const unread = yield* Effect.flip(relay.publish(message("one", { tag: "?" as never })));
@@ -643,7 +643,7 @@ describe("a relay that refuses", () => {
       // shorter, and still too long for what is no request: the relay knows
       const answer = { tag: 1109 };
       const refused = yield* Effect.flip(relay.publish(message("a".repeat(106_497), answer)));
-      assert.strictEqual(refused.reason, "TooLong");
+      assert.strictEqual(refused.reason._tag, "TooLong");
       assert.include(refused.message, "PayloadSizeLimitExceeded(106496)");
       yield* relay.publish(message("a".repeat(106_496), answer));
       yield* relay.publish(message("a".repeat(106_497), { tag: 1108 }));
@@ -656,7 +656,7 @@ describe("a relay that refuses", () => {
       yield* listening(yield* client(live));
       yield* listening(yield* client(live));
       const error = yield* Effect.flip((yield* client(live)).publish(message("one")));
-      assert.strictEqual(error.reason, "Refused");
+      assert.strictEqual(error.reason._tag, "Refused");
       assert.include(error.message, "already has its two sides");
     }),
   );
@@ -683,11 +683,11 @@ describe("the identity", () => {
       );
       const kept = { ...(yield* store), get: () => refused };
       const relay = yield* client(live, { store: kept });
-      assert.strictEqual((yield* Effect.flip(relay.id)).reason, "Storage");
+      assert.strictEqual((yield* Effect.flip(relay.id)).reason._tag, "Storage");
       const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
       yield* settled;
       yield* TestClock.adjust("30 seconds");
-      assert.strictEqual((yield* Fiber.join(publishing)).reason, "Storage");
+      assert.strictEqual((yield* Fiber.join(publishing)).reason._tag, "Storage");
       assert.strictEqual(live.dialed.length, 0);
     }),
   );
@@ -702,7 +702,7 @@ describe("a URL", () => {
       yield* settled;
       yield* TestClock.adjust("2 seconds");
       const error = yield* Fiber.join(publishing);
-      assert.strictEqual(error.reason, "Unreachable");
+      assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "this is not a URL");
     }),
   );

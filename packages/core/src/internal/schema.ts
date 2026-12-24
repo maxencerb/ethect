@@ -45,6 +45,21 @@ export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
     ),
   );
 
+/**
+ * A key that may be absent. A key set to `undefined` is an absent key both ways: a program
+ * may write one in a value it makes, and data may hold one. Neither side is ever given one.
+ */
+export const absent = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(Schema.UndefinedOr(Schema.toEncoded(schema))).pipe(
+    Schema.decodeTo(
+      Schema.optionalKey(Schema.UndefinedOr(schema)),
+      SchemaTransformation.transformOptional<S["Encoded"] | undefined, S["Encoded"] | undefined>({
+        decode: Option.filter(Predicate.isNotUndefined),
+        encode: Option.filter(Predicate.isNotUndefined),
+      }),
+    ),
+  );
+
 /** A field nothing depends on: an absent key when it is in another shape, and no failure. */
 export const unread = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));

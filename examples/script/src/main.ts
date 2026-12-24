@@ -39,7 +39,7 @@ const fromKeystore = Effect.fnUntraced(function* (nameOrPath: string) {
     Effect.flatMap((password) => Keystore.decrypt(text, password)),
     Effect.tapErrorTag("KeystoreError", ({ message }) => Console.error(message)),
     Effect.retry({
-      while: (error) => error._tag === "KeystoreError" && error.reason === "WrongPassword",
+      while: (error) => error._tag === "KeystoreError" && error.reason._tag === "WrongPassword",
       times: 2,
     }),
   );

@@ -63,30 +63,28 @@ Every function of the module that can fail does so with `Blob.Error`. It has a `
 
 | `reason` | When |
 | --- | --- |
-| `"InvalidBlob"` | it is not 131,072 bytes of hex, `Blob.fromBytes` did not write it, or it is another blob than the one asked for |
-| `"InvalidSidecar"` | no blob, more than six, or parts that do not go together |
-| `"InvalidBytes"` | the bytes are not those of a transaction with its blobs |
-| `"Kzg"` | the KZG library threw, or gave something no node takes |
-| `"NotFound"` | the source does not have the blob, or not any more |
-| `"Unreachable"` | the source gave no answer that can be read |
+| `InvalidBlob` | it is not 131,072 bytes of hex, `Blob.fromBytes` did not write it, or it is another blob than the one asked for |
+| `InvalidSidecar` | no blob, more than six, or parts that do not go together |
+| `InvalidBytes` | the bytes are not those of a transaction with its blobs |
+| `Kzg` | the KZG library threw, or gave something no node takes |
+| `NotFound` | the source does not have the blob, or not any more |
+| `Unreachable` | the source gave no answer that can be read |
 
-```ts {7-11}
+```ts {7-9}
 import { Effect } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
 const read = (hash: Hash.Hash) =>
   Blob.ofTransaction(hash).pipe(
     Effect.flatMap(Blob.toBytes),
-    Effect.catchTag("BlobError", (error) =>
-      error.reason === "NotFound"
-        ? Effect.succeed(undefined)
-        : Effect.fail(error),
+    Effect.catchReason("BlobError", "NotFound", () =>
+      Effect.succeed(undefined),
     ),
   );
 ```
 
 A send with blobs fails as [any other send](/reference/tx/failures/). A sidecar it cannot use is
-`Tx.Unsupported` `"signing"`, before anything is signed.
+`Tx.Unsupported` `Signing`, before anything is signed.
 
 ## Under the hood
 

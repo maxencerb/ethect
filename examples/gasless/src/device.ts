@@ -78,7 +78,7 @@ const pick = Effect.tryPromise({
   catch: (error) =>
     error instanceof Error && error.name === "NotAllowedError"
       ? new Signer.Rejected({ message: "No passkey was picked" })
-      : new Signer.Error({ reason: "Unknown", message: String(error) }),
+      : new Signer.Error({ reason: { _tag: "Unknown" }, message: String(error) }),
 }).pipe(Effect.map((credential) => credential?.id ?? ""));
 
 /** Opens the account of a passkey this device has: after "Leave", or in another browser. */

@@ -341,13 +341,13 @@ describe("Signer.wallet: signing a transaction", () => {
   );
 
   for (const code of [-32601, -32004, 4200]) {
-    it.effect(`a wallet without the method (${code}) is TxUnsupported signing`, () =>
+    it.effect(`a wallet without the method (${code}) is TxUnsupported Signing`, () =>
       Effect.gen(function* () {
         const signer = yield* over(
           wallet({ eth_chainId: gives("0x1"), eth_signTransaction: refuses(code) }),
         );
         const error = yield* Effect.flip(signer.signTransaction(alice, transfer, {}));
-        assert.strictEqual(tagged(error), "TxUnsupported signing");
+        assert.strictEqual(tagged(error), "TxUnsupported Signing");
       }).pipe(node(1)),
     );
   }

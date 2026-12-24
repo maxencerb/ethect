@@ -516,7 +516,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
         Effect.map((all) =>
           isHere(of) ? all.map(({ safeTxHash }) => entryOf(proposals.get(safeTxHash)!)) : [],
         ),
-        Effect.mapError(({ message }) => new SafeQueueError({ reason: "Unavailable", message })),
+        Effect.mapError(
+          ({ message }) => new SafeQueueError({ reason: { _tag: "Unavailable" }, message }),
+        ),
       ),
     get: (of) =>
       Effect.suspend(() => {
@@ -524,7 +526,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
         return proposal === undefined
           ? Effect.fail(
               new SafeQueueError({
-                reason: "NotFound",
+                reason: { _tag: "NotFound" },
                 message: `The Safe has no transaction ${of.safeTxHash}`,
               }),
             )
@@ -533,7 +535,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     put: () =>
       Effect.fail(
         new SafeQueueError({
-          reason: "Refused",
+          reason: { _tag: "Refused" },
           message:
             "TestSafe has the transactions its app submits, and the signatures of its `confirm`: propose to SafeQueue.memory",
         }),

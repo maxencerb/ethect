@@ -37,7 +37,7 @@ export function App() {
             setRun(() => opened);
           },
           onFailure: (error) => {
-            const isWrong = "reason" in error && error.reason === "WrongPassword";
+            const isWrong = "reason" in error && error.reason._tag === "WrongPassword";
             setStatus(isWrong ? "This is not the password" : error.message);
             setBusy(false);
           },

@@ -265,7 +265,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     Effect.gen(function* () {
       const [wallet] = yield* Wallets.get;
       const error = yield* Effect.flip(wallet!.provider);
-      assert.strictEqual(error.reason, "Disconnected");
+      assert.strictEqual(error.reason._tag, "Disconnected");
       assert.include(error.message, "Safe{Wallet} answered getSafeInfo in a shape");
     }).pipe(
       Effect.provide(app(around(SITE, { getSafeInfo: () => ({ ...info, chainId: "one" }) }))),

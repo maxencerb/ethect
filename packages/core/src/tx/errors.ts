@@ -190,14 +190,14 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
  * nonce, in a block as deep as `confirmations` asks. What `receipts` does not show as a success can
  * be signed again, and is then sent once.
  *
- * - `"replaced"`: what took its nonce does something else.
- * - `"cancelled"`: what took its nonce does nothing: no ether and no data, to the account itself.
+ * - `Replaced`: what took its nonce does something else.
+ * - `Cancelled`: what took its nonce does nothing: no ether and no data, to the account itself.
  *
  * It is no Schema: `Err.schema(Tx.Dropped)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
  */
 export class TxDropped extends Data.TaggedError("TxDropped")<{
-  readonly reason: "replaced" | "cancelled";
+  readonly reason: { readonly _tag: "Replaced" } | { readonly _tag: "Cancelled" };
   /** Its hash. Absent for a handle, which has none. */
   readonly transaction?: Hash.Hash;
   /** What took its nonce, and is in a block. Absent for a handle. */
@@ -213,7 +213,7 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
         ? "What was submitted was replaced: something else took its nonce"
         : `What was submitted (${this.handle.kind} ${this.handle.id}) will not be mined: something else took its nonce, or its time is over`;
     }
-    return this.reason === "cancelled"
+    return this.reason._tag === "Cancelled"
       ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
       : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;
   }
@@ -233,20 +233,21 @@ const quoted = (cause: { readonly message: string } | undefined): string =>
 
 /** Why what was sent was lost, as a sentence. */
 const lostBecause = (lost: TxLost): string => {
-  const { reason, transaction, replacedBy, sameCalls, nonce, cause } = lost;
+  const { reason, transaction, cause } = lost;
   const said = quoted(cause);
-  if (reason === "unknownBatch") return `The signer cannot say where the batch stands${said}`;
-  if (reason === "unknownTransaction") {
+  if (reason._tag === "UnknownTransaction") {
     if (cause !== undefined) {
       return `The node does not have the transaction ${transaction}, and refuses it${said}`;
     }
     // one of a known nonce was signed by a key: it is a transaction's
     const account =
-      nonce === undefined
+      reason.nonce === undefined
         ? ". A contract account, such as a Safe, can answer a hash that is no transaction's"
         : "";
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it${account}`;
   }
+  if (reason._tag !== "NonceTaken") return `The signer cannot say where the batch stands${said}`;
+  const { replacedBy, sameCalls } = reason;
   if (sameCalls === false) {
     return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
   }
@@ -261,22 +262,44 @@ const lostBecause = (lost: TxLost): string => {
 /**
  * Error: nobody knows how it ended. What was sent may still be mined, or be in a block already
  * under another hash, sped up in the wallet. Signing again may send it twice: look in the wallet
- * first. With a key of this program, send it again at its `nonce`: two transactions at one nonce
- * are never both mined.
+ * first. With a key of this program, send it again at the `nonce` of its reason: two transactions at
+ * one nonce are never both mined.
  *
- * - `"unanswered"`: nobody answered. With a `pending`, wait for it again: it may be in a block.
+ * - `Unanswered`: nobody answered. With a `pending`, wait for it again: it may be in a block.
  *   Without one, a wallet did not say whether it sent a transaction, and knows no id of it.
- * - `"unknownTransaction"`: the node never heard of the transaction, or forgot it.
- * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
+ * - `UnknownTransaction`: the node never heard of the transaction, or forgot it.
+ * - `NonceTaken`: another transaction took its nonce. Which one is not known, or whether that one
  *   does the same.
- * - `"unknownBatch"`: the signer does not know the batch, gave up on it, or cannot be asked for
+ * - `UnknownBatch`: the signer does not know the batch, gave up on it, or cannot be asked for
  *   one. Or it says that the calls reverted, and the transactions it names are successes.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
  */
 export class TxLost extends Data.TaggedError("TxLost")<{
-  readonly reason: "unanswered" | "unknownTransaction" | "nonceTaken" | "unknownBatch";
+  readonly reason:
+    | { readonly _tag: "Unanswered" }
+    | {
+        readonly _tag: "UnknownTransaction";
+        /**
+         * Its nonce, when a local signer sent it and the node has not got it: said by the `pending`,
+         * or by the signer when a hash was waited for on its transport. Sending again at it, with
+         * `fields: { nonce }`, never pays twice.
+         */
+        readonly nonce?: number;
+      }
+    | {
+        readonly _tag: "NonceTaken";
+        /** What took its nonce, when that was found. */
+        readonly replacedBy?: Hash.Hash;
+        /**
+         * `false` when what took the nonce of a transaction of a batch does something else: the
+         * wallet may have sent the calls in another one. Absent when nothing says whether it does
+         * the same.
+         */
+        readonly sameCalls?: false;
+      }
+    | { readonly _tag: "UnknownBatch" };
   /**
    * What was waited for: `Tx.wait` takes it again. For a batch the wallet did not answer about, the
    * id it was given. Absent when a hash alone was waited for, and when a wallet did not say whether
@@ -285,38 +308,28 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   readonly pending?: Pending;
   /** Its hash. Absent for a batch, which has none. */
   readonly transaction?: Hash.Hash;
-  /** What took its nonce, when that was found. */
-  readonly replacedBy?: Hash.Hash;
-  /**
-   * Its nonce, when a local signer sent it and the node has not got it: said by the `pending`, or
-   * by the signer when a hash was waited for on its transport. Sending again at it, with
-   * `fields: { nonce }`, never pays twice.
-   */
-  readonly nonce?: number;
-  /**
-   * `false` when what took the nonce of a transaction of a batch does something else: the wallet
-   * may have sent the calls in another one. Absent when nothing says whether it does the same.
-   */
-  readonly sameCalls?: false;
   /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /** What was answered instead: by the node, or by the signer. */
   readonly cause?: RpcError | TransportError | SignerError;
 }> {
   override get message(): string {
-    if (this.reason === "unanswered") {
+    const { reason } = this;
+    if (reason._tag === "Unanswered") {
       const said = quoted(this.cause);
       return this.pending === undefined
         ? `The wallet did not say whether it sent this${said}. Look at its activity before you try again`
         : `Nobody said how ${sentAs(this.pending)} ended${said}. It may be in a block: wait for \`pending\` again before you send again`;
     }
     const why = lostBecause(this);
-    if (this.nonce !== undefined) {
-      return `${why}. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: ${this.nonce} }`;
+    if (reason._tag === "UnknownTransaction" && reason.nonce !== undefined) {
+      return `${why}. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: ${reason.nonce} }`;
     }
-    if (this.sameCalls === false) return `${why}. Look in the wallet before you sign again`;
+    if (reason._tag === "NonceTaken" && reason.sameCalls === false) {
+      return `${why}. Look in the wallet before you sign again`;
+    }
     const maybe =
-      this.reason === "unknownBatch"
+      reason._tag === "UnknownBatch"
         ? "It may have gone through, or still do"
         : "It may still be mined, or have been sped up";
     return `${why}. ${maybe}: look in the wallet before you sign again`;
@@ -346,27 +359,37 @@ export const isOutcome = <E>(
  * Error: the signer cannot do what was asked, and nothing went out. It is no Schema:
  * `Err.schema(Tx.Unsupported)` is its Schema. `new` checks nothing, and never throws.
  *
- * `"atomic"`, `"upgradeRejected"` and `"gas"` say "not together": each call may still go alone,
+ * - `Atomic`: the signer does not run these calls as one, or not with these fields.
+ * - `UpgradeRejected`: the user refused the upgrade of the account that a batch needs.
+ * - `Capability`: the signer lacks a capability that was asked for, and not as optional.
+ * - `Gas`: nobody can say how much gas the calls take together, or with their authorizations.
+ * - `Signing`: it does not sign this: a field it decides itself, or one it cannot send.
+ * - `Simulation`: the node cannot simulate these calls.
+ * - `Creation`: a deployment, which goes in no batch and takes no capability.
+ * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
+ *   a wallet sent.
+ *
+ * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
  * and under `batch: "auto"` `Tx.send` tries that. Any other reason is about a call or its fields,
  * and ends the send.
  */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
   readonly reason:
-    | "atomic"
-    | "upgradeRejected"
-    | "capability"
-    | "gas"
-    | "signing"
-    | "simulation"
-    | "creation"
-    | "replacement";
+    | { readonly _tag: "Atomic" }
+    | { readonly _tag: "UpgradeRejected" }
+    | { readonly _tag: "Capability" }
+    | { readonly _tag: "Gas" }
+    | { readonly _tag: "Signing" }
+    | { readonly _tag: "Simulation" }
+    | { readonly _tag: "Creation" }
+    | { readonly _tag: "Replacement" };
   readonly message: string;
 }> {}
 
 /** What a signer says of a deployment it cannot take with other calls, or with a capability. */
 export const creation = (): TxUnsupported =>
   new TxUnsupported({
-    reason: "creation",
+    reason: { _tag: "Creation" },
     message:
       "A deployment, a call without `to`, is a transaction of its own: it goes in no batch, and takes no capability. Deploy.deterministic makes it a call like any other",
   });
@@ -432,6 +455,7 @@ export const changed = <E extends TxReverted | TxDropped | TxLost>(
     readonly receipts?: ReadonlyArray<Receipt.Receipt>;
     readonly call?: number;
     readonly pending?: Pending | undefined;
+    readonly reason?: E["reason"];
   },
 ): E => {
   const { cause } = failure as { readonly cause?: unknown };

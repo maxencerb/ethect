@@ -308,7 +308,7 @@ describe("Siwe.connect", () => {
         id: "closed.wallet",
         name: "Closed",
         provider: Effect.fail(
-          new Signer.Error({ reason: "Unknown", message: "The SDK did not load" }),
+          new Signer.Error({ reason: { _tag: "Unknown" }, message: "The SDK did not load" }),
         ),
       };
       const error = yield* Effect.flip(Siwe.connect(closed, fields));

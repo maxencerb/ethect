@@ -94,7 +94,7 @@ const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUns
   const stray = all.map(strayOf).find((name) => name !== undefined);
   if (stray !== undefined) {
     return unsupported(
-      "signing",
+      { _tag: "Signing" },
       `A user operation has no place for the field ${stray}: gas, maxFeePerGas and maxPriorityFeePerGas are those it takes`,
     );
   }
@@ -102,7 +102,7 @@ const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUns
   return others.length === 0
     ? Effect.succeed(set(one))
     : unsupported(
-        "atomic",
+        { _tag: "Atomic" },
         "The calls of a user operation are one: it has one set of fields, and not one per call",
       );
 };
@@ -132,7 +132,7 @@ const asSigner = <A, E, R>(
 ): Effect.Effect<A, Exclude<E, UserOperationRefused | AbiError> | SignerError, R> =>
   Effect.mapError(effect, (error) => {
     if (Predicate.isTagged(error, "UserOperationRefused")) return asSignerError(error);
-    if (Predicate.isTagged(error, "AbiError")) return failed("Unknown", error.message);
+    if (Predicate.isTagged(error, "AbiError")) return failed({ _tag: "Unknown" }, error.message);
     return error as Exclude<E, UserOperationRefused | AbiError>;
   });
 
@@ -169,7 +169,7 @@ const make = Effect.fnUntraced(function* (
   /** Why a send that waited for the first operation was not sent. */
   const waited = (hash: Hash.Hash, isLost = false) =>
     new UserOperationRefused({
-      reason: "Deployment",
+      reason: { _tag: "Deployment" },
       message:
         isLost || doubted?.hash === hash
           ? `The account ${address} is not there yet, and nobody can say whether its first operation, ${hash}, is on its way. This one waited two minutes for it, and was not sent`
@@ -284,14 +284,14 @@ const make = Effect.fnUntraced(function* (
       yield* held(from);
       if (delegate !== undefined) {
         return yield* unsupported(
-          "signing",
+          { _tag: "Signing" },
           `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
         );
       }
       const lacking = required(asked);
       if (lacking !== undefined) {
         return yield* unsupported(
-          "capability",
+          { _tag: "Capability" },
           `A smart account has no capability "${lacking}": it is this program that makes its operations`,
         );
       }
@@ -308,7 +308,7 @@ const make = Effect.fnUntraced(function* (
       handle.kind !== KIND
         ? Effect.fail(
             failed(
-              "UnknownBatch",
+              { _tag: "UnknownBatch" },
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )
@@ -322,13 +322,13 @@ const make = Effect.fnUntraced(function* (
             Effect.mapError((error) => {
               if (error._tag === "SignerError") return error;
               return error._tag === "AbiError"
-                ? failed("Unknown", error.message)
+                ? failed({ _tag: "Unknown" }, error.message)
                 : unanswered(error);
             }),
           ),
     signTransaction: () =>
       unsupported(
-        "signing",
+        { _tag: "Signing" },
         "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
       ),
   };

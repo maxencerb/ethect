@@ -83,7 +83,7 @@ export const Api = (site: URL, chainId: number) => {
   }).pipe(
     Effect.catchTags({
       SiweRefused: ({ reason, message }) =>
-        refuse(401, reason === "Nonce" ? "That took too long. Sign in again" : message),
+        refuse(401, reason._tag === "Nonce" ? "That took too long. Sign in again" : message),
       SiweMalformed: ({ message }) => refuse(400, message),
       SchemaError: () => refuse(400, "This is no signed message"),
       HttpServerError: ({ reason }) =>

@@ -136,10 +136,10 @@ describe("an authorization", () => {
       const short = yield* Effect.flip(
         Delegation.digest({ chainId: 1, address: "0x01" as Address.Address, nonce: 0 }),
       );
-      assert.strictEqual(short.reason, "InvalidField");
+      assert.strictEqual(short.reason._tag, "InvalidField");
       assert.match(short.message, /^address is not 20 bytes/);
       const negative = yield* Effect.flip(signed({ chainId: -1 }));
-      assert.strictEqual(negative._tag === "SignerError" && negative.reason, "Unknown");
+      assert.strictEqual(negative._tag === "SignerError" && negative.reason._tag, "Unknown");
       assert.match(negative.message, /^chainId is not an unsigned integer/);
     }),
   );
@@ -204,7 +204,7 @@ describe("Signer.signAuthorization", () => {
       const error = yield* Effect.flip(
         Signer.signAuthorization(delegate, { from: alice.address, nonce: 0 }),
       );
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
     }).pipe(Effect.provide(Signing.privateKey(key)), onChain(10)),
   );
 
@@ -244,7 +244,7 @@ describe("Signer.signAuthorization", () => {
         const asked = { chainId: 10, address: delegate, nonce: 5 };
         assert.deepStrictEqual(seen, [asked, asked]);
         const wrong = yield* Effect.flip(sign.pipe(Effect.provide(Signer.make(device(alice)))));
-        assert.strictEqual(wrong._tag === "SignerError" && wrong.reason, "InvalidKey");
+        assert.strictEqual(wrong._tag === "SignerError" && wrong.reason._tag, "InvalidKey");
       }).pipe(onChain(10)),
   );
 

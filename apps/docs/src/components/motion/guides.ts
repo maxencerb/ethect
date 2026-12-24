@@ -1722,7 +1722,7 @@ export const guides = {
           ],
           [
             "Program",
-            'Fail with `SignerError`, reason `"InsufficientFunds"`. `cause` keeps the answer.',
+            "Fail with `SignerError`, reason `InsufficientFunds`. `cause` keeps the answer.",
             "InsufficientFunds",
           ],
         ],
@@ -1746,7 +1746,7 @@ export const guides = {
           ],
           [
             "Program",
-            'Fail with `SignerError`, reason `"RequestPending"`: tell the person to open the wallet.',
+            "Fail with `SignerError`, reason `RequestPending`: tell the person to open the wallet.",
             "RequestPending",
           ],
         ],

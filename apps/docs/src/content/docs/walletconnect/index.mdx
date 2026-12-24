@@ -164,7 +164,7 @@ What goes wrong between your app and the relay is a
 - **Type:** `(error: Signer.Error) => WalletConnect.Error["reason"] | Relay.Error["reason"] | undefined`
 
 `Connection`, `Signer` and `Tx` fail with a `SignerError`, whatever the wallet is. `reasonOf` reads the
-reason of WalletConnect or of the relay out of it: `"NoAnswer"`, `"Unreachable"`, `"ProjectId"`. It
+reason of WalletConnect or of the relay out of it: `NoAnswer`, `Unreachable`, `ProjectId`. It
 gives `undefined` for a failure of the wallet itself, or of another wallet.
 
 ```ts {6-7}
@@ -174,7 +174,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const sign = Signer.signMessage("Hello").pipe(
   Effect.tapErrorTag("SignerError", (error) =>
-    Effect.log(WalletConnect.reasonOf(error)),
+    Effect.log(WalletConnect.reasonOf(error)?._tag),
   ),
 );
 ```

@@ -435,7 +435,9 @@ describe("a call to the account that sends", () => {
       const silent = (capabilities: Signer.Sender["Service"]["capabilities"]) =>
         scripted({ capabilities, submit: taking.service.submit });
       const failing = silent(() =>
-        Effect.fail(new Signer.Error({ reason: "Disconnected", message: "The wallet is gone" })),
+        Effect.fail(
+          new Signer.Error({ reason: { _tag: "Disconnected" }, message: "The wallet is gone" }),
+        ),
       );
       const empty = node();
       yield* Tx.submit(itself).pipe(failing.provide, empty.provide);
@@ -461,7 +463,9 @@ describe("a list that is split once something was sent", () => {
         request.calls.length > 1
           ? Effect.andThen(
               asked,
-              Effect.fail(new Tx.Unsupported({ reason: "upgradeRejected", message: "No" })),
+              Effect.fail(
+                new Tx.Unsupported({ reason: { _tag: "UpgradeRejected" }, message: "No" }),
+              ),
             )
           : signer.service.submit(request),
     });

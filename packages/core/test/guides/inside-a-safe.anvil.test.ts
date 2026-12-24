@@ -274,7 +274,7 @@ anvil("guides/inside-a-safe", (it) => {
     Effect.gen(function* () {
       const { page, props } = yield* team;
       let isAway = true;
-      const away = new SafeQueue.Error({ reason: "Unavailable", message: "No answer" });
+      const away = new SafeQueue.Error({ reason: { _tag: "Unavailable" }, message: "No answer" });
       const queue = Layer.effect(SafeQueue.SafeQueue)(
         Effect.map(SafeQueue.SafeQueue, (queue) => ({
           ...queue,

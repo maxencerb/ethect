@@ -172,7 +172,7 @@ anvil("Tx.GasMargin", (it) => {
         const together = yield* Effect.flip(
           Effect.flatMap(Tx.plan([call, call]), ([step]) => Tx.submit(step!)),
         );
-        assert.strictEqual(together._tag === "TxUnsupported" && together.reason, "gas");
+        assert.strictEqual(together._tag === "TxUnsupported" && together.reason._tag, "Gas");
       }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -272,7 +272,7 @@ anvil("Tx.GasMargin", (it) => {
         Tx.send({ to: vault, value: over }, { fields: again.fields }),
       );
       assert(refused._tag === "SignerError");
-      assert.strictEqual(refused.reason, "InsufficientFunds");
+      assert.strictEqual(refused.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

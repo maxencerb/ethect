@@ -188,7 +188,7 @@ anvil("What became of a transaction of a Safe", (it) => {
         const ended = yield* Effect.flip(Tx.wait(pending));
         expect(ended).toMatchObject({
           _tag: "TxLost",
-          reason: "unknownBatch",
+          reason: { _tag: "UnknownBatch" },
           // the signer's own words say what to do with a Safe
           cause: { _tag: "SignerError", message: expect.stringContaining("It may still be mined") },
         });
@@ -269,7 +269,7 @@ anvil("What became of a transaction of a Safe", (it) => {
       const wrong = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
       expect(yield* Effect.flip(wrong.pipe(Effect.provide(safeOf(other, alice))))).toMatchObject({
         _tag: "SignerError",
-        reason: "UnknownBatch",
+        reason: { _tag: "UnknownBatch" },
       });
       const elsewhere = Safe.status({ ...pending, chainId: 1 });
       expect(yield* Effect.flip(elsewhere)).toMatchObject({
@@ -296,7 +296,9 @@ anvil("What became of a transaction of a Safe", (it) => {
         const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
         const handle = yield* Safe.propose(signed);
         lies = true;
-        expect(yield* Effect.flip(Safe.status(handle))).toMatchObject({ reason: "Mismatch" });
+        expect(yield* Effect.flip(Safe.status(handle))).toMatchObject({
+          reason: { _tag: "Mismatch" },
+        });
         yield* Tx.wait(yield* Safe.execute(signed));
         expect(yield* Safe.status(handle)).toMatchObject({ _tag: "Executed" });
       }).pipe(quickly, as(alice), Effect.provide(Lying));

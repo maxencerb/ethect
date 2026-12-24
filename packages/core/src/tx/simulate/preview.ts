@@ -198,7 +198,7 @@ export const preview: <
     Effect.catchTag("NotServed", ({ why }) =>
       Effect.fail(
         new TxUnsupported({
-          reason: "simulation",
+          reason: { _tag: "Simulation" },
           message: `The calls cannot be previewed: ${why}. \`Tx.simulate\` runs them without reading what they move`,
         }),
       ),

@@ -178,11 +178,11 @@ export const session = (request: Request): Promise<Response> =>
       },
     );
   }).pipe(
-    Effect.catchTag("SiweRefused", ({ reason, message }) =>
-      refuse(
-        401,
-        reason === "Nonce" ? "That took too long. Sign in again" : message,
-      ),
+    Effect.catchReason(
+      "SiweRefused",
+      "Nonce",
+      () => refuse(401, "That took too long. Sign in again"),
+      (_, { message }) => refuse(401, message), // every other rule
     ),
     Effect.catchTags({
       SiweMalformed: ({ message }) => refuse(400, message),
@@ -312,11 +312,11 @@ session is shown.
 | The rule | The failure |
 | --- | --- |
 | The text is a message of [EIP-4361](https://eips.ethereum.org/EIPS/eip-4361), to the letter | `SiweMalformed` |
-| It is signed for your `domain` | `SiweRefused` `"Domain"` |
-| The time is within its `expirationTime` and its `notBefore`, when it has them | `"Expired"`, `"NotYetValid"` |
-| The account it names signed it | `"Signature"` |
-| A smart wallet is on the chain your server reads | `"Chain"` |
-| Its nonce is one you gave, less than 10 minutes ago, and used for the first time | `"Nonce"` |
+| It is signed for your `domain` | `SiweRefused` `Domain` |
+| The time is within its `expirationTime` and its `notBefore`, when it has them | `Expired`, `NotYetValid` |
+| The account it names signed it | `Signature` |
+| A smart wallet is on the chain your server reads | `Chain` |
+| Its nonce is one you gave, less than 10 minutes ago, and used for the first time | `Nonce` |
 
 - **The domain comes from your settings, never from the request.** It stops a signature made for
   another site. A sender can put any domain in a request.
@@ -327,8 +327,8 @@ session is shown.
 - **The statement is plain ASCII.** An accent, a `"` or a `%` is refused before the wallet opens.
 - **The rest is yours to expect.** `uri`, `chainId`, `address` and `statement` are checked when
   you give them: see [`Siwe.verify`](/reference/siwe/verify/#expected).
-- **An honest user meets `"Nonce"`**, when they answer the wallet after 10 minutes. `session.ts` says
-  it in words for them. Do the same for `"Expired"`, if you give an `expirationTime`. The other
+- **An honest user meets `Nonce`**, when they answer the wallet after 10 minutes. `session.ts` says
+  it in words for them. Do the same for `Expired`, if you give an `expirationTime`. The other
   messages speak of an attack or of a wrong setting: they are for you.
 
 If your node or your store does not answer, the promise rejects and your framework answers 500.

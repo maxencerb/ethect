@@ -49,9 +49,12 @@ const lost = <A, E, R>(node: Node, wait: Effect.Effect<A, E, R>) =>
     assert.isAtMost(end.after, 18);
     const error = yield* Effect.flip(end.exit);
     assert.instanceOf(error, Tx.Lost);
-    assert.strictEqual(error.reason, "unknownTransaction");
+    assert.strictEqual(error.reason._tag, "UnknownTransaction");
     return error;
   });
+
+/** The reason of a loss at a nonce. */
+const at = (nonce: number) => ({ _tag: "UnknownTransaction", nonce }) as const;
 
 /** On the same node, by another transport object: the signer that sent is not known there. */
 const elsewhere = Effect.updateService(Transport.Transport, (transport) => ({ ...transport }));
@@ -81,7 +84,7 @@ describe("nobody has it: the wait ends in two minutes", () => {
         // the signer let go of it: nobody says why any more
         const second = yield* lost(node, Tx.wait(first.pending as Tx.Transactions));
         assert.isUndefined(second.cause);
-        assert.deepStrictEqual([first.nonce, second.nonce], [0, 0]);
+        assert.deepStrictEqual([first.reason, second.reason], [at(0), at(0)]);
         assert.include(second.message, "fields: { nonce: 0 }");
       }),
     ),
@@ -93,7 +96,7 @@ describe("nobody has it: the wait ends in two minutes", () => {
         const pending = yield* submit(1n, { nonce: 3 });
         node.forget();
         const error = yield* lost(node, Tx.wait(pending).pipe(elsewhere));
-        assert.deepStrictEqual([error.transaction, error.nonce], [pending.hashes[0], 3]);
+        assert.deepStrictEqual([error.transaction, error.reason], [pending.hashes[0], at(3)]);
         assert.deepStrictEqual(error.pending, pending);
       }),
     ),
@@ -113,7 +116,7 @@ describe("nobody has it: the wait ends in two minutes", () => {
         // the first one is there again, and is mined
         node.include(pending.hashes[0]!);
         const error = yield* lost(node, Tx.wait(pending).pipe(elsewhere));
-        assert.deepStrictEqual([error.transaction, error.nonce], [pending.hashes[1], 1]);
+        assert.deepStrictEqual([error.transaction, error.reason], [pending.hashes[1], at(1)]);
         assert.strictEqual(error.receipts.length, 1);
       }),
     ),
@@ -127,7 +130,7 @@ describe("nobody has it: the wait ends in two minutes", () => {
         yield* node.until(sending);
         const pending = yield* Fiber.join(sending);
         const error = yield* lost(node, Tx.wait(pending));
-        assert.strictEqual(error.nonce, 0);
+        assert.deepStrictEqual(error.reason, at(0));
         assert.deepStrictEqual((yield* submit()).nonces, [0]);
       }),
     ),

@@ -129,7 +129,7 @@ anvil("Tx.wait: a handle", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip);
       assert.instanceOf(error, Tx.Lost);
       assert.isFalse(Tx.isOutcome(error));
-      assert.deepStrictEqual([error.reason, error.receipts], ["unknownBatch", []]);
+      assert.deepStrictEqual([error.reason._tag, error.receipts], ["UnknownBatch", []]);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -139,7 +139,7 @@ anvil("Tx.wait: a handle", (it) => {
       // It never will: the wait does not ask it again.
       const error = yield* Effect.flip(Tx.wait({ ...pending, kind: "eip5792" }));
       assert.instanceOf(error, Tx.Lost);
-      assert.strictEqual(error.reason, "unknownBatch");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -183,7 +183,7 @@ anvil("Tx.wait: a handle", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip, through(other));
       assert.instanceOf(error, Tx.Lost);
       assert.isFalse(Tx.isOutcome(error));
-      assert.strictEqual(error.reason, "unknownBatch");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
       assert(error.cause?._tag === "SignerError" && error.cause.cause?._tag === "RpcError");
       assert.strictEqual(error.cause.cause.code, 5730);
       assert.include(error.message, "may still be mined");
@@ -252,8 +252,8 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       assert.instanceOf(error, Tx.Dropped);
       assert.isTrue(Tx.isOutcome(error));
       assert.deepStrictEqual(
-        [error.reason, error.transaction, error.receipts],
-        ["replaced", undefined, []],
+        [error.reason._tag, error.transaction, error.receipts],
+        ["Replaced", undefined, []],
       );
     }).pipe(quickly),
   );
@@ -267,7 +267,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Lost);
       assert.isFalse(Tx.isOutcome(error));
-      assert.strictEqual(error.reason, "unknownBatch");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
       assert.deepStrictEqual(error.receipts, [mined]);
       assert.include(error.message, "it says that the calls reverted");
       assert.include(
@@ -323,7 +323,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
         yield* Chain.mine();
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Signer.Error);
-        assert.strictEqual(error.reason, "Unknown");
+        assert.strictEqual(error.reason._tag, "Unknown");
         assert.include(error.message, "0xb47c");
         assert.strictEqual(asked, 5);
       }).pipe(quickly),
@@ -359,7 +359,10 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
   it.effect("is asked again at the next head when it cannot say: twice, then it answers", () =>
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
-      const unreadable = new Signer.Error({ reason: "Unknown", message: "It does not read" });
+      const unreadable = new Signer.Error({
+        reason: { _tag: "Unknown" },
+        message: "It does not read",
+      });
       let asked = 0;
       const signer = scripted({
         status: () =>
@@ -427,7 +430,10 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
 
   it.effect("its failure to say, three times and for a minute, is the failure of the wait", () =>
     Effect.gen(function* () {
-      const down = new Signer.Error({ reason: "Disconnected", message: "The wallet is gone" });
+      const down = new Signer.Error({
+        reason: { _tag: "Disconnected" },
+        message: "The wallet is gone",
+      });
       let asked = 0;
       const signer = scripted({ status: () => Effect.suspend(() => (asked++, Effect.fail(down))) });
       const clock = aheadOfTime();
@@ -450,7 +456,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
   it.effect("the three failures are in a row: a status in between starts them over", () =>
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
-      const down = new Signer.Error({ reason: "Unknown", message: "No answer" });
+      const down = new Signer.Error({ reason: { _tag: "Unknown" }, message: "No answer" });
       const answers = ["fail", "fail", "pending", "fail", "fail", "included"];
       let asked = 0;
       const signer = scripted({
@@ -481,16 +487,17 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
 
   it.effect("a wallet that does not know the batch fails the wait at once", () =>
     Effect.gen(function* () {
-      const unknown = new Signer.Error({ reason: "UnknownBatch", message: "Not mine" });
+      const unknown = new Signer.Error({ reason: { _tag: "UnknownBatch" }, message: "Not mine" });
       let asked = 0;
       const signer = scripted({
         status: () => Effect.suspend(() => (asked++, Effect.fail(unknown))),
       });
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.cause], ["unknownBatch", unknown]);
+      assert.strictEqual(error.cause, unknown);
       // what is not known is absent
-      assert.isFalse("transaction" in error || "replacedBy" in error || "sameCalls" in error);
+      assert.deepStrictEqual(error.reason, { _tag: "UnknownBatch" });
+      assert.isFalse("transaction" in error);
       assert.strictEqual(asked, 1);
     }).pipe(quickly),
   );
@@ -585,8 +592,8 @@ anvil("Tx.wait: a transaction of a handle that lost its nonce", (it) => {
       assert.instanceOf(error, Tx.Lost);
       assert.isFalse(Tx.isOutcome(error));
       assert.deepStrictEqual(
-        [error.reason, error.transaction, error.replacedBy],
-        ["nonceTaken", first, taker],
+        [error.reason, error.transaction],
+        [{ _tag: "NonceTaken", replacedBy: taker, sameCalls: false }, first],
       );
     }),
   );

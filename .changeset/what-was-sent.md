@@ -21,9 +21,9 @@ A failed send or wait says whether to sign again, to wait, or to look in the wal
 | What happened | It was |
 | --- | --- |
 | the node stops answering after the send | `TransportError`, `RpcError` or `SignerError` |
-| the wallet did not clearly refuse to send | `SignerError` `"Unknown"` or `"Disconnected"` |
+| the wallet did not clearly refuse to send | `SignerError` `Unknown` or `Disconnected` |
 | the node does not know the hash, or cannot say what took the nonce | `TxDropped` |
-| the wallet does not know the batch, or gave up on it | `SignerError` `"UnknownBatch"` or `"Unknown"`, or `TxDropped` |
+| the wallet does not know the batch, or gave up on it | `SignerError` `UnknownBatch` or `Unknown`, or `TxDropped` |
 
 ```ts
 // before
@@ -52,11 +52,11 @@ new Tx.Partial({ sent, failedAt: 1, message });
 new Tx.Dropped({ transaction, replacedBy, receipts: [] });
 // after
 new Tx.Partial({ sent, failedAt: 1, receipts: [], cause: error });
-new Tx.Dropped({ transaction, replacedBy, receipts: [], reason: "replaced" }); // or "cancelled"
+new Tx.Dropped({ transaction, replacedBy, receipts: [], reason: { _tag: "Replaced" } }); // or Cancelled
 ```
 
 **Breaking: the same call sent again with other fees is the same call.** `Tx.wait` of the first transaction gives the receipt of the second. It failed with `TxDropped`, and `replacedBy` had the hash.
 
-**Breaking: a list goes one by one for three reasons alone:** `TxUnsupported` `"atomic"`, `"upgradeRejected"` and `"gas"`. Any other refusal ends the send and nothing goes out, where a list could go out by half.
+**Breaking: a list goes one by one for three reasons alone:** `TxUnsupported` `Atomic`, `UpgradeRejected` and `Gas`. Any other refusal ends the send and nothing goes out, where a list could go out by half.
 
 **A wait takes longer to give up.** It ends once every transaction is over or lost, and not at the first failure. What a key sent is lost after two minutes in which no node has it.

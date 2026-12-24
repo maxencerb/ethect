@@ -14,8 +14,9 @@
  * address is written. Reading takes an address in any case: what was stored lowercase
  * before still reads.
  */
-import { Option, Predicate, Schema, SchemaTransformation } from "effect";
+import { Option, Schema, SchemaTransformation } from "effect";
 import { Count, textOf } from "../internal/json.ts";
+import { absent } from "../internal/schema.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -23,21 +24,6 @@ import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type { Pending, pendingSchema } from "./Tx.ts";
-
-/**
- * A key that may be absent. A key set to `undefined` is an absent key both ways: a program
- * may write one in a pending, and data may hold one. Neither side is ever given one.
- */
-const absent = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(Schema.UndefinedOr(Schema.toEncoded(schema))).pipe(
-    Schema.decodeTo(
-      Schema.optionalKey(Schema.UndefinedOr(schema)),
-      SchemaTransformation.transformOptional<S["Encoded"] | undefined, S["Encoded"] | undefined>({
-        decode: Option.filter(Predicate.isNotUndefined),
-        encode: Option.filter(Predicate.isNotUndefined),
-      }),
-    ),
-  );
 
 /** What one transaction went out with. What its signer did not say is absent. */
 const Fields = Schema.Struct({

@@ -185,7 +185,9 @@ describe("Connection.reconnect: a wallet that hosts the page", () => {
       const failing = [
         host(scripted({ eth_accounts: refuses(-32603) })),
         host(known(), {
-          provider: Effect.fail(new Signer.Error({ reason: "Unknown", message: "No parent" })),
+          provider: Effect.fail(
+            new Signer.Error({ reason: { _tag: "Unknown" }, message: "No parent" }),
+          ),
         }),
         host(known(), { provider: Effect.die("a broken source") }),
         host(known(), { provider: Effect.never }),

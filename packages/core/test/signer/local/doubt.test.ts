@@ -119,7 +119,10 @@ describe("the answer to a transaction is lost", () => {
         yield* node.until(sending);
         const lost = yield* Fiber.join(sending);
         assert.instanceOf(lost, Tx.Lost);
-        assert.deepStrictEqual([lost.reason, lost.cause], ["unanswered", MockPool.unreachable]);
+        assert.deepStrictEqual(
+          [lost.reason._tag, lost.cause],
+          ["Unanswered", MockPool.unreachable],
+        );
         assert.deepStrictEqual(lost.receipts, []);
         const hash = keccak256(node.sends[0]!);
         assert.strictEqual(
@@ -153,11 +156,10 @@ describe("the answer to a transaction is lost", () => {
         yield* node.until(sending, 6);
         const lost = yield* Fiber.join(sending);
         assert.instanceOf(lost, Tx.Lost);
-        assert.strictEqual(lost.reason, "unknownTransaction");
+        assert.deepStrictEqual(lost.reason, { _tag: "UnknownTransaction", nonce: 0 });
         assert.strictEqual(lost.transaction, keccak256(node.sends[0]!));
         assert.instanceOf(lost.cause, RpcError.RpcError);
         assert.include(lost.message, "refuses it: insufficient funds");
-        assert.strictEqual(lost.nonce, 0);
         assert.include(lost.message, "send it at its nonce: fields: { nonce: 0 }");
         assert.deepStrictEqual(lost.pending?._tag, "Transactions");
         assert.strictEqual(distinct(node.sends).length, 1);
@@ -209,7 +211,7 @@ describe("the node refuses what it lost", () => {
         const second = yield* over(node, submit);
         assert(second._tag === "Failure");
         assert(second.failure._tag === "SignerError");
-        assert.strictEqual(second.failure.reason, "FeeTooLow");
+        assert.strictEqual(second.failure.reason._tag, "FeeTooLow");
         assert.instanceOf(second.failure.cause, RpcError.RpcError);
         assert.include(second.failure.message, `The node lost ${first.success.hashes[0]}`);
         assert.strictEqual(distinct(node.sends).length, length);

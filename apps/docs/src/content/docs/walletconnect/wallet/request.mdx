@@ -197,11 +197,11 @@ Effect, so a program can `yield*` it.
 | The signer | The app is told |
 | --- | --- |
 | `Signer.Rejected` | `4001` |
-| `Tx.Unsupported`: `"atomic"`, `"upgradeRejected"`, `"capability"` | `5760`, `5750`, `5700` |
+| `Tx.Unsupported`: `Atomic`, `UpgradeRejected`, `Capability` | `5760`, `5750`, `5700` |
 | `Tx.Unsupported`, any other reason | `4200` |
 | found that a call would revert | `3`, with the revert data, as a node says it |
-| `Signer.Error`: `"InsufficientFunds"`, `"GasTooLow"`, `"FeeTooLow"`, `"ReplacementUnderpriced"` | `-32000`, and which of the four, in the words of a node |
-| `Signer.Error`: `"Unauthorized"`, `"UnknownChain"`, `"ChainMismatch"` | `4100`, `4901`, `4901` |
+| `Signer.Error`: `InsufficientFunds`, `GasTooLow`, `FeeTooLow`, `ReplacementUnderpriced` | `-32000`, and which of the four, in the words of a node |
+| `Signer.Error`: `Unauthorized`, `UnknownChain`, `ChainMismatch` | `4100`, `4901`, `4901` |
 | any other failure | `-32603`, with `{ sent: false }` as its `data` |
 | [`Tx.Lost`](/reference/tx/failures/) | `-32603`: "It may have been sent: look in the wallet before you ask again" |
 

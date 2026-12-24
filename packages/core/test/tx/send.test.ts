@@ -78,13 +78,13 @@ const failing = (...args: Parameters<typeof sending>) =>
     return { error: ended.failure, ...more };
   });
 
-const unsupported = (reason: Tx.Unsupported["reason"]) =>
-  new Tx.Unsupported({ reason, message: `refused: ${reason}` });
+const unsupported = (reason: Tx.Unsupported["reason"]["_tag"]) =>
+  new Tx.Unsupported({ reason: { _tag: reason }, message: `refused: ${reason}` });
 
 describe("Tx.send: which refusals send the calls one by one", () => {
   const batching = { atomic: "supported" as never };
 
-  for (const reason of ["atomic", "upgradeRejected", "gas"] as const) {
+  for (const reason of ["Atomic", "UpgradeRejected", "Gas"] as const) {
     it.effect(`"${reason}": they cannot go together`, () =>
       Effect.gen(function* () {
         const { ended, signed } = yield* sending({
@@ -101,7 +101,7 @@ describe("Tx.send: which refusals send the calls one by one", () => {
     );
   }
 
-  for (const reason of ["capability", "signing", "simulation"] as const) {
+  for (const reason of ["Capability", "Signing", "Simulation"] as const) {
     it.effect(`"${reason}" ends it: each call alone would be refused too, half way`, () =>
       Effect.gen(function* () {
         const refused = unsupported(reason);
@@ -117,7 +117,7 @@ describe("Tx.send: which refusals send the calls one by one", () => {
       const rejected = new Signer.Rejected({ message: "No" });
       const first = yield* failing({ capabilities: batching, together: rejected });
       assert.strictEqual(first.error, rejected);
-      const refused = unsupported("atomic");
+      const refused = unsupported("Atomic");
       const second = yield* failing(
         { capabilities: batching, together: refused },
         { batch: "atomic" },
@@ -129,7 +129,7 @@ describe("Tx.send: which refusals send the calls one by one", () => {
 
   it.effect("one that stops after the split says what went out", () =>
     Effect.gen(function* () {
-      const refused = unsupported("atomic");
+      const refused = unsupported("Atomic");
       const { error, signed } = yield* failing({
         capabilities: batching,
         together: refused,
@@ -145,8 +145,8 @@ describe("Tx.send: which refusals send the calls one by one", () => {
 describe("Tx.send: a list that is stopped half way", () => {
   const causes = [
     new Signer.Rejected({ message: "The user refused to send the transaction" }),
-    new Signer.Error({ reason: "InsufficientFunds", message: "The account cannot pay" }),
-    unsupported("signing"),
+    new Signer.Error({ reason: { _tag: "InsufficientFunds" }, message: "The account cannot pay" }),
+    unsupported("Signing"),
     MockPool.refusal("rate limited"),
     new TransportError.TransportError({ reason: { _tag: "Unreachable" }, message: "No node" }),
   ];
@@ -201,9 +201,15 @@ describe("Tx.send: a list that is stopped half way", () => {
 
   it.effect("by a wallet that did not say: lost, with the receipts of the others", () =>
     Effect.gen(function* () {
-      const cause = new Signer.Error({ reason: "Unknown", message: "Internal JSON-RPC error." });
+      const cause = new Signer.Error({
+        reason: { _tag: "Unknown" },
+        message: "Internal JSON-RPC error.",
+      });
       const { error } = yield* failing({
-        refuses: { at: 2, with: new Tx.Lost({ reason: "unanswered", receipts: [], cause }) },
+        refuses: {
+          at: 2,
+          with: new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [], cause }),
+        },
       });
       assert.instanceOf(error, Tx.Lost);
       assert.strictEqual(error.cause, cause);
@@ -218,7 +224,10 @@ describe("Tx.send: a list that is stopped half way", () => {
   it.effect("by a wallet that cannot say where its batch stands: lost, with the batch", () =>
     Effect.gen(function* () {
       const node = MockPool.make();
-      const cause = new Signer.Error({ reason: "Disconnected", message: "The wallet is locked" });
+      const cause = new Signer.Error({
+        reason: { _tag: "Disconnected" },
+        message: "The wallet is locked",
+      });
       const handle = {
         _tag: "Handle",
         kind: "eip5792",
@@ -238,7 +247,7 @@ describe("Tx.send: a list that is stopped half way", () => {
       yield* node.until(fiber);
       const error = yield* Fiber.join(fiber);
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.cause], ["unanswered", cause]);
+      assert.deepStrictEqual([error.reason._tag, error.cause], ["Unanswered", cause]);
       assert.deepStrictEqual(error.pending, handle);
     }),
   );

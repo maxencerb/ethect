@@ -120,7 +120,7 @@ there is a refund, and the 250,000 are for making them. That is more than any ca
 
 - **Nothing the queue says is taken as true.** Each transaction is
   [hashed again](/reference/safe/sign/#behavior). When one is not what its hash says, `Safe.waiting`
-  gives none of them, and fails with `"Mismatch"`.
+  gives none of them, and fails with `Mismatch`.
 - **A signature that is not of an owner is left out**, whoever put it there. So is one of a former
   owner.
 - **What was executed or replaced is left out.** The nonce of the Safe says it, on the node.
@@ -136,8 +136,8 @@ there is a refund, and the 250,000 are for making them. That is more than any ca
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeError` | `"Mismatch"` | the queue gave another transaction than the hash it names |
-| `SafeError` | `"NotASafe"` | no Safe at this address |
+| `SafeError` | `Mismatch` | the queue gave another transaction than the hash it names |
+| `SafeError` | `NotASafe` | no Safe at this address |
 | `SafeQueueError` | | the queue failed: see [its reasons](/reference/safe/queue/#failures) |
 
 ## Under the hood

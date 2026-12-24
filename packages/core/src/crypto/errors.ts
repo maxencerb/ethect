@@ -33,11 +33,14 @@ export class RlpError extends Data.TaggedError("RlpError")<{
 /** A transaction that cannot be serialised, or bytes that are none. */
 export class TransactionError extends Data.TaggedError("TransactionError")<{
   /**
-   * - `"UnsupportedType"`: a type this library does not know
-   * - `"InvalidField"`: a field its type does not have, lacks, or cannot hold
-   * - `"InvalidBytes"`: bytes that are cut, or not written as a transaction is
+   * - `UnsupportedType`: a type this library does not know
+   * - `InvalidField`: a field its type does not have, lacks, or cannot hold
+   * - `InvalidBytes`: bytes that are cut, or not written as a transaction is
    */
-  readonly reason: "UnsupportedType" | "InvalidField" | "InvalidBytes";
+  readonly reason:
+    | { readonly _tag: "UnsupportedType" }
+    | { readonly _tag: "InvalidField" }
+    | { readonly _tag: "InvalidBytes" };
   /** Names the type or the field. */
   readonly message: string;
 }> {}

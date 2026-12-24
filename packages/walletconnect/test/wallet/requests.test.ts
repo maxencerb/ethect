@@ -45,7 +45,7 @@ const cut = () => {
       publish: (message) =>
         Effect.suspend(() =>
           line.away
-            ? Effect.fail(new RelayError({ reason: "Unreachable", message: "away" }))
+            ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
             : relay.publish(message),
         ),
     }),
@@ -749,7 +749,7 @@ describe("a fault of the wallet", () => {
         ...relay,
         publish: (message) =>
           message.message.length > 10_000
-            ? Effect.fail(new RelayError({ reason: "TooLong", message: "too long" }))
+            ? Effect.fail(new RelayError({ reason: { _tag: "TooLong" }, message: "too long" }))
             : relay.publish(message),
       }));
       const asking = yield* app.ask("personal_sign", sign);

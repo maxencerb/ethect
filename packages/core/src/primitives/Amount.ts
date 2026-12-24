@@ -50,26 +50,26 @@ const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;
 export const parseResult = (text: string, decimals: number): Result.Result<bigint, AmountError> => {
   const refused = (reason: AmountError["reason"], message: string) =>
     Result.fail(new AmountError({ reason, value: text, message }));
-  if (!isDecimals(decimals)) return refused("InvalidDecimals", noDecimals(decimals));
+  if (!isDecimals(decimals)) return refused({ _tag: "InvalidDecimals" }, noDecimals(decimals));
   const trimmed = text.trim();
-  if (trimmed === "") return refused("Empty", "Expected an amount, got no text");
+  if (trimmed === "") return refused({ _tag: "Empty" }, "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
   if (whole === "" && written === "") {
     return refused(
-      "NotANumber",
+      { _tag: "NotANumber" },
       `Expected an amount such as 1250.5, got ${typed(trimmed, QUOTED)}`,
     );
   }
   if (sign === "-")
     return refused(
-      "Negative",
+      { _tag: "Negative" },
       `Expected an amount with no minus sign, got ${typed(trimmed, QUOTED)}`,
     );
   // zeros at the end take no place: 1.50 is an amount of a token of one decimal
   const fraction = trimmedEnd(written);
   return fraction.length > decimals
     ? refused(
-        "TooManyDecimals",
+        { _tag: "TooManyDecimals" },
         `Expected ${decimals} ${decimals === 1 ? "decimal" : "decimals"} at most, got ${typed(trimmed, QUOTED)}`,
       )
     : Result.succeed(BigInt(`${whole}${fraction.padEnd(decimals, "0")}`));

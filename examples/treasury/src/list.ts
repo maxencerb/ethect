@@ -85,11 +85,11 @@ const amountOf = (typed: string, chosen: Token): Pick<Line, "token" | "amount" |
     onFailure: ({ reason }) => ({
       token,
       problem:
-        reason === "TooManyDecimals"
+        reason._tag === "TooManyDecimals"
           ? `${token.symbol} has ${token.decimals} decimals at most`
-          : reason === "Empty"
+          : reason._tag === "Empty"
             ? "The amount is missing"
-            : reason === "Negative"
+            : reason._tag === "Negative"
               ? "An amount cannot be negative"
               : `“${typed}” is no amount. Write 1250.5, with no comma`,
     }),

@@ -179,12 +179,12 @@ describe("Signer.wallet: capabilities", () => {
       const signer = yield* over(provider);
       const failed = Effect.flip(signer.capabilities(alice, 1));
       const error = yield* failed;
-      assert.strictEqual(error.reason, "Unauthorized");
+      assert.strictEqual(error.reason._tag, "Unauthorized");
       assert.strictEqual(error.message, "The wallet could not say what it can do on chain 1: no");
       code = 4900;
-      assert.strictEqual((yield* failed).reason, "Disconnected");
+      assert.strictEqual((yield* failed).reason._tag, "Disconnected");
       code = 4901;
-      assert.strictEqual((yield* failed).reason, "Disconnected");
+      assert.strictEqual((yield* failed).reason._tag, "Disconnected");
       code = undefined;
       assert.strictEqual((yield* signer.capabilities(alice, 1)).atomic, "supported");
       assert.strictEqual(asked(provider).length, 4);

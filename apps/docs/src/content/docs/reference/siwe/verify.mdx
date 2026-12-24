@@ -37,15 +37,18 @@ Build `Server` once, for the life of the server: the nonces are kept in it. The
 
 Every refusal is a `SiweRefused` with the rule as its `reason`.
 
-```ts {6-10}
+```ts {6-13}
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
 const outcome = (signed: Siwe.Signed) =>
   Siwe.verify(signed, { domain: "app.example.com" }).pipe(
     Effect.map(({ address }) => `Signed in as ${address}`),
-    Effect.catchTag("SiweRefused", ({ reason, message }) =>
-      Effect.succeed(reason === "Nonce" ? "Sign in again" : message),
+    Effect.catchReason(
+      "SiweRefused",
+      "Nonce",
+      () => Effect.succeed("Sign in again"),
+      (_, { message }) => Effect.succeed(message),
     ),
     Effect.catchTag("SiweMalformed", ({ message }) => Effect.succeed(message)),
   );
@@ -140,7 +143,7 @@ made for another site.
 - **The signature of a key costs no request.** It is read in your program, on whatever chain the
   message names.
 - **A contract account is asked on its own chain.** Deployed (ERC-1271) or not yet (ERC-6492).
-  When the transport is on another chain than the message, it is refused with `"Chain"`. See
+  When the transport is on another chain than the message, it is refused with `Chain`. See
   [accounts that are contracts](/guides/sign-in/#accounts-that-are-contracts).
 - **`issuedAt` is not checked.** It is the clock of the user's device. How long a sign-in may
   take is the [lifetime of the nonce](/reference/siwe/nonces/#optionslifetime-optional).
@@ -165,12 +168,12 @@ it.
 
 | `reason` | When |
 | --- | --- |
-| `"Domain"`, `"Scheme"`, `"Uri"`, `"Address"`, `"Statement"` | the message has another one than expected |
-| `"Chain"` | it is for another chain than `chainId`. Or no key signed it, and your node is on another chain than the message, so a contract cannot be asked |
-| `"NotYetValid"` | the time is before its `notBefore` |
-| `"Expired"` | the time is at its `expirationTime`, or past it |
-| `"Signature"` | the account did not sign this text |
-| `"Nonce"` | the nonce was used already, is too old, or was never given |
+| `Domain`, `Scheme`, `Uri`, `Address`, `Statement` | the message has another one than expected |
+| `Chain` | it is for another chain than `chainId`. Or no key signed it, and your node is on another chain than the message, so a contract cannot be asked |
+| `NotYetValid` | the time is before its `notBefore` |
+| `Expired` | the time is at its `expirationTime`, or past it |
+| `Signature` | the account did not sign this text |
+| `Nonce` | the nonce was used already, is too old, or was never given |
 
 ## Errors
 

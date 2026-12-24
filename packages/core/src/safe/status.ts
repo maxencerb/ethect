@@ -44,7 +44,7 @@ const followed = (given: Tx.Pending | Safe.Transaction): Effect.Effect<Followed,
     onNone: () =>
       Effect.fail(
         new SafeError({
-          reason: "Unreadable",
+          reason: { _tag: "Unreadable" },
           message:
             "This was not submitted with Safe.signer, nor given by Safe.propose: in a page opened in Safe{Wallet}, ask SafeApp.status",
         }),
@@ -91,7 +91,7 @@ const looked: (
     [standing(safe), outcome(of), Effect.result(queue.get({ ...of }))],
     { concurrency: "unbounded" },
   );
-  const isAbsent = Result.isFailure(queued) && queued.failure.reason === "NotFound";
+  const isAbsent = Result.isFailure(queued) && queued.failure.reason._tag === "NotFound";
   // left to the owners, and nobody has it
   const isMissing = isAbsent && transaction === undefined && execution === undefined;
   const found = first._tag === "Open" && isMissing ? yield* outcome(of) : first;
@@ -157,7 +157,7 @@ const again = (
 const passes = (error: Failure): boolean =>
   error._tag === "TransportError" ||
   (error._tag === "SafeQueueError" &&
-    (error.reason === "Unavailable" || error.reason === "RateLimited"));
+    (error.reason._tag === "Unavailable" || error.reason._tag === "RateLimited"));
 
 /** Where a transaction stands, now and each time it changes, until nothing can happen to it. */
 export const changes = (

@@ -26,7 +26,7 @@ export const write = ({ topic, key, expiry }: Pairing): string =>
   `wc:${topic}@2?expiryTimestamp=${expiry}&relay-protocol=irn&symKey=${bytesToHex(Redacted.value(key))}`;
 
 const invalid = (message: string) =>
-  Result.fail(new WalletConnectError({ reason: "InvalidUri", message }));
+  Result.fail(new WalletConnectError({ reason: { _tag: "InvalidUri" }, message }));
 
 /**
  * Reads a code at a time given in seconds. The text itself is in no failure: it holds a key.

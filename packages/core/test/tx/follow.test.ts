@@ -449,8 +449,8 @@ describe("Tx.wait: a nonce that is taken, and no receipt", () => {
         assert.instanceOf(error, Tx.Lost);
         assert.isFalse(Tx.isOutcome(error));
         assert.deepStrictEqual(
-          [error.reason, error.transaction, error.replacedBy, error.cause],
-          ["nonceTaken", A, undefined, undefined],
+          [error.reason, error.transaction, error.cause],
+          [{ _tag: "NonceTaken" }, A, undefined],
         );
       }).pipe(node.provide);
     }),
@@ -538,7 +538,7 @@ describe("Tx.wait: a transaction of a type with no name", () => {
         yield* TestClock.adjust("1 second");
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", A]);
+        assert.deepStrictEqual([error.reason._tag, error.transaction], ["UnknownTransaction", A]);
       }).pipe(node.provide);
     }),
   );
@@ -690,7 +690,9 @@ describe("Tx.wait: a transaction of a type with no name", () => {
         yield* tenSecondsLater(node, () => waiting.pollUnsafe() !== undefined);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert(error._tag === "TxDropped" || error._tag === "TxLost");
-        return [error._tag, error.reason, error.replacedBy];
+        return error._tag === "TxDropped"
+          ? [error._tag, error.reason, error.replacedBy]
+          : [error._tag, error.reason];
       }).pipe(node.provide);
     });
 
@@ -698,8 +700,7 @@ describe("Tx.wait: a transaction of a type with no name", () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* taken((block) => [strange(B, calls, block)]), [
         "TxLost",
-        "nonceTaken",
-        B,
+        { _tag: "NonceTaken", replacedBy: B },
       ]);
     }),
   );
@@ -715,7 +716,10 @@ describe("Tx.wait: a transaction of a type with no name", () => {
       const inBlock = (block: MockChain.WireBlock) => [
         second === undefined ? transaction(B, 5, block) : strange(B, [], block, second),
       ];
-      assert.deepStrictEqual(yield* taken(inBlock, first), ["TxLost", "nonceTaken", B]);
+      assert.deepStrictEqual(yield* taken(inBlock, first), [
+        "TxLost",
+        { _tag: "NonceTaken", replacedBy: B },
+      ]);
     }),
   );
 
@@ -727,12 +731,12 @@ describe("Tx.wait: a transaction of a type with no name", () => {
           strange(B, calls, block),
           { ...transaction(C, 5, block), value: "0x2" },
         ]),
-        ["TxDropped", "replaced", C],
+        ["TxDropped", { _tag: "Replaced" }, C],
       );
       // two that cannot be told apart: neither is named
       assert.deepStrictEqual(
         yield* taken((block) => [strange(B, calls, block), strange(C, calls, block)]),
-        ["TxLost", "nonceTaken", undefined],
+        ["TxLost", { _tag: "NonceTaken" }],
       );
     }),
   );
@@ -782,7 +786,7 @@ describe("Tx.wait: a hash the node has never heard of", () => {
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
         assert.isFalse(Tx.isOutcome(error));
-        assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", A]);
+        assert.deepStrictEqual([error.reason._tag, error.transaction], ["UnknownTransaction", A]);
       }).pipe(node.provide);
     }),
   );
@@ -839,7 +843,7 @@ describe("Tx.wait: a hash the node has never heard of", () => {
         yield* nextHead(node, () => waiting.pollUnsafe() !== undefined);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", A]);
+        assert.deepStrictEqual([error.reason._tag, error.transaction], ["UnknownTransaction", A]);
       }).pipe(node.provide);
     }),
   );
@@ -890,7 +894,7 @@ describe("Tx.wait: a hash the node has never heard of", () => {
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
         // its signer is not here to say the nonce: the pending does
-        assert.deepStrictEqual([error.reason, error.nonce], ["unknownTransaction", 5]);
+        assert.deepStrictEqual(error.reason, { _tag: "UnknownTransaction", nonce: 5 });
       }).pipe(node.provide);
     }),
   );
@@ -1126,7 +1130,7 @@ describe("Tx.wait: the heads stop", () => {
         }
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.strictEqual(error.reason, "nonceTaken");
+        assert.strictEqual(error.reason._tag, "NonceTaken");
       }).pipe(node.provide);
     }),
   );
@@ -1287,15 +1291,18 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
   );
 
   it.effect.each([
-    ["another call", { value: "0x2" }, "replaced"],
-    ["other data", { input: "0x01" }, "replaced"],
-    ["nothing, to the account itself", { to: alice, value: "0x0" }, "cancelled"],
+    ["another call", { value: "0x2" }, "Replaced"],
+    ["other data", { input: "0x01" }, "Replaced"],
+    ["nothing, to the account itself", { to: alice, value: "0x0" }, "Cancelled"],
   ] as const)("by %s: dropped, and named", ([, taker, reason]) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(ended(takenAt(200, 300, taker)));
       assert.instanceOf(error, Tx.Dropped);
       assert.isTrue(Tx.isOutcome(error));
-      assert.deepStrictEqual([error.reason, error.transaction, error.replacedBy], [reason, A, B]);
+      assert.deepStrictEqual(
+        [error.reason._tag, error.transaction, error.replacedBy],
+        [reason, A, B],
+      );
     }),
   );
 
@@ -1304,7 +1311,7 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
       const { contents: _, ...before } = kept;
       const error = yield* Effect.flip(ended(takenAt(200, 300), before));
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason, error.replacedBy], ["nonceTaken", B]);
+      assert.deepStrictEqual(error.reason, { _tag: "NonceTaken", replacedBy: B });
     }),
   );
 
@@ -1318,7 +1325,7 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
         assert.instanceOf(error, Tx.Lost);
         assert.strictEqual(error.cause, node.state.refusal);
         // what is not known is absent
-        assert.isFalse("replacedBy" in error);
+        assert.deepStrictEqual(error.reason, { _tag: "NonceTaken" });
         assert.include(error.message, "missing trie node");
         assert.include(error.message, "look in the wallet");
       }),
@@ -1483,7 +1490,7 @@ describe("Tx.wait: over, when a chain proves it", () => {
         yield* nextHead(node, () => waiting.pollUnsafe() !== undefined);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Dropped);
-        assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", B]);
+        assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", B]);
         // that of what took the nonce is no receipt of what was sent
         assert.deepStrictEqual(error.receipts, []);
         assert.strictEqual(Number(node.chain.wireAt().number) - at + 1, 5);
@@ -1592,7 +1599,7 @@ describe("Tx.wait: over, when a chain proves it", () => {
         yield* untilOver(node, waiting);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason, error.transaction], ["unknownTransaction", A]);
+        assert.deepStrictEqual([error.reason._tag, error.transaction], ["UnknownTransaction", A]);
       }).pipe(node.provide);
     }),
   );
@@ -1611,7 +1618,7 @@ describe("Tx.wait: over, when a chain proves it", () => {
           yield* untilOver(node, waiting);
           const error = yield* Effect.flip(Fiber.join(waiting));
           assert.instanceOf(error, Tx.Dropped);
-          assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", B]);
+          assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", B]);
         }).pipe(node.provide);
       }),
   );
@@ -1700,7 +1707,7 @@ describe("Tx.wait: over, when a chain proves it", () => {
         yield* untilOver(node, waiting);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Dropped);
-        assert.deepStrictEqual([error.reason, error.replacedBy], ["replaced", B]);
+        assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", B]);
       }).pipe(node.provide);
     }),
   );
@@ -2071,7 +2078,11 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
           yield* untilOver(node, waiting);
           const error = yield* Effect.flip(Fiber.join(waiting));
           assert.instanceOf(error, Tx.Lost);
-          assert.strictEqual(error.nonce, sent.get(A));
+          const nonce = sent.get(A);
+          assert.deepStrictEqual(error.reason, {
+            _tag: "UnknownTransaction",
+            ...(nonce !== undefined && { nonce }),
+          });
           assert.strictEqual(error.message.includes("fields: { nonce: 5 }"), sent.has(A));
           assert.strictEqual(error.message.includes("look in the wallet"), !sent.has(A));
         }).pipe(node.provide);
@@ -2097,7 +2108,7 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
         yield* untilOver(node, waiting);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason, error.nonce], ["unknownTransaction", 5]);
+        assert.deepStrictEqual(error.reason, { _tag: "UnknownTransaction", nonce: 5 });
         assert.deepStrictEqual(signer.told, [
           [A, "lost", 5],
           [B, "lost", 5],
@@ -2141,7 +2152,7 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
         yield* untilOver(node, waiting);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason, error.nonce], ["nonceTaken", undefined]);
+        assert.deepStrictEqual(error.reason, { _tag: "NonceTaken" });
       }).pipe(node.provide);
     }),
   );
@@ -2276,7 +2287,7 @@ describe("Tx.wait: a signer that names several transactions, and one is gone", (
         if (ended._tag === "Success") return { asked, paid: receipts(ended.success) };
         const error = ended.failure;
         assert(error._tag === "TxLost" || error._tag === "TxDropped");
-        return { asked, failed: [error._tag, error.reason, receipts(error.receipts)] };
+        return { asked, failed: [error._tag, error.reason._tag, receipts(error.receipts)] };
       }).pipe(node.provide);
     });
 
@@ -2291,7 +2302,7 @@ describe("Tx.wait: a signer that names several transactions, and one is gone", (
   it.effect("it goes on naming the same ones: lost, with the receipt of the other", () =>
     Effect.gen(function* () {
       const { asked, failed } = yield* ending(() => Effect.succeed(included));
-      assert.deepStrictEqual(failed, ["TxLost", "unknownTransaction", [X]]);
+      assert.deepStrictEqual(failed, ["TxLost", "UnknownTransaction", [X]]);
       assert.isAtLeast(asked, 4);
     }),
   );
@@ -2299,15 +2310,18 @@ describe("Tx.wait: a signer that names several transactions, and one is gone", (
   it.effect("it has proved that the calls will not be made: the receipt that was read stays", () =>
     Effect.gen(function* () {
       const { failed } = yield* ending(() => Effect.succeed({ _tag: "dropped" }));
-      assert.deepStrictEqual(failed, ["TxDropped", "replaced", [X]]);
+      assert.deepStrictEqual(failed, ["TxDropped", "Replaced", [X]]);
     }),
   );
 
   it.effect("it forgot the batch: lost, with the receipt that was read", () =>
     Effect.gen(function* () {
-      const forgot = new Signer.Error({ reason: "UnknownBatch", message: "No such batch" });
+      const forgot = new Signer.Error({
+        reason: { _tag: "UnknownBatch" },
+        message: "No such batch",
+      });
       const { failed } = yield* ending(() => Effect.fail(forgot));
-      assert.deepStrictEqual(failed, ["TxLost", "unknownBatch", [X]]);
+      assert.deepStrictEqual(failed, ["TxLost", "UnknownBatch", [X]]);
     }),
   );
 });
@@ -2327,7 +2341,9 @@ describe("Tx.send: one signature after the other", () => {
               : { _tag: "Handle", kind: "eip5792", id: "0x1", ...sent },
           ),
         status: () =>
-          Effect.fail(new Signer.Error({ reason: "UnknownBatch", message: "No such batch" })),
+          Effect.fail(
+            new Signer.Error({ reason: { _tag: "UnknownBatch" }, message: "No such batch" }),
+          ),
       });
       const calls = [
         { to: bob, value: 1n },

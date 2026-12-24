@@ -35,12 +35,16 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
   /**
    * What is wrong with it:
    *
-   * - `"Length"`: there are more or fewer than 40 characters after `0x`
-   * - `"Characters"`: it does not start with `0x`, or a character after that is no hex digit
-   * - `"Checksum"`: its capital letters are not those of its checksum: one character is mistyped
-   * - `"Nonce"`: of {@link fromCreate} alone. The nonce is no whole number from 0
+   * - `Length`: there are more or fewer than 40 characters after `0x`
+   * - `Characters`: it does not start with `0x`, or a character after that is no hex digit
+   * - `Checksum`: its capital letters are not those of its checksum: one character is mistyped
+   * - `Nonce`: of {@link fromCreate} alone. The nonce is no whole number from 0
    */
-  readonly reason: "Length" | "Characters" | "Checksum" | "Nonce";
+  readonly reason:
+    | { readonly _tag: "Length" }
+    | { readonly _tag: "Characters" }
+    | { readonly _tag: "Checksum" }
+    | { readonly _tag: "Nonce" };
   /**
    * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
    * such as a private key, so do not log it.
@@ -124,32 +128,38 @@ const refusal = (value: unknown): InvalidAddressError => {
     new InvalidAddressError({ reason, value: value as string, message });
   // What is no text is named by its type: turning any value into text can throw.
   if (typeof value !== "string") {
-    return because("Characters", `An address is a text, and this is of type ${typeof value}`);
+    return because(
+      { _tag: "Characters" },
+      `An address is a text, and this is of type ${typeof value}`,
+    );
   }
   if (value === "") {
-    return because("Length", "An address is 0x and 40 characters, and this is empty");
+    return because({ _tag: "Length" }, "An address is 0x and 40 characters, and this is empty");
   }
   const shown = typed(value, LONGEST, "this");
   if (!value.startsWith("0x")) {
     const [, other] = DISGUISED.exec(value) ?? [];
     const why = other === undefined ? "" : `: it has ${named(other)}`;
-    return because("Characters", `An address starts with 0x, and ${shown} does not${why}`);
+    return because(
+      { _tag: "Characters" },
+      `An address starts with 0x, and ${shown} does not${why}`,
+    );
   }
   const digits = value.slice(2);
   const [wrong] = /[^0-9a-fA-F]/u.exec(digits) ?? [];
   if (wrong !== undefined) {
     return because(
-      "Characters",
+      { _tag: "Characters" },
       `An address has the digits 0 to 9 and the letters a to f after 0x, and ${shown} has ${named(wrong)}`,
     );
   }
   return digits.length === 40
     ? because(
-        "Checksum",
+        { _tag: "Checksum" },
         `A character of ${value} is wrong: its capital letters are not those of its checksum. Copy it again`,
       )
     : because(
-        "Length",
+        { _tag: "Length" },
         `An address has 40 characters after 0x, and ${value.length > LONGEST ? "this text" : shown} has ${digits.length}`,
       );
 };
@@ -233,7 +243,7 @@ export const fromCreate = ({
       ? Effect.succeed(addressOf(Rlp.encode([creator, Bytes.fromUint(BigInt(nonce))])))
       : Effect.fail(
           new InvalidAddressError({
-            reason: "Nonce",
+            reason: { _tag: "Nonce" },
             value: `${nonce}`,
             message: `Expected a nonce, a whole number from 0, got ${nonce}`,
           }),

@@ -79,7 +79,7 @@ import { Amount } from "@ethect/core";
 const units = (typed: string, decimals: number) =>
   Amount.parse(typed, decimals).pipe(
     Effect.mapError(({ reason }) =>
-      reason === "TooManyDecimals"
+      reason._tag === "TooManyDecimals"
         ? `This token has ${decimals} decimals`
         : "Enter an amount, such as 1250.5",
     ),
@@ -90,10 +90,10 @@ const units = (typed: string, decimals: number) =>
 | --- | --- |
 | `1.5`, `1.50`, or `1.5` with spaces around it | `1500000n` |
 | `1.` and `.5` | `1000000n` and `500000n` |
-| nothing, or spaces | fails: `"Empty"` |
-| `abc`, `1,5`, `1e6`, `0x10` | fails: `"NotANumber"` |
-| `-1` | fails: `"Negative"` |
-| `1.1234567` | fails: `"TooManyDecimals"`, since USDC has 6 |
+| nothing, or spaces | fails: `Empty` |
+| `abc`, `1,5`, `1e6`, `0x10` | fails: `NotANumber` |
+| `-1` | fails: `Negative` |
+| `1.1234567` | fails: `TooManyDecimals`, since USDC has 6 |
 
 A comma is refused because it means two things: `1,500` is 1.5 in French and 1500 in English.
 If your app knows the language is one that writes 1,5, replace it first:
@@ -107,7 +107,7 @@ A point means two things as well, and it is read: `1.234` is always 1.234, thoug
 `Amount.parseResult` is the same function outside an `Effect`. A form calls it while a person
 types, and shows either what is wrong or the amount it read, in the language of the person.
 
-```tsx title="AmountField.tsx" {12,14-15,26}
+```tsx title="AmountField.tsx" {12,14-15,27}
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -123,7 +123,8 @@ export function AmountField({ typed, decimals, onType }: Props) {
   const hint = Result.match(amount, {
     onSuccess: (units) =>
       `You send ${local.format(Amount.format(units, decimals))}`,
-    onFailure: ({ reason, message }) => (reason === "Empty" ? "" : message),
+    onFailure: ({ reason, message }) =>
+      reason._tag === "Empty" ? "" : message,
   });
   return (
     <label>

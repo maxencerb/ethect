@@ -36,7 +36,7 @@ export const asked = <A, R, L = never>(
       const { transport } = yield* Bundler;
       const about: About = { ...on, operation, chain: chainOf(transport) };
       const refusal = read(cause, about);
-      if (refusal.reason !== "CannotPay") return yield* refusal;
+      if (refusal.reason._tag !== "CannotPay") return yield* refusal;
       const [has, needs] = yield* Effect.all([held, limited], { concurrency: "unbounded" });
       return yield* read(cause, { ...about, operation: needs }, has);
     }),

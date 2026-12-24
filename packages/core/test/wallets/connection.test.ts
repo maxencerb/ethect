@@ -165,7 +165,10 @@ describe("Connection.connect", () => {
           ),
         );
       // a wallet whose SDK does not load
-      const unloaded = new Signer.Error({ reason: "Unknown", message: "The SDK did not load" });
+      const unloaded = new Signer.Error({
+        reason: { _tag: "Unknown" },
+        message: "The SDK did not load",
+      });
       assert.strictEqual(yield* failing(Effect.fail(unloaded)), unloaded);
       // what a wallet answers, by its code
       const codes = [
@@ -319,7 +322,7 @@ describe("Connection: a user who changes account before the wallet said its chai
           if (name === "connect") {
             assert.isTrue(Result.isFailure(ended));
             assert.deepInclude(Result.isFailure(ended) && ended.failure, {
-              reason: "Unauthorized",
+              reason: { _tag: "Unauthorized" },
               message: "The wallet gave no account",
             });
           } else {
@@ -897,7 +900,9 @@ describe("Connection.reconnect", () => {
         {
           id: "test.wallet",
           name: "Unloaded",
-          provider: Effect.fail(new Signer.Error({ reason: "Unknown", message: "No SDK" })),
+          provider: Effect.fail(
+            new Signer.Error({ reason: { _tag: "Unknown" }, message: "No SDK" }),
+          ),
         },
       ];
       for (const wallet of failing) {

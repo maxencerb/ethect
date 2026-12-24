@@ -225,7 +225,7 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
             : "The vault refused. Try again",
       }),
     TxDropped: ({ reason }) =>
-      reason === "cancelled" ? "You cancelled it" : "It will not be mined",
+      reason._tag === "Cancelled" ? "You cancelled it" : "It will not be mined",
     TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
     TxNoContract: ({ to, chainId }) =>
@@ -233,7 +233,7 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
     TxPartial: () => "Not all of it went out",
     SignerRejected: () => "You declined in your wallet",
     SignerError: ({ reason, cause }) =>
-      reason === "InsufficientFunds"
+      reason._tag === "InsufficientFunds"
         ? "You do not have enough ETH for this and its network fee"
         : cause?._tag === "RpcError" // the wallet's answer crosses whole
           ? `Your wallet said: ${cause.message}`
@@ -248,7 +248,7 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
 | Function | Matches |
 | --- | --- |
 | `Effect.catchTag("EnforcedPause", handler)` | one failure, by its tag |
-| `Effect.catchReason("TxReverted", "EnforcedPause", handler)` | one `reason` of a failure that has several: a revert, an `RpcError`, a `TransportError` |
+| `Effect.catchReason("TxReverted", "EnforcedPause", handler)` | one `reason` of a failure that has several: a revert, a `SignerError`, an `RpcError`, and [others](/reference/errors/#a-reason-has-a-tag-too) |
 | `Match.valueTags(failure, { … })` | every tag, one handler each. A tag left out does not compile |
 | `failure instanceof EnforcedPause` | the class. It holds on the other side too |
 

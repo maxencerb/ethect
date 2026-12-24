@@ -115,7 +115,7 @@ export const signTransaction: (
   const lacking = required(options.capabilities);
   if (lacking !== undefined) {
     return yield* new TxUnsupported({
-      reason: "capability",
+      reason: { _tag: "Capability" },
       message: `A transaction that is signed and not sent has no capability "${lacking}"`,
     });
   }

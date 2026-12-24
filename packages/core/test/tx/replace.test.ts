@@ -81,7 +81,7 @@ describe("Tx.cancel: the payment never goes out again", () => {
         node.state.refuses = (raw) => (isEmpty(raw) ? underpriced : undefined);
         const error = yield* Effect.flip(Tx.cancel(first, { fees }));
         assert(error._tag === "SignerError");
-        assert.strictEqual(error.reason, "ReplacementUnderpriced");
+        assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
         yield* node.forget(0);
         yield* looks;
         assert.strictEqual(valueOf(node.has.get(0)!), 7n);
@@ -500,7 +500,7 @@ describe("a wait that does not know of a raise", () => {
         node.mine();
         yield* pass(node, 60, 12);
         const error = yield* Fiber.join(waiting);
-        assert.strictEqual(error._tag === "TxDropped" && error.reason, "cancelled");
+        assert.strictEqual(error._tag === "TxDropped" && error.reason._tag, "Cancelled");
       }),
     ),
   );
@@ -517,7 +517,7 @@ describe("a wait that does not know of a raise", () => {
         yield* pass(node, 200, 12);
         const error = yield* Fiber.join(waiting);
         assert.instanceOf(error, Tx.Lost);
-        assert.strictEqual(error.nonce, 0);
+        assert.deepStrictEqual(error.reason, { _tag: "UnknownTransaction", nonce: 0 });
         node.state.refuses = false;
         // the program signs it again: nothing of the first two comes back beside it
         const again = yield* Effect.forkChild(send(open, 7n));
@@ -958,7 +958,7 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
       ];
       const said = errors.map((error) => {
         assert(error._tag === "TxUnsupported");
-        assert.strictEqual(error.reason, "replacement");
+        assert.strictEqual(error.reason._tag, "Replacement");
         return error.message;
       });
       assert.strictEqual(said[0], said[1]);
@@ -1040,7 +1040,7 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
       for (const press of [Tx.speedUp, Tx.cancel]) {
         const pressing = press(pending, { fees }).pipe(Effect.provide(Alice), node.provide);
         const error = yield* Effect.flip(pressing);
-        assert.strictEqual(error._tag === "SignerError" && error.reason, reason);
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, reason);
       }
       assert.strictEqual(node.sends.length, 0);
     }),
@@ -1123,7 +1123,10 @@ describe("on Besu, which counts the base fee in what is paid", () => {
       Effect.gen(function* () {
         node.state.base = (base * gwei) / 10n;
         const error = yield* Effect.flip(Tx.speedUp(first, options));
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "ReplacementUnderpriced");
+        assert.strictEqual(
+          error._tag === "SignerError" && error.reason._tag,
+          "ReplacementUnderpriced",
+        );
         assert.deepStrictEqual(
           node.taken.map(({ value }) => value),
           [7n],
@@ -1221,7 +1224,7 @@ describe("the fees of a replacement", () => {
     Effect.gen(function* () {
       const error = yield* Effect.flip(raise(was, { limit: 87n }, market(1n, 1n)));
       assert(error._tag === "SignerError");
-      assert.strictEqual(error.reason, "ReplacementUnderpriced");
+      assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
       assert.include(error.message, "88 wei a unit of gas or more, and the limit is 87");
     }).pipe(onChain(1)),
   );

@@ -88,12 +88,12 @@ export const checked = (
     Result.fail(new MnemonicError({ reason, message }));
   // normalised, the ideographic space of a Japanese phrase is a space
   const given = normalized(phrase).toLowerCase().split(/\s+/).filter(Boolean);
-  if (!COUNTS.includes(given.length)) return fail("WordCount", wrongCount(given.length));
+  if (!COUNTS.includes(given.length)) return fail({ _tag: "WordCount" }, wrongCount(given.length));
   const indexes = given.map((word) => list.indexOf(word));
   const unknown = indexes.indexOf(-1);
   if (unknown !== -1)
     return fail(
-      "UnknownWord",
+      { _tag: "UnknownWord" },
       `Word ${unknown + 1} of ${given.length} is not in the ${name} word list`,
     );
   const bits = indexes.reduce((bits, index) => (bits << 11n) | BigInt(index), 0n);
@@ -105,7 +105,7 @@ export const checked = (
   return wordsOf(entropy, list).at(-1) === given.at(-1)
     ? Result.succeed(given.join(separator))
     : fail(
-        "Checksum",
+        { _tag: "Checksum" },
         `All ${given.length} words are in the ${name} word list, and their checksum is wrong: a word is another one of the list, or two are swapped`,
       );
 };

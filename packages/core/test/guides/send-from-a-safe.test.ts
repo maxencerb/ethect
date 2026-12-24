@@ -136,8 +136,8 @@ describe("guides/send-from-a-safe, server.ts", () => {
       const refused = yield* SafeQueue.SafeQueue.use((queue) =>
         Effect.flip(queue.waiting({ safe, chainId: 1 })),
       ).pipe(Effect.provide(Page));
-      assert.strictEqual(refused.reason, "RateLimited");
-      assert.isDefined(refused.retryAt);
+      assert(refused.reason._tag === "RateLimited", refused.reason._tag);
+      assert.isDefined(refused.reason.retryAt);
     }),
   );
 });

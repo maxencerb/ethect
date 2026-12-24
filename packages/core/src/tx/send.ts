@@ -8,11 +8,11 @@
  *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
  *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport
- *              nobody answers → TxLost "unanswered", with the pending
+ *              nobody answers → TxLost Unanswered, with the pending
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
  *
  * Two rules on top. Under batch "auto", a step of several calls that cannot go together
- * (TxUnsupported "atomic", "upgradeRejected" or "gas") becomes a step for each of its calls, from
+ * (TxUnsupported Atomic, UpgradeRejected or Gas) becomes a step for each of its calls, from
  * the same account and on the same chain, and the loop goes on with those. Nothing is planned again:
  * a step before it may have gone out. Any other refusal ends the send: nothing of the step went out.
  * And a nonce, blobs or authorizations given once, for calls that take several transactions, are
@@ -126,14 +126,18 @@ const sign = Effect.fnUntraced(function* (
     // it was sent, and nobody answers any more: not a failure that says nothing was
     Effect.mapError((error) =>
       error._tag === "RpcError" || error._tag === "TransportError" || error._tag === "SignerError"
-        ? new TxLost({ reason: "unanswered", pending, receipts: [], cause: error })
+        ? new TxLost({ reason: { _tag: "Unanswered" }, pending, receipts: [], cause: error })
         : error,
     ),
   );
 }, handing);
 
 /** The reasons that mean "not together": each call may still go alone. */
-const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
+const APART: ReadonlySet<TxUnsupported["reason"]["_tag"]> = new Set([
+  "Atomic",
+  "UpgradeRejected",
+  "Gas",
+]);
 
 /**
  * Each call of a step as a step of its own. The contract of the first was looked at for the step:
@@ -165,7 +169,7 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
     const signed = yield* sign(options, step, first).pipe(
       Effect.catchIf(
-        (error) => splits && error instanceof TxUnsupported && APART.has(error.reason),
+        (error) => splits && error instanceof TxUnsupported && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
       ),
       Effect.mapError(placed(step, { first, of }, receipts)),
@@ -194,7 +198,7 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
  * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`, `Tx.sync`. The argument wins.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
- * `"InsufficientFunds"`, `"FeeTooLow"`, `"RequestPending"`, … It is never the `RpcError` reason of
+ * `InsufficientFunds`, `FeeTooLow`, `RequestPending`, … It is never the `RpcError` reason of
  * the same name, whatever completion offers to `Effect.catchReason("RpcError", …)`.
  *
  * ```text

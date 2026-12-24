@@ -594,10 +594,10 @@ A request is checked again once the user has answered.
 
 There is one window to connect the page. While it is open, a second `eth_requestAccounts`,
 `wallet_requestPermissions` or `wallet_connect` is refused with `-32002`, which `Connection.connect`
-gives as `SignerError` `"RequestPending"`. Once the window is closed, the page may ask again.
+gives as `SignerError` `RequestPending`. Once the window is closed, the page may ask again.
 
 That is what MetaMask does. Rabby refuses with `-32001`, which ethect reads as the same
-`"RequestPending"`, Ambire gives both requests the answer of its one window, and Rainbow asks its user
+`RequestPending`, Ambire gives both requests the answer of its one window, and Rainbow asks its user
 again once the first is answered. Give a [profile](#profiles) as `like` for any of them.
 
 ### What it does not do

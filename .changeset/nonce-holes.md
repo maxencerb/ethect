@@ -13,7 +13,7 @@ yield* Anvil.revert(id);
 yield* Signer.Nonces.reset(me); // new
 ```
 
-**Breaking: a send behind a missing nonce fails** with `Signer.Error` `"MissingNonce"`, and its `nonce` says which. The node accepted it, and it waited for good.
+**Breaking: a send behind a missing nonce fails** with `Signer.Error` `MissingNonce`, a reason whose `nonce` says which. The node accepted it, and it waited for good.
 
 ```ts
 yield* Tx.submit(call, { fields: { nonce: 1 } }); // nothing is at nonce 0

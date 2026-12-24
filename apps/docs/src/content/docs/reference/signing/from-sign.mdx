@@ -45,7 +45,7 @@ export const Desk = Layer.unwrap(
         Effect.mapError(
           () =>
             new Signer.Error({
-              reason: "Disconnected",
+              reason: { _tag: "Disconnected" },
               message: "The KMS did not sign",
             }),
         ),
@@ -94,7 +94,7 @@ Signs 32 bytes, and gives the signature as hex:
 - **What signs sees a digest, and nothing else.** Not the message, not the typed data.
 - **Two digests.** A message: its EIP-191 digest. Typed data: its EIP-712 digest.
 - **Every signature is checked against the address.** One made by another key, or for another
-  digest, fails with `"InvalidKey"`.
+  digest, fails with `InvalidKey`.
 - **A signature is made canonical.** An `s` in the upper half of the curve's order is put in
   the lower half, with its parity.
 - **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098: read one
@@ -106,9 +106,9 @@ Signs 32 bytes, and gives the signature as hex:
 | Error | Reason | When |
 | --- | --- | --- |
 | what `sign` failed with | | the KMS could not sign |
-| `Signer.Error` | `"InvalidKey"` | the signature is not 64 or 65 bytes, or does not recover `address` |
-| `Signer.Error` | `"Unauthorized"` | `from` is not `address` |
-| `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: nothing is asked of the KMS |
+| `Signer.Error` | `InvalidKey` | the signature is not 64 or 65 bytes, or does not recover `address` |
+| `Signer.Error` | `Unauthorized` | `from` is not `address` |
+| `Signer.Error` | `Unknown` | the typed data cannot be hashed: nothing is asked of the KMS |
 
 ## Under the hood
 

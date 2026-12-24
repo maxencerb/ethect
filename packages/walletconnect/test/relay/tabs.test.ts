@@ -297,7 +297,7 @@ describe("two tabs of an app", () => {
       live.drop();
       const failing = yield* Effect.forkChild(Effect.flip(second.relay.publish(message("next"))));
       yield* pass(35);
-      assert.strictEqual((yield* Fiber.join(failing)).reason, "Unreachable");
+      assert.strictEqual((yield* Fiber.join(failing)).reason._tag, "Unreachable");
     }),
   );
 
@@ -325,12 +325,12 @@ describe("two tabs of an app", () => {
       const sent = yield* Effect.forkChild(Effect.flip(second.relay.publish(message("one"))));
       yield* until(() => live.asked("irn_publish").length === 1);
       yield* second.close;
-      assert.strictEqual((yield* Fiber.join(sent)).reason, "Unconfirmed");
+      assert.strictEqual((yield* Fiber.join(sent)).reason._tag, "Unconfirmed");
       assert.strictEqual(
-        (yield* Effect.flip(second.relay.publish(message("two")))).reason,
+        (yield* Effect.flip(second.relay.publish(message("two")))).reason._tag,
         "Closed",
       );
-      assert.strictEqual((yield* Effect.flip(second.relay.refresh(topic))).reason, "Closed");
+      assert.strictEqual((yield* Effect.flip(second.relay.refresh(topic))).reason._tag, "Closed");
     }),
   );
 
@@ -378,10 +378,10 @@ describe("two tabs of an app", () => {
       const { live, second } = yield* opened;
       live.refusal = "Project not found";
       const error = yield* Effect.flip(second.relay.publish(message("one")));
-      assert.deepInclude(error, { _tag: "RelayError", reason: "ProjectId" });
+      assert.deepInclude(error, { _tag: "RelayError", reason: { _tag: "ProjectId" } });
       assert.include(error.message, "Check the id");
       const listened = yield* Effect.flip(listening(second.relay));
-      assert.strictEqual(listened.reason, "ProjectId");
+      assert.strictEqual(listened.reason._tag, "ProjectId");
     }),
   );
 

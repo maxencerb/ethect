@@ -52,7 +52,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 - **`Mnemonic.signer`** works wherever [`Signer.privateKey`](/reference/signer/private-key/)
   does. It has one account per path.
 - **The word list is an import.** A program ships the languages it names: `english` is
-  6.8 kB gzipped, and there are [nine others](/reference/mnemonic/#the-word-lists).
+  6.7 kB gzipped, and there are [nine others](/reference/mnemonic/#the-word-lists).
 
 ## Which account is at which path
 
@@ -115,8 +115,8 @@ export const read = (field: string) =>
     Effect.mapError(({ reason, message }) => {
       // "Word 3 of 12 is not in the English word list":
       // it never repeats the word
-      if (reason === "UnknownWord") return message;
-      if (reason === "WordCount")
+      if (reason._tag === "UnknownWord") return message;
+      if (reason._tag === "WordCount")
         return "A phrase has 12, 15, 18, 21 or 24 words.";
       return "Not a phrase: a word is wrong, or two are swapped.";
     }),

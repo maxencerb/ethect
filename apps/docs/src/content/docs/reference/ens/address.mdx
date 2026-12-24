@@ -43,7 +43,7 @@ import { Ens } from "@ethect/core/ens";
 // the same lookup as "vitalik.eth": one request, for the same name
 const typed = Ens.address("  Vitalik.ETH".trim());
 
-// refused before anything is sent: EnsError "InvalidName"
+// refused before anything is sent: `EnsError` `InvalidName`
 const refused = Ens.address("vitalik .eth").pipe(
   Effect.catchTag("EnsError", (error) => Effect.succeed(error.message)),
   // Not a valid name: Invalid label "vitalik ": disallowed character: " " {20}
@@ -136,10 +136,10 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
-| `EnsError` | `"Gateway"` | a gateway of an offchain name did not answer |
-| `EnsError` | `"Resolver"` | the record is not an address, the Universal Resolver reverted, or there is no contract at its address |
-| `EnsError` | `"Resolver"` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
+| `EnsError` | `InvalidName` | the name does not normalise: nothing was sent |
+| `EnsError` | `Gateway` | a gateway of an offchain name did not answer |
+| `EnsError` | `Resolver` | the record is not an address, the Universal Resolver reverted, or there is no contract at its address |
+| `EnsError` | `Resolver` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 

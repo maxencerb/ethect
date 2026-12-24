@@ -241,7 +241,7 @@ const outrun = Effect.fnUntraced(function* (
   const absent: Followed = { hash, sent, since, absentAt: head.hash, heard: waited, taken };
   const lost = (why: Omit<Why<TxLost>, "reason" | "transaction">): Followed => ({
     ...absent,
-    lost: { reason: "nonceTaken", transaction: hash, ...why },
+    lost: { reason: { _tag: "NonceTaken" }, transaction: hash, ...why },
   });
   const passed = { ...absent, sent, unread: tx.unread };
   // One that its signer sent at the same nonce: its hash says where it is, and nothing is searched.
@@ -256,7 +256,7 @@ const outrun = Effect.fnUntraced(function* (
     );
   }
   // What took it was looked for, and says nothing sure: only its receipt says more.
-  if (tx.lost?.reason === "nonceTaken") return { ...absent, lost: tx.lost };
+  if (tx.lost?.reason._tag === "NonceTaken") return { ...absent, lost: tx.lost };
   const isTaken = isSure(taken, waited, TAKEN);
   const told = isTaken || tx.unread?.inBlock ? yield* knownOf(hash) : undefined;
   if (told?.block !== undefined) return yield* withoutReceipt(tx, told.block, look);
@@ -299,7 +299,10 @@ const takenBy = Effect.fnUntraced(function* (
   const is = sent.content && by.sent ? compare(sent.content, by.sent.content) : "unknown";
   // It may be the same call or not: nothing says what one of the two carries.
   if (by.sent === undefined || is === "unknown") {
-    const lost = { reason: "nonceTaken", transaction: hash, replacedBy: by.hash } as const;
+    const lost = {
+      reason: { _tag: "NonceTaken", replacedBy: by.hash },
+      transaction: hash,
+    } as const;
     return { ...tx, unread: undefined, lost };
   }
   // The same call with other fees: it was sped up, and it is in a block already.
@@ -309,7 +312,7 @@ const takenBy = Effect.fnUntraced(function* (
     return yield* advance({ hash: by.hash, sent: followed }, look, deep);
   }
   const dropped = {
-    reason: isCancellation(by.sent.content, sent.from) ? "cancelled" : "replaced",
+    reason: { _tag: isCancellation(by.sent.content, sent.from) ? "Cancelled" : "Replaced" },
     transaction: hash,
     replacedBy: by.hash,
   } as const;

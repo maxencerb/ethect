@@ -176,7 +176,7 @@ export interface SubmitOptions {
   readonly capabilities?: WalletCapabilities.Request;
   /**
    * Fields for every transaction, or a list with one set per call. What is set is not estimated.
-   * A list of another length than the calls is a {@link Unsupported} `"signing"`.
+   * A list of another length than the calls is a {@link Unsupported} `Signing`.
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
@@ -328,7 +328,7 @@ export declare namespace Handle {
    *
    * `"dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
-   * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
+   * that only gave up on them fails with `SignerError` `UnknownBatch`: they may still be mined.
    *
    * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
    * a transaction with those of others, as in the bundle of a smart account: from the index

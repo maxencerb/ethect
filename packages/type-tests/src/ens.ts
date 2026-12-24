@@ -69,7 +69,7 @@ export const recipient = (typed: string) =>
     Effect.map(Option.match({ onNone: () => "no address" as const, onSome: (address) => address })),
     Effect.catchTag("EnsError", (error) =>
       Effect.succeed(
-        error.reason === "InvalidName" ? ("not a name" as const) : ("try again" as const),
+        error.reason._tag === "InvalidName" ? ("not a name" as const) : ("try again" as const),
       ),
     ),
   );

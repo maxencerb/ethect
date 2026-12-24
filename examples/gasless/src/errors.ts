@@ -36,7 +36,7 @@ export const isAway = ({ _tag }: Failure) => _tag === "TransportError" || _tag =
 
 /** Whether the app does not pay for this, and the person can do it with their USDC. */
 export const isUnpaid = (error: Failure) =>
-  error._tag === "UserOperationRefused" && error.reason === "Paymaster";
+  error._tag === "UserOperationRefused" && error.reason._tag === "Paymaster";
 
 /** A failure, for the person in front of the page. */
 export const inWords = (error: Failure): string => {
@@ -44,7 +44,7 @@ export const inWords = (error: Failure): string => {
     case "SignerRejected":
       return "You closed the passkey prompt. Nothing was done";
     case "UserOperationRefused":
-      switch (error.reason) {
+      switch (error.reason._tag) {
         case "Paymaster":
           return `${error.cause?.message ?? "The gas of this is not paid for"}. Nothing was moved`;
         case "Expired":

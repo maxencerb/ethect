@@ -64,7 +64,7 @@ const refusal = <A, E, R>(name: string, sending: Effect.Effect<A, E, R>) =>
     const error = yield* Effect.flip(sending);
     assert.instanceOf(error, Signer.Error);
     const refused = Option.getOrThrow(UserOperation.refused(error));
-    yield* note(`${name}: ${refused.reason} ${refused.code ?? "-"} ${refused.message}`);
+    yield* note(`${name}: ${refused.reason._tag} ${refused.code ?? "-"} ${refused.message}`);
     return refused;
   });
 
@@ -188,7 +188,7 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
       const Mine = over(SmartAccount.coinbase({ nonce }));
       const mint = Token(token).mint(bob, 1n);
       const poor = yield* refusal("nothing to pay with", Effect.provide(Tx.send(mint), Mine));
-      assert.strictEqual(poor.reason, "CannotPay");
+      assert.strictEqual(poor.reason._tag, "CannotPay");
       assert.match(poor.message, /has 0 ETH on Anvil, and this operation needs up to 0\.0\d+ ETH/);
       const me = yield* Effect.provide(funded, Mine);
       const cheap = yield* refusal(
@@ -197,13 +197,13 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
           Effect.provide(Mine),
         ),
       );
-      assert.strictEqual(cheap.reason, "Fees");
+      assert.strictEqual(cheap.reason._tag, "Fees");
       yield* Effect.provide(Tx.send(mint), Mine);
       const stranger = SmartAccount.signer(
         SmartAccount.coinbase({ existing: { address: me, ownerIndex: 0 } }),
       ).pipe(Layer.provide(Signer.privateKey(key(1))));
       const wrong = yield* refusal("signed by another", Effect.provide(Tx.send(mint), stranger));
-      assert.strictEqual(wrong.reason, "Signature");
+      assert.strictEqual(wrong.reason._tag, "Signature");
       // the same nonce again: that of an operation in a block
       const account = yield* SmartAccount.coinbase({ nonce }).pipe(
         Effect.provide(Signer.privateKey(key(0))),
@@ -215,8 +215,10 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
         Effect.flip,
       );
       assert(spent._tag === "UserOperationRefused");
-      yield* note(`a nonce that is used: ${spent.reason} ${spent.code ?? "-"} ${spent.message}`);
-      assert.strictEqual(spent.reason, "Nonce");
+      yield* note(
+        `a nonce that is used: ${spent.reason._tag} ${spent.code ?? "-"} ${spent.message}`,
+      );
+      assert.strictEqual(spent.reason._tag, "Nonce");
       // and given twice before a block: known already
       const signed = yield* UserOperation.sign(account, operation);
       const hash = yield* UserOperation.send(EntryPoint.v06, signed);

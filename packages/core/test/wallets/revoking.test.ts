@@ -131,7 +131,9 @@ describe("Wallets.revoking", () => {
     Effect.gen(function* () {
       for (const provider of [
         Effect.never,
-        Effect.fail(new Signer.Error({ reason: "Unknown", message: "The SDK did not load" })),
+        Effect.fail(
+          new Signer.Error({ reason: { _tag: "Unknown" }, message: "The SDK did not load" }),
+        ),
       ]) {
         let ended = 0;
         const wallet = Wallets.revoking({

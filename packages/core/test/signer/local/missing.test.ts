@@ -931,7 +931,7 @@ describe("one the node lost, and refuses now", () => {
         if (fields === set) yield* TestClock.adjust("10 seconds");
         const error = yield* refused(fields);
         assert(error._tag === "SignerError");
-        assert.strictEqual(error.reason, "InsufficientFunds");
+        assert.strictEqual(error.reason._tag, "InsufficientFunds");
         if (fields === set) continue;
         assert.strictEqual(
           error.message,
@@ -1035,7 +1035,7 @@ describe("a nonce nothing of ours is at", () => {
       // with every field set too: it is known, so it is looked at before the send
       for (const fields of [open, set]) {
         const error = yield* missing(send(fields));
-        assert.deepStrictEqual([error.reason, error.nonce], ["MissingNonce", 0]);
+        assert.deepStrictEqual(error.reason, { _tag: "MissingNonce", nonce: 0 });
         assert.strictEqual(error.message, message);
       }
       assert.deepStrictEqual(node.sends.map(nonceOf), [2]);
@@ -1098,7 +1098,7 @@ describe("a nonce nothing of ours is at", () => {
       const both = sent(alice.address, [pay(bob.address), pay(bob.address)], {
         fields: [{ ...set, nonce: 0 }, set],
       });
-      assert.strictEqual((yield* missing(both)).nonce, 1);
+      assert.deepStrictEqual((yield* missing(both)).reason, { _tag: "MissingNonce", nonce: 1 });
       assert.deepStrictEqual(node.sends.map(nonceOf), [2]);
     }).pipe(node.provide, Effect.provide(Alice));
   });

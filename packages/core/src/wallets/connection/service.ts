@@ -42,7 +42,7 @@ export class Connection extends Context.Service<
     ) => Effect.Effect<void, SignerRejected | SignerError>;
     /**
      * The wallet to sign with. A `reconnect` that runs is waited for. With no wallet connected, and
-     * while the user connects another one, it fails with `SignerError` `"Disconnected"`.
+     * while the user connects another one, it fails with `SignerError` `Disconnected`.
      */
     readonly session: Effect.Effect<Session, SignerError>;
     /**
@@ -55,11 +55,14 @@ export class Connection extends Context.Service<
 
 /** What asking for a signature fails with while another wallet is asked. */
 export const beingAsked = (): SignerError =>
-  new SignerError({ reason: "Disconnected", message: "A wallet is being asked to connect" });
+  new SignerError({
+    reason: { _tag: "Disconnected" },
+    message: "A wallet is being asked to connect",
+  });
 
 /** What asking for a signature fails with when there is no wallet to give one. */
 export const noWallet = (why?: string): SignerError =>
   new SignerError({
-    reason: "Disconnected",
+    reason: { _tag: "Disconnected" },
     message: why === undefined ? "No wallet is connected" : `No wallet is connected: ${why}`,
   });

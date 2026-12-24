@@ -118,9 +118,9 @@ count while it is `Confirming`.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeError` | `"Unreadable"` | the pending is not one of a Safe |
-| `SafeError` | `"Mismatch"` | the queue gave another transaction than the one of this hash |
-| `SafeError` | `"NotASafe"` | no Safe at this address |
+| `SafeError` | `Unreadable` | the pending is not one of a Safe |
+| `SafeError` | `Mismatch` | the queue gave another transaction than the one of this hash |
+| `SafeError` | `NotASafe` | no Safe at this address |
 | `SafeQueueError` | | the queue failed, and the node does not say that it is over: see [its reasons](/reference/safe/queue/#failures) |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
 

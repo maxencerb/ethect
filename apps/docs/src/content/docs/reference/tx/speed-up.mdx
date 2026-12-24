@@ -50,7 +50,7 @@ misses one answer says nothing of the payment.
 
 What a wait gives says what became of the call, and not of the last transaction:
 
-```ts {6-7,12-14}
+```ts {6-7,10-15}
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 
@@ -59,14 +59,13 @@ const outcome = (pending: Tx.Pending) =>
     // the call was made: at its first fees, at its last,
     // or before a cancellation could stop it
     Effect.map(([receipt]) => `Paid: ${receipt?.transactionHash}`),
-    Effect.catchTag("TxDropped", ({ reason, replacedBy }) =>
-      Effect.succeed(
-        // it will never be made
-        reason === "cancelled"
-          ? `Cancelled by ${replacedBy}`
-          : `Replaced by ${replacedBy}`,
-      ),
-    ),
+    // it will never be made
+    Effect.catchReasons("TxDropped", {
+      Cancelled: (_, { replacedBy }) =>
+        Effect.succeed(`Cancelled by ${replacedBy}`),
+      Replaced: (_, { replacedBy }) =>
+        Effect.succeed(`Replaced by ${replacedBy}`),
+    }),
   );
 ```
 
@@ -137,7 +136,7 @@ transaction left. It does not say that the payment was stopped: `Tx.wait` does.
 | --- | --- |
 | the first transaction | gives its receipt |
 | one with more fees | gives its receipt: it is the same call |
-| the cancellation | fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), `"cancelled"`. `replacedBy` is its hash |
+| the cancellation | fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), `Cancelled`. `replacedBy` is its hash |
 
 After a reorg, the wait follows whichever is mined then.
 
@@ -153,7 +152,7 @@ now, it is what the node suggests. A node takes a replacement only for enough mo
 
 - **On Besu, a tenth more on what is paid, base fee included.** When the first raise is refused, it
   is sent once more with a tenth of the base fee in the tip. When that is over the `limit`, or you
-  gave the `fees`, you get the refusal: `"ReplacementUnderpriced"`.
+  gave the `fees`, you get the refusal: `ReplacementUnderpriced`.
 - **`limit` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
   limit. When the limit is less than a tenth more, nothing is sent.
 - **There is no `limit` unless you give one.** Ten presses, one after the other, multiply the fees by
@@ -207,7 +206,8 @@ takes `gasPrice`, or `maxFeePerGas` when that is what you give.
 - **Once the signer knows that the nonce was used, nothing is sent in its place.** A wait on the same
   transport said so, or the node did. A reorg that takes it back changes nothing: you may have
   signed the payment again. [`Nonces.reset`](/reference/signer/nonces/) forgets it.
-- **When all of them are lost**, the wait fails with one `Tx.Lost`. Its `nonce` is where to
+- **When all of them are lost**, the wait fails with one `Tx.Lost`. The `nonce` of its
+  reason is where to
   [send the payment again](/reference/tx/failures/#sent-again-at-its-nonce).
 - **After a `Tx.Lost`, press `speedUp` or sign the payment again, never both.** The two could go out
   at two nonces, and both would be paid.
@@ -232,31 +232,26 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"replacement"` | it is a batch or an operation: it has no nonce that your program can take. Do it in the wallet |
-| `Tx.Unsupported` | `"replacement"` | the pending does not hold the call that was sent: a wallet sent it, or it was stored without its `calls` |
-| `Tx.Unsupported` | `"replacement"` | the transaction carries [blobs](/guides/blobs/#when-it-is-stuck): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
-| `Tx.Unsupported` | `"replacement"` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
-| `Tx.Unsupported` | `"replacement"` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
-| [`Signer.Error`](/reference/signer/#failures) | `"ReplacementUnderpriced"` | a tenth more is over the `limit`, or the node asks for more |
-| `Signer.Error` | `"InsufficientFunds"` | the account cannot pay the new fees |
-| `Signer.Error` | `"Unauthorized"`, `"ChainMismatch"` | the signer does not hold the account, or the transport is on another chain |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Replacement` | it is a batch or an operation: it has no nonce that your program can take. Do it in the wallet |
+| `Tx.Unsupported` | `Replacement` | the pending does not hold the call that was sent: a wallet sent it, or it was stored without its `calls` |
+| `Tx.Unsupported` | `Replacement` | the transaction carries [blobs](/guides/blobs/#when-it-is-stuck): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
+| `Tx.Unsupported` | `Replacement` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
+| `Tx.Unsupported` | `Replacement` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
+| [`Signer.Error`](/reference/signer/#failures) | `ReplacementUnderpriced` | a tenth more is over the `limit`, or the node asks for more |
+| `Signer.Error` | `InsufficientFunds` | the account cannot pay the new fees |
+| `Signer.Error` | `Unauthorized`, `ChainMismatch` | the signer does not hold the account, or the transport is on another chain |
 | [`Signer.Rejected`](/reference/signer/) | | whoever holds the key said no |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | of several transactions, some were replaced and one was not. `sent` is the pending to go on with |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached |
 
-```ts {6-7}
+```ts {6-8}
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 
 const raise = (pending: Tx.Pending, limit: bigint) =>
   Tx.speedUp(pending, { limit }).pipe(
-    Effect.catchTag("SignerError", (error) =>
-      error.reason === "ReplacementUnderpriced"
-        ? Effect.as(
-            Effect.logWarning(`Still waiting, at ${limit} wei`),
-            pending,
-          )
-        : Effect.fail(error),
+    Effect.catchReason("SignerError", "ReplacementUnderpriced", () =>
+      Effect.as(Effect.logWarning(`Still waiting, at ${limit} wei`), pending),
     ),
   );
 ```

@@ -19,9 +19,9 @@
  *                        "asking" until it answers
  *
  * a request              waits for the handshake
- *   "other"              SafeAppError "Outside"
- *   no answer in time    SafeAppError "NoAnswer": the page answers nothing to some questions
- *   success: false       SafeAppError "Refused"
+ *   "other"              SafeAppError Outside
+ *   no answer in time    SafeAppError NoAnswer: the page answers nothing to some questions
+ *   success: false       SafeAppError Refused
  * ```
  *
  * A message is taken from the page around only, and from an origin that is trusted: any site can
@@ -82,7 +82,7 @@ const originOf = (url: string): ReadonlyArray<string> =>
     { onSuccess: (origin) => (origin === "null" ? [] : [origin]), onFailure: () => [] },
   );
 
-const outside = (message: string) => new SafeAppError({ reason: "Outside", message });
+const outside = (message: string) => new SafeAppError({ reason: { _tag: "Outside" }, message });
 
 const nowhere = outside("The page is not open in Safe{Wallet}");
 
@@ -96,9 +96,8 @@ const other: SafeApp["Service"] = {
 const refused = (method: string, { error }: Answer) => {
   const answer = Predicate.isString(error) ? error : undefined;
   return new SafeAppError({
-    reason: "Refused",
+    reason: { _tag: "Refused", ...(answer === undefined ? {} : { answer }) },
     message: `Safe{Wallet} refused ${method}: ${answer ?? "it does not say why"}`,
-    ...(answer === undefined ? {} : { answer }),
   });
 };
 
@@ -224,7 +223,7 @@ export const make: (
       resume(
         Effect.fail(
           new SafeAppError({
-            reason: "Refused",
+            reason: { _tag: "Refused" },
             message: `The params of ${method} cannot be given to another page: they have to be plain data`,
           }),
         ),
@@ -239,7 +238,7 @@ export const make: (
           orElse: () =>
             Effect.fail(
               new SafeAppError({
-                reason: "NoAnswer",
+                reason: { _tag: "NoAnswer" },
                 message: `Safe{Wallet} did not answer ${method} in time`,
               }),
             ),

@@ -14,7 +14,7 @@
  * Tx.wait(handle)      the node says what became of it, whoever executed it        outcome.ts
  *   sent by the owner    also when its wallet sent it again with more fees: the Safe hash is the same
  *   nobody has it        the queue, asked now and then, or the node after two minutes: the wait ends
- *                        with "UnknownBatch". It is no proof that nothing will run
+ *                        with UnknownBatch. It is no proof that nothing will run
  *
  * Signer.signMessage   the owner signs the message as the Safe, when one signature is enough
  * ```
@@ -62,12 +62,14 @@ type Failure = SafeError | SafeQueueError | TransportUnknownChain;
 /** What a Safe or its queue refused, as the signer of a program says it. */
 const asSigner = (error: Failure): SignerError =>
   new SignerError({
-    reason:
-      error._tag === "TransportUnknownChain"
-        ? "ChainMismatch"
-        : error.reason === "NotAnOwner"
-          ? "Unauthorized"
-          : "Unknown",
+    reason: {
+      _tag:
+        error._tag === "TransportUnknownChain"
+          ? "ChainMismatch"
+          : error.reason._tag === "NotAnOwner"
+            ? "Unauthorized"
+            : "Unknown",
+    },
     message: error.message,
     // why the queue failed, and when it takes requests again
     ...(error._tag === "SafeQueueError" && { cause: error }),
@@ -88,9 +90,9 @@ const ofSigner = <A, E, R>(effect: Effect.Effect<A, E | Failure | Transport.Erro
   }) as Effect.Effect<A, Exclude<E, Failure | Transport.Error> | SignerError, R>;
 
 /**
- * The nonce among the fields a program set. Any other field is refused with `"signing"`: a Safe
+ * The nonce among the fields a program set. Any other field is refused with `Signing`: a Safe
  * takes it for one call no more than for several. Calls of different nonces are refused with
- * `"atomic"`: they are one transaction here, and each may be one of its own.
+ * `Atomic`: they are one transaction here, and each may be one of its own.
  */
 const nonceIn = (
   fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
@@ -100,7 +102,7 @@ const nonceIn = (
   if (other !== undefined) {
     return Effect.fail(
       new TxUnsupported({
-        reason: "signing",
+        reason: { _tag: "Signing" },
         message: `A transaction of a Safe has no place for the field ${other}: its calls are run later, by whoever executes it. The nonce is the one field it takes`,
       }),
     );
@@ -110,7 +112,7 @@ const nonceIn = (
     ? Effect.succeed(nonce)
     : Effect.fail(
         new TxUnsupported({
-          reason: "atomic",
+          reason: { _tag: "Atomic" },
           message:
             "The calls are one transaction of a Safe, which has one nonce: give the same to each call, or submit each on its own",
         }),
@@ -176,7 +178,7 @@ const build = Effect.fnUntraced(function* (
       ? Effect.void
       : Effect.fail(
           new SignerError({
-            reason: "Unauthorized",
+            reason: { _tag: "Unauthorized" },
             message: `This signer is the Safe ${safe}, and holds no account ${account}`,
           }),
         );
@@ -211,7 +213,7 @@ const build = Effect.fnUntraced(function* (
   }: Parameters<Sender["Service"]["submit"]>[0]) {
     if (delegate !== undefined) {
       return yield* new TxUnsupported({
-        reason: "signing",
+        reason: { _tag: "Signing" },
         message: `The Safe ${safe} is a contract, and cannot take the code of ${delegate.address}: Tx.delegate is for the account of a key`,
       });
     }
@@ -219,7 +221,7 @@ const build = Effect.fnUntraced(function* (
     const asked = required(capabilities);
     if (asked !== undefined) {
       return yield* new TxUnsupported({
-        reason: "capability",
+        reason: { _tag: "Capability" },
         message: `The Safe ${safe} does not have the capability ${asked}`,
       });
     }
@@ -227,7 +229,7 @@ const build = Effect.fnUntraced(function* (
     const actual = yield* transportChainId;
     if (actual !== chainId) {
       return yield* new SignerError({
-        reason: "ChainMismatch",
+        reason: { _tag: "ChainMismatch" },
         message: `The calls are for chain ${chainId}, and the transport in context is on chain ${actual}`,
       });
     }
@@ -237,8 +239,8 @@ const build = Effect.fnUntraced(function* (
       make(safe, calls, { standing: now, nonce }),
       (error) =>
         // each call on its own needs no contract to run them all
-        error._tag === "SafeError" && error.reason === "NoMultiSend"
-          ? new TxUnsupported({ reason: "atomic", message: error.message })
+        error._tag === "SafeError" && error.reason._tag === "NoMultiSend"
+          ? new TxUnsupported({ reason: { _tag: "Atomic" }, message: error.message })
           : error,
     );
     if (sender === undefined || now.threshold > 1 || nonce !== now.nonce) {
@@ -274,11 +276,11 @@ const build = Effect.fnUntraced(function* (
       const isThere = queue.get({ ...of }).pipe(
         Effect.as(true),
         // a queue that cannot say has it: the node says what becomes of the transaction
-        Effect.catch((error) => Effect.succeed(error.reason !== "NotFound")),
+        Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
       );
       if (!(yield* isGone(id, QUEUE, isThere))) return pending;
       return yield* new SignerError({
-        reason: "UnknownBatch",
+        reason: { _tag: "UnknownBatch" },
         message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe did not run it. Submit the same calls with Tx.fields({ nonce: ${of.nonce} }): it is the same transaction, which can run once`,
       });
     }
@@ -288,7 +290,7 @@ const build = Effect.fnUntraced(function* (
       // who was to send it did something else: the signature that is in it can still be used
       return told._tag === "dropped" && of.signedBy !== undefined
         ? yield* new SignerError({
-            reason: "UnknownBatch",
+            reason: { _tag: "UnknownBatch" },
             message: `What was to execute ${safeTxHash} was dropped. Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`,
           })
         : told;
@@ -297,7 +299,7 @@ const build = Effect.fnUntraced(function* (
     const isThere = Effect.map(ask(getTransactionByHash(hash!)), (found) => found !== null);
     if (!(yield* isGone(id, NODE, isThere))) return pending;
     return yield* new SignerError({
-      reason: "UnknownBatch",
+      reason: { _tag: "UnknownBatch" },
       message: `The node does not know the transaction ${hash}, which ${execution.from} sent to execute ${safeTxHash}, and the Safe did not run it. It may still be mined: look at that account before you submit again`,
     });
   });
@@ -309,7 +311,7 @@ const build = Effect.fnUntraced(function* (
     const sent = read(handle);
     if (Option.isNone(sent) || sent.value.safe !== safe) {
       return yield* new SignerError({
-        reason: "UnknownBatch",
+        reason: { _tag: "UnknownBatch" },
         message: `This handle was not given by the signer of the Safe ${safe}`,
       });
     }
@@ -343,12 +345,12 @@ const build = Effect.fnUntraced(function* (
       yield* isItself(account);
       const hash = yield* Effect.mapError(
         Effect.fromResult(digest),
-        ({ message }) => new SignerError({ reason: "Unknown", message }),
+        ({ message }) => new SignerError({ reason: { _tag: "Unknown" }, message }),
       );
       const now = yield* standing(safe);
       if (now.threshold > 1) {
         return yield* new SignerError({
-          reason: "Unauthorized",
+          reason: { _tag: "Unauthorized" },
           message: `The Safe ${safe} signs with ${now.threshold} owners, and this signer is one: have each of them sign Safe.messageTypedData, and make one signature of theirs with Safe.pack`,
         });
       }
@@ -385,7 +387,7 @@ const build = Effect.fnUntraced(function* (
         submit(request).pipe(
           Semaphore.withPermit(turn),
           Effect.catchTag("AbiError", ({ message }) =>
-            Effect.fail(new SignerError({ reason: "Unknown", message })),
+            Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),
           ofSafe,
           Effect.provide(around),
@@ -394,7 +396,7 @@ const build = Effect.fnUntraced(function* (
       signTransaction: () =>
         Effect.fail(
           new TxUnsupported({
-            reason: "signing",
+            reason: { _tag: "Signing" },
             message:
               "A Safe signs no transaction of a node: Safe.sign gives the signature of an owner, for Safe.execute",
           }),
@@ -411,7 +413,7 @@ const unlessGiven = <A, E, R>(nonce: Effect.Effect<A, E | SafeQueueError, R>) =>
     "_tag" in error &&
     error._tag === "SafeQueueError"
       ? new SignerError({
-          reason: "Unknown",
+          reason: { _tag: "Unknown" },
           message: `${(error as SafeQueueError).message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
           cause: error as SafeQueueError,
         })

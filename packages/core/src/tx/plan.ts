@@ -19,7 +19,7 @@
  *
  * A call without `to`, a deployment, is never one of several run as one: no wallet is known to
  * take one in a batch. Under "auto" it is a step of its own, with the calls before it in one step
- * and those after it in another. Under "atomic" it is TxUnsupported "creation". So is a list that
+ * and those after it in another. Under "atomic" it is TxUnsupported Creation. So is a list that
  * has one, under any batch, for a signer that deploys nothing (`creates: false`): it is asked what
  * it can do before any call goes out. So it is for a wallet that runs calls as one for an account
  * that is a contract (`eth_getCode`): it takes each call as a batch, a lone one too.
@@ -56,14 +56,14 @@ export const origin = (
 
 const notAsOne = () =>
   new TxUnsupported({
-    reason: "atomic",
+    reason: { _tag: "Atomic" },
     message:
       'The signer cannot run several calls as one, all or nothing. A key can, with Delegation.batching. Or plan them with batch: "auto" or "never"',
   });
 
 const createsNothing = () =>
   new TxUnsupported({
-    reason: "creation",
+    reason: { _tag: "Creation" },
     message:
       "The signer sends calls to contracts, and a deployment, a call without `to`, is none: nothing was sent. Deploy.deterministic deploys through a factory, with a call the signer takes",
   });

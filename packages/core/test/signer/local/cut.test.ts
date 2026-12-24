@@ -365,7 +365,7 @@ describe("a send that is cut", () => {
         yield* cut(node, send(instead(1), 1n));
         const error = yield* Effect.flip(go(send(open, 2n)));
         assert.instanceOf(error, Signer.Error);
-        assert.strictEqual((error as Signer.Error).nonce, 0);
+        assert.deepStrictEqual((error as Signer.Error).reason, { _tag: "MissingNonce", nonce: 0 });
         assert.strictEqual(node.sends.length, 1);
       }),
   );
@@ -600,7 +600,10 @@ describe("a payment that delegates, and is lost above one that was cut", () => {
           node.mine();
         }
         const lost = yield* go(Fiber.join(waiting));
-        assert.isTrue(lost._tag === "TxLost" && lost.nonce === 2);
+        assert.deepStrictEqual(lost._tag === "TxLost" && lost.reason, {
+          _tag: "UnknownTransaction",
+          nonce: 2,
+        });
         yield* go(delegating({ ...set, ...more, nonce: 2 }));
         assert.strictEqual(yield* pays(3n, set), 1);
         node.mine();

@@ -13,4 +13,4 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
 
 See [Coinbase Wallet](https://ethect.dev/guides/coinbase-wallet/).
 
-**Breaking:** a wallet that answers 4200 to a deployment gives `TxUnsupported` `"creation"`, and to a transaction with `fields`, `"signing"`. Both were a `SignerError` `"Unknown"`.
+**Breaking:** a wallet that answers 4200 to a deployment gives `TxUnsupported` `Creation`, and to a transaction with `fields`, `Signing`. Both were a `SignerError` `Unknown`.

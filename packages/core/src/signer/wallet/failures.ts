@@ -3,20 +3,20 @@
  * read. These rows hold for every request. A request with rows of its own
  * reads them first.
  *
- * | The wallet answers                   | Failure                                          |
- * | ------------------------------------ | ------------------------------------------------ |
- * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
- * | 4001, 5000, or the words of a no     | `SignerRejected`                                 |
- * | what it signs is for another chain   | `SignerError` `"ChainMismatch"`                  |
- * | 4100                                 | `SignerError` `"Unauthorized"`                   |
- * | 4900, 4901                           | `SignerError` `"Disconnected"`                   |
- * | why the node refused a transaction   | `SignerError`, as `unsent.ts` says it            |
- * | 4200, -32601, -32004                 | `SignerError` `"Unsupported"`                    |
- * | what cannot be read                  | `SignerError` `"Unknown"`, with the `CodecError` |
- * | anything else                        | `SignerError` `"Unknown"`                        |
+ * | The wallet answers                 | Failure                                        |
+ * | ---------------------------------- | ---------------------------------------------- |
+ * | it already asks its user something | `SignerError` `RequestPending`                 |
+ * | 4001, 5000, or the words of a no   | `SignerRejected`                               |
+ * | what it signs is for another chain | `SignerError` `ChainMismatch`                  |
+ * | 4100                               | `SignerError` `Unauthorized`                   |
+ * | 4900, 4901                         | `SignerError` `Disconnected`                   |
+ * | why the node refused a transaction | `SignerError`, as `unsent.ts` says it          |
+ * | 4200, -32601, -32004               | `SignerError` `Unsupported`                    |
+ * | what cannot be read                | `SignerError` `Unknown`, with the `CodecError` |
+ * | anything else                      | `SignerError` `Unknown`                        |
  *
  * What it already asks comes first: Rabby says it with 4001, and its user refused nothing. It
- * also says with 4001 that it holds no account: `"Unauthorized"`.
+ * also says with 4001 that it holds no account: `Unauthorized`.
  *
  * The `CodecError` is the failure's `cause`, and holds the answer as the
  * wallet sent it: its `value`.
@@ -33,12 +33,12 @@ import { unsent } from "../unsent.ts";
 export type Code = RpcError.Reason["_tag"];
 
 const reasons: Partial<Record<Code, SignerError["reason"]>> = {
-  Unauthorized: "Unauthorized",
-  Disconnected: "Disconnected",
-  ChainDisconnected: "Disconnected",
-  UnsupportedMethod: "Unsupported",
-  MethodNotFound: "Unsupported",
-  MethodNotSupported: "Unsupported",
+  Unauthorized: { _tag: "Unauthorized" },
+  Disconnected: { _tag: "Disconnected" },
+  ChainDisconnected: { _tag: "Disconnected" },
+  UnsupportedMethod: { _tag: "Unsupported" },
+  MethodNotFound: { _tag: "Unsupported" },
+  MethodNotSupported: { _tag: "Unsupported" },
 };
 
 // The methods of EIP-5792, whose answers have a shape to get wrong.
@@ -58,16 +58,17 @@ const unreadable = ({ method, cause }: CodecError) => {
 /**
  * The failure of a request nobody is prompted for. `what` is what the wallet
  * was asked to do, as it reads after "The wallet could not". An answer that is
- * no JSON-RPC is `"Unknown"` with no cause. One that cannot be read is
- * `"Unknown"`, with the `CodecError` as its cause: it holds the answer.
+ * no JSON-RPC is `Unknown` with no cause. One that cannot be read is
+ * `Unknown`, with the `CodecError` as its cause: it holds the answer.
  */
 export const failure =
   (what: string) =>
   (error: Method.Error): SignerError => {
-    const reason = (error._tag === "RpcError" && reasons[error.reason._tag]) || "Unknown";
+    const reason: SignerError["reason"] = (error._tag === "RpcError" &&
+      reasons[error.reason._tag]) || { _tag: "Unknown" };
     // a wallet passes on what its node does not have, with the same code
     const who =
-      reason === "Unsupported"
+      reason._tag === "Unsupported"
         ? "The wallet, or the network it uses, cannot"
         : "The wallet could not";
     return new SignerError({
@@ -93,11 +94,11 @@ export const prompted = (
   error: Method.Error,
 ): SignerRejected | SignerError | undefined => {
   if (error._tag !== "RpcError") return undefined;
-  if (Refusals.isPending(error)) return because("RequestPending", what, error);
-  if (Refusals.isElsewhere(error)) return because("ChainMismatch", what, error);
+  if (Refusals.isPending(error)) return because({ _tag: "RequestPending" }, what, error);
+  if (Refusals.isElsewhere(error)) return because({ _tag: "ChainMismatch" }, what, error);
   if (!Refusals.isRejected(error)) return undefined;
   return Refusals.isAccountless(error)
-    ? because("Unauthorized", what, error)
+    ? because({ _tag: "Unauthorized" }, what, error)
     : new SignerRejected({ message: `The user refused to ${what}` });
 };
 
@@ -108,7 +109,7 @@ export const refusal =
     prompted(what, error) ??
     // no node has a part in it: -32002 is about the request itself
     (error._tag === "RpcError" && error.reason._tag === "ResourceUnavailable"
-      ? because("RequestPending", what, error)
+      ? because({ _tag: "RequestPending" }, what, error)
       : failure(what)(error));
 
 /**

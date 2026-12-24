@@ -290,7 +290,7 @@ anvil("one call of the account to itself", (it) => {
       for (const send of sends) {
         const error = yield* Effect.flip(send).pipe(counter.provide, Effect.provide(Own));
         assert(error._tag === "TxUnsupported");
-        assert.strictEqual(error.reason, "atomic");
+        assert.strictEqual(error.reason._tag, "Atomic");
         assert.include(
           error.message,
           `${alice} delegates to ${simple7702.address} already, and not to ${address}`,
@@ -458,7 +458,10 @@ anvil("what a signer that batches refuses", (it) => {
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
       assert.strictEqual(error._tag, "TxUnsupported");
       return {
-        ...(error._tag === "TxUnsupported" && { reason: error.reason, message: error.message }),
+        ...(error._tag === "TxUnsupported" && {
+          reason: error.reason._tag,
+          message: error.message,
+        }),
         methods: counter.requests.map(({ method }) => method).filter((m) => m !== "eth_chainId"),
       };
     });
@@ -474,9 +477,9 @@ anvil("what a signer that batches refuses", (it) => {
       assert.deepStrictEqual(
         refused.map(({ reason, methods }) => [reason, methods]),
         [
-          ["atomic", []],
-          ["atomic", []],
-          ["atomic", []],
+          ["Atomic", []],
+          ["Atomic", []],
+          ["Atomic", []],
         ],
       );
       assert.match(refused[0]!.message!, /^A deployment cannot be one of several calls/);
@@ -492,7 +495,7 @@ anvil("what a signer that batches refuses", (it) => {
         const kit = yield* chain;
         yield* Anvil.setCode(kit.alice, Delegation.toCode(basic.address));
         const { reason, message, methods } = yield* refusal([pay, pay]);
-        assert.strictEqual(reason, "atomic");
+        assert.strictEqual(reason, "Atomic");
         assert.deepStrictEqual(methods, ["eth_getCode"]);
         assert.match(message!, new RegExp(`delegates to ${basic.address} already`));
         const receipts = yield* Tx.send(deposit(kit, 10n));
@@ -517,7 +520,7 @@ anvil("what a signer that batches refuses", (it) => {
       yield* chain;
       yield* Anvil.setCode(alice.address, "0x6001");
       const { reason, message } = yield* refusal([pay, pay]);
-      assert.strictEqual(reason, "atomic");
+      assert.strictEqual(reason, "Atomic");
       assert.match(message!, /is a contract: it runs no batch/);
     }).pipe(Effect.provide(Batching), quickly),
   );
@@ -526,7 +529,7 @@ anvil("what a signer that batches refuses", (it) => {
     Effect.gen(function* () {
       const kit = yield* setup;
       const { reason, message, methods } = yield* refusal([pay, pay]);
-      assert.strictEqual(reason, "atomic");
+      assert.strictEqual(reason, "Atomic");
       assert.match(message!, new RegExp(`no contract at ${simple7702.address} on chain ${ANVIL}`));
       assert.deepStrictEqual(methods, ["eth_getCode", "eth_getCode"]);
       // Tx.send goes on, a transaction per call
@@ -538,7 +541,7 @@ anvil("what a signer that batches refuses", (it) => {
     Effect.gen(function* () {
       yield* chain;
       const { reason, message } = yield* refusal([pay, pay]).pipe(Tx.delegate(basic.address));
-      assert.strictEqual(reason, "atomic");
+      assert.strictEqual(reason, "Atomic");
       assert.match(message!, new RegExp(`asked to delegate to ${basic.address}$`));
     }).pipe(Effect.provide(Batching), quickly),
   );
@@ -813,7 +816,7 @@ anvil("a contract that would ignore the batch", (it) => {
           Effect.provide(through(simple7702.address)),
           counter.provide,
         );
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
         assert.include(error.message, "execute(bytes32,bytes)");
         assert.include(error.message, "supportsExecutionMode(bytes32)");
         assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
@@ -823,7 +826,7 @@ anvil("a contract that would ignore the batch", (it) => {
       for (const code of ["0x5f5ffd", "0x", "0x5f5f5260205ff3"] as const) {
         yield* Anvil.setCode(bob.address, code);
         const error = yield* Effect.flip(submit).pipe(Effect.provide(through(bob.address)));
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic", code);
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic", code);
       }
       // asked for one transaction or none, it is none. Otherwise each call goes alone
       const none = Tx.send(pay, { batch: "atomic" });
@@ -860,7 +863,7 @@ anvil("a contract that would ignore the batch", (it) => {
       const error = yield* Effect.flip(submit).pipe(
         Effect.provide(Alice.pipe(Delegation.batching({ address: bob.address, encode }))),
       );
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
       assert.include(error.message, `There is no contract at ${bob.address}`);
     }).pipe(quickly),
   );

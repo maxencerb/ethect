@@ -134,7 +134,7 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 | Error | When |
 | --- | --- |
 | [`Transport.Error`](/reference/transport/) | the node does not answer |
-| [`TransportError`](/reference/errors/transport-error/), `"MalformedResponse"` | the node answered the call with something else than one byte, `0x00` or `0x01`: it does not run a call with no `to` as a deployment |
+| [`TransportError`](/reference/errors/transport-error/), `MalformedResponse` | the node answered the call with something else than one byte, `0x00` or `0x01`: it does not run a call with no `to` as a deployment |
 
 ## Under the hood
 

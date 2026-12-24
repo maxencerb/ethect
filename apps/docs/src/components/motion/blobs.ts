@@ -177,7 +177,7 @@ export const blobs = {
         names: ["Prove", "Count"],
         steps: [
           ["Program", "The library gives one proof, as before Osaka.", "1 proof"],
-          ["Program", 'Fail with `Blob.Error` `"Kzg"`: no node takes it.', "Blob.Error"],
+          ["Program", "Fail with `Blob.Error` `Kzg`: no node takes it.", "Blob.Error"],
         ],
       },
     ],
@@ -242,7 +242,7 @@ export const blobs = {
         names: ["Names", "Gone", "Archive"],
         steps: [
           ["Program", "Take the names of the blobs out of the transaction.", "blobVersionedHashes"],
-          ["Service", 'Answer that it is not there: `Blob.Error` `"NotFound"`.', "NotFound"],
+          ["Service", "Answer that it is not there: `Blob.Error` `NotFound`.", "NotFound"],
           ["Service", "Ask an archive, as another `Blob.Source`.", "Your own Source"],
         ],
       },

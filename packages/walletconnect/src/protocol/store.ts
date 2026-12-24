@@ -61,7 +61,7 @@ export const shown = ({ cause, key, message, method }: KeyValueStoreError): KeyV
 
 const failed = (what: string) => (error: KeyValueStoreError) =>
   new WalletConnectError({
-    reason: "Storage",
+    reason: { _tag: "Storage" },
     message: `The KeyValueStore could not ${what} the sessions of WalletConnect`,
     cause: shown(error),
   });

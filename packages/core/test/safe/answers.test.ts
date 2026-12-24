@@ -92,7 +92,7 @@ describe("SafeApp.info", () => {
     Effect.gen(function* () {
       const page = saying({ getSafeInfo: () => ({ ...info, owners: ["alice"] }) });
       const error = yield* Effect.flip(inside(page)(SafeApp.info));
-      assert.strictEqual(error.reason, "Unreadable");
+      assert.strictEqual(error.reason._tag, "Unreadable");
       assert.include(error.message, "answered getSafeInfo in a shape that cannot be read");
       assert.strictEqual(error.cause?._tag, "CodecError");
     }),
@@ -259,9 +259,9 @@ describe("where a transaction stands", () => {
     Effect.gen(function* () {
       const follow = (page: Around) =>
         Effect.flip(inside(page)(Stream.runDrain(SafeApp.changes(pending))));
-      assert.strictEqual((yield* follow(around("https://other.example"))).reason, "Outside");
+      assert.strictEqual((yield* follow(around("https://other.example"))).reason._tag, "Outside");
       const odd = saying({ getTxBySafeTxHash: () => ({ txStatus: "LOST" }) });
-      assert.strictEqual((yield* follow(odd)).reason, "Unreadable");
+      assert.strictEqual((yield* follow(odd)).reason._tag, "Unreadable");
     }),
   );
 });
@@ -285,13 +285,14 @@ describe("a signature that was asked for before", () => {
         },
       });
       const refused = yield* Effect.flip(inside(page)(SafeApp.signedMessage("Hello")));
-      assert.strictEqual(refused.answer, "Request failed");
+      assert.deepStrictEqual(refused.reason, { _tag: "Refused", answer: "Request failed" });
       const nonsense = yield* Effect.flip(
         inside(page)(
           SafeApp.signedTypedData({ domain: {}, types: {}, primaryType: "Order", message: {} }),
         ),
       );
-      assert.strictEqual(nonsense.reason, "Refused");
+      // nobody was asked: there is no answer
+      assert.deepStrictEqual(nonsense.reason, { _tag: "Refused" });
       assert.include(nonsense.message, "This can be signed by nobody");
     }),
   );

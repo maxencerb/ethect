@@ -142,16 +142,16 @@ export const make = (
 
     const unreachable = (why: string) =>
       new RelayError({
-        reason: "Unreachable",
+        reason: { _tag: "Unreachable" },
         message: `The relay ${name} cannot be reached: ${why}. Nothing was sent`,
       });
     const unconfirmed = (why: string) =>
       new RelayError({
-        reason: "Unconfirmed",
+        reason: { _tag: "Unconfirmed" },
         message: `The relay ${name} did not say that it has this message: ${why}. It went out, and the other side may have it`,
       });
     const over = new RelayError({
-      reason: "Closed",
+      reason: { _tag: "Closed" },
       message: `The relay ${name} is closed: use it inside the program its layer is given to, or keep the layer open with a ManagedRuntime`,
     });
 
@@ -295,7 +295,7 @@ export const make = (
       // refused each time it comes: it was never taken
       if (/PayloadSize/.test(said)) {
         return new RelayError({
-          reason: "TooLong",
+          reason: { _tag: "TooLong" },
           message: `This message is too long for the relay ${name}, which says ${said}`,
         });
       }
@@ -303,7 +303,7 @@ export const make = (
       if (method === "irn_publish" && first !== to)
         return unconfirmed(`it was sent twice, and refused the second time, ${said}`);
       return new RelayError({
-        reason: "Refused",
+        reason: { _tag: "Refused" },
         message: said.includes("NotParticipant")
           ? `The relay ${name} refused ${method}: this topic already has its two sides. A session goes on under the identity it was made with, which is kept in the same KeyValueStore. Connect again`
           : `The relay ${name} refused ${method}: ${said === "" ? "it gave no reason" : said}`,
@@ -356,11 +356,11 @@ export const make = (
       unwanted: true,
       error: /jwt|token/i.test(reason)
         ? new RelayError({
-            reason: "Refused",
+            reason: { _tag: "Refused" },
             message: `The relay ${name} refused the token of this program: ${reason}. A token is good for a day: the clock of this machine may be wrong`,
           })
         : new RelayError({
-            reason: "ProjectId",
+            reason: { _tag: "ProjectId" },
             message: `The relay ${name} refused the project id: ${reason === "" ? "it gave no reason" : reason}. Check the id, and that its project allows this site`,
           }),
     });
@@ -545,7 +545,7 @@ export const make = (
         message.length > LONGEST
           ? Effect.fail(
               new RelayError({
-                reason: "TooLong",
+                reason: { _tag: "TooLong" },
                 message: `This message is too long for a relay: ${message.length} characters once sealed, and ${LONGEST} at most`,
               }),
             )

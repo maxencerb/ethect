@@ -122,11 +122,11 @@ const bytesOf = (
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Transaction.Error` | `"InvalidField"` | a field is missing, is not one of the type, or holds what does not fit, such as a negative `value` |
-| `Transaction.Error` | `"InvalidField"` | `maxPriorityFeePerGas` is above `maxFeePerGas` |
-| `Transaction.Error` | `"InvalidField"` | an entry of `blobVersionedHashes` does not start with `0x01`, the one version there is |
-| `Transaction.Error` | `"InvalidField"` | the `r` or the `s` of the signature is zero |
-| `Transaction.Error` | `"UnsupportedType"` | `type` is none of [the five](/reference/transaction/#types) |
+| `Transaction.Error` | `InvalidField` | a field is missing, is not one of the type, or holds what does not fit, such as a negative `value` |
+| `Transaction.Error` | `InvalidField` | `maxPriorityFeePerGas` is above `maxFeePerGas` |
+| `Transaction.Error` | `InvalidField` | an entry of `blobVersionedHashes` does not start with `0x01`, the one version there is |
+| `Transaction.Error` | `InvalidField` | the `r` or the `s` of the signature is zero |
+| `Transaction.Error` | `UnsupportedType` | `type` is none of [the five](/reference/transaction/#types) |
 
 `error.message` names the field.
 

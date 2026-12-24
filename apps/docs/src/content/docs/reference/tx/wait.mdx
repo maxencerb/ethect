@@ -163,11 +163,11 @@ This is for transactions. For a batch, only its signer can say that it was dropp
 | What took the nonce | The wait |
 | --- | --- |
 | the same call with other fees | gives its receipt |
-| nothing, sent to the account itself | fails with `TxDropped` `"cancelled"`, with `replacedBy` |
-| another call | fails with `TxDropped` `"replaced"`, with `replacedBy` |
-| it was not found, or nothing says what one of the two carries | fails with `TxLost` `"nonceTaken"` |
+| nothing, sent to the account itself | fails with `TxDropped` `Cancelled`, with `replacedBy` |
+| another call | fails with `TxDropped` `Replaced`, with `replacedBy` |
+| it was not found, or nothing says what one of the two carries | fails with `TxLost` `NonceTaken` |
 
-```ts {7,9-13,16}
+```ts {7-11,13-15}
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 
@@ -175,16 +175,14 @@ const outcome = (pending: Tx.Pending) =>
   Tx.wait(pending).pipe(
     // sped up in the wallet: the hash of the receipt is the new one
     Effect.map(([receipt]) => `Mined: ${receipt?.transactionHash}`),
-    Effect.catchTags({
-      TxDropped: ({ reason }) =>
-        Effect.succeed(
-          reason === "cancelled"
-            ? "You cancelled it"
-            : "Another one took its place",
-        ),
-      // it may be in a block under a hash nobody told us
-      TxLost: () => Effect.succeed("Look in your wallet before you sign again"),
+    Effect.catchReasons("TxDropped", {
+      Cancelled: () => Effect.succeed("You cancelled it"),
+      Replaced: () => Effect.succeed("Another one took its place"),
     }),
+    // it may be in a block under a hash nobody told us
+    Effect.catchTag("TxLost", () =>
+      Effect.succeed("Look in your wallet before you sign again"),
+    ),
   );
 ```
 
@@ -371,7 +369,7 @@ transport, only the node can say.
   transaction. So does one that says it gave up: some wallets say so of a batch that is still on its
   way. See [the status of a batch](/reference/signer/wallet/#the-status-of-a-batch).
 - **A batch in a block with no transaction named is asked about again**: a wallet may list them
-  a moment later. After three answers and 10 seconds the wait fails with `SignerError` `"Unknown"`.
+  a moment later. After three answers and 10 seconds the wait fails with `SignerError` `Unknown`.
 - **A transaction of a batch can lose its nonce.** Its signer may have sent the calls in another
   one, so it is asked again. When it names the same one after three answers and 10 seconds, the
   wait fails with `TxLost`.

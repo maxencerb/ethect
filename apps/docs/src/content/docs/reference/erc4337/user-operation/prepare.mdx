@@ -157,8 +157,8 @@ The limits you give are used as they are. With every limit given, the bundler is
 | --- | --- | --- |
 | [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) | `prepare`, `send` | the bundler, the entry point or the paymaster refused it |
 | `UserOperation.Reverted` | `prepare` | a call reverts |
-| `Tx.Unsupported` | `prepare` | reason `"creation"`: a call without a `to` |
-| `Signer.Error` | `prepare` | reason `"ChainMismatch"`: the node and the bundler are not on one chain |
+| `Tx.Unsupported` | `prepare` | reason `Creation`: a call without a `to` |
+| `Signer.Error` | `prepare` | reason `ChainMismatch`: the node and the bundler are not on one chain |
 | `Signer.Rejected`, `Signer.Error` | `sign` | the owner did not sign |
 | `AbiError` | all | a call, or a value of the operation, does not encode |
 | `RpcError`, `TransportError` | `prepare` | the node, the bundler or the paymaster did not answer |

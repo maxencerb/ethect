@@ -194,7 +194,7 @@ the two differ.
 | The wallet is | `"switch"`, the default | `"fail"` |
 | --- | --- | --- |
 | on the chain of the send | signs | signs |
-| on another chain | is asked to switch, then signs | fails with `SignerError` `"ChainMismatch"`. It is not asked to switch |
+| on another chain | is asked to switch, then signs | fails with `SignerError` `ChainMismatch`. It is not asked to switch |
 
 ```ts {6,11-15}
 import { Effect } from "effect";
@@ -207,10 +207,8 @@ const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
 /** Sends on Base, and never moves the wallet by itself. */
 export const send = (call: Call.Call<unknown, unknown>) =>
   Tx.send(call).pipe(
-    Effect.catchIf(
-      (error) =>
-        error._tag === "SignerError" && error.reason === "ChainMismatch",
-      () => Effect.succeed("Switch your wallet to Base" as const),
+    Effect.catchReason("SignerError", "ChainMismatch", () =>
+      Effect.succeed("Switch your wallet to Base" as const),
     ),
     Transport.on(base),
     Effect.provide(Strict),
@@ -219,7 +217,7 @@ export const send = (call: Call.Call<unknown, unknown>) =>
 
 - **Reads never depend on the wallet.** They go to your nodes, whatever chain the wallet is on.
 - **A switch is a prompt.** The user can refuse it: the send fails with `SignerRejected`. A wallet
-  that does not know the chain fails with `SignerError` `"UnknownChain"`. A send does not add the
+  that does not know the chain fails with `SignerError` `UnknownChain`. A send does not add the
   chain: [`Connection.switchChain(chain)`](/reference/connection/switch-chain/), from a button, offers to.
 - **In an app with a wallet picker**, [`Signer.connected`](/reference/signer/connected/) takes
   the same option.

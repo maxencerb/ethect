@@ -62,7 +62,7 @@ anvil("What an owner of a Safe approves", (it) => {
       });
       const owner = counted(alice);
       const refused = yield* Effect.flip(Safe.sign(paying).pipe(Effect.provide(owner.layer)));
-      expect(refused).toMatchObject({ _tag: "SafeError", reason: "Refund" });
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Refund" } });
       expect(refused.message).toContain("REFUND: the Safe also pays 0x90F79bf6");
       expect(owner.asked).toEqual([]);
       const signed = yield* Safe.sign(paying, { refund: true }).pipe(Effect.provide(owner.layer));
@@ -70,7 +70,7 @@ anvil("What an owner of a Safe approves", (it) => {
 
       // sending it approves it too, for an owner who says so: of the refund as well
       const unsaid = yield* Effect.flip(Safe.execute(signed, { approve: true }).pipe(as(bob)));
-      expect(unsaid).toMatchObject({ reason: "Refund" });
+      expect(unsaid).toMatchObject({ reason: { _tag: "Refund" } });
       expect((yield* Safe.info(safe)).nonce).toBe(0);
       // what the owners signed is executed by anybody, with no word
       const both = yield* Safe.sign(signed, { refund: true }).pipe(as(carol));
@@ -91,13 +91,13 @@ anvil("What an owner of a Safe approves", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
       const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(5n)])).pipe(as(alice));
       const unseenBy = yield* Effect.flip(Safe.execute(signed).pipe(as(bob)));
-      expect(unseenBy).toMatchObject({ _tag: "SafeError", reason: "NotEnough" });
+      expect(unseenBy).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotEnough" } });
       expect(unseenBy.message).toContain("has 1 of the 2 signatures it needs");
       expect(unseenBy.message).toContain("`approve: true`");
       // who is no owner is told who is missing, and nothing of an approval
       const stranger = Safe.execute(signed, { approve: true }).pipe(as(Safes.stranger));
       const missing = yield* Effect.flip(stranger);
-      expect(missing).toMatchObject({ reason: "NotEnough" });
+      expect(missing).toMatchObject({ reason: { _tag: "NotEnough" } });
       expect(missing.message).toContain(carol.address);
       expect(missing.message).not.toContain("approve");
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
@@ -168,10 +168,10 @@ anvil("What an owner of a Safe approves", (it) => {
       const nowhere = yield* having(prepared, { to: multiSendCallOnly["1.5.0"][0]! });
       const owner = counted(alice);
       const signing = Safe.sign(nowhere).pipe(Effect.provide(owner.layer));
-      expect(yield* Effect.flip(signing)).toMatchObject({ reason: "NoMultiSend" });
+      expect(yield* Effect.flip(signing)).toMatchObject({ reason: { _tag: "NoMultiSend" } });
       expect(owner.asked).toEqual([]);
       const executing = Safe.execute(yield* unseen(alice, nowhere)).pipe(as(Safes.stranger));
-      expect(yield* Effect.flip(executing)).toMatchObject({ reason: "NoMultiSend" });
+      expect(yield* Effect.flip(executing)).toMatchObject({ reason: { _tag: "NoMultiSend" } });
       // published since: it is looked for again
       yield* Safes.published("1.5.0");
       yield* waited(Safe.execute(yield* Safe.sign(nowhere).pipe(as(alice)))).pipe(as(alice));
@@ -233,7 +233,7 @@ anvil("What an owner of a Safe approves", (it) => {
       yield* Anvil.setCode(contracts.singletonL2, older(code));
       yield* Anvil.setCode(contracts.singleton, older(single));
       const refused = yield* Effect.flip(Safe.info(safe));
-      expect(refused).toMatchObject({ _tag: "SafeError", reason: "NotASafe" });
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotASafe" } });
       expect(refused.message).toContain("its version is 1.2.0");
     }),
   );

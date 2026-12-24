@@ -194,7 +194,7 @@ A [`Safe.Action`](#safeaction), and what else the owners sign.
 
 An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.layer` add 51 kB to
 a program that signs with a key, 19 kB compressed. A page whose wallet signs also gets the curve that
-checks signatures: 101 kB with `Safe.info` and `Safe.changes`, 37 kB compressed. Both are bundled for the
+checks signatures: 100 kB with `Safe.info` and `Safe.changes`, 36 kB compressed. Both are bundled for the
 browser and minified with rolldown.
 
 ## Failures
@@ -204,17 +204,17 @@ function fails with it.
 
 | `reason` | When |
 | --- | --- |
-| `"NotASafe"` | no Safe at the address, or one older than 1.3.0 |
-| `"NotAnOwner"` | no account of the signer owns the Safe |
-| `"Contract"` | the owner is a contract, and this version of the Safe takes no signature of one. It [approves on chain](/reference/safe/info/#approve-on-chain) |
-| `"Mismatch"` | what is said of a transaction is not what its fields say: another hash, other calls. Nothing was signed |
-| `"Signature"` | a signature is not of the owner it names |
-| `"NotEnough"` | owners still have to sign |
-| `"Nonce"` | the nonce is used, or one before it still waits |
-| `"Refund"` | the Safe would also pay whoever executes it, and nobody said that this is expected. Nothing was signed |
-| `"NoMultiSend"` | several calls, on a chain without the contract of Safe that runs them |
-| `"Setup"` | owners given twice, a threshold they cannot reach |
-| `"Unreadable"` | a text that is no transaction, or a pending that is not of a Safe |
+| `NotASafe` | no Safe at the address, or one older than 1.3.0 |
+| `NotAnOwner` | no account of the signer owns the Safe |
+| `Contract` | the owner is a contract, and this version of the Safe takes no signature of one. It [approves on chain](/reference/safe/info/#approve-on-chain) |
+| `Mismatch` | what is said of a transaction is not what its fields say: another hash, other calls. Nothing was signed |
+| `Signature` | a signature is not of the owner it names |
+| `NotEnough` | owners still have to sign |
+| `Nonce` | the nonce is used, or one before it still waits |
+| `Refund` | the Safe would also pay whoever executes it, and nobody said that this is expected. Nothing was signed |
+| `NoMultiSend` | several calls, on a chain without the contract of Safe that runs them |
+| `Setup` | owners given twice, a threshold they cannot reach |
+| `Unreadable` | a text that is no transaction, or a pending that is not of a Safe |
 
 Through [`Safe.signer`](/reference/safe/signer/), `Tx.submit` and `Tx.wait` fail as with any signer:
 `SignerError` has the message.

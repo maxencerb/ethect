@@ -73,7 +73,7 @@ The signatures of the owners as one, in the order the contract of a Safe reads t
 give them in does not matter. Say `contract: true` beside the signature of an owner that is a
 contract.
 
-It fails with `"Signature"` when an owner is there twice, or when a signature is not the 65 bytes of a
+It fails with `Signature` when an owner is there twice, or when a signature is not the 65 bytes of a
 key. It checks neither who signed nor what: `Signature.verifyMessage` does.
 
 ## Under the hood

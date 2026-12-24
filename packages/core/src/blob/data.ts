@@ -39,7 +39,8 @@ export const fromBytes = (bytes: Uint8Array): ReadonlyArray<Hex.Hex> => {
   return blobs;
 };
 
-const invalid = (message: string) => Result.fail(new BlobError({ reason: "InvalidBlob", message }));
+const invalid = (message: string) =>
+  Result.fail(new BlobError({ reason: { _tag: "InvalidBlob" }, message }));
 
 /** Why a part of a list is not what it is to be: the one place that says a size. */
 export const unsized = (name: string, index: number, size: number): string =>

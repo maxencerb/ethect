@@ -66,7 +66,7 @@ export const agreed = (
     ? Effect.void
     : Effect.fail(
         new SafeError({
-          reason: "Refund",
+          reason: { _tag: "Refund" },
           message: `The transaction ${safeTxHash} is not approved. ${refund.text}. If you expected it, say so with refund: true`,
         }),
       );

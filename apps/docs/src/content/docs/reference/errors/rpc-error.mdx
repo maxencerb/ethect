@@ -153,7 +153,7 @@ const head = Eth.blockNumber().pipe(
 `BaseFeeTooLow` and `IntrinsicGasTooLow` come from `eth_simulateV1` and from requests you make
 yourself. A send never fails with them.
 
-```ts {8-10,16-17}
+```ts {8-10,15-17}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -168,16 +168,13 @@ const never = Tx.send(call).pipe(
 
 // Runs.
 const runs = Tx.send(call).pipe(
-  Effect.catchIf(
-    (error) =>
-      error._tag === "SignerError" && error.reason === "InsufficientFunds",
-    () => Effect.succeed("Not enough ETH"),
+  Effect.catchReason("SignerError", "InsufficientFunds", () =>
+    Effect.succeed("Not enough ETH"),
   ),
 );
 ```
 
-The `reason` of a [`Signer.Error`](/reference/signer/#failures) is a string, so
-`Effect.catchReason` does not take it. Its `cause` is the `RpcError`.
+The `cause` of the [`Signer.Error`](/reference/signer/#failures) is the `RpcError` of the node.
 [When a send fails](/guides/send-errors/) has a sentence to show for each reason.
 
 ## Rate limits

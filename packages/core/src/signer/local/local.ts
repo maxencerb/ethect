@@ -240,7 +240,7 @@ export const sender = (
       yield* held(from);
       if (atomic && calls.length > 1) {
         return yield* new TxUnsupported({
-          reason: "atomic",
+          reason: { _tag: "Atomic" },
           message:
             "A local signer sends one transaction per call: several calls cannot succeed or fail as one",
         });
@@ -248,7 +248,7 @@ export const sender = (
       const lacking = required(asked);
       if (lacking !== undefined) {
         return yield* new TxUnsupported({
-          reason: "capability",
+          reason: { _tag: "Capability" },
           message: `A local signer has no capability "${lacking}"`,
         });
       }
@@ -410,7 +410,7 @@ export const sender = (
     status: (handle) =>
       Effect.fail(
         failed(
-          "UnknownBatch",
+          { _tag: "UnknownBatch" },
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),
@@ -427,7 +427,7 @@ export const sender = (
       const [transaction] = yield* prepare(chainId, [call], [fields], (blockGas) =>
         Effect.map(Gas.alone(address, call, fields, blockGas, under), ({ limit }) => [limit]),
       );
-      if (transaction === undefined) return yield* failed("Unknown", "No call was given");
+      if (transaction === undefined) return yield* failed({ _tag: "Unknown" }, "No call was given");
       // The nonce the next send would take. It is not taken: nothing is sent.
       const nonce =
         transaction.nonce ?? (yield* Effect.flatMap(Counter.of(address, chainId), Counter.peek));

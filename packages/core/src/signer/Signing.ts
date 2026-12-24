@@ -34,7 +34,7 @@ export interface Account {
 /**
  * A local key that signs, and sends nothing. Always a `Redacted`: a plain string does not
  * compile, and the key is never written anywhere. A value that is not a key fails the layer
- * with `SignerError` `"InvalidKey"`. No node is asked anything.
+ * with `SignerError` `InvalidKey`. No node is asked anything.
  */
 export const privateKey = (
   key: Redacted.Redacted<string>,

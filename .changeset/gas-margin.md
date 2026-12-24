@@ -14,6 +14,6 @@ A wallet still chooses its own gas, and a `gas` you set is used as it is. See [`
 
 **What changes for a program with a key, for `TestSigner` and for `TestWallet`:**
 
-- **Breaking: the account has to hold a fifth more gas at its fee cap**, or the send fails with `"InsufficientFunds"`. What is not used is not paid. A plain transfer to an account that exists keeps its 21,000.
+- **Breaking: the account has to hold a fifth more gas at its fee cap**, or the send fails with `InsufficientFunds`. What is not used is not paid. A plain transfer to an account that exists keeps its 21,000.
 - **Breaking on Monad, which charges for the limit:** a call there costs a fifth more. Set `gas`, or a lower `Tx.GasMargin`. Several calls go one by one there.
 - **Breaking for a test** that compares gas limits, or lists requests: a send with its fees set and no `gas` reads the latest block.

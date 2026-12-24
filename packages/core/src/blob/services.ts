@@ -3,7 +3,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type { BlobError } from "./errors.ts";
 
-/** What `Blob.kzg` takes of a library. What throws is a `Blob.Error` with the reason `"Kzg"`. */
+/** What `Blob.kzg` takes of a library. What throws is a `Blob.Error` with the reason `Kzg`. */
 export interface KzgLibrary {
   /** The commitment to a blob, 48 bytes. */
   readonly commitment: (blob: Uint8Array) => Uint8Array;

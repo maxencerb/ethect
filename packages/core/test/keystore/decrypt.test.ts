@@ -178,7 +178,7 @@ describe("Keystore.decrypt", () => {
       for (const password of ["", "Correct horse battery staple", `${PASSWORD} `]) {
         const error = yield* using(refused(file, password));
         assert.strictEqual(error._tag, "KeystoreError");
-        assert.strictEqual(error.reason, "WrongPassword");
+        assert.strictEqual(error.reason._tag, "WrongPassword");
       }
       assert.deepStrictEqual(seen, []);
       yield* using(opened(file));
@@ -193,7 +193,7 @@ describe("Keystore.decrypt", () => {
         const digit = file.crypto.mac[at] === "0" ? "1" : "0";
         const mac = `${file.crypto.mac.slice(0, at)}${digit}${file.crypto.mac.slice(at + 1)}`;
         const error = yield* refused(JSON.stringify({ ...file, crypto: { ...file.crypto, mac } }));
-        assert.strictEqual(error.reason, "WrongPassword", `digit ${at}`);
+        assert.strictEqual(error.reason._tag, "WrongPassword", `digit ${at}`);
       }
     }),
   );
@@ -203,7 +203,7 @@ describe("Keystore.decrypt", () => {
       const { crypto } = written();
       const ciphertext = `${crypto.ciphertext.startsWith("0") ? "1" : "0"}${crypto.ciphertext.slice(1)}`;
       const error = yield* refused(changed({ ...crypto, ciphertext }));
-      assert.strictEqual(error.reason, "WrongPassword");
+      assert.strictEqual(error.reason._tag, "WrongPassword");
       assert.include(error.message, "changed");
     }),
   );
@@ -212,7 +212,7 @@ describe("Keystore.decrypt", () => {
     Effect.gen(function* () {
       const address = "70997970c51812dc3a010c7d01b50e0d17dc79c8";
       const error = yield* refused(JSON.stringify({ address, ...written() }));
-      assert.strictEqual(error.reason, "AddressMismatch");
+      assert.strictEqual(error.reason._tag, "AddressMismatch");
     }),
   );
 
@@ -220,7 +220,10 @@ describe("Keystore.decrypt", () => {
     Effect.gen(function* () {
       const order = "0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";
       for (const key of [`0x${"0".repeat(64)}`, order])
-        assert.strictEqual((yield* refused(JSON.stringify(written({ key })))).reason, "InvalidKey");
+        assert.strictEqual(
+          (yield* refused(JSON.stringify(written({ key })))).reason._tag,
+          "InvalidKey",
+        );
     }),
   );
 
@@ -264,7 +267,7 @@ describe("Keystore.decrypt", () => {
       ];
       for (const [file, says] of files) {
         const error = yield* refused(file);
-        assert.strictEqual(error.reason, "InvalidFile", file);
+        assert.strictEqual(error.reason._tag, "InvalidFile", file);
         assert.include(error.message, says);
       }
     }),
@@ -273,7 +276,7 @@ describe("Keystore.decrypt", () => {
   it.effect("a value that is no text is refused, whatever its type says", () =>
     Effect.gen(function* () {
       for (const file of [undefined, null, {}, Symbol("file")])
-        assert.strictEqual((yield* refused(file as string)).reason, "InvalidFile");
+        assert.strictEqual((yield* refused(file as string)).reason._tag, "InvalidFile");
     }),
   );
 
@@ -295,7 +298,7 @@ describe("Keystore.decrypt", () => {
       ];
       for (const [file, says] of files) {
         const error = yield* refused(file);
-        assert.strictEqual(error.reason, "Unsupported", file);
+        assert.strictEqual(error.reason._tag, "Unsupported", file);
         assert.include(error.message, says);
       }
     }),
@@ -317,7 +320,7 @@ describe("Keystore.decrypt", () => {
       const start = performance.now();
       for (const file of files) {
         const error = yield* refused(file);
-        assert.strictEqual(error.reason, "TooCostly");
+        assert.strictEqual(error.reason._tag, "TooCostly");
         assert.include(error.message, "4194304");
       }
       assert.isBelow(performance.now() - start, 1000);
@@ -335,7 +338,7 @@ describe("Keystore.decrypt", () => {
       const start = performance.now();
       for (const file of files) {
         const error = yield* refused(file);
-        assert.strictEqual(error.reason, "TooCostly");
+        assert.strictEqual(error.reason._tag, "TooCostly");
         assert.include(error.message, "at most 1024");
       }
       assert.isBelow(performance.now() - start, 1000);
@@ -344,7 +347,10 @@ describe("Keystore.decrypt", () => {
         { r: 1, p: 1024 },
         { r: 1024, p: 1 },
       ])
-        assert.strictEqual((yield* refused(asking({ n: 2, ...most }))).reason, "WrongPassword");
+        assert.strictEqual(
+          (yield* refused(asking({ n: 2, ...most }))).reason._tag,
+          "WrongPassword",
+        );
     }),
   );
 

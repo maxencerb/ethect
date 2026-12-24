@@ -14,11 +14,14 @@ const failed = (reason: BlobError["reason"], message: string) =>
 const bytesOf = (raw: Hex.Hex): Result.Result<Uint8Array, BlobError> => {
   const bytes = Bytes.whole(raw);
   if (bytes === undefined) {
-    return failed("InvalidBytes", `Expected 0x-prefixed hex, got ${quoted(raw)}`);
+    return failed({ _tag: "InvalidBytes" }, `Expected 0x-prefixed hex, got ${quoted(raw)}`);
   }
   return bytes[0] === ENVELOPE
     ? Result.succeed(bytes)
-    : failed("InvalidBytes", "The bytes are not of a transaction that carries blobs (0x03)");
+    : failed(
+        { _tag: "InvalidBytes" },
+        "The bytes are not of a transaction that carries blobs (0x03)",
+      );
 };
 
 /** The names of the blobs a signed transaction carries, from its bytes. */
@@ -26,21 +29,21 @@ const hashesOf = (signed: Uint8Array) =>
   Result.flatMap(
     Result.mapError(
       Parse.parse(signed),
-      ({ message }) => new BlobError({ reason: "InvalidBytes", message }),
+      ({ message }) => new BlobError({ reason: { _tag: "InvalidBytes" }, message }),
     ),
     ({ transaction, signature }) =>
       signature === undefined
-        ? failed("InvalidBytes", "The transaction is not signed: no node takes it")
+        ? failed({ _tag: "InvalidBytes" }, "The transaction is not signed: no node takes it")
         : Result.succeed(transaction.blobVersionedHashes ?? []),
   );
 
 const matching = (signed: Uint8Array, sidecar: Sidecar): Result.Result<Sidecar, BlobError> =>
   Result.flatMap(hashesOf(signed), (hashes) => {
     const { problem } = sidecar;
-    if (problem !== undefined) return failed("InvalidSidecar", problem);
+    if (problem !== undefined) return failed({ _tag: "InvalidSidecar" }, problem);
     return sidecar.isOf(hashes)
       ? Result.succeed(sidecar)
-      : failed("InvalidSidecar", "The transaction is signed for other blobs than these");
+      : failed({ _tag: "InvalidSidecar" }, "The transaction is signed for other blobs than these");
   });
 
 export const attach = (raw: Hex.Hex, sidecar: Sidecar): Result.Result<Hex.Hex, BlobError> =>
@@ -62,28 +65,31 @@ export const detach = (
   Result.gen(function* () {
     const list = yield* Result.mapError(
       Rlp.decode((yield* bytesOf(raw)).subarray(1)),
-      ({ message }) => new BlobError({ reason: "InvalidBytes", message }),
+      ({ message }) => new BlobError({ reason: { _tag: "InvalidBytes" }, message }),
     );
     const signed = Parse.alone(list);
     const [, version, blobs, commitments, proofs, ...rest] = isBytes(list) ? [] : list;
     if (signed === undefined) {
-      return yield* failed("InvalidBytes", "The transaction is alone: no blobs are beside it");
+      return yield* failed(
+        { _tag: "InvalidBytes" },
+        "The transaction is alone: no blobs are beside it",
+      );
     }
     if (version === undefined) {
       return yield* failed(
-        "InvalidBytes",
+        { _tag: "InvalidBytes" },
         "The blobs are missing: nothing is beside the transaction",
       );
     }
     if (!isBytes(version)) {
       return yield* failed(
-        "InvalidBytes",
+        { _tag: "InvalidBytes" },
         "The blobs have one proof each, the form nodes took before Osaka (EIP-7594): they take 128 now",
       );
     }
     if (version.length !== 1 || version[0] !== VERSION || proofs === undefined || rest.length > 0) {
       return yield* failed(
-        "InvalidBytes",
+        { _tag: "InvalidBytes" },
         `What is beside the transaction is not of the form ${VERSION}, the only one that is read: ${quoted(Hex.fromBytes(version))}`,
       );
     }

@@ -30,7 +30,7 @@ export const asking = <S extends Codec>(method: string, schema: S) => {
           decode(answer),
           (cause) =>
             new SafeAppError({
-              reason: "Unreadable",
+              reason: { _tag: "Unreadable" },
               message: `Safe{Wallet} answered ${method} in a shape that cannot be read: ${cause.cause.message}`,
               cause,
             }),
@@ -122,7 +122,7 @@ export const signed = (
   signature(hash, { timeout: "5 seconds" }).pipe(
     Effect.asSome,
     Effect.catchIf(
-      (error) => error.reason === "NoAnswer",
+      (error) => error.reason._tag === "NoAnswer",
       () => Effect.succeedNone,
     ),
   );

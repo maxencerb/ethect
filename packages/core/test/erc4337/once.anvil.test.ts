@@ -387,7 +387,7 @@ anvil("A payment is made once", (it) => {
           assert.isAtLeast(looks, 3);
           const error = yield* Fiber.join(waiting);
           assert.instanceOf(error, Tx.Lost);
-          assert.deepStrictEqual([error.reason, error.pending], ["unknownBatch", pending]);
+          assert.deepStrictEqual([error.reason._tag, error.pending], ["UnknownBatch", pending]);
           assert.isFalse(Tx.isOutcome(error));
         }).pipe(Effect.provide(Mine()), losing, Effect.provide(TestBundler.layer()));
       }),
@@ -463,7 +463,7 @@ anvil("A payment is made once", (it) => {
         const other = yield* UserOperation.sign(account, { ...signed, callGasLimit: 99_999n });
         const refused = yield* Effect.flip(UserOperation.send(account.entryPoint, other));
         assert.strictEqual(
-          refused._tag === "UserOperationRefused" ? refused.reason : refused._tag,
+          refused._tag === "UserOperationRefused" ? refused.reason._tag : refused._tag,
           "Nonce",
         );
       }).pipe(
@@ -520,7 +520,7 @@ anvil("UserOperation.send, for an operation whose nonce another one used", (it) 
         const { from, provide } = ranges();
         const refused = yield* Effect.flip(provide(send));
         assert(refused._tag === "UserOperationRefused");
-        assert.strictEqual(refused.reason, "Nonce");
+        assert.strictEqual(refused.reason._tag, "Nonce");
         assert.strictEqual(from.length, looks.length);
         // the last one starts at the first block of the chain
         assert.deepStrictEqual(from.slice(0, -1), looks.slice(0, -1));

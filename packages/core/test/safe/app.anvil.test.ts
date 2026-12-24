@@ -347,7 +347,7 @@ anvil("An app in a Safe", (it) => {
         // it is followed in the Safe: the wallet connected now does not know it
         assert.strictEqual((yield* SafeApp.status(pending))._tag, "Confirming");
         const unknown = yield* Effect.flip(Tx.wait(pending));
-        assert.strictEqual(unknown._tag === "TxLost" && unknown.reason, "unknownBatch");
+        assert.strictEqual(unknown._tag === "TxLost" && unknown.reason._tag, "UnknownBatch");
       }).pipe(quickly, Effect.provide(App));
     }),
   );
@@ -375,7 +375,7 @@ anvil("An app in a Safe", (it) => {
         ];
         for (const question of questions) {
           const refused = yield* Effect.flip(Effect.asVoid(question));
-          assert.strictEqual(refused.reason, "Outside");
+          assert.strictEqual(refused.reason._tag, "Outside");
           assert.include(refused.message, `the page is in the Safe ${page.address}`);
         }
         const { message } = yield* Effect.flip(SafeApp.status(sent));
@@ -404,7 +404,7 @@ anvil("An app in a Safe", (it) => {
           assert.strictEqual(status._tag === "Failed" && status.hash, hash);
           const error = yield* Effect.flip(Tx.wait(failed));
           // the transaction that ran the calls is a success: the word of the wallet stands alone
-          assert.strictEqual(error._tag === "TxLost" && error.reason, "unknownBatch");
+          assert.strictEqual(error._tag === "TxLost" && error.reason._tag, "UnknownBatch");
 
           // more than the Safe has: the transaction of the owner reverts, and uses up nothing
           const poor = yield* Tx.submit({ to: bob, value: ETHER });
@@ -537,9 +537,9 @@ anvil("An app in a Safe", (it) => {
       yield* opened(page)(
         Effect.gen(function* () {
           const creation = yield* Effect.flip(Tx.submit({ data: "0x00" }));
-          assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason, "creation");
+          assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason._tag, "Creation");
           const fields = yield* Effect.flip(Tx.submit({ to: bob }).pipe(Tx.fields({ gas: 1n })));
-          assert.strictEqual(fields._tag === "TxUnsupported" && fields.reason, "signing");
+          assert.strictEqual(fields._tag === "TxUnsupported" && fields.reason._tag, "Signing");
           const elsewhere = yield* Effect.flip(Connection.switchChain(1));
           assert.include(elsewhere.message, "a Safe is on one chain, and this one is on 31337");
           const hex = yield* Effect.flip(Signer.signMessage("0x48656c6c6f"));

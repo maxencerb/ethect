@@ -63,14 +63,14 @@ const write = Schema.encodeOption(Text);
 export const toJson = (transaction: Safe.Transaction): string =>
   Option.getOrElse(write(transaction), () => asItIs(transaction));
 
-const refused = (reason: "Unreadable" | "Mismatch" | "Signature", message: string) =>
+const refused = (reason: SafeError["reason"], message: string) =>
   new SafeError({ reason, message });
 
 /** The transaction of a text, once its hash and the signatures of keys are found to be right. */
 export const fromJson = (text: string): Effect.Effect<Safe.Transaction, SafeError> =>
   read(text).pipe(
     Effect.mapError(({ message }) =>
-      refused("Unreadable", `This is no text of a Safe transaction: ${message}`),
+      refused({ _tag: "Unreadable" }, `This is no text of a Safe transaction: ${message}`),
     ),
     Effect.flatMap(({ safe, chainId, safeTxHash, fields, ...said }) =>
       Effect.fromResult(
@@ -79,7 +79,7 @@ export const fromJson = (text: string): Effect.Effect<Safe.Transaction, SafeErro
           if (transaction.safeTxHash !== safeTxHash) {
             return yield* Result.fail(
               refused(
-                "Mismatch",
+                { _tag: "Mismatch" },
                 `The hash of this transaction is ${transaction.safeTxHash}, and the text says ${safeTxHash}: it was changed on its way`,
               ),
             );
@@ -90,7 +90,10 @@ export const fromJson = (text: string): Effect.Effect<Safe.Transaction, SafeErro
           );
           if (wrong === undefined) return transaction;
           return yield* Result.fail(
-            refused("Signature", `The signature of ${wrong.owner} is not one of ${safeTxHash}`),
+            refused(
+              { _tag: "Signature" },
+              `The signature of ${wrong.owner} is not one of ${safeTxHash}`,
+            ),
           );
         }),
       ),

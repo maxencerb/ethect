@@ -27,7 +27,7 @@ const accepted = Effect.gen(function* () {
 });
 ```
 
-Outside of a Safe it fails with `"Outside"`: the [guide](/guides/inside-a-safe/#sign-a-message) has
+Outside of a Safe it fails with `Outside`: the [guide](/guides/inside-a-safe/#sign-a-message) has
 the version for both.
 
 This is what brings back a signature that was finished later. An owner signs and closes the window,
@@ -75,10 +75,10 @@ const signed = SafeApp.signedTypedData(order);
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeAppError` | `"Outside"` | the page is in no Safe |
-| `SafeAppError` | `"Refused"` | Safe\{Wallet} refused, or the typed data cannot be hashed: nothing was asked |
-| `SafeAppError` | `"NoAnswer"` | `getSafeInfo` was not answered |
-| `SafeAppError` | `"Unreadable"` | the answer has another shape |
+| `SafeAppError` | `Outside` | the page is in no Safe |
+| `SafeAppError` | `Refused` | Safe\{Wallet} refused, or the typed data cannot be hashed: nothing was asked |
+| `SafeAppError` | `NoAnswer` | `getSafeInfo` was not answered |
+| `SafeAppError` | `Unreadable` | the answer has another shape |
 
 ## Under the hood
 

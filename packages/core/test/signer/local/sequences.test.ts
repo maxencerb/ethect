@@ -410,12 +410,16 @@ const run = Effect.fnUntraced(function* (
       check(isAsked, `${payment.value} was replaced, and nobody asked for it`);
       payment.told = "over";
       if (isLast(payment)) yield* over(submit(payment.call), 60);
-    } else if (error._tag === "TxLost" && error.nonce !== undefined) {
+    } else if (
+      error._tag === "TxLost" &&
+      error.reason._tag === "UnknownTransaction" &&
+      error.reason.nonce !== undefined
+    ) {
       check(!isWell(payment), `${payment.value} is lost, and nothing lost it`);
       if (payment.told !== "over") payment.told = "lost";
       check(!isOut, `${payment.value} is lost, and the node still has it, or what replaced it`);
       lost.set(nonceOf(payment), taken);
-      if (isLast(payment)) yield* over(submit(payment.call, { nonce: error.nonce }), 60);
+      if (isLast(payment)) yield* over(submit(payment.call, { nonce: error.reason.nonce }), 60);
     }
   });
 
@@ -668,7 +672,9 @@ const run = Effect.fnUntraced(function* (
   const sent = yield* over(submit(calls++, { asks: true }), 60);
   const refused = sent === undefined ? undefined : yield* sent;
   const isNamed =
-    refused?._tag === "SignerError" && refused.nonce !== undefined && isForgotten(refused.nonce);
+    refused?._tag === "SignerError" &&
+    refused.reason._tag === "MissingNonce" &&
+    isForgotten(refused.reason.nonce);
   // after a reload, nobody knows of what waits above a nonce that is missing
   const isUnseen = reloads.length > 0;
   check(refused === undefined || isNamed || isUnseen, `${value} is refused: ${refused?.message}`);

@@ -111,9 +111,9 @@ Whether a wallet takes a batch is what `capabilities` says, before any prompt.
 | --- | --- | --- |
 | `supported` | `atomic: "supported"` | is sent as one transaction |
 | `ready` | `atomic: "ready"` | is sent once the user accepts to upgrade the account |
-| `unsupported`, or nothing | `atomic: "unsupported"` | fails with `TxUnsupported` `"atomic"` |
-| no `wallet_getCapabilities` at all | `atomic: "unsupported"`, and no capability | fails with `TxUnsupported` `"atomic"` |
-| nothing within `capabilitiesRequestTimeout`, or an error other than 4100, 4900 and 4901 | `atomic: "unsupported"`, and no capability, this time | fails with `TxUnsupported` `"atomic"` |
+| `unsupported`, or nothing | `atomic: "unsupported"` | fails with `TxUnsupported` `Atomic` |
+| no `wallet_getCapabilities` at all | `atomic: "unsupported"`, and no capability | fails with `TxUnsupported` `Atomic` |
+| nothing within `capabilitiesRequestTimeout`, or an error other than 4100, 4900 and 4901 | `atomic: "unsupported"`, and no capability, this time | fails with `TxUnsupported` `Atomic` |
 
 ### Capabilities
 
@@ -137,7 +137,7 @@ A signature is for a chain: a transaction for the chain of the
 [`Transport`](/reference/transport/) in context, typed data for the `chainId` of its domain.
 The wallet may be on another one, so it is asked where it is before every signature.
 
-```ts {7,10}
+```ts {7,11-13}
 import { Effect } from "effect";
 import { type Call, type Eip1193, Signer, Tx } from "@ethect/core";
 
@@ -148,10 +148,8 @@ const Strict = Signer.wallet(provider, { onWrongChain: "fail" });
 
 const send = (call: Call.Call<unknown, unknown>) =>
   Tx.send(call).pipe(
-    Effect.catchIf(
-      (error) =>
-        error._tag === "SignerError" && error.reason === "ChainMismatch",
-      () => Effect.succeed("ask the user to change chain" as const),
+    Effect.catchReason("SignerError", "ChainMismatch", () =>
+      Effect.succeed("ask the user to change chain" as const),
     ),
     Effect.provide(Strict),
   );
@@ -160,13 +158,13 @@ const send = (call: Call.Call<unknown, unknown>) =>
 | The wallet is | `"switch"`, the default | `"fail"` |
 | --- | --- | --- |
 | on the chain of the signature | signs | signs |
-| on another chain | is asked to switch, then signs | `SignerError` `"ChainMismatch"`: it is not asked to switch |
+| on another chain | is asked to switch, then signs | `SignerError` `ChainMismatch`: it is not asked to switch |
 
 | Asked to switch, the wallet | Failure |
 | --- | --- |
 | has a user who refuses | `SignerRejected` |
-| does not know the chain | `SignerError` `"UnknownChain"`: `Connection.switchChain(chain)` offers to add it |
-| says it switched, and is still on another chain | `SignerError` `"ChainMismatch"` |
+| does not know the chain | `SignerError` `UnknownChain`: `Connection.switchChain(chain)` offers to add it |
+| says it switched, and is still on another chain | `SignerError` `ChainMismatch` |
 
 Either way, nothing is signed for a chain the wallet is not on.
 
@@ -201,10 +199,10 @@ const proof = (typedData: Signer.TypedData) =>
 
 Typed data whose domain names a chain is for that chain: an order for Base, asked while the
 wallet is on mainnet, [brings the wallet to Base first](#a-wallet-on-another-chain), or fails
-with `"ChainMismatch"` under `"fail"`.
+with `ChainMismatch` under `"fail"`.
 
 `signTransaction` asks for `eth_signTransaction`, which most browser wallets do not have: it
-then fails with `TxUnsupported` `"signing"`.
+then fails with `TxUnsupported` `Signing`.
 
 ## Returns
 
@@ -274,12 +272,12 @@ receipt has the same shape whatever sent the transaction.
 | a status from 100 to 199 | `{ _tag: "pending" }` |
 | 200 to 299 | `{ _tag: "included", hashes }`, the transaction hashes of its receipts, each once |
 | 500 to 699, with receipts | `{ _tag: "reverted", hashes }`. A wait fails with `TxReverted` when one of them reverted on your node, and with `TxLost` when none did |
-| 500 to 699, with none | none: it fails with `SignerError` `"UnknownBatch"`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
+| 500 to 699, with none | none: it fails with `SignerError` `UnknownBatch`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
 | 400 to 499 | the same |
-| another status | none: it fails with `SignerError` `"Unknown"` |
-| the error 5730, or -32602: it does not know the id | none: it fails with `SignerError` `"UnknownBatch"`, a `TxLost` from a wait |
+| another status | none: it fails with `SignerError` `Unknown` |
+| the error 5730, or -32602: it does not know the id | none: it fails with `SignerError` `UnknownBatch`, a `TxLost` from a wait |
 | -32601, -32004 or 4200: it has no such method | the same |
-| an answer that cannot be read | none: it fails with `SignerError` `"Unknown"`, the `CodecError` as `cause` |
+| an answer that cannot be read | none: it fails with `SignerError` `Unknown`, the `CodecError` as `cause` |
 
 An answer is read as [`CallsStatus`](/rpc/types/calls-status/#behavior) reads it, whenever
 what the wallet means is unambiguous: `"PENDING"` and `"CONFIRMED"` are 100 and 200, an `id`
@@ -324,11 +322,11 @@ phone does not hold the wait up.
   signature that is late there takes its turn again, and the chain is checked again.
 - **A wallet is not moved under an open request.** A payment on Ethereum waits in the wallet, and
   the next signature is for Base. Moved to Base, Rainbow would send the first one there, once its
-  user approves it. The next one fails with `SignerError` `"RequestPending"`, and no switch is
+  user approves it. The next one fails with `SignerError` `RequestPending`, and no switch is
   asked, until the user answers the request that waits, or closes it. A signature for the same
   chain still goes.
 - **A transaction names its chain.** `chainId` is in what the wallet is asked to send. Rabby
-  refuses one for another chain than its own, and it fails with `"ChainMismatch"`. MetaMask,
+  refuses one for another chain than its own, and it fails with `ChainMismatch`. MetaMask,
   Rainbow and Ambire do not read it.
 - **Three things can still move a wallet under a request.**
   [`Connection.switchChain`](/reference/connection/switch-chain/): do not offer another chain while a
@@ -366,17 +364,17 @@ phone does not hold the wait up.
 - **The wallet chooses its own gas.** [`Tx.GasMargin`](/reference/tx/gas-margin/) is for signers
   that sign here, and changes nothing of it.
 - **A batch has no transaction fields.** EIP-5792 has no place for a nonce, a gas limit or
-  fees. With one of them set, several calls fail with `TxUnsupported` `"atomic"` before the
+  fees. With one of them set, several calls fail with `TxUnsupported` `Atomic` before the
   wallet is asked: each may go alone, with its fields.
 - **A contract account takes no transaction fields at all.** Its wallet decides them. One call or
-  several fail with `TxUnsupported` `"signing"`, and so do calls that ask for a capability: each is a
+  several fail with `TxUnsupported` `Signing`, and so do calls that ask for a capability: each is a
   batch, alone too.
 - **A contract stays one.** The code of an account is asked before each single call, until it is
   a contract: that answer is kept while the layer lives. A key is asked for again, since the
   first transaction of a smart account may deploy it. The node has 2 seconds. When it fails or
   takes longer, the account counts as a key and the call goes by `eth_sendTransaction`.
 - **Several calls are atomic or refused.** With `atomic: false`, several calls fail with
-  `TxUnsupported` `"atomic"` before the wallet is asked: a wallet takes several calls only as
+  `TxUnsupported` `Atomic` before the wallet is asked: a wallet takes several calls only as
   one.
 - **Every address is sent in its EIP-55 form.** The account of `wallet_getCapabilities`,
   `personal_sign` and `eth_signTypedData_v4`, the `from` and `to` of a transaction or a batch,
@@ -406,25 +404,25 @@ What the wallet answers, by its error code.
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerRejected` | | `4001`: the user refused to sign, to send, or to switch chain |
-| `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
-| `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
-| `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there. Or it refuses what it is asked to sign, because it is for another chain |
-| `SignerError` | `"UnknownChain"` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
-| `SignerError` | `"UnknownBatch"` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
-| `SignerError` | `"RequestPending"` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001`. Or the wallet would have to change chain under a request that waits |
-| `SignerError` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"` | the node behind the wallet refused the transaction, and the wallet passed on why |
-| `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet, or the network it uses, does not have the method |
-| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
-| `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
-| `TxUnsupported` | `"signing"` | one call with `fields` set, and the wallet answers `4200`: this wallet sets the nonce, the gas and the fees itself |
-| `TxUnsupported` | `"creation"` | a call without `to`, and the wallet answers `4200`: it may create no contract |
-| `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
-| `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
-| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability. Blobs or authorizations, which no wallet takes from a program |
-| `TxUnsupported` | `"creation"` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
+| `SignerError` | `Unauthorized` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
+| `SignerError` | `Disconnected` | `4900`, `4901`: the wallet has lost the chain |
+| `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there. Or it refuses what it is asked to sign, because it is for another chain |
+| `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
+| `SignerError` | `UnknownBatch` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
+| `SignerError` | `RequestPending` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001`. Or the wallet would have to change chain under a request that waits |
+| `SignerError` | `InsufficientFunds`, `FeeTooLow`, `GasTooLow`, `AlreadyKnown`, `ReplacementUnderpriced` | the node behind the wallet refused the transaction, and the wallet passed on why |
+| `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet, or the network it uses, does not have the method |
+| `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
+| `TxUnsupported` | `Atomic` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
+| `TxUnsupported` | `Signing` | one call with `fields` set, and the wallet answers `4200`: this wallet sets the nonce, the gas and the fees itself |
+| `TxUnsupported` | `Creation` | a call without `to`, and the wallet answers `4200`: it may create no contract |
+| `TxUnsupported` | `Capability` | `5700`: the wallet lacks a capability that is not `optional` |
+| `TxUnsupported` | `UpgradeRejected` | `5750`: the user refused the upgrade a batch needs |
+| `TxUnsupported` | `Signing` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability. Blobs or authorizations, which no wallet takes from a program |
+| `TxUnsupported` | `Creation` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
 
 **A wallet can fail after it sent.** Once it was asked to send, only a clear refusal is one of the
-failures above. Anything else is [`Tx.Lost`](/reference/tx/failures/#txlost), `"unanswered"`, with
+failures above. Anything else is [`Tx.Lost`](/reference/tx/failures/#txlost), `Unanswered`, with
 that failure as its `cause`: tell the person to look at the activity of their wallet.
 
 | Asked to send, the wallet answers | The failure |
@@ -439,7 +437,7 @@ For a batch, that `Tx.Lost` has a `pending`: the id the wallet was given. Give i
 [`Tx.wait`](/reference/tx/wait/). A wallet that never took the batch says so.
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
-`capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no
+`capabilities` fails with `Unauthorized` and `Disconnected` alone: any other error is no
 capability.
 Every failure has a `message` that says what the wallet was asked and what it answered. An
 answer that cannot be read is named as the wallet's: `The wallet answered
@@ -452,18 +450,18 @@ December 2026.
 
 | Wallet | The node refuses what was signed | Another request is already open |
 | --- | --- | --- |
-| MetaMask 13.61.1 | the page gets the reason | connect, switch chain: `"RequestPending"`. A send waits its turn |
-| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | `"RequestPending"` for a connection, a chain or a token while any window is open, and for a send or a signature while one of those three is. Two sends queue |
-| Ambire 7.3.2 | shown in Ambire, then the same | connect: it has the answer of the first. A send: `"RequestPending"` |
+| MetaMask 13.61.1 | the page gets the reason | connect, switch chain: `RequestPending`. A send waits its turn |
+| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | `RequestPending` for a connection, a chain or a token while any window is open, and for a send or a signature while one of those three is. Two sends queue |
+| Ambire 7.3.2 | shown in Ambire, then the same | connect: it has the answer of the first. A send: `RequestPending` |
 | Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits, then the user is asked again |
 
 - **Rabby may refuse for the person.** Its window to connect, to add a chain or to add a token
   closes when it loses the focus: the page gets `SignerRejected`.
 - **The reason is read in the answer.** By its code when it has one, else by the words of the
   clients: Geth, reth, Erigon, Nethermind, Besu, anvil, Frontier and zkSync.
-- **What is not recognised is not guessed.** It is `"Unknown"`, with the words as they came.
+- **What is not recognised is not guessed.** It is `Unknown`, with the words as they came.
 - **The words of a contract are never read as a refusal.** A revert that says "insufficient
-  funds" is not `"InsufficientFunds"`.
+  funds" is not `InsufficientFunds`.
 
 ## Under the hood
 
@@ -485,12 +483,12 @@ before one call, and its chain id, by `signTransaction`.
   <Phase when="`submit`, `signTransaction`, and `signTypedData` with a `chainId` in its domain: before the signature">
     <Request to="wallet" method="eth_chainId">every time: nothing is kept</Request>
     <Case when="the wallet is on another chain">
-      <Case when="a request for the chain it is on waits in it" fails='`SignerError` `"RequestPending"`'>no request</Case>
+      <Case when="a request for the chain it is on waits in it" fails='`SignerError` `RequestPending`'>no request</Case>
       <Case when='`"switch"`'>
         <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
         <Request to="wallet" method="eth_chainId">again: the wallet has to be there</Request>
       </Case>
-      <Case when='`"fail"`' fails='`SignerError` `"ChainMismatch"`'>no request</Case>
+      <Case when='`"fail"`' fails='`SignerError` `ChainMismatch`'>no request</Case>
     </Case>
   </Phase>
   <Phase when="`submit`">

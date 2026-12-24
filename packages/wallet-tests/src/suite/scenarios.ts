@@ -23,12 +23,13 @@ import { approving, refusing, User } from "./User.ts";
 
 // --- what the scenarios share -------------------------------------------------
 
-/** The name of a failure, with its reason when that is a word: "SignerError Unauthorized". */
+/** The name of a failure, with the one of its reason: "SignerError Unauthorized". */
 const named = (error: unknown): string => {
-  const { _tag, reason } = error as { readonly _tag?: string; readonly reason?: unknown };
-  const why =
-    typeof reason === "string" ? reason : (reason as { readonly _tag?: string } | undefined)?._tag;
-  return [_tag ?? String(error), why].filter((part) => part !== undefined).join(" ");
+  const { _tag, reason } = error as {
+    readonly _tag?: string;
+    readonly reason?: { readonly _tag?: string };
+  };
+  return [_tag ?? String(error), reason?._tag].filter((part) => part !== undefined).join(" ");
 };
 
 /** How a program ended, in a word or two: `done`, or the name of its failure. */

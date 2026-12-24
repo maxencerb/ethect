@@ -110,7 +110,7 @@ The service, with the same two functions as effects. [`Blob.sidecar`](/reference
 uses it. Provide it yourself when the library answers with a promise, or runs elsewhere, such as in
 a worker or on another machine.
 
-```ts {16-19}
+```ts {19-22}
 import { Effect, Layer } from "effect";
 import { Blob } from "@ethect/core";
 
@@ -123,7 +123,10 @@ const answered = <A>(ask: () => Promise<A>) =>
   Effect.tryPromise({
     try: ask,
     catch: () =>
-      new Blob.Error({ reason: "Kzg", message: "The worker did not answer" }),
+      new Blob.Error({
+        reason: { _tag: "Kzg" },
+        message: "The worker did not answer",
+      }),
   });
 
 const Kzg = Layer.succeed(Blob.Kzg)({
@@ -134,7 +137,7 @@ const Kzg = Layer.succeed(Blob.Kzg)({
 
 ## Errors
 
-A library that throws is a [`Blob.Error`](/reference/blob/#failures) with the reason `"Kzg"` and
+A library that throws is a [`Blob.Error`](/reference/blob/#failures) with the reason `Kzg` and
 the message of the library, where the blob is proven. What `load` fails with is the failure of the
 layer.
 

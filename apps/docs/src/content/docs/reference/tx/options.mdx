@@ -188,9 +188,9 @@ calls on an account that has the code.
   `Signer.signTransaction` signs without looking.
 - **The transaction takes [two nonces](/reference/signer/nonces/#an-account-that-delegates)**,
   and its gas is asked twice: with the authorization, and without it.
-- **A deployment cannot carry one.** It fails with `Tx.Unsupported` `"creation"`.
+- **A deployment cannot carry one.** It fails with `Tx.Unsupported` `Creation`.
 - **Only the account of a key delegates.** Around a wallet, a Safe or a smart account, it
-  fails with `Tx.Unsupported` `"signing"`, and nothing is sent.
+  fails with `Tx.Unsupported` `Signing`, and nothing is sent.
 - **No call, no transaction.** To delegate and do nothing else, use
   [`Delegation.set`](/reference/delegation/set/#set).
 

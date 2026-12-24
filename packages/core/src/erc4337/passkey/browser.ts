@@ -15,7 +15,7 @@ import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { Passkey } from "./service.ts";
 import { publicKeyIn, publicKeyOf, scalarsOf } from "./webauthn.ts";
 
-const failed = (message: string) => new SignerError({ reason: "Unknown", message });
+const failed = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
 
 /** ES256 in COSE: ECDSA on the P-256 curve, the one that contracts check. */
 const ES256 = -7;

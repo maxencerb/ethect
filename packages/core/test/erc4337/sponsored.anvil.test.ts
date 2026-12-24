@@ -25,7 +25,7 @@ const refusal = (token: Address.Address) =>
     const error = yield* Effect.flip(Tx.send(giving(token, yield* Signer.address)));
     if (error._tag !== "SignerError") return assert.fail(error._tag);
     const { reason, code, message } = Option.getOrThrow(UserOperation.refused(error));
-    return [reason, code, message];
+    return [reason._tag, code, message];
   });
 
 anvil("An operation somebody else pays for", (it) => {

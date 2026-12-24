@@ -51,7 +51,7 @@ export const executions = (
     ? Effect.succeed(runs)
     : Effect.fail(
         new TxUnsupported({
-          reason: "creation",
+          reason: { _tag: "Creation" },
           message:
             "A smart account calls contracts and deploys none: deploy through a factory contract",
         }),
@@ -97,7 +97,7 @@ const delegated = Effect.fnUntraced(function* (
   if (code.toLowerCase() === toCode(address)) return {};
   if (code !== "0x") {
     return yield* new UserOperationRefused({
-      reason: "Deployment",
+      reason: { _tag: "Deployment" },
       message: Option.match(fromCode(code), {
         onNone: () => `The account ${account} is a contract: it cannot run the code of ${address}`,
         onSome: (other) =>
@@ -246,7 +246,7 @@ const paid = <A extends Sponsorship>(sponsorship: A): Effect.Effect<A, UserOpera
   if (Address.isAddress(paymaster) && BigInt(paymaster) !== 0n) return Effect.succeed(sponsorship);
   return Effect.fail(
     new UserOperationRefused({
-      reason: "Paymaster",
+      reason: { _tag: "Paymaster" },
       message: `Nobody pays for the operation: the paymaster answered with ${paymaster}, which is ${Address.isAddress(paymaster) ? "the zero address" : "no address"}`,
     }),
   );

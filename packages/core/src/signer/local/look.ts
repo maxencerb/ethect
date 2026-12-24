@@ -26,7 +26,7 @@
  * above the first gap, nothing is sent again: it waits for that one
  *
  * a send     looks first, when it asks the node something anyway. Its bytes refused: that refusal.
- *            Nothing there: again for 3 seconds, as a node may only be late, then "MissingNonce"
+ *            Nothing there: again for 3 seconds, as a node may only be late, then MissingNonce
  *            with nothing to ask, or a strategy of your own: beside the send, and a warning
  * a wait     every 10 seconds at most. The same gap twice in a row: a warning
  * a look     has 10 seconds. Then it is over, and has found nothing: no send waits longer for it
@@ -180,8 +180,7 @@ const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused 
   }
   const fill = `send something at it, with fields: { nonce: ${nonce} }`;
   return new SignerError({
-    reason: "MissingNonce",
-    nonce,
+    reason: { _tag: "MissingNonce", nonce },
     message:
       nonce < floor
         ? `The node expects nonce ${nonce} of ${account} on chain ${chainId}, and every nonce below ${floor} was used. It is behind, or the chain went back, and what is sent waits. If it lasts, ${fill}. If you took the chain back yourself, as Anvil.revert does, call Signer.Nonces.reset("${account}")`

@@ -16,7 +16,7 @@ import * as Token from "./token.ts";
 
 const failed = (cause: KeyValueStore.KeyValueStoreError | string) =>
   new RelayError({
-    reason: "Storage",
+    reason: { _tag: "Storage" },
     message: "The KeyValueStore could not keep the identity this program has at the relay",
     cause: typeof cause === "string" ? cause : shown(cause),
   });

@@ -51,7 +51,7 @@ const program = Effect.gen(function* () {
 - **Parameters:** `blobs`, a `ReadonlyArray<Hex.Hex>`: all the blobs of the data, in order.
 - **Returns:** `Effect<Uint8Array, Blob.Error>`.
 
-A blob another program wrote may hold its data another way. It fails with `"InvalidBlob"`.
+A blob another program wrote may hold its data another way. It fails with `InvalidBlob`.
 
 ## toBytesResult
 
@@ -88,7 +88,7 @@ const wei = (blobs: ReadonlyArray<unknown>, price: bigint) =>
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| [`Blob.Error`](/reference/blob/#failures) | `"InvalidBlob"` | `toBytes`: a blob is not 131,072 bytes of hex, one is missing or out of order, or `fromBytes` did not write them |
+| [`Blob.Error`](/reference/blob/#failures) | `InvalidBlob` | `toBytes`: a blob is not 131,072 bytes of hex, one is missing or out of order, or `fromBytes` did not write them |
 
 ## Under the hood
 

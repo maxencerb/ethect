@@ -162,7 +162,9 @@ anvil("The account of a key that runs a contract", (it) => {
         const Shown = Layer.succeed(Paymaster.Paymaster)({
           stub: ({ operation }) => {
             seen.push(["the paymaster", operation.eip7702Auth]);
-            return Effect.fail(new UserOperation.Refused({ reason: "Paymaster", message: "No" }));
+            return Effect.fail(
+              new UserOperation.Refused({ reason: { _tag: "Paymaster" }, message: "No" }),
+            );
           },
           data: () => Effect.die("never asked"),
         });
@@ -229,7 +231,7 @@ anvil("The account of a key that runs a contract", (it) => {
         error.message,
         `The account ${alice.address} delegates to ${basic.address} already, and not to ${Delegation.simple7702.address}: it is left as it is, since it may hold state and owners of its own. Delegation.set replaces it`,
       );
-      assert.strictEqual(Option.getOrThrow(UserOperation.refused(error)).reason, "Deployment");
+      assert.strictEqual(Option.getOrThrow(UserOperation.refused(error)).reason._tag, "Deployment");
       assert.deepStrictEqual(yield* Delegation.of(alice.address), Option.some(basic.address));
     }),
   );
@@ -307,7 +309,7 @@ anvil("The account of a key that runs a contract", (it) => {
         Effect.flip(call.pipe(Tx.fields({ authorizationList: [] }))),
       ]).pipe(Effect.provide(Both));
       assert(one._tag === "TxUnsupported" && two._tag === "TxUnsupported");
-      assert.deepStrictEqual([one.reason, two.reason], ["signing", "signing"]);
+      assert.deepStrictEqual([one.reason._tag, two.reason._tag], ["Signing", "Signing"]);
     }),
   );
 

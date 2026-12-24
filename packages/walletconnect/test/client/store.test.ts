@@ -136,7 +136,7 @@ describe("a page that is closed while the person is in the wallet", () => {
       const waiting = yield* Effect.forkChild(Effect.flip(approval));
       const proposal = yield* scan(relay, uri);
       yield* first.close;
-      assert.deepInclude(yield* Fiber.join(waiting), { reason: "Closed" });
+      assert.deepInclude(yield* Fiber.join(waiting), { reason: { _tag: "Closed" } });
       const wallet = yield* proposal.approve({ namespaces: approving([8453]) });
 
       const { service } = yield* page(relay, kept);
@@ -202,13 +202,13 @@ describe("a layer that is closed", () => {
         const late = yield* ask(method);
         assert.deepStrictEqual(
           [late.code, late.data],
-          [4900, { _tag: "WalletConnectError", reason: "Closed", sent: false }],
+          [4900, { _tag: "WalletConnectError", reason: { _tag: "Closed" }, sent: false }],
         );
         assert.include(late.message, "keep the layer open with a ManagedRuntime");
       }
       const connecting = yield* Effect.flip(first.service.connect());
-      assert.strictEqual(connecting.reason, "Closed");
-      assert.strictEqual((yield* Effect.flip(first.service.sessions)).reason, "Closed");
+      assert.strictEqual(connecting.reason._tag, "Closed");
+      assert.strictEqual((yield* Effect.flip(first.service.sessions)).reason._tag, "Closed");
       // the session is there for the next start
       assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
     }),
@@ -448,7 +448,7 @@ describe("a store", () => {
       const proposal = yield* scan(relay, uri);
       const wallet = yield* proposal.approve({ namespaces: approving([1]) });
       const error = yield* Effect.flip(approval);
-      assert.deepInclude(error, { _tag: "WalletConnectError", reason: "Storage" });
+      assert.deepInclude(error, { _tag: "WalletConnectError", reason: { _tag: "Storage" } });
       assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
     }),
   );
@@ -461,7 +461,7 @@ describe("a store", () => {
         keys: refused("keys"),
       });
       const error = yield* Effect.flip(service.sessions);
-      assert.strictEqual(error.reason, "Storage");
+      assert.strictEqual(error.reason._tag, "Storage");
       assert.include(error.message, "could not list");
       // what a page follows goes on, with what this program knows
       assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(service.changes)), []);

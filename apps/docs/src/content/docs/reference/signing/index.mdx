@@ -82,8 +82,8 @@ and a layer of `Signing` given to it does not compile.
 
 | One `Signer.signMessage` with a local key | Minified | Gzipped |
 | --- | --- | --- |
-| `Signing.privateKey(key)` | 103.5 kB | 36.3 kB |
-| `Signer.privateKey(key)` | 232.3 kB | 80.9 kB |
+| `Signing.privateKey(key)` | 103.4 kB | 36.3 kB |
+| `Signer.privateKey(key)` | 234.7 kB | 81.6 kB |
 
 Bundled as on the [bundle size page](/getting-started/bundle-size/), with
 rolldown.
@@ -97,7 +97,7 @@ Every constructor gives a layer that provides the
 `Signer.Authorizer`, for [`Signer.signAuthorization`](/reference/signer/sign-authorization/), and
 [`Signer.Digests`](/reference/signer/#signerdigests). A wallet does not.
 
-`Signing.privateKey` fails with `SignerError` `"InvalidKey"` when the value is no key, and
+`Signing.privateKey` fails with `SignerError` `InvalidKey` when the value is no key, and
 `Signing.connected` needs the [`Connection`](/reference/connection/layer/) it follows. The others
 need nothing and cannot fail.
 
