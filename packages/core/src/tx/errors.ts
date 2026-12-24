@@ -106,6 +106,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly call?: number;
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   readonly outOfGas?: true;
+  readonly undone?: string;
   readonly cause?: Error;
 }> {
   /** Why, as one of the errors given, as a plain revert, or that it is not sure. */
@@ -121,6 +122,12 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
    */
   declare readonly outOfGas?: true;
   /**
+   * Set when the calls were undone and none is known to have reverted: what undid them, in a
+   * sentence. The paymaster of a smart account may fail to take its due after the calls. `reason`
+   * is then what that reverted with, and `call` is absent.
+   */
+  declare readonly undone?: string;
+  /**
    * What the node said of a call that failed and did not revert, such as one
    * that ran out of gas, of a revert in words and no data, or why a transaction could not be run
    * again.
@@ -132,12 +139,20 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     readonly call?: number;
     readonly receipts: ReadonlyArray<Receipt.Receipt>;
     readonly outOfGas?: true;
+    readonly undone?: string;
     readonly cause?: Error;
   }) {
     super(fields);
   }
 
   override get message(): string {
+    if (this.undone !== undefined) {
+      const { reason } = this;
+      const isEmpty = Predicate.isTagged(reason, "RevertUnknown") && "data" in reason;
+      return isEmpty && reason.data === "0x"
+        ? this.undone
+        : `${this.undone}. It reverted${named(reason)}`;
+    }
     const call = callOf(this);
     const which =
       call === undefined

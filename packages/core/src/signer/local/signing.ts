@@ -24,7 +24,10 @@ import * as Gas from "./gas.ts";
 import { sender } from "./sender.ts";
 import { explained } from "../unsent.ts";
 
-/** Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. */
+/**
+ * Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. A hash is given as
+ * `{ raw: hash }`: as text, the 66 characters it is written with are signed.
+ */
 export const signMessage = (
   message: string | { readonly raw: Hex.Hex },
   options: { readonly from?: Address.Address } = {},

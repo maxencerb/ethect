@@ -64,9 +64,23 @@ const pay = (token: Address.Address, to: Address.Address) =>
 
 ## Pay the gas in a token
 
-There is no function for it. A service that takes a token for the gas is told so in the `context`
-of [`Paymaster.layer`](/reference/erc4337/paymaster/#layer), and you add the approval to your
-calls.
+There is no function for it today. You name the token in the `context` of
+[`Paymaster.layer`](/reference/erc4337/paymaster/#layer), and add an approval to your calls. The
+service takes its due out of it, after the calls. What to write in the approval is known in this
+order:
+
+| | Known from |
+| --- | --- |
+| **to whom**, and **at what rate** | the service, before anything else. Pimlico answers `pimlico_getTokenQuotes` with its `paymaster`, the units of the token for one ether, and the gas of the charge itself |
+| **how much** | the operation, once it is [prepared](/reference/erc4337/user-operation/prepare/#preparesponsored) with an approval in it, which takes gas too. All its limits and the gas of the charge, times `maxFeePerGas`, times the rate |
+
+Then prepare it again with that very amount, and the same `gas` and `fees`: this is the one to show
+and to sign. [`operation.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/operation.ts)
+of the `gasless` example does the three steps.
+
+- **Approve that amount, and no more.** What is left of an approval can be taken later.
+- **With too little, every call is undone**, and the failure
+  [says so](/reference/tx/failures/#undone-by-a-paymaster).
 
 ## What your bundle holds
 

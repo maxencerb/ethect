@@ -63,36 +63,53 @@ const shared = (phone: Passkey.Credential, backup: Address.Address) => {
 The account adds an owner to itself, with a call of its contract. Its address stays the same.
 Here, a second passkey:
 
-```ts title="add-passkey.ts" {21,24-25}
+```ts title="add-passkey.ts" {24,26-29}
 import { Effect } from "effect";
-import { type _, Abi, Contract, Fn, type Hex } from "@ethect/core";
+import { type _, Abi, Contract, Ev, Fn, type Hex } from "@ethect/core";
 import { Signer, Tx } from "@ethect/core";
 import type { Passkey } from "@ethect/core/erc4337";
+
+class AddOwner extends Ev.make("AddOwner", {
+  index: Abi.indexed(Abi.uint256),
+  owner: Abi.bytes,
+}) {}
 
 const Wallet = Contract.make({
   addOwnerPublicKey: Fn.nonpayable<[x: _, y: _]>()("addOwnerPublicKey", {
     inputs: [Abi.bytes32, Abi.bytes32],
   }),
-  nextOwnerIndex: Fn.view()("nextOwnerIndex", {
-    inputs: [],
-    output: Abi.uint256,
-  }),
 });
 
-// Run it with the first passkey, once the account is deployed.
+// Run it with the first passkey.
 export const addPasskey = ({ publicKey }: Passkey.Credential) =>
   Effect.gen(function* () {
     const address = yield* Signer.address;
-    const wallet = Wallet(address);
-    const ownerIndex = Number(yield* wallet.nextOwnerIndex());
     const x: Hex.Hex = `0x${publicKey.slice(2, 66)}`;
     const y: Hex.Hex = `0x${publicKey.slice(66)}`;
-    yield* Tx.send(wallet.addOwnerPublicKey(x, y));
-    return { address, ownerIndex }; // store both beside the second passkey
+    const add = Wallet(address).addOwnerPublicKey(x, y);
+    const { logs } = yield* Tx.send(add);
+    // the contract says which owner it is
+    const added = Ev.decode(AddOwner, logs).find(
+      ({ owner, log }) => owner === publicKey && log.address === address,
+    );
+    const { index } = yield* Effect.fromNullishOr(added);
+    // store both beside the second passkey
+    return { address, ownerIndex: Number(index) };
   });
 ```
 
-What it gives is the option `existing`. The second passkey then opens the same account:
+It can be the first thing the account does: the same operation creates it.
+
+:::caution[Check whose passkey it is]
+The public key of a second device comes to the first one through your server. Whoever changes it on
+the way owns the account. Show a short code made of that key on both screens, and add the passkey
+once the person has compared them. Ten letters are enough. Four digits are not: somebody can make
+keys until one has the same code. The [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless)
+example does it, with `codeOf` in
+[`shared.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/shared.ts).
+:::
+
+What `addPasskey` gives is the option `existing`. The second passkey then opens the same account:
 
 ```ts {8}
 import type { Address } from "@ethect/core";

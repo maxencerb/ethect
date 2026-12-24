@@ -23,7 +23,7 @@ export const accountOf = (passkey: Passkey.Credential) => {
   const service = base.pipe(Transport.http(`${location.origin}/api/gas`));
 
   return SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
-    Layer.provide([
+    Layer.provideMerge([
       Passkey.browser, // who signs
       Paymaster.layer(service), // who pays
       Bundler.layer(service), // who sends
@@ -167,10 +167,12 @@ creates it, and you pay for that too.
   [which one](#what-to-choose).
 - **Keep the passkey on your server.** The browser gives its public key once, when it is made.
   Nothing in it is secret. Without it, your app cannot find the address of the account again, and
-  `gas.ts` cannot know whose operation it pays for.
+  `gas.ts` cannot know whose operation it pays for. `addressOf` runs on a server too:
+  `Passkey.browser` asks no browser for an address.
 - **Keep what `open` gives, and do not make another at each click.** It knows what it sent: a
   second click waits until the first deposit has created the account.
-- **A passkey is for one domain.** One made on `example.com` signs nothing on another site.
+- **A passkey is for one domain.** One made on `example.com` signs nothing on another site. On your
+  machine, open `localhost` and not `127.0.0.1`.
 
 :::caution[You pay for whatever a signed-in person does]
 `gas.ts` pays for the account of who is signed in, and for no other. It does not look at what that
@@ -289,6 +291,67 @@ batches when the wallet can. See
 A key that pays for its own gas needs none of this to send both calls as one transaction: see
 [Batch from a key](/guides/batch-from-a-key/).
 
+## Show what it costs
+
+[`Tx.estimate`](/reference/tx/estimate/) prices a transaction from a key, which this is not. Take
+the three steps of `Tx.send` one at a time. What the person is shown is then what they sign.
+
+```ts title="review.ts" {15,29,35,44}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { EntryPoint, type Passkey } from "@ethect/core/erc4337";
+import { SmartAccount, UserOperation } from "@ethect/core/erc4337";
+
+// "Deposit": works out what it costs. Nobody signs yet.
+export const review = (
+  passkey: Passkey.Credential,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
+  Effect.gen(function* () {
+    const account = yield* SmartAccount.coinbasePasskey(passkey);
+    // `prepare`, when the account pays for itself
+    const operation = yield* UserOperation.prepareSponsored(account, calls);
+    const { callGasLimit, verificationGasLimit } = operation;
+    const gas =
+      callGasLimit + verificationGasLimit + operation.preVerificationGas;
+    return { operation, most: gas * operation.maxFeePerGas }; // in wei
+  });
+
+// "Confirm": the passkey signs that very operation.
+export const sign = (
+  passkey: Passkey.Credential,
+  operation: UserOperation.Unsigned,
+) =>
+  Effect.gen(function* () {
+    const account = yield* SmartAccount.coinbasePasskey(passkey);
+    return yield* UserOperation.sign(account, operation);
+  });
+
+// Sends it, and waits for its block.
+export const settle = (signed: UserOperation.UserOperation) =>
+  Effect.gen(function* () {
+    const id = yield* UserOperation.send(EntryPoint.v06, signed);
+    // what `Tx.submit` gives for a smart account
+    const sent: Tx.Handle = {
+      _tag: "Handle",
+      kind: "erc4337",
+      id,
+      from: signed.sender,
+      chainId: base.id,
+    };
+    return yield* Tx.wait(sent);
+  });
+```
+
+Run each of them with `accountOf(passkey)`, as `deposit`.
+
+- **`most` is a limit.** The account pays for the gas that was used, which is less. When a
+  paymaster pays, what it runs after the calls comes on top.
+- **Prepare again after a minute or two.** The fees move, and what a paymaster signs expires.
+- **One at a time.** Two operations prepared together have the same nonce, and one of them is
+  refused. `Tx.send` has them follow each other.
+
 ## What fails
 
 Send, then wait, to know what you can tell the person:
@@ -319,6 +382,7 @@ export const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | the person closed the dialog of their passkey | nothing | `SignerRejected` |
 | nobody can pay, the service refused, the owner is wrong | nothing | `SignerError`: its message says what is wrong |
 | a call reverted in the block | the calls, undone. Their gas is paid | `TxReverted`, with its receipt |
+| the calls ran, and the paymaster [could not take its due](/reference/tx/failures/#undone-by-a-paymaster) | the same | `TxReverted`: its message names the paymaster |
 | it can never run any more | nothing any more | `TxDropped` |
 | nobody could say what became of it | **maybe** | any other failure of the wait |
 
@@ -338,6 +402,63 @@ that nothing moved, the person reloads the page and deposits again.
 
 To act on one refusal, as "add some ETH", read its reason with
 [`UserOperation.refused`](/reference/erc4337/user-operation/refused/).
+
+### A page that is reloaded
+
+The same steps keep a deposit through a reload: prepare, sign, **store**, send. When the person
+closes the page after they signed, the next visit goes on from there.
+
+```ts title="kept.ts" {20,34}
+import { Effect, Schema } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import type { Passkey, UserOperation } from "@ethect/core/erc4337";
+import { UserOperation as Shapes } from "@ethect/core/rpc";
+import { settle, sign } from "./review";
+
+const Text = Schema.fromJsonString(Schema.toCodecJson(Shapes.schema));
+
+// one place for each account
+const place = Effect.map(Signer.address, (address) => `signed:${address}`);
+
+// "Confirm", in place of `sign` and `settle`
+export const confirm = (
+  passkey: Passkey.Credential,
+  operation: UserOperation.Unsigned,
+) =>
+  Effect.gen(function* () {
+    const signed = yield* sign(passkey, operation);
+    // before it is sent
+    localStorage.setItem(yield* place, Schema.encodeSync(Text)(signed));
+    yield* follow;
+  });
+
+// Run it each time the page opens, too.
+export const follow = Effect.gen(function* () {
+  const key = yield* place;
+  const text = localStorage.getItem(key);
+  if (text === null) return;
+  const forget = Effect.sync(() => {
+    // another tab may have stored the next one
+    if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+  });
+  const signed = yield* Schema.decodeUnknownEffect(Text)(text);
+  yield* settle(signed).pipe(
+    // it is over, or it was refused: any other failure keeps it
+    Effect.tapError((error) =>
+      Tx.isOutcome(error) || error._tag === "UserOperationRefused"
+        ? forget
+        : Effect.void,
+    ),
+  );
+  yield* forget;
+});
+```
+
+**Sending it again is safe.** It is the same operation, and the chain runs it once. That is why it
+is stored once it is signed: the calls alone, prepared again, could run twice.
+
+After a reload there are no calls to read an error from. Give `Tx.wait` the errors of your
+contracts, as its [`errors`](/reference/tx/wait/).
 
 ## Test it
 

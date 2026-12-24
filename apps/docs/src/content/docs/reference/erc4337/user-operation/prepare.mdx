@@ -69,9 +69,36 @@ back its hash. It fails with [`UserOperation.Refused`](/reference/erc4337/user-o
 - **After that, do not prepare the same calls again** before you know what became of the first
   ones: both could run.
 
-It does not wait for a block. [`BundlerRpc.getUserOperationReceipt`](/rpc/bundlerrpc/#getuseroperationreceipt)
-says what became of an operation. `Tx.send` and `Tx.wait` do that for you, with
-[`SmartAccount.signer`](/reference/erc4337/smart-account/signer/).
+It does not wait for a block. [`Tx.wait`](/reference/tx/wait/) does, on a
+[`Tx.Handle`](/reference/tx/wait/#txhandle) that you write around the hash:
+
+```ts title="settle.ts" {13-19,21}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+import { Bundler, SmartAccount, UserOperation } from "@ethect/core/erc4337";
+
+export const settle = (
+  account: SmartAccount.SmartAccount,
+  signed: UserOperation.UserOperation,
+) =>
+  Effect.gen(function* () {
+    const { chainId } = yield* Bundler.Bundler;
+    const id = yield* UserOperation.send(account.entryPoint, signed);
+    // what `Tx.submit` gives for a smart account
+    const sent: Tx.Handle = {
+      _tag: "Handle",
+      kind: "erc4337",
+      id,
+      from: account.address,
+      chainId,
+    };
+    return yield* Tx.wait(sent);
+  }).pipe(Effect.provide(SmartAccount.signer(Effect.succeed(account))));
+```
+
+The wait asks [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/), which signs nothing
+here. Store the signed operation before you send it, and a page that is reloaded
+[goes on from there](/guides/smart-accounts/#a-page-that-is-reloaded).
 
 ## Returns
 
