@@ -120,6 +120,21 @@ The transaction itself may have succeeded: a user operation can revert inside on
 Without `data`, the reason is then a `Revert.Unknown`. A wallet gives neither field: EIP-5792 has
 no place for them.
 
+### Replace a transaction
+
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) ask a `Sender` for its `replace`. It is
+optional. A signer that leaves it out is one that does not decide its nonces, and both fail with
+`Tx.Unsupported` `"replacement"`. Sent at another nonce, the call would be made twice.
+
+| It is given | |
+| --- | --- |
+| `call` | what to send: `to`, `data`, `value` |
+| `from`, `chainId` | the account, and the chain |
+| `fields` | the `nonce` to send it at, the `gas`, and the fees |
+| `replaces` | what may wait at that nonce, each as in the [`contents`](/reference/tx/wait/#txtransactions) of a pending. With something else there, send nothing |
+
+It gives the hash of what it sent, or `undefined` when it sent nothing, because the nonce is used.
+
 ## Failures
 
 A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`

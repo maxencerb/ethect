@@ -143,8 +143,9 @@ The type of the reason comes from the type of the calls given to `Err.of`. Calls
 
 ### When another transaction takes the nonce
 
-A wallet lets its user speed a transaction up, or cancel it. Both send another transaction at
-the same nonce. The wait finds that one, also when it was mined before the wait began.
+A wallet lets its user speed a transaction up, or cancel it, and so do
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/). All send another transaction at the same
+nonce. The wait finds that one, also when it was mined before the wait began.
 
 | What took the nonce | The wait |
 | --- | --- |
@@ -237,21 +238,22 @@ Transaction hashes: any node knows where they stand.
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Transactions"` | |
-| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order |
+| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order: the last transaction sent to make it |
+| `others` | `ReadonlyArray<ReadonlyArray<Hash.Hash>>`, optional | for each call, the hashes of the others that [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) sent at its nonce |
 | `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, as `eth_getTransactionCount` counts it, when it is known |
-| `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what each transaction went out with, one per hash, when the signer knows it |
-| `contents` | `ReadonlyArray<Hash.Hash>`, optional | what each transaction does, as one hash: its target, data, value, blobs and authorizations. Only a signer that signs in the program says it |
+| `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what was sent last at each nonce went out with, when the signer knows it |
+| `contents` | `ReadonlyArray<Hash.Hash>`, optional | what each call does, as one hash: its target, data, value, blobs and authorizations. Only a signer that signs in the program says it |
+| `calls` | `ReadonlyArray<Call.Encoded>`, optional | what was sent last at each nonce: its `to`, its `data`, its `value`. It is what `Tx.speedUp` sends again |
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that sent them |
 | `chainId` | `number` | the chain they are on |
 
-`fields` is what [replaces a stuck transaction](/reference/tx/submit/#a-stuck-transaction):
-given back as the `fields` of a submit, with more fees, nothing has to be kept aside.
-What a signer does not know is absent, and never guessed.
+`calls` and `fields` are what [replaces a stuck transaction](/reference/tx/speed-up/): nothing has
+to be kept aside. What a signer does not know is absent, and never guessed.
 
 `nonces` and `contents` are what finds
 [what took a nonce](#when-another-transaction-takes-the-nonce), after a reload too.
 
-| The signer | `nonces` and `contents` | `fields`, per transaction |
+| The signer | `nonces`, `contents` and `calls` | `fields`, per transaction |
 | --- | --- | --- |
 | a local key | as it signed them | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set |
 | a wallet, one call | absent. A wallet answers the hash alone, and its user may change the call. The wait asks your node for the transaction | absent. The wallet decides them, also when `fields` set some |
@@ -393,6 +395,9 @@ For transaction hashes, only the `Transport` is asked.
       </Case>
       <Case when="a local key of this program sent it, and it has no receipt at a second head, or a reorg came">
         <Request to="node" method='eth_getTransactionCount(sender, "pending")'>every ten seconds at most, a reorg included. What the node forgot is sent again, beside the wait</Request>
+      </Case>
+      <Case when="past its nonce, and `Tx.speedUp` or `Tx.cancel` sent others there">
+        <Request to="node" method="eth_getTransactionByHash(other)">one per hash: the one that is in a block took it. Nothing else is searched</Request>
       </Case>
       <Case when="past its nonce at two heads in a row, and for 10 s">
         <Request to="node" method="eth_getTransactionCount(sender, block)">7 blocks back, then 31, then 127, until its nonce was free. Then half way between, until the block that took it</Request>

@@ -75,7 +75,7 @@ set it is one.
 
 - **`maxFeePerGas` is a cap, not a price.** You pay the base fee of the block plus your tip,
   and never more than the cap. A cap below the base fee leaves the transaction
-  [stuck](/guides/nonces/#when-it-goes-wrong).
+  stuck: [speed it up, or cancel it](/reference/tx/speed-up/).
 - **Leave the nonce to the signer.** It counts without asking: see
   [How nonces are managed](/guides/nonces/). With `Signer.Nonces.pipelined`, several sends of
   one block leave together.

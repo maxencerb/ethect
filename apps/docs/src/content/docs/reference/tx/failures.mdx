@@ -307,6 +307,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | the same as `"atomic"`. Or set `fields.gas` |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
+| `"replacement"` | the signer cannot [speed up or cancel](/reference/tx/speed-up/) this: a wallet sent it, or a wallet is asked to | do it in the wallet: `Tx.wait` follows it |
 
 ## Tx.Partial
 
@@ -320,6 +321,10 @@ user said no to the second signature, or the node refused the third transaction 
 | `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
 | `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
 | `message` | `string` | `1 call went out, and the call at index 1 did not: ` and the message of the `cause` |
+
+After [`Tx.speedUp` or `Tx.cancel`](/reference/tx/speed-up/) of several transactions, some were
+replaced and one was not. Every call went out before: `sent` has them all, and `failedAt` is their
+number. The same handler then has no call left to send.
 
 A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its
 `receipts` have the others.

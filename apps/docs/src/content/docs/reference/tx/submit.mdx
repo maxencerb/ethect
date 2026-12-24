@@ -100,49 +100,7 @@ const fast = (usdc: Address.Address, to: Address.Address, fee: bigint, tip: bigi
 
 ### A stuck transaction
 
-The same nonce, the same gas and twice the fees replace a transaction that is stuck. To cancel
-it: nothing, sent to yourself, at that nonce. What the transaction went out with is in what
-`Tx.submit` gave, as [`fields`](/reference/tx/wait/#txtransactions): nothing is kept aside.
-
-```ts title="stuck.ts" {16,20-22,29,31}
-import { Effect } from "effect";
-import { type Address, type Call, Erc20, Tx } from "@ethect/core";
-
-const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-/** Twice the fees it went out with: most nodes replace a transaction only a tenth above. */
-const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
-  maxFeePerGas: twice(maxFeePerGas),
-  maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
-  // a transaction priced the old way has this one, and neither of the two above
-  gasPrice: twice(gasPrice),
-});
-
-/** The same call at the same nonce and gas, with more fees: it takes the place of the first. */
-const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-  Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
-
-/** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-const cancel = (me: Address.Address, sent: Tx.Fields) =>
-  Tx.submit({ to: me }, {
-    fields: { nonce: sent.nonce, ...raised(sent) },
-  });
-
-const transfer = (usdc: Address.Address, to: Address.Address) =>
-  Effect.gen(function* () {
-    const call = Erc20(usdc).transfer(to, 1_000_000n);
-    const pending = yield* Tx.submit(call);
-    // … and it is stuck. What it went out with is in what `Tx.submit` gave.
-    const sent = pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
-    // A wallet does not say its fees: its user speeds the transaction up in the wallet.
-    return sent === undefined ? pending : yield* bump(call, sent);
-  });
-```
-
-A [wait](/reference/tx/wait/#when-another-transaction-takes-the-nonce) on the first transaction
-gives the receipt of the second, when it is the same call. After a cancellation it fails with
-`TxDropped` `"cancelled"`. A pending read back [from storage](/reference/tx/storing/) has its
-`fields` too.
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) take what `Tx.submit` gave.
 
 ## Returns
 
@@ -243,10 +201,8 @@ optional, and one left `undefined` is not set.
   vault pulls from: another call of the step may be the one that declares it.
 - **A wallet estimates nothing.** Its revert shows later, in [`Tx.wait`](/reference/tx/wait/).
 - **What is not set is estimated as the node sees it.** Some nodes measure a call on their
-  pending state, where a transaction that is stuck has already run. A replacement measured
-  there can get less gas than it needs alone: set `gas` with the `nonce`. The `fields` of what
-  was submitted have both. A cancellation runs nothing, so its gas is left to the node: it is more
-  than 21,000 on Arbitrum.
+  pending state, where a transaction that is stuck has already run. Another call at its nonce,
+  measured there, can get less gas than it needs alone: set `gas` with the `nonce`.
 - **A local signer says what it sent each transaction with.** The `fields` of a
   `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
   set. A wallet decides them itself and says only the hash: its pending has no `fields`.
