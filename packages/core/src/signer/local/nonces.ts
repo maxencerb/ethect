@@ -143,8 +143,12 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
           ),
         () => Effect.sync(() => flight.asked--),
       );
-      // Nothing else to send: a hole left now is a hole nobody comes to take.
-      if (gap === "fill" && flight.asked === 0) yield* fill(counter, chainId);
+      // Nothing else to send: a hole left now is a hole nobody comes to take. What was cut has
+      // seconds to arrive before its nonce is one: a send that was accepted does not wait for that.
+      if (gap === "fill" && flight.asked === 0) {
+        const filling = fill(counter, chainId);
+        yield* counter.cut.length === 0 ? filling : Effect.forkDetach(filling);
+      }
       return yield* exit;
     }),
   };

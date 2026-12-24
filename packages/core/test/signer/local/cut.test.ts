@@ -346,6 +346,32 @@ describe("a send that is cut", () => {
   );
 });
 
+describe("a send beside one that is cut, where several go at once", () => {
+  const on = (what: string, test: (node: Node) => Effect.Effect<void, any, any>) =>
+    it.effect(what, () => {
+      const node = showing(false);
+      return test(node).pipe(node.provide, Effect.provide(Fast)) as Effect.Effect<void>;
+    });
+
+  on("has its pending at once, and the nonce is filled later", (node) =>
+    Effect.gen(function* () {
+      node.state.answersIn = 1_000;
+      const first = yield* Effect.forkChild(send(set, 1n));
+      yield* TestClock.adjust("100 millis");
+      const second = yield* Effect.forkChild(send(set, 2n));
+      yield* TestClock.adjust("400 millis");
+      // it never arrives
+      yield* Fiber.interrupt(first);
+      node.has.delete(0);
+      yield* TestClock.adjust("600 millis");
+      assert.deepStrictEqual((yield* Fiber.join(second)).nonces, [1]);
+      assert.isFalse(node.has.has(0));
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(node.paid(), [0n, 2n]);
+    }),
+  );
+});
+
 describe("a request that is held, and refused", () => {
   const refusing = (first: RpcError.RpcError, then: string) => {
     const node = pool();
