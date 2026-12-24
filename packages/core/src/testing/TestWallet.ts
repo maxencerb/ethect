@@ -58,11 +58,12 @@ export interface Options {
   /** What `wallet_getCapabilities` says. `"none"`: the wallet has no EIP-5792. */
   readonly atomic?: "supported" | "ready" | "unsupported" | "none";
   /**
-   * What the user answers to a prompt. Default: yes to everything. It is run where a real wallet
-   * opens its window, once for each window, and never for a request that opens none: a page that
-   * may read the accounts already is given them again without one, and one that asks for the chain
-   * the wallet is on has nothing to wait for. An effect is a user who takes their time: the request
-   * waits for it.
+   * What the user answers to a prompt. Default: yes to everything. It is run once for each window
+   * the wallet opens, and never for a request that opens none: a page that may read the accounts
+   * already is given them again without one, and one that asks for the chain the wallet is on has
+   * nothing to wait for. A second request to connect, while the window of the first is open, is
+   * refused with -32002. An effect is a user who takes their time: the request waits for it. One
+   * that is interrupted is a window closed with no answer, which is a no.
    */
   readonly approve?: (request: Request) => boolean | Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -319,14 +320,43 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>,
     ) => Effect.flatMap(nodes.keys, (node) => ask(node)(call));
 
+    /** How the window that connects the page ends, while it is open. */
+    let connection: Deferred.Deferred<void, Failure> | undefined;
+    /** Opens the window that connects the page. There is one at a time, however often it is asked. */
+    const connects = (asked: Effect.Effect<void, Failure>): Effect.Effect<void, Failure> =>
+      Effect.suspend(() => {
+        if (connection !== undefined) {
+          const first = Deferred.await(connection);
+          const next = Effect.andThen(
+            Effect.exit(first),
+            Effect.suspend(() => connects(asked)),
+          );
+          return Quirks.connectingTwice(options.like, first, next);
+        }
+        const mine = Deferred.makeUnsafe<void, Failure>();
+        connection = mine;
+        return Effect.onExit(asked, (exit) =>
+          Effect.sync(() => {
+            connection = undefined;
+            Deferred.doneUnsafe(mine, exit);
+          }),
+        );
+      });
+
     /** What the user answers in one window of the wallet, unless it is taken away before. */
     const prompt = (request: Request) =>
       Effect.suspend(() => {
         const answer = approve(request);
         return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
       }).pipe(
-        Effect.catchDefect((defect) =>
-          refusal(-32603, `\`approve\` of the test wallet failed: ${String(defect)}`),
+        Effect.catchCause((cause) =>
+          // Interrupted by itself: a window that is closed with no answer, which is a no.
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.succeed(false)
+            : refusal(
+                -32603,
+                `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
+              ),
         ),
         Effect.raceFirst(Effect.suspend(() => Deferred.await(prompts))),
         Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
@@ -441,7 +471,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
         if (account === undefined) return yield* refusal(4100, "The wallet holds no account");
         const signIn = capabilities?.signInWithEthereum;
         const text = signIn === undefined ? undefined : yield* SignIn.textOf(signIn, account);
-        yield* asked();
+        yield* connects(asked());
         permitted = true;
         const signed =
           text === undefined
@@ -466,7 +496,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.requestAccounts, (asked) =>
         shown().length > 0
           ? Effect.sync(shown)
-          : Effect.map(asked(), () => {
+          : Effect.map(connects(asked()), () => {
               permitted = true;
               return accounts;
             }),
@@ -474,7 +504,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.accounts, () => Effect.sync(shown)),
       serve(Wallet.getPermissions, () => Effect.sync(permissions)),
       serve(Wallet.requestPermissions, (asked, wanted) =>
-        Effect.map(asked(), () => {
+        Effect.map(connects(asked()), () => {
           permitted ||= "eth_accounts" in wanted;
           return permissions();
         }),

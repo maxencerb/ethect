@@ -1,7 +1,15 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
-import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
+import {
+  Address,
+  Connection,
+  Eip1193,
+  type Hash,
+  Hex,
+  Transport,
+  Wallets,
+} from "../../src/index.ts";
 import { Anvil, Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -858,6 +866,67 @@ anvil("TestWallet: a user who takes their time", (it) => {
     }),
   );
 
+  it.effect("connecting twice opens one window, and the second request is refused", () =>
+    Effect.gen(function* () {
+      const connect = Effect.asVoid(Wallet.requestAccounts());
+      const permit = Effect.asVoid(Wallet.requestPermissions({ eth_accounts: {} }));
+      const signIn = Effect.asVoid(Wallet.connect({ version: "1" }));
+      for (const [first, second] of [
+        [connect, connect],
+        [connect, permit],
+        [permit, connect],
+        [permit, permit],
+        [connect, signIn],
+        [signIn, connect],
+      ] as const) {
+        const answers = [yield* Deferred.make<boolean>(), yield* Deferred.make<boolean>()] as const;
+        const asked = yield* Queue.make<string>();
+        let windows = 0;
+        const wallet = yield* TestWallet.make({
+          accounts: [TestSigner.accounts[0]],
+          permitted: false,
+          signIn: true,
+          approve: ({ method }) =>
+            Effect.andThen(Queue.offer(asked, method), Deferred.await(answers[windows++]!)),
+        });
+        const waiting = yield* Effect.forkChild(refusal(first).pipe(through(wallet)));
+        yield* Queue.take(asked);
+        assert.strictEqual(yield* refusal(second).pipe(through(wallet)), -32002);
+        assert.strictEqual(windows, 1);
+        // what does not connect the page is answered meanwhile
+        assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), []);
+        yield* Deferred.succeed(answers[0], false);
+        assert.strictEqual(yield* Fiber.join(waiting), 4001);
+        // the window is closed: the page may ask again
+        yield* Deferred.succeed(answers[1], true);
+        yield* second.pipe(through(wallet));
+        assert.strictEqual(windows, 2);
+        assert.lengthOf(yield* Wallet.accounts().pipe(through(wallet)), 1);
+      }
+    }),
+  );
+
+  it.effect("an app that connects twice at once is told of the window that is open", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<boolean>();
+      const wallet = yield* TestWallet.make({
+        accounts: [TestSigner.accounts[0]],
+        permitted: false,
+        approve: () => Deferred.await(answer),
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* Effect.forkChild(Effect.exit(Connection.connect(wallet.wallet)));
+        yield* Effect.repeat(Effect.andThen(Effect.yieldNow, wallet.requests), {
+          until: (requests) => requests.length > 0,
+        });
+        const error = yield* Effect.flip(Connection.connect(wallet.wallet));
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "RequestPending");
+        yield* Deferred.succeed(answer, true);
+        yield* Fiber.join(first);
+      }).pipe(Effect.provide(Layer.provideMerge(Connection.layer(), Wallets.of([wallet.wallet]))));
+    }),
+  );
+
   it.effect("a connection gives the account the user picked while it was asked", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
@@ -992,6 +1061,20 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
       yield* wallet.unlock;
       assert.strictEqual(yield* nonce, 0);
       assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }),
+  );
+
+  it.effect("an `approve` that is interrupted is a window closed with no answer: a no", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: ({ method }) =>
+          method === "personal_sign" ? Effect.interrupt : Effect.succeed(true),
+      });
+      const signed = Wallet.personalSign(Hex.fromUtf8("hello"), alice);
+      assert.strictEqual(yield* refusal(signed).pipe(through(wallet)), 4001);
+      // the wallet is still connected
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), ANVIL);
     }),
   );
 

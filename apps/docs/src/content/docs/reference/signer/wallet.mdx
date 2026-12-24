@@ -425,8 +425,8 @@ December 2026.
 | --- | --- | --- |
 | MetaMask 13.61.1 | the page gets the reason | connect, switch chain: `"RequestPending"`. A send waits its turn |
 | Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | `"RequestPending"` for a connection, a chain or a token while any window is open, and for a send or a signature while one of those three is. Two sends queue |
-| Ambire 7.3.2 | shown in Ambire, then the same | connect: it waits. A send: `"RequestPending"` |
-| Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits |
+| Ambire 7.3.2 | shown in Ambire, then the same | connect: it has the answer of the first. A send: `"RequestPending"` |
+| Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits, then the user is asked again |
 
 - **Rabby may refuse for the person.** Its window to connect, to add a chain or to add a token
   closes when it loses the focus: the page gets `SignerRejected`.

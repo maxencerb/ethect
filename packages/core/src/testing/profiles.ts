@@ -18,6 +18,8 @@ const METAMASK_5792 =
   "https://github.com/MetaMask/core/blob/43778f437039209e1ff755897936cd6c3bf2fce9/packages/eip-5792-middleware";
 const METAMASK_TX =
   "https://github.com/MetaMask/core/blob/5baecf3b96dafae29c3be692a0ab625f1b913a09/packages/transaction-controller";
+const METAMASK_APPROVAL =
+  "https://github.com/MetaMask/core/blob/e12dae84191fd33e43e0996607a15828ef7539da/packages/approval-controller";
 const RAINBOW =
   "https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451";
 const RAINBOW_PROVIDER =
@@ -82,11 +84,14 @@ export const profiles: {
       `${AMBIRE}/src/common/modules/provider/ProviderController.ts#L1072-L1092`,
       // locked: a request waits for the password (what `silent` is for)
       `${AMBIRE}/src/common/modules/provider/rpcFlow.ts#L46-L79`,
+      // a second request to connect: it waits for the window of the first, and has its answer
+      `${AMBIRE}/src/common/modules/provider/rpcFlow.ts#L83-L130`,
     ],
   },
   metamask: {
     _tag: "MetaMask",
-    release: "eip-5792-middleware 4.1.1, transaction-controller 74.6.0, extension v13.61.1",
+    release:
+      "eip-5792-middleware 4.1.1, transaction-controller 74.6.0, approval-controller 10.0.0, extension v13.61.1",
     sources: [
       // several calls: the chain of the app, then 5710 off the EIP-7702 list
       `${METAMASK_5792}/src/hooks/processSendCalls.ts#L256-L310`,
@@ -99,6 +104,8 @@ export const profiles: {
       `${METAMASK_5792}/src/hooks/processSendCalls.ts#L580-L602`,
       // a chain the app gave it is permitted, and the accounts are those of the chains before
       `${METAMASK}/app/scripts/lib/rpc-method-middleware/handlers/ethereum-chain-utils.ts#L305-L325`,
+      // a second request to connect, while the window of the first is open: -32002
+      `${METAMASK_APPROVAL}/src/ApprovalController.ts#L850-L857`,
     ],
     eip7702: [],
   },
@@ -126,6 +133,9 @@ export const profiles: {
       // a permission given back: the page is disconnected, then an internal error. Any other
       // wallet_ method it does not have: METHOD_NOT_SUPPORTED
       `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L790-L818`,
+      // a second request to connect: it waits in a list, and the window then shows it in turn
+      `${RAINBOW}/src/entries/background/handlers/handleProviderRequest.ts#L138-L166`,
+      `${RAINBOW}/src/entries/popup/pages/messages/ApproveAppRequest.tsx#L60-L69`,
     ],
   },
   rabby: {
@@ -134,6 +144,8 @@ export const profiles: {
     sources: [
       // a method with no handler, other than eth_*: -32601
       `${RABBY}/src/background/controller/provider/rpcFlow.ts#L99-L123`,
+      // a second request to connect, while the window of the first is open: -32001
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L193-L211`,
       // the wallet_* handlers: none of EIP-5792, wallet_watchAsset answers nothing, and permissions
       // that only name their method
       `${RABBY}/src/background/controller/provider/controller.ts#L1640-L1846`,
