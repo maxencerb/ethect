@@ -15,6 +15,7 @@ import type * as Wallets from "./Wallets.ts";
 export { fromCookie, toCookie } from "./connection/cookie.ts";
 export { fromJson, toJson } from "./connection/json.ts";
 export { layer } from "./connection/layer.ts";
+export { remembered } from "./connection/remembered.ts";
 export { Connection } from "./connection/service.ts";
 
 /** Which wallet the app is connected to, with which accounts, on which chain. Plain data. */
