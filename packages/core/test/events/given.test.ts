@@ -139,10 +139,45 @@ describe("what a source remembers of the logs it gave", () => {
       [50n],
     );
     // a reading that was left says nothing: another one is under way
-    given.take({ fromBlock: 83n, toBlock: 98n, logs: [log(85)], over });
+    given.take({ fromBlock: 83n, toBlock: 98n, logs: [log(85), log(95)], over });
     assert.deepStrictEqual(
       given.ends().map(({ number }) => number),
       [90n, 50n, 85n],
+    );
+  });
+
+  it("follows what the node tells once a reading is over", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 90, []));
+    given.take({ fromBlock: 83n, toBlock: 98n, logs: [], over: given.ends() });
+    given.take(log(120));
+    given.take(log(125));
+    assert.deepStrictEqual(
+      given.ends().map(({ number }) => number),
+      [90n, 120n],
+    );
+  });
+
+  it("goes on from no end that a later range replaced", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 85, []));
+    given.take(range(86, 90, []));
+    given.take(range(86, 88, [], { fork: 1 }));
+    given.take(range(89, 95, [], { fork: 1 }));
+    assert.deepStrictEqual(given.ends(), [
+      { number: 85n, hash: hashOf(85) },
+      { number: 88n, hash: hashOf(88, 1) },
+      { number: 95n, hash: hashOf(95, 1) },
+    ]);
+  });
+
+  it("does not give again the logs it forgot when their blocks are read again", () => {
+    const given = Given.from(0n);
+    given.take(range(0, 600, [log(10), log(590)]));
+    // the end of that range was replaced, and there was none before it
+    assert.deepStrictEqual(
+      shown(given.take(range(0, 601, [log(10), log(590), log(601, 0, 1)], { fork: 1 }))),
+      ["+601/0 of 1"],
     );
   });
 

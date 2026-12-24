@@ -239,6 +239,35 @@ describe("Ev.filter", () => {
         yield* poll;
         yield* has(4);
         assert.deepStrictEqual(seen, ["+1@100", "+2@101", "-2@101", "+3@101"]);
+        // and what it read: the past is read once
+        assert.strictEqual(reads(node).filter((blocks) => blocks.startsWith("0..")).length, 1);
+      }).pipe(over(node));
+    }),
+  );
+
+  it.effect.each([
+    { fromBlock: 0n, again: "0..10", why: "the first block of a chain" },
+    { fromBlock: 1n, again: "1..10", why: "the first block asked for" },
+    { fromBlock: 15n, again: "10..10", why: "no block after the last one it reads" },
+  ])("reads once more from $why", ({ fromBlock, again }) =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(
+          Ev.watch(Transfer, { address: MockNode.token, fromBlock }).pipe(
+            Stream.map(told),
+            Stream.provideService(Ev.Source, Ev.filter),
+          ),
+        );
+        yield* poll;
+        const before = reads(node);
+        for (let block = 3; block <= 20; block++) {
+          node.emit(block === 16 ? 1 : 0);
+          yield* poll;
+        }
+        yield* has(1);
+        assert.deepStrictEqual(seen, ["+1@16"]);
+        assert.deepStrictEqual(reads(node), [...before, again]);
       }).pipe(over(node));
     }),
   );

@@ -5,9 +5,12 @@
 import { Cause, Effect, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { ask } from "../internal/ask.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
+import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import {
   arrived,
@@ -35,14 +38,32 @@ export const near = 8n;
 export const recent = 256;
 
 /** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. */
-const depthOf = (confirmations = 0) =>
+const depthOf = (confirmations: number) =>
   BigInt(Number.isFinite(confirmations) ? Math.max(0, Math.floor(confirmations)) : 0);
+
+/** The number of the block a node gives for a tag. Not every chain has one. */
+const taggedBy = (tag: "safe" | "finalized"): Effect.Effect<bigint, Error, Transport> => {
+  const none = (cause?: Error) =>
+    new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node gives no "${tag}" block${cause === undefined ? "" : ` (${cause.message})`}: its chain may have none. Give confirmations as a number of blocks`,
+      cause,
+    });
+  return ask(getBlockByNumber(tag, false)).pipe(
+    Effect.mapError((error) =>
+      error._tag === "RpcError" && !refusesAll(error) ? none(error) : error,
+    ),
+    Effect.flatMap((block) =>
+      block === null || block.number === null ? Effect.fail(none()) : Effect.succeed(block.number),
+    ),
+  );
+};
 
 /** Where to start, and how to read. */
 export interface Options {
   readonly fromBlock?: BlockId.BlockId | undefined;
   readonly toBlock?: bigint | undefined;
-  readonly confirmations?: number | undefined;
+  readonly confirmations?: number | "safe" | "finalized" | undefined;
   /** The most blocks one request asks for. */
   readonly most: bigint | undefined;
   /**
@@ -60,7 +81,7 @@ export interface Range {
   readonly toBlock: bigint;
   /** The hash of `toBlock`. */
   readonly hash: Hash.Hash;
-  /** The latest block when the range was read. */
+  /** The latest block when the range was read, or the one of the tag in `confirmations`. */
   readonly head: bigint;
   readonly logs: Read["logs"];
 }
@@ -89,11 +110,12 @@ interface Read {
  */
 export const reading = (
   criteria: Criteria | undefined,
-  { fromBlock, toBlock, confirmations, most, after, names }: Options,
+  { fromBlock, toBlock, confirmations = 0, most, after, names }: Options,
 ): Stream.Stream<Range, Error, Transport> =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const depth = depthOf(confirmations);
+      const tag = typeof confirmations === "string" ? confirmations : undefined;
+      const depth = typeof confirmations === "string" ? 0n : depthOf(confirmations);
       let pace = Pace.starting(most);
 
       /** None of as many ends as are remembered is on the chain: nothing says how far back it is another one. */
@@ -112,6 +134,8 @@ export const reading = (
       let first = 0n;
       /** Whether what is known of the chain is not enough to go on: a head says more. */
       let stuck = true;
+      /** The block that has the tag. */
+      let tagged = 0n;
       /** The number of the head before the last reorg, or after it when that is higher. */
       let replacedAt: bigint | undefined;
 
@@ -119,12 +143,14 @@ export const reading = (
       const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
 
       const latest = () => chain.at(-1)!.number;
+      /** The block the depth is counted from. The node of the tag may be ahead of the one of the heads. */
+      const top = () => (tag === undefined ? latest() : Pace.least(tagged, latest()));
       /** How many blocks next to the head are read by their hash. */
       const byHash = () =>
         replacedAt !== undefined && latest() - replacedAt <= near ? BigInt(remembered) : near;
       const cursor = () => (ends.length === 0 ? start : ends.at(-1)!.number + 1n);
       /** The last block that is deep enough for a page. */
-      const target = () => Pace.least(latest() - depth, toBlock);
+      const target = () => Pace.least(top() - depth, toBlock);
 
       /** A block at or below the head: one of `Block.watch`, or asked for by its number. */
       const headerOf = (number: bigint) => {
@@ -187,6 +213,12 @@ export const reading = (
           if (parent.number >= first) ends = [...ends, parent];
           else start = first;
         }
+      });
+
+      /** What the heads that wait say, and which block has the tag by now. */
+      const take = Effect.fnUntraced(function* (waiting: ReadonlyArray<Block.Head>) {
+        for (const head of waiting) yield* reach(head);
+        if (tag !== undefined && waiting.length > 0) tagged = yield* taggedBy(tag);
       });
 
       /** Whether a block follows the page before it. */
@@ -256,10 +288,10 @@ export const reading = (
       const pull = Effect.gen(function* () {
         for (;;) {
           // what came since the last page was asked for: the program, or the node, is late
-          for (const head of yield* Queue.clear(heads)) yield* reach(head);
+          yield* take(yield* Queue.clear(heads));
           while (stuck || cursor() > target()) {
             if (!stuck && toBlock !== undefined && cursor() > toBlock) return yield* Cause.done();
-            for (const head of yield* Queue.takeAll(heads)) yield* reach(head);
+            yield* take(yield* Queue.takeAll(heads));
           }
           const from = cursor();
           const { value, toBlock: to, pace: then } = yield* next;
@@ -272,7 +304,7 @@ export const reading = (
           }
           pace = then;
           ends = [...ends, { number: to, hash: value.hash }].slice(-remembered);
-          const range: Range = { fromBlock: from, toBlock: to, head: latest(), ...value };
+          const range: Range = { fromBlock: from, toBlock: to, head: top(), ...value };
           return [range] as const;
         }
       });
