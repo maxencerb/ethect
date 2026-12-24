@@ -350,7 +350,8 @@ Run each of them with `accountOf(passkey)`, as `deposit`.
   paymaster pays, what it runs after the calls comes on top.
 - **Prepare again after a minute or two.** The fees move, and what a paymaster signs expires.
 - **One at a time.** Two operations prepared together have the same nonce, and one of them is
-  refused. `Tx.send` has them follow each other.
+  refused. `Tx.send` has them follow each other. Two sends started together can go in either
+  order: when it matters, start the second once `Tx.submit` gave the first.
 
 ## What fails
 
