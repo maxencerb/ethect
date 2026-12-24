@@ -34,7 +34,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import { rpcError, transportError } from "../errors/schemas.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import type { Chains, TransportUnknownChain } from "./chains.ts";
-import type { Transport } from "./service.ts";
+import type { Subscriptions, Transport } from "./service.ts";
 
 export { chainId } from "../internal/chainId.ts";
 export {
@@ -111,9 +111,10 @@ export interface HttpOptions {
     readonly maxSize?: number;
   };
   /**
-   * Whether each request carries the trace it is part of, the span of its call, in the headers
-   * `traceparent` and `b3`: for a node of your own that records traces. `false` by default.
-   * From a page, most nodes refuse a request that has them.
+   * Whether each request carries the trace it is part of, in the headers `traceparent` and
+   * `b3`: for a node of your own that records traces. `false` by default. The parent they name
+   * is the span of the request, `POST`. One request has one trace: a batch carries the trace of
+   * its first call. From a page, many nodes refuse a request that has them.
    */
   readonly traceHeaders?: boolean;
 }
@@ -185,8 +186,19 @@ export type Connector<R = never, Provided = Transport> = (
  */
 export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClient.HttpClient;
 
-/** What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. */
-export type Provides<Entry> = Entry extends Connected<any, infer Provided> ? Provided : Transport;
+/**
+ * What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. Of a
+ * condition, `url ? mainnet.pipe(Transport.webSocket(url)) : mainnet`, it is what both sides
+ * give.
+ */
+export type Provides<Entry> = [Entry] extends [Connected<any, Transport | Subscriptions>]
+  ? Transport | Subscriptions
+  : Transport;
+
+/** What a transport made of several gives: `Subscriptions` when one of them can push. */
+export type ProvidesSome<Members extends ReadonlyArray<Connector<any, any>>> = {
+  [Index in keyof Members]: Provides<ReturnType<Members[Index]>>;
+}[number];
 
 /** A request as a merged transport sees it. */
 export interface Request {
