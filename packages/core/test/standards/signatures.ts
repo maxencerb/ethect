@@ -1,5 +1,5 @@
 /**
- * The four standards as their EIPs declare them, one signature each. The names
+ * The standards as their EIPs declare them, one signature each. The names
  * are the EIP's, without the underscore it writes before them.
  */
 
@@ -84,4 +84,12 @@ export const erc4626 = [
   "function redeem(uint256 shares, address receiver, address owner) returns (uint256)",
   "event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)",
   "event Withdraw(address indexed sender, address indexed receiver, address indexed owner, uint256 assets, uint256 shares)",
+] as const;
+
+/** EIP-2612: its three functions, and the one of EIP-5267. */
+export const erc2612 = [
+  "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "function nonces(address owner) view returns (uint256)",
+  "function DOMAIN_SEPARATOR() view returns (bytes32)",
+  "function eip712Domain() view returns (bytes1 fields, string name, string version, uint256 chainId, address verifyingContract, bytes32 salt, uint256[] extensions)",
 ] as const;

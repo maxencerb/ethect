@@ -20,6 +20,8 @@ export { Erc20 } from "./standards/Erc20.ts";
 export { Erc721 } from "./standards/Erc721.ts";
 export { Erc1155 } from "./standards/Erc1155.ts";
 export { Erc4626 } from "./standards/Erc4626.ts";
+export { Erc2612 } from "./standards/Erc2612.ts";
+export * as Permit from "./standards/Permit.ts";
 export * as Call from "./call/Call.ts";
 export * as Tx from "./tx/Tx.ts";
 export * as Signer from "./signer/Signer.ts";

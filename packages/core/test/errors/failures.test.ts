@@ -1,10 +1,11 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { AbiError, Address, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import { AbiError, Address, Permit, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
+const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const sent: Tx.Transactions = {
   _tag: "Transactions",
   hashes: [hash],
@@ -86,6 +87,11 @@ const failures = [
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     "EnsError",
     "A label is empty",
+  ],
+  [
+    new Permit.Unsupported({ reason: "none", token: usdc, message: "The token has no permit" }),
+    "PermitUnsupported",
+    "The token has no permit",
   ],
   [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
