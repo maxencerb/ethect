@@ -10,12 +10,16 @@ import { rpcError } from "../errors/schemas.ts";
 import { ofClass, once } from "../internal/errorSchema.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { TxDropped, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { TxDropped, TxPartial, TxReverted, TxUnexplained, TxUnsupported } from "./errors.ts";
 import { schema as pendingSchema } from "./json.ts";
 import type { Transactions } from "./Tx.ts";
 
+export const txUnexplained = once<typeof TxUnexplained>(() =>
+  ofClass(TxUnexplained, "TxUnexplained", { replay: Schema.Literals(["passes", "unanswered"]) }),
+);
+
 /**
- * The reason of a revert, read as one of the errors listed or a plain revert. An error the
+ * The reason of a revert, read as one of the errors listed, a plain revert or `Tx.Unexplained`. An error the
  * list does not name is written as a plain revert, `Revert.Unknown`, with the revert data it
  * was read from: its selector, then its fields.
  */
@@ -25,12 +29,14 @@ const reasonOf = (schemas: ReadonlyArray<Schema.Top>) => {
     reason instanceof Revert.Reason ||
     reason instanceof Revert.Panic ||
     reason instanceof Revert.Unknown ||
+    reason instanceof TxUnexplained ||
     listed.some((is) => is(reason));
   return Schema.Union([
     ...schemas,
     Known.revertReason(),
     Known.revertPanic(),
     Known.revertUnknown(),
+    txUnexplained(),
   ]).pipe(
     Schema.decodeTo(
       Schema.Unknown,

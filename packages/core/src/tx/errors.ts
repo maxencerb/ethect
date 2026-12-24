@@ -13,6 +13,31 @@ const named = (reason: unknown): string => {
   return Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason";
 };
 
+const unexplained = {
+  passes:
+    "It does not revert when it is run again: what came before it in the block changed the outcome. Simulate it before you send it again",
+  unanswered:
+    "The node could not run it again as in its block, so the reason is not known. Ask a node that has the state of older blocks",
+};
+
+/**
+ * A transaction reverted in its block, and running it again did not say why.
+ *
+ * - `"passes"`: run again on the state before its block, it does not revert. What came before it
+ *   in that block changed the outcome.
+ * - `"unanswered"`: the node could not run it as in its block. It may no longer have that state.
+ *
+ * It is no Schema: `Err.schema(Tx.Unexplained)` is its Schema. `new` checks nothing, and never
+ * throws.
+ */
+export class TxUnexplained extends Data.TaggedError("TxUnexplained")<{
+  readonly replay: "passes" | "unanswered";
+}> {
+  override get message(): string {
+    return unexplained[this.replay];
+  }
+}
+
 /**
  * A call reverted: on chain, or before anything was sent.
  *
@@ -26,20 +51,20 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   readonly cause?: RpcError;
 }> {
-  /** Why, as one of the errors given, or as a plain revert. */
-  declare readonly reason: E | Revert.Revert;
+  /** Why, as one of the errors given, as a plain revert, or that nobody could say. */
+  declare readonly reason: E | Revert.Revert | TxUnexplained;
   /** Which call, when it is known. */
   declare readonly call?: number;
   /** Empty when nothing was sent. */
   declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /**
    * What the node said of a call that failed and did not revert, such as one
-   * that ran out of gas. Only a simulation with `eth_simulateV1` has it.
+   * that ran out of gas, or of a transaction it could not run again.
    */
   declare readonly cause?: RpcError;
 
   constructor(fields: {
-    readonly reason: E | Revert.Revert;
+    readonly reason: E | Revert.Revert | TxUnexplained;
     readonly call?: number;
     readonly receipts: ReadonlyArray<Receipt.Receipt>;
     readonly cause?: RpcError;
@@ -54,7 +79,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   }
 
   /**
-   * The Schema of a revert whose reason is one of these errors, or a plain revert: the errors
+   * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`: the errors
    * are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
    * machinery of custom errors. Read back, it is a `Tx.Reverted`, and its reason an instance of
    * its class. A reason the list does not name is written as `Revert.Unknown`, with its revert

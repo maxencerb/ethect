@@ -400,7 +400,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
     }),
   );
 
-  it.effect("for a reason the block before does not show: a revert with no data", () =>
+  it.effect("for a reason the block before does not show: Tx.Unexplained, and that it passes", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
       yield* sendNow(alice, { to: token, data: Token.approve(vault, 1000n) });
@@ -420,10 +420,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
       const error = yield* Tx.wait(pending).pipe(Effect.flip, quickly);
       assert.instanceOf(error, Tx.Reverted);
       assert.strictEqual(error.call, 1);
-      assert.deepStrictEqual(
-        [error.reason._tag, error.reason._tag === "RevertUnknown" && error.reason.data],
-        ["RevertUnknown", "0x"],
-      );
+      assert.deepStrictEqual(error.reason, new Tx.Unexplained({ replay: "passes" }));
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],

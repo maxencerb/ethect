@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Block, type Hash, Revert, Transport, Tx } from "../../src/index.ts";
+import { type Address, Block, type Hash, Transport, Tx } from "../../src/index.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 // The cases a real node does not give on demand: an answer that is late, a node that has the
@@ -589,7 +589,7 @@ describe("Tx.wait: a transaction of a type with no name", () => {
     }),
   );
 
-  it.effect("that reverted and does not say what it carries is not run again: no reason", () =>
+  it.effect("that reverted and does not say what it carries is not run again: unanswered", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
       const block = node.chain.wireAt();
@@ -601,8 +601,12 @@ describe("Tx.wait: a transaction of a type with no name", () => {
       }).pipe(node.provide);
       node.state.receipts.set(A, { ...receipt(A, block), status: "0x0" });
       node.state.transactions.set(A, strange(A, calls, block));
-      assert.instanceOf(yield* reason, Revert.Unknown);
-      assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt", "eth_getTransactionByHash"]);
+      assert.deepStrictEqual(yield* reason, new Tx.Unexplained({ replay: "unanswered" }));
+      assert.deepStrictEqual(node.asked, [
+        "eth_getTransactionReceipt",
+        "eth_getTransactionByHash",
+        "eth_getBlockByHash",
+      ]);
       // one that leaves out its gas alone says enough to be run again
       node.state.transactions.set(A, strange(A, ["gas"], block));
       yield* reason;

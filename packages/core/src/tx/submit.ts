@@ -127,6 +127,8 @@ export const submit: <
       ...(fields !== undefined && { fields }),
     })
     .pipe(
-      Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(found, { calls }, []))),
+      Effect.catchTag("EstimateReverted", ({ call, data }) =>
+        Effect.fail(reverted({ call, data }, { calls }, [])),
+      ),
     );
 }) as never;

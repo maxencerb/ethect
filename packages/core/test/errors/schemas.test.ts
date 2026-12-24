@@ -100,6 +100,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [Tx.Dropped, new Tx.Dropped({ receipts: [] }), { _tag: "TxDropped", receipts: [] }],
   [
+    Tx.Unexplained,
+    new Tx.Unexplained({ replay: "passes" }),
+    { _tag: "TxUnexplained", replay: "passes" },
+  ],
+  [
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },
@@ -684,6 +689,22 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });
     const back = acrossJson(Err.schema(Tx.Reverted), odd) as Tx.Reverted;
     assert.deepInclude(back.reason, { selector: "0x", data: "0x" });
+  });
+
+  it("a revert nobody could explain is read back as one, whatever errors are listed", () => {
+    for (const replay of ["passes", "unanswered"] as const) {
+      const reason = new Tx.Unexplained({ replay });
+      const reverted = new Tx.Reverted({ reason, call: 0, receipts: [receipt] });
+      for (const schema of [
+        Err.schema(Tx.Reverted),
+        Tx.Reverted.schema([Err.schema(EnforcedPause)]),
+      ]) {
+        const back = acrossJson(schema, reverted) as Tx.Reverted;
+        assert.instanceOf(back.reason, Tx.Unexplained);
+        assert.deepStrictEqual(back, reverted);
+        assert.strictEqual(back.message, reverted.message);
+      }
+    }
   });
 
   it("a plain revert, the node's cause and the call cross with the revert", () => {

@@ -5,17 +5,23 @@
  */
 import * as Err from "../contract/Err.ts";
 import type { Calls, Constructors } from "../internal/calls.ts";
+import type { RpcError } from "../errors/RpcError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { TxReverted } from "./errors.ts";
+import { TxReverted, type TxUnexplained } from "./errors.ts";
 
 /** What a revert is read with: the calls of one signature, or the errors `Tx.wait` is given. */
 export type Source = { readonly calls: Calls } | { readonly errors: Constructors };
 
-/** What is known of a revert: the index of its call, and its data. */
-interface Known {
+/** What is known of a revert. */
+export interface Known {
+  /** The index of its call. */
   readonly call?: number | undefined;
   readonly data?: Hex.Hex | undefined;
+  /** Why there is no data, when it was looked for and not found. */
+  readonly unexplained?: TxUnexplained;
+  /** What the node said of a run that failed and did not revert. */
+  readonly cause?: RpcError;
 }
 
 /**
@@ -24,7 +30,7 @@ interface Known {
  * someone else's contract, says nothing.
  */
 export const reverted = (
-  { call, data = "0x" }: Known,
+  { call, data = "0x", unexplained, cause }: Known,
   source: Source,
   receipts: ReadonlyArray<Receipt.Receipt>,
 ): TxReverted<unknown> => {
@@ -37,8 +43,9 @@ export const reverted = (
       ? source.errors
       : Err.of(known ? [...source.calls.slice(said, said + 1), ...source.calls] : source.calls);
   return new TxReverted({
-    reason: Err.decode(errors, data),
+    reason: unexplained ?? Err.decode(errors, data),
     receipts,
     ...(known && { call: said }),
+    ...(cause && { cause }),
   });
 };

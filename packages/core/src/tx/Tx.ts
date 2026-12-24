@@ -32,6 +32,7 @@ export {
   TxDropped as Dropped,
   TxPartial as Partial,
   TxReverted as Reverted,
+  TxUnexplained as Unexplained,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { fromJson, toJson } from "./json.ts";
