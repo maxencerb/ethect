@@ -1,12 +1,13 @@
 # Examples
 
-Six apps to read, run, and copy to start your own. Each is a folder with its own README.
+Seven apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                |
 | ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [`weth`](./weth)                     | Wrap and unwrap ether, with no framework             | the smallest setup, ether in a call, a balance that follows the chain                |
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, a permit or an approval, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a Permit2 signature, a slippage, a deadline            |
+| [`sign-in`](./sign-in)               | Sign in with a wallet, in React, with its server     | one prompt or two, a session in a cookie, a key, a smart account and a Safe          |
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, a page that is hydrated, a chain that does not answer |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                           |
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash         |

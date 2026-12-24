@@ -126,6 +126,29 @@
         "vite-plus": "catalog:",
       },
     },
+    "examples/sign-in": {
+      "name": "@ethect/example-sign-in",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-node": "catalog:",
+        "@effect/sql-sqlite-node": "catalog:examples",
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+        "react": "catalog:examples",
+        "react-dom": "catalog:examples",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
+        "@types/react-dom": "catalog:examples",
+        "@vitejs/plugin-react": "catalog:examples",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/swap": {
       "name": "@ethect/example-swap",
       "version": "0.0.0",
@@ -511,6 +534,8 @@
     "@ethect/example-morpho-deposit": ["@ethect/example-morpho-deposit@workspace:examples/morpho-deposit"],
 
     "@ethect/example-portfolio": ["@ethect/example-portfolio@workspace:examples/portfolio"],
+
+    "@ethect/example-sign-in": ["@ethect/example-sign-in@workspace:examples/sign-in"],
 
     "@ethect/example-swap": ["@ethect/example-swap@workspace:examples/swap"],
 
