@@ -1,6 +1,6 @@
 # Examples
 
-Seven apps to read, run, and copy to start your own. Each is a folder with its own README.
+Eight apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -8,6 +8,7 @@ Seven apps to read, run, and copy to start your own. Each is a folder with its o
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
 | [`sign-in`](./sign-in)               | Sign in with a wallet, in React, with its server     | one prompt or two, a session in a cookie, a key, a smart account and a Safe               |
+| [`treasury`](./treasury)             | Pay a list of people from a Safe, in React           | an app inside Safe{Wallet}, who still has to sign, runs every owner sees with no server   |
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                                |
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash              |
@@ -42,6 +43,7 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 | a wallet that never heard of batches gives `UnknownBatch` too          | `pending.ts`                               | `fix/what-was-sent`       |
 | the library has a reason for a wallet without ether for the gas        | `errors.ts`, `weth/src/main.ts`            | `feat/send-errors`        |
 | a revert is read on the block it was mined in                          | `swap/src/swap.ts`                         | `fix/replay-block`        |
+| the library reads the queue of a Safe                                  | `treasury/src/runs.ts`                     | `feat/safe-multisig`      |
 | `TestWallet` gives gas a margin                                        | `devnet/src/wallets.ts`                    | none yet                  |
 
 ## `devnet`
