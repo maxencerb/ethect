@@ -494,9 +494,10 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       });
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Lost);
-      assert.deepStrictEqual([error.reason._tag, error.cause], ["UnknownBatch", unknown]);
+      assert.strictEqual(error.cause, unknown);
       // what is not known is absent
-      assert.isFalse("transaction" in error || "replacedBy" in error || "sameCalls" in error);
+      assert.deepStrictEqual(error.reason, { _tag: "UnknownBatch" });
+      assert.isFalse("transaction" in error);
       assert.strictEqual(asked, 1);
     }).pipe(quickly),
   );

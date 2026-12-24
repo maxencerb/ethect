@@ -1325,7 +1325,7 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
         assert.instanceOf(error, Tx.Lost);
         assert.strictEqual(error.cause, node.state.refusal);
         // what is not known is absent
-        assert.isFalse("replacedBy" in error);
+        assert.deepStrictEqual(error.reason, { _tag: "NonceTaken" });
         assert.include(error.message, "missing trie node");
         assert.include(error.message, "look in the wallet");
       }),
