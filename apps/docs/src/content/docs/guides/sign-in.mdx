@@ -15,7 +15,7 @@ session. The message holds a nonce: a random text your server gives, which works
 | `server.ts` | on the server | its layers: the nonces, and the node that is asked about smart wallets. And the sessions |
 
 <Files>
-```tsx title="SignIn.tsx" {17-23} uses="guides/wallet-selection/ethect.tsx"
+```tsx title="SignIn.tsx" {18-24} uses="guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Exit } from "effect";
 import { Connection } from "@ethect/core";
@@ -24,9 +24,10 @@ import { run } from "./ethect";
 
 // A request to your server, and the JSON it answers.
 export const ask = (method: "GET" | "POST", path: string, body?: unknown) =>
-  Effect.promise(() =>
-    fetch(path, { method, body: JSON.stringify(body) }).then((answer) => answer.json()),
-  );
+  Effect.promise(async () => {
+    const answer = await fetch(path, { method, body: JSON.stringify(body) });
+    return answer.json();
+  });
 
 const signIn = Effect.gen(function* () {
   const wallet = yield* Connection.get;
@@ -40,7 +41,10 @@ const signIn = Effect.gen(function* () {
     statement: "Sign in to Example.",
   }); // the connected wallet shows the message
   return yield* ask("POST", "/api/session", signed);
-}).pipe(Effect.catch((error) => Effect.succeed({ refused: error.message }))); // a user's no
+}).pipe(
+  // Such as a user who says no: every failure has a message.
+  Effect.catch((error) => Effect.succeed({ refused: error.message })),
+);
 
 interface User {
   readonly address: string | null; // `null`: nobody is signed in
@@ -48,12 +52,14 @@ interface User {
 }
 
 export function SignIn() {
-  const [user, setUser] = useState<User>(); // nothing: the server was not heard yet
-  const show = (exit: Exit.Exit<Partial<User>, unknown>) =>
-    setUser((before) => ({
-      address: before?.address ?? null, // the same, unless the server gives another
-      ...(Exit.isSuccess(exit) ? exit.value : { refused: "The server did not answer" }),
-    }));
+  const [user, setUser] = useState<User>(); // nothing: not known yet
+  const show = (exit: Exit.Exit<Partial<User>, unknown>) => {
+    const answer = Exit.isSuccess(exit)
+      ? exit.value
+      : { refused: "The server did not answer" };
+    // The address is the one before, unless the server gives another.
+    setUser((before) => ({ address: before?.address ?? null, ...answer }));
+  };
   // Who is signed in is asked as the page loads: a reload changes nothing.
   useEffect(() => void run(ask("GET", "/api/account")).then(show), []);
   if (!user) return null;
@@ -63,7 +69,8 @@ export function SignIn() {
     : ["Sign in", signIn];
   return (
     <p>
-      <button onClick={() => void run(click).then(show)}>{label}</button> {user.refused}
+      <button onClick={() => void run(click).then(show)}>{label}</button>{" "}
+      {user.refused}
     </p>
   );
 }
@@ -126,7 +133,8 @@ export const account = (request: Request): Response => {
 // POST /api/sign-out
 export const signOut = (request: Request): Response => {
   if (request.headers.get("origin") !== site.origin) {
-    return Response.json({ refused: `This server is for ${site.origin}` }, { status: 403 });
+    const refused = `This server is for ${site.origin}`;
+    return Response.json({ refused }, { status: 403 });
   }
   const headers = { "set-cookie": close(request.headers.get("cookie")) };
   return Response.json({ address: null }, { headers });
@@ -139,12 +147,14 @@ import { type Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
 
-// The address the user sees, from your settings: https://app.example.com in production.
+// The address the user sees, from your settings: https://app.example.com.
 export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
 
-// For ONE server process. On two instances, or on serverless, see "Several servers".
-const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet));
-export const runtime = ManagedRuntime.make(Layer.provide(Server, FetchHttpClient.layer));
+// For ONE server process. For two instances, or serverless, see "Several servers".
+const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+export const runtime = ManagedRuntime.make(Server);
 
 // The sessions, in memory too. Each lasts a day.
 const DAY = 86_400;
@@ -153,7 +163,7 @@ const idOf = (cookies: string | null) =>
   /(?:^|; )session=([^;]*)/.exec(cookies ?? "")?.[1] ?? "";
 const cookie = (id: string, seconds: number) =>
   `session=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/` +
-  (site.protocol === "https:" ? "; Secure" : ""); // some browsers drop it on http://
+  (site.protocol === "https:" ? "; Secure" : ""); // not on http://localhost
 
 // Opens a session, and gives its cookie.
 export const open = (address: Address.Address): string => {
@@ -251,19 +261,21 @@ whether it signed. The message has to name the chain the contract is on, which i
 gives the wallet's own `chainId`. If your server reads several chains, choose the node by that
 chain, with this in place of the `Siwe.verify` of `session.ts`.
 
-```ts title="verify.ts" {10}
+```ts title="verify.ts" {11}
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 import { site } from "./server";
 
-// In `server.ts`: `Transport.chains([mainnet, base])` in place of `Transport.layer(mainnet)`.
+// `server.ts` has `Transport.chains([mainnet, base])` as its transport.
 export const verify = (signed: Siwe.Signed) =>
   Effect.gen(function* () {
     const { chainId } = yield* Siwe.parse(signed.message);
-    return yield* Siwe.verify(signed, { domain: site.host }).pipe(Transport.on(chainId));
+    return yield* Siwe.verify(signed, { domain: site.host }).pipe(
+      Transport.on(chainId),
+    );
   }).pipe(
-    // A chain the server does not read: the route answers 400, as to any bad message.
+    // A chain the server does not read: the route answers 400.
     Effect.catchTag("TransportUnknownChain", ({ message }) =>
       Effect.fail(new Siwe.Malformed({ field: "chainId", message })),
     ),
@@ -281,19 +293,22 @@ With two instances, the nonce may be given by one and come back to the other. Ke
 a store both read. `Siwe.Nonces` is two functions, here over Redis.
 
 <Files>
-```ts title="redis.ts" {10-12}
+```ts title="redis.ts" {11-15}
 import { Effect, Layer } from "effect";
 import { Redis } from "effect/persistence/Redis";
 import { Siwe } from "@ethect/core/siwe";
 
 const failed = Effect.mapError(
-  (cause: Error) => new Siwe.NoncesError({ message: "Redis did not answer", cause }),
+  (cause: Error) =>
+    new Siwe.NoncesError({ message: "Redis did not answer", cause }),
 );
 export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
   Effect.map(Redis, (redis) => ({
     keep: (nonce) => failed(redis.send("SET", `nonce:${nonce}`, "1", "EX", "600")),
     take: (nonce) =>
-      failed(redis.send("GETDEL", `nonce:${nonce}`)).pipe(Effect.map((kept) => kept === "1")),
+      failed(redis.send("GETDEL", `nonce:${nonce}`)).pipe(
+        Effect.map((kept) => kept === "1"),
+      ),
   })),
 );
 ```
@@ -309,8 +324,10 @@ import { NoncesInRedis } from "./redis";
 const Nonces = NoncesInRedis.pipe(
   Layer.provide(NodeRedis.layer({ url: process.env["REDIS_URL"]! })),
 );
-const Server = Layer.merge(Nonces, Transport.layer(mainnet));
-export const runtime = ManagedRuntime.make(Layer.provide(Server, FetchHttpClient.layer));
+const Server = Layer.merge(Nonces, Transport.layer(mainnet)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+export const runtime = ManagedRuntime.make(Server);
 ```
 </Files>
 

@@ -9,14 +9,15 @@ Ask for permissions in the same signature as the sign-in, such as "this site may
 The user reads each one in the wallet, and your server reads them back as data. The format is
 ReCap ([ERC-5573](https://eips.ethereum.org/EIPS/eip-5573)).
 
-```ts {6-9,15,22}
+```ts {6-10,16,23}
 import { Effect, Option } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
 const signIn = (nonce: string) =>
   Effect.gen(function* () {
     const grant = yield* Recap.fields(
-      { att: { "https://api.example.com": { "files/read": [{}] } } }, // [{}]: no restriction
+      // `[{}]`: no restriction
+      { att: { "https://api.example.com": { "files/read": [{}] } } },
       { statement: "Sign in to Example." },
     );
     return yield* Siwe.signIn({
@@ -114,12 +115,14 @@ allowed wherever one of them allows it.
 
 The URI is `urn:recap:` and the JSON of the ReCap in base64url, with its keys in order.
 
-```ts {5,6}
+```ts {5-8}
 import { Effect } from "effect";
 import { Recap } from "@ethect/core/siwe";
 
 const program = Effect.gen(function* () {
-  const uri = yield* Recap.encode({ att: { "https://api.example.com": { "files/read": [{}] } } });
+  const uri = yield* Recap.encode({
+    att: { "https://api.example.com": { "files/read": [{}] } },
+  });
   return yield* Recap.decode(uri); // the same
 });
 ```

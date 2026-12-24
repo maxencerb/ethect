@@ -34,12 +34,14 @@ picked.
 
 A key signs in without a prompt. [`Signing`](/reference/signing/) is enough: nothing is sent.
 
-```ts {5,7-12}
+```ts {5-7,9-15}
 import { Config, Effect, Layer } from "effect";
 import { Signing } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
-const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey));
+const Key = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+);
 
 const signIn = (nonce: string) =>
   Siwe.signIn({

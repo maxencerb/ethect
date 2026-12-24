@@ -92,18 +92,22 @@ layer of two functions.
 
 The same in Postgres:
 
-```ts {11-16}
+```ts {14-20}
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { Siwe } from "@ethect/core/siwe";
 
 const failed = Effect.mapError(
-  (cause: Error) => new Siwe.NoncesError({ message: "The database did not answer", cause }),
+  (cause: Error) =>
+    new Siwe.NoncesError({ message: "The database did not answer", cause }),
 );
-// CREATE TABLE nonces (nonce text PRIMARY KEY, given_at timestamptz NOT NULL DEFAULT now())
+// CREATE TABLE nonces (
+//   nonce text PRIMARY KEY, given_at timestamptz NOT NULL DEFAULT now()
+// )
 export const NoncesInSql = Layer.effect(Siwe.Nonces)(
   Effect.map(SqlClient.SqlClient, (sql) => ({
-    keep: (nonce) => failed(Effect.asVoid(sql`INSERT INTO nonces (nonce) VALUES (${nonce})`)),
+    keep: (nonce) =>
+      failed(Effect.asVoid(sql`INSERT INTO nonces (nonce) VALUES (${nonce})`)),
     take: (nonce) =>
       failed(sql`
         DELETE FROM nonces WHERE nonce = ${nonce}
