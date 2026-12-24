@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Clock, Context, Duration, Effect, Layer } from "effect";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { SqlClient } from "effect/sql";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -53,12 +52,41 @@ const make = Effect.gen(function* () {
   };
 });
 
+/** The nonces, in a table that several servers can share. */
+export const NoncesInSql = Layer.effect(Siwe.Nonces)(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE IF NOT EXISTS nonces (
+      nonce TEXT PRIMARY KEY, until BIGINT NOT NULL
+    )`;
+    const lifetime = Duration.toMillis("10 minutes");
+    const failed = Effect.mapError(
+      (cause: Error) => new Siwe.NoncesError({ message: "The database did not answer", cause }),
+    );
+    return {
+      keep: (nonce) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          yield* sql`DELETE FROM nonces WHERE until <= ${now}`; // those nobody used
+          yield* sql`INSERT INTO nonces ${sql.insert({ nonce, until: now + lifetime })}`;
+        }).pipe(failed),
+      take: (nonce) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          // One step: of two requests with the same nonce, one gets the row.
+          const [taken] = yield* sql<{ until: number | string }>`
+            DELETE FROM nonces WHERE nonce = ${nonce} RETURNING until`;
+          return taken !== undefined && now < Number(taken.until);
+        }).pipe(failed),
+    };
+  }),
+);
+
 /** The sessions, and what each account keeps. */
 export class Store extends Context.Service<Store, Effect.Success<typeof make>>()("sign-in/Store") {
   /** In one file, the nonces too: a server that restarts forgets nobody. */
   static layer = (filename: string) =>
-    Layer.merge(
-      Layer.effect(Store)(make),
-      Siwe.noncesInKeyValueStore().pipe(Layer.provide(KeyValueStore.layerSql())),
-    ).pipe(Layer.provide(SqliteClient.layer({ filename })));
+    Layer.merge(Layer.effect(Store)(make), NoncesInSql).pipe(
+      Layer.provide(SqliteClient.layer({ filename })),
+    );
 }

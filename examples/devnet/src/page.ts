@@ -17,6 +17,24 @@ const prompts: Record<string, string> = {
   wallet_switchEthereumChain: "Switch chain",
 };
 
+/** The message of `personal_sign`: its text, or its bytes in hex when a person could not read them. */
+const messageOf = (hex: string) => {
+  const bytes = hex.slice(2).match(/../g) ?? [];
+  try {
+    const utf8 = new TextDecoder("utf-8", { fatal: true });
+    const text = utf8.decode(Uint8Array.from(bytes, (byte) => Number(`0x${byte}`)));
+    return /[^\P{Cc}\n\r\t]/u.test(text) ? hex : text; // a control character
+  } catch {
+    return hex;
+  }
+};
+
+/** What the person reads before they answer. */
+const shown = ({ method, params }: Request) =>
+  method === "personal_sign"
+    ? messageOf((params as [string])[0])
+    : JSON.stringify(params ?? [], null, 2);
+
 const style = `
   dialog[data-wallet] { font: 14px/1.5 system-ui; box-sizing: border-box; width: min(24rem, 100vw - 2rem);
     border: 1px solid #8886; border-radius: 12px; padding: 1rem; margin: 1rem 1rem auto auto; }
@@ -36,7 +54,7 @@ const ask = (wallet: string, request: Request) =>
     };
     text("style", style);
     text("strong", `${wallet}: ${prompts[request.method]}`);
-    text("pre", JSON.stringify(request.params ?? [], null, 2));
+    text("pre", shown(request));
     const form = document.createElement("form");
     form.method = "dialog";
     for (const choice of ["Reject", "Approve"]) {
@@ -99,6 +117,19 @@ const announce = () => {
 };
 window.addEventListener("eip6963:requestProvider", announce);
 announce();
+
+// What a person does in the window of a real wallet. A test calls `setAccounts`.
+if (url === "/__wallets") {
+  const bar = document.createElement("div");
+  bar.style.cssText = "position: fixed; bottom: 1rem; right: 1rem; display: flex; gap: .5rem";
+  for (const { id, name } of wallets) {
+    const button = document.createElement("button");
+    button.textContent = `${name}: next account`;
+    button.addEventListener("click", () => void fetch(`${url}/${id}/next`, { method: "POST" }));
+    bar.append(button);
+  }
+  document.body.append(bar);
+}
 
 new EventSource(`${url}/events`).addEventListener("message", ({ data }) => {
   const { id, event, value } = JSON.parse(data);

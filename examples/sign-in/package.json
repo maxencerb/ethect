@@ -8,7 +8,6 @@
     "predev": "vp run @ethect/core#build",
     "dev": "vp dev",
     "build": "vp build",
-    "start": "node src/server/main.ts",
     "test": "vp test",
     "typecheck": "tsc --paths null"
   },

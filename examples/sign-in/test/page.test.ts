@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { describe } from "vite-plus/test";
-import { Address } from "@ethect/core";
+import { Address, Connection } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { Siwe } from "@ethect/core/siwe";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
@@ -85,6 +85,32 @@ describe.concurrent("sign-in", () => {
     expect(asked).not.toContain("personal_sign");
   });
 
+  test("shows the message in the wallet: as text, and in hex when it is none", async ({ app }) => {
+    const { page } = app;
+    const message = page.locator("dialog[open] pre");
+    await button(page, "Plain Wallet").click();
+    await app.approve();
+    await expect(message).toHaveText(/wants you to sign in with your Ethereum account:\n?0x7099/);
+    await app.approve();
+    await expect(button(page, "Sign out")).toBeVisible();
+
+    for (const bytes of ["0xff00", "0x6100"]) {
+      await page.evaluate((bytes) => {
+        window.addEventListener(
+          "eip6963:announceProvider",
+          (event) => {
+            const { provider } = (event as CustomEvent).detail;
+            provider.request({ method: "personal_sign", params: [bytes, ""] }).catch(() => {});
+          },
+          { once: true },
+        );
+        window.dispatchEvent(new Event("eip6963:requestProvider"));
+      }, bytes);
+      await expect(message).toHaveText(bytes);
+      await app.reject();
+    }
+  });
+
   test("offers to sign again when the user refused, or gave up", async ({ app }) => {
     const { page } = app;
     await button(page, "Plain Wallet").click();
@@ -100,34 +126,115 @@ describe.concurrent("sign-in", () => {
     await expect(button(page, "Sign out")).toBeVisible();
   });
 
-  test("signs out when the wallet moves to another account, in every tab", async ({ app }) => {
+  test("keeps the session while the wallet is on another account", async ({ app }) => {
+    const { page } = app;
+    await signIn(app);
+    const [, bob, carol] = await app.run(Eth.accounts());
+    await app.run(app.wallets.plain.setAccounts([carol!]));
+    await expect(button(page, "Sign in as 0x3C44…93BC")).toBeVisible();
+    await expect(button(page, "Sign out")).toBeHidden();
+    await app.run(app.wallets.plain.setAccounts([bob!]));
+    await expect(button(page, "Sign out")).toBeVisible();
+
+    // Signing in with the other account is what ends it.
+    await app.run(app.wallets.plain.setAccounts([carol!]));
+    await button(page, "Sign in as 0x3C44…93BC").click();
+    await app.approve();
+    await expect(button(page, "Sign out")).toBeVisible();
+    await app.run(app.wallets.plain.setAccounts([bob!]));
+    await expect(button(page, "Sign in as 0x7099…79C8")).toBeVisible();
+  });
+
+  test("shows the session while the wallet is only remembered", async ({ app }) => {
+    const { page } = app;
+    await signIn(app);
+    // The next visit remembers another account, and its wallet is slow to say anything.
+    const [, , carol] = await app.run(Eth.accounts());
+    const remembered = Connection.toCookie({
+      status: "connected",
+      wallet: "test.plain",
+      accounts: [carol!],
+      chainId: 31337,
+    });
+    await page.route(/\/plain$/, () => {});
+    await page.evaluate((cookie) => (document.cookie = cookie), remembered);
+    await page.reload();
+    await expect(button(page, "Sign out").or(button(page, "Plain Wallet"))).toBeVisible();
+    expect(await button(page, "Sign out").isVisible()).toBe(true);
+  });
+
+  test("changes no list but the one on screen", async ({ app }) => {
     const { page } = app;
     await signIn(app);
     const other = await page.context().newPage();
     await other.goto("/");
-    await expect(button(other, "Sign out")).toBeVisible();
-
-    const [, , carol] = await app.run(Eth.accounts());
-    await app.run(app.wallets.plain.setAccounts([carol!]));
-    for (const tab of [page, other]) {
-      await expect(button(tab, "Sign in as 0x3C44…93BC")).toBeVisible();
+    await button(other, "Sign out").click();
+    await button(other, "Batching Wallet").click();
+    for (const _ of ["connect", "sign"]) {
+      await other.locator("dialog").getByRole("button", { name: "Approve" }).click();
     }
-    // The session is over on the server too.
-    const kept = () => page.evaluate(async () => (await fetch("/api/session")).json());
-    await expect.poll(kept).toBeNull();
-    await button(page, "Sign in as 0x3C44…93BC").click();
+    await expect(other.locator("header")).toContainText("0xf39F…2266");
+
+    // This window has not heard of it, and still shows the list of the other account.
+    await page.getByLabel("Address").fill(VITALIK);
+    await button(page, "Follow").click();
+    await expect(status(app)).toHaveText("You are signed in with another account now");
+    await expect(button(page, "Sign in as 0x7099…79C8")).toBeVisible();
+    await other.reload();
+    await expect(button(other, "Sign out")).toBeVisible();
+    await expect(other.getByRole("listitem")).toHaveCount(0);
+
+    // Signed out there: this window hears of it when it asks.
+    await button(page, "Sign in as 0x7099…79C8").click();
     await app.approve();
     await expect(button(page, "Sign out")).toBeVisible();
-
     await visit(other);
-    await expect(button(other, "Sign out")).toBeVisible();
+    await button(other, "Use another wallet").click();
     await button(other, "Sign out").click();
     await expect(button(other, "Plain Wallet")).toBeVisible();
-    // This tab has not heard of it, until it asks.
     await page.getByLabel("Address").fill(VITALIK);
     await button(page, "Follow").click();
     await expect(status(app)).toHaveText("You are signed out. Sign in again");
     await expect(button(page, "Sign out")).toBeHidden();
+  });
+
+  test("is not signed in by an answer that comes after Cancel", async ({ app }) => {
+    const { page } = app;
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const asked = page.waitForRequest(
+      (request) => request.postData()?.includes("signature") ?? false,
+    );
+    await page.route("**/api/session", async (route) => {
+      if (route.request().method() === "POST") await waiting;
+      await route.continue().catch(() => {}); // the page has given it up
+    });
+    await button(page, "Plain Wallet").click();
+    await app.approve();
+    await app.approve();
+    await asked;
+    const dropped = page.waitForEvent("requestfailed");
+    await button(page, "Cancel").click();
+    await dropped;
+    answer();
+    await expect(button(page, "Sign in as 0x7099…79C8")).toBeEnabled();
+    await page.waitForTimeout(500);
+    await page.reload();
+    await expect(button(page, "Sign in as 0x7099…79C8")).toBeVisible();
+  });
+
+  test("gives the page back when the server says nothing", async ({ app }) => {
+    const { page } = app;
+    await signIn(app);
+    await page.clock.install();
+    await page.route("**/api/**", () => {});
+    await page.getByLabel("Address").fill(VITALIK);
+    await button(page, "Follow").click();
+    await expect(button(page, "Follow")).toBeDisabled();
+    await page.clock.fastForward("00:11");
+    await expect(status(app)).toHaveText(/The server does not answer/);
+    await expect(button(page, "Follow")).toBeEnabled();
+    await expect(button(page, "Sign out")).toBeEnabled();
   });
 
   test("gives the page back when the wallet never answers", async ({ app }) => {

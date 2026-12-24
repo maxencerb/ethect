@@ -25,13 +25,15 @@ function useSession() {
           setSession(session);
           return "";
         }),
-        Effect.catch((error) => {
-          // Signed out since, by another tab or by the time.
-          if (error._tag === "ServerError" && error.status === 401) setSession(null);
-          return Effect.succeed(
-            error._tag === "SignerRejected" ? "You refused in your wallet" : error.message,
-          );
-        }),
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            // Another window signed out, or signed in with another account: show what is true now.
+            if (error._tag === "ServerError" && (error.status === 401 || error.status === 409)) {
+              setSession(yield* Effect.orElseSucceed(Server.read, () => null));
+            }
+            return error._tag === "SignerRejected" ? "You refused in your wallet" : error.message;
+          }),
+        ),
         Effect.map(setStatus),
         Effect.ensuring(
           Effect.sync(() => {
@@ -56,6 +58,10 @@ export function App() {
   const account = connection.status === "connected" ? connection.accounts[0] : undefined;
   const { session, status, busy, act, cancel } = useSession();
 
+  // Nobody is signed in while the wallet is on another account than the one of the session. The
+  // session stays: the user may go back, and another window may have another wallet.
+  const user = session && account && account !== session.address ? null : session;
+
   // When the page opens, and when the user comes back to it from another tab.
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && act(Server.read);
@@ -64,17 +70,11 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [act]);
 
-  // The user picked another account in the wallet: the session of the one before is over.
-  const moved = session && account !== undefined && account !== session.address;
-  useEffect(() => {
-    if (moved) act(Server.keepOnly(account));
-  }, [act, moved, account, session]);
-
   return (
     <main>
       <h1>Addresses you follow</h1>
-      {session && !moved && <Following session={session} busy={busy} act={act} />}
-      {(session === null || moved) && <SignIn connection={connection} busy={busy} act={act} />}
+      {user && <Following session={user} busy={busy} act={act} />}
+      {user === null && <SignIn connection={connection} busy={busy} act={act} />}
       {status && (
         <p role="status">
           {status} {busy && <button onClick={cancel}>Cancel</button>}
@@ -121,7 +121,8 @@ function Following(props: { session: NonNullable<Session>; busy: boolean; act: A
   const { session, busy, act } = props;
   const follow = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    act(Server.follow(new FormData(event.currentTarget).get("address") as string));
+    const typed = new FormData(event.currentTarget).get("address") as string;
+    act(Server.follow(session.address, typed));
   };
   return (
     <>
@@ -135,7 +136,7 @@ function Following(props: { session: NonNullable<Session>; busy: boolean; act: A
         {session.following.map((address) => (
           <li key={address}>
             <code>{Address.checksum(address)}</code>
-            <button disabled={busy} onClick={() => act(Server.unfollow(address))}>
+            <button disabled={busy} onClick={() => act(Server.unfollow(session.address, address))}>
               Unfollow
             </button>
           </li>

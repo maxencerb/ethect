@@ -1,14 +1,17 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { assert, layer } from "@effect/vitest";
-import { Effect, Fiber, Layer, Redacted } from "effect";
+import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
-import { Address, Connection, Signing, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { Abi, Address, Connection, Hash, Signing, Transport } from "@ethect/core";
+import { anvil, mainnet } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { SafeApp } from "@ethect/core/safe";
 import { Siwe } from "@ethect/core/siwe";
-import { TestSafe } from "@ethect/core/testing";
+import { AnvilNode, TestSafe } from "@ethect/core/testing";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
 import { node } from "../src/node.ts";
 import { Api } from "../src/server/api.ts";
@@ -40,7 +43,9 @@ const start = (file: string) =>
         const request = new Request(new URL(path, site), {
           method,
           headers: { origin: site.origin, ...headers },
-          ...(body !== undefined && { body: JSON.stringify(body) }),
+          ...(body !== undefined && {
+            body: typeof body === "string" ? body : JSON.stringify(body),
+          }),
         });
         const response = await handler(request, context);
         const cookie = response.headers.get("set-cookie") ?? "";
@@ -78,26 +83,81 @@ layer(NoNode)("a key", (it) => {
       );
       assert.strictEqual(status, 200);
       assert.deepStrictEqual(body, { address: ALICE, following: [] });
-      for (const part of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=86400"]) {
+      for (const part of [
+        "__Host-session=",
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Path=/",
+        "Max-Age=86400",
+      ]) {
         assert.include(cookie, part);
       }
 
-      const path = `/api/following/${BOB}`;
+      const path = `/api/following/${ALICE}/${BOB}`;
       assert.strictEqual((yield* ask("PUT", path)).status, 401);
       yield* ask("PUT", path, undefined, session);
       const again = yield* ask("PUT", path, undefined, session);
       assert.deepStrictEqual(again.body.following, [BOB]);
-      const odd = yield* ask("PUT", "/api/following/0x12", undefined, session);
+      const odd = yield* ask("PUT", `/api/following/${ALICE}/0x12`, undefined, session);
       assert.strictEqual(odd.status, 400);
       assert.include(odd.body.message, "not an address");
       const less = yield* ask("DELETE", path, undefined, session);
       assert.deepStrictEqual(less.body.following, []);
 
       const out = yield* ask("DELETE", "/api/session", undefined, session);
-      assert.include(out.cookie, "Max-Age=0");
+      // A browser ignores a removal of this cookie that is not `Secure`.
+      for (const part of ["__Host-session=;", "Max-Age=0", "Path=/", "Secure"]) {
+        assert.include(out.cookie, part);
+      }
       // The session is over on the server too, for whoever kept the cookie.
       assert.isNull((yield* ask("GET", "/api/session", undefined, session)).body);
     }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("changes its own list only, and from our page only", () =>
+    Effect.gen(function* () {
+      const ask = yield* start(yield* database);
+      const { session } = yield* ask("POST", "/api/session", yield* sign(ask));
+      const evil = { ...session, origin: "https://evil.example.com" };
+      for (const method of ["PUT", "DELETE"]) {
+        const mine = `/api/following/${ALICE}/${BOB}`;
+        assert.strictEqual((yield* ask(method, mine, undefined, evil)).status, 403);
+        // The page still shows Bob, and the cookie is Alice's by now.
+        const his = yield* ask(method, `/api/following/${BOB}/${BOB}`, undefined, session);
+        assert.strictEqual(his.status, 409);
+        assert.include(his.body.message, "another account");
+      }
+      assert.strictEqual((yield* ask("DELETE", "/api/session", undefined, evil)).status, 403);
+      const { body } = yield* ask("GET", "/api/session", undefined, session);
+      assert.deepStrictEqual(body, { address: ALICE, following: [] });
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("ends the session before it when it signs in again", () =>
+    Effect.gen(function* () {
+      const ask = yield* start(yield* database);
+      const first = yield* ask("POST", "/api/session", yield* sign(ask));
+      const second = yield* ask("POST", "/api/session", yield* sign(ask), first.session);
+      assert.isNull((yield* ask("GET", "/api/session", undefined, first.session)).body);
+      assert.isNotNull((yield* ask("GET", "/api/session", undefined, second.session)).body);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("is told what is wrong with its request", () =>
+    Effect.gen(function* () {
+      const ask = yield* start(yield* database);
+      const long = { message: "", signature: `0x${"00".repeat(80_000)}` };
+      const refused = [
+        ["no JSON", 400, "This is no JSON"],
+        [{ message: "hi" }, 400, "This is no signed message"],
+        [long, 413, "This signature is too long"],
+      ] as const;
+      for (const [body, status, message] of refused) {
+        const answer = yield* ask("POST", "/api/session", body);
+        assert.deepStrictEqual([answer.status, answer.body], [status, { message }]);
+      }
+    }),
   );
 
   it.effect("is refused with a nonce that was used, or that is too old", () =>
@@ -176,6 +236,35 @@ layer(Local.chain(anvil, { node }), { excludeTestServices: true })("a contract a
     }),
   );
 
+  it.effect("signs in before it is deployed, when the signature says how to deploy it", () =>
+    Effect.gen(function* () {
+      const ask = yield* start(yield* database);
+      // A factory that deploys the account above, whatever it is asked, and what it would deploy.
+      const factory = Address.makeUnsafe("0xfac7000000000000000000000000000000000001");
+      const init = "6f631626ba7e60e01b60005260206000f35f5260106010f3";
+      yield* Anvil.setCode(factory, `0x77${init}5f525f601860085ff500`);
+      const account = yield* Address.fromCreate2({
+        from: factory,
+        salt: `0x${"00".repeat(32)}`,
+        initCodeHash: yield* Hash.keccak256Hex(`0x${init}`),
+      });
+      const { body: given } = yield* ask("POST", "/api/nonce");
+      const fields = { domain: site.host, uri: site.origin, address: account, ...given };
+      const { text: message } = yield* Siwe.make(fields);
+      // ERC-6492: the factory, the call that deploys, the signature, then a mark.
+      const wrapped = yield* Abi.encode(
+        [Abi.address, Abi.bytes, Abi.bytes],
+        [factory, "0x", "0x1234"],
+      );
+      const plain = yield* ask("POST", "/api/session", { message, signature: "0x1234" });
+      assert.strictEqual(plain.status, 401);
+      const signature = `${wrapped}${"6492".repeat(16)}`;
+      const { body } = yield* ask("POST", "/api/session", { message, signature });
+      assert.strictEqual(body.address, Address.checksum(account));
+      assert.strictEqual(yield* Eth.getCode(account), "0x");
+    }),
+  );
+
   it.effect("signs in as a Safe, once two owners have signed", () =>
     Effect.gen(function* () {
       const ask = yield* start(yield* database);
@@ -198,3 +287,61 @@ layer(Local.chain(anvil, { node }), { excludeTestServices: true })("a contract a
     }),
   );
 });
+
+layer(Local.chain(mainnet, { node }), { excludeTestServices: true })("in production", (it) => {
+  it.effect("opens one session for one message, with two processes over one file", () =>
+    Effect.gen(function* () {
+      const { httpUrl } = yield* AnvilNode.AnvilNode;
+      const DATABASE = yield* database;
+      // As the README starts it.
+      const serve = Effect.gen(function* () {
+        const PORT = yield* Effect.promise(freePort);
+        const env = { ...process.env, SITE_URL: site.origin, RPC_URL: httpUrl, DATABASE, PORT };
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            spawn("node", ["src/server/main.ts"], { cwd: join(import.meta.dirname, ".."), env }),
+          ),
+          (server) => Effect.sync(() => server.kill()),
+        );
+        const ask = (method: string, path: string, body?: unknown) =>
+          fetch(`http://127.0.0.1:${PORT}/api/${path}`, {
+            method,
+            headers: { origin: site.origin },
+            ...(body !== undefined && { body: JSON.stringify(body) }),
+          });
+        yield* Effect.tryPromise(() => ask("GET", "session")).pipe(
+          Effect.retry(Schedule.spaced("50 millis")),
+        );
+        return ask;
+      });
+      const servers = yield* Effect.all([serve, serve], { concurrency: 2 });
+      for (let round = 0; round < 20; round++) {
+        const statuses = yield* Effect.gen(function* () {
+          const given: any = yield* Effect.promise(async () =>
+            (await servers[0]("POST", "nonce")).json(),
+          );
+          const signed = yield* Siwe.signIn({ domain: site.host, uri: site.origin, ...given });
+          return yield* Effect.promise(() =>
+            Promise.all(
+              [...servers, ...servers].map(async (ask) => {
+                return (await ask("POST", "session", signed)).status;
+              }),
+            ),
+          );
+        });
+        assert.strictEqual(statuses.filter((status) => status === 200).length, 1);
+        assert.strictEqual(statuses.filter((status) => status === 401).length, 3);
+      }
+    }).pipe(Effect.provide(Alice)),
+  );
+});
+
+/** A port nobody listens on. */
+const freePort = async () => {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, "close");
+  return `${port}`;
+};

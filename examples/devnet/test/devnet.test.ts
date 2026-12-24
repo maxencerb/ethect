@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { assert, describe, it, layer } from "@effect/vitest";
 import { Effect } from "effect";
-import { Call, Erc20, Erc4626 } from "@ethect/core";
+import { Address, Call, Erc20, Erc4626 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { generate, hasForge, written } from "../../../packages/core/scripts/bytecode.ts";
 import { projects } from "../scripts/bytecode.ts";
 import { Addresses, Devnet } from "../src/index.ts";
+import * as Wallets from "../src/wallets.ts";
 
 layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
   it.effect("has the contracts of mainnet, and users with dollars", () =>
@@ -25,6 +26,22 @@ layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
       assert.strictEqual(assets, 52_000_000n * Devnet.DOLLAR);
       assert.strictEqual(share, Devnet.DOLLAR);
       assert.deepStrictEqual([usdc, usdt], [Devnet.DEAL, Devnet.DEAL]);
+    }),
+  );
+
+  it.effect("puts a wallet on its next account, then back on the first", () =>
+    Effect.gen(function* () {
+      const [, bob, , dave] = (yield* Eth.accounts()).map(Address.checksum);
+      const url = yield* Wallets.serve(yield* Wallets.make);
+      const accountOf = async () => (await (await fetch(url)).json())[1].account;
+      const next = () => fetch(`${url}/plain/next`, { method: "POST" });
+      yield* Effect.promise(async () => {
+        assert.strictEqual(await accountOf(), bob);
+        await next();
+        assert.strictEqual(await accountOf(), dave);
+        await next();
+        assert.strictEqual(await accountOf(), bob);
+      });
     }),
   );
 });
