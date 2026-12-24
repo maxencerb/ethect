@@ -1828,12 +1828,16 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
   /** A signer of alice that sent these, and keeps what it hears. */
   const listening = (chainId = 1, sent = new Map<Hash.Hash, number>()) => {
     const told: Array<readonly [Hash.Hash, string, number | undefined, by?: Hash.Hash]> = [];
-    const state = { looks: 0, quiet: Effect.void as Effect.Effect<void> };
+    const state = {
+      looks: 0,
+      quiet: Effect.void as Effect.Effect<void>,
+      word: undefined as Lookout.Word | undefined,
+    };
     const leave = Lookout.leave({
       account: alice,
       chainId,
       look: Effect.sync(() => void state.looks++),
-      word: () => undefined,
+      word: () => state.word,
       quiet: Effect.suspend(() => state.quiet),
       over: ({ hash, became, nonce, by }) => {
         told.push(by === undefined ? [hash, became, nonce] : [hash, became, nonce, by]);
@@ -1999,6 +2003,30 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
         assert.strictEqual(other.count("eth_getTransactionCount"), 1);
         assert.strictEqual(after.state.looks, 1);
       }).pipe(other.provide);
+    }),
+  );
+
+  it.effect("the same on a node that hides it: its signer has just seen the node take it", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const signer = listening();
+      // the look that ends just before the wait would say that it is lost
+      signer.state.quiet = Effect.sync(() => void (signer.state.word = "here"));
+      yield* Effect.gen(function* () {
+        yield* signer.leave;
+        const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5])));
+        yield* settle;
+        for (let head = 0; head < 30; head++) {
+          yield* TestClock.adjust("9 seconds");
+          node.chain.mine();
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+        }
+        assert.strictEqual(signer.state.word, "here");
+        assert.isUndefined(waiting.pollUnsafe());
+        assert.deepStrictEqual(signer.told, []);
+        yield* Fiber.interrupt(waiting);
+      }).pipe(node.provide);
     }),
   );
 

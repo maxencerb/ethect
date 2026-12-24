@@ -620,6 +620,19 @@ describe("a payment that is lost, sent again at its nonce", () => {
 });
 
 describe("a counter", () => {
+  it.effect("knows nothing more of what it sent once it is reset", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const { hashes } = yield* send();
+      yield* send(open);
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      const first = { hash: hashes[0]!, nonce: 0 };
+      assert.strictEqual(Counter.word(counter, first, 0), "here");
+      yield* Signer.Nonces.reset(alice.address);
+      assert.isUndefined(Counter.word(counter, first, 0));
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("a send at a set nonce that got no answer: the count is read before the next", () => {
     const node = pool();
     return Effect.gen(function* () {
