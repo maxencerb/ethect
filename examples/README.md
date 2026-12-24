@@ -26,14 +26,15 @@ You need [Foundry](https://getfoundry.sh): the apps run on a local chain it star
 the variables of your shell from a script. The commands of the READMEs that take one do without it.
 
 `vp install` builds the library, which the apps read from its `dist`. After a change of it, or a pull,
-`vp run @ethect/core#build` builds it again, and `vp run @ethect/walletconnect#build` for `connect`. The script `dev` of an app does it for you.
+`vp run @ethect/core#build` builds it again, and `vp run @ethect/walletconnect#build` for `connect`.
+The script `dev` of an app does it for you.
 
 From the root, `vp run examples` builds the library, then type checks and tests all of them.
 
 ## How they are written
 
 - What is in `src/` runs as it is in an app of your own. The files that several apps have, such as
-  `ethect.ts` and `pending.ts`, are copies: read one app, and you have all of it.
+  `hooks.ts` and `pending.ts`, are copies: read one app, and you have all of it.
 - A test says that the copies are the same: `devnet/test/copies.test.ts`.
 - A line that works around something the library lacks starts with `Until`, and says what ends it.
 
