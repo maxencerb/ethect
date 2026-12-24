@@ -13,7 +13,7 @@ const answersInTime = Transport.wrap({
         orElse: () =>
           Effect.fail(
             new TransportError.TransportError({
-              reason: { _tag: "ConnectionLost" },
+              reason: { _tag: "Timeout" }, // it is not asked again: a silent node would take four times as long
               message: `The node did not answer ${request.method} within ${LIMIT}`,
             }),
           ),
