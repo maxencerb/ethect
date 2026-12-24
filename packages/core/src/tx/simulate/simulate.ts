@@ -154,7 +154,7 @@ const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
  *
  * With the executor named, a call to the sender does not run, whatever the sender's code is.
  */
-const withoutCode = Effect.fnUntraced(function* (
+export const withoutCode = Effect.fnUntraced(function* (
   calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
   { from, block, stateOverride }: Simulated,
@@ -194,7 +194,7 @@ const withoutCode = Effect.fnUntraced(function* (
  * the others: a call often reverts with an error of a contract it calls, such
  * as the token a vault pulls from.
  */
-const settle = <E>(
+export const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
   missing: ReadonlyMap<Address.Address, string>,

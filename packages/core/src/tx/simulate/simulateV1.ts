@@ -18,8 +18,8 @@ import { type Answer, NotServed, type Outcome, type Simulated, transaction } fro
  * An error that is no revert is what the node said of a call that failed
  * another way, such as out of gas: it is kept as the `cause`.
  */
-const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
-  if (status === "success") return { success: true, data: returnData };
+const outcome = ({ status, returnData, error, logs }: Simulate.Call): Outcome => {
+  if (status === "success") return { success: true, data: returnData, ...(logs && { logs }) };
   const said = error && RpcError.fromWire(error);
   if (said?.reason._tag === "ExecutionReverted") {
     return { success: false, data: said.reason.data ?? returnData };
@@ -36,8 +36,9 @@ const limit = ({ gasUsed }: Simulate.Call): bigint => (gasUsed * 3n) / 2n;
 
 /** Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. */
 export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride }) {
-    const requests = calls.map((encoded) => transaction(from, encoded));
+  Effect.fnUntraced(function* ({ from, calls, block, stateOverride, around }) {
+    const beside = around ? [around] : [];
+    const requests = [...beside, ...calls.map((encoded) => transaction(from, encoded)), ...beside];
     const blockStateCalls = [
       { ...(stateOverride && { stateOverrides: stateOverride }), calls: requests },
     ];
@@ -51,7 +52,7 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
         ),
       ),
     );
-    if (simulated?.calls.length !== calls.length) {
+    if (simulated?.calls.length !== requests.length) {
       return yield* new NotServed({
         why: "eth_simulateV1 did not answer for each call",
         lasting: true,

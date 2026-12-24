@@ -5,6 +5,7 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 
@@ -14,6 +15,12 @@ export interface Simulated {
   readonly calls: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
   readonly stateOverride: StateOverride.StateOverride | undefined;
+  /**
+   * Run before the calls and again after them, from the zero address: the sender's nonce, which
+   * makes the address of a contract it creates, stays as it is. Only `eth_simulateV1` runs it,
+   * and the answer then holds its two outcomes too, the first and the last.
+   */
+  readonly around?: TransactionRequest.TransactionRequest;
 }
 
 /** What one call did. */
@@ -23,6 +30,8 @@ export interface Outcome {
   readonly data: Hex.Hex;
   /** What the node said of a call that failed and did not revert, when it said something. */
   readonly cause?: RpcError;
+  /** What it logged, from the one way that says it. A call that failed logged nothing. */
+  readonly logs?: ReadonlyArray<Log.Log>;
 }
 
 /** What a node answered: an outcome per call, up to the first that failed at least. */
