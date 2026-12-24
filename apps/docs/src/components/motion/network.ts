@@ -112,6 +112,35 @@ export const network = {
           ],
         ],
       },
+      {
+        label: "Refresh",
+        summary: "Run once at a time, and skip the blocks that came while a run was under way.",
+        exchange: {
+          moves: [
+            [0, "push", "← New head", "#104"],
+            [1.4, "local", "Run", "at #104"],
+            [3, "push", "← New head", "#105"],
+            [4.4, "push", "← New head", "#106"],
+            [6, "local", "Run ends", "at #104"],
+            [7.4, "local", "Run", "at #106"],
+          ],
+          slots: [
+            ["Running", [1.6, "#104"], [7.6, "#106"]],
+            ["Waiting", [4.2, "#105"], [5.6, "#106"], [7.6, "None"]],
+            ["Given", [6.4, "#104"]],
+          ],
+        },
+        names: ["Run", "Wait", "Newest"],
+        steps: [
+          ["Program", "`Block.refresh` runs the effect at the latest block.", "Run at #104"],
+          [
+            "Node",
+            "Two blocks come during the run. Block 106 takes the place of 105.",
+            "Two new heads",
+          ],
+          ["Program", "Give what the run ended with, then run once at block 106.", "Run at #106"],
+        ],
+      },
     ],
   },
   "reference/ens/address": {

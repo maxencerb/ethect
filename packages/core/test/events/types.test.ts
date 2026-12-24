@@ -88,8 +88,14 @@ describe("types of the events of a chain", () => {
       readonly fromBlock: bigint;
       readonly toBlock: bigint;
       readonly hash: Hash.Hash;
+      readonly head: bigint;
       readonly events: ReadonlyArray<Transfer>;
     }>();
+    // what was read by an earlier run is any page, or what was kept of it
+    expectTypeOf<Ev.Page<typeof Transfer>>().toExtend<Ev.Cursor>();
+    expectTypeOf(
+      Ev.pages(Transfer, { after: [{ toBlock: 4n, hash: "0x12" as Hash.Hash }], maxRange: 500 }),
+    ).toEqualTypeOf(pages);
     const refused = () =>
       // @ts-expect-error the pages end at a block that has a number
       Ev.pages(Transfer, { toBlock: "latest" });

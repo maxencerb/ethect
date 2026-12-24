@@ -235,6 +235,9 @@ long its answer holds with [`cache`](/reference/fn/view/#definitioncache-optiona
 [Cache reads](/guides/caching/) shows how to give a function a rule and how to read fresh.
 [Cache rules in depth](/guides/cache-rules/) has what each rule keeps.
 
+To read again at each new block, use [`Block.refresh`](/reference/block/#refresh). In React, see
+[A value that follows the chain](/guides/wallet-selection/#a-value-that-follows-the-chain).
+
 ## When one read fails
 
 By default, one failed read fails the whole `Call.all`. With `mode: "result"`, each read

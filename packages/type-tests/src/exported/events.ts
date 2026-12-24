@@ -32,3 +32,6 @@ export const pagesOf = <const E extends Ev.Events>(events: E) => Ev.pages(events
 export const emitted = Ev.encode(Transfer, { from: user, to: VAULT, value: 1n });
 export const emittedOf = <E extends Ev.Any>(event: E, fields: Parameters<typeof Ev.encode<E>>[1]) =>
   Ev.encode(event, fields);
+
+export const resumed = (after: ReadonlyArray<Ev.Cursor>) =>
+  Ev.pages(Transfer, { fromBlock: 0n, after, maxRange: 10_000 });
