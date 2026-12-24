@@ -55,8 +55,12 @@ const onLoad = Effect.gen(function* () {
 });
 ```
 
-If the state is `connected` or `connecting`, nothing happens. With no host, no remembered wallet and
-none that was being asked, it stays `disconnected`.
+If the state is `connected`, nothing happens. With no host, no remembered wallet and none that was
+being asked, it stays `disconnected`.
+
+If a `connect` is asking the user already, `reconnect` waits for it when a wallet is remembered, and
+confirms that wallet if the user connected none. With no wallet remembered, it gives the state as it
+is: `connecting`.
 
 | The host | `reconnect` ends as |
 | --- | --- |
@@ -228,7 +232,8 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs. Its `forget` does not</Request>
   </Phase>
   <Phase when="`reconnect`">
-    <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
+    <Case when="the state is `connected`, or `connecting` with no wallet remembered" gives="the state, unchanged">nothing is asked</Case>
+    <Case when="a `connect` is asking the user, and a wallet is remembered">waits for its end. If it did not connect, goes on as below</Case>
     <Case when="a wallet was being asked when the page closed">
       <Request to="program">waits for it, up to `reconnectTimeout`</Request>
       <Request to="program" gives="`connecting`">the state, once it is there</Request>

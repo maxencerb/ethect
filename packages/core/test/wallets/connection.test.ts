@@ -644,6 +644,79 @@ describe("Connection.reconnect", () => {
     }).pipe(node()),
   );
 
+  describe("called while a click is asked", () => {
+    const no = { code: 4001, message: "No" };
+    const other = connectedTo("other.wallet", [bob]);
+
+    /** A wallet whose user answers when the test says so. */
+    const picked = Effect.map(
+      Deferred.make<ReadonlyArray<Address.Address>, typeof no>(),
+      (answer) => ({
+        answer,
+        wallet: listed(
+          "other.wallet",
+          scripted({
+            eth_requestAccounts: () => Deferred.await(answer),
+            eth_chainId: gives("0x1"),
+          }),
+        ),
+      }),
+    );
+
+    // how the click ends, and the state the reconnection then ends in
+    it.effect.each<
+      readonly [
+        name: string,
+        end: (
+          answer: Deferred.Deferred<ReadonlyArray<Address.Address>, typeof no>,
+        ) => Effect.Effect<unknown, never, Connection.Connection>,
+        state: Connection.State,
+        asked: ReadonlyArray<string>,
+      ]
+    >([
+      [
+        "is refused: the remembered wallet is confirmed",
+        (answer) => Deferred.fail(answer, no),
+        connectedTo("test.wallet", [alice]),
+        ["eth_accounts", "eth_chainId"],
+      ],
+      [
+        "is given up: the remembered wallet is confirmed",
+        () => Connection.cancel,
+        connectedTo("test.wallet", [alice]),
+        ["eth_accounts", "eth_chainId"],
+      ],
+      ["is approved: it is connected", (answer) => Deferred.succeed(answer, [bob]), other, []],
+      [
+        "is left: nothing is connected",
+        () => Connection.disconnect,
+        { ...disconnected, left: "other.wallet" },
+        [],
+      ],
+    ])("waits for its end, which %s", ([, end, ends, requested]) =>
+      Effect.gen(function* () {
+        const wallet = yield* testWallet();
+        yield* Effect.gen(function* () {
+          const { answer, wallet: clicked } = yield* picked;
+          const click = yield* Effect.forkChild(Effect.exit(Connection.connect(clicked)));
+          yield* turn;
+          const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+          yield* turn;
+          assert.strictEqual((yield* Connection.get).status, "connecting");
+          assert.deepStrictEqual(yield* requests(wallet), []);
+          // a signature is not held up by the prompt of the click
+          const session = Connection.Connection.use((connection) => connection.session);
+          assert.strictEqual(tagged(yield* Effect.flip(session)), "SignerError Disconnected");
+          yield* end(answer);
+          yield* Fiber.join(click);
+          assert.deepStrictEqual(yield* Fiber.join(reconnecting), ends);
+          assert.deepStrictEqual(yield* Connection.get, ends);
+          assert.deepStrictEqual(yield* requests(wallet), requested);
+        }).pipe(app({ initial: stored }, Wallets.of([wallet.wallet])));
+      }).pipe(node()),
+    );
+  });
+
   it.effect("waits for a wallet that announces itself after 500 ms", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();

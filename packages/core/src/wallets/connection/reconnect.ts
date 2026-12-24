@@ -3,7 +3,10 @@
  * remembered one, is connected without a click.
  *
  * ```text
- * connecting, connected    nothing
+ * connected                nothing
+ *
+ * connecting, by a click   nothing. When storage held a connection that is not confirmed: once the click
+ *                          ended, as below. Connected or disconnected by it, nothing
  *
  * `asked`                  the wallet the user was picking when the page closed, before any other: they may
  *                          have approved since. Waited for as a remembered one, state → connecting
@@ -325,15 +328,32 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** The reconnection that runs, for whoever waits for it. */
   let running: Fiber.Fiber<State> | undefined;
 
+  /** The reconnection of a connection that is not confirmed, once the click that is asked has ended. */
+  const afterClick = SubscriptionRef.changes(kept).pipe(
+    Stream.filter(({ asking }) => asking === undefined),
+    Stream.runHead,
+    Effect.andThen(now),
+    Effect.flatMap((kept) =>
+      kept.settled.status === "reconnecting"
+        ? reconnection(kept.settled)
+        : Effect.succeed(shown(kept)),
+    ),
+  );
+
   const run = Effect.suspend(() => {
     if (running !== undefined) return Fiber.join(running);
-    const { settled, asking } = SubscriptionRef.getUnsafe(kept);
-    if (asking !== undefined) return Effect.succeed(shown(SubscriptionRef.getUnsafe(kept)));
-    if (settled.status === "connected") return Effect.succeed<State>(settled);
+    const state = SubscriptionRef.getUnsafe(kept);
+    const { settled } = state;
+    const clicked = state.asking !== undefined;
+    if (settled.status === "connected" || (clicked && settled.status === "disconnected")) {
+      return Effect.succeed(shown(state));
+    }
     // It is no caller's own: one who gives up takes it from nobody who waits for it. It starts
     // before the page goes on, which finds the state it leads to.
     return Effect.flatMap(
-      Effect.forkIn(reconnection(settled), scope, { startImmediately: true }),
+      Effect.forkIn(clicked ? afterClick : reconnection(settled), scope, {
+        startImmediately: true,
+      }),
       (fiber) => {
         running = fiber;
         fiber.addObserver(() => (running = undefined));
