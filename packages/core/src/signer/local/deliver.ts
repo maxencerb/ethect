@@ -9,7 +9,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import * as Transport from "../../transport/service.ts";
 import { Broadcast } from "./broadcast.ts";
-import * as Refusals from "./refusals.ts";
+import * as Refusals from "../refusals.ts";
 
 /** 200 ms, then twice as long each time up to 5 s, for 2 minutes. */
 const again = Schedule.exponential("200 millis").pipe(
@@ -42,10 +42,13 @@ const known = (hash: Hash.Hash) =>
  * - No answer: the same bytes again, for two minutes. An answer that is no
  *   hash is no answer: the `CodecError` of a broadcast is read as one.
  * - "already known": the node has it, which is what was asked.
- * - "nonce too low": after an answer that was lost, this very transaction may
- *   be the one that used the nonce. The node is asked for it by its hash, and
- *   the refusal stands only when it does not know it.
- * - Any other answer is the node's refusal.
+ * - "nonce too low": this very transaction may be the one that used the nonce.
+ *   The node is asked for it by its hash, and the refusal stands only when it
+ *   does not know it.
+ * - Any other answer is the node's refusal. After an answer that was lost, the
+ *   node is asked for the hash first, as above: a client that reads the
+ *   balance before the nonce (Nethermind) says "insufficient funds" of a
+ *   transaction that is mined, and has spent them.
  */
 export const deliver: (signed: {
   readonly raw: Hex.Hex;
@@ -53,12 +56,14 @@ export const deliver: (signed: {
 }) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (signed) {
     const { send } = yield* Broadcast;
+    let lost = false;
     return yield* ask(send(signed.raw)).pipe(
+      Effect.tapError((error) => Effect.sync(() => (lost ||= unanswered(error)))),
       Effect.retry({ while: unanswered, schedule: again }),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);
         if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);
-        if (refusal !== "nonceTooLow") return Effect.fail(refused);
+        if (refusal !== "nonceTooLow" && !lost) return Effect.fail(refused);
         return Effect.flatMap(known(signed.hash), (ours) =>
           ours ? Effect.succeed(signed.hash) : Effect.fail(refused),
         );

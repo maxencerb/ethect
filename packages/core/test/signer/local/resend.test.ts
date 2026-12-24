@@ -146,6 +146,36 @@ describe("a node that does not answer", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect(
+    "and is refused the second time: the first may be in a block, so it is looked for",
+    () =>
+      Effect.gen(function* () {
+        for (const mined of [true, false]) {
+          let answers = 0;
+          const flaky = node({
+            // Nethermind reads the balance first: the transaction that is mined has spent it
+            send: () =>
+              answers++ === 0
+                ? Effect.fail(unreachable)
+                : Effect.fail(refusal("insufficient funds for gas * price + value")),
+            knows: () => mined,
+          });
+          const fiber = yield* Effect.forkChild(Effect.result(send).pipe(flaky.provide));
+          yield* TestClock.adjust("200 millis");
+          const result = yield* Fiber.join(fiber);
+          assert.strictEqual(flaky.sends.length, 2);
+          assert.strictEqual(flaky.count("eth_getTransactionByHash"), 1);
+          if (mined) {
+            assert(result._tag === "Success");
+            assert.deepStrictEqual(result.success.hashes, [keccak256(flaky.sends[0]!.raw)]);
+          } else {
+            assert(result._tag === "Failure" && result.failure._tag === "SignerError");
+            assert.strictEqual(result.failure.reason, "InsufficientFunds");
+          }
+        }
+      }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect("a send that is cut short leaves a doubt too", () =>
     Effect.gen(function* () {
       let hangs = true;
@@ -240,7 +270,8 @@ describe("a node that answers", () => {
         const error = yield* Effect.flip(
           submit(alice.address, [pay(bob.address)], { fields: transaction }),
         );
-        assert.strictEqual(error.message, "transaction underpriced");
+        assert.strictEqual(error._tag === "SignerError" && error.reason, "FeeTooLow");
+        assert.isTrue(error.message.endsWith(": transaction underpriced"), error.message);
         assert.strictEqual(picky.sends.length, 1);
         refuses = false;
         assert.deepStrictEqual((yield* send).nonces, [3]);
