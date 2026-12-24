@@ -20,7 +20,7 @@ const again = Schedule.exponential("200 millis").pipe(
 );
 
 /** No answer at all: the bytes may have arrived or not. A request that could not be written never left. */
-const unanswered = (error: Transport.Error): boolean =>
+export const unanswered = (error: Transport.Error): boolean =>
   error._tag === "TransportError" && error.reason._tag !== "Unserializable";
 
 /**
@@ -41,10 +41,13 @@ const known = (hash: Hash.Hash) =>
  *
  * - No answer: the same bytes again, for two minutes. An answer that is no
  *   hash is no answer: the `CodecError` of a broadcast is read as one.
+ * - Refused after an answer that was lost, in whatever words: the node may
+ *   refuse the bytes because it took them the first time. The hash is given,
+ *   and the wait says what became of it.
  * - "already known": the node has it, which is what was asked.
- * - "nonce too low": after an answer that was lost, this very transaction may
- *   be the one that used the nonce. The node is asked for it by its hash, and
- *   the refusal stands only when it does not know it.
+ * - "nonce too low": this very transaction may be the one that used the nonce.
+ *   The node is asked for it by its hash, and the refusal stands only when it
+ *   does not know it.
  * - Any other answer is the node's refusal.
  */
 export const deliver: (signed: {
@@ -53,11 +56,13 @@ export const deliver: (signed: {
 }) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (signed) {
     const { send } = yield* Broadcast;
+    let lost = false;
     return yield* ask(send(signed.raw)).pipe(
+      Effect.tapError((error) => Effect.sync(() => void (lost ||= unanswered(error)))),
       Effect.retry({ while: unanswered, schedule: again }),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);
-        if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);
+        if (lost || refusal === "alreadyKnown") return Effect.succeed(signed.hash);
         if (refusal !== "nonceTooLow") return Effect.fail(refused);
         return Effect.flatMap(known(signed.hash), (ours) =>
           ours ? Effect.succeed(signed.hash) : Effect.fail(refused),

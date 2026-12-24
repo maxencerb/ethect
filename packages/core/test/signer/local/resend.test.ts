@@ -213,6 +213,22 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect("refused after an answer that was lost, in words nobody knows: the hash is given", () =>
+    Effect.gen(function* () {
+      for (const words of ["validation prefix execution failed", "nonce too low"]) {
+        let answers = 0;
+        const blinks = node({
+          send: () => Effect.fail(answers++ === 0 ? unreachable : refusal(words)),
+        });
+        const fiber = yield* Effect.forkChild(send.pipe(blinks.provide));
+        yield* TestClock.adjust("200 millis");
+        const pending = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(pending.hashes, [keccak256(blinks.sends[0]!.raw)]);
+        assert.lengthOf(blinks.sends, 2);
+      }
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect('"nonce too low" twice: the count is read again, one more try, and no more', () =>
     Effect.gen(function* () {
       const taken = node({

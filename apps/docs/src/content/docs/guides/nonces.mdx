@@ -83,8 +83,8 @@ What the node answers to a send decides what becomes of its nonce.
 - **A nonce is never used again on a guess.** A send that got no answer may have arrived. The
   same bytes sent twice are safe: the node says "already known", which counts as accepted.
   Another transaction at that nonce would not be.
-- **"nonce too low" may be about your own transaction.** After a lost answer, the node is
-  asked for the transaction by its hash. When it has it, the send succeeded.
+- **A refusal after a lost answer is no refusal.** The node may refuse the bytes because it took
+  them the first time. Your send goes on, and waits for the receipt.
 
 ## More at once
 

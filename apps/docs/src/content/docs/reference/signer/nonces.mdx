@@ -54,8 +54,10 @@ becomes of that nonce.
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.
   Sending them again is safe: the node says "already known". Signing something else at that
   nonce is not.
-- **"nonce too low" after a lost answer may be your own transaction, mined.** The node is
-  asked for it by its hash (`eth_getTransactionByHash`). When it has it, the send succeeded.
+- **A refusal after a lost answer is no refusal.** The node may refuse the bytes because it took
+  them the first time. The send gives their hash, and the wait says what became of it.
+- **"nonce too low" may be your own transaction, mined.** The node is asked for it by its hash
+  (`eth_getTransactionByHash`). When it has it, the send succeeded.
 - **The counter never moves back on its own.** A transaction the mempool drops later leaves a
   hole below the counter. Fill it by sending at that nonce:
   `fields: { nonce }`.
