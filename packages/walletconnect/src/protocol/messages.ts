@@ -1,0 +1,128 @@
+/**
+ * The JSON-RPC messages two sides send each other, inside the envelopes.
+ *
+ * | Method                | Tag         | Kept by the relay | Wakes a phone |
+ * | --------------------- | ----------- | ----------------- | ------------- |
+ * | `wc_sessionPropose`   | 1100        | 5 minutes         | yes           |
+ * | `wc_sessionSettle`    | 1102        | 5 minutes         |               |
+ * | `wc_sessionUpdate`    | 1104        | 1 day             |               |
+ * | `wc_sessionExtend`    | 1106        | 1 day             |               |
+ * | `wc_sessionRequest`   | 1108        | 15 minutes        | yes           |
+ * | `wc_sessionEvent`     | 1110        | 5 minutes         | yes           |
+ * | `wc_sessionDelete`    | 1112        | 1 day             |               |
+ * | `wc_sessionPing`      | 1114        | 1 day             |               |
+ * | the answer to one     | the next    | as long           |               |
+ * | anything else         | 0           | 1 day             |               |
+ *
+ * The tag is all the relay knows of a message. A reader goes by the method, never by the tag.
+ */
+import { Data, Option, Result } from "effect";
+import * as Read from "./read.ts";
+
+/** How a message is handed to the relay. */
+export interface Posting {
+  readonly tag: number;
+  /** Seconds. */
+  readonly ttl: number;
+  readonly prompt: boolean;
+}
+
+const MINUTES = 60;
+const DAY = 24 * 60 * MINUTES;
+
+/** How long a code waits for a wallet, and a proposal for its answer. */
+export const PROPOSAL_TTL = 5 * MINUTES;
+/** How long a wallet has to answer a request. */
+export const REQUEST_TTL = 15 * MINUTES;
+/** How long a session lasts, unless the wallet extends it. */
+export const SESSION_TTL = 7 * DAY;
+
+const postings: Readonly<Record<string, Posting>> = {
+  wc_sessionPropose: { tag: 1100, ttl: PROPOSAL_TTL, prompt: true },
+  wc_sessionSettle: { tag: 1102, ttl: PROPOSAL_TTL, prompt: false },
+  wc_sessionUpdate: { tag: 1104, ttl: DAY, prompt: false },
+  wc_sessionExtend: { tag: 1106, ttl: DAY, prompt: false },
+  wc_sessionRequest: { tag: 1108, ttl: REQUEST_TTL, prompt: true },
+  wc_sessionEvent: { tag: 1110, ttl: PROPOSAL_TTL, prompt: true },
+  wc_sessionDelete: { tag: 1112, ttl: DAY, prompt: false },
+  wc_sessionPing: { tag: 1114, ttl: DAY, prompt: false },
+};
+
+const other: Posting = { tag: 0, ttl: DAY, prompt: false };
+
+/** How a request of a method is handed to the relay. */
+export const asking = (method: string): Posting => postings[method] ?? other;
+
+/** How the answer to a request of a method is. */
+export const answering = (method: string): Posting => {
+  const asked = postings[method];
+  return asked === undefined ? other : { tag: asked.tag + 1, ttl: asked.ttl, prompt: false };
+};
+
+/** The code and the words a request is refused with. A wallet may leave out both. */
+export class Refusal extends Data.TaggedError("Refusal")<{
+  readonly code?: number;
+  readonly message: string;
+  readonly data?: unknown;
+}> {}
+
+export type Id = number | string;
+
+export interface Request {
+  readonly _tag: "Request";
+  readonly id: Id;
+  readonly method: string;
+  readonly params: unknown;
+}
+
+export interface Answer {
+  readonly _tag: "Answer";
+  readonly id: Id;
+  readonly outcome: Result.Result<unknown, Refusal>;
+}
+
+export type Message = Request | Answer;
+
+/** A message as the text to seal, or `undefined` when it holds what JSON cannot write: a bigint. */
+const write = (message: object): string | undefined =>
+  Option.getOrUndefined(Option.liftThrowable(JSON.stringify)({ jsonrpc: "2.0", ...message }));
+
+export const request = (id: Id, method: string, params: unknown): string | undefined =>
+  write({ id, method, params });
+
+export const answer = (id: Id, outcome: Result.Result<unknown, Refusal>): string | undefined =>
+  write(
+    Result.match(outcome, {
+      // a result that is nothing is `null`: left out, the message would be no answer
+      onSuccess: (result) => ({ id, result: result ?? null }),
+      onFailure: ({ code, message, data }) => ({
+        id,
+        error: { code: code ?? -32000, message, ...(data === undefined ? {} : { data }) },
+      }),
+    }),
+  );
+
+/** An error as a peer sends it: some wallets answer `{}`. */
+const refusalOf = (error: unknown): Refusal => {
+  const { code, message, data } = Read.fields(error);
+  const read = Read.count(code);
+  return new Refusal({
+    message: Read.text(message),
+    ...(read === undefined ? {} : { code: read }),
+    ...(data === undefined ? {} : { data }),
+  });
+};
+
+/** The message a text holds, or `undefined` when it is no JSON-RPC. */
+export const read = (text: string): Message | undefined => {
+  const message = Read.fields(Read.json(text));
+  const { id, method, params } = message;
+  if (typeof id !== "number" && typeof id !== "string") return undefined;
+  if (typeof method === "string") return { _tag: "Request", id, method, params };
+  if ("error" in message) {
+    return { _tag: "Answer", id, outcome: Result.fail(refusalOf(message["error"])) };
+  }
+  return "result" in message
+    ? { _tag: "Answer", id, outcome: Result.succeed(message["result"]) }
+    : undefined;
+};

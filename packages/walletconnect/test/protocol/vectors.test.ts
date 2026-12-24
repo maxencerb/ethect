@@ -1,0 +1,101 @@
+/**
+ * The vectors of the specification (its page on keys, and the one on the token of the relay): what
+ * they give here is what every other implementation gives.
+ */
+import { assert, describe, it } from "@effect/vitest";
+import { Redacted } from "effect";
+import * as Envelope from "../../src/protocol/envelope.ts";
+import { bytes32, keyOf } from "../../src/protocol/hex.ts";
+import * as Keys from "../../src/protocol/keys.ts";
+import * as Token from "../../src/relay/token.ts";
+
+const secretA = keyOf("1fb63fca5c6ac731246f2f069d3bc2454345d5208254aa8ea7bffc6d110c8862")!;
+const publicA = "ff7a7d5767c362b0a17ad92299ebdb7831dcbd9a56959c01368c7404543b3342";
+const secretB = keyOf("36bf507903537de91f5e573666eaa69b1fa313974f23b2b59645f20fea505854")!;
+const publicB = "590c2c627be7af08597091ff80dd41f7fa28acd10ef7191d7e830e116d3a186a";
+const shared = "0653ca620c7b4990392e1c53c4a51c14a2840cd20f0f1524cf435b17b6fe988c";
+const topic = "2c03712132ad2f85adc472a2242e608d67bfecd4362d05012d69a89143fecd16";
+
+const text = '{"id":1,"jsonrpc":"2.0","result":true}';
+const iv = new TextEncoder().encode("qwecfaasdads");
+const sealed =
+  "AHF3ZWNmYWFzZGFkc3paHoQ96/mLAdanVxi17icRXq+jyrqXA8oDVga7rDQZBAUm6vopcmr1vE+7ZqjigTl22/wHYA==";
+
+const hex = (key: Keys.Key) => Buffer.from(Redacted.value(key)).toString("hex");
+
+describe("keys", () => {
+  it("has the public key of a secret", () => {
+    assert.strictEqual(Keys.pairOf(secretA).public, publicA);
+    assert.strictEqual(Keys.pairOf(secretB).public, publicB);
+  });
+
+  it("gives both sides one key, and one topic", () => {
+    const one = Keys.agree(secretA, bytes32(publicB)!);
+    const other = Keys.agree(secretB, bytes32(publicA)!);
+    assert.strictEqual(hex(one), shared);
+    assert.strictEqual(hex(other), shared);
+    assert.strictEqual(Keys.topicOf(one), topic);
+  });
+});
+
+describe("envelope", () => {
+  const key = keyOf(shared)!;
+
+  it("seals as the specification does, and opens what it seals", () => {
+    assert.strictEqual(Envelope.sealWith(key, iv, text), sealed);
+    assert.strictEqual(Envelope.open(key, sealed), text);
+  });
+
+  it("opens base64 of either alphabet, with its padding or not", () => {
+    const url = sealed.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+    assert.strictEqual(Envelope.open(key, url), text);
+  });
+
+  it("gives nothing for what this key did not seal", () => {
+    const tampered = `${sealed.slice(0, 40)}${sealed[40] === "A" ? "B" : "A"}${sealed.slice(41)}`;
+    assert.isUndefined(Envelope.open(key, tampered));
+    assert.isUndefined(Envelope.open(secretA, sealed));
+    assert.isUndefined(Envelope.open(key, sealed.slice(0, 24)));
+    assert.isUndefined(Envelope.open(key, ""));
+    assert.isUndefined(Envelope.open(key, "not base64 at all!"));
+  });
+
+  it("reads no envelope of another type: one is for sign-in, and one is not sealed", () => {
+    const type1 =
+      "Af96fVdnw2KwoXrZIpnr23gx3L2aVpWcATaMdARUOzNCcXdlY2ZhYXNkYWRzeloehD3r+YsB1qdXGLXuJxFer6PKupcDygNWBrusNBkEBSbq+ilyavW8T7tmqOKBOXbb/Adg";
+    const type2 = "AnsiaWQiOjEsImpzb25ycGMiOiIyLjAiLCJyZXN1bHQiOnRydWV9";
+    assert.isUndefined(Envelope.open(key, type1));
+    assert.isUndefined(Envelope.open(key, type2));
+  });
+
+  it("tells two envelopes of one text apart, and one from itself never", () => {
+    const again = Envelope.sealWith(key, new Uint8Array(12), text);
+    assert.notStrictEqual(Envelope.markOf(again), Envelope.markOf(sealed));
+    assert.strictEqual(Envelope.markOf(sealed), Envelope.markOf(`${sealed}`));
+  });
+});
+
+describe("the token of the relay", () => {
+  const seed: Token.Seed = Redacted.make(
+    bytes32("58e0254c211b858ef7896b00e3f36beeb13d568d47c6031c4218b87718061295")!,
+  );
+
+  it("is the one of the specification", () => {
+    assert.strictEqual(
+      Token.idOf(seed),
+      "did:key:z6MkodHZwneVRShtaLf8JKYkxpDGp1vGZnpGmdBpX8M2exxH",
+    );
+    assert.strictEqual(
+      Token.sign(seed, {
+        audience: "wss://relay.walletconnect.org",
+        subject: "c479fe5dc464e771e78b193d239a65b58d278cad1c34bfb0b5716e5bb514928e",
+        now: 1656910097,
+      }),
+      [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9",
+        "eyJpc3MiOiJkaWQ6a2V5Ono2TWtvZEhad25lVlJTaHRhTGY4SktZa3hwREdwMXZHWm5wR21kQnBYOE0yZXh4SCIsInN1YiI6ImM0NzlmZTVkYzQ2NGU3NzFlNzhiMTkzZDIzOWE2NWI1OGQyNzhjYWQxYzM0YmZiMGI1NzE2ZTViYjUxNDkyOGUiLCJhdWQiOiJ3c3M6Ly9yZWxheS53YWxsZXRjb25uZWN0Lm9yZyIsImlhdCI6MTY1NjkxMDA5NywiZXhwIjoxNjU2OTk2NDk3fQ",
+        "lV9WBz1j3uQvDlv8NFnzymGczKQMWFsSqaZdXs4cUwFepP5LVC2eYIHdGsYkiJfwJxNia3LghX20GBW09SuwBA",
+      ].join("."),
+    );
+  });
+});

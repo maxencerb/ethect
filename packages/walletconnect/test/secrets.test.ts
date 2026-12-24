@@ -1,0 +1,136 @@
+/**
+ * The keys of a pairing and of its session, the seed of the identity at the relay, and a secret URL
+ * are in no log, no failure and no span, whatever is done with a session.
+ */
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber, Layer, Logger, Redacted, References, Tracer } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { TestClock } from "effect/testing";
+import { inspect } from "node:util";
+import { Relay } from "../src/relay.ts";
+import { chains, start, store } from "./harness/app.ts";
+import { requested } from "./harness/ask.ts";
+import * as LiveRelay from "./harness/liveRelay.ts";
+import { approving, scan } from "./harness/wallet.ts";
+
+/** Everything a program says of itself: what it logs, at every level, and its spans. */
+const watching = () => {
+  const said: Array<string> = [];
+  const spans: Array<Tracer.Span> = [];
+  const note = (value: unknown) => {
+    said.push(inspect(value, { depth: 20, showHidden: true }));
+    try {
+      said.push(JSON.stringify(value) ?? "");
+    } catch {
+      // what cannot be written as JSON was inspected
+    }
+  };
+  const logger = Logger.make(({ cause, fiber, message }) => {
+    note(message);
+    note(cause);
+    note(fiber.getRef(References.CurrentLogAnnotations));
+  });
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      note(options.name);
+      spans.push(span);
+      return span;
+    },
+  });
+  return {
+    said,
+    spans,
+    note,
+    layer: Layer.mergeAll(
+      Logger.layer([logger]),
+      Layer.succeed(References.MinimumLogLevel)("Trace"),
+      Layer.succeed(Tracer.Tracer)(tracer),
+    ),
+  };
+};
+
+describe("secrets", () => {
+  it.effect("are in nothing a program says of itself", () =>
+    Effect.gen(function* () {
+      const { layer, note, said, spans } = watching();
+      const live = yield* LiveRelay.make;
+      const own = yield* store;
+      const theirs = yield* store;
+      const relayOf = (kept: KeyValueStore.KeyValueStore) =>
+        Effect.map(
+          Layer.build(
+            Relay.webSocket({
+              url: Redacted.make("wss://marker.example.com/?key=marker"),
+              projectId: "marker",
+            }).pipe(Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)])),
+          ),
+          (context) => Effect.runSync(Effect.provide(Relay.Relay, context)),
+        );
+      const secrets: Array<string> = ["marker"];
+
+      yield* Effect.gen(function* () {
+        const relay = yield* relayOf(own);
+        const service = yield* start(relay, own);
+        const { approval, uri } = yield* service.connect({ chains });
+        secrets.push(/symKey=(\w+)/.exec(uri)![1]!);
+        const phone = yield* relayOf(theirs);
+        const wallet = yield* (yield* scan(phone, uri)).approve({
+          namespaces: approving([1]),
+        });
+        const session = yield* approval;
+        note(session);
+        note(yield* session.get);
+
+        for (const outcome of ["refuse", "succeed"] as const) {
+          const asking = yield* Effect.forkChild(
+            Effect.exit(requested(session, { method: "personal_sign", params: [] })),
+          );
+          const asked = yield* wallet.next;
+          yield* outcome === "refuse" ? asked.refuse(5000, "No") : asked.succeed("0x");
+          note(yield* Fiber.join(asking));
+        }
+
+        // what is kept has the keys, which is how this test knows them
+        for (const name of yield* Effect.orDie(own.keys)) {
+          const text = (yield* Effect.orDie(own.get(name)))!;
+          const key: unknown = name === "walletconnect/relay" ? text : JSON.parse(text).key;
+          assert.match(String(key), /^[0-9a-f]{64}$/);
+          secrets.push(String(key));
+        }
+        assert.strictEqual(secrets.length, 4);
+
+        // a socket that is lost, a relay that refuses, and a call that fails for it
+        live.drop();
+        live.refusal = "Project not found";
+        yield* TestClock.adjust("1 second");
+        note(yield* Effect.exit(requested(session, { method: "personal_sign", params: [] })));
+        note(yield* Effect.exit(service.connect({ chains })));
+        live.refusal = undefined;
+        live.unreachable = true;
+        const failing = yield* Effect.forkChild(Effect.exit(service.connect({ chains })));
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("6 minutes");
+        note(yield* Fiber.join(failing));
+        yield* session.disconnect.pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("5 seconds");
+        note(session);
+      }).pipe(Effect.withSpan("app"), Effect.provide(layer));
+
+      for (const span of spans) note(span);
+      assert.isNotEmpty(spans);
+      const everything = said.join("\n");
+      assert.include(everything, "wc_sessionRequest");
+      assert.include(everything, "cannot be reached");
+      for (const secret of secrets) {
+        assert.notInclude(everything, secret);
+        const bytes = [...Buffer.from(secret, "hex")];
+        if (bytes.length === 32) {
+          assert.notInclude(everything, bytes.slice(0, 8).join(","));
+          assert.notInclude(everything, bytes.slice(0, 8).join(", "));
+        }
+      }
+    }),
+  );
+});
