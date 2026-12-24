@@ -3,6 +3,7 @@
  *
  * ```text
  * connect(wallet)         state → connecting
+ *                         its own `disconnect` that still runs, from an earlier click, is waited for
  *                         the wallet's provider, eth_requestAccounts, eth_chainId
  *                           accounts → connected. Its events are listened to, the wallet before is let go
  *                           a refusal, a failure, no account → the state it had
@@ -16,7 +17,8 @@
  * reconnect               see `reconnect.ts`
  *
  * disconnect              the wallet is let go, state → disconnected, `left`
- *                         the wallet's own `disconnect`
+ *                         the own `disconnect` of the connected wallet, of the one that was being
+ *                         asked, and of the one that was remembered
  * ```
  */
 import {
@@ -39,10 +41,10 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
-import { type Kept, leaving, type Open, shown } from "./kept.ts";
+import { type Asking, type Kept, leaving, type Open, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
 import { Connection, noWallet } from "./service.ts";
-import { type Connected, type Connecting, disconnected, remembered, type State } from "./state.ts";
+import { type Connected, disconnected, remembered, type State } from "./state.ts";
 import { type Answer, answer, over, switchTo } from "./wallet.ts";
 
 // An event carries what the request of the same name answers.
@@ -152,9 +154,14 @@ export const layer = (
        * wallet asked before is given up.
        */
       const ask = <E>(wallet: Listed, given: Effect.Effect<Answer, E>) => {
-        const asking: Connecting = { status: "connecting", wallet: wallet.id };
+        let asking: Asking | undefined;
         const attempt = Effect.acquireUseRelease(
-          change((now) => ({ ...now, asking })),
+          change((now) => {
+            const left = now.settled.status === "disconnected" ? now.settled.left : undefined;
+            const shown = { status: "connecting", wallet: wallet.id } as const;
+            asking = { wallet, shown: left === undefined ? shown : { ...shown, left } };
+            return { ...now, asking };
+          }),
           () =>
             Effect.flatMap(given, (answer) =>
               Effect.flatMap(
@@ -178,9 +185,50 @@ export const layer = (
         ask,
       });
 
+      /** The wallets that are ending what they had open, by id. */
+      const endings = new Map<string, Fiber.Fiber<void>>();
+
+      /**
+       * Has a wallet end what it keeps open for the app. It is the layer's to do: whoever asked
+       * may give up waiting, as a component that goes.
+       */
+      const end = (id: string, found: Effect.Effect<Listed | undefined>) =>
+        Effect.suspend(() => {
+          // Nothing was opened since: a wallet is asked again once its ending is over.
+          const known = endings.get(id);
+          if (known !== undefined) return Effect.succeed(known);
+          return found.pipe(
+            Effect.flatMap((wallet) => wallet?.disconnect ?? Effect.void),
+            Effect.ignoreCause({
+              log: "Warn",
+              message: `The wallet ${id} did not end its connection`,
+            }),
+            Effect.forkIn(scope),
+            Effect.tap((ending) =>
+              Effect.sync(() => {
+                endings.set(id, ending);
+                ending.addObserver(() => endings.delete(id));
+              }),
+            ),
+          );
+        });
+
+      const ended = (id: string) =>
+        Effect.suspend(() => {
+          const ending = endings.get(id);
+          return ending === undefined ? Effect.void : Fiber.await(ending);
+        });
+
       const connect = (wallet: Listed) =>
         reconnection.stop.pipe(
-          Effect.andThen(ask(wallet, answer(wallet, Wallet.requestAccounts()))),
+          Effect.andThen(
+            ask(
+              wallet,
+              Effect.andThen(ended(wallet.id), wallet.provider).pipe(
+                Effect.flatMap((provider) => answer(wallet, provider, Wallet.requestAccounts())),
+              ),
+            ),
+          ),
           Effect.flatMap((asked) =>
             Effect.onInterrupt(Fiber.join(asked), () => Fiber.interrupt(asked)),
           ),
@@ -196,21 +244,21 @@ export const layer = (
           yield* reconnection.stop;
           yield* FiberHandle.clear(attempts);
           if (before.session !== undefined) yield* Scope.close(before.session.scope, Exit.void);
+          const opened = new Map<string, Effect.Effect<Listed | undefined>>();
           // A stored connection that was not confirmed may have something open all the same.
-          const stored =
-            before.settled.status === "reconnecting" ? before.settled.wallet : undefined;
-          const wallet =
-            before.session?.wallet ?? (yield* wallets.get).find(({ id }) => id === stored);
-          if (wallet?.disconnect === undefined) return;
-          // It is the layer's to end: whoever asked may give up waiting, as a component that goes.
-          const ending = yield* wallet.disconnect.pipe(
-            Effect.ignoreCause({
-              log: "Warn",
-              message: `The wallet ${wallet.id} did not end its connection`,
-            }),
-            Effect.forkIn(scope),
-          );
-          yield* restore(Fiber.await(ending));
+          if (before.settled.status === "reconnecting") {
+            const stored = before.settled.wallet;
+            opened.set(
+              stored,
+              Effect.map(wallets.get, (list) => list.find(({ id }) => id === stored)),
+            );
+          }
+          // One that was being asked may have opened it just before.
+          for (const holder of [before.asking, before.session]) {
+            if (holder !== undefined) opened.set(holder.wallet.id, Effect.succeed(holder.wallet));
+          }
+          const running = yield* Effect.forEach(opened, ([id, found]) => end(id, found));
+          yield* restore(Fiber.awaitAll(running));
         }),
       );
 
@@ -224,7 +272,7 @@ export const layer = (
         // Then as the reconnection ended.
         const running = reconnection.running();
         if (state.status === "reconnecting" && running !== undefined) {
-          return Effect.andThen(running, current);
+          return Effect.andThen(Fiber.await(running), current);
         }
         return Effect.fail(
           state.status === "reconnecting"

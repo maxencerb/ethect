@@ -26,12 +26,11 @@
  */
 import { Effect, Layer, Option, Predicate, Schema, Stream, SubscriptionRef } from "effect";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import { type Wallet, Wallets } from "./service.ts";
+import { INJECTED, type Wallet, Wallets } from "./service.ts";
 import { of } from "./sources.ts";
 
 const ANNOUNCE = "eip6963:announceProvider";
 const REQUEST = "eip6963:requestProvider";
-const INJECTED = "injected";
 
 const has = (value: object, flag: string) => Reflect.get(value, flag) === true;
 

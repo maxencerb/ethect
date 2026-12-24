@@ -17,21 +17,26 @@ export interface Open extends Session {
   readonly scope: Scope.Closeable;
 }
 
-/** The state an app sees is `asking`, or else `settled`. */
+/** A wallet being asked to connect, and the state shown until it answers. */
+export interface Asking {
+  readonly wallet: Wallet;
+  readonly shown: Connecting;
+}
+
+/** The state an app sees is that of `asking`, or else `settled`. */
 export interface Kept {
   /** What the wallet last said, or what storage held. */
   readonly settled: Disconnected | Reconnecting | Connected;
-  /** The wallet being asked to connect, shown until it answers. */
-  readonly asking?: Connecting | undefined;
+  readonly asking?: Asking | undefined;
   /** The wallet `settled` is connected to. */
   readonly session?: Open | undefined;
 }
 
-export const shown = (kept: Kept): State => kept.asking ?? kept.settled;
+export const shown = (kept: Kept): State => kept.asking?.shown ?? kept.settled;
 
 /** Disconnected by the user, who left the wallet that was connected, asked or remembered. */
 export const leaving = ({ settled, asking, session }: Kept): Disconnected => {
   const known = settled.status === "disconnected" ? settled.left : settled.wallet;
-  const left = session?.wallet.id ?? asking?.wallet ?? known;
+  const left = session?.wallet.id ?? asking?.wallet.id ?? known;
   return left === undefined ? disconnected : { ...disconnected, left };
 };
