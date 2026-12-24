@@ -803,6 +803,28 @@ describe("one the node lost, and refuses now", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("in words that nobody knows: once it says so for 3 seconds, and not before", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      yield* node.forget(0);
+      let times = 2;
+      node.state.refuses = () => (times-- > 0 ? "a sentence nobody knows" : undefined);
+      const passing = yield* Effect.forkChild(send(open, 1n));
+      yield* TestClock.adjust("600 millis");
+      yield* Fiber.join(passing);
+      assert.deepStrictEqual(node.paid(), [1000n, 1n]);
+
+      yield* node.forget(0, 1);
+      node.state.refuses = () => "a sentence nobody knows";
+      const lasting = yield* Effect.forkChild(refused(open));
+      yield* TestClock.adjust("2999 millis");
+      assert.isUndefined(lasting.pollUnsafe());
+      yield* TestClock.adjust("1 millis");
+      assert.include((yield* Fiber.join(lasting)).message, "(nonce 0), and refuses it now");
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("a replacement that a server let nobody in with: the first one is sent again", () => {
     const node = pool();
     const closed = new TransportError.TransportError({
