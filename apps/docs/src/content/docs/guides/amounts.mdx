@@ -59,7 +59,7 @@ An amount of ether that a person types has 18 decimals: `Amount.parse(typed, 18)
 
 ## What a person types
 
-`Amount.parse` never rounds. Text that is no amount of the token fails with an `AmountError`.
+`Amount.parse` never rounds. Text that is no amount of the token fails with an `Amount.Error`.
 Its `message` can go beside the field, and its `reason` is for words of your own.
 
 ```ts {6-10}
