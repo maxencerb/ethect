@@ -1,6 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
-import { concat, createPublicClient, custom, type Hex as Digits, keccak256, toRlp } from "viem";
+import {
+  concat,
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  type Hex as Digits,
+  keccak256,
+  parseAbiParameters,
+  toRlp,
+} from "viem";
 import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
 import { Address, type Hash, type Hex, Transport } from "../../src/index.ts";
@@ -22,7 +31,17 @@ const withdrawal: Withdrawal.Withdrawal = {
   value: 10n ** 16n,
   gasLimit: 100_000n,
   data: "0x",
-  hash: `0x${"bb".repeat(32)}` as Hash.Hash,
+  // of the message above, as Solidity makes it: keccak256(abi.encode(...))
+  hash: keccak256(
+    encodeAbiParameters(parseAbiParameters("uint256, address, address, uint256, uint256, bytes"), [
+      (1n << 240n) + 7n,
+      "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      10n ** 16n,
+      100_000n,
+      "0x",
+    ]),
+  ) as Hash.Hash,
 };
 
 describe("a withdrawal, stored", () => {
@@ -48,6 +67,28 @@ describe("a withdrawal, stored", () => {
     for (const stored of [null, undefined, "", "{", "[]", "{}", JSON.stringify(without)]) {
       assert.deepStrictEqual(Withdrawal.fromJson(stored), Option.none());
     }
+  });
+
+  it("is none once its message was edited: the hash is of another one", () => {
+    const stored = JSON.parse(Withdrawal.toJson(withdrawal));
+    const edits = {
+      nonce: "0x8",
+      sender: stored.target,
+      target: stored.sender,
+      value: "0x1",
+      gasLimit: "0x1",
+      data: "0x00",
+      hash: `0x${"bb".repeat(32)}`,
+    };
+    for (const [key, value] of Object.entries(edits)) {
+      const edited = JSON.stringify({ ...stored, [key]: value });
+      assert.deepStrictEqual(Withdrawal.fromJson(edited), Option.none(), key);
+    }
+    // more than 256 bits: no message holds it
+    const beyond = JSON.stringify({ ...stored, value: `0x1${"0".repeat(64)}` });
+    assert.deepStrictEqual(Withdrawal.fromJson(beyond), Option.none());
+    // it is written all the same, whatever it is
+    assert.include(Withdrawal.toJson({ ...withdrawal, value: 1n }), withdrawal.hash);
   });
 });
 

@@ -52,12 +52,16 @@ describe("deposits", () => {
     expectTypeOf(refused).toBeFunction();
   });
 
-  it("are waited for with no `TxDropped` to handle", () => {
-    const waiting = Deposit.wait({} as Tx.Transactions);
-    expectTypeOf(waiting).toEqualTypeOf<
+  it("are waited for with no `TxDropped` to handle, and with what a deposit alone can meet", () => {
+    const waiting = () => Deposit.wait({} as Tx.Transactions);
+    expectTypeOf(waiting).returns.toEqualTypeOf<
       Effect.Effect<
         ReadonlyArray<Receipt.Receipt>,
-        Tx.Reverted<never> | Transport.UnknownChain | Transport.Error,
+        | Tx.Reverted<never>
+        | Deposit.Missing
+        | Deposit.Undelivered
+        | Transport.UnknownChain
+        | Transport.Error,
         Transport.Transport
       >
     >();
@@ -73,7 +77,19 @@ describe("withdrawals", () => {
         Reads
       >
     >();
-    expectTypeOf(Withdrawal.watch(withdrawal, { interval: "10 minutes" })).toEqualTypeOf<
+    expectTypeOf(Withdrawal.status(withdrawal, { submitter: to })).toEqualTypeOf<
+      ReturnType<typeof Withdrawal.status>
+    >();
+    expectTypeOf(Withdrawal.of(base, { logs: [] })).toEqualTypeOf<
+      Effect.Effect<
+        ReadonlyArray<Withdrawal.Withdrawal>,
+        Transport.UnknownChain | Transport.Error,
+        Transport.Transport
+      >
+    >();
+    expectTypeOf(
+      Withdrawal.watch(withdrawal, { interval: "10 minutes", submitter: to }),
+    ).toEqualTypeOf<
       Stream.Stream<
         Withdrawal.Status,
         Withdrawal.Unsupported | Transport.UnknownChain | Call.Error,

@@ -5,7 +5,9 @@
  * the portal                       finalised?  → Finalized
  *                                  paused?     → Paused
  *                                  no AnchorStateRegistry → WithdrawalUnsupported
- * the last proofs made for it      OptimismPortal.checkWithdrawal, and how the game of each goes
+ * the proofs made for it           of one account when it is named, else of all that made one
+ *   deleted since                  not looked at: it is all zeros
+ *                                  OptimismPortal.checkWithdrawal, and how the game of each goes
  *   one the portal takes now       → ReadyToFinalize
  *   one whose game is sound        → ChallengePeriod, with the proof that ends first
  * the games                        candidates.ts
@@ -38,30 +40,34 @@ const settings = {
   proofs: Fn.optional(Definitions.numProofSubmitters),
 };
 
-/** How many proofs are looked at, the last ones. Anyone can add one: their number has no end. */
-const PROOFS = 10n;
+/** How many are read at once, of a list whose length anyone can add to. */
+const PAGE = 100;
 
-/** The accounts that made the last proofs of a withdrawal, each once. */
+/** The accounts that proved a withdrawal, each once: one that proves it again is listed again. */
 const submittersOf = Effect.fnUntraced(function* ({ portal, hash }: Withdrawal, count: bigint) {
-  const indexes: Array<bigint> = [];
-  for (let index = count > PROOFS ? count - PROOFS : 0n; index < count; index++) {
-    indexes.push(index);
+  const accounts = new Set<Address.Address>();
+  for (let start = 0; start < count; start += PAGE) {
+    const page = yield* Effect.forEach(
+      Array.from({ length: Math.min(PAGE, Number(count) - start) }, (_, index) => start + index),
+      (index) => Definitions.proofSubmitters(hash, BigInt(index)).at(portal),
+      { concurrency: "unbounded" },
+    );
+    for (const account of page) accounts.add(account);
   }
-  const accounts = yield* Effect.forEach(
-    indexes,
-    (index) => Definitions.proofSubmitters(hash, index).at(portal),
-    { concurrency: "unbounded" },
-  );
-  return [...new Set(accounts)];
+  return [...accounts];
 });
 
-/** The proof of an account: whether the portal takes it now, and else when it should. */
+/**
+ * The proof of an account: whether the portal takes it now, and else when it should. None when it
+ * made none, or when it was deleted: anyone can delete one whose game was lost or blacklisted.
+ */
 const proofOf = Effect.fnUntraced(function* (
   { portal: address, hash }: Withdrawal,
   portal: Portal,
   submitter: Address.Address,
 ) {
   const made = yield* Definitions.provenWithdrawals(hash, submitter).at(address);
+  if (made.timestamp === 0n) return undefined;
   const proof = { submitter, game: made.disputeGameProxy, provenAt: at(made.timestamp) };
   const [checked, course] = yield* Effect.all(
     [
@@ -81,11 +87,12 @@ const proofOf = Effect.fnUntraced(function* (
 
 export const status: (
   withdrawal: Withdrawal,
+  options?: { readonly submitter?: Address.Address },
 ) => Effect.Effect<
   Status,
   WithdrawalUnsupported | TransportUnknownChain | Call.Error,
   Call.Reader | Transport
-> = Effect.fnUntraced(function* (withdrawal) {
+> = Effect.fnUntraced(function* (withdrawal, options) {
   const { sourceId, portal: address, hash } = withdrawal;
   yield* onChain(sourceId, "The withdrawal", "ask for its status");
   const read = yield* all({
@@ -107,16 +114,18 @@ export const status: (
   const [gameType, submitters] = yield* Effect.all(
     [
       Games.Registry(said.value.registry).respectedGameType(),
-      submittersOf(withdrawal, said.value.proofs),
+      options?.submitter === undefined
+        ? submittersOf(withdrawal, said.value.proofs)
+        : Effect.succeed([options.submitter]),
     ],
     { concurrency: "unbounded" },
   );
   const portal: Portal = { ...said.value, gameType, now: read.now };
-  const made = yield* Effect.forEach(
+  const made = (yield* Effect.forEach(
     submitters,
-    (submitter) => proofOf(withdrawal, portal, submitter),
-    { concurrency: "unbounded" },
-  );
+    (account) => proofOf(withdrawal, portal, account),
+    { concurrency: PAGE },
+  )).filter((one) => one !== undefined);
   const taken = made.find((one) => one.taken);
   if (taken !== undefined) return { _tag: "ReadyToFinalize", proof: taken.proof };
   const [first] = made

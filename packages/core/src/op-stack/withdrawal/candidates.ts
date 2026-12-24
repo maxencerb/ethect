@@ -3,13 +3,15 @@
  * of the L2 the withdrawal is in.
  *
  * ```text
- * the latest games          Factory.findLatestGames, then what each one is about
+ * the latest games          Factory.findLatestGames, then what each one is about. One about a
+ *                           time that is still to come is no claim of anything: left out
  *   none is late enough     → none, and when one should be, from their pace
  *   every one is            an older game may be settled sooner. Looked for only when it is the
  *                           game that is waited for, and not the age of the proof: the first
  *                           game made after the withdrawal, in the list of all games
  * how each goes             Registry and Game, for the oldest ones and the newest ones
  *                           → the sound ones, the one that lets it end first in front
+ *   none of them is sound   those in between are read too, before saying that there is none
  * ```
  */
 import { Effect } from "effect";
@@ -128,29 +130,29 @@ const expected = (games: ReadonlyArray<Listed>, target: bigint, now: bigint) => 
   return moment > now ? moment : undefined;
 };
 
-/** The two ends of a list, each game once. */
-const ends = <A>(list: ReadonlyArray<A>): ReadonlyArray<A> =>
-  list.filter((_, index) => index < GIVEN - 1 || index >= list.length - (GIVEN - 1));
+/** Whether a game is at one of the two ends of a list. */
+const isEnd = (_: unknown, index: number, list: ReadonlyArray<unknown>): boolean =>
+  index < GIVEN - 1 || index >= list.length - (GIVEN - 1);
 
 /** A sound game, with the first second a withdrawal proved now with it could be finalised. */
 interface Sound extends Listed {
   readonly moment: bigint | undefined;
 }
 
-/** The sound games among the ends of a list, each with the root it claims for one chain. */
+/** The sound games of a list, each with the root it claims for one chain. */
 const soundOf = Effect.fnUntraced(function* (
   portal: Portal,
   chainId: number,
   listed: ReadonlyArray<Listed>,
 ) {
   const read = yield* Effect.forEach(
-    ends(listed),
+    listed,
     (game) =>
       Effect.all(
         {
           course: Games.course(portal.registry, game.address),
           root: Games.isSuper(portal.gameType)
-            ? Games.Game(game.address).rootClaimByChainId(BigInt(chainId))
+            ? Games.rootOf(game.address, chainId)
             : Effect.succeed(game.root),
           game: Effect.succeed(game),
         },
@@ -159,7 +161,24 @@ const soundOf = Effect.fnUntraced(function* (
     { concurrency: "unbounded" },
   );
   return read.flatMap(({ game, course, root }): ReadonlyArray<Sound> =>
-    course.sound ? [{ ...game, root, moment: finalizableAt(portal, course, portal.now) }] : [],
+    course.sound && root !== undefined
+      ? [{ ...game, root, moment: finalizableAt(portal, course, portal.now) }]
+      : [],
+  );
+});
+
+/** The sound games at the ends of a list or, when they have none, the others. */
+const atEnds = Effect.fnUntraced(function* (
+  portal: Portal,
+  chainId: number,
+  listed: ReadonlyArray<Listed>,
+) {
+  const sound = yield* soundOf(portal, chainId, listed.filter(isEnd));
+  if (sound.length > 0) return sound;
+  return yield* soundOf(
+    portal,
+    chainId,
+    listed.filter((...place) => !isEnd(...place)),
   );
 });
 
@@ -177,28 +196,33 @@ export const candidates = Effect.fnUntraced(function* (
   const { factory, gameType, now, maturity } = portal;
   const isSuper = Games.isSuper(gameType);
   const target = isSuper ? timestamp : blockNumber;
+  /** The games that can be true: anyone can make one about a time that is still to come. */
+  const past = (games: ReadonlyArray<Listed>) =>
+    isSuper ? games.filter(({ sequence }) => sequence <= now) : games;
   const lateEnough = (games: ReadonlyArray<Listed>) =>
     games.filter(({ sequence }) => sequence >= target);
 
   const count = yield* Games.Factory(factory).gameCount();
-  const recent = count === 0n ? [] : yield* page(portal, count - 1n);
+  const latestGames = count === 0n ? [] : yield* page(portal, count - 1n);
+  const recent = past(latestGames);
   const covering = lateEnough(recent);
   if (covering.length === 0) {
     const none: Found = { games: [], until: expected(recent, target, now) };
     return none;
   }
-  const sound = [...(yield* soundOf(portal, chainId, covering))];
+  const sound = [...(yield* atEnds(portal, chainId, covering))];
   const newest = sound[0];
 
-  // Every game of the page is late enough: there may be older ones, settled sooner. They are of
+  // The oldest game of a full page is late enough: there may be older ones, settled sooner. They are of
   // use only when the game is what is waited for: the age of the proof is the same with any.
   const proofDecides = sound.some(({ moment }) => moment === now + maturity + 1n);
-  if (covering.length === Number(PAGE) && !proofDecides) {
+  const mayBeOlder = latestGames.length === Number(PAGE) && covering.at(-1) === recent.at(-1);
+  if (mayBeOlder && !proofDecides) {
     const last = (yield* firstSince(factory, count, timestamp)) + PAGE - 1n;
-    const older = lateEnough(yield* page(portal, last < count ? last : count - 1n));
+    const older = lateEnough(past(yield* page(portal, last < count ? last : count - 1n)));
     const known = new Set(covering.map(({ index }) => index));
     const others = older.filter(({ index }) => !known.has(index));
-    sound.push(...(yield* soundOf(portal, chainId, others)));
+    sound.push(...(yield* atEnds(portal, chainId, others)));
   }
 
   sound.sort((a, b) => soonest(a.moment, b.moment) || Number(b.index - a.index));

@@ -34,6 +34,11 @@ const Config = Contract.make({
   superchainConfig: Fn.view()("superchainConfig", { inputs: [], output: Abi.address }),
   pause: Fn.nonpayable()("pause", { inputs: [Abi.address] }),
 });
+const Portal = Contract.make({
+  deleteProvenWithdrawal: Fn.nonpayable()("deleteProvenWithdrawal", {
+    inputs: [Abi.bytes32, Abi.address],
+  }),
+});
 const Game = Contract.make({
   parentAddress: Fn.view()("parentAddress", { inputs: [], output: Abi.address }),
   resolveClaim: Fn.nonpayable()("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
@@ -261,6 +266,28 @@ recorded(
 );
 
 recorded(
+  "a proof anyone deleted, once its game was lost, is none: the withdrawal is proved again",
+  Effect.gen(function* () {
+    const withdrawal = yield* started(optimism, ON_OPTIMISM);
+    const games = gamesOf(yield* statusOf(withdrawal));
+    yield* proven(withdrawal, games);
+    yield* settled(games[0].address, 1, START);
+    const before = yield* statusOf(withdrawal);
+    yield* Tx.send(
+      Portal(withdrawal.portal).deleteProvenWithdrawal(withdrawal.hash, alice.address),
+    ).pipe(Transport.on(mainnet), Effect.provide(as(bob)));
+    // the portal still lists Alice, with a proof that is all zeros
+    const portal = OptimismPortal(withdrawal.portal);
+    const listed = yield* portal.proofSubmitters(withdrawal.hash, 0n).pipe(Transport.on(mainnet));
+    assert.strictEqual(listed, alice.address);
+    assert.deepStrictEqual(
+      gamesOf(yield* statusOf(withdrawal)).map(({ address }) => address),
+      gamesOf(before).map(({ address }) => address),
+    );
+  }),
+);
+
+recorded(
   "of two proofs, the one that ends first is given, whoever made it and whenever",
   Effect.gen(function* () {
     const withdrawal = yield* started(base, ON_BASE);
@@ -390,6 +417,39 @@ recorded(
       Withdrawal.prove(withdrawal, [lie, elsewhere]).pipe(Transport.on(base)),
     );
     assert.strictEqual(lost._tag, "RpcError");
+    // and it stops nothing when another game is
+    const found = yield* Withdrawal.prove(withdrawal, [elsewhere, game]).pipe(Transport.on(base));
+    assert.deepStrictEqual(found.data.args, call.data.args);
+  }),
+);
+
+recorded(
+  "prove takes no game in whose state the withdrawal is not, whatever the root says",
+  Effect.gen(function* () {
+    const withdrawal = yield* started(base, ON_BASE);
+    const games = gamesOf(yield* statusOf(withdrawal));
+    // a node that finds nothing in the slot of the withdrawal
+    const empty = Effect.updateService(Transport.Transport, (inner) =>
+      Transport.Transport.of({
+        ...inner,
+        request: (method, params) => {
+          if (method === "eth_chainId") return Effect.succeed("0x2105");
+          const answer = inner.request(method, params);
+          if (method !== "eth_getProof") return answer;
+          return Effect.map(answer, (proof) => {
+            const { storageProof, ...rest } = proof as { storageProof: ReadonlyArray<object> };
+            return {
+              ...rest,
+              storageProof: storageProof.map((slot) => ({ ...slot, value: "0x0" })),
+            };
+          });
+        },
+      }),
+    );
+    const none = yield* Effect.flip(
+      Withdrawal.prove(withdrawal, [games[0]]).pipe(empty, Transport.on(base)),
+    );
+    assert.strictEqual(none._tag, "WithdrawalNoGame");
   }),
 );
 
@@ -445,5 +505,12 @@ recorded(
     assert(prove._tag === "TransportUnknownChain");
     assert.strictEqual(prove.chainId, 8453);
     assert.include(prove.message, "Transport.on(8453)");
+    // the receipt of one chain, read as another's
+    const { logs } = (yield* Eth.getTransactionReceipt(ON_BASE as Hash.Hash).pipe(
+      Transport.on(base),
+    ))!;
+    const of = yield* Effect.flip(Withdrawal.of(optimism, { logs }).pipe(Transport.on(base)));
+    assert(of._tag === "TransportUnknownChain");
+    assert.strictEqual(of.chainId, 10);
   }),
 );

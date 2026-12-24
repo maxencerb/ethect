@@ -3,7 +3,7 @@
  * or, for the games that cover several chains at once, at a time. The factory lists the games,
  * and the AnchorStateRegistry says which ones the portal trusts.
  */
-import { Effect, Option } from "effect";
+import { Effect, Option, Result } from "effect";
 import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { bytes32 } from "../../abi/types/fixedBytes.ts";
@@ -11,10 +11,13 @@ import { address, bytes } from "../../abi/types/hex.ts";
 import { uint32, uint64, uint8, uint256 } from "../../abi/types/integers.ts";
 import { struct } from "../../abi/types/struct.ts";
 import { all } from "../../call/all.ts";
+import type { Reader } from "../../call/Call.ts";
 import * as Contract from "../../contract/Contract.ts";
 import * as Fn from "../../contract/Fn.ts";
 import type { _ } from "../../internal/names.ts";
 import type * as Address from "../../primitives/Address.ts";
+import type * as Hash from "../../primitives/Hash.ts";
+import type { Error, Transport } from "../../transport/service.ts";
 import { isNever } from "./moments.ts";
 
 /** A game as `findLatestGames` lists it. `metadata` packs its type, its time and its address. */
@@ -55,7 +58,6 @@ const sometimes = <const Name extends string>(name: Name) =>
 
 const Contracts = Contract.make({
   l2SequenceNumber: Fn.view()("l2SequenceNumber", { inputs: [], output: uint256 }),
-  rootClaim: Fn.view()("rootClaim", { inputs: [], output: bytes32 }),
   rootClaimByChainId: Fn.view<[chainId: _]>()("rootClaimByChainId", {
     inputs: [uint256],
     output: bytes32,
@@ -67,7 +69,12 @@ const Contracts = Contract.make({
   expectedResolution: sometimes("expectedResolution"),
   // the others end once this has passed with nobody against the claim
   maxClockDuration: sometimes("maxClockDuration"),
+  // what is said against a claim: the moves of a dispute, the first being the claim itself, or
+  // the place a game of Base was challenged at, 0 when it was not
   claimDataLen: Fn.optional(Fn.view()("claimDataLen", { inputs: [], output: uint256 })),
+  counteredByIntermediateRootIndexPlusOne: Fn.optional(
+    Fn.view()("counteredByIntermediateRootIndexPlusOne", { inputs: [], output: uint256 }),
+  ),
 });
 
 export { Contracts as Game };
@@ -98,29 +105,59 @@ export interface Course {
   readonly resolvesAt: bigint | undefined;
 }
 
-/** How a game goes, read together with whatever else is read then. */
+/** A game that is not one the portal takes: whatever it says of its end counts for nothing. */
+const UNSOUND: Course = { sound: false, resolvedAt: undefined, resolvesAt: undefined };
+
+/** What a function some games have answered, none when it reverted. */
+const answered = <A>(read: Result.Result<Option.Option<A>, unknown>): Option.Option<A> =>
+  Option.flatten(Result.getSuccess(read));
+
+/**
+ * How a game goes, read together with whatever else is read then. A read that reverts says the
+ * game is not sound, as `checkWithdrawal` would: the games of before version 4 of the portal do
+ * not say whether their type was trusted. Only a failure of the node is one here.
+ */
 export const course = Effect.fnUntraced(function* (
   registry: Address.Address,
   proxy: Address.Address,
 ) {
   const game = Contracts(proxy);
   const trusted = Registry(registry);
-  const said = yield* all({
-    registered: trusted.isGameRegistered(proxy),
-    blacklisted: trusted.isGameBlacklisted(proxy),
-    retired: trusted.isGameRetired(proxy),
-    respected: trusted.isGameRespected(proxy),
-    status: game.status(),
-    createdAt: game.createdAt(),
-    resolvedAt: game.resolvedAt(),
-    expected: game.expectedResolution(),
-    clock: game.maxClockDuration(),
-    claims: game.claimDataLen(),
+  const [registered, blacklisted, retired, respected, status, created, resolved, ...some] =
+    yield* all(
+      [
+        trusted.isGameRegistered(proxy),
+        trusted.isGameBlacklisted(proxy),
+        trusted.isGameRetired(proxy),
+        trusted.isGameRespected(proxy),
+        game.status(),
+        game.createdAt(),
+        game.resolvedAt(),
+        game.expectedResolution(),
+        game.maxClockDuration(),
+        game.claimDataLen(),
+        game.counteredByIntermediateRootIndexPlusOne(),
+      ],
+      { mode: "result" },
+    );
+  const read = Result.all({
+    registered,
+    blacklisted,
+    retired,
+    respected,
+    status,
+    created,
+    resolved,
   });
-  const undisputed = Option.getOrElse(said.claims, () => 1n) <= 1n;
-  const resolvesAt = Option.orElse(said.expected, () =>
-    Option.map(said.clock, (clock) => said.createdAt + clock),
-  ).pipe(Option.filter((seconds) => undisputed && !isNever(seconds)));
+  if (Result.isFailure(read)) return UNSOUND;
+  const said = read.success;
+  const [expected, clock, claims, countered] = some;
+  const disputed =
+    Option.getOrElse(answered(claims), () => 1n) > 1n ||
+    Option.getOrElse(answered(countered), () => 0n) > 0n;
+  const resolvesAt = Option.orElse(answered(expected), () =>
+    Option.map(answered(clock), (seconds) => said.created + seconds),
+  ).pipe(Option.filter((seconds) => !disputed && !isNever(seconds)));
   const course: Course = {
     sound:
       said.registered &&
@@ -128,8 +165,21 @@ export const course = Effect.fnUntraced(function* (
       !said.retired &&
       said.respected &&
       said.status !== CHALLENGER_WINS,
-    resolvedAt: said.resolvedAt === 0n ? undefined : said.resolvedAt,
+    resolvedAt: said.resolved === 0n ? undefined : said.resolved,
     resolvesAt: Option.getOrUndefined(resolvesAt),
   };
   return course;
 });
+
+/**
+ * The root a game that covers several chains claims for one of them. None when the chain is not
+ * among them: nothing obliges whoever makes a game to put every chain in it.
+ */
+export const rootOf = (
+  proxy: Address.Address,
+  chainId: number,
+): Effect.Effect<Hash.Hash | undefined, Error, Reader | Transport> =>
+  Effect.map(
+    all([Contracts(proxy).rootClaimByChainId(BigInt(chainId))], { mode: "result" }),
+    ([root]) => Result.getOrUndefined(root),
+  );

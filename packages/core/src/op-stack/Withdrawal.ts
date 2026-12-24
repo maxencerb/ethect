@@ -11,7 +11,9 @@
  * on no chain finalize          the call that finalises it, for the L1
  * ```
  *
- * Each step says the chain it is asked on, `Transport.on(base)`, and fails on another one.
+ * Each step says the chain it is asked on, `Transport.on(base)`. `of`, `status`, `watch` and
+ * `prove` fail on another one. The calls that `ether`, `erc20`, `prove` and `finalize` give do not
+ * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
 import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
 import { address, bytes } from "../abi/types/hex.ts";
@@ -28,8 +30,9 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
+import { onChain } from "../internal/onChain.ts";
 import { value as sending } from "../tx/options.ts";
-import { withdrawTo } from "./bridge.ts";
+import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
   type FinalizeError,
   finalizeWithdrawalTransactionExternalProof,
@@ -85,14 +88,15 @@ export interface Game {
     | { readonly _tag: "Block"; readonly number: bigint }
     | { readonly _tag: "Timestamp"; readonly timestamp: bigint };
   /**
-   * When a withdrawal proved now with this game could be finalised, if nobody disputes the game.
-   * Absent when the game does not say when it ends.
+   * When a withdrawal proved now with this game could be finalised, if nobody disputes the game:
+   * not before. Absent when the game does not say when it ends, as during a dispute.
    */
   readonly finalizableAt?: DateTime.Utc;
 }
 
 /** A proof on the L1. Anyone can prove a withdrawal, and each account has its own proof. */
 export interface Proof {
+  /** Whose it is. When it is a stranger's, they can start its wait again by proving again. */
   readonly submitter: Address.Address;
   readonly game: Address.Address;
   readonly provenAt: DateTime.Utc;
@@ -108,10 +112,10 @@ export type Status =
   | Status.Finalized;
 
 export declare namespace Status {
-  /** No dispute game covers it yet: the L1 has not heard of its block. */
+  /** There is no dispute game to prove it with yet: the L1 has most often not heard of its block. */
   interface WaitingToProve {
     readonly _tag: "WaitingToProve";
-    /** When one should, from the pace of the last ones. Absent when they do not say. */
+    /** When there should be one, from the pace of the last ones. Absent when they do not say. */
     readonly until?: DateTime.Utc;
   }
   /** It can be proved, with any of these games. The one that lets it end first is in front. */
@@ -124,7 +128,9 @@ export declare namespace Status {
     readonly _tag: "ChallengePeriod";
     readonly proof: Proof;
     /**
-     * When it can be finalised. Absent when nothing says when the game ends, as during a dispute.
+     * Not before this moment, if nobody disputes the game: a game can end later than it could,
+     * and one of Base ends after the game it builds on. Absent when nothing says when the game
+     * ends, as during a dispute.
      */
     readonly until?: DateTime.Utc;
     /** Whether the game is settled. Until it is, `until` holds if nobody disputes the game. */
@@ -144,12 +150,6 @@ export declare namespace Status {
     readonly _tag: "Finalized";
   }
 }
-
-/** What the interfaces of the bridges buy on the L1 for ether: enough for a transfer. */
-const TRANSFER_GAS = 100_000n;
-
-/** What they buy for a token. */
-const TOKEN_GAS = 200_000n;
 
 const initiateWithdrawal = Fn.payable<[target: _, gasLimit: _, data: _]>()("initiateWithdrawal", {
   inputs: [address, uint256, bytes],
@@ -218,68 +218,89 @@ export const erc20 = ({
   withdrawTo(token, to, amount, gas, "0x").at(L2_STANDARD_BRIDGE);
 
 /**
- * The withdrawals that logs of the L2 started: those of a receipt, or of `eth_getLogs`.
+ * The withdrawals that logs of the L2 started: those of a receipt, or of `eth_getLogs`. The
+ * transport is the one of `chain`: on another one it fails.
  *
  * ```text
  * service   Transport, of the L2
- * RPC       eth_getBlockByNumber for the time of a block, when the node leaves it out of its logs
+ * RPC       eth_chainId once, when the transport is given for no chain. eth_getBlockByNumber
+ *           for the time of a block, when the node leaves it out of its logs
  * ```
  */
 export const of: (
   chain: Chain.OpStack,
   from: { readonly logs: Receipt.Receipt["logs"] },
-) => Effect.Effect<ReadonlyArray<Withdrawal>, Transport.Error, Transport.Transport> =
-  Effect.fnUntraced(function* (chain, { logs }) {
-    const started = Ev.decode(
-      MessagePassed,
-      logs.filter(({ address }) => address === MESSAGE_PASSER),
-    );
-    return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
-      Effect.map(
-        log.blockTimestamp === undefined
-          ? Effect.map(pointAt(log.blockNumber), ({ timestamp }) => timestamp)
-          : Effect.succeed(log.blockTimestamp),
-        (timestamp): Withdrawal => ({
-          chainId: chain.id,
-          sourceId: chain.sourceId,
-          portal: chain.opStack.portal,
-          transactionHash: log.transactionHash,
-          blockNumber: log.blockNumber,
-          timestamp,
-          nonce: message.nonce,
-          sender: message.sender,
-          target: message.target,
-          value: message.value,
-          gasLimit: message.gasLimit,
-          data: message.data,
-          hash: withdrawalHash,
-        }),
-      ),
-    );
-  });
+) => Effect.Effect<
+  ReadonlyArray<Withdrawal>,
+  Transport.UnknownChain | Transport.Error,
+  Transport.Transport
+> = Effect.fnUntraced(function* (chain, { logs }) {
+  yield* onChain(chain.id, "The withdrawal", "read it");
+  const started = Ev.decode(
+    MessagePassed,
+    logs.filter(({ address }) => address === MESSAGE_PASSER),
+  );
+  return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
+    Effect.map(
+      log.blockTimestamp === undefined
+        ? Effect.map(pointAt(log.blockNumber), ({ timestamp }) => timestamp)
+        : Effect.succeed(log.blockTimestamp),
+      (timestamp): Withdrawal => ({
+        chainId: chain.id,
+        sourceId: chain.sourceId,
+        portal: chain.opStack.portal,
+        transactionHash: log.transactionHash,
+        blockNumber: log.blockNumber,
+        timestamp,
+        nonce: message.nonce,
+        sender: message.sender,
+        target: message.target,
+        value: message.value,
+        gasLimit: message.gasLimit,
+        data: message.data,
+        hash: withdrawalHash,
+      }),
+    ),
+  );
+});
 
 /**
  * Where a withdrawal stands, as the contracts of the L1 say.
  *
- * The last ten proofs made for it are looked at, whoever made them. When there is none that
- * holds, the dispute games it can be proved with are.
+ * Every proof made for it is looked at, whoever made it: the one that ends first counts. When
+ * there is none that holds, the dispute games it can be proved with are looked at.
+ *
+ * A proof of a stranger saves a transaction, and they can start its wait again by proving again.
+ * With `submitter`, only the proof of that account counts.
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
- * RPC       eth_call, several reads in each: from one, when it is finalised, to about nine
+ * RPC       eth_call, several reads in each: 1 when it is finalised, 4 with one proof, and 5 to 11
+ *           when claims are looked for, 11 being for a withdrawal of months ago on Base
  * ```
  */
 export const status: (
   withdrawal: Withdrawal,
+  options?: {
+    /** The only account whose proof counts. The list of all that made one is then not read. */
+    readonly submitter?: Address.Address;
+  },
 ) => Effect.Effect<
   Status,
   WithdrawalUnsupported | Transport.UnknownChain | Call.Error,
   Call.Reader | Transport.Transport
 > = statusOf;
 
+/** A status without what moves with the clock alone. */
+const lasting = (status: Status) =>
+  status._tag === "ReadyToProve"
+    ? { ...status, games: status.games.map((game) => ({ ...game, finalizableAt: undefined })) }
+    : status;
+
 /**
  * The status of a withdrawal, asked again and again: the first one, then each that differs from
- * the one before. It ends after `Finalized`.
+ * the one before. It ends after `Finalized`. The `finalizableAt` of the games moves with the
+ * clock, and is no difference.
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
@@ -290,15 +311,21 @@ export const watch = (
   withdrawal: Withdrawal,
   {
     interval = Duration.minutes(1),
-  }: { /** Default one minute. */ readonly interval?: Duration.Input } = {},
+    ...options
+  }: {
+    /** Default one minute. */
+    readonly interval?: Duration.Input;
+    /** The only account whose proof counts, as for `status`. */
+    readonly submitter?: Address.Address;
+  } = {},
 ): Stream.Stream<
   Status,
   WithdrawalUnsupported | Transport.UnknownChain | Call.Error,
   Call.Reader | Transport.Transport
 > =>
   Stream.tick(interval).pipe(
-    Stream.mapEffect(() => statusOf(withdrawal)),
-    Stream.changesWith((before: Status, now) => Equal.equals(before, now)),
+    Stream.mapEffect(() => statusOf(withdrawal, options)),
+    Stream.changesWith((before: Status, now) => Equal.equals(lasting(before), lasting(now))),
     Stream.takeUntil(({ _tag }) => _tag === "Finalized"),
   );
 
