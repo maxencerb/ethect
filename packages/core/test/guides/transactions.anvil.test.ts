@@ -90,8 +90,8 @@ anvil("guides/transactions", (it) => {
           "eth_chainId",
           "eth_getBlockByNumber",
           "eth_simulateV1",
-          "eth_maxPriorityFeePerGas",
           "eth_getTransactionCount",
+          "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
           "eth_sendRawTransaction",
         ]);

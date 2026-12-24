@@ -54,7 +54,7 @@ it.
 | gives the receipts | In a block, as deep as asked, and none reverted. Go on |
 | fails with [`TxReverted`](/reference/tx/failures/#txreverted) | In a block, and it reverted. It is over: sign again only what `receipts` does not show as a success |
 | fails with [`TxDropped`](/reference/tx/failures/#txdropped) | It will never be in a block: another transaction took its nonce. It is over too, and `receipts` says the same |
-| fails with [`TxLost`](/reference/tx/failures/#txlost) | Nobody knows how it ended. **Look in the wallet before you sign again** |
+| fails with [`TxLost`](/reference/tx/failures/#txlost) | Nobody knows how it ended. **Look in the wallet before you sign again**. With a local key, [send it again at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
 | fails with `RpcError`, `TransportError` or `SignerError` | Nobody answered. Wait again |
 
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for the two failures that are
@@ -296,6 +296,14 @@ Its signer says where it stands, as a
   is asked again every two minutes. Each time it still has it, the wait goes on.
 - **What a local key sent is waited for until its nonce is used.** It may have gone to
   [a private relay](/reference/tx/broadcast/), where your node does not see it.
+- **What the node forgot of a local key is sent again**, by its signer, when it runs in the same
+  program and on the same transport. In another program, or after a restart, the bytes are gone
+  and the wait only watches. See
+  [What the node forgets](/reference/signer/nonces/#what-the-node-forgets).
+- **How a wait ends is told to that signer.** What reverted, was dropped or is lost may be signed
+  again by your program, so the signer never sends it again.
+- **Before it says `TxLost`, the wait asks for the transaction once more.** Its signer may be sending
+  it again at that moment: the wait lets it finish first.
 - **A type that does not say what it carries**, such as [Tempo's `0x76`](/rpc/types/transaction/#a-type-ethect-does-not-know),
   is never said to be replaced: `TxLost` says that its nonce was taken.
 - **A block the node has, without the receipt**, is asked about for a minute. Then the wait fails
@@ -404,6 +412,9 @@ For transaction hashes, only the `Transport` is asked.
       <Case when="its nonce is free, and the node had it two minutes ago">
         <Request to="node" method="eth_getTransactionByHash(hash)">forgotten at three heads in a row: `TxLost`. Not asked for what a local key sent</Request>
       </Case>
+      <Case when="a local key of this program sent it, and it has no receipt at a second head, or a reorg came">
+        <Request to="node" method='eth_getTransactionCount(sender, "pending")'>every ten seconds at most, a reorg included. What the node forgot is sent again, beside the wait</Request>
+      </Case>
       <Case when="past its nonce at two heads in a row, and for 10 s">
         <Request to="node" method="eth_getTransactionCount(sender, block)">7 blocks back, then 31, then 127, until its nonce was free. Then half way between, until the block that took it</Request>
         <Request to="node" method="eth_getBlockByNumber(block, true)">what took it</Request>
@@ -426,6 +437,9 @@ For transaction hashes, only the `Transport` is asked.
     </Case>
   </Phase>
   <Phase when="every transaction is over or lost">
+    <Case when="the node does not know one">
+      <Request to="node" method="eth_getTransactionByHash(hash)">once more, after a local key of this program is done sending it again. Known: the wait goes on</Request>
+    </Case>
     <Case when="one is lost" fails="`TxLost`" />
     <Case when="one reverted, or was dropped: does the chain have the block of each receipt?">
       <Request to="node" method="eth_getBlockByNumber(number)">another block, or none: the wait goes on</Request>

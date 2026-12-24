@@ -13,6 +13,8 @@
  *     unknown to the node                at 3 heads in a row, and for 2 minutes           → lost
  *     known, with no nonce to follow     only its receipt settles it
  *   its nonce is free                    eth_getTransactionCount(sender, "latest")
+ *     at 2 heads, or after a reorg       the signer that sent it from this program sends again what
+ *                                        the node forgot                 signer/local/look.ts
  *     for 2 minutes                      eth_getTransactionByHash: the node still has it, or
  *                                        forgot it, at 3 heads in a row                   → lost
  *                                        not asked when its signer said the nonce: it may have
@@ -33,6 +35,7 @@ import type * as Block from "../../chain/Block.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import { contentOf } from "../../internal/content.ts";
+import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
@@ -167,6 +170,11 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
   const heard = known === undefined ? (tx.heard ?? 0) : waited;
   const behind = count < sent.nonce;
   const free: Followed = { hash, sent, absentAt: head.hash, since: head.number, heard, behind };
+  // Two heads with no block for it, or a reorg: the node may have forgotten it, or one below it.
+  // The signer that sent it from this program looks, and sends again what is gone.
+  if (tx.since !== undefined || look.moved) {
+    yield* once(head, `lookout:${sent.from}`, Lookout.look(sent.from));
+  }
   // The node had it, and may have forgotten it since. It is asked now and then, or this wait
   // would have no end.
   if (sent.signed || waited - heard < FORGOTTEN.lasting) return free;

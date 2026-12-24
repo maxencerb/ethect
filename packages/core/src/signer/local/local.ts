@@ -15,7 +15,7 @@
  *         → the transaction signed → sent
  * ```
  */
-import { Effect, type Result } from "effect";
+import { Clock, Effect, type Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import type { TransactionError } from "../../crypto/errors.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
@@ -24,8 +24,10 @@ import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf } from "../../internal/content.ts";
 import { beyond, set, uncreatable } from "../../internal/fields.ts";
 import { callAt } from "../../internal/place.ts";
+import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import { toCode } from "../../delegation/code.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -33,12 +35,13 @@ import type { Both, Capabilities, Sender, Three } from "../service.ts";
 import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
+import { Broadcast } from "./broadcast.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
-import { TRANSFER } from "./gasMargin.ts";
-import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
+import * as Look from "./look.ts";
+import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
 import { onChain } from "./onChain.ts";
 import {
   type Authorizations as Authorizes,
@@ -104,6 +107,14 @@ const signable = (transaction: Unsigned) => {
 const sentWith = (transaction: Prepared, nonce: number): Tx.Fields =>
   set({ ...transaction, nonce });
 
+/** Whether what is signed goes to the node of the transport. A program may send it elsewhere. */
+const toTheNode = Effect.map(Broadcast, ({ send }) => send === sendRawTransaction);
+
+/** Whether the fields leave something to ask of the node: the gas, or the fees. */
+const isOpen = ({ gas, gasPrice, maxFeePerGas, maxPriorityFeePerGas }: Tx.Fields) =>
+  gas === undefined ||
+  (gasPrice === undefined && (maxFeePerGas === undefined || maxPriorityFeePerGas === undefined));
+
 /** The `Sender` of an account that signs with `signatures`, and hands out its nonces with `options.nonces`. */
 export const sender = (
   signatures: Signatures,
@@ -165,40 +176,81 @@ export const sender = (
    * Every transaction with all but its nonce: what `fields` set, and the
    * node's suggestion for the rest.
    */
-  const prepare = Effect.fnUntraced(function* <E, R>(
+  const prepare = Effect.fnUntraced(function* <
+    E extends { readonly _tag: string },
+    R,
+    E2 = never,
+    R2 = never,
+  >(
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
     measure: (blockGas: Fees.Market["blockGas"]) => Effect.Effect<ReadonlyArray<bigint>, E, R>,
+    /** What else is asked in the same round. */
+    besides: Effect.Effect<void, E2, R2> = Effect.void as Effect.Effect<void, E2, R2>,
   ) {
     const market = yield* Fees.market;
     const asked = yield* Effect.all(
-      { fees: feesOn(fields, market), gas: measure(market.blockGas) },
+      {
+        own: Effect.mapError(
+          Effect.all(
+            { fees: feesOn(fields, market), gas: measure(market.blockGas) },
+            { concurrency: "unbounded" },
+          ),
+          explained,
+        ),
+        besides,
+      },
       { concurrency: "unbounded" },
     );
-    return assemble(chainId, calls, fields, asked.fees, asked.gas);
+    return assemble(chainId, calls, fields, asked.own.fees, asked.own.gas);
   });
 
-  /** Signs a transaction at a nonce and hands it to the network. */
-  const send = (transaction: Prepared) => (nonce: number) =>
-    Effect.map(Effect.flatMap(sign({ ...transaction, nonce }), deliver), (hash) => ({
-      hash,
-      nonce,
-    }));
+  /**
+   * Signs a transaction at a nonce and hands it to the network. Accepted, it is kept, to be sent
+   * again if the node forgets it: beside a later send, or by a wait on this transport. It takes
+   * `count` nonces.
+   */
+  const send = (transaction: Prepared, count = 1) =>
+    Effect.fnUntraced(function* (nonce: number) {
+      const counter = yield* Counter.of(address, transaction.chainId);
+      const shown = yield* toTheNode;
+      const sending = Effect.gen(function* () {
+        const signed = yield* sign({ ...transaction, nonce });
+        const hash = yield* deliver(signed);
+        const at = yield* Clock.currentTimeMillis;
+        return shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined };
+      });
+      const { hash } = yield* Counter.at(counter, nonce, sending, count);
+      yield* Lookout.leave({
+        account: address,
+        chainId: transaction.chainId,
+        look: Look.ofWaits(counter),
+        quiet: Look.quiet(counter),
+        over: (over) => Counter.over(counter, over),
+      });
+      return { hash, nonce };
+    });
 
-  /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
+  /**
+   * An empty transaction of the account to itself: what takes a nonce nothing else will. Its gas is
+   * measured. It is not 21,000 on every chain: Arbitrum adds the price of the bytes on Ethereum.
+   */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
-    const fees = yield* Fees.of({}, yield* Fees.market);
-    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER } as const;
-    return yield* send({ ...empty, ...fees })(nonce);
+    const market = yield* Fees.market;
+    const empty = { to: address, data: "0x", value: 0n } as const;
+    const { fees, gas } = yield* Effect.all(
+      { fees: Fees.of({}, market), gas: Gas.alone(address, empty, {}, market.blockGas) },
+      { concurrency: "unbounded" },
+    );
+    return yield* send({ ...empty, ...fees, chainId, gas: gas.limit })(nonce);
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 
   /**
-   * One transaction: at the next nonce of the account, or at the one its
-   * fields set. A nonce that is set does not go through `nonces`. Once it is
-   * accepted, the counter is at least past it. `count` is how many nonces it
-   * takes: its own, and one for each authorization of the account it carries.
+   * One transaction: at the next nonce of the account, or at the one its fields set, which does
+   * not go through `nonces`. Once it is accepted, the counter is past it either way. `count` is
+   * how many nonces it takes: its own, and one for each authorization of the account it carries.
    */
   const one = <A, E, R>(
     chainId: number,
@@ -208,11 +260,7 @@ export const sender = (
   ) =>
     nonce === undefined
       ? nonces.use(address, chainId, send, count).pipe(Effect.provideService(Filler, fill(chainId)))
-      : Effect.tap(send(nonce), () =>
-          Effect.map(Counter.of(address, chainId), (counter) =>
-            Counter.accepted(counter, nonce, count),
-          ),
-        );
+      : send(nonce);
 
   return {
     accounts: Effect.succeed([address]),
@@ -260,22 +308,56 @@ export const sender = (
           : [carrying(first, unsigned(delegate.address, chainId)), ...others];
       yield* possible(chainId, calls, drafts);
 
+      /** How many nonces each transaction takes. */
+      const counts = own.map(
+        ({ length }, index) => 1 + length + (index === 0 && delegate !== undefined ? 1 : 0),
+      );
+      const counter = yield* Counter.of(address, chainId);
+      const shown = yield* toTheNode;
+      const chosen = fields.flatMap(({ nonce }) => nonce ?? []);
+      // The signer picks a nonce, and something is asked of the node anyway: what the node has is
+      // asked with it, and nothing is sent behind a gap. With nothing to ask, a send is one
+      // request: it goes first, and the look is beside it, now and then.
+      const looks =
+        shown &&
+        chosen.length < calls.length &&
+        (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
+      const looking = looks
+        ? Look.before(
+            counter,
+            fields.flatMap(({ nonce }, index) =>
+              nonce === undefined
+                ? []
+                : Array.from({ length: counts[index]! }, (_, after) => nonce + after),
+            ),
+            isElsewhere(nonces),
+          )
+        : Effect.void;
+      // A nonce that was set may leave a gap below it, which only the node can say.
+      const ahead = chosen.some((nonce) => nonce > counter.next);
+
       /**
        * Every transaction, sent by an account that stands as is said. A node that measures the
        * gas refuses for the account first: it cannot pay.
        */
-      const ready = (standing?: Standing) =>
-        Effect.mapError(
-          prepare(chainId, calls, drafts, (blockGas) =>
-            Gas.of(from, calls, drafts, blockGas, standing && { [from]: standing }),
-          ),
-          explained,
+      const ready = <E = never, R = never>(
+        standing: Standing | undefined,
+        besides?: Effect.Effect<void, E, R>,
+      ) =>
+        prepare(
+          chainId,
+          calls,
+          drafts,
+          (blockGas) => Gas.of(from, calls, drafts, blockGas, standing && { [from]: standing }),
+          besides,
         );
       // with an authorization of the account, the nonce of the first transaction is known
       const signs = own.findIndex((own) => own.length > 0);
       const at = fields[signs]?.nonce;
       let prepared: ReadonlyArray<Prepared> =
-        delegate === undefined ? yield* ready(at === undefined ? at : { nonce: at - signs }) : [];
+        delegate === undefined
+          ? yield* ready(at === undefined ? at : { nonce: at - signs }, looking)
+          : yield* Effect.as(looking, []);
 
       /** The first transaction, in which the account delegates: prepared once its nonce is known. */
       const delegating = (delegate: NonNullable<typeof wanted>) =>
@@ -286,7 +368,7 @@ export const sender = (
           prepared = measured.map((each, index) =>
             index === 0 ? { ...each, authorizationList } : each,
           );
-          return yield* send(prepared[0]!)(nonce);
+          return yield* send(prepared[0]!, counts[0])(nonce);
         });
 
       const hashes: Array<Hash.Hash> = [];
@@ -303,12 +385,12 @@ export const sender = (
       });
       for (const [index, { nonce: at }] of fields.entries()) {
         const delegates = index === 0 && delegate !== undefined;
-        const count = 1 + (own[index]?.length ?? 0) + (delegates ? 1 : 0);
+        const count = counts[index]!;
         const { hash, nonce } = yield* one(
           chainId,
           at,
           count,
-          delegates ? delegating(delegate) : send(prepared[index]!),
+          delegates ? delegating(delegate) : send(prepared[index]!, count),
         ).pipe(
           Effect.mapError(explained),
           Effect.mapError((error) =>
@@ -323,6 +405,9 @@ export const sender = (
         );
         hashes.push(hash);
         used.push(nonce);
+      }
+      if (shown && (ahead || (yield* Look.isDue(counter)))) {
+        yield* Effect.forkDetach(Look.beside(counter));
       }
       return sent();
     }),
@@ -343,11 +428,8 @@ export const sender = (
         own.length > 0 && fields.nonce !== undefined
           ? { [address]: { nonce: fields.nonce } }
           : undefined;
-      const [transaction] = yield* Effect.mapError(
-        prepare(chainId, [call], [fields], (blockGas) =>
-          Effect.map(Gas.alone(address, call, fields, blockGas, under), ({ limit }) => [limit]),
-        ),
-        explained,
+      const [transaction] = yield* prepare(chainId, [call], [fields], (blockGas) =>
+        Effect.map(Gas.alone(address, call, fields, blockGas, under), ({ limit }) => [limit]),
       );
       if (transaction === undefined) return yield* failed("Unknown", "No call was given");
       // The nonce the next send would take. It is not taken: nothing is sent.

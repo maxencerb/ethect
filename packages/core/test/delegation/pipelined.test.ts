@@ -20,6 +20,7 @@ const answers: Readonly<Record<string, unknown>> = {
   eth_gasPrice: "0x3b9aca00",
   eth_maxPriorityFeePerGas: "0x1",
   eth_getBlockByNumber: null,
+  eth_estimateGas: "0x5208",
 };
 
 /**

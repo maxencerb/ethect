@@ -96,7 +96,7 @@ The class.
 | a custom error, of [`Err.make`](/reference/err/make/) or [`Err.of`](/reference/err/of/) | its tag and its fields, [by their Solidity types](#how-a-field-is-written) |
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | its tag and its `message` |
 | [`Revert.Reason`, `Revert.Panic`, `Revert.Unknown`](/reference/revert/) | its tag and its fields: the `message`, the `code`, the `selector` and the `data` |
-| [`Signer.Error`, `Signer.Rejected`](/reference/signer/#failures) | its tag, its `reason` and its `message`, and its `cause` when it has one |
+| [`Signer.Error`, `Signer.Rejected`](/reference/signer/#failures) | its tag, its `reason` and its `message`, and its `cause` and its `nonce` when it has them |
 | [`RpcError.RpcError`](/reference/errors/rpc-error/#as-a-schema) | its tag, its `code`, `message` and `reason`, and the `data` the node sent as JSON |
 | [`TransportError.TransportError`](/reference/errors/transport-error/#as-a-schema) | its tag, its `reason` and its `message`. Its `cause` is never written |
 | [`CodecError.CodecError`](/reference/errors/codec-error/#as-a-schema) | its tag, `method`, `on`, the `value` as JSON, and its `cause` as a name and a message |

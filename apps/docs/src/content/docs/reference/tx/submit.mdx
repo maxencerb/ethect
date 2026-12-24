@@ -164,7 +164,7 @@ const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 const cancel = (me: Address.Address, sent: Tx.Fields) =>
   Tx.submit({ to: me }, {
-    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    fields: { nonce: sent.nonce, ...raised(sent) },
   });
 
 const transfer = (usdc: Address.Address, to: Address.Address) =>
@@ -315,7 +315,8 @@ call runs, and this account pays.
 - **What is not set is estimated as the node sees it.** Some nodes measure a call on their
   pending state, where a transaction that is stuck has already run. A replacement measured
   there can get less gas than it needs alone: set `gas` with the `nonce`. The `fields` of what
-  was submitted have both.
+  was submitted have both. A cancellation runs nothing, so its gas is left to the node: it is more
+  than 21,000 on Arbitrum.
 - **A local signer says what it sent each transaction with.** The `fields` of a
   `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
   set. A wallet decides them itself and says only the hash: its pending has no `fields`.
@@ -339,7 +340,7 @@ call runs, and this account pays.
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
-| [`Signer.Error`](/reference/signer/#failures) | | the wallet is unreachable, on another chain, or does not hold the account |
+| [`Signer.Error`](/reference/signer/#failures) | | the wallet is unreachable, on another chain, or does not hold the account. Or, with a local key, [an earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) |
 | `Signer.Error` | `"InsufficientFunds"`, `"FeeTooLow"`, … | the node refused the transaction. `cause` is its `RpcError` |
 | `Signer.Error` | `"RequestPending"` | the wallet is already asking its user something |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached |
@@ -376,7 +377,7 @@ The `Signer` is asked. What it sends is its own: see
       <Request to="wallet" method="wallet_sendCalls" />
     </Case>
     <Case when="a local key" gives="one hash per call">
-      <Request to="node">the fees and the gas that are not set</Request>
+      <Request to="node">the fees and the gas that are not set, and whether [an earlier nonce is missing](/reference/signer/nonces/#what-the-node-forgets)</Request>
       <Request to="program">then for each call: a nonce, a signature</Request>
       <Request to="node" method="eth_sendRawTransaction" />
     </Case>

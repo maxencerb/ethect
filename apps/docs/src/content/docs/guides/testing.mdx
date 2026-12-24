@@ -97,7 +97,7 @@ released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
 | send from an account you have no key for | [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount) |
 | mine blocks, or stop mining | [`Anvil.mine`](/rpc/anvil/mining/#mine), [`Anvil.setAutomine`](/rpc/anvil/mining/#setautomine) |
 | move the clock | [`Anvil.increaseTime`](/rpc/anvil/time/#increasetime) |
-| save and restore the chain | [`Anvil.snapshot`](/rpc/anvil/history/#snapshot), [`Anvil.revert`](/rpc/anvil/history/#revert) |
+| save and restore the chain | [`Anvil.snapshot`](/rpc/anvil/history/#snapshot), [`Anvil.revert`](/rpc/anvil/history/#revert). With a local key, [`Signer.Nonces.reset`](/reference/signer/nonces/#reset) after it |
 | start from mainnet | `AnvilNode.layer({ args: ["--fork-url", url] })` |
 
 An impersonated account sends, and signs no message: anvil has no key for it. A test of a login

@@ -221,7 +221,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     Tx.submit(
       { to: me },
       {
-        fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+        fields: { nonce: sent.nonce, ...raised(sent) },
       },
     );
 

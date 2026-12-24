@@ -999,6 +999,32 @@ export const signing = {
         ],
       },
       {
+        label: "Forgotten transaction",
+        summary: "Send the same bytes again when a reorg freed an earlier nonce.",
+        demo: {
+          api: "Tx.submit after a reorg",
+          moves: [
+            ["Node", "reorg", "Nonce 7", "Free", true],
+            ["Node", "pending count", "Expects", "7"],
+            ["store", "0x02…ab", "Tx", "Kept"],
+            ["Node", "0x02…ab", "Nonce 7", "0x9f…1a"],
+            ["sign", "nonce 8", "Tx", "0x02…af"],
+          ],
+        },
+        names: ["Reorg", "Count", "Bytes", "Resend", "Go on"],
+        steps: [
+          ["Node", "Take back the block that held the transaction at nonce 7.", "Nonce 7 is free"],
+          [
+            "Node",
+            'Answer 7 to `eth_getTransactionCount(account, "pending")`, asked beside the fees.',
+            "eth_getTransactionCount",
+          ],
+          ["Signer", "Find the signed bytes last accepted at nonce 7.", "Kept bytes"],
+          ["Node", "Accept the same bytes again: the same hash as before.", "Same hash"],
+          ["Signer", "Sign and send the new transaction at nonce 8.", "Next nonce"],
+        ],
+      },
+      {
         label: "Pipelined gap",
         summary: "Repair a gap in a sequence of concurrent sends with a self-transfer.",
         demo: {

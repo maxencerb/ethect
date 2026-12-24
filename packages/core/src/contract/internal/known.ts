@@ -52,6 +52,7 @@ export const signerError = once<typeof SignerError>(() =>
       "InvalidKey",
       "UnknownBatch",
       "Unknown",
+      "MissingNonce",
       "InsufficientFunds",
       "FeeTooLow",
       "GasTooLow",
@@ -61,6 +62,7 @@ export const signerError = once<typeof SignerError>(() =>
       "Unsupported",
     ]),
     message: Schema.String,
+    nonce: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Union([rpcError(), codecError()])),
   }),
 );

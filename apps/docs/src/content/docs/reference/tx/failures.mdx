@@ -56,7 +56,7 @@ what was sent.
 | Failure | What it says, and what to do |
 | --- | --- |
 | `Tx.Reverted`, `Tx.Dropped` | It is over. If it is still wanted, sign again only what `receipts` does not show as a success |
-| `Tx.Lost` | Nobody knows how it ended. **Look in the wallet before you sign again** |
+| `Tx.Lost` | Nobody knows how it ended. **Look in the wallet before you sign again**. With a local key, [send it again at its nonce](#sent-again-at-its-nonce) |
 | `RpcError`, `TransportError`, `Signer.Error`, from a wait | Nobody answered. Wait again |
 | `Signer.Error` `"Unknown"`, `"Disconnected"`, from `submit` | The wallet failed, and may have sent it. **Look in the wallet before you sign again** |
 | `Signer.Error` `"AlreadyKnown"` | The network says it has this very transaction. Do not sign again |
@@ -308,6 +308,7 @@ their wallet, and sign again when they say so.
 | `reason` | `"unknownTransaction" \| "nonceTaken" \| "unknownBatch"` | what is not known: see below |
 | `transaction` | `Hash.Hash`, optional | the transaction. Absent for a batch the wallet does not know |
 | `replacedBy` | `Hash.Hash`, optional | what took its nonce, when it was found and nothing says whether it is the same call |
+| `nonce` | `number`, optional | its nonce, when a local key sent it on this transport and the node forgot it: [send it again there](#sent-again-at-its-nonce) |
 | `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/) `\|` [`Signer.Error`](/reference/signer/#failures), optional | what the node answered instead of looking, or what the signer said of the batch |
 | `message` | `string` | what is not known, and that the wallet is the place to look |
@@ -325,6 +326,37 @@ mined, or have been sped up: look in the wallet before you sign again
 
 It is written as a `Tx.Dropped` is, with its `cause` as its own class.
 [A button with steps](/guides/transaction-button/#a-reload) shows what an app does with it.
+
+### Sent again at its nonce
+
+Only two transactions at the same nonce can never both be paid. With a
+[local key](/reference/signer/private-key/), send a lost payment again at the nonce it had.
+Anywhere else, both may be mined.
+
+```ts {10-11}
+import { Effect } from "effect";
+import { type Call, type Hash, Tx } from "@ethect/core";
+
+/** Waits for a payment. One that is lost is sent again, and is never paid twice. */
+const settle = (hash: Hash.Hash, call: Call.Call<unknown, unknown>) =>
+  Tx.wait(hash).pipe(
+    Effect.catchTag("TxLost", (error) =>
+      error.nonce === undefined
+        ? Effect.fail(error) // from a wallet: look in it first
+        : // at its nonce: the node takes one of the two
+          Tx.send(call, { fields: { nonce: error.nonce } }),
+    ),
+  );
+```
+
+- **The message says it too**: to send it again and never pay twice, send it at its nonce, with
+  `fields: { nonce: 7 }`.
+- **A refusal there is good news.** "nonce too low", or a replacement that is underpriced: the
+  first one is there after all. Wait for it again.
+- **You know the nonce when the error does not.** `Tx.submit` gave it, in the `nonces` of its
+  [`Tx.Transactions`](/reference/tx/wait/#txtransactions). The error has it when the wait ran on the
+  transport the key sent through, in the same program.
+- **A wallet has no nonce to give.** The person looks in it before they sign again.
 
 ## Tx.Unsupported
 

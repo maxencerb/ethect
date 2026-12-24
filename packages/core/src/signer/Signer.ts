@@ -120,7 +120,10 @@ export interface Nonces {
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
-/** Options: how nonces are handed out, one transaction of an account at a time or several. */
+/**
+ * Options: how nonces are handed out, one transaction of an account at a time or several. `reset`
+ * starts the count over, for a chain that a test took back.
+ */
 export const Nonces: typeof nonces = nonces;
 
 /** What a signer that signs here can be told. */

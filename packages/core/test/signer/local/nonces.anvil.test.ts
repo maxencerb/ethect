@@ -64,35 +64,52 @@ anvil("the nonces of a local signer", (it) => {
         assert.deepStrictEqual(pending.nonces, [0]);
         yield* receipts(pending);
       }).pipe(counter.provide);
-      // the nonce was given back: the node was not asked again where the account stands
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 1);
+      // each send asked for the fees, and beside them whether an earlier nonce is missing
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 2);
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect(
-    "a transaction sent behind its back: nonce too low, the count again, then through",
-    () =>
-      Effect.gen(function* () {
-        const counter = Counting.make();
-        yield* Effect.gen(function* () {
-          const first = yield* sent(alice.address, [pay(bob.address)]);
-          assert.deepStrictEqual(first.nonces, [0]);
-          // anvil has the account unlocked: this one does not go through the signer
-          yield* Eth.sendTransactionSync({ from: alice.address, to: bob.address, value: 1n });
+  it.effect("a transaction sent behind its back: the count asked beside the fees is past it", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      yield* Effect.gen(function* () {
+        const first = yield* sent(alice.address, [pay(bob.address)]);
+        assert.deepStrictEqual(first.nonces, [0]);
+        // anvil has the account unlocked: this one does not go through the signer
+        yield* Eth.sendTransactionSync({ from: alice.address, to: bob.address, value: 1n });
 
-          const pending = yield* sent(alice.address, [pay(bob.address)]);
-          assert.deepStrictEqual(pending.nonces, [2]);
-          yield* receipts(pending);
-        }).pipe(counter.provide);
-        // nonce 0, then nonce 1 refused, then nonce 2
-        assert.strictEqual(counter.count("eth_sendRawTransaction"), 3);
-        // the refused one is not the signer's own, mined after an answer that was lost
-        assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
-        // the account's count was read at first, and again after the refusal
-        assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
-        assert.strictEqual(yield* mined(alice.address), 3);
-      }).pipe(Effect.provide(Alice)),
+        const pending = yield* sent(alice.address, [pay(bob.address)]);
+        assert.deepStrictEqual(pending.nonces, [2]);
+        yield* receipts(pending);
+      }).pipe(counter.provide);
+      // nonce 0, then nonce 2: nothing was refused
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 2);
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
+      assert.strictEqual(yield* mined(alice.address), 3);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("the same with every field set: nonce too low, the count again, then through", () =>
+    Effect.gen(function* () {
+      const counter = Counting.make();
+      yield* Effect.gen(function* () {
+        const first = yield* sent(alice.address, [pay(bob.address)]);
+        yield* Eth.sendTransactionSync({ from: alice.address, to: bob.address, value: 1n });
+
+        const { nonce: _, ...fields } = first.fields![0]!;
+        const pending = yield* sent(alice.address, [pay(bob.address)], { fields });
+        assert.deepStrictEqual(pending.nonces, [2]);
+        yield* receipts(pending);
+      }).pipe(counter.provide);
+      // nonce 0, then nonce 1 refused, then nonce 2
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 3);
+      // the refused one is not the signer's own, mined after an answer that was lost
+      assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
+      // the account's count was read at first, and again after the refusal
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
+      assert.strictEqual(yield* mined(alice.address), 3);
+    }).pipe(Effect.provide(Alice)),
   );
 
   it.effect("a broadcast that fails twice, then works: the same bytes, one transaction", () =>
@@ -190,8 +207,14 @@ anvil("the nonces of a local signer", (it) => {
       assert.deepStrictEqual(ahead.nonces, [2]);
       // 0 and 1 are missing: the node does not count 2 among what comes next. The counter does.
       assert.isBelow(yield* Eth.getTransactionCount(alice.address, "pending"), 3);
+      // nothing above them is mined until they are sent
+      const below = yield* sent(alice.address, [pay(bob.address), pay(bob.address)], {
+        fields: [{ nonce: 0 }, { nonce: 1 }],
+      });
       const next = yield* sent(alice.address, [pay(bob.address)]);
       assert.deepStrictEqual(next.nonces, [3]);
+      yield* Chain.mine();
+      yield* Effect.forEach([below, ahead, next], receipts);
     }).pipe(Effect.provide(Alice)),
   );
 

@@ -353,7 +353,7 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
-| [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again. With a local key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | some calls went out before one was refused |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
 | [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `"InsufficientFunds"`, `"FeeTooLow"`… |
@@ -379,7 +379,7 @@ node, and four when every field is set:
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="node" method="eth_estimateGas">the gas. A revert here fails the send: nothing is sent</Request>
-  <Request to="node" method='eth_getTransactionCount(from, "pending")'>once per account: then the signer counts</Request>
+  <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, and whether an earlier one is missing. Every field set: once per account</Request>
   <Request to="node" method="eth_sendRawTransaction">through `Tx.Broadcast`</Request>
   <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already, the send is over</Request>
 </Requests>

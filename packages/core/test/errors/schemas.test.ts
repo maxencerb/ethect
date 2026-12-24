@@ -138,6 +138,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, receipts: [wire] },
   ],
   [
+    Tx.Lost,
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
+    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] },
+  ],
+  [
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
     { _tag: "TxUnsupported", reason: "atomic", message: "The wallet cannot run calls as one" },
@@ -305,6 +310,27 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Signer.Error,
     new Signer.Error({ reason: "Unauthorized", message: "The signer holds no account" }),
     { _tag: "SignerError", reason: "Unauthorized", message: "The signer holds no account" },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({
+      reason: "MissingNonce",
+      nonce: 7,
+      message: "The nonce 7 is missing",
+      cause: RpcError.fromWire({ code: -32000, message: "transaction underpriced" }),
+    }),
+    {
+      _tag: "SignerError",
+      reason: "MissingNonce",
+      nonce: 7,
+      message: "The nonce 7 is missing",
+      cause: {
+        _tag: "RpcError",
+        code: -32000,
+        message: "transaction underpriced",
+        reason: { _tag: "InvalidInput" },
+      },
+    },
   ],
   [
     Signer.Error,
@@ -615,6 +641,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       InvalidKey: true,
       UnknownBatch: true,
       Unknown: true,
+      MissingNonce: true,
       InsufficientFunds: true,
       FeeTooLow: true,
       GasTooLow: true,

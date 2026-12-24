@@ -312,7 +312,9 @@ describe("say.ts", () => {
     UnknownBatch: "maybe sent",
     Disconnected: "maybe sent",
     Unknown: "maybe sent",
+    // from a key in the program: no wallet gives these two
     InvalidKey: "maybe sent",
+    MissingNonce: "maybe sent",
   };
 
   it("offers a second try only where nothing was sent", () => {

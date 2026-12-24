@@ -127,7 +127,7 @@ anvil("guides/nonces", (it) => {
         Tx.submit(
           { to: me },
           {
-            fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+            fields: { nonce: sent.nonce, ...raised(sent) },
           },
         );
 
@@ -170,6 +170,35 @@ anvil("guides/nonces", (it) => {
         [gone.reason, gone.replacedBy],
         ["cancelled", nothing!.transactionHash],
       );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a nonce is missing: it is taken by nothing sent to yourself, then the call goes", () =>
+    Effect.gen(function* () {
+      const to = yield* recipient;
+      const me = alice.address;
+
+      /** Sends a call. A nonce that is missing below it is taken first, by nothing sent to yourself. */
+      const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
+        Tx.submit(call).pipe(
+          Effect.catchTag("SignerError", (error) =>
+            error.reason === "MissingNonce"
+              ? Effect.andThen(
+                  Tx.submit({ to: me }, { fields: { nonce: error.nonce } }),
+                  Tx.submit(call),
+                )
+              : Effect.fail(error),
+          ),
+        );
+
+      yield* Chain.automine(false);
+      // a nonce set one too high: nothing is at 0
+      const ahead = yield* Tx.submit({ to, value: 1n }, { fields: { nonce: 1 } });
+      const pending = yield* pay(me, { to, value: 1n });
+      yield* Chain.mine();
+      const receipts = [...(yield* Tx.wait(ahead)), ...(yield* Tx.wait(pending))];
+      assert.deepStrictEqual(yield* noncesOf(receipts), [1, 2]);
+      assert.strictEqual(yield* Eth.getTransactionCount(me, "latest"), 3);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

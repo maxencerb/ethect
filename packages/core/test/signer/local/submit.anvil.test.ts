@@ -294,7 +294,6 @@ anvil("a local signer sends nothing", (it) => {
       const { args } = decodeErrorResult({ abi: Probe.abi, data: reverted(error).data! });
       assert.strictEqual(args[0].toLowerCase(), alice.address);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 0);
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -365,7 +364,6 @@ anvil("a local signer sends nothing", (it) => {
         "SignerError: Unknown",
       ]);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 0);
       // one call is one transaction, whatever `atomic` says, and an optional capability is none
       const optional = { paymasterService: { optional: true } };
       const pending = yield* sent(alice.address, [pay(bob.address)], {
