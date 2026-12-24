@@ -494,7 +494,7 @@ describe("connect", () => {
       const asked: ReadonlyArray<string> = proposal.params["optionalNamespaces"].eip155.methods;
       const core = new URL("../../../core/src/", import.meta.url);
       const used = new Set<string>();
-      for (const folder of ["signer/wallet/", "signer/", "wallets/connection/"]) {
+      for (const folder of ["signer/wallet/", "signer/", "wallets/connection/", "siwe/"]) {
         for (const file of readdirSync(new URL(folder, core))) {
           if (!file.endsWith(".ts")) continue;
           const text = readFileSync(new URL(folder + file, core), "utf8");
@@ -507,10 +507,11 @@ describe("connect", () => {
         return Predicate.hasProperty(definition, "method") ? [String(definition.method)] : [];
       });
       assert.isAbove(methods.length, 8);
-      // the chain is the session's to say: no wallet is asked for it
+      // the chain is the session's to say: no wallet is asked for it. A sign-in begins with
+      // `wallet_connect`, which few wallets have, and does without it where there is none
       assert.deepStrictEqual(
         methods.filter((method) => !asked.includes(method)),
-        ["eth_chainId"],
+        ["eth_chainId", "wallet_connect"],
       );
     }),
   );
