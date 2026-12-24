@@ -46,6 +46,9 @@ const soonChainId = (patience: Duration.Input) =>
       ),
   });
 
+/** The request that asks a wallet for its accounts, with a prompt or without one. */
+export type Asks = Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>;
+
 /** What a wallet of the list says of itself, and the provider it says it with. */
 export interface Answer {
   readonly provider: Eip1193.Provider;
@@ -54,13 +57,12 @@ export interface Answer {
 
 /**
  * A wallet's accounts and its chain, asked of the provider it gave: what a connection to it is
- * made of. `accounts` is the request that asks for them, with a prompt or without one. The
- * chain is waited for as long as `patience` says, or for as long as it takes.
+ * made of. The chain is waited for as long as `patience` says, or for as long as it takes.
  */
 export const answer = (
   wallet: Listed,
   provider: Eip1193.Provider,
-  accounts: Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>,
+  accounts: Asks,
   patience?: Duration.Input,
 ): Effect.Effect<Answer, SignerRejected | SignerError> =>
   Effect.gen(function* () {

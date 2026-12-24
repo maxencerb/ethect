@@ -1285,6 +1285,95 @@ export const guides = {
       },
     ],
   },
+  "guides/sign-in": {
+    question: "What opens the session?",
+    paths: [
+      {
+        label: "Sign in",
+        summary: "The user signs, and the server answers with a cookie.",
+        demo: {
+          api: "the button of SignIn.tsx",
+          app: "Browser",
+          moves: [
+            ["Server", "POST /api/nonce", "Nonce", "9f2c…d354"],
+            ["Wallet", "message", "Signature", "0x4b1d…1c"],
+            ["Server", "POST /api/session", "Session", "Cookie"],
+          ],
+        },
+        names: ["Nonce", "Sign", "Session"],
+        steps: [
+          ["Service", "The server gives a nonce, and keeps it.", "POST /api/nonce"],
+          ["Wallet", "The user reads the message and signs it.", "personal_sign"],
+          [
+            "Service",
+            "The server checks what was signed, and opens a session.",
+            "POST /api/session",
+          ],
+        ],
+      },
+      {
+        label: "On the server",
+        summary: "What `session.ts` does with the message.",
+        demo: {
+          api: "Siwe.verify → open(address)",
+          app: "Server",
+          moves: [
+            ["test", ["example.com", "example.com"], "Checks", "Domain"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Checks", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["pack", "0xf39f…2266", "Session", "Cookie"],
+          ],
+        },
+        names: ["Domain", "Account", "Nonce", "Session"],
+        steps: [
+          ["Program", "The message is for this site, and in time.", "Domain · times"],
+          ["Program", "The account it names signed it.", "Address match"],
+          ["Service", "The nonce was there: it is taken.", "take(nonce)"],
+          ["Program", "A session opens for the account.", "Set-Cookie"],
+        ],
+      },
+      {
+        label: "Smart wallet",
+        summary: "The account is a contract, so the server asks its node.",
+        demo: {
+          api: "Siwe.verify → open(address)",
+          app: "Server",
+          moves: [
+            ["store", "9f2c…d354", "Nonce", "Kept"],
+            ["Node", "validator", "Contract", "Signed"],
+            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["pack", "0x5afe…01", "Session", "Cookie"],
+          ],
+        },
+        names: ["Nonce", "Ask", "Take", "Session"],
+        steps: [
+          ["Service", "The server gives a nonce, and the user signs it.", "POST /api/nonce"],
+          ["Node", "No key matches: one `eth_call` asks the contract.", "Validator eth_call"],
+          ["Service", "The nonce was there: it is taken.", "take(nonce)"],
+          ["Program", "A session opens for the contract.", "Set-Cookie"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "The user closes the prompt.",
+        demo: {
+          api: "the button of SignIn.tsx",
+          app: "Browser",
+          moves: [
+            ["Server", "POST /api/nonce", "Nonce", "9f2c…d354"],
+            ["Wallet", "message", "Signature", "4001", true],
+            ["store", "Refused", "Button", "Says so", true],
+          ],
+        },
+        names: ["Nonce", "Refuse", "Show"],
+        steps: [
+          ["Service", "The server gives a nonce, and keeps it for 10 minutes.", "POST /api/nonce"],
+          ["Wallet", "The user says no.", "User refusal"],
+          ["Program", "The page shows the message of `SignerRejected`.", "SignerRejected"],
+        ],
+      },
+    ],
+  },
   "guides/ssr": {
     question: "When does the account in the first HTML become a connected account?",
     paths: [

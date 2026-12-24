@@ -8,7 +8,7 @@ import { effectByModule, pureDefinitions } from "../vite.config.ts";
 const entry = (name: string) =>
   JSON.stringify(fileURLToPath(new URL(`../src/${name}.ts`, import.meta.url)));
 
-const entries = ["index", "ens", "rpc", "testing"].map(entry);
+const entries = ["index", "ens", "rpc", "siwe", "testing"].map(entry);
 
 /** Where a module of a test is served from: a path in `src`, which the build marks as it marks the package. */
 const served = (name: string) => `/virtual/src/${name}.ts`;
@@ -335,6 +335,32 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.include(verifying, validator);
     assert.include(verifying, "eth_call");
+  });
+
+  it("a program ships the side of a sign-in it is on, and nothing of the other", async () => {
+    // a message of each part, and the bytes ERC-6492 ends a wrapped signature with
+    const [validator, nonces, prompt, recap] = [
+      "6492649264926492",
+      "The nonce was used already",
+      "wallet_connect",
+      "I further authorize the stated URI",
+    ];
+    const using = (names: string) =>
+      bundled(`import { Siwe } from ${entry("siwe")}; console.log(${names});`);
+    const browser = await using("Siwe.signIn");
+    assert.include(browser, "wants you to sign in");
+    for (const other of [validator, nonces, prompt, recap, "eth_call"]) {
+      assert.notInclude(browser, other);
+    }
+    const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
+    assert.include(server, validator);
+    assert.include(server, nonces);
+    for (const other of [prompt, recap, "siwe-nonce:"]) {
+      assert.notInclude(server, other);
+    }
+    // giving a nonce is no more than that
+    const giving = await using("Siwe.nonce, Siwe.noncesInMemory");
+    assert.notInclude(giving, "wants you to sign in");
   });
 
   it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {

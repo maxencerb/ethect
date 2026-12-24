@@ -1,0 +1,97 @@
+---
+title: Siwe.signIn
+description: Writes the sign-in message and has the connected wallet, or any other signer, sign it. What it gives is what your server verifies.
+---
+
+import { Case, Request, Requests, Trace } from '~/components/docs';
+
+Writes the sign-in message and has the connected wallet, or any other
+[signer](/reference/signer/), sign it. What it gives is what your server
+[verifies](/reference/siwe/verify/).
+
+## Usage
+
+```ts {6-11}
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+
+const signIn = (nonce: string) =>
+  Effect.gen(function* () {
+    const signed = yield* Siwe.signIn({
+      domain: location.host,
+      uri: location.origin,
+      chainId: 1,
+      nonce, // from your server: `Siwe.nonce`
+    });
+    return JSON.stringify(signed); // { message, signature }, for your server
+  });
+```
+
+In a page, the signer is [`Signer.connected`](/reference/signer/connected/): the wallet the user
+picked.
+
+### From a script
+
+A key signs in without a prompt. [`Signing`](/reference/signing/) is enough: nothing is sent.
+
+```ts {5-7,9-15}
+import { Config, Effect, Layer } from "effect";
+import { Signing } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+
+const Key = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+);
+
+const signIn = (nonce: string) =>
+  Siwe.signIn({
+    domain: "app.example.com",
+    uri: "https://app.example.com",
+    chainId: 1,
+    nonce,
+  }).pipe(Effect.provide(Key));
+```
+
+## Returns
+
+`Effect<Siwe.Signed, Siwe.Malformed | Signer.Rejected | Signer.Error, Signer.Signer>`
+
+The text and its signature: [`Siwe.Signed`](/reference/siwe/#signed).
+
+## Parameters
+
+### fields
+
+- **Type:** [`Siwe.Fields`](/reference/siwe/make/#fields), with `address` optional
+
+What the message says. `address` is by default the first account of the signer. `issuedAt` is by
+default now.
+
+## Behavior
+
+- **The nonce comes from your server**, a new one for each sign-in.
+- **`domain` is the page's.** A wallet compares it with the site that asks, and warns the user
+  when they differ. `location.host` has the port, which `localhost:3000` needs.
+- **A field that is wrong opens no prompt.** The message is made first.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field EIP-4361 does not allow |
+| `SignerRejected` | the user refused to sign |
+| [`SignerError`](/reference/signer/#failures) | no wallet is connected, or the signer cannot sign |
+
+## Under the hood
+
+<Trace />
+
+No node is asked.
+
+<Requests>
+  <Request to="signer" method="eth_accounts">when `address` is left out. A key and a connected wallet know theirs, with no request</Request>
+  <Request to="program">writes the message</Request>
+  <Case when="a field is wrong" fails="`SiweMalformed`" />
+  <Request to="signer" method="personal_sign">the text. A key signs it in your program</Request>
+  <Case when="4001" fails="`SignerRejected`" />
+</Requests>

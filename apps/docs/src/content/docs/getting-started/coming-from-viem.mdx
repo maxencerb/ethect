@@ -126,6 +126,10 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/) | A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false` |
 | `recoverMessageAddress`, `recoverTypedDataAddress`, `recoverAddress` | [`Signature.recoverMessage`](/reference/signature/recover-message/), [`Signature.recoverTypedData`](/reference/signature/recover-typed-data/), [`Signature.recover`](/reference/signature/recover/) | The address is lowercase. A failure is a `Signature.Error`, not a throw |
 | `verifyMessage`, `verifyTypedData`, `verifyHash` imported from `viem`, with no client | `Signature.recover*`, then [`Address.equals`](/reference/primitives/address/#equals) | Right for a key only, as in viem |
+| `createSiweMessage` | [`Siwe.signIn`](/reference/siwe/sign-in/), [`Siwe.make`](/reference/siwe/make/) | `signIn` has it signed too. Times are `DateTime`. `version` is always 1, so you do not give it |
+| `parseSiweMessage` | [`Siwe.parse`](/reference/siwe/parse/) | Strict. viem gives the fields it finds, whatever the text is |
+| `generateSiweNonce` | [`Siwe.nonce`](/reference/siwe/nonces/) | Your server keeps it, until it is used |
+| `verifySiweMessage`, `validateSiweMessage` | [`Siwe.verify`](/reference/siwe/verify/) | The `domain` is required, the nonce works once, and a refusal says which rule failed. viem gives `false` |
 | `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint` |
 | `signatureToCompactSignature`, `serializeCompactSignature`, `parseCompactSignature` | [`Signature.toCompact`](/reference/signature/to-compact/), [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) | One step: between the parts and the 64 bytes |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata) | Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
@@ -309,7 +313,6 @@ that request.
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | none: `TxUnsupported`, with the reason `"signing"` |
-| SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | account abstraction, OP Stack and ZKsync extensions | none |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 

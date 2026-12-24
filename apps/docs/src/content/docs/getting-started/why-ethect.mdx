@@ -53,6 +53,8 @@ and which signer is decided where the program runs: see the
 - **Wallets are found and followed.** The [installed wallets](/reference/wallets/) announce
   themselves, and a [connection](/reference/connection/) follows the account and the chain
   the user picks.
+- **Users sign in.** [`Siwe`](/guides/sign-in/) has the wallet sign a message, and your server
+  checks it: the site, the times, the signature, and a nonce that works once.
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Tests run against a real node.** [`AnvilNode`](/guides/testing/) gives each test its own
@@ -77,6 +79,7 @@ else is installed with it.
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Amount`](/reference/primitives/amount/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
 | Chains | `@ethect/core/chains` | [ten chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
+| Sign in with Ethereum | `@ethect/core/siwe` | [`Siwe`](/reference/siwe/), for the browser and for the server, and [`Recap`](/reference/siwe/recap/) |
 | JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
 | Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) |
 
@@ -91,7 +94,6 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | --- | --- |
 | a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
 | WalletConnect, and other connectors | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
-| SIWE | [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has ten. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
 | mnemonics and HD accounts | [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions signed with a key | `TxUnsupported`, with the reason `"signing"` |

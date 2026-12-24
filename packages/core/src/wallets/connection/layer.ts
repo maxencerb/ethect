@@ -4,7 +4,8 @@
  * ```text
  * connect(wallet)         state → connecting
  *                         its own `disconnect` that still runs, from an earlier click, is waited for
- *                         the wallet's provider, eth_requestAccounts, eth_chainId
+ *                         the wallet's provider, eth_requestAccounts or the `accounts` request
+ *                         it is given, eth_chainId
  *                           accounts → connected. Its events are listened to, the wallet before is let go
  *                           a refusal, a failure, no account → the state it had
  *                         a second connect while one runs: the first is interrupted
@@ -45,7 +46,7 @@ import { type Asking, type Kept, leaving, type Open, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
 import { Connection, noWallet } from "./service.ts";
 import { type Connected, disconnected, remembered, type State } from "./state.ts";
-import { type Answer, answer, over, switchTo } from "./wallet.ts";
+import { type Answer, answer, type Asks, over, switchTo } from "./wallet.ts";
 
 // An event carries what the request of the same name answers.
 const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
@@ -219,13 +220,13 @@ export const layer = (
           return ending === undefined ? Effect.void : Fiber.await(ending);
         });
 
-      const connect = (wallet: Listed) =>
+      const connect = (wallet: Listed, accounts: Asks = Wallet.requestAccounts()) =>
         reconnection.stop.pipe(
           Effect.andThen(
             ask(
               wallet,
               Effect.andThen(ended(wallet.id), wallet.provider).pipe(
-                Effect.flatMap((provider) => answer(wallet, provider, Wallet.requestAccounts())),
+                Effect.flatMap((provider) => answer(wallet, provider, accounts)),
               ),
             ),
           ),

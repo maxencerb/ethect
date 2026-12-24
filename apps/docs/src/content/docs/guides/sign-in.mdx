@@ -1,0 +1,362 @@
+---
+title: Sign in with Ethereum
+description: Log a user in with their wallet (SIWE). A button that signs, a server that checks the message and opens a session, and what to set before you deploy.
+---
+
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Log a user in with their wallet (SIWE). They sign a message, your server checks it and opens a
+session. The message holds a nonce: a random text your server gives, which works once.
+
+| File | Runs | Does |
+| --- | --- | --- |
+| `SignIn.tsx` | in the browser | the button. It uses the `ethect.tsx` of [Let the user pick a wallet](/guides/wallet-selection/#the-setup), whose layers hold the wallet |
+| `nonce.ts`, `session.ts`, `account.ts` | on the server | the routes: functions from a request to a `Response`, for any framework that has routes |
+| `server.ts` | on the server | its layers: the nonces, and the node that is asked about smart wallets. And the sessions |
+
+<Files>
+```tsx title="SignIn.tsx" {18-24} uses="guides/wallet-selection/ethect.tsx"
+import { useEffect, useState } from "react";
+import { Effect, Exit } from "effect";
+import { Connection } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+import { run } from "./ethect";
+
+// A request to your server, and the JSON it answers.
+export const ask = (method: "GET" | "POST", path: string, body?: unknown) =>
+  Effect.promise(async () => {
+    const answer = await fetch(path, { method, body: JSON.stringify(body) });
+    return answer.json();
+  });
+
+const signIn = Effect.gen(function* () {
+  const wallet = yield* Connection.get;
+  if (wallet.status !== "connected") return { refused: "Connect a wallet first" };
+  const { nonce } = yield* ask("POST", "/api/nonce");
+  const signed = yield* Siwe.signIn({
+    domain: location.host,
+    uri: location.origin,
+    chainId: wallet.chainId,
+    nonce,
+    statement: "Sign in to Example.",
+  }); // the connected wallet shows the message
+  return yield* ask("POST", "/api/session", signed);
+}).pipe(
+  // Such as a user who says no: every failure has a message.
+  Effect.catch((error) => Effect.succeed({ refused: error.message })),
+);
+
+interface User {
+  readonly address: string | null; // `null`: nobody is signed in
+  readonly refused?: string;
+}
+
+export function SignIn() {
+  const [user, setUser] = useState<User>(); // nothing: not known yet
+  const show = (exit: Exit.Exit<Partial<User>, unknown>) => {
+    const answer = Exit.isSuccess(exit)
+      ? exit.value
+      : { refused: "The server did not answer" };
+    // The address is the one before, unless the server gives another.
+    setUser((before) => ({ address: before?.address ?? null, ...answer }));
+  };
+  // Who is signed in is asked as the page loads: a reload changes nothing.
+  useEffect(() => void run(ask("GET", "/api/account")).then(show), []);
+  if (!user) return null;
+
+  const [label, click] = user.address
+    ? [`Sign out ${user.address}`, ask("POST", "/api/sign-out")]
+    : ["Sign in", signIn];
+  return (
+    <p>
+      <button onClick={() => void run(click).then(show)}>{label}</button>{" "}
+      {user.refused}
+    </p>
+  );
+}
+```
+```ts title="nonce.ts" {7}
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+import { runtime } from "./server";
+
+// POST /api/nonce
+export const nonce = (): Promise<Response> =>
+  Siwe.nonce.pipe(
+    Effect.map((nonce) => Response.json({ nonce })),
+    runtime.runPromise,
+  );
+```
+```ts title="session.ts" {18}
+import { Effect, Schema } from "effect";
+import { Address } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+import { open, runtime, site } from "./server";
+
+const refuse = (status: number, refused: string) =>
+  Effect.succeed(Response.json({ refused }, { status }));
+
+// POST /api/session
+export const session = (request: Request): Promise<Response> =>
+  Effect.gen(function* () {
+    // Another site cannot sign its visitor in here, with an account of its own.
+    if (request.headers.get("origin") !== site.origin) {
+      return yield* refuse(403, `This server is for ${site.origin}`);
+    }
+    const body = yield* Effect.tryPromise(() => request.json());
+    const signed = yield* Schema.decodeUnknownEffect(Siwe.signedSchema)(body);
+    const { address } = yield* Siwe.verify(signed, { domain: site.host });
+    return Response.json(
+      { address: Address.checksum(address) },
+      { headers: { "set-cookie": open(address) } },
+    );
+  }).pipe(
+    Effect.catchTag("SiweRefused", ({ message }) => refuse(401, message)),
+    Effect.catchTags({
+      SiweMalformed: ({ message }) => refuse(400, message),
+      SchemaError: () => refuse(400, "The body is no signed message"),
+      UnknownError: () => refuse(400, "The body is no JSON"),
+    }),
+    runtime.runPromise,
+  );
+```
+```ts title="account.ts"
+import { Address } from "@ethect/core";
+import { accountOf, close, site } from "./server";
+
+// GET /api/account: who is signed in, or null.
+export const account = (request: Request): Response => {
+  const address = accountOf(request.headers.get("cookie"));
+  return Response.json({ address: address ? Address.checksum(address) : null });
+};
+
+// POST /api/sign-out
+export const signOut = (request: Request): Response => {
+  if (request.headers.get("origin") !== site.origin) {
+    const refused = `This server is for ${site.origin}`;
+    return Response.json({ refused }, { status: 403 });
+  }
+  const headers = { "set-cookie": close(request.headers.get("cookie")) };
+  return Response.json({ address: null }, { headers });
+};
+```
+```ts title="server.ts" {8,11}
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Siwe } from "@ethect/core/siwe";
+
+// The address the user sees, from your settings: https://app.example.com.
+export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
+
+// For ONE server process. For two instances, or serverless, see "Several servers".
+const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+export const runtime = ManagedRuntime.make(Server);
+
+// The sessions, in memory too. Each lasts a day.
+const DAY = 86_400;
+const sessions = new Map<string, { address: Address.Address; until: number }>();
+const idOf = (cookies: string | null) =>
+  /(?:^|; )session=([^;]*)/.exec(cookies ?? "")?.[1] ?? "";
+const cookie = (id: string, seconds: number) =>
+  `session=${id}; Max-Age=${seconds}; HttpOnly; SameSite=Lax; Path=/` +
+  (site.protocol === "https:" ? "; Secure" : ""); // not on http://localhost
+
+// Opens a session, and gives its cookie.
+export const open = (address: Address.Address): string => {
+  const id = crypto.randomUUID();
+  sessions.set(id, { address, until: Date.now() + DAY * 1000 });
+  return cookie(id, DAY);
+};
+export const accountOf = (cookies: string | null): Address.Address | undefined => {
+  const session = sessions.get(idOf(cookies));
+  return session && Date.now() < session.until ? session.address : undefined;
+};
+// Ends the session, and gives the cookie that removes it.
+export const close = (cookies: string | null): string => {
+  sessions.delete(idOf(cookies));
+  return cookie("", 0);
+};
+```
+</Files>
+
+Every other route reads the account from the cookie: `accountOf(request.headers.get("cookie"))`.
+
+**The session does not follow the wallet.** When the user picks another account there, they
+stay signed in with the first one. Show who is signed in, as this button does, or sign them out.
+
+:::caution[Before you deploy]
+- **Set `SITE_URL` for each deployment**, previews included. A server without it is the one of
+  `http://localhost:3000`, and answers 403 to every other site. Never accept a pattern such as
+  `*.vercel.app`: anyone can have a site there.
+- **With more than one instance, move the nonces and the sessions to a shared store**: see
+  [Several servers](#several-servers).
+- **Limit the size of a body and the rate of these routes**, as for any login. The size is
+  limited before the body is read. A signature made of random bytes costs your node one
+  `eth_call`.
+:::
+
+## What the server checks
+
+`Siwe.verify` reads the message again on the server, and stops at the first rule that fails.
+
+| The rule | The failure |
+| --- | --- |
+| The text is a message of [EIP-4361](https://eips.ethereum.org/EIPS/eip-4361), to the letter | `SiweMalformed` |
+| It is signed for your `domain` | `SiweRefused` `"Domain"` |
+| The time is within its `expirationTime` and its `notBefore`, when it has them | `"Expired"`, `"NotYetValid"` |
+| The account it names signed it | `"Signature"` |
+| A smart wallet is on the chain your server reads | `"Chain"` |
+| Its nonce is one you gave, less than 10 minutes ago, and used for the first time | `"Nonce"` |
+
+- **The domain comes from your settings, never from the request.** It stops a signature made for
+  another site. A sender can put any domain in a request.
+- **The wallet checks the domain too.** MetaMask compares it with the page, and warns the user
+  when they differ. That is why the button gives `location.host`, with its port.
+- **The nonce is taken last.** A sign-in that fails for another reason can be sent again. One
+  that passed cannot, even when two copies arrive together.
+- **The statement is plain ASCII.** An accent, a `"` or a `%` is refused before the wallet opens.
+- **The rest is yours to expect.** `uri`, `chainId`, `address` and `statement` are checked when
+  you give them: see [`Siwe.verify`](/reference/siwe/verify/#expected).
+
+If your node or your store does not answer, the promise rejects and your framework answers 500.
+The user can try again.
+
+## Connect and sign in with one prompt
+
+`Siwe.connect` takes a wallet of the picker in place of the connected one. A wallet with
+[ERC-7846](https://eips.ethereum.org/EIPS/eip-7846) connects and signs in one prompt. Any other
+wallet shows two, and the code is the same.
+
+```ts title="onPick.ts" {9-14}
+import { Effect } from "effect";
+import type { Wallets } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+import { ask } from "./SignIn";
+
+// `nonce` was asked for as the picker opened.
+export const onPick = (wallet: Wallets.Wallet, nonce: string) =>
+  Effect.gen(function* () {
+    const signed = yield* Siwe.connect(wallet, {
+      domain: location.host,
+      uri: location.origin,
+      chainId: 1, // the chain your server reads: the wallet's own is not known yet
+      nonce,
+    });
+    return yield* ask("POST", "/api/session", signed);
+  });
+```
+
+**Some wallets need the nonce before the click.** A wallet that opens in a window of its own
+needs a click that has just happened, or the browser blocks the window. For such a wallet, the
+first button also asks for its nonce as the page opens, and for a new one after 10 minutes.
+
+## Accounts that are contracts
+
+A multisig or a smart wallet has no key: `Siwe.verify` asks the contract, through your node,
+whether it signed. The message has to name the chain the contract is on, which is why the button
+gives the wallet's own `chainId`. If your server reads several chains, choose the node by that
+chain, with this in place of the `Siwe.verify` of `session.ts`.
+
+```ts title="verify.ts" {11}
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+import { site } from "./server";
+
+// `server.ts` has `Transport.chains([mainnet, base])` as its transport.
+export const verify = (signed: Siwe.Signed) =>
+  Effect.gen(function* () {
+    const { chainId } = yield* Siwe.parse(signed.message);
+    return yield* Siwe.verify(signed, { domain: site.host }).pipe(
+      Transport.on(chainId),
+    );
+  }).pipe(
+    // A chain the server does not read: the route answers 400.
+    Effect.catchTag("TransportUnknownChain", ({ message }) =>
+      Effect.fail(new Siwe.Malformed({ field: "chainId", message })),
+    ),
+  );
+```
+
+:::caution[A contract is an account of one chain]
+The same address on another chain can be someone else's. When you accept several chains, keep
+`message.chainId` in the session beside the address.
+:::
+
+## Several servers
+
+With two instances, the nonce may be given by one and come back to the other. Keep the nonces in
+a store both read. `Siwe.Nonces` is two functions, here over Redis.
+
+<Files>
+```ts title="redis.ts" {11-15}
+import { Effect, Layer } from "effect";
+import { Redis } from "effect/persistence/Redis";
+import { Siwe } from "@ethect/core/siwe";
+
+const failed = Effect.mapError(
+  (cause: Error) =>
+    new Siwe.NoncesError({ message: "Redis did not answer", cause }),
+);
+export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
+  Effect.map(Redis, (redis) => ({
+    keep: (nonce) => failed(redis.send("SET", `nonce:${nonce}`, "1", "EX", "600")),
+    take: (nonce) =>
+      failed(redis.send("GETDEL", `nonce:${nonce}`)).pipe(
+        Effect.map((kept) => kept === "1"),
+      ),
+  })),
+);
+```
+```ts title="server.ts" {9-11}
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { NodeRedis } from "@effect/platform-node";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { NoncesInRedis } from "./redis";
+
+// In place of `Siwe.noncesInMemory()`. The rest of `server.ts` is the same.
+const Nonces = NoncesInRedis.pipe(
+  Layer.provide(NodeRedis.layer({ url: process.env["REDIS_URL"]! })),
+);
+const Server = Layer.merge(Nonces, Transport.layer(mainnet)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+export const runtime = ManagedRuntime.make(Server);
+```
+</Files>
+
+`take` reads and removes in one step: of two requests with one nonce, one gets it. With SQL it
+is a `DELETE … RETURNING`, as in [`Siwe.Nonces`](/reference/siwe/nonces/).
+
+Move the sessions to the same store: `SET` with an expiry, `GET` to read, `DEL` to sign out.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="a click on the button">
+    <Request to="other" label="your server" method="POST /api/nonce">32 random characters, kept for 10 minutes</Request>
+    <Request to="wallet" method="personal_sign">the message. The user reads it and signs</Request>
+    <Case when="4001" fails="`SignerRejected`" />
+    <Request to="other" label="your server" method="POST /api/session">the message and its signature</Request>
+  </Phase>
+  <Phase when="on the server, `Siwe.verify`">
+    <Request to="program">reads the message, then checks its domain and its times</Request>
+    <Case when="the signature recovers to the address">no request: the account is a key</Case>
+    <Case when="otherwise">
+      <Request to="node" method="eth_call">asks the contract whether it signed</Request>
+    </Case>
+    <Request to="program" gives="the account, and a cookie">takes the nonce</Request>
+  </Phase>
+</Requests>
+
+See [`Siwe.signIn`](/reference/siwe/sign-in/#under-the-hood),
+[`Siwe.connect`](/reference/siwe/connect/#under-the-hood) and
+[`Siwe.verify`](/reference/siwe/verify/#under-the-hood).

@@ -36,7 +36,7 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
-| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting, whether it is the `host` of the page, and its own `disconnect`. |
+| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect`. |
 
 ## Wallet
 
@@ -47,12 +47,15 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`. It is what a stored connection remembers. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
-| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and not before. |
+| `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the app connects or reconnects to this wallet, and not before. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it. |
 
-An injected wallet's `provider` is already there. A wallet that loads an SDK or opens a
-session does it in that effect, so nothing is loaded for a wallet nobody picks.
+An injected wallet's `provider` is already there. A wallet with an SDK loads it in that effect, so
+nothing is loaded for a wallet nobody picks.
+
+**Load an SDK there, and open nothing.** A page that reconnects asks for the provider as it loads,
+with no click. The wallet opens its window when it is asked for the accounts.
 
 ```ts {11-14}
 import { Effect } from "effect";
@@ -64,7 +67,7 @@ declare const loadSdk: () => Promise<{ readonly provider: Eip1193.Provider }>;
 const ledger: Wallets.Wallet = {
   id: "com.ledger",
   name: "Ledger",
-  // Run by `Connection.connect`. What it fails with is what `connect` fails with.
+  // Run by `Connection.connect` and `reconnect`. What it fails with, `connect` fails with.
   provider: Effect.tryPromise({
     try: () => loadSdk().then((sdk) => sdk.provider),
     catch: () => new Signer.Error({ reason: "Unknown", message: "The Ledger SDK did not load" }),
