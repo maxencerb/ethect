@@ -389,6 +389,47 @@ describe("a payment that is over", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("a reorg lost it with one above that had reverted: no nonce is left out", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send(set, 1n);
+      const [second, third] = [yield* send(set, 2n), yield* send(set, 3n)];
+      yield* told(third.hashes[0]!, "outrun", 2);
+      node.has.delete(1);
+      node.has.delete(2);
+      yield* told(second.hashes[0]!, "lost", 1);
+      const again = [yield* send(set, 4n), yield* send(set, 5n)];
+      assert.deepStrictEqual(
+        again.map(({ nonces }) => nonces),
+        [[1], [2]],
+      );
+      assert.deepStrictEqual(node.paid(), [1n, 4n, 5n]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect(
+    "given back, then two are sent there, and one is refused: it is not given again",
+    () => {
+      const node = pool();
+      return Effect.gen(function* () {
+        const { hashes } = yield* send(set, 1n);
+        node.has.delete(0);
+        yield* told(hashes[0]!, "lost", 0);
+        node.state.refuses = (raw) => (valueOf(raw) === 2n ? "transaction underpriced" : undefined);
+        node.state.answersIn = 1000;
+        const refusal = yield* Effect.forkChild(Effect.exit(send({ ...set, nonce: 0 }, 2n)));
+        yield* TestClock.adjust(500);
+        const accepted = yield* Effect.forkChild(send({ ...set, nonce: 0 }, 3n));
+        yield* TestClock.adjust("1 second");
+        assert.isTrue(Exit.isFailure(yield* Fiber.join(refusal)));
+        yield* Fiber.join(accepted);
+        node.state.answersIn = 0;
+        assert.deepStrictEqual((yield* send(set, 4n)).nonces, [1]);
+        assert.deepStrictEqual(node.paid(), [3n, 4n]);
+      }).pipe(node.provide, Effect.provide(Alice));
+    },
+  );
+
   it.effect("a wait lost what was replaced here: the replacement stays", () => {
     const node = pool();
     return Effect.gen(function* () {
