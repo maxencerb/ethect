@@ -401,7 +401,7 @@ describe("Hex", () => {
         `${long.slice(0, 100)}z${long.slice(101)}`,
       ]) {
         const error = yield* Effect.flip(Hex.toBytes(hex));
-        const shown = hex.length > 100 ? `${hex.slice(0, 100)}…` : hex;
+        const shown = hex.length > 42 ? `a text of ${hex.length} characters` : hex;
         assert.strictEqual(error.message, `Expected a 0x-prefixed hex string, got ${shown}`);
       }
     }),
@@ -417,6 +417,31 @@ describe("Hex", () => {
       assert.strictEqual(address.message, `An address starts with 0x, and ${codes} does not`);
       assert.strictEqual(hex.message, `Expected a 0x-prefixed hex string, got ${codes}`);
       assert.strictEqual(address.value, pasted);
+    }),
+  );
+
+  it.effect("a secret where hex goes is not quoted: its length is said", () =>
+    Effect.gen(function* () {
+      const [from, initCodeHash] = [Address.zero, Hash.keccak256(Uint8Array.of())];
+      const digest = initCodeHash;
+      for (const secret of [KEY.slice(2), `${KEY} `, PHRASE]) {
+        const typed = secret as Hex.Hex;
+        const failures = [
+          yield* Effect.flip(Hash.make(secret)),
+          yield* Effect.flip(Hex.toBytes(secret)),
+          yield* Effect.flip(Hash.keccak256Hex(typed)),
+          yield* Effect.flip(Address.fromCreate2({ from, salt: typed, initCodeHash })),
+          yield* Effect.flip(Address.fromCreate2({ from, salt: digest, initCodeHash: typed })),
+        ];
+        for (const { message, value } of failures) {
+          assert.include(message, `got a text of ${secret.length} characters`);
+          assert.notInclude(message, secret.slice(0, 9));
+          assert.strictEqual(value, secret);
+        }
+      }
+      // the bytes of a key are no UTF-8
+      const { message } = yield* Effect.flip(Hex.toUtf8(KEY));
+      assert.strictEqual(message, "Expected UTF-8 bytes, got a text of 66 characters");
     }),
   );
 
@@ -440,8 +465,7 @@ describe("Hex", () => {
       ] as const;
       for (const [given, { _tag, message, value }] of failures) {
         assert.isBelow(message.length, 200);
-        // hex shows how it starts. What is longer than an address is said by its length
-        assert.include(message, _tag === "InvalidHexError" ? "0x0000" : "this text");
+        assert.match(message, _tag === "InvalidHexError" ? / a text of \d+ char/ : / this text/);
         // the whole of it is on the failure, for a program that wants it
         assert.strictEqual(value, given);
       }

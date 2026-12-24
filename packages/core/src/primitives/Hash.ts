@@ -3,7 +3,7 @@
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Effect, Result } from "effect";
-import { quoted } from "../internal/quoted.ts";
+import { typed } from "../internal/quoted.ts";
 import * as Hex from "./Hex.ts";
 
 /** A 32-byte hash as hex. */
@@ -28,7 +28,7 @@ export const makeResult = (value: string): Result.Result<Hash, Hex.InvalidHexErr
     : Result.fail(
         new Hex.InvalidHexError({
           value,
-          message: `Expected a 0x-prefixed 32-byte hash, got ${quoted(value)}`,
+          message: `Expected a 0x-prefixed 32-byte hash, got ${typed(value)}`,
         }),
       );
 
