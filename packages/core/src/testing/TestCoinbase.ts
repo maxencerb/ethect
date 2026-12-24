@@ -8,7 +8,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type * as Chain from "../chain/Chain.ts";
 import { type Failure, sent, unauthorized } from "../coinbase/failures.ts";
-import { Popup, PopupRefused } from "../coinbase/Popup.ts";
+import { Popup, Refused } from "../coinbase/Popup.ts";
 import * as Protocol from "../coinbase/protocol.ts";
 import * as Sealing from "../coinbase/sealing.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -202,7 +202,7 @@ export const make = (
       available: true,
       open: (_url, tell) =>
         Effect.gen(function* () {
-          if (blocked) return yield* new PopupRefused({ message: "The test blocks popups" });
+          if (blocked) return yield* new Refused({ message: "The test blocks popups" });
           opened++;
           const window: Shown = {
             // Copied as `postMessage` copies, and there once the page is done with what it does.

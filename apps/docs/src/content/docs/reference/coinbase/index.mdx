@@ -10,10 +10,9 @@ extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#brows
 is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
 picker.
 
-```ts {10-13,22}
+```ts {9-12,21}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -25,7 +24,7 @@ const App = Signer.connected().pipe(
     CoinbaseWallet.layer({ metadata: { name: "Test dapp" }, chains: [base, mainnet] }),
   ),
   Layer.provideMerge(Transport.layer(base)),
-  Layer.provide([KeyValueStore.layerStorage(() => localStorage), FetchHttpClient.layer]),
+  Layer.provide([Wallets.storage, FetchHttpClient.layer]),
 );
 
 // Run it from a click: it opens the popup.
@@ -82,7 +81,7 @@ It needs two services of Effect.
 
 | Service | Is used for |
 | --- | --- |
-| `KeyValueStore` | the session: the keys of the page, the account, the chain. With `KeyValueStore.layerStorage(() => localStorage)`, a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
+| `KeyValueStore` | the session: the keys of the page, the account, the chain. With [`Wallets.storage`](/reference/wallets/#storage), a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
 | `HttpClient` | what the popup does not answer: the status of a batch, and every read |
 
 Building the layer opens nothing and sends nothing.
@@ -128,9 +127,8 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
 | --- | --- |
 | in a browser | this wallet |
 | in the browser of Coinbase's own app | nothing: `Wallets.browser` has that wallet, as the [host of the page](/guides/inside-a-wallet/) |
-| on a server, over a store that works there | nothing: the [`Popup`](/reference/coinbase/popup/) opens no window there |
+| on a server | nothing: the [`Popup`](/reference/coinbase/popup/) opens no window there |
 
-A server has no `localStorage`: `KeyValueStore.layerStorage(() => localStorage)` does not work on one.
 Give a server [layers without a wallet](/guides/ssr/#reading-on-the-server).
 
 Coinbase's extension has the id `"com.coinbase.wallet"` and the same name. Both are listed: give
@@ -161,8 +159,9 @@ const watch = CoinbaseWallet.blocked.pipe(
 | `open` | `Effect<void>` | opens the popup. Run it from a click, and the request goes on |
 | `cancel` | `Effect<void>` | gives the request up: it fails with [`Signer.Rejected`](/reference/signer/) |
 
-- **A request waits only while this stream runs.** With nobody to show the button, it fails at
-  once with `SignerError`, and the message says that the popup was blocked.
+- **A request waits only while this stream runs.** With nobody to show the button for one second, it
+  fails with `SignerError`, and the message says that the popup was blocked. A dialog that is drawn
+  because a wallet is asked is in time.
 - **`open` may be blocked too.** The request then still waits.
 - **Several requests wait for one click.** They go out in the same popup, and a second click opens no
   other.

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Stream } from "effect";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
@@ -465,11 +465,12 @@ describe("CoinbaseWallet.blocked", () => {
     return { seen, fiber };
   });
 
-  it.live("nobody shows it: the request fails at once", () =>
+  it.live("nobody shows it within a second: the request fails", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
       yield* coinbase.block(true);
-      const refused = yield* Effect.flip(app.ask("personal_sign", hello));
+      const [waited, refused] = yield* Effect.timed(Effect.flip(app.ask("personal_sign", hello)));
+      assert.isAtLeast(Duration.toMillis(waited), 990);
       assert.strictEqual(refused.code, -32603);
       assert.include(refused.message, "The browser blocked the popup");
       yield* coinbase.block(false);
@@ -499,6 +500,29 @@ describe("CoinbaseWallet.blocked", () => {
       const opened = yield* coinbase.opened;
       yield* seen[1]!.open;
       assert.strictEqual(yield* coinbase.opened, opened);
+    }),
+  );
+
+  it.live("shown once the request waits, or by another part of the page: in time", () =>
+    Effect.gen(function* () {
+      const { app, coinbase } = yield* connected();
+      yield* coinbase.block(true);
+      const signing = yield* Effect.forkChild(app.ask("personal_sign", hello));
+      // a dialog that is drawn because a wallet is asked
+      yield* Effect.sleep(100);
+      const first = yield* showing(app);
+      assert.strictEqual(first.seen[0]?.method, "personal_sign");
+      yield* Effect.sleep(1_100); // past the second: somebody listens
+      yield* Fiber.interrupt(first.fiber);
+      yield* Effect.sleep(700);
+      const second = yield* showing(app);
+      yield* Fiber.interrupt(second.fiber);
+      // each time nobody does, there is a second: this is past the end of the first one
+      yield* Effect.sleep(700);
+      const third = yield* showing(app);
+      yield* coinbase.block(false);
+      yield* third.seen[0]!.open;
+      assert.strictEqual(yield* Fiber.join(signing), SIGNATURE);
     }),
   );
 

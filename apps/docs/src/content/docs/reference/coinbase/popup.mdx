@@ -46,7 +46,7 @@ const Coinbase = (options: CoinbaseWallet.Options) =>
 | [`Popup.browser`](#browser) | layer | `window.open`, 420 by 700, in the middle of the page. |
 | [`Popup.Popup`](#the-service) | service | `available` and `open`, all there is to give. |
 | [`Popup.Page`](#page) | type | A window that was opened. |
-| [`Popup.Refused`, `Popup.PopupRefused`](#refused) | error | The browser did not let the page open a window. |
+| [`Popup.Refused`](#refused) | error | The browser did not let the page open a window. |
 
 ## browser
 
@@ -58,7 +58,7 @@ fails with `Popup.Refused`.
 ## The service
 
 - **Type:** `available: boolean`
-- **Type:** `open: (url: URL, receive: (message: unknown) => void) => Effect<Page, PopupRefused, Scope>`
+- **Type:** `open: (url: URL, receive: (message: unknown) => void) => Effect<Page, Popup.Refused, Scope>`
 
 - **`available` says whether windows open here.** Where it is `false`, on a server,
   [`CoinbaseWallet.wallets`](/reference/coinbase/#wallets) is empty.

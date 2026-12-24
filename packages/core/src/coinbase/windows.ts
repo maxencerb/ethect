@@ -6,7 +6,8 @@
  * a page, or a wallet, that is not served over https         fails, and nothing opens
  * use        opens the window, before anything else. It is there already: focused
  *   refused by the browser, somebody listens to `blocked`    waits for `open`, or for `cancel`
- *   refused by the browser, nobody does                      fails at once
+ *   refused by the browser, nobody does within a second      fails. The button is most often in what
+ *                                                            the page shows once a wallet is asked
  *   asked for again while it opens                           the same window, once it is there
  *   given up while it opens                                  closed as soon as it is there
  * PopupLoaded        the page says who it is, and the requests go out
@@ -38,6 +39,9 @@ import * as Sealing from "./sealing.ts";
 
 /** How often the page looks whether the window is still there. Nothing tells it. */
 const LOOK = "500 millis";
+
+/** How long a request waits for somebody to show the button that opens the popup. */
+const LISTENER = "1 second";
 
 /** How long the page's own server has to say its headers. */
 const HEADERS = "5 seconds";
@@ -144,6 +148,8 @@ export const make = Effect.fnUntraced(function* (options: {
   const scope = yield* Effect.scope;
   const blocked = yield* SubscriptionRef.make<Blocked | undefined>(undefined);
   let listeners = 0;
+  /** How many times a request was left with no listener. */
+  let alone = 0;
   let current: Opened | undefined;
   let waiting: Waiting | undefined;
   let opening: Opening | undefined;
@@ -278,11 +284,24 @@ export const make = Effect.fnUntraced(function* (options: {
     ).pipe(Effect.uninterruptible);
   });
 
-  /** Waits for somebody to click, when somebody is there to show the button. */
+  /** Nobody shows the button. Somebody has a moment to, or what waits for it would wait for ever. */
+  const unheard = Effect.suspend(() => {
+    if (waiting === undefined || listeners > 0) return Effect.void;
+    const mine = ++alone;
+    return Effect.sleep(LISTENER).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          mine === alone && listeners === 0 && waiting !== undefined ? stop(refused) : Effect.void,
+        ),
+      ),
+      Effect.forkIn(scope),
+    );
+  });
+
+  /** Waits for somebody to click on the button. */
   const click = (method: string): Effect.Effect<Opened, Failure> =>
     Effect.suspend(() => {
       if (waiting !== undefined) return Deferred.await(waiting.window);
-      if (listeners === 0) return Effect.fail(refused);
       const mine: Waiting = { window: Deferred.makeUnsafe<Opened, Failure>() };
       waiting = mine;
       const still = <A>(effect: Effect.Effect<A, unknown>) =>
@@ -291,7 +310,7 @@ export const make = Effect.fnUntraced(function* (options: {
         method,
         open: still(attempt),
         cancel: still(stop(rejected("The popup of the wallet was not opened"))),
-      }).pipe(Effect.andThen(Deferred.await(mine.window)));
+      }).pipe(Effect.andThen(unheard), Effect.andThen(Deferred.await(mine.window)));
     });
 
   /** The window of the wallet: the one that is there, or a new one. */
@@ -327,11 +346,11 @@ export const make = Effect.fnUntraced(function* (options: {
     blocked: Stream.unwrap(
       Effect.acquireRelease(
         Effect.sync(() => void listeners++),
-        // Nobody shows the button any more: what waits for it would wait for ever.
         () =>
-          Effect.suspend(() =>
-            --listeners === 0 && waiting !== undefined ? stop(refused) : Effect.void,
-          ),
+          Effect.suspend(() => {
+            listeners--;
+            return unheard;
+          }),
       ).pipe(Effect.as(SubscriptionRef.changes(blocked))),
     ),
     end: (failure) =>
