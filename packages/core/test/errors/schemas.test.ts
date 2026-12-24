@@ -6,7 +6,7 @@
  * cause of a failure) is written as JSON, or not written at all.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Effect, Equal, Hash, Schema } from "effect";
+import { Cause, DateTime, Effect, Equal, Hash, Schema } from "effect";
 import {
   Abi,
   AbiError,
@@ -26,7 +26,7 @@ import {
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
-import { SafeApp } from "../../src/safe.ts";
+import { Safe, SafeApp, SafeQueue } from "../../src/safe.ts";
 
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -114,6 +114,25 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     SafeApp.Error,
     new SafeApp.Error({ reason: "NoAnswer", message: "Safe{Wallet} did not answer" }),
     { _tag: "SafeAppError", reason: "NoAnswer", message: "Safe{Wallet} did not answer" },
+  ],
+  [
+    Safe.Error,
+    new Safe.Error({ reason: "NotEnough", message: "1 of 2 owners signed" }),
+    { _tag: "SafeError", reason: "NotEnough", message: "1 of 2 owners signed" },
+  ],
+  [
+    SafeQueue.Error,
+    new SafeQueue.Error({
+      reason: "RateLimited",
+      message: "Too many requests",
+      retryAt: DateTime.makeUnsafe("2026-12-24T09:30:00Z"),
+    }),
+    {
+      _tag: "SafeQueueError",
+      reason: "RateLimited",
+      message: "Too many requests",
+      retryAt: "2026-12-24T09:30:00.000Z",
+    },
   ],
   [
     Transport.UnknownChain,

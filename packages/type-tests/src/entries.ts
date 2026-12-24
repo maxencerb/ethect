@@ -38,9 +38,9 @@ expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
 
-// so are Safe accounts. `Safe` is types only, and no value
-expectType<Same<keyof typeof Safes, "Safe" | "SafeApp">>();
-expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp">, never>>();
+// so are Safe accounts
+expectType<Same<keyof typeof Safes, "Safe" | "SafeApp" | "SafeQueue">>();
+expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp" | "SafeQueue">, never>>();
 
 type Doubles = "AnvilNode" | "MockProvider" | "TestSafe" | "TestSigner" | "TestWallet";
 expectType<Same<keyof typeof Testing, Doubles>>();

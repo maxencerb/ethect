@@ -226,6 +226,21 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(inside, validator);
   });
 
+  it("a program ships what asks Safe's service when it names that queue, and only then", async () => {
+    const service = "multisig-transactions";
+    const signing = `import { Safe, SafeQueue } from ${entry("safe")};
+      console.log(Safe.signer`;
+    assert.include(await bundled(`${signing}, SafeQueue.layer);`), service);
+    assert.notInclude(await bundled(`${signing}, SafeQueue.memory);`), service);
+    // an app in a Safe leaves all of that to the page around
+    const inside = await bundled(
+      `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
+    );
+    for (const part of [service, "execTransaction", "createProxyWithNonce"]) {
+      assert.notInclude(inside, part);
+    }
+  });
+
   it("a program ships the way of merging transports that it names, and no other", async () => {
     // what each one is made with, as its module writes it
     const marks = {

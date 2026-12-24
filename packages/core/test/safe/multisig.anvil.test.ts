@@ -1,0 +1,504 @@
+import { expect } from "@effect/vitest";
+import { Effect } from "effect";
+import { hashTypedData, keccak256, pad, toHex } from "viem";
+import { type Address, Err, type Hex, Revert, Tx } from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { Safe, SafeQueue } from "../../src/safe.ts";
+import { bytesOf } from "../../src/safe/hash.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
+import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
+import { anvil } from "../harness/anvil.ts";
+import { deploy } from "../harness/deploy.ts";
+import * as Safes from "../harness/safes.ts";
+import { quickly } from "../tx/kit.ts";
+import {
+  alice,
+  as,
+  bob,
+  carol,
+  contractOf,
+  dan,
+  echo,
+  erin,
+  Failed,
+  nobody,
+  Probe,
+} from "./owners.ts";
+
+const ABC = [alice, bob, carol].map(({ address }) => address);
+const zero = `0x${"00".repeat(20)}` as Address.Address;
+
+/** A transaction with other fields, under the hash they have. */
+const having = Effect.fnUntraced(function* (
+  transaction: Safe.Transaction,
+  fields: Partial<Safe.Fields>,
+) {
+  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
+  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
+});
+
+/** Runs what a Safe of one owner does with calls, and waits for its block. */
+const run = Effect.fnUntraced(function* (
+  safe: Address.Address,
+  calls: ReadonlyArray<Parameters<typeof Safe.prepare>[1][number]>,
+) {
+  const transaction = yield* Safe.sign(yield* Safe.prepare(safe, calls));
+  yield* Tx.wait(yield* Safe.execute(transaction));
+  return transaction;
+});
+
+anvil("A Safe, one step at a time", (it) => {
+  it.effect.each(Safes.versions)("runs what two of three owners signed: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC, threshold: 2 });
+      const at = yield* deploy(ProbeCode);
+      const probe = Probe(at);
+
+      const prepared = yield* Safe.prepare(safe, [probe.set(7n), { to: nobody, value: 5n }], {
+        note: "Sets it to 7",
+      });
+      expect(prepared).toMatchObject({ safe, chainId: 31337, note: "Sets it to 7" });
+      expect(prepared.calls).toEqual([
+        { to: at, value: 0n, data: expect.any(String), operation: "call" },
+        { to: nobody, value: 5n, data: "0x", operation: "call" },
+      ]);
+      // the hash of the contract, of this library and of viem are one
+      const { fields } = prepared;
+      const onChain = yield* Safe.Contract(safe).getTransactionHash(
+        fields.to,
+        fields.value,
+        fields.data,
+        1,
+        fields.safeTxGas,
+        fields.baseGas,
+        fields.gasPrice,
+        fields.gasToken,
+        fields.refundReceiver,
+        0n,
+      );
+      expect(prepared.safeTxHash).toBe(onChain);
+      expect(prepared.safeTxHash).toBe(hashTypedData(Safe.typedData(prepared) as never));
+
+      const once = yield* Safe.sign(prepared).pipe(as(bob));
+      const twice = yield* Safe.sign(once).pipe(as(alice));
+      expect(twice.confirmations.map(({ owner }) => owner)).toEqual([bob.address, alice.address]);
+      // an owner who signed already is asked nothing
+      expect(yield* Safe.sign(twice).pipe(as(bob))).toEqual(twice);
+
+      expect(yield* Safe.status(once)).toEqual({
+        _tag: "Confirming",
+        safeTxHash: prepared.safeTxHash,
+        nonce: 0,
+        required: 2,
+        confirmedBy: [bob.address],
+        notYet: [alice.address, carol.address],
+      });
+      expect((yield* Safe.status(twice))._tag).toBe("Confirmed");
+
+      // who pays is no owner
+      const pending = yield* Safe.execute(twice).pipe(as(Safes.stranger));
+      const [receipt] = yield* Tx.wait(pending).pipe(as(Safes.stranger));
+      expect(yield* probe.value()).toBe(7n);
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+      expect(yield* Safe.status(twice)).toMatchObject({
+        _tag: "Executed",
+        hash: receipt!.transactionHash,
+      });
+      // from the hash alone, for a transaction that no queue has
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Executed", confirmedBy: [] });
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("takes the approval of every kind of owner: %s", (version) =>
+    Effect.gen(function* () {
+      // the owner that is a contract is a Safe itself
+      const { safe: parent } = yield* Safes.make({ version, owners: [carol.address], salt: 1n });
+      const owners = [alice.address, bob.address, parent, dan.address, erin.address];
+      const { safe } = yield* Safes.make({ version, owners, threshold: 5 });
+      const probe = Probe(yield* deploy(ProbeCode));
+      const prepared = yield* Safe.prepare(safe, [probe.set(9n)]);
+      const { safeTxHash } = prepared;
+      const bytes = yield* Effect.fromResult(bytesOf(prepared));
+
+      // a key, with typed data
+      const signed = yield* Safe.sign(prepared).pipe(as(alice));
+      // a key, with personal_sign: its `v` is 4 more
+      const personal = yield* Effect.promise(() =>
+        bob.viem.signMessage({ message: { raw: safeTxHash } }),
+      );
+      const v = Number.parseInt(personal.slice(-2), 16) + 4;
+      // a contract: before 1.5.0 it is shown the bytes, and from 1.5.0 their hash
+      const contract = yield* Effect.promise(() =>
+        carol.viem.signTypedData(
+          Safe.messageTypedData({
+            safe: parent,
+            chainId: 31337,
+            digest: (version === "1.5.0" ? safeTxHash : bytes) as never,
+          }) as never,
+        ),
+      );
+      const transaction: Safe.Transaction = {
+        ...signed,
+        confirmations: [
+          ...signed.confirmations,
+          { owner: bob.address, signature: `${personal.slice(0, -2)}${v.toString(16)}` as Hex.Hex },
+          { owner: parent, signature: contract as Hex.Hex, contract: true },
+        ],
+      };
+      expect(yield* Safe.status(transaction)).toMatchObject({
+        _tag: "Confirming",
+        confirmedBy: [alice.address, bob.address, parent],
+        notYet: [dan.address, erin.address],
+      });
+
+      // a hash approved on chain
+      const approving = Tx.submit(Safe.Contract(safe).approveHash(safeTxHash));
+      yield* Effect.flatMap(approving, (pending) => Tx.wait(pending)).pipe(as(dan));
+      expect(yield* Safe.status(transaction)).toMatchObject({
+        _tag: "Confirming",
+        notYet: [erin.address],
+      });
+      const early = yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger)));
+      expect(early).toMatchObject({ _tag: "SafeError", reason: "NotEnough" });
+      expect(early.message).toContain(erin.address);
+
+      // and the one who sends it
+      yield* Effect.flatMap(Safe.execute(transaction), (pending) => Tx.wait(pending)).pipe(
+        as(erin),
+      );
+      expect(yield* probe.value()).toBe(9n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs with a contract that owns the Safe, from 1.5.0", () =>
+    Effect.gen(function* () {
+      const account = yield* deploy(SmartAccountCode, carol.address);
+      const { safe } = yield* Safes.make({ version: "1.5.0", owners: [account] });
+      const prepared = yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]);
+      const signed = yield* Safe.sign(prepared).pipe(Effect.provide(contractOf(account, carol)));
+      expect(signed.confirmations).toMatchObject([{ owner: account, contract: true }]);
+      yield* Effect.flatMap(Safe.execute(signed), (pending) => Tx.wait(pending)).pipe(
+        as(Safes.stranger),
+      );
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(1n);
+
+      // the signature of a key that is not the one of the contract goes nowhere
+      const again = yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]);
+      expect(
+        yield* Effect.flip(Safe.sign(again).pipe(Effect.provide(contractOf(account, bob)))),
+      ).toMatchObject({
+        reason: "Signature",
+      });
+    }).pipe(quickly),
+  );
+
+  it.effect.each(["1.3.0", "1.4.1"] as const)(
+    "asks nothing of a contract that owns a Safe that cannot check it: %s",
+    (version) =>
+      Effect.gen(function* () {
+        const account = yield* deploy(SmartAccountCode, carol.address);
+        const { safe } = yield* Safes.make({ version, owners: [account] });
+        const prepared = yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]);
+        const refused = yield* Effect.flip(
+          Safe.sign(prepared).pipe(Effect.provide(contractOf(account))),
+        );
+        expect(refused).toMatchObject({ _tag: "SafeError", reason: "Contract" });
+        expect(refused.message).toContain("approveHash");
+      }),
+  );
+
+  it.effect.each(Safes.versions)(
+    "takes no signature from an owner that answers what it is asked: %s",
+    (version) =>
+      Effect.gen(function* () {
+        yield* Anvil.setCode(nobody, echo);
+        const { safe } = yield* Safes.make({ version, owners: [nobody, alice.address] });
+        const prepared = yield* Safe.prepare(safe, []);
+        const transaction = {
+          ...prepared,
+          confirmations: [{ owner: nobody, signature: "0x01" as Hex.Hex, contract: true }],
+        };
+        expect(yield* Safe.status(transaction)).toMatchObject({
+          _tag: "Confirming",
+          confirmedBy: [],
+        });
+        expect(
+          yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger))),
+        ).toMatchObject({ reason: "NotEnough" });
+      }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("counts the signatures of its owners only, one of each", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const prepared = yield* Safe.prepare(safe, []);
+      const signed = yield* Safe.sign(prepared).pipe(as(alice));
+      const [own] = signed.confirmations as [Safe.Confirmation];
+      const other = yield* Effect.promise(() =>
+        dan.viem.signTypedData(Safe.typedData(prepared) as never),
+      );
+      const transaction = {
+        ...prepared,
+        confirmations: [
+          { owner: dan.address, signature: other as Hex.Hex },
+          { owner: bob.address, signature: other as Hex.Hex },
+          { owner: carol.address, signature: own.signature },
+          own,
+          own,
+        ],
+      };
+      expect(yield* Safe.status(transaction)).toMatchObject({
+        _tag: "Confirming",
+        confirmedBy: [alice.address],
+      });
+      expect(yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger)))).toMatchObject({
+        reason: "NotEnough",
+      });
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("runs nothing that no owner signed, whoever sends it", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const prepared = yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]);
+      const refused = yield* Effect.flip(Safe.execute(prepared).pipe(as(alice)));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: "NotEnough" });
+      expect(refused.message).toContain("Safe.sign");
+    }),
+  );
+
+  it.effect("signs and runs nothing whose fields are not what it says", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const prepared = yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]);
+      const signed = yield* Safe.sign(prepared).pipe(as(alice));
+      const more = { ...prepared.fields, value: 10n ** 18n };
+      const lies: ReadonlyArray<Safe.Transaction> = [
+        // other fields under the hash an owner knows
+        { ...signed, fields: more },
+        // other fields and their hash, with the calls an owner knows
+        yield* having(signed, { value: 10n ** 18n }),
+        // a hash that is no hash of it
+        { ...signed, safeTxHash: `0x${"ab".repeat(32)}` as never },
+        { ...signed, calls: [] },
+      ];
+      for (const lie of lies) {
+        const asked = [
+          Safe.sign(lie).pipe(as(bob)),
+          Safe.execute(lie).pipe(as(bob)),
+          Safe.propose(lie),
+          Safe.status(lie),
+        ];
+        for (const refused of asked) {
+          expect(yield* Effect.flip(refused as Effect.Effect<unknown, unknown>)).toMatchObject({
+            _tag: "SafeError",
+            reason: "Mismatch",
+          });
+        }
+      }
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("runs its transactions in order", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const later = yield* Safe.sign(yield* Safe.prepare(safe, [], { nonce: 1 }));
+      const early = yield* Effect.flip(Safe.execute(later));
+      expect(early).toMatchObject({ reason: "Nonce" });
+      expect(early.message).toContain("the nonce 0 comes before");
+
+      yield* run(safe, []);
+      yield* Tx.wait(yield* Safe.execute(later));
+      expect(yield* Effect.flip(Safe.execute(later))).toMatchObject({ reason: "Nonce" });
+      expect(yield* Effect.flip(Safe.prepare(safe, [], { nonce: 1 }))).toMatchObject({
+        reason: "Nonce",
+      });
+    }).pipe(quickly, as(alice)),
+  );
+
+  it.effect.each(Safes.versions)("names the call that reverts, and why: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      const one = yield* Safe.sign(yield* Safe.prepare(safe, [probe.fail()]));
+      const alone = yield* Effect.flip(Safe.execute(one));
+      expect(alone).toMatchObject({ _tag: "TxReverted", call: 0 });
+      const several = yield* Safe.sign(
+        yield* Safe.prepare(safe, [probe.set(3n), { to: nobody }, probe.fail()]),
+      );
+      const reverted = yield* Effect.flip(Safe.execute(several));
+      expect(reverted).toMatchObject({ _tag: "TxReverted", call: 2 });
+      // its data, for the errors of a contract the program knows
+      const { reason } = reverted as Tx.Reverted<never> & { readonly reason: Revert.Unknown };
+      expect(reason).toMatchObject({ _tag: "RevertUnknown" });
+      expect(Err.decode([Failed], reason.data!)).toMatchObject({ sender: safe, value: 3n });
+      expect(yield* probe.value()).toBe(0n);
+    }).pipe(as(alice)),
+  );
+
+  it.effect.each(Safes.versions)(
+    "says that the calls failed when the nonce is used: %s",
+    (version) =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ version, owners: ABC });
+        const probe = Probe(yield* deploy(ProbeCode));
+        const prepared = yield* Safe.prepare(safe, [probe.fail()]);
+        const signed = yield* Safe.sign(yield* having(prepared, { safeTxGas: 60_000n }));
+        const left = yield* Safe.propose(signed);
+        const [receipt] = yield* Tx.wait(yield* Safe.execute(signed));
+        expect(receipt!.status).toBe("success");
+        // who waits for what the Safe did is told so, whatever the receipt says
+        const waited = Tx.wait(left).pipe(Effect.provide(Safe.signer(safe)));
+        expect(yield* Effect.flip(waited)).toMatchObject({ _tag: "TxReverted" });
+        expect(yield* Safe.status(signed)).toMatchObject({
+          _tag: "Failed",
+          hash: receipt!.transactionHash,
+        });
+        expect((yield* Safe.info(safe)).nonce).toBe(1);
+      }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("rejects a transaction with another of its nonce: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const prepared = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]));
+      const rejection = yield* Safe.rejection(prepared);
+      expect(rejection.fields).toMatchObject({ to: safe, value: 0n, data: "0x", nonce: 0 });
+      expect(rejection.confirmations).toEqual([]);
+      yield* Tx.wait(yield* Safe.execute(yield* Safe.sign(rejection)));
+      expect(yield* Safe.status(rejection)).toMatchObject({ _tag: "Executed" });
+      // the logs of the last blocks may be those of a node behind: it is said ten blocks later
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      // a Safe that was not there ten blocks ago too
+      yield* Anvil.mine(5);
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      yield* Anvil.mine(5);
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Replaced" });
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
+    }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("reads all of a Safe: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe, contracts } = yield* Safes.make({ version, owners: ABC });
+      const self = Safe.Contract(safe);
+      expect(yield* Safe.info(safe)).toEqual({
+        address: safe,
+        chainId: 31337,
+        version,
+        owners: ABC,
+        threshold: 1,
+        nonce: 0,
+        modules: [],
+        fallbackHandler: contracts.handler,
+      });
+      // more modules than the contract gives at once, the last one enabled first
+      const modules = Array.from(
+        { length: 101 },
+        (_, index) => `0x${(index + 16).toString(16).padStart(40, "0")}` as Address.Address,
+      );
+      yield* run(
+        safe,
+        modules.map((module) => self.enableModule(module)),
+      );
+      const newest = modules.toReversed();
+      expect((yield* Safe.info(safe)).modules).toEqual(newest);
+
+      // what the lists of the contract ask for
+      const third = newest[2]!;
+      yield* run(safe, [
+        self.disableModule(yield* Safe.previous(newest, third), third),
+        self.disableModule(yield* Safe.previous(newest, newest[0]!), newest[0]!),
+        self.removeOwner(yield* Safe.previous(ABC, bob.address), bob.address, 2n),
+        self.setFallbackHandler(zero),
+      ]);
+      const after = yield* Safe.info(safe);
+      expect(after).toMatchObject({
+        threshold: 2,
+        nonce: 2,
+        owners: [alice, carol].map(({ address }) => address),
+      });
+      expect(after.modules).toEqual(newest.filter((_, index) => index !== 0 && index !== 2));
+      expect(after.fallbackHandler).toBeUndefined();
+      expect(yield* Effect.flip(Safe.previous(ABC, dan.address))).toMatchObject({
+        reason: "Setup",
+      });
+    }).pipe(quickly, as(alice)),
+  );
+
+  it.effect("says which contract guards a Safe", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      // the slot the contract keeps it in
+      const slot = keccak256(toHex("guard_manager.guard.address"));
+      yield* Anvil.setStorageAt(safe, slot, pad(nobody));
+      expect(yield* Safe.info(safe)).toMatchObject({ guard: nobody });
+    }),
+  );
+
+  it.effect("says that an address is no Safe", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const { singleton } = yield* Safes.published("1.4.1");
+      // no code, another contract, and the code every Safe runs, which has no owner
+      for (const address of [nobody, probe, singleton]) {
+        const asked = [Safe.info(address), Safe.prepare(address, [])] as ReadonlyArray<
+          Effect.Effect<unknown, unknown, any>
+        >;
+        for (const refused of asked) {
+          const error = yield* Effect.flip(refused as Effect.Effect<unknown, unknown>);
+          expect(error).toMatchObject({ _tag: "SafeError", reason: "NotASafe" });
+          expect((error as Error).message).toContain(address);
+        }
+      }
+    }),
+  );
+
+  it.effect("runs several calls with the MultiSend of another version, or says there is none", () =>
+    Effect.gen(function* () {
+      const several = [
+        { to: nobody, value: 1n },
+        { to: nobody, value: 2n },
+      ];
+      const { safe } = yield* Safes.make({ owners: ABC, missing: ["multiSendCallOnly"] });
+      expect(yield* Effect.flip(Safe.prepare(safe, several))).toMatchObject({
+        reason: "NoMultiSend",
+      });
+      yield* Safes.published("1.3.0");
+      yield* run(safe, several);
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
+    }).pipe(quickly, as(alice)),
+  );
+
+  it.effect("creates no contract, and signs nothing for another chain", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const created = yield* Effect.flip(Safe.prepare(safe, [{ data: ProbeCode.creation }]));
+      expect(created).toMatchObject({ _tag: "TxUnsupported", reason: "creation" });
+
+      const prepared = yield* Safe.prepare(safe, []);
+      const elsewhere = { ...prepared, chainId: 1 };
+      const moved = { ...elsewhere, safeTxHash: yield* Safe.hash(elsewhere) };
+      for (const refused of [Safe.sign(moved), Safe.execute(moved)]) {
+        expect(yield* Effect.flip(refused as Effect.Effect<unknown, unknown, never>)).toMatchObject(
+          {
+            _tag: "TransportUnknownChain",
+          },
+        );
+      }
+    }).pipe(as(alice)),
+  );
+
+  it.effect("signs with the owner it is told, and says who can", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const prepared = yield* Safe.prepare(safe, []);
+      const refused = yield* Effect.flip(Safe.sign(prepared).pipe(as(dan)));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: "NotAnOwner" });
+      expect(refused.message).toContain(alice.address);
+      expect(
+        yield* Effect.flip(Safe.sign(prepared, { owner: bob.address }).pipe(as(alice))),
+      ).toMatchObject({ reason: "NotAnOwner" });
+    }),
+  );
+});
