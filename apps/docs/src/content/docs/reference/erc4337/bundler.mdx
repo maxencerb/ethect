@@ -37,7 +37,9 @@ for `simple7702`. [`supportedEntryPoints`](#ask) tells you.
 what the connector needs: an `HttpClient` for `Transport.http`.
 
 - **chain**: a chain with a [connector](/reference/transport/). Retries, headers and
-  [`fallback`](/reference/transport/fallback/) over two services work as for a node.
+  [`fallback`](/reference/transport/fallback/) over two services work as for a node. With a
+  `fallback`, a send can fail while its operation still runs: the first service took it, its
+  answer was lost, and the second refused it.
 - **options.fees** (optional): what an operation pays per gas. See [below](#fees).
 
 It asks the bundler for its chain once. One that serves another chain fails the layer. One that
