@@ -8,6 +8,8 @@
  * eth_sendUserOperation         handleOps run with eth_call: what the entry point refuses is
  *                               refused with its reason, as AA21 or AA25. Then handleOps is sent
  *                               from the last account the node has unlocked
+ *                               One it holds is "Already known", and another with its nonce is
+ *                               AA25: it holds one until its transaction is in a block
  *                               One made with `manual` keeps it, and drops it if it cannot run
  *                               any more once bundle is asked
  * eth_getUserOperationReceipt   read from the receipt of that transaction
@@ -17,7 +19,7 @@
  * It is no bundler for a real chain: it checks none of the rules of ERC-7562 on what an account
  * may read, and it estimates with a wide margin.
  */
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, Semaphore } from "effect";
 import { bytesOf } from "../abi/codec/hex.ts";
 import { decodeParameters } from "../abi/codec/parameters.ts";
 import { string } from "../abi/types/elementary.ts";
@@ -54,6 +56,7 @@ import type * as Wire from "../rpc/shapes/bundler/UserOperation.ts";
 import type * as Simulate from "../rpc/shapes/execution/Simulate.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import * as Transport from "../transport/service.ts";
+import * as Batch from "./batch.ts";
 import * as MockProvider from "./MockProvider.ts";
 
 /** How the bundler sends. */
@@ -175,6 +178,8 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
   const chainId = yield* nodeChainId;
   const known = new Map<Hash.Hash, Known>();
   let waiting: ReadonlyArray<Known> = [];
+  // One at a time: what is on its way to the node is held by nobody yet.
+  const lock = yield* Semaphore.make(1);
 
   /** The account that sends the bundles, and that the operations pay. */
   const bundler = Effect.map(ask(accounts()), (all) => all.at(-1)!);
@@ -310,15 +315,23 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
     );
   });
 
+  /**
+   * Whether the bundler has an operation in hand: it waits for a bundle, or its transaction for a
+   * block. One whose transaction the node no longer knows is not held: the chain was set back.
+   */
+  const isHeld = Effect.fnUntraced(function* (one: Known) {
+    if (waiting.includes(one)) return true;
+    return one.transaction !== undefined && (yield* Batch.standing(one.transaction)) === "pending";
+  });
+
   const take = Effect.fnUntraced(function* (wire: Wire.Any, entryPoint: Address.Address) {
     const operation = yield* read(wire);
     const from = yield* bundler;
     const hash = yield* hashOf(wire, operation, entryPoint);
-    const same = waiting.find(
-      ({ operation: { sender, nonce } }) =>
-        sender === operation.sender && nonce === operation.nonce,
-    );
-    if (same !== undefined) {
+    for (const same of known.values()) {
+      const { sender, nonce } = same.operation;
+      if (sender !== operation.sender || nonce !== operation.nonce) continue;
+      if (!(yield* isHeld(same))) continue;
       return yield* Effect.fail(
         same.hash === hash
           ? refusal(-32602, "Already known")
@@ -339,7 +352,7 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
     if (manual) waiting = [...waiting, one];
     else yield* send([one], from);
     return hash;
-  });
+  }, Semaphore.withPermit(lock));
 
   /** Sends what is waiting, but for what cannot run any more: one whose nonce was used since. */
   const bundleNow = Effect.gen(function* () {
@@ -352,7 +365,7 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
       bundled = bundled.filter((_, index) => index !== refused.index);
     }
     return yield* send(bundled, from);
-  });
+  }).pipe(Semaphore.withPermit(lock));
 
   /** The receipt of the transaction an operation went in, once there is one. */
   const mined = (hash: Hash.Hash) =>
