@@ -186,6 +186,7 @@ describe("types of Tx.preview", () => {
     expectTypeOf<Given["gas"]>().toEqualTypeOf<readonly [bigint, bigint]>();
     expectTypeOf<Given["changes"]>().toEqualTypeOf<ReadonlyArray<Tx.Change>>();
     expectTypeOf<Given["unread"]>().toEqualTypeOf<ReadonlyArray<Tx.Unread>>();
+    expectTypeOf<Given["approvals"]>().toEqualTypeOf<ReadonlyArray<Tx.Approval>>();
     expectTypeOf<Effect.Error<typeof preview>>().toEqualTypeOf<Tx.Reverted<VaultError> | Failure>();
     expectTypeOf<Effect.Services<typeof preview>>().toEqualTypeOf<Transport.Transport>();
     // one call, and calls whose number is not known
@@ -215,6 +216,19 @@ describe("types of Tx.preview", () => {
     expectTypeOf<Token<ReturnType<typeof maybe>>>().toEqualTypeOf<
       Tx.Change.Token | Tx.Change.DescribedToken
     >();
+  });
+
+  it("gives approvals, described when they are asked for", () => {
+    type Approvals<P> =
+      P extends Effect.Effect<infer A extends Tx.Preview<any, any>, any, any>
+        ? A["approvals"][number]
+        : never;
+    const plain = Tx.preview(calls, { from: user });
+    expectTypeOf<Approvals<typeof plain>>().toEqualTypeOf<
+      Tx.Approval.Token | Tx.Approval.Nft | Tx.Approval.Nfts
+    >();
+    const described = Tx.preview(calls, { metadata: true });
+    expectTypeOf<Approvals<typeof described>>().toEqualTypeOf<Tx.Approval.Described>();
   });
 
   it("takes an account and tokens, and no method: one node method says it", () => {

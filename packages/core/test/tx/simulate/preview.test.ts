@@ -148,6 +148,10 @@ describe("Tx.preview: what a node answers", () => {
       balanceOf: Erc20.balanceOf.selector,
       ownerOf: Erc721.ownerOf.selector,
       balanceOfId: Erc1155.balanceOf.selector,
+      allowance: Erc20.allowance.selector,
+      getApproved: Erc721.getApproved.selector,
+      isApprovedForAll: Erc721.isApprovedForAll.selector,
+      approve: Erc20.approve.selector,
       symbol: Erc20.symbol.selector,
       decimals: Erc20.decimals.selector,
       Transfer: Erc20.Transfer.topic,
@@ -156,8 +160,12 @@ describe("Tx.preview: what a node answers", () => {
       TransferOfId: ofId.Transfer.topic,
       Deposit: weth.Deposit.topic,
       Withdrawal: weth.Withdrawal.topic,
+      Approval: Erc20.Approval.topic,
+      ApprovalForAll: Erc721.ApprovalForAll.topic,
     });
     assert.strictEqual(Erc721.Transfer.topic, known.Transfer);
+    assert.strictEqual(Erc721.Approval.topic, known.Approval);
+    assert.strictEqual(Erc1155.ApprovalForAll.topic, known.ApprovalForAll);
   });
 
   it.effect("asks twice at most: a token that comes up only the second time is unread", () =>
@@ -289,6 +297,52 @@ describe("Tx.preview: what a node answers", () => {
         { _tag: "Token", token: first, before: 1n, after: 3n, diff: 2n },
       ]);
       assert.deepStrictEqual(unread, []);
+    }),
+  );
+
+  it.effect("an approval nobody can read is said, with whom it is for", () =>
+    Effect.gen(function* () {
+      // ether, whose read is an address alone, and tokens
+      const held = (data: string) => data.length === 66 || data.startsWith(known.balanceOf);
+      const allReverts: Finds = ({ data }) => (data.length === 66 ? word(5n) : "reverts");
+      const approving = (topics: ReadonlyArray<string>) =>
+        node({
+          logs: () => [log(first, topics, topics.length === 4 ? "" : word(1n))],
+          finds: ({ data }) => (held(data) ? word(5n) : "reverts"),
+        }).provide(Tx.preview(pay, { from: alice }));
+      const token = yield* approving([known.Approval, word(alice), word(bob)]);
+      assert.deepStrictEqual(token.unread, [{ token: first, spender: bob }]);
+      const nft = yield* approving([known.Approval, word(alice), word(bob), word(7n)]);
+      assert.deepStrictEqual(nft.unread, [{ token: first, id: 7n, spender: bob }]);
+      const nfts = yield* approving([known.ApprovalForAll, word(alice), word(bob)]);
+      assert.deepStrictEqual(nfts.unread, [{ token: first, spender: bob }]);
+      assert.deepStrictEqual([...token.approvals, ...nft.approvals, ...nfts.approvals], []);
+      // an `approve` that logs nothing, of a contract that is no token
+      const { unread } = yield* node({
+        logs: () => [],
+        finds: allReverts,
+        call: { returnData: `0x${word(1n)}` },
+      }).provide(Tx.preview(Erc20(second).approve(bob, 1n), { from: alice }));
+      assert.deepStrictEqual(unread, []);
+    }),
+  );
+
+  it.effect("an approval for nobody, for the account itself or by somebody else is not one", () =>
+    Effect.gen(function* () {
+      const none = node({
+        logs: () => [
+          log(first, [known.Approval, word(alice), word(0n)]),
+          log(first, [known.Approval, word(alice), word(0n), word(7n)], ""),
+          log(first, [known.Approval, word(alice), word(alice)]),
+          log(first, [known.Approval, word(bob), word(alice)]),
+          // an amount that is the digits of the account
+          log(first, [known.Approval, word(bob), word(second)], word(alice)),
+          log(first, [known.ApprovalForAll, word(bob), word(alice)]),
+        ],
+        finds: still,
+      });
+      const { approvals, unread } = yield* none.provide(Tx.preview(pay, { from: alice }));
+      assert.deepStrictEqual([approvals, unread, none.requests.length], [[], [], 1]);
     }),
   );
 

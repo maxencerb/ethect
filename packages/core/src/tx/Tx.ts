@@ -360,11 +360,56 @@ export declare namespace Change {
 }
 
 /**
- * What may have changed and could not be read: a balance of `token`, or of its `id`.
+ * What somebody else may take from the account once the calls are done, and could not before.
+ * What the calls use up or take back themselves is no approval.
+ */
+export type Approval = Approval.Token | Approval.Nft | Approval.Nfts;
+export declare namespace Approval {
+  /** `spender` may take up to `amount` of an ERC-20 token, in its smallest unit. */
+  interface Token {
+    readonly _tag: "Token";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+    readonly amount: bigint;
+  }
+  /** `spender` may take one id of an ERC-721. */
+  interface Nft {
+    readonly _tag: "Nft";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+    readonly id: bigint;
+  }
+  /** `spender` may take every NFT of a contract, those that come later too: an ERC-721 or an ERC-1155. */
+  interface Nfts {
+    readonly _tag: "Nfts";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+  }
+  /** Of a token, with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedToken extends Token {
+    readonly symbol: string | undefined;
+    readonly decimals: number | undefined;
+  }
+  /** Of one NFT, with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedNft extends Nft {
+    readonly symbol: string | undefined;
+  }
+  /** Of every NFT, with what the contract says of itself: `undefined` when it does not say. */
+  interface DescribedNfts extends Nfts {
+    readonly symbol: string | undefined;
+  }
+  /** An approval read with `metadata: true`. */
+  type Described = DescribedToken | DescribedNft | DescribedNfts;
+}
+
+/**
+ * What may have changed and could not be read: a balance of `token`, or of its `id`. With a
+ * `spender`, what it may take of them.
  */
 export interface Unread {
   readonly token: Address.Address;
   readonly id?: bigint;
+  readonly spender?: Address.Address;
 }
 
 /** What previewed calls did: what each returned, its gas, and what they changed for an account. */
@@ -374,6 +419,8 @@ export interface Preview<
 > extends Simulation<C, never> {
   /** What the account holds more or less of: ether first. What did not change is not in it. */
   readonly changes: ReadonlyArray<Metadata extends true ? Change.Described : Change>;
-  /** What the calls lead to and nobody could read. Say it: the list above is not complete. */
+  /** What somebody else may take from the account, and could not before the calls. */
+  readonly approvals: ReadonlyArray<Metadata extends true ? Approval.Described : Approval>;
+  /** What the calls lead to and nobody could read. Say it: the two lists above are not complete. */
   readonly unread: ReadonlyArray<Unread>;
 }

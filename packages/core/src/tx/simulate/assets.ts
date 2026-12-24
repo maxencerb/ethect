@@ -1,21 +1,24 @@
 /**
- * What an account holds: named by the logs of the calls, read before them and after them, and
- * told apart into what changed and what nobody could read.
+ * What an account holds and what it allows: named by the logs of the calls, read before them and
+ * after them, and told apart into what changed, what was allowed and what nobody could read.
  *
  * | A log | What is read |
  * | --- | --- |
  * | `Transfer`, `Deposit` and `Withdrawal` of WETH9 | `balanceOf(account)` |
  * | `Transfer` of an ERC-721 | `ownerOf(id)`, and `balanceOf(account)`, which counts them |
  * | `TransferSingle`, `TransferBatch`, `Transfer` of an ERC-6909 | `balanceOf(account, id)` |
+ * | `Approval` | `allowance(account, spender)`, or `getApproved(id)` |
+ * | `ApprovalForAll` | `isApprovedForAll(account, operator)` |
  */
 import { Result } from "effect";
 import { ether } from "../../contract/Ev.ts";
 import { decodeOutput } from "../../contract/internal/function.ts";
+import type { Encoded } from "../../call/Call.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import { symbol } from "../../standards/Erc20.ts";
-import type { Change, Unread } from "../Tx.ts";
+import type { Approval, Change, Unread } from "../Tx.ts";
 import type { Packed, Unpacked } from "./pack.ts";
 
 /**
@@ -26,6 +29,10 @@ export const known = {
   balanceOf: "0x70a08231",
   ownerOf: "0x6352211e",
   balanceOfId: "0x00fdd58e",
+  allowance: "0xdd62ed3e",
+  getApproved: "0x081812fc",
+  isApprovedForAll: "0xe985e9c5",
+  approve: "0x095ea7b3",
   symbol: "0x95d89b41",
   decimals: "0x313ce567",
   Transfer: "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
@@ -36,6 +43,8 @@ export const known = {
   /** `Deposit(address,uint256)` and `Withdrawal(address,uint256)`, of WETH9: it has no `Transfer` there. */
   Deposit: "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c",
   Withdrawal: "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65",
+  Approval: "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+  ApprovalForAll: "0x17307eab39ab6107e8899845ad3d59bd9653f200f220920489ca2b5937696c31",
 } as const;
 
 /** The most gas one read may use: a contract that burns what it is given leaves gas for some more. */
@@ -44,13 +53,14 @@ const MOST = 1_000_000n;
 const LITTLE = 100_000n;
 
 /**
- * One thing to read: what the account has of a token, or of one id. `id` is a word, as the logs
- * have it, and empty where there is none.
+ * One thing to read: what the account has of a token, or of one id, and what it lets a spender
+ * take. `id` and `spender` are words, as the logs have them, and empty where there is none.
  */
 export interface Item {
-  readonly kind: "erc20" | "erc721" | "ids";
+  readonly kind: "erc20" | "erc721" | "ids" | "allowance" | "approved" | "operator";
   readonly token: Address.Address;
   readonly id: string;
+  readonly spender: string;
   /** Read in case it is one: nothing is said when there is nothing to read. */
   readonly maybe?: true;
 }
@@ -62,23 +72,29 @@ export type Items = ReadonlyMap<string, Item>;
 export const items = (list: Iterable<Item>): Items => {
   const each = new Map<string, Item>();
   for (const item of list) {
-    const key = item.kind + item.token + item.id;
+    const key = item.kind + item.token + item.id + item.spender;
     if (!item.maybe || !each.has(key)) each.set(key, item);
   }
   return each;
 };
 
-export const item = (kind: Item["kind"], token: Address.Address, id: string = ""): Item => ({
-  kind,
-  token,
-  id,
-});
+export const item = (
+  kind: Item["kind"],
+  token: Address.Address,
+  id: string = "",
+  spender: string = "",
+): Item => ({ kind, token, id, spender });
 
 /** The balance of what may be a token: the target of a call, and the count of a contract's NFTs. */
 export const perhaps = (token: Address.Address): Item => ({ ...item("erc20", token), maybe: true });
 
 /** An address as one word, without its `0x`. */
 export const wordOf = (address: Address.Address): string => address.slice(2).padStart(64, "0");
+const addressOf = (word: string) => `0x${word.slice(24)}` as Address.Address;
+
+/** Whether an approval is one: the account itself and the zero address take nothing. */
+const isOther = (account: string, spender: string | undefined): spender is string =>
+  spender !== undefined && spender !== account && spender !== "0".repeat(64);
 
 /** The ids of a `TransferBatch`: the first of its two arrays. One that is empty when they cannot be read. */
 const idsOf = (words: ReadonlyArray<string>): ReadonlyArray<string> => {
@@ -89,8 +105,8 @@ const idsOf = (words: ReadonlyArray<string>): ReadonlyArray<string> => {
 };
 
 /**
- * What a log says may have changed for an account. An id that is a topic makes a `Transfer`
- * one of ERC-721. The others are read as ERC-20's, also when no field is a topic, as in
+ * What a log says may have changed for an account. An id that is a topic makes a `Transfer` or an
+ * `Approval` one of ERC-721. The others are read as ERC-20's, also when no field is a topic, as in
  * old tokens. The logs of ether (EIP-7708) name nothing: ether is always read.
  */
 export const namedBy =
@@ -100,6 +116,9 @@ export const namedBy =
     // the fields in their order, where those that are topics come first
     const fields = [...topics.slice(1).map((topic) => topic.slice(2)), ...words];
     if (token === ether || !fields.includes(account)) return [];
+    const [owner, spender] = fields;
+    const allowed = (kind: Item["kind"], id?: string) =>
+      owner === account && isOther(account, spender) ? [item(kind, token, id, spender)] : [];
     const isNft = topics.length === 4;
     switch (topics[0]) {
       case known.Transfer:
@@ -113,19 +132,39 @@ export const namedBy =
         return [item("ids", token, topics[3]?.slice(2))];
       case known.TransferBatch:
         return idsOf(words).map((id) => item("ids", token, id));
+      case known.Approval:
+        return isNft ? allowed("approved", fields[2]) : allowed("allowance");
+      case known.ApprovalForAll:
+        return allowed("operator");
       default:
         return [];
     }
   };
 
+/** What an `approve` allows, before any log says so: an approval alone then takes one request. */
+export const allowedBy =
+  (account: string) =>
+  ({ to, data }: Encoded): ReadonlyArray<Item> => {
+    const spender = data.slice(10, 74);
+    return to &&
+      data.startsWith(known.approve) &&
+      spender.length === 64 &&
+      isOther(account, spender)
+      ? [{ ...item("allowance", to, "", spender), maybe: true }]
+      : [];
+  };
+
 /** The call that reads an item. */
 export const readOf =
   (account: string) =>
-  ({ kind, token, id }: Item): Packed => {
+  ({ kind, token, id, spender }: Item): Packed => {
     const data: Record<Item["kind"], Hex.Hex> = {
       erc20: `${known.balanceOf}${account}`,
       erc721: `${known.ownerOf}${id}`,
       ids: `${known.balanceOfId}${account}${id}`,
+      allowance: `${known.allowance}${account}${spender}`,
+      approved: `${known.getApproved}${id}`,
+      operator: `${known.isApprovedForAll}${account}${spender}`,
     };
     return { to: token, data: data[kind], value: MOST };
   };
@@ -162,16 +201,16 @@ export const describedBy = (name: Unpacked, scale: Unpacked) => {
  * its gas may have an owner: it is not known.
  */
 export const amountIn = (
-  { kind, id }: Item,
+  { kind, id, spender }: Item,
   { success, data, gasUsed }: Unpacked,
   account: string,
 ): bigint | null | undefined => {
-  const one = kind === "erc721";
+  const one = kind === "erc721" || kind === "approved";
   if (kind === "ids" && id === "") return undefined;
   if (success ? data === "0x" : one && gasUsed < MOST / 2n) return null;
   if (!success || Hex.size(data) < 32) return undefined;
   const word = data.slice(2, 66);
-  return one ? BigInt(word === account) : BigInt(`0x${word}`);
+  return one ? BigInt(word === (kind === "erc721" ? account : spender)) : BigInt(`0x${word}`);
 };
 
 /** An item, with what was read of it before the calls and after them. */
@@ -190,17 +229,19 @@ const movedIn = ({ before, after }: Reading) =>
     : moved(before ?? 0n, after ?? 0n);
 
 /** An item that could not be read, as a program is told of it. */
-export const unreadOf = ({ token, id }: Item): Unread => ({
+export const unreadOf = ({ token, id, spender }: Item): Unread => ({
   token,
   ...(id && { id: BigInt(`0x${id}`) }),
+  ...(spender && { spender: addressOf(spender) }),
 });
 
-/** What the readings say: what changed, and what is not known. */
+/** What the readings say: what changed, what somebody else may take and could not before, and the rest. */
 export const tell = (
   readings: ReadonlyArray<Reading>,
   described: ReadonlyMap<Address.Address, ReturnType<typeof describedBy>>,
 ) => {
   const changes: Array<Change> = [];
+  const approvals: Array<Approval> = [];
   const unread: Array<Unread> = [];
   // the balance of a contract of NFTs counts them: how far each contract's ids move it
   const counted = new Set<Address.Address>();
@@ -229,12 +270,22 @@ export const tell = (
     const name = described.has(token) && { symbol };
     const scale = described.has(token) && { decimals };
     const id = item.id && BigInt(`0x${item.id}`);
-    if (amounts.diff !== 0n) {
+    if (item.spender !== "") {
+      if (amounts.diff <= 0n) continue;
+      const right = { token, spender: addressOf(item.spender) };
+      approvals.push(
+        kind === "allowance"
+          ? { _tag: "Token", ...right, amount: amounts.after, ...name, ...scale }
+          : id !== ""
+            ? { _tag: "Nft", ...right, id, ...name }
+            : { _tag: "Nfts", ...right, ...name },
+      );
+    } else if (amounts.diff !== 0n) {
       if (id !== "") changes.push({ _tag: "Nft", token, id, ...amounts, ...name });
       else if (amounts.diff !== sums.get(token)) {
         changes.push({ _tag: "Token", token, ...amounts, ...name, ...scale });
       }
     }
   }
-  return { changes, unread };
+  return { changes, approvals, unread };
 };

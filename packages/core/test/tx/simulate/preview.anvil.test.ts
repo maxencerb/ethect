@@ -106,6 +106,7 @@ anvil("Tx.preview", (it) => {
       const preview = yield* counted(Tx.preview(calls, { from: alice }));
       assert.deepStrictEqual(preview.changes, [token(asset, 1_000n, 900n), token(vault, 0n, 100n)]);
       assert.deepStrictEqual(preview.unread, []);
+      assert.deepStrictEqual(preview.approvals, []);
       assert.deepStrictEqual(preview.results, [true, 100n]);
       // both are the target of a call: they were read at once
       assert.deepStrictEqual(preview.asked, ONCE);
@@ -361,6 +362,7 @@ anvil("Tx.preview", (it) => {
         results: [],
         gas: [],
         changes: [],
+        approvals: [],
         unread: [],
         asked: [],
       });

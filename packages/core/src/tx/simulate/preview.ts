@@ -1,5 +1,6 @@
 /**
- * `Tx.preview`: what calls change for an account, read before them and after them in one block.
+ * `Tx.preview`: what calls change for an account, and what they let others take, read before them
+ * and after them in one block.
  *
  * ```text
  * eth_simulateV1, one block     read, the calls, read
@@ -29,12 +30,12 @@ import { settle, simulatedOf, withoutCode } from "./simulate.ts";
 import * as SimulateV1 from "./simulateV1.ts";
 
 // Declared in the file of their module, `Tx`.
-export type { Change, Preview, PreviewOptions, Unread } from "../Tx.ts";
+export type { Approval, Change, Preview, PreviewOptions, Unread } from "../Tx.ts";
 
 /** Where the reader is placed: an address nobody has. */
 const READER = "0x7265616465720000000000000000000000000001" as Address.Address;
 
-const nothing = { changes: [], unread: [] };
+const nothing = { changes: [], approvals: [], unread: [] };
 
 const refused = (why: string) => Effect.fail(new NotServed({ why, lasting: false }));
 
@@ -105,11 +106,12 @@ const look = Effect.fnUntraced(function* (
     }),
   );
   const ether = Assets.moved(BigInt(before[0]!.data), BigInt(after[0]!.data));
-  const { changes, unread } = Assets.tell(readings, described);
+  const { changes, approvals, unread } = Assets.tell(readings, described);
   return {
     outcomes,
     gas,
     changes: ether.diff === 0n ? changes : [{ _tag: "Ether" as const, ...ether }, ...changes],
+    approvals,
     unread,
     found,
   };
@@ -123,7 +125,11 @@ const measure = Effect.fnUntraced(function* (
   metadata: boolean,
 ) {
   const targets = simulated.calls.flatMap(({ to }) => (to ? [Assets.perhaps(to)] : []));
-  const wanted = Assets.items([...named.map((token) => Assets.item("erc20", token)), ...targets]);
+  const wanted = Assets.items([
+    ...named.map((token) => Assets.item("erc20", token)),
+    ...targets,
+    ...simulated.calls.flatMap(Assets.allowedBy(account)),
+  ]);
   const seen = yield* look(simulated, account, wanted, metadata);
   if ([...seen.found.keys()].every((key) => wanted.has(key))) return seen;
   const all = Assets.items([...wanted.values(), ...seen.found.values()]);
@@ -135,12 +141,14 @@ const measure = Effect.fnUntraced(function* (
 
 /**
  * Runs the calls as `Tx.simulate` does, and says what they change for an account: its ether, its
- * tokens and its NFTs, each read before the calls and after them. Sends nothing, needs no signer.
+ * tokens and its NFTs, each read before the calls and after them, and what somebody else may take
+ * from it from then on. Sends nothing, needs no signer.
  *
  * The tokens are found in the events of the calls, in their targets and in `tokens`. The account
  * is the sender, unless `account` says another. What is piped around holds as for `Tx.simulate`.
  *
- * An empty list does not say the calls are safe: `unread` has what could not be read.
+ * An empty list does not say the calls are safe: `unread` has what could not be read, and a
+ * permission given by a signature, or in a contract that is no token, is in no list.
  *
  * ```text
  * service   Transport
@@ -181,7 +189,7 @@ export const preview: <
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
   const simulated = yield* simulatedOf(list, options);
   if (list.length === 0) return { results: [], gas: [], ...nothing };
-  const { outcomes, gas, changes, unread } = yield* measure(
+  const { outcomes, gas, changes, approvals, unread } = yield* measure(
     simulated,
     Assets.wordOf(options?.account ?? simulated.from),
     options?.tokens ?? [],
@@ -197,5 +205,5 @@ export const preview: <
     ),
   );
   const missing = yield* withoutCode(list, outcomes, simulated, "simulateV1", undefined);
-  return { results: yield* settle(list, outcomes, missing), gas, changes, unread };
+  return { results: yield* settle(list, outcomes, missing), gas, changes, approvals, unread };
 });
