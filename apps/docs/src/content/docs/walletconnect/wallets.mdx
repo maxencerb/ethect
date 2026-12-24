@@ -44,7 +44,7 @@ It takes the [options of `connect`](/walletconnect/connect/#parameters).
 | --- | --- |
 | `Connection.connect` | The last session, if there is one. Else a code, and the wallet that scans it. |
 | `Connection.reconnect` | The last session, with no code. With none, the state is `disconnected`. |
-| `Connection.disconnect` | Every session ends, and their wallets are told. |
+| `Connection.disconnect` | The code is closed, if one is shown. Every session ends, and their wallets are told. |
 | Two clicks | One code: both wait for the same wallet. |
 
 A failure is a [`SignerError`](/guides/errors/), whose message is the one of WalletConnect or of the
@@ -75,7 +75,9 @@ const watch = WalletConnect.pairing.pipe(
 | `uri` | `string` | The text of the code. |
 | `cancel` | `Effect<void>` | Closes it: `Connection.connect` fails with `SignerRejected`. |
 
-Run `cancel` when your dialog closes. Else the click still waits, for five minutes at most.
+- **Run `cancel` when your dialog closes.** Else the click still waits, for five minutes at most.
+- **Run it too when the user picks another wallet** while the code is on screen. WalletConnect is not
+  told of that click, and the code stays.
 
 ## link
 
@@ -106,6 +108,10 @@ WalletConnect.link("example-wallet://", "wc:…"); // "example-wallet://wc?uri=w
   </Phase>
   <Phase when="`eth_accounts`">
     <Request to="program">the accounts of the last session, or none. Nothing is shown</Request>
+  </Phase>
+  <Phase when="`disconnect`">
+    <Request to="program">forgets the code that is shown, if there is one: `eth_requestAccounts` fails with 4001</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, for each session</Request>
   </Phase>
   <Phase when="anything else">
     <Request to="wallet" method="wc_sessionRequest">what [the session](/walletconnect/session/#what-it-answers) does with it</Request>
