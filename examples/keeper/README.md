@@ -16,13 +16,21 @@ market and six borrowers, and a price of ether that falls, then climbs back.
 | File                               | Shows                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------- |
 | [`src/Keeper.ts`](src/Keeper.ts)   | the loop: the price, the market and every borrower read at one block, what is started |
-| [`src/deliver.ts`](src/deliver.ts) | a transaction from the send to its end: wait, send again with more fees, cancel       |
-| [`src/State.ts`](src/State.ts)     | a file with what is in flight, that the next start picks up, and the gas budget       |
+| [`src/deliver.ts`](src/deliver.ts) | a transaction from its note to its end: sign, save, send, send again, cancel          |
+| [`src/State.ts`](src/State.ts)     | the notes and the gas budget, in one file                                             |
 | [`src/fees.ts`](src/fees.ts)       | what is paid for gas, and the most                                                    |
 | [`src/health.ts`](src/health.ts)   | when a position can be liquidated, and what that brings                               |
 | [`src/Alerts.ts`](src/Alerts.ts)   | the log and the webhook, with no secret in either                                     |
 
-Several liquidations are on their way at once. A stop waits for them.
+**It pays once.** Before a transaction leaves, a note of it is on the disk: its nonce, its signed bytes,
+every hash that nonce ever had, what it repays and the most it can cost. What is sent again keeps its
+nonce, so one of them is mined at most.
+
+- **An answer is lost**: the same bytes are sent again.
+- **It waits for too long**: it is signed again with more fees, or cancelled when it would revert.
+- **The program stops**, in any way: the next start sends what the notes say, and waits for the end of
+  each before anything new.
+- **A note cannot be written**, or the gas budget has no room for it: nothing is sent, and you are told.
 
 ## What it leaves out
 
@@ -39,10 +47,16 @@ Read this before you run it with real money.
 
 ## On mainnet
 
+Write the settings in `.env`, which git ignores: a key on the command line stays in the history of the
+shell.
+
 ```sh
-RPC_URL=https://… PRIVATE_KEY=0x… MARKET_ID=0x… FROM_BLOCK=… \
-MAX_FEE_GWEI=50 GAS_ETHER_PER_DAY=0.1 MIN_PROFIT=20000000 node src/main.ts
+vp run @ethect/core#build
+node --env-file=.env src/main.ts
 ```
+
+It ends by itself only when something is wrong that it cannot try again, with a code that is not 0.
+Let a supervisor start it again (systemd, a container, pm2).
 
 | Variable                  |                                                                             |
 | ------------------------- | --------------------------------------------------------------------------- |
@@ -55,7 +69,7 @@ MAX_FEE_GWEI=50 GAS_ETHER_PER_DAY=0.1 MIN_PROFIT=20000000 node src/main.ts
 | `GAS_ETHER_PER_DAY`       | what it may spend on gas in a day, UTC                                      |
 | `MIN_PROFIT`              | in the smallest unit of the loan token: `20000000` is 20 USDC               |
 | `WEBHOOK_URL`             | where alerts are posted, as `{ "text": … }`. Without it they are in the log |
-| `STATE_FILE`              | what is in flight and what was spent, `data/state.json` by default          |
+| `STATE_FILE`              | the notes and what was spent, `data/state.json` by default. Keep it         |
 
 ## Tests
 

@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { BigDecimal, Effect, Layer, Random, Redacted, Schedule } from "effect";
+import { BigDecimal, Effect, Random, Redacted, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -63,22 +63,26 @@ const Dev = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return Keeper.layer({
+  yield* Keeper.run({
     market: world.market,
     minProfit: usd(1),
-    delivery: { maxFeePerGas: 100n * 10n ** 9n, tip: 10n ** 9n, patience: "10 seconds" },
-    stopWithin: "10 seconds",
+    delivery: {
+      maxFeePerGas: 100n * 10n ** 9n,
+      tip: 10n ** 9n,
+      patience: "10 seconds",
+      stopWithin: "10 seconds",
+    },
   }).pipe(
-    Layer.provide([
+    Effect.provide([
       Alerts.layer(undefined),
       State.layer(`${folder}/state.json`, 10n ** 18n),
-      Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 8 }) }),
+      Signer.privateKey(key),
     ]),
   );
 }).pipe(
-  Layer.unwrap,
-  Layer.provide(Local.chain(anvil, { node })),
-  Layer.provide([NodeServices.layer, FetchHttpClient.layer]),
+  Effect.scoped,
+  Effect.provide(Local.chain(anvil, { node })),
+  Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
 );
 
-NodeRuntime.runMain(Layer.launch(Dev));
+NodeRuntime.runMain(Dev);

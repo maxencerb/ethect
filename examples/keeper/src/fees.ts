@@ -1,5 +1,3 @@
-import type { Tx } from "@ethect/core";
-
 export interface FeePolicy {
   /** The most paid for one unit of gas, tip included, in wei. */
   readonly maxFeePerGas: bigint;
@@ -7,7 +5,7 @@ export interface FeePolicy {
   readonly tip: bigint;
 }
 
-type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint };
+export type Fees = { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint };
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
@@ -21,10 +19,10 @@ export const feesFor = (baseFee: bigint, { maxFeePerGas, tip }: FeePolicy): Fees
 const raised = (fee: bigint) => (fee * 5n) / 4n + 1n;
 
 /** What takes the place of a transaction that is stuck. Nothing when that is more than we pay. */
-export const raise = (sent: Tx.Fields, { maxFeePerGas }: FeePolicy): Fees | undefined => {
+export const raise = (sent: Fees, { maxFeePerGas }: FeePolicy): Fees | undefined => {
   const next = {
-    maxFeePerGas: raised(sent.maxFeePerGas ?? 0n),
-    maxPriorityFeePerGas: raised(sent.maxPriorityFeePerGas ?? 0n),
+    maxFeePerGas: raised(sent.maxFeePerGas),
+    maxPriorityFeePerGas: raised(sent.maxPriorityFeePerGas),
   };
   return next.maxFeePerGas > maxFeePerGas ? undefined : next;
 };

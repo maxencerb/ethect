@@ -31,19 +31,18 @@ const Main = Effect.gen(function* () {
   const minProfit = yield* Config.schema(Schema.BigIntFromString, "MIN_PROFIT");
   const file = yield* Config.String("STATE_FILE").pipe(Config.withDefault("data/state.json"));
 
-  return Keeper.layer({
+  yield* Keeper.run({
     market,
     minProfit,
-    delivery: { maxFeePerGas, tip, patience: "36 seconds" },
-    stopWithin: "1 minute",
+    delivery: { maxFeePerGas, tip, patience: "36 seconds", stopWithin: "1 minute" },
   }).pipe(
-    Layer.provide([
+    Effect.provide([
       Alerts.layer(Option.getOrUndefined(webhook)),
       State.layer(file, gasPerDay),
-      Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 8 }) }),
+      Signer.privateKey(key).pipe(Layer.provideMerge(Transport.layer(node(mainnet, url)))),
     ]),
-    Layer.provide(Transport.layer(node(mainnet, url))),
   );
-}).pipe(Layer.unwrap, Layer.provide([NodeServices.layer, FetchHttpClient.layer]));
+}).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer]));
 
-NodeRuntime.runMain(Layer.launch(Main));
+// It ends only with an error or a bug, and with a code that is not 0: let something start it again.
+NodeRuntime.runMain(Main);
