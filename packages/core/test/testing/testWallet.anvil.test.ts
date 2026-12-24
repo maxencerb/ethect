@@ -231,19 +231,52 @@ anvil("TestWallet: signing and sending", (it) => {
       assert.strictEqual(yield* Eth.blockNumber().pipe(through(wallet)), 2n);
       assert.strictEqual(yield* Eth.getBalance(alice, "latest").pipe(through(wallet)), 10n ** 22n);
       // the node's refusal comes back as it gave it
-      assert.strictEqual(
-        yield* refusal(Wallet.showCallsStatus("0x1")).pipe(through(wallet)),
-        -32601,
-      );
+      const unknown = Transport.Transport.use((node) => node.request("eth_unknown", []));
+      assert.strictEqual(yield* refusal(unknown).pipe(through(wallet)), -32601);
+      // a method of wallets is not for a node to answer
+      assert.strictEqual(yield* refusal(Wallet.showCallsStatus("0x1")).pipe(through(wallet)), 4200);
       // it pushes nothing, and says so: a subscription is not left to a node it could not hear
       const heads = Stream.runHead(Eth.subscribe.newHeads());
       assert.strictEqual(yield* refusal(heads).pipe(through(wallet)), 4200);
       assert.deepStrictEqual(yield* wallet.requests, [
         { method: "eth_blockNumber", params: [] },
         { method: "eth_getBalance", params: [Address.checksum(alice), "latest"] },
+        { method: "eth_unknown", params: [] },
         { method: "wallet_showCallsStatus", params: ["0x1"] },
         { method: "eth_subscribe", params: ["newHeads"] },
       ]);
+    }),
+  );
+});
+
+anvil("TestWallet: permissions", (it) => {
+  it.effect("lets the app read its accounts until it gives the permission back", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const { prompts, approve } = user();
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+      const told: Array<unknown> = [];
+      wallet.provider.on("accountsChanged", (accounts: unknown) => told.push(accounts));
+      const permission = [{ parentCapability: "eth_accounts" }];
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Wallet.getPermissions(), permission);
+        yield* Wallet.revokePermissions({ eth_accounts: {} });
+        assert.deepStrictEqual(told, [[]]);
+        assert.deepStrictEqual(yield* Wallet.getPermissions(), []);
+        assert.deepStrictEqual(yield* Wallet.accounts(), []);
+        assert.strictEqual(yield* refusal(Wallet.personalSign("0x01", alice)), 4100);
+        // an app that may not read the accounts is not told of another one
+        yield* wallet.setAccounts([bob]);
+        assert.deepStrictEqual(told, [[]]);
+        assert.deepStrictEqual(prompts, []);
+
+        assert.deepStrictEqual(yield* Wallet.requestPermissions({ eth_accounts: {} }), permission);
+        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
+        yield* Wallet.revokePermissions({ eth_accounts: {} });
+        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [bob]);
+        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
+        assert.deepStrictEqual(prompts, ["wallet_requestPermissions", "eth_requestAccounts"]);
+      }).pipe(through(wallet));
     }),
   );
 });

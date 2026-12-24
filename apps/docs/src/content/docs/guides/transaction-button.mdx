@@ -179,7 +179,8 @@ submits the first row that is not done, then waits for its block.
 
 A revert reads as a sentence when its error is declared:
 `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
-what the wallet's own code reverted with, which may be raw data.
+what the wallet's own code reverted with: the same error for most, raw data for a wallet that
+wraps it, and nothing for one that gives no receipt.
 
 `Calls` types every call alike, so in `settled` the reason is typed `unknown`: a row shows only
 its `message`. `Err.of(calls)` still decodes it when the program runs. To match on the reason,

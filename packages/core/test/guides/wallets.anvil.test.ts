@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { recoverMessageAddress } from "viem";
-import { type Address, Connection, Eip1193, Hex, Wallets } from "../../src/index.ts";
+import { type Address, Connection, Eip1193, Hex, Transport, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -219,8 +219,8 @@ anvil("guide: talk to a wallet directly", (it) => {
         const before = yield* asked(wallet);
         assert.strictEqual((yield* Connection.get).status, "connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
-        // The wallet gets the request. This one passes it to its node, which does not know it.
-        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "MethodNotFound");
+        // The wallet gets the request. This one does not have the method.
+        assert.strictEqual(yield* reasonOf(addUsdc(bob)), "UnsupportedMethod");
         const last = (yield* wallet.requests).at(-1);
         assert.strictEqual(last?.method, "wallet_watchAsset");
         // Its params go by name, with the address as the wire has it: checksummed.
@@ -252,7 +252,7 @@ anvil("guide: talk to a wallet directly", (it) => {
           reasonOf(Wallet.personalSign(message, bob)).pipe(over), // 4100
           reasonOf(Eth.subscribe.newHeads().pipe(Stream.runDrain)).pipe(over), // 4200
           reasonOf(Wallet.switchEthereumChain({ chainId: 10 })).pipe(over), // 4902
-          reasonOf(Wallet.getPermissions()).pipe(over), // -32601, from the node behind the wallet
+          reasonOf(Transport.Transport.use((node) => node.request("eth_unknown", []))).pipe(over), // -32601, from the node behind the wallet
         ]),
         [
           "UserRejectedRequest",

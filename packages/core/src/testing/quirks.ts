@@ -72,6 +72,33 @@ const unknownChain = (wallet: Wallet, params: unknown) =>
     return (yield* wallet.known).includes(Number(chainId)) ? undefined : chainId;
   });
 
+/**
+ * The chains the app gave the wallet, and the handler that keeps them: it knows no more of them
+ * than their node, where it batches on the chains it came with.
+ */
+const givenChains = (wallet: Wallet) => {
+  const given = new Set<number>();
+  const add: MockProvider.Handler = {
+    method: "wallet_addEthereumChain",
+    respond: (params) =>
+      Effect.gen(function* () {
+        const chainId = yield* unknownChain(wallet, params);
+        const answer = yield* wallet.standard("wallet_addEthereumChain", params);
+        if (chainId !== undefined) given.add(Number(chainId));
+        return answer;
+      }),
+  };
+  return { given, add };
+};
+
+/** A user who refuses the upgrade of their account refuses the request: 4001, and not 5750. */
+const refusedUpgrade = <A>(sending: Effect.Effect<A, unknown>): Effect.Effect<A, unknown> =>
+  Effect.catchIf(
+    sending,
+    (error) => (error as Partial<Failure>).code === 5750,
+    () => refusal(4001, "User rejected the request."),
+  );
+
 /** The three methods of EIP-5792, each refused with `code`. */
 const without = (code: number, message: (method: string) => string) =>
   ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
@@ -83,50 +110,53 @@ const without = (code: number, message: (method: string) => string) =>
 
 /**
  * Ambire (ProviderController.ts): capabilities of the account keyed by its
- * checksummed address, for every chain; a batch whose id is that of the
- * transaction it sent; a status looked up under the chain and the account the
- * app is on now.
+ * checksummed address, for every chain; a batch on the chain it names, whose id
+ * is that of the transaction it sent; a status looked up under the chain and the
+ * account the app is on now; a permission it names once the app asked for one.
  */
 const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   /** What its activity keeps of a batch, by the hash of its transaction. */
   const ops = new Map<string, { readonly from: Address.Address; readonly chainId: number }>();
   /** Its answer when it finds nothing: the same for every id it cannot read. */
   const invalid = refusal(-32602, "invalid identifier passed");
+  const { given, add } = givenChains(wallet);
+  /** Connecting gives the app its accounts, and no permission it can read. */
+  let asked = false;
 
   return [
     {
       method: "wallet_getCapabilities",
       respond: (params) =>
         Effect.gen(function* () {
-          const asked = first(params);
-          if (typeof asked !== "string") {
+          const address = first(params);
+          if (typeof address !== "string") {
             return yield* refusal(-32602, "params is required but got []");
           }
           // The access check reads any case.
-          const account = held(wallet, asked);
+          const account = held(wallet, address);
           if (account === undefined) {
             return yield* refusal(
               4100,
               "The requested account and/or method has not been authorized by the user.",
             );
           }
-          // The state of the account is kept under its checksummed address, and read by string.
-          if (asked !== Address.checksum(account)) {
-            return yield* refusal(-32602, `account with address ${asked} does not exist`);
-          }
-          const status = wallet.statusOf(account);
+          // The state of the account is kept under its checksummed address, and read by string:
+          // under another case there is none, and nothing is supported.
+          const state = address === Address.checksum(account);
           // Every chain it knows, whatever was asked.
           return Object.fromEntries(
-            (yield* wallet.known).map((chainId) => [
-              hex(chainId),
-              {
-                atomicBatch: { supported: true },
+            (yield* wallet.known).map((chainId) => {
+              const status =
+                state && !given.has(chainId) ? wallet.statusOf(account) : "unsupported";
+              const capabilities = {
+                atomicBatch: { supported: state },
                 auxiliaryFunds: { supported: status !== "unsupported" },
                 // a chain of a test has no bundler
                 paymasterService: { supported: false },
                 atomic: { status },
-              },
-            ]),
+              };
+              return [hex(chainId), capabilities];
+            }),
           );
         }),
     },
@@ -134,7 +164,8 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
       method: "wallet_sendCalls",
       respond: (params) =>
         Effect.gen(function* () {
-          const { id: _, ...request } = sendCallsOf(params);
+          // The app's id is not read, and neither is a capability it does not have.
+          const { id: _, capabilities: __, ...request } = sendCallsOf(params);
           // No `from` is no account: its account lookup reads "undefined".
           const from = held(wallet, request["from"]);
           if (from === undefined) {
@@ -143,10 +174,20 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
               "This app asked to send a transaction from an account that isn't in your wallet.",
             );
           }
-          // Its id is that of the transaction it sent: the app's own is not read.
-          const sent = yield* wallet.standard("wallet_sendCalls", [request]);
+          // A batch runs on the chain it names, whichever the app is on.
+          const chainId = Number(request["chainId"]);
+          if (!(yield* wallet.known).includes(chainId)) {
+            return yield* refusal(4901, "Transaction failed - unknown network");
+          }
+          const calls = (request["calls"] as ReadonlyArray<object>).map((call) => ({
+            ...call,
+            capabilities: undefined,
+          }));
+          const sent = yield* wallet.standard("wallet_sendCalls", [
+            { ...request, calls, chainId: hex(yield* wallet.chain) },
+          ]);
           const hash = (sent as { readonly id: string }).id;
-          ops.set(hash, { from, chainId: Number(request["chainId"]) });
+          ops.set(hash, { from, chainId });
           return { id: `Transaction:${hash}` };
         }),
     },
@@ -197,62 +238,122 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
           };
         }),
     },
+    add,
+    {
+      method: "wallet_getPermissions",
+      respond: (params) =>
+        Effect.suspend(() =>
+          asked ? wallet.standard("wallet_getPermissions", params) : Effect.succeed([]),
+        ),
+    },
+    {
+      method: "wallet_requestPermissions",
+      respond: (params) =>
+        Effect.tap(wallet.standard("wallet_requestPermissions", params), () =>
+          Effect.sync(() => void (asked = true)),
+        ),
+    },
   ];
+};
+
+/** The methods that ask the user to sign or to send. */
+const signing = ["personal_sign", "eth_signTypedData_v4", "eth_sendTransaction"] as const;
+
+/** The account a request to sign or to send is for, as the app wrote it. */
+const signerOf = (method: (typeof signing)[number], params: unknown): unknown => {
+  if (!Array.isArray(params)) return undefined;
+  if (method === "personal_sign") return params[1];
+  return method === "eth_signTypedData_v4" ? params[0] : params[0]?.from;
 };
 
 /**
  * MetaMask (eip-5792-middleware, transaction-controller): it batches only on
  * the chains of its signed EIP-7702 list. Anywhere else, several calls fail
- * with 5710 and the chain is left out of its capabilities.
+ * with 5710 and the chain is left out of its capabilities. A chain the app gave
+ * it holds none of its accounts, until the app asks for them again.
  */
 const metamask = (
   wallet: Wallet,
   eip7702: ReadonlyArray<number>,
-): ReadonlyArray<MockProvider.Handler> => [
-  {
-    method: "wallet_getCapabilities",
-    respond: (params) =>
-      Effect.map(wallet.standard("wallet_getCapabilities", params), (answer) =>
-        Object.fromEntries(
-          Object.entries(
-            answer as Record<string, { readonly atomic?: { readonly status?: string } }>,
-          ).filter(
-            // a chain where it neither batches nor can upgrade the account is left out
-            ([chainId, capabilities]) =>
-              eip7702.includes(Number(chainId)) && capabilities.atomic?.status !== "unsupported",
+): ReadonlyArray<MockProvider.Handler> => {
+  const { given, add } = givenChains(wallet);
+  /** The answer of a request for an account, unless the chain the app is on has none of them. */
+  const permitted = (method: string, params: unknown) =>
+    Effect.flatMap(wallet.chain, (chainId) =>
+      given.has(chainId)
+        ? refusal(4100, "The requested account and/or method has not been authorized by the user.")
+        : wallet.standard(method, params),
+    );
+  const own: ReadonlyArray<MockProvider.Handler> = [
+    add,
+    {
+      method: "wallet_requestPermissions",
+      respond: (params) =>
+        Effect.tap(wallet.standard("wallet_requestPermissions", params), () =>
+          Effect.sync(() => given.clear()),
+        ),
+    },
+    ...signing.map((method) => ({
+      method,
+      respond: (params: unknown) => permitted(method, params),
+    })),
+  ];
+  if (wallet.atomic === "none") return own;
+  return [
+    ...own,
+    {
+      method: "wallet_getCapabilities",
+      respond: (params) =>
+        Effect.map(wallet.standard("wallet_getCapabilities", params), (answer) =>
+          Object.fromEntries(
+            Object.entries(
+              answer as Record<string, { readonly atomic?: { readonly status?: string } }>,
+            )
+              .filter(
+                // a chain where it neither batches nor can upgrade the account is left out
+                ([chainId, capabilities]) =>
+                  eip7702.includes(Number(chainId)) &&
+                  capabilities.atomic?.status !== "unsupported",
+              )
+              .map(([chainId, capabilities]) => [
+                chainId,
+                { ...capabilities, auxiliaryFunds: { supported: true } },
+              ]),
           ),
         ),
-      ),
-  },
-  {
-    method: "wallet_sendCalls",
-    respond: (params) =>
-      Effect.gen(function* () {
-        const { calls, chainId: asked } = sendCallsOf(params);
-        const chainId = yield* wallet.chain;
-        if (typeof asked === "string" && Number(asked) !== chainId) {
-          return yield* refusal(
-            -32602,
-            `Chain ID must match the dApp selected network: Got ${asked}, expected ${hex(chainId)}`,
-          );
-        }
-        // Atomic or not: several calls are an EIP-7702 batch, or nothing.
-        if (Array.isArray(calls) && calls.length > 1 && !eip7702.includes(chainId)) {
-          return yield* refusal(5710, `EIP-7702 not supported on chain: ${hex(chainId)}`);
-        }
-        return yield* wallet.standard("wallet_sendCalls", params);
-      }),
-  },
-];
+    },
+    {
+      method: "wallet_sendCalls",
+      respond: (params) =>
+        Effect.gen(function* () {
+          const { calls, chainId: asked } = sendCallsOf(params);
+          const chainId = yield* wallet.chain;
+          if (typeof asked === "string" && Number(asked) !== chainId) {
+            return yield* refusal(
+              -32602,
+              `Chain ID must match the dApp selected network: Got ${asked}, expected ${hex(chainId)}`,
+            );
+          }
+          // Atomic or not: several calls are an EIP-7702 batch, or nothing.
+          if (Array.isArray(calls) && calls.length > 1 && !eip7702.includes(chainId)) {
+            return yield* refusal(5710, `EIP-7702 not supported on chain: ${hex(chainId)}`);
+          }
+          return yield* refusedUpgrade(permitted("wallet_sendCalls", params));
+        }),
+    },
+  ];
+};
 
 /**
  * Rainbow (provider 0.2.0, browser extension): EIP-5792 behind a remote flag,
  * every field of `wallet_sendCalls` required, and batches only through a
  * delegation. An account it cannot delegate gets -32004, its "method not
  * supported", where EIP-5792 says `unsupported`. A chain it does not know is
- * an invalid request, and one the user refuses to add is -32003.
+ * an invalid request, and one the user refuses to add is -32003. It batches on
+ * no chain the app gave it, and has no method that reads a permission.
  */
 const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
+  const { given, add } = givenChains(wallet);
   const chains: ReadonlyArray<MockProvider.Handler> = [
     {
       method: "wallet_switchEthereumChain",
@@ -267,9 +368,22 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
       method: "wallet_addEthereumChain",
       respond: (params) =>
         Effect.catchIf(
-          wallet.standard("wallet_addEthereumChain", params),
+          add.respond(params),
           (error) => (error as Partial<Failure>).code === 4001,
           () => refusal(-32003, "User rejected the request."),
+        ),
+    },
+    ...["wallet_getPermissions", "wallet_requestPermissions"].map((method) => ({
+      method,
+      respond: () => refusal(-32004, "Method not supported"),
+    })),
+    {
+      // The page is disconnected, and the answer is an error all the same.
+      method: "wallet_revokePermissions",
+      respond: (params) =>
+        Effect.andThen(
+          wallet.standard("wallet_revokePermissions", params),
+          refusal(-32603, "next"),
         ),
     },
   ];
@@ -286,7 +400,14 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
         const account = held(wallet, first(params));
         return account !== undefined && wallet.statusOf(account) === "unsupported"
           ? undelegated
-          : wallet.standard("wallet_getCapabilities", params);
+          : Effect.map(wallet.standard("wallet_getCapabilities", params), (answer) =>
+              Object.fromEntries(
+                Object.entries(answer as Record<string, unknown>).map(([chainId, capabilities]) => [
+                  chainId,
+                  given.has(Number(chainId)) ? { atomic: { status: "unsupported" } } : capabilities,
+                ]),
+              ),
+            );
       },
     },
     {
@@ -300,7 +421,7 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
         const account = held(wallet, request["from"]);
         return account !== undefined && wallet.statusOf(account) === "unsupported"
           ? undelegated
-          : wallet.standard("wallet_sendCalls", params);
+          : refusedUpgrade(wallet.standard("wallet_sendCalls", params));
       },
     },
   ];
@@ -308,7 +429,8 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
 
 /**
  * Rabby (rpcFlow.ts, controller.ts): a method with no handler is not found, and EIP-5792 has
- * none. Its 4902 reaches the app inside an internal error.
+ * none. Its 4902 reaches the app inside an internal error. It signs and sends for the account
+ * it is on, and another one is an invalid param.
  */
 const rabby = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
   ...without(-32601, (method) => `method [${method}] doesn't has corresponding handler`),
@@ -324,6 +446,16 @@ const rabby = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
         return yield* wallet.standard("wallet_switchEthereumChain", params);
       }),
   },
+  ...signing.map((method) => ({
+    method,
+    respond: (params: unknown) => {
+      const signer = signerOf(method, params);
+      const [current] = wallet.accounts();
+      return current !== undefined && String(signer).toLowerCase() !== current
+        ? refusal(-32602, "from should be same as current address")
+        : wallet.standard(method, params);
+    },
+  })),
 ];
 
 /** The handlers of a profile, to put before those of the wallet it changes. */
@@ -333,10 +465,15 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
       // with `atomic: "none"`, a wallet with no EIP-5792 at all
       return wallet.atomic === "none" ? [] : ambire(wallet);
     case "MetaMask":
-      return wallet.atomic === "none" ? [] : metamask(wallet, profile.eip7702 ?? []);
+      return metamask(wallet, profile.eip7702 ?? []);
     case "Rainbow":
       return rainbow(wallet);
     case "Rabby":
       return rabby(wallet);
   }
 };
+
+/** The code a method the wallet does not have is refused with. */
+export const missing = (profile: Profile | undefined): number =>
+  // 4200 is that of EIP-1193, which none of them gives
+  profile === undefined ? 4200 : profile._tag === "Rainbow" ? -32004 : -32601;

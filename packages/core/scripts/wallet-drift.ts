@@ -111,6 +111,7 @@ const releases: Record<string, (path: string) => Promise<Release>> = {
     if (latest === undefined) throw new Error(`MetaMask/core: no tag for @metamask/${name}`);
     return { name: latest.tag, ref: latest.tag };
   },
+  "MetaMask/metamask-extension": () => latestRelease("MetaMask/metamask-extension"),
   "rainbow-me/browser-extension": () => latestRelease("rainbow-me/browser-extension"),
   "rainbow-me/provider": () => latestRelease("rainbow-me/provider"),
   "RabbyHub/Rabby": () => latestRelease("RabbyHub/Rabby"),

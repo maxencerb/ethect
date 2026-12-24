@@ -11,6 +11,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Method from "../rpc/Method.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
+import type { Permission } from "../rpc/shapes/wallet/Permission.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import * as Transport from "../transport/service.ts";
 import type { Params } from "../transport/jsonRpc.ts";
@@ -121,6 +122,8 @@ export const make = (
 
     let accounts = options.accounts;
     let connected = true;
+    /** Whether the app may read its accounts: from the start, until it gives the permission back. */
+    let permitted = true;
     /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
     const upgraded = new Set<Address.Address>();
     /** The batches sent, by id. */
@@ -148,9 +151,14 @@ export const make = (
       events.emit("chainChanged", `0x${id.toString(16)}`);
     };
 
+    /** The accounts the app may use. */
+    const shown = () => (permitted ? accounts : []);
+    const permissions = (): ReadonlyArray<Permission> =>
+      permitted ? [{ parentCapability: "eth_accounts" }] : [];
+
     /** The account a request is for: the one it names, which the wallet must hold, or the first. */
-    const holding = (account: Address.Address | undefined = accounts[0]) =>
-      account !== undefined && accounts.includes(account)
+    const holding = (account: Address.Address | undefined = shown()[0]) =>
+      account !== undefined && shown().includes(account)
         ? Effect.succeed(account)
         : refusal(4100, `The wallet does not hold ${account ?? "any account"}`);
 
@@ -244,8 +252,27 @@ export const make = (
     ];
 
     const handlers: ReadonlyArray<MockProvider.Handler> = [
-      serve(Wallet.requestAccounts, (asked) => Effect.as(asked, accounts)),
-      serve(Wallet.accounts, () => Effect.succeed(accounts)),
+      serve(Wallet.requestAccounts, (asked) =>
+        Effect.map(asked, () => {
+          permitted = true;
+          return accounts;
+        }),
+      ),
+      serve(Wallet.accounts, () => Effect.sync(shown)),
+      serve(Wallet.getPermissions, () => Effect.sync(permissions)),
+      serve(Wallet.requestPermissions, (asked, wanted) =>
+        Effect.map(asked, () => {
+          if ("eth_accounts" in wanted) permitted = true;
+          return permissions();
+        }),
+      ),
+      serve(Wallet.revokePermissions, (_asked, given) =>
+        Effect.sync(() => {
+          if (!permitted || !("eth_accounts" in given)) return;
+          permitted = false;
+          events.emit("accountsChanged", []);
+        }),
+      ),
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
@@ -292,10 +319,15 @@ export const make = (
       ...["eth_subscribe", "eth_unsubscribe"].map(absent(4200)),
     ];
 
-    /** What the first of `among` for the method answers, or the node when none is. */
+    /**
+     * What the first of `among` for the method answers. When none is, the node does, and never for
+     * a method of wallets, which no node has.
+     */
     const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
       among.find((handler) => handler.method === method)?.respond(params) ??
-      node(transport.request(method, params as Params));
+      (method.startsWith("wallet_")
+        ? absent(Quirks.missing(options.like))(method).respond(params)
+        : node(transport.request(method, params as Params)));
 
     // What the wallet of `like` answers in its own way, before the rest.
     const own =
@@ -303,7 +335,7 @@ export const make = (
         ? []
         : Quirks.of(options.like, {
             atomic,
-            accounts: () => accounts,
+            accounts: shown,
             chain,
             known,
             statusOf,
@@ -354,7 +386,7 @@ export const make = (
       setAccounts: (next) =>
         Effect.sync(() => {
           accounts = next;
-          events.emit("accountsChanged", next);
+          if (permitted) events.emit("accountsChanged", next);
         }),
       setChain: (id) =>
         Effect.sync(() => {
