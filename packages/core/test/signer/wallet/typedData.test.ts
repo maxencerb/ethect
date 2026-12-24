@@ -84,6 +84,7 @@ describe("typed data as a wallet takes it", () => {
       refused({ ...fixtures.permit, message: { ...fixtures.permit.message, value: -1n } }),
       "Permit.value",
     );
+    assert.include(refused(fixtures.forgedOrder), "it would be signed as another type");
     assert.strictEqual(refused(undefined as never), "Typed data is not an object");
   });
 

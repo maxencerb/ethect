@@ -4,6 +4,7 @@ import { hashTypedData } from "viem";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
+import { encodeType } from "../../src/crypto/typedData/types.ts";
 import { Hex, type Signer } from "../../src/index.ts";
 import { Account, accounts, ok } from "./keys.ts";
 import * as Fixtures from "./typedData.fixtures.ts";
@@ -156,6 +157,98 @@ describe("TypedData", () => {
 
   it("ignores what a message has beyond its fields", () => {
     assert.strictEqual(ok(TypedData.digest(mailWith({ extra: 1 }))), ok(TypedData.digest(mail)));
+  });
+
+  describe("a field whose name writes another type", () => {
+    const { forgedOrder, seaportOrder } = Fixtures;
+
+    it("is an order of Seaport that nobody was shown, and is refused", () => {
+      // the text of the two types is the same, and so is the digest, as viem computes it
+      const real =
+        "OrderComponents(address offerer,address zone,OfferItem[] offer,ConsiderationItem[] consideration,uint8 orderType,uint256 startTime,uint256 endTime,bytes32 zoneHash,uint256 salt,bytes32 conduitKey,uint256 counter)ConsiderationItem(uint8 itemType,address token,uint256 identifierOrCriteria,uint256 startAmount,uint256 endAmount,address recipient)OfferItem(uint8 itemType,address token,uint256 identifierOrCriteria,uint256 startAmount,uint256 endAmount)";
+      assert.strictEqual(encodeType(seaportOrder.types, "OrderComponents"), real);
+      assert.strictEqual(encodeType(forgedOrder.types, "OrderComponents"), real);
+      assert.strictEqual(
+        hashTypedData(forgedOrder as never),
+        ok(TypedData.digest(seaportOrder as never)),
+      );
+      assert.strictEqual(
+        refusal(forgedOrder),
+        'The type OrderComponents has a field named "zone,OfferItem[] offer,ConsiderationItem[] consideration,uint8 orderType": with a parenthesis or a comma, it would be signed as another type',
+      );
+    });
+
+    const named = (name: string): Signer.TypedData => ({
+      domain: {},
+      types: { Box: [{ name, type: "uint8" }] },
+      primaryType: "Box",
+      message: { [name]: 1 },
+    });
+
+    it.each(["a,uint8 b", "a)Box(uint8 b", "a(", ")", ","])("%s is refused", (name) => {
+      assert.include(refusal(named(name)), `has a field named ${JSON.stringify(name)}`);
+      // also in a struct that no value is of, and in the domain
+      const { types } = named(name);
+      assert.include(refusal({ ...mail, types: { ...mail.types, ...types } }), "The type Box");
+      const domain = { EIP712Domain: types["Box"]! };
+      assert.include(
+        refusal({ ...mail, types: { ...mail.types, ...domain } }),
+        "The type EIP712Domain",
+      );
+    });
+
+    it("a name that is empty is refused", () => {
+      assert.strictEqual(refusal(named("")), "The type Box has a field with no name or no type");
+    });
+
+    it.each(["a b", "a-b", "a[0]", "a.b", "é", "1", "$_"])(
+      "%s writes no other type: it is hashed as viem does",
+      (name) => {
+        assert.strictEqual(ok(TypedData.digest(named(name))), hashTypedData(named(name) as never));
+      },
+    );
+  });
+
+  describe("hashes the types it needs, once", () => {
+    it("5,000 structs, in no time: the type of one no value is of is not hashed", () => {
+      // each uses all those after it, so that the type of each is as long as the types together
+      const name = (index: number) => `Struct${index}`;
+      const chain = Object.fromEntries(
+        Array.from({ length: 5000 }, (_, index) => [
+          name(index),
+          [{ name: "next", type: index === 4999 ? "bool" : `${name(index + 1)}[]` }],
+        ]),
+      );
+      const data = { ...mail, types: { ...mail.types, ...chain } };
+      const times = [1, 2, 3].map(() => {
+        const start = performance.now();
+        assert.strictEqual(ok(TypedData.digest(data)), ok(TypedData.digest(mail)));
+        return performance.now() - start;
+      });
+      assert.isBelow(Math.min(...times), 100);
+    });
+
+    it("a list of 1,000 structs, whose type is hashed once", () => {
+      // the type of the items is 100,000 characters: hashed for each, it takes seconds
+      const wide = Array.from({ length: 5000 }, (_, at) => ({
+        name: `field${at}`,
+        type: "bool[]",
+      }));
+      const data = (length: number): Signer.TypedData => ({
+        domain: {},
+        types: {
+          Item: [{ name: "wide", type: "Wide[]" }],
+          Wide: wide,
+          List: [{ name: "items", type: "Item[]" }],
+        },
+        primaryType: "List",
+        message: { items: Array.from({ length }, () => ({ wide: [] })) },
+      });
+      const start = performance.now();
+      ok(TypedData.digest(data(1000)));
+      assert.isBelow(performance.now() - start, 1000);
+      assert.strictEqual(ok(TypedData.digest(data(2))), hashTypedData(data(2) as never));
+    });
   });
 
   describe("names what is malformed", () => {
