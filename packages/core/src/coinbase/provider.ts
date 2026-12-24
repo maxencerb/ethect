@@ -20,17 +20,7 @@
  * it was asked with: another tab may have disconnected, or connected again
  * ```
  */
-import {
-  Deferred,
-  Effect,
-  Equal,
-  Exit,
-  Option,
-  Predicate,
-  Result,
-  Schema,
-  Semaphore,
-} from "effect";
+import { Deferred, Effect, Equal, Exit, Option, Predicate, Schema, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { Emitter } from "../internal/emitter.ts";
 import { codes } from "../internal/rpcCodes.ts";
@@ -158,18 +148,15 @@ const capabilities = (
   });
 
 /** What a change of the session is to who listens to the provider. */
-export const told = (events: Emitter) => {
-  // a listener that throws is the app's: the session is what it is
-  const emit = (event: string, payload: unknown) =>
-    void Result.try(() => events.emit(event, payload));
-  return (before: Session, after: Session): void => {
+export const told =
+  ({ emit }: Emitter) =>
+  (before: Session, after: Session): void => {
     if (before.accounts.join() !== after.accounts.join()) {
       emit("accountsChanged", writtenAccounts(after.accounts));
       if (after.accounts.length === 0) return;
     }
     if (before.chain !== after.chain) emit("chainChanged", hex(after.chain));
   };
-};
 
 /** The page and the store as they were when something was asked. */
 interface Asked {
