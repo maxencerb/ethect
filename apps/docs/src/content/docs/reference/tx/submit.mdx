@@ -223,15 +223,18 @@ optional, and one left `undefined` is not set.
 | `gasPrice` | `bigint` | the price of a legacy transaction |
 | `accessList` | [`AccessList.AccessList`](/rpc/types/access-list/) | the addresses and slots it touches |
 | `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | [the accounts](#authorizations) that take the code of a contract |
+| `sidecar` | [`Blob.Sidecar`](/reference/blob/sidecar/#sidecar) | [the blobs](#blobs) it carries, with what proves them |
+| `maxFeePerBlobGas` | `bigint` | the most paid for a unit of blob gas. Default: twice what it costs now |
+| `blobVersionedHashes` | `ReadonlyArray<Hash.Hash>` | the names of the blobs. They come from `sidecar`: leave it out, or give the same |
 | `type` | `"legacy" \| "eip2930" \| "eip1559" \| "eip4844" \| "eip7702"`, or a chain's own | the transaction type |
 
 A transaction that [`Transaction.parse`](/reference/transaction/parse/) read can be given whole:
 the call is then sent with its fees, its gas and its nonce. Where it goes, its value, its data
 and its chain stay those of the call.
 
-No signer sends an `"eip4844"` transaction. It fails with
-[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) and the reason `"signing"`, before
-anything is asked. So does a transaction read from bytes that holds blobs.
+One that carried blobs has their names, and leaves out the blobs: give `sidecar` too. Without it,
+the send fails with [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `"signing"`, before
+anything is asked.
 
 ### Authorizations
 
@@ -250,6 +253,19 @@ call runs, and this account pays.
 - **For the account that sends, use [`Tx.delegate`](/reference/tx/options/#delegate).** It
   signs for the right nonce.
 - **A deployment cannot carry them.** It fails with `"creation"`.
+
+### Blobs
+
+`sidecar` holds blobs and their proofs, which [`Blob.sidecar`](/reference/blob/sidecar/) makes. The
+guide [Send blobs](/guides/blobs/) has the whole program.
+
+- **A local key sends them.** A wallet takes none from a program: it fails with `"signing"`.
+- **The sidecar is of one transaction.** For several calls, give `fields` as a list, with the
+  sidecar at the place of its call.
+- **A chain with no blob fee fails with `"signing"`**, and none of the calls goes out.
+- **The blobs are not in what `Tx.submit` gives.** Its `fields` have their names and their fee.
+  Give the sidecar again to [replace the transaction](/guides/blobs/#when-it-is-stuck).
+- **A deployment cannot carry blobs.** It fails with `"creation"`.
 
 ## Behavior
 

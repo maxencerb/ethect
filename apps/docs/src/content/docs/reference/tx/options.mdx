@@ -114,8 +114,8 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 ## fields
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
-nonce, gas, fees, authorizations. What is set is not estimated. One set for every transaction, or a list with one
-set per call. Also a key of `Tx.submit`, and of
+nonce, gas, fees, authorizations, blobs. What is set is not estimated. One set for every
+transaction, or a list with one set per call. Also a key of `Tx.submit`, and of
 [`Signer.signTransaction`](/reference/signer/sign-transaction/).
 
 ```ts {5}

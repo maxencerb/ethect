@@ -1,3 +1,4 @@
+import { blobs } from "./blobs.ts";
 import { guides } from "./guides.ts";
 import { describeMove, type Demo } from "./demo.ts";
 import { network } from "./network.ts";
@@ -51,7 +52,13 @@ export interface Trace {
   }[];
 }
 
-export const traces: Record<string, Trace> = { ...guides, ...network, ...operations, ...signing };
+export const traces: Record<string, Trace> = {
+  ...blobs,
+  ...guides,
+  ...network,
+  ...operations,
+  ...signing,
+};
 
 export function traceFor(slug: string): Trace {
   if (!Object.hasOwn(traces, slug)) throw new Error(`Missing execution trace for ${slug}`);

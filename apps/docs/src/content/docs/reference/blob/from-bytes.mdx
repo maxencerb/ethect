@@ -1,0 +1,97 @@
+---
+title: Blob.fromBytes
+description: Writes bytes as blobs, as many as they take, and reads them back with Blob.toBytes. The gas of a blob, and how many fit in a transaction.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Writes bytes as blobs, as many as they take. [`Blob.toBytes`](#tobytes) reads them back.
+
+## Usage
+
+```ts {3}
+import { Blob } from "@ethect/core";
+
+const blobs = Blob.fromBytes(new TextEncoder().encode("The transactions of the last hour"));
+// one blob: 131,072 bytes, as hex
+```
+
+[`Blob.sidecar`](/reference/blob/sidecar/) proves them, and a send takes what it gives.
+
+## Returns
+
+`ReadonlyArray<Hex.Hex>`
+
+At least one blob, of 131,072 bytes each. It cannot fail.
+
+## Parameters
+
+### bytes
+
+- **Type:** `Uint8Array`
+
+Any bytes, and none too: they are one blob, which says that it is empty.
+
+## toBytes
+
+`Blob.toBytes(blobs)` gives the bytes back.
+
+```ts {5}
+import { Effect } from "effect";
+import { Blob } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const bytes = yield* Blob.toBytes(Blob.fromBytes(new Uint8Array([1, 2, 3])));
+  return bytes.length; // 3
+});
+```
+
+- **Parameters:** `blobs`, a `ReadonlyArray<Hex.Hex>`: all the blobs of the data, in order.
+- **Returns:** `Effect<Uint8Array, Blob.Error>`.
+
+A blob another program wrote may hold its data another way. It fails with `"InvalidBlob"`.
+
+## toBytesResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `blobs`, as above.
+- **Returns:** `Result<Uint8Array, Blob.Error>`.
+
+## gasPerBlob
+
+`Blob.gasPerBlob` is `131_072n`: the gas of one blob, whatever it holds.
+[`Eth.blobBaseFee`](/rpc/eth/fees/#blobbasefee) gives the price of a unit.
+
+```ts {4}
+import { Blob } from "@ethect/core";
+
+const wei = (blobs: ReadonlyArray<unknown>, price: bigint) =>
+  BigInt(blobs.length) * Blob.gasPerBlob * price;
+```
+
+## maxPerTransaction
+
+`Blob.maxPerTransaction` is `6`, the most blobs of one transaction (EIP-7594). The guide
+[sends more of them](/guides/blobs/#more-than-six-blobs) in several transactions.
+
+## Behavior
+
+- **A blob holds 126,976 bytes of data.** It is 4,096 numbers of 32 bytes, and the first byte of
+  each stays zero.
+- **The data ends with the byte `0x80`.** So data that fills its blobs takes one more.
+- **They are the blobs viem makes** with `toBlobs`, which `fromBlobs` reads.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| [`Blob.Error`](/reference/blob/#failures) | `"InvalidBlob"` | `toBytes`: a blob is not 131,072 bytes of hex, one is missing or out of order, or `fromBytes` did not write them |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: a zero, 31 bytes of data, and so on. After the last byte of data comes `0x80`, then zeros</Request>
+</Requests>

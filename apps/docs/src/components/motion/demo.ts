@@ -12,6 +12,7 @@ export const devices = {
   Backup: "Node",
   Relay: "Service",
   Gateway: "Service",
+  Beacon: "Service",
   KMS: "Service",
   Device: "Signer",
   Mock: "Service",

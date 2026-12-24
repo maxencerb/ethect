@@ -125,7 +125,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `recoverMessageAddress`, `recoverTypedDataAddress`, `recoverAddress` | [`Signature.recoverMessage`](/reference/signature/recover-message/), [`Signature.recoverTypedData`](/reference/signature/recover-typed-data/), [`Signature.recover`](/reference/signature/recover/) | The address is lowercase. A failure is a `Signature.Error`, not a throw |
 | `verifyMessage`, `verifyTypedData`, `verifyHash` imported from `viem`, with no client | `Signature.recover*`, then [`Address.equals`](/reference/primitives/address/#equals) | Right for a key only, as in viem |
 | `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint`. No compact form (EIP-2098) |
-| `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/) | `parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes that carry blobs are refused |
+| `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/) | `parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes with blobs beside them go through [`Blob.detach`](/reference/blob/attach/#detach) first |
 | `recoverTransactionAddress({ serializedTransaction })` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
 | `hashMessage`, `hashTypedData` | nothing to call | `Signature` hashes what it is given. A digest of your own goes to `Signature.verify` |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
@@ -136,6 +136,11 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `getDelegation` | [`Delegation.of(account)`](/reference/delegation/of/) | An `Option` |
 | `recoverAuthorizationAddress`, `verifyAuthorization` | [`Signature.recoverAuthorization`](/reference/signature/recover-authorization/), [`Delegation.check`](/reference/delegation/check/) | `check` also asks the node whether the chain would apply it |
 | `hashAuthorization` | [`Delegation.digest`](/reference/delegation/check/#digest) | |
+| `toBlobs`, `fromBlobs` | [`Blob.fromBytes`](/reference/blob/from-bytes/), [`Blob.toBytes`](/reference/blob/from-bytes/#tobytes) | The same blobs |
+| `setupKzg`, `defineKzg` | [`Blob.kzg(load)`](/reference/blob/kzg/) | A layer. It takes a library that gives cell proofs |
+| `toBlobSidecars`, `blobsToCommitments`, `blobsToProofs` | [`Blob.sidecar(blobs)`](/reference/blob/sidecar/) | 128 proofs for each blob, the form Ethereum takes since Osaka |
+| `commitmentToVersionedHash`, `sidecarsToVersionedHashes` | [`Blob.versionedHash`](/reference/blob/sidecar/#versionedhash), `sidecar.versionedHashes` | |
+| `sendTransaction({ blobs, kzg, maxFeePerBlobGas })` | `Tx.send(call, { fields: { sidecar, maxFeePerBlobGas } })` | The fee is twice the current one when you leave it out. See [Send blobs](/guides/blobs/) |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
 
@@ -293,7 +298,6 @@ that request.
 | most of `viem/chains` | ten chains at [`@ethect/core/chains`](/reference/chains/). Any other is a [`Chain.make`](/reference/chain/) you write |
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
-| blob transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
 | account abstraction, OP Stack and ZKsync extensions | none |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |

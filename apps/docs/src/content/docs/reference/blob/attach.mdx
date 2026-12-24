@@ -1,0 +1,108 @@
+---
+title: Blob.attach
+description: Puts blobs beside a transaction that was signed somewhere else, which is what a node takes. Blob.detach takes them apart again.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Puts blobs beside a transaction that was signed somewhere else, which is what a node takes.
+[`Blob.detach`](#detach) takes them apart again.
+
+**With a signer you do not need this**: `Tx.send` does it, also for a key held by a service, with
+[`Signer.fromSign`](/reference/signer/from-sign/).
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import { Blob, type Hex } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+// `raw` was signed by another program, which has no blobs
+const relay = (raw: Hex.Hex, sidecar: Blob.Sidecar) =>
+  Effect.gen(function* () {
+    const bytes = yield* Blob.attach(raw, sidecar);
+    return yield* Eth.sendRawTransaction(bytes);
+  });
+```
+
+What the other program signs holds the names of the blobs, as `blobVersionedHashes`. They are the
+[`versionedHashes`](/reference/blob/sidecar/#sidecar) of the sidecar.
+[`Transaction.digest`](/reference/transaction/digest/) gives the hash to sign, and
+[`Transaction.serialize`](/reference/transaction/serialize/) the bytes.
+
+## Returns
+
+`Effect<Hex.Hex, Blob.Error>`
+
+The bytes to send. The hash of the transaction is still that of `raw`.
+
+## Parameters
+
+### raw
+
+- **Type:** [`Hex.Hex`](/reference/primitives/hex/)
+
+The bytes of a signed transaction of type `eip4844`.
+
+### sidecar
+
+- **Type:** [`Blob.Sidecar`](/reference/blob/sidecar/#sidecar)
+
+Its blobs, with their proofs.
+
+## attachResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `raw` and `sidecar`, as above.
+- **Returns:** `Result<Hex.Hex, Blob.Error>`.
+
+## detach
+
+`Blob.detach(raw)` gives the transaction and its blobs. Use it to read bytes made for a node:
+[`Transaction.parse`](/reference/transaction/parse/) reads the transaction alone.
+
+```ts {6-7}
+import { Effect } from "effect";
+import { Blob, type Hex, Transaction } from "@ethect/core";
+
+const inspect = (bytes: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { raw, sidecar } = yield* Blob.detach(bytes);
+    const { transaction } = yield* Transaction.parse(raw);
+    return { to: transaction.to, blobs: sidecar.blobs.length };
+  });
+```
+
+- **Parameters:** `raw`, the bytes of a transaction with its blobs.
+- **Returns:** `Effect<{ raw: Hex.Hex; sidecar: Blob.Sidecar }, Blob.Error>`.
+
+## detachResult
+
+The same as a `Result`.
+
+- **Parameters:** `raw`, as above.
+- **Returns:** `Result<{ raw: Hex.Hex; sidecar: Blob.Sidecar }, Blob.Error>`.
+
+## Behavior
+
+- **The blobs have to be those of the transaction.** Both functions compute their names, and
+  compare them with what was signed.
+- **The proofs are not checked.** The node does it.
+- **One form is written and read**: [128 proofs for each blob](/reference/blob/sidecar/#the-form-of-the-proofs).
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| [`Blob.Error`](/reference/blob/#failures) | `"InvalidBytes"` | `raw` is not of type `eip4844`, or is not signed. For `detach`, also when no blobs are beside it, or when they have one proof each |
+| `Blob.Error` | `"InvalidSidecar"` | parts are missing or have another size, or the transaction names other blobs |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: `0x03`, then `rlp([transaction, 1, blobs, commitments, proofs])`</Request>
+</Requests>

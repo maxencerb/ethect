@@ -114,6 +114,7 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | `atomic: true` | the calls have to be one transaction | fails with `"atomic"` |
 | `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `"signing"` |
 | `fields.authorizationList` | the program gives signed authorizations | fails with `"signing"` |
+| `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `"signing"` |
 
 ## Failures
 

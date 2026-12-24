@@ -76,7 +76,7 @@ const next = Eth.baseFee().pipe(
 ## blobBaseFee
 
 Returns the blob base fee of the next block, in wei: the price of one unit of blob gas for an
-EIP-4844 transaction.
+EIP-4844 transaction. [Send blobs](/guides/blobs/#know-what-it-costs) computes a cost from it.
 
 ```ts {4}
 import { Effect } from "effect";

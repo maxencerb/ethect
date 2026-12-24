@@ -98,6 +98,7 @@ export const parts = [
             label: "Scripts and bots",
             items: [
               { label: "Batch from a key", slug: "guides/batch-from-a-key" },
+              { label: "Send blobs", slug: "guides/blobs" },
               { label: "How nonces are managed", slug: "guides/nonces" },
               { label: "An indexer that survives reorgs", slug: "guides/indexer" },
               { label: "Simulate before sending", slug: "guides/simulation" },
@@ -247,6 +248,19 @@ export const parts = [
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
               { label: "simulate", slug: "reference/tx/simulate" },
+            ],
+          },
+          {
+            label: "Blobs",
+            badge: "Blob",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/blob" },
+              { label: "fromBytes, toBytes", slug: "reference/blob/from-bytes" },
+              { label: "sidecar", slug: "reference/blob/sidecar" },
+              { label: "kzg", slug: "reference/blob/kzg" },
+              { label: "ofTransaction, beacon", slug: "reference/blob/of-transaction" },
+              { label: "attach, detach", slug: "reference/blob/attach" },
             ],
           },
           { label: "Blocks", badge: "Block", slug: "reference/block" },

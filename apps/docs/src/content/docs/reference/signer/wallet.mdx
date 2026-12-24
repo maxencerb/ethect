@@ -331,7 +331,7 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
-| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction` |
+| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Or `fields` hold blobs or authorizations, which no wallet takes from a program |
 
 `accounts`, `capabilities` and `status` prompt nobody, so they fail with `SignerError` only.
 `capabilities` fails with `"Unauthorized"` and `"Disconnected"` alone: any other error is no

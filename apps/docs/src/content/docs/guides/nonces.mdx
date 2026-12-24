@@ -129,6 +129,11 @@ things change for its nonces.
 An authorization that went out stays good until the account sends again, also when you cancelled
 the transaction that carried it. Send one more transaction to end it.
 
+## An account that sends blobs
+
+Nodes hold transactions with [blobs](/guides/blobs/) and transactions without for the same account
+one kind at a time. The other kind waits until the first is mined. Use a key for blobs alone.
+
 ## When it goes wrong
 
 **Two processes on one key.** Each has its own counter, and both hand out the same nonce.
