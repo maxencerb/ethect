@@ -6,7 +6,7 @@ import { Duration, Effect, Exit, Option, Result } from "effect";
 import type * as Fn from "../Fn.ts";
 import type * as Revert from "../Revert.ts";
 import { define } from "./define.ts";
-import { type Ask, asked, decodeOutput, type Rules, TypeId } from "./function.ts";
+import { type Ask, asked, decodeOutput, encodeOutput, type Rules, TypeId } from "./function.ts";
 
 /** Whether a failure is a revert with no data: what a contract without the function gives. */
 const isEmpty = (error: unknown): boolean =>
@@ -58,6 +58,11 @@ export const optional = <
         data === "0x"
           ? Result.succeed(Option.none())
           : Result.map(decodeOutput(fn, data, to), Option.some),
+      encode: (answer) =>
+        Option.match(answer as Option.Option<unknown>, {
+          onNone: () => Result.succeed("0x"),
+          onSome: (value) => encodeOutput(fn, value),
+        }),
     },
     ask,
     // its own: what `fn` said, in an object that is the identity of a memory of its own

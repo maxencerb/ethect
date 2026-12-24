@@ -300,6 +300,29 @@ export const decode = <A, F>(
 ): Effect.Effect<A, AbiError | F> =>
   effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;
 
+/**
+ * The bytes a node answers when a call of a function returned `output`: `Fn.decode` the other
+ * way. For what answers in place of a contract: a mock of a node, a gateway of offchain lookups.
+ * The calldata of a call is `Fn.encode`.
+ *
+ * ```ts
+ * const answer = yield* Fn.encodeOutput(Erc20.balanceOf, 7n); // "0x0000…0007"
+ * ```
+ *
+ * A function that returns nothing answers `0x`. One of `Fn.optional` answers `0x` for `None`, and
+ * one of `Fn.firstOf` the bytes of the first of its functions that can return the value.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const encodeOutput = <A, F>(
+  fn: Fn<string, any, A, any, any, F>,
+  output: NoInfer<A>,
+): Effect.Effect<Hex.Hex, AbiError | F> =>
+  effectOf(() => Internal.encodeOutput(fn, output)) as Effect.Effect<Hex.Hex, AbiError | F>;
+
 /** A call read back from its calldata: the function called, its name, and its arguments. */
 export type Called<F extends Any> =
   F extends Fn<infer Name, infer Args, any, any, any, any>

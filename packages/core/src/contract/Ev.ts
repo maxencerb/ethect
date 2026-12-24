@@ -2,15 +2,19 @@
  * Events: each one a class, decoded from logs, asked for over a range of
  * blocks or watched as they happen.
  */
-import { type Context, Data, type Duration, type Stream } from "effect";
+import { type Context, Data, type Duration, type Effect, type Stream } from "effect";
 import type * as Abi from "../abi/Abi.ts";
+import { effectOf } from "../abi/codec/parameters.ts";
+import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Asked, Source as source } from "../events/Source.ts";
+import { encode as emittedOf } from "./internal/emitted.ts";
 import * as Internal from "./internal/event.ts";
 import { named } from "./internal/fields.ts";
 
@@ -186,3 +190,27 @@ export const decode: {
   Internal.decode(Object.entries(events), logs, (key, event) => sorted[key]!.push(event));
   return sorted;
 };
+
+/**
+ * The topics and the data of the log a contract writes when it emits an event with these fields:
+ * `Ev.decode` the other way, for a test with a log of its own. Add where the log is, its address,
+ * its block and its transaction, and `Ev.decode` reads it.
+ *
+ * ```ts
+ * const { topics, data } = yield* Ev.encode(Erc20.Transfer, { from, to, value: 7n });
+ * ```
+ *
+ * A field stored as its hash is that hash, as in a decoded event: `Hash.keccak256Utf8("hello")`
+ * for an indexed `string`. The class of an event does not say what a type of your own fails with
+ * (`Abi.mapOrFail`): its error is in the message of the `AbiError`.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const encode = <E extends Any>(
+  event: E,
+  fields: Omit<ConstructorParameters<E>[0], "log">,
+): Effect.Effect<{ readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex }, AbiError> =>
+  effectOf(() => emittedOf(event, fields)) as never;

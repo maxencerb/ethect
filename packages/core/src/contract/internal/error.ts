@@ -1,11 +1,11 @@
 /** What a custom error holds of its definition, and revert data read as one. */
 import { Predicate, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import { encodeParameters } from "../../abi/codec/parameters.ts";
+import { AbiError } from "../../errors/AbiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
 import * as Fields from "./fields.ts";
-import { plain, selectorOf, unknown } from "./revert.ts";
+import { encodePlain, plain, selectorOf, unknown } from "./revert.ts";
 
 /** The key under which an error class holds its definition. */
 export const TypeId = "~@ethect/core/Err";
@@ -49,16 +49,38 @@ export const decode = (
 };
 
 /**
- * A custom error as the revert data it is decoded from: its selector, then its fields. What
- * no `Err.make` class built has no data: it is a revert with none.
+ * An error as the revert data it is decoded from: the selector of a custom error and its fields,
+ * or the data of a plain revert. It fails for any other error, and for a value its type refuses.
  */
-export const asUnknown = (error: unknown): Revert.Unknown => {
+export const encode = (error: unknown): Result.Result<Hex.Hex, AbiError> => {
   const definition = Predicate.isObject(error) ? definitionOf(error.constructor) : undefined;
-  if (definition === undefined) return new Revert.Unknown({ selector: "0x", data: "0x" });
-  const { names, types } = definition.fields;
-  const values = names.map((name) => (error as { readonly [name: string]: unknown })[name]);
-  const body = Result.getOrUndefined(encodeParameters(types, values));
-  const data =
-    body === undefined ? definition.selector : Hex.concat(definition.selector, Hex.fromBytes(body));
-  return new Revert.Unknown({ selector: definition.selector, data });
+  if (definition === undefined) {
+    return (
+      encodePlain(error) ??
+      Result.fail(
+        new AbiError({ message: "Not an error of a contract: no Err.make class built it" }),
+      )
+    );
+  }
+  const { name, selector, fields } = definition;
+  if (fields.names.includes("_tag")) {
+    const message = `${name}: the value of its field _tag is not kept: the tag is its name`;
+    return Result.fail(new AbiError({ message }));
+  }
+  return Result.mapBoth(Fields.encode(fields, error), {
+    onSuccess: (body) => Hex.concat(selector, Hex.fromBytes(body)),
+    onFailure: (failure) => Fields.refusedBy(name, failure),
+  });
 };
+
+/**
+ * A custom error as a revert nothing reads: its selector and its data. What no `Err.make` class
+ * built has no data, and one whose fields do not encode has its selector alone.
+ */
+export const asUnknown = (error: unknown): Revert.Unknown =>
+  unknown(
+    Result.getOrElse(
+      encode(error),
+      () => definitionOf((error as object | undefined)?.constructor)?.selector ?? "0x",
+    ),
+  );

@@ -14,10 +14,14 @@ import { data, logs, user, VAULT } from "./given.js";
 
 export const input = Fn.encode(deposit(100n, user));
 export const output = Fn.decode(position, data);
+export const answer = Fn.encodeOutput(deposit, 100n);
+export const answerOf = <A, F>(fn: Fn.Fn<string, any, A, any, any, F>, value: A) =>
+  Fn.encodeOutput(fn, value);
 export const isFunction = Fn.is(deposit);
 
 export const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
 export const reverted = Err.decode([ExceededMaxDeposit, NonexistentToken], data);
+export const revertData = Err.encode(error);
 export const errors = Err.of([write, owner, paid, { to: VAULT, data, value: 1n }]);
 
 export const transfers = Ev.decode(Transfer, logs);

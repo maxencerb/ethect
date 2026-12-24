@@ -3,9 +3,11 @@
  * caught by its tag. No class is a Schema: `Err.schema(Paused)` is the Schema
  * of one, built when it is asked for.
  */
-import { type Cause, Data, Predicate } from "effect";
+import { type Cause, Data, type Effect, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
+import { effectOf } from "../abi/codec/parameters.ts";
 import type { Call } from "../call/Call.ts";
+import type { AbiError } from "../errors/AbiError.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import * as Internal from "./internal/error.ts";
@@ -138,3 +140,27 @@ export const decode = <const Errors extends ReadonlyArray<new (value: any) => un
   errors: Errors,
   data: Hex.Hex,
 ): InstanceType<Errors[number]> | Revert.Revert => Internal.decode(errors, data) as never;
+
+/**
+ * The revert data of an error: `Err.decode` the other way. It takes what `Err.decode` gives, an
+ * instance of a custom error or a plain revert, for what reverts in place of a contract: a mock
+ * of a node, a gateway of offchain lookups.
+ *
+ * ```ts
+ * const data = yield* Err.encode(new EnforcedPause({})); // "0xd93c0665"
+ * const words = yield* Err.encode(new Revert.Reason({ message: "paused" })); // Error("paused")
+ * ```
+ *
+ * It fails with an `AbiError` for an error that is of no contract, and for a field its type
+ * refuses. The class of an error does not say what a type of your own fails with
+ * (`Abi.mapOrFail`): its error is in the message.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const encode = (
+  error: Cause.YieldableError & { readonly _tag: string },
+): Effect.Effect<Hex.Hex, AbiError> =>
+  effectOf(() => Internal.encode(error)) as Effect.Effect<Hex.Hex, AbiError>;

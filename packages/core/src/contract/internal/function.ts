@@ -16,7 +16,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
-import { fieldsOf, named } from "./fields.ts";
+import { fieldsOf, named, valuesOf } from "./fields.ts";
 
 /** The key under which a function holds its definition. */
 export const TypeId = "~@ethect/core/Fn";
@@ -26,6 +26,8 @@ export interface Outputs<out F = unknown> {
   readonly types: ReadonlyArray<Type<any, F>>;
   /** Nothing, the one value there is, or all of them by name. */
   readonly result: (values: ReadonlyArray<unknown>) => unknown;
+  /** The values a result is made of, in order: `result` the other way. */
+  readonly values: (result: unknown) => ReadonlyArray<unknown>;
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
   /**
@@ -36,6 +38,8 @@ export interface Outputs<out F = unknown> {
     data: Hex.Hex,
     to: Address.Address | undefined,
   ) => Result.Result<unknown, Failed>;
+  /** The bytes of a result, where `decode` says how they are read. */
+  readonly encode?: (result: unknown) => Result.Result<Hex.Hex, Failed>;
 }
 
 /**
@@ -119,19 +123,30 @@ export interface Definition<out F = unknown> {
 }
 
 /** A function that returns nothing: what a node answers is not read. */
-export const nothing: Outputs = { types: [], result: () => undefined, refused: undefined };
+export const nothing: Outputs = {
+  types: [],
+  result: () => undefined,
+  values: () => [],
+  refused: undefined,
+};
 
 /** One returned value, a struct included. */
 export const one = (type: Type<any, any>): Outputs => ({
   types: [type],
   result: ([value]) => value,
+  values: (value) => [value],
   refused: undefined,
 });
 
 /** Several returned values, by name. */
 export const several = (outputs: Written): Outputs => {
   const { names, types, refused } = fieldsOf(outputs);
-  return { types, result: (values) => named(names, values), refused };
+  return {
+    types,
+    result: (values) => named(names, values),
+    values: (result) => valuesOf(names, result),
+    refused,
+  };
 };
 
 /** An `AbiError` of a function says which one. The error of a type of your own is as it is. */
@@ -184,4 +199,12 @@ export const decodeOutput = (
     fn,
     Result.flatMap(bytesOf(data), (bytes) => Result.map(decodeParameters(types, bytes), result)),
   );
+};
+
+/** The bytes a node answers for a call of a function that returned `result`. */
+export const encodeOutput = (fn: Fn.Any, result: unknown): Result.Result<Hex.Hex, Failed> => {
+  const { types, values, refused, encode } = fn[TypeId].outputs;
+  if (refused !== undefined) return of(fn, Result.fail(refused));
+  if (encode !== undefined) return encode(result);
+  return of(fn, Result.map(encodeParameters(types, values(result)), Hex.fromBytes));
 };
