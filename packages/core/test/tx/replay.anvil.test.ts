@@ -194,6 +194,27 @@ anvil("a reverted transaction the node cannot run in its block", (it) => {
     }),
   );
 
+  it.effect(
+    "nor when one before it in its block made it revert: the state is still the one before",
+    () =>
+      Effect.gen(function* () {
+        const { at, closedAt } = yield* window;
+        const first = yield* sent({ to: at, data: Window.enterFirst() });
+        const second = yield* sent({ to: at, data: Window.enterFirst() });
+        yield* minedAt(closedAt);
+        const { blockNumber } = yield* Chain.mined(first);
+        const { error, counting } = yield* whyOf(second, { blockOverrides: true });
+        // on the state its block left, it would revert with Taken: right here, and a guess elsewhere
+        assert.deepStrictEqual(error.reason, new Tx.Unexplained({ replay: "unanswered" }));
+        const calls = counting.requests.filter(({ method }) => method === "eth_call");
+        const before = `0x${(blockNumber - 1n).toString(16)}`;
+        assert.deepStrictEqual(
+          calls.map(({ params }) => (params as ReadonlyArray<unknown>)[1]),
+          [before, before],
+        );
+      }),
+  );
+
   it.effect("a sender that could not pay in the block before is run at no price", () =>
     Effect.gen(function* () {
       const { at, closedAt } = yield* window;
