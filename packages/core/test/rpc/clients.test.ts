@@ -110,32 +110,6 @@ describe("answers of other clients", () => {
     }),
   );
 
-  it.effect("the OP Stack's own record at the end of a block has no nonce and no target", () =>
-    Effect.gen(function* () {
-      // ethereum-optimism/specs a372bef1, protocol/lagoon/post-exec.md, and op-alloy, the test
-      // `can_serialize_post_exec_rpc_transaction`: nobody sends it, so most fields are left out
-      const postExec = {
-        type: "0x7d",
-        hash: legacy.hash,
-        from: `0x${"00".repeat(20)}`,
-        gas: "0x0",
-        value: "0x0",
-        input: "0x01c0",
-        blockHash: legacy.blockHash,
-        blockNumber: legacy.blockNumber,
-        transactionIndex: "0x1",
-      };
-      const [first, last] = (yield* read(blockByNumber, {
-        ...block,
-        transactions: [legacy, postExec],
-      }))!.transactions;
-      assert.strictEqual(first!.type, "legacy");
-      assert.strictEqual(last!.type, "0x7d");
-      for (const key of ["nonce", "to", "r", "s"]) assert.notProperty(last, key);
-      assert.deepStrictEqual([last!.gas, last!.value, last!.input], [0n, 0n, "0x01c0"]);
-    }),
-  );
-
   it.effect("a receipt may come without an effective gas price", () =>
     Effect.gen(function* () {
       // zksync-era, api::TransactionReceipt: an `Option`, so `null`; absent before London
@@ -291,6 +265,35 @@ describe("answers recorded from the nodes themselves", () => {
         recordedFrom("tempo/eth_getTransactionReceipt-batch.io"),
       );
       assert.deepStrictEqual([receipt!.type, receipt!.status], ["0x76", "success"]);
+    }),
+  );
+
+  it.effect("the OP Stack's own record at the end of a block has no nonce and no target", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("op-reth/eth_getTransactionByHash-post-exec.io");
+      const record = (yield* read(Eth.getTransactionByHash, answer))!;
+      assert.strictEqual(record.type, "0x7d");
+      for (const key of ["nonce", "to", "r", "s"]) assert.notProperty(record, key);
+      assert.deepStrictEqual(
+        [record.gas, record.value, record.input],
+        [0n, 0n, "0xcc0184043bccb6c5c4028209c4"],
+      );
+      const block = yield* read(
+        blockByNumber,
+        recordedFrom("op-reth/eth_getBlockByNumber-post-exec.io"),
+      );
+      assert.deepStrictEqual(
+        block!.transactions.map(({ type }) => type),
+        ["0x7e", "eip1559", "eip1559", "0x7d"],
+      );
+      assert.deepStrictEqual(block!.transactions.at(-1), record);
+      // its receipt names the zero address, and no contract was created
+      const receipt = yield* read(
+        Eth.getTransactionReceipt,
+        recordedFrom("op-reth/eth_getTransactionReceipt-post-exec.io"),
+      );
+      assert.strictEqual(receipt!.to, `0x${"00".repeat(20)}`);
+      assert.isUndefined(receipt!.contractAddress);
     }),
   );
 
