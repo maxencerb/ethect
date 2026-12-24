@@ -96,9 +96,8 @@ is saved by then. What happens when a reorg came meanwhile is in
 
 ### A page that starts earlier
 
-Without `confirmations`, a page can be about blocks the chain later replaces. The next page
-then starts at the first block that changed, and not after the last one you saw. One rule
-covers it:
+Without `confirmations`, a page can be about blocks the chain later replaces. The next page then
+starts at the first block that changed, or a little before it. One rule covers it:
 
 **a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
 `fromBlock` on.**
@@ -187,8 +186,8 @@ Values to match, by field, as for [`Ev.logs`](/reference/ev/logs/#filterargs-opt
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 - **Default:** the block after the latest
 
-The first block of the first page. With pages in [`after`](#optionsafter-optional), it is how
-far back a reorg may take them, and nothing starts there.
+The first block of the first page. With pages in [`after`](#optionsafter-optional), the pages go
+on from there. `fromBlock` then only says how far back a reorg may take them.
 
 ### options.toBlock (optional)
 
@@ -208,9 +207,9 @@ chain.
 | --- | --- |
 | went on | starts at the block after the last page |
 | replaced the last pages | starts at the block after the last page that is still there. [The rule](#a-page-that-starts-earlier) replaces the others |
-| replaced every page of fewer than 64 | starts 64 blocks before the oldest one, and not before `fromBlock` |
+| replaced every page of fewer than 64 | starts 64 blocks before the oldest one, or at `fromBlock` when that is between the two |
 | replaced every page of 64 | none: the stream fails. How far back the chain changed is not known |
-| is behind the last page | none until the node has caught up. After 30 seconds the stream fails |
+| is behind the last page | none until the node has caught up. After 60 seconds the stream fails |
 
 - **The last page alone is enough. The last 64 are better:** a reorg then reads no more than
   what changed. Only the 64 highest are looked at.
@@ -253,22 +252,26 @@ How often a transport that cannot push is asked for its latest block. It sets
   reads them: each range that is read is a page.
 - **The last eight blocks are read by their hash**, each with its own request, so a page holds
   one version of each and no other. A range is read by number and ends before them: a node that
-  is a little behind answers it with the logs it has, and no error.
+  is a little behind answers it with the logs it has, and no error. For eight blocks after a
+  reorg, it is the last 64: what was replaced is read again.
 - **The blocks that wait are in the next page.** Those that come while a page is read, or while
   you save it, are read together. An indexer that is late reads wider pages.
 - **A page follows the one before it by its hash.** The first block of a page names the block
   before it. When that is not the last block of the page before, the chain changed, and the
   pages go back to the last one that is still there. For a range, this is checked in the last
-  256 blocks, and costs one request.
+  256 blocks, and costs one request. Its logs name their block too: one of a block that was
+  replaced has another hash, and the range is read again.
 - **A reorg gives a page that starts at the first block that changed, or before it.** The heads
   of the last 256 blocks are remembered, and the ends of the last 64 pages. A reorg of blocks
   that came one by one is followed to its first block. For one in a range read at once, the page
   starts with that range.
-- **A block the chain replaced before it was read gives no page.** The block that took its place
-  comes with a next head, and its page follows the page before.
+- **A block the chain replaced before it was read gives no page**, unless the node still has it.
+  Where the node has it, its page comes, and the next page replaces it.
 - **A block that the node does not have yet is waited for.** Behind one URL there are often
-  several nodes, and the one that showed the block is ahead of the others. The logs of a new
-  block are asked for again for about two seconds, and the end of a page for 30.
+  several nodes, and the one that showed the block is ahead of the others. A block and its logs
+  are asked for again for 60 seconds, which is five blocks of Ethereum.
+- **Logs that a node gives late, with no error, are not seen.** A node may have a block a moment
+  before its logs, and answer that there are none. Use `confirmations` there.
 - **When the stream of blocks starts over, the pages check what they gave.** That is after
   more than 256 blocks were missed, or a very deep reorg. The end of the last page is read by its
   number. When its hash is not the one remembered, so is the one before it, back to one that did
@@ -287,9 +290,9 @@ How often a transport that cannot push is asked for its latest block. It sets
 | --- | --- |
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
-| [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after two seconds |
+| [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after 60 seconds. At once when it does not have the method, or is over its rate |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
-| `TransportError` | the node still does not have the end of the last page after 30 seconds. The message says where both are: the node is behind, or it is another chain |
+| `TransportError` | the node still does not have the end of the last page after 60 seconds. The message says where both are: the node is behind, or it is another chain |
 | `TransportError` | none of the last 64 pages is on the chain any more. Start again from an empty store |
 | `TransportError` | the node does not have a block it was asked for by number |
 
@@ -310,7 +313,7 @@ One service is asked: the `Transport`. The blocks come from
     <Request to="program">`cursor = fromBlock`</Request>
   </Phase>
   <Phase when="with pages in `after`">
-    <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the end of the last page, then of the one before, until one has the hash that was saved. None when the head follows the last page. A block the node does not have yet is asked for each second</Request>
+    <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the end of the last page, then of the one before, until one has the hash that was saved. A block the node does not have yet is asked for again</Request>
     <Request to="program">`cursor` is the block after it</Request>
   </Phase>
   <Phase when="on every head of `Block.watch`">
@@ -320,8 +323,9 @@ One service is asked: the `Transport`. The blocks come from
         <Request to="node" method="eth_getBlockByNumber(end, false)">the hash of the page, when the stream of blocks did not give it</Request>
         <Request to="node" method="eth_getLogs({ address, topics, fromBlock: cursor, toBlock: end })">up to eight blocks before the head</Request>
         <Request to="node" method="eth_getBlockByNumber(cursor, false)">with the logs, in the last 256 blocks: does it follow the page before?</Request>
+        <Request to="program">is each log of a block whose hash is known of that block? If not, the range is read again</Request>
       </Case>
-      <Case when="the last eight blocks">
+      <Case when="the last eight blocks, or 64 just after a reorg">
         <Request to="node" method="eth_getBlockByNumber(n, false)">each block that the stream of blocks did not give: does it follow the one before?</Request>
         <Request to="node" method="eth_getLogs({ address, topics, blockHash })" repeat="one request per block, together" />
       </Case>
@@ -337,8 +341,8 @@ One service is asked: the `Transport`. The blocks come from
 | replaces blocks a page covered | `cursor` goes back to the first block that changed |
 | replaces blocks no page covered yet | nothing: they were not deep enough |
 | has a parent that was never given | `eth_getBlockByNumber(cursor - 1)`, and the ends of the pages before while the hash differs |
-| is below the last page saved | `eth_getBlockByNumber(cursor - 1)` each second, 30 times: the node is behind |
+| is below the last page saved | `eth_getBlockByNumber(cursor - 1)` after 250 ms, 500 ms, then each second, for 60 seconds: the node is behind |
 | was replaced before its block was read | `eth_getBlockByNumber(n)` after the node refused the block: another hash, so no page |
-| has a block the node that was asked does not have yet | `eth_getBlockByNumber(n)` after the refusal: the same hash, so its logs are asked for again after 250 ms, 500 ms and 1 s |
+| has a block the node that was asked does not have yet | `eth_getBlockByNumber(n)` after the refusal: the same hash, so its logs are asked for again after 250 ms, 500 ms, then each second, for 60 seconds. None at that height is waited for as long |
 
 At the head of the chain, a new block costs one `eth_getLogs`.

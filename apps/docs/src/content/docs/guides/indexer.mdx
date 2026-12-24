@@ -178,12 +178,15 @@ changed.
 
 **Is your URL a gateway with several nodes?** They may be a few blocks apart. The last eight
 blocks are read by their hash, so a node that is behind says so, and is asked again. On a chain
-whose blocks come several times a second, eight blocks are not much: use `confirmations`.
+whose blocks come several times a second, eight blocks are not much: use `confirmations`. Use it
+too when a node may have a block a moment before its logs, and give none for it with no error:
+such logs are not seen.
 
 ## Which way to take
 
 - **The simple way, when a deposit may be a few minutes late.** `save` adds, and one end is
-  enough in `after`. It does not see a reorg deeper than `confirmations`.
+  enough in `after`. Pick more `confirmations` than any reorg of your chain: this `save` only
+  adds, and would save the logs of a deeper one twice.
 - **The fast way, when a deposit must show at once.** `save` replaces from `page.fromBlock` on,
   then adds, and `after` holds the last 64 ends. When none of the 64 is on the chain any more,
   it stops with a failure that says so.
@@ -217,7 +220,7 @@ One service is asked: the `Transport`. The pages are driven by the blocks of
   read or saved are in the next one.
 - **Each page is checked against the one before it.** Its first block must follow the last block
   of that page, by hash. When it does not, the pages go back to one that is still on the chain.
-- **A node that is behind is waited for**, for 30 seconds. Then the stream fails, and the message
+- **A node that is behind is waited for**, for 60 seconds. Then the stream fails, and the message
   says where the node is and where your last page ends.
 - **Over a WebSocket the blocks are pushed.** The code does not change: see
   [`Transport.webSocket`](/reference/transport/web-socket/).

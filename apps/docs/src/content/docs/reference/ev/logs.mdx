@@ -181,8 +181,8 @@ The last block of the range.
 - **Default:** none: the range is asked for at once, then in the pieces the node accepts
 
 The most blocks one request asks for, from the first one on. A whole number, from 1. Anything
-else is no limit. An end that is a tag is then read
-for its number before the range. A node that reads fewer still says so, and is asked for fewer.
+else is no limit. With `maxRange`, an end given as a tag costs one more request, for its number.
+A node that reads fewer still says so, and is asked for fewer.
 
 ## Behavior
 
