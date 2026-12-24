@@ -6,7 +6,8 @@
  *                                → the hash of the transaction
  * several calls, or capabilities wallet_sendCalls({ version: "2.0.0", id, from, chainId,
  *                                                   atomicRequired: true, calls, capabilities })
- *                                → a handle: only the wallet knows its id
+ *                                → a handle: only the wallet knows its id. It holds the
+ *                                  transactions too, when the wallet names them      named.ts
  * ```
  *
  * What a wallet refuses a batch with, beyond the rows of `failures.ts`:
@@ -31,6 +32,7 @@ import type { Sender } from "../service.ts";
 import type { Chain } from "./chain.ts";
 import { type Code, refusal } from "./failures.ts";
 import type { Link } from "./link.ts";
+import { named } from "./named.ts";
 import * as Request from "./request.ts";
 
 type Submit = Sender["Service"]["submit"];
@@ -126,12 +128,20 @@ export const make = (wallet: Link, chain: Chain): Submit => {
         ...(capabilities === undefined ? {} : { capabilities }),
       }),
     ).pipe(
-      Effect.map((answer) => answer.id),
       // the wallet has this batch already: asked again, it is the same one
-      Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
+      Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed({ id })),
       Effect.mapError(refused),
     );
-    return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
+    const answer = yield* chain.on(chainId, sent);
+    const hashes = named(answer, chainId);
+    return {
+      _tag: "Handle",
+      kind: KIND,
+      id: answer.id,
+      ...(hashes !== undefined && { hashes }),
+      from,
+      chainId,
+    };
   });
 
   return (request) => (isPlain(request) ? one(request) : batch(request));

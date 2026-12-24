@@ -17,13 +17,16 @@
  *   reverted            the same, then TxReverted: of the call the signer names, if it names
  *                       one, and with the reason it gives. It gives none → wait/reason.ts
  *   dropped             → TxDropped
+ * a handle that has     the node, for their receipts: all there, and the signer is asked nothing.
+ * hashes                Otherwise both, the node by those hashes and the signer as above, until one
+ *                       of the two knows how it ended                                  ofNamed
  *
  * every receipt is there, as deep as asked
  *   one reverted        → TxReverted, with why                                  wait/reason.ts
  *   otherwise           → the receipts, in the order of the hashes
  * ```
  */
-import { Effect, Result, Stream } from "effect";
+import { Effect, Fiber, Result, type Scope, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
@@ -37,7 +40,7 @@ import { type Source, reverted } from "./declared.ts";
 import { TxDropped, type TxReverted } from "./errors.ts";
 import { Options as Said } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
-import { follow, followed } from "./wait/follow.ts";
+import { begin, finish, follow, type Followed, followed, isMined } from "./wait/follow.ts";
 import { succeeded } from "./wait/reason.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
 
@@ -127,12 +130,21 @@ const atHeads = Effect.fnUntraced(function* (
   );
 });
 
+/** How a handle ended: its receipts, and what its signer says of a revert when it says there is one. */
+interface Ended {
+  readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  readonly reverted?: Pick<Extract<Handle.Status, { readonly _tag: "reverted" }>, "call" | "data">;
+}
+
 /** A handle: its signer says where it stands, then the node gives the receipts. */
-const ofHandle = Effect.fnUntraced(function* (
+const bySigner = Effect.fnUntraced(function* (
   handle: Handle,
-  source: Source,
   confirmations: Options["confirmations"],
-) {
+): Effect.fn.Return<
+  Ended,
+  SignerError | TxDropped | Transport.Error,
+  Sender | Transport.Transport | Scope.Scope
+> {
   const signer = yield* Sender;
   // What the signer says, or why it could not. A wallet that does not know the batch never
   // will: that one fails the wait at once.
@@ -160,11 +172,75 @@ const ofHandle = Effect.fnUntraced(function* (
     outcome.hashes.map((hash) => followed(hash)),
     confirmations,
   );
+  return outcome._tag === "reverted" ? { receipts, reverted: outcome } : { receipts };
+});
+
+/**
+ * How long a signer has to name another transaction, once the node saw something else take the
+ * nonce of one it had named. A wallet that sends through an account of its own may have put the
+ * calls in that one.
+ */
+const LAST_WORD = "10 seconds";
+
+/**
+ * A handle whose signer named its transactions as it took the calls. Their receipts are asked for
+ * first. While one is missing, the node follows them and the signer is asked too, since either may
+ * be the only one that knows:
+ *
+ * ```text
+ * the wallet is on a phone, and closed          the node has the receipts
+ * the user sped the batch up in the wallet      the node finds what took the nonce. The wallet
+ *                                               may look for the first hash, and say "pending"
+ * the calls went out in another transaction,    the signer names it
+ * or where the node does not see them
+ * ```
+ *
+ * A signer that cannot say leaves it to the node. A node that never heard of the transactions, or
+ * no longer knows them, leaves it to the signer.
+ */
+const ofNamed = Effect.fnUntraced(function* (
+  handle: Handle,
+  hashes: ReadonlyArray<Hash.Hash>,
+  confirmations: Options["confirmations"],
+) {
+  const named = begin(hashes.map((hash) => followed(hash)));
+  const upTo = (begun: ReadonlyArray<Followed>) =>
+    Effect.map(finish(begun, confirmations), (receipts): Ended => ({ receipts }));
+  const begun = yield* named;
+  if (isMined(begun)) return yield* upTo(begun);
+  const byNode = Fiber.join(yield* Effect.forkScoped(upTo(begun)));
+  return yield* Effect.raceFirst(
+    bySigner(handle, confirmations).pipe(
+      Effect.catchTags({
+        SignerError: () => byNode,
+        // What is in a block was not given up. Uniswap Wallet says so of a batch that reverted.
+        TxDropped: (error) =>
+          Effect.flatMap(named, (now) => (isMined(now) ? upTo(now) : Effect.fail(error))),
+      }),
+    ),
+    Effect.catchTag(byNode, "TxDropped", (error) =>
+      error.replacedBy === undefined ? Effect.never : Effect.delay(Effect.fail(error), LAST_WORD),
+    ),
+  );
+});
+
+/** A handle, up to its receipts. A revert is the failure, with what its signer and the node say of it. */
+const ofHandle = Effect.fnUntraced(function* (
+  handle: Handle,
+  source: Source,
+  confirmations: Options["confirmations"],
+) {
+  const { hashes = [] } = handle;
+  const ended: Ended =
+    hashes.length === 0
+      ? yield* bySigner(handle, confirmations)
+      : yield* ofNamed(handle, hashes, confirmations);
+  const { receipts } = ended;
   // Its transactions are not one per call: which call reverted is the signer's to say.
-  const { call, data } = outcome._tag === "reverted" ? outcome : {};
+  const { call, data } = ended.reverted ?? {};
   // A signer that says what it reverted with is believed, and nothing is run again.
   if (data === undefined) yield* succeeded(receipts, source, () => call);
-  if (outcome._tag === "included") return receipts;
+  if (ended.reverted === undefined) return receipts;
   // Here with no data when the signer says it reverted and no receipt does: nothing says why.
   return yield* reverted({ call, data }, source, receipts);
 }, Effect.scoped);

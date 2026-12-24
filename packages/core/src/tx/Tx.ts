@@ -156,6 +156,18 @@ export interface Handle {
   readonly _tag: "Handle";
   readonly kind: "eip5792" | (string & {});
   readonly id: string;
+  /**
+   * The transactions the calls went out in, when the signer said them as it took the calls. Some
+   * wallets do. A wait then follows them on the node as well, and is over as soon as they are in a
+   * block: a wallet on a phone may not answer until its user opens it.
+   *
+   * They are not one per call, and in no known order. The wallet may have sent others in their
+   * place since, with more fees. Absent when the signer did not say.
+   *
+   * Their receipts decide. A signer that knows more of a revert than they tell, such as which call
+   * it was, leaves them out: it is then asked, and says it in its {@link Handle.Status}.
+   */
+  readonly hashes?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
   readonly chainId: number;
 }
@@ -200,6 +212,7 @@ export declare namespace pendingSchema {
         readonly _tag: "Handle";
         readonly kind: string;
         readonly id: string;
+        readonly hashes?: ReadonlyArray<string> | undefined;
         readonly from: string;
         readonly chainId: number;
       };

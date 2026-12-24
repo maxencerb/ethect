@@ -319,33 +319,52 @@ const watched = (
 };
 
 /**
+ * The start of a wait: the receipts, asked for together and before any head. What is in no block
+ * yet has none, and {@link finish} goes on from there.
+ */
+export const begin = (
+  transactions: ReadonlyArray<Followed>,
+): Effect.Effect<ReadonlyArray<Followed>, Error, Transport> =>
+  Effect.forEach(
+    transactions,
+    (tx) =>
+      Effect.map(Receipts.of(tx.hash), (receipt): Followed => ({ ...tx, receipt, fresh: true })),
+    { concurrency: "unbounded" },
+  );
+
+/** Whether each transaction was in a block when it was last asked for. */
+export const isMined = (transactions: ReadonlyArray<Followed>): boolean =>
+  transactions.every((tx) => tx.receipt !== undefined);
+
+/** The rest of a wait that {@link begin} started, up to the receipts of every transaction. */
+export const finish: (
+  begun: ReadonlyArray<Followed>,
+  confirmations: Confirmations,
+) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> =
+  Effect.fnUntraced(function* (begun, confirmations) {
+    if (begun.length === 0) return [];
+    // One is in no block yet: the heads say when. What was read stands at the first of them.
+    if (!isMined(begun)) return yield* watched(begun, confirmations);
+    const receipts = begun.flatMap((tx) => tx.receipt ?? []);
+    const reach = yield* reachOf(confirmations);
+    if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) return receipts;
+    // Not deep enough: the heads say when. The receipts are held as any that was read at an
+    // earlier head, and each is asked for once more at the head that makes it deep enough.
+    return yield* watched(
+      begun.map((tx) => ({ ...tx, fresh: false })),
+      confirmations,
+    );
+  });
+
+/**
  * Waits for every transaction to be in a block, as deep as asked, and gives their receipts in
  * order: of those that succeeded and of those that reverted.
  *
  * The receipts are asked for first, together. When all are there and deep enough, that is the
  * whole wait: no block is watched, so a transaction mined long ago costs its one request.
  */
-export const follow: (
+export const follow = (
   transactions: ReadonlyArray<Followed>,
   confirmations: Confirmations,
-) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> =
-  Effect.fnUntraced(function* (transactions, confirmations) {
-    if (transactions.length === 0) return [];
-    const asked = yield* Effect.forEach(
-      transactions,
-      (tx) =>
-        Effect.map(Receipts.of(tx.hash), (receipt): Followed => ({ ...tx, receipt, fresh: true })),
-      { concurrency: "unbounded" },
-    );
-    const receipts = asked.flatMap((tx) => tx.receipt ?? []);
-    // One is in no block yet: the heads say when. What was read stands at the first of them.
-    if (receipts.length < asked.length) return yield* watched(asked, confirmations);
-    const reach = yield* reachOf(confirmations);
-    if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) return receipts;
-    // Not deep enough: the heads say when. The receipts are held as any that was read at an
-    // earlier head, and each is asked for once more at the head that makes it deep enough.
-    return yield* watched(
-      asked.map((tx) => ({ ...tx, fresh: false })),
-      confirmations,
-    );
-  });
+): Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxDropped | Error, Transport> =>
+  Effect.flatMap(begin(transactions), (begun) => finish(begun, confirmations));
