@@ -1,16 +1,16 @@
 # indexer
 
-Follows tokens and ERC-4626 vaults on several chains, keeps their transfers, deposits and withdrawals
-in SQLite, and serves them over HTTP. A program for a server, with no page.
+Follows tokens and ERC-4626 vaults on several chains, keeps their transfers, deposits and
+withdrawals in SQLite, and serves them over HTTP. A program for a server, with no page.
 
 ```sh
 vp install
 cd examples/indexer && vp run dev
 ```
 
-You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts two local chains with
-a token and a vault, trades on them, and takes back the last three blocks of the first one every 20
-seconds. The log prints requests to try.
+You need [Foundry](https://getfoundry.sh). `vp install` builds the library. `dev` builds it again
+when it has changed, then starts two local chains with a token and a vault, trades on them, and
+takes back the last three blocks of the first one every 20 seconds. The log prints requests to try.
 
 ## What to look at
 
@@ -49,6 +49,7 @@ token says how many it has.
 ## On mainnet
 
 ```sh
+vp run @ethect/core#build
 MAINNET_RPC_URL=https://… BASE_RPC_URL=https://… node src/main.ts
 ```
 

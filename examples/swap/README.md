@@ -1,17 +1,16 @@
 # swap
 
 Swap tokens on Uniswap: the best price at each block, a warning when the swap itself moves it, a
-slippage, ether in and out.
-React, with no other library than ethect and Effect.
+slippage, ether in and out. React, with no other library than ethect and Effect.
 
 ```sh
 vp install
 cd examples/swap && vp run dev
 ```
 
-You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain with
-Uniswap's contracts in small, their pools, and the page, with two test wallets that hold ether,
-USDC, USDT and DAI. Try a swap with both:
+You need [Foundry](https://getfoundry.sh). `vp install` builds the library. `dev` builds it again
+when it has changed, then starts a local chain with Uniswap's contracts in small, their pools, and
+the page, with two test wallets that hold ether, USDC, USDT and DAI. Try a swap with both:
 
 | The wallet, and the token     | The user signs                                          |
 | ----------------------------- | ------------------------------------------------------- |

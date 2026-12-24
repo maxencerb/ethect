@@ -37,8 +37,7 @@ interface Asked {
   readonly params?: unknown;
 }
 
-// Until `TestWallet` gives gas a margin, as wallets do: on a fork, a swap that is mined a few seconds
-// after its estimate takes a little more.
+// Until `TestWallet` gives gas a margin, as wallets do: a swap mined later may take a little more.
 const withMargin = async (provider: Wallets[Id]["provider"], asked: Asked): Promise<Asked> => {
   if (asked.method !== "eth_sendTransaction") return asked;
   const [sent] = asked.params as [object];

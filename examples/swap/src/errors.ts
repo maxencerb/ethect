@@ -70,7 +70,7 @@ export const inWords = (error: Failure): string => {
         case "Unauthorized":
           return "Your wallet is on another account now. Try again";
         default:
-          // Until the library has a reason for it: each wallet has its own code, and most these words.
+          // Until the library has a reason for it: most wallets say these words.
           return /insufficient funds/i.test(error.message)
             ? "You need some ether to pay for the gas"
             : `Your wallet could not do it: ${error.message}`;

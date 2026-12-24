@@ -24,7 +24,7 @@ const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error):
     case "TransportError":
       return "The network does not answer. Try again in a moment";
     case "SignerError":
-      // Until the library has a reason for it: each wallet has its own code, and most these words.
+      // Until the library has a reason for it: most wallets say these words.
       return /insufficient funds/i.test(error.message)
         ? "Keep some ether to pay for the gas"
         : `${error.message}. Look at your wallet's activity before you try again`;

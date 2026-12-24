@@ -1,15 +1,16 @@
 # keeper
 
-Watches the positions of one Morpho market, and liquidates those that are no longer healthy. A program
-for a server, that holds a key and sends by itself.
+Watches the positions of one Morpho market, and liquidates those that are no longer healthy. A
+program for a server, that holds a key and sends by itself.
 
 ```sh
 vp install
 cd examples/keeper && vp run dev
 ```
 
-You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain with a
-market and six borrowers, and a price of ether that falls, then climbs back.
+You need [Foundry](https://getfoundry.sh). `vp install` builds the library. `dev` builds it again
+when it has changed, then starts a local chain with a market and six borrowers, and a price of ether
+that falls, then climbs back.
 
 ## What to look at
 

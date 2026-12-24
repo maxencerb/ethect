@@ -8,9 +8,9 @@ vp install
 cd examples/morpho-deposit && vp run dev
 ```
 
-You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain with
-three vaults and the page, with two test wallets that hold 10,000 USDC and 10,000 USDT each. Try a
-deposit with both:
+You need [Foundry](https://getfoundry.sh). `vp install` builds the library. `dev` builds it again
+when it has changed, then starts a local chain with three vaults and the page, with two test wallets
+that hold 10,000 USDC and 10,000 USDT each. Try a deposit with both:
 
 | The wallet                      | The user signs                       |
 | ------------------------------- | ------------------------------------ |

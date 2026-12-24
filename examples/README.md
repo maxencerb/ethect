@@ -7,7 +7,7 @@ Six apps to read, run, and copy to start your own. Each is a folder with its own
 | [`weth`](./weth)                     | Wrap and unwrap ether, with no framework             | the smallest setup, ether in a call, a balance that follows the chain                     |
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
-| [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, a page that is hydrated, a chain that does not answer      |
+| [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                                |
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash              |
 
@@ -16,8 +16,11 @@ vp install
 cd examples/weth && vp run dev
 ```
 
-You need [Foundry](https://getfoundry.sh): the apps run on a local chain it starts. `vp run` hides the
-variables of your shell from a script. The commands of the READMEs that take one do without it.
+You need [Foundry](https://getfoundry.sh): the apps run on a local chain it starts. `vp run` hides
+the variables of your shell from a script. The commands of the READMEs that take one do without it.
+
+`vp install` builds the library, which the apps read from its `dist`. After a change of it, or a pull,
+`vp run @ethect/core#build` builds it again. The script `dev` of an app does it for you.
 
 From the root, `vp run examples` builds the library, then type checks and tests all of them.
 
@@ -25,8 +28,20 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 
 - What is in `src/` runs as it is in an app of your own. The files that several apps have, such as
   `ethect.ts`, `node.ts` and `amounts.ts`, are copies: read one app, and you have all of it.
-- A line that works around something the library lacks starts with `Until`, and says what ends it:
-  `grep -rn "Until " examples/*/src`.
+- A test says that the copies are the same: `devnet/test/copies.test.ts`.
+- A line that works around something the library lacks starts with `Until`, and says what ends it.
+
+| `Until`                                                                | In                                         | Ended by the branch       |
+| ---------------------------------------------------------------------- | ------------------------------------------ | ------------------------- |
+| `Transport.http` sends no trace headers                                | the `ethect.ts` of the pages               | `fix/http-in-a-page`      |
+| `Transport.http` has a time limit                                      | `node.ts`                                  | `feat/patient-transports` |
+| the library writes amounts                                             | `amounts.ts`, `indexer/src/api.ts`         | `feat/values`             |
+| `Erc20` reads the `approve` of USDT                                    | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`         |
+| the library tells a transaction that was sped up from one that is gone | `errors.ts`, `weth/src/main.ts`            | `fix/lost-transactions`   |
+| a wallet that never heard of batches gives `UnknownBatch` too          | `pending.ts`                               | `fix/what-was-sent`       |
+| the library has a reason for a wallet without ether for the gas        | `errors.ts`, `weth/src/main.ts`            | `feat/send-errors`        |
+| a revert is read on the block it was mined in                          | `swap/src/swap.ts`                         | `fix/replay-block`        |
+| `TestWallet` gives gas a margin                                        | `devnet/src/wallets.ts`                    | none yet                  |
 
 ## `devnet`
 
