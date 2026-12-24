@@ -104,6 +104,28 @@ const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
   });
 ```
 
+A payment may be approved just before the popup closes. `unlock` after `close` is that user: the
+wallet sends, and the program reads `TxLost`.
+
+```ts {12,14}
+import { Effect, Fiber } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { TestCoinbase } from "@ethect/core/testing";
+
+// `coinbase` is made with `silent: ["eth_sendTransaction"]`
+const approvesAndLeaves = (coinbase: TestCoinbase.TestCoinbase, shop: Address.Address) =>
+  Effect.gen(function* () {
+    const paying = yield* Effect.forkChild(Effect.flip(Tx.send({ to: shop, value: 7n })));
+    yield* coinbase.wallet.requests.pipe(
+      Effect.repeat({ until: (all) => all.some(({ method }) => method === "eth_sendTransaction") }),
+    );
+    yield* coinbase.close;
+    const error = yield* Fiber.join(paying); // TxLost: your page offers no second payment
+    yield* coinbase.wallet.unlock; // the shop has its 7 wei
+    return error;
+  });
+```
+
 ## Returns
 
 `Effect<TestCoinbase.TestCoinbase, never, Transport | Scope>`
@@ -114,7 +136,7 @@ const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
 | `wallet` | [`TestWallet`](/reference/testing/test-wallet/#returns) | The wallet behind the popup: its `requests`, its accounts, its chain. |
 | `opened` | `Effect<number>` | How many popups were opened. |
 | `block(blocked)` | `Effect<void>` | With `true`, the browser blocks every popup from now on. With `false`, it lets them open again. |
-| `close` | `Effect<void>` | The user closes the popup that is open: what waits in it fails with `4001`. |
+| `close` | `Effect<void>` | The user closes the popup that is open: what waits in it fails with `4001`, and a payment with `-32603`: it may be sent. |
 | `forget` | `Effect<void>` | The wallet forgets the app: its next request is answered `4100`. |
 
 ## Parameters
