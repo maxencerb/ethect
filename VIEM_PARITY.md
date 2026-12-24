@@ -34,7 +34,7 @@ Every feature is one table row:
   - `not run`: test files exist but no vitest project includes them at this commit (see section 21.2).
 - **Tier**: priority, see below.
 - **Layer**: where the feature belongs in ethect, see below.
-- **ethect**: what ethect has for the row, checked against its `main` branch on 2026-12-24. `yes` names what covers it. `part` says which part is covered. `no` means it is not there, and says so when that is a decision. An empty cell was not checked.
+- **ethect**: what ethect has for the row, checked against its `main` branch on 2026-12-24. `yes` names what covers it. `part` says which part is covered. `no` means it is not there, and says so when that is a decision.
 
 ### Tiers
 
@@ -52,7 +52,7 @@ I assigned tiers by asking what breaks for a user if the feature is missing. **C
 
 322 entries. Counted by script from the tables below.
 
-Against ethect, from the last column: 128 entries are covered, 76 partly, 115 not, and 3 were not checked (TR-24, PK-6, PK-8).
+Against ethect, from the last column: 190 entries are covered, 88 partly, and 44 not. 16 of the 44 are decisions, and say so.
 
 | Layer            | Core   | Common  | Advanced | Niche  | Total   |
 | ---------------- | ------ | ------- | -------- | ------ | ------- |
