@@ -185,7 +185,7 @@ anvil("Tx.preview", (it) => {
         // minted and given: nothing is left of it
         Nft(nft).mint(alice, 9n),
         Nft(nft).transferFrom(alice, bob, 9n),
-        Items(items).mint(alice, 1n, 5n),
+        Items(items).mint(alice, 4n, 5n),
         Items(items).mintBatch(alice, [1n, 2n, 3n], [1n, 20n, 0n]),
       ];
       const { changes, unread } = yield* Tx.preview(calls, { from: alice });
@@ -193,7 +193,8 @@ anvil("Tx.preview", (it) => {
       assert.deepStrictEqual(changes, [
         change(nft, 7n, 1n, 0n),
         change(nft, 8n, 0n, 1n),
-        change(items, 1n, 0n, 6n),
+        change(items, 4n, 0n, 5n),
+        change(items, 1n, 0n, 1n),
         change(items, 2n, 0n, 20n),
       ]);
       assert.deepStrictEqual(unread, []);

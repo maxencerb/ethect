@@ -146,7 +146,7 @@ const symbolIn = ({ success, data }: Outcome): string | undefined => {
 /** What a contract says its decimals are, when they are a `uint8`. */
 const decimalsIn = ({ success, data }: Outcome): number | undefined => {
   const value = success ? Number(data) : 256;
-  return data !== "0x" && value < 256 ? value : undefined;
+  return value < 256 ? value : undefined; // no data is `NaN`, which is not
 };
 
 const moved = (before: bigint, after: bigint) => ({ before, after, diff: after - before });
