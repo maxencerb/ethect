@@ -36,7 +36,7 @@ export const pages: <const E extends Ev.Events>(
       const depth = depthOf(options.confirmations);
       const { fromBlock, toBlock, interval } = options;
       let known: Blocks = [];
-      let pace = Range.unknown;
+      let pace = Range.starting(Range.mostOf(options.maxRange));
       // where the pages start, and the block the next one starts at: known from the first head
       let first: bigint | undefined;
       let cursor = 0n;
@@ -57,7 +57,10 @@ export const pages: <const E extends Ev.Events>(
               ),
             )
           : Effect.all(
-              { logs: logsIn(criteria, { fromBlock: from, toBlock: to }), hash: hashOf(to) },
+              {
+                logs: Range.logsOver(criteria, { fromBlock: from, toBlock: to }),
+                hash: hashOf(to),
+              },
               { concurrency: "unbounded" },
             );
 

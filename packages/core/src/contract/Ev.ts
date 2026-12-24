@@ -84,6 +84,11 @@ export interface Filter<E extends Events> {
     : never;
   readonly fromBlock?: BlockId.BlockId;
   readonly toBlock?: BlockId.BlockId;
+  /**
+   * The most blocks one request asks for. Default: a range is asked for at once, and in the
+   * pieces the node accepts once it refused it.
+   */
+  readonly maxRange?: number;
 }
 
 /** The events of a range of blocks, with where the range ends: a cursor to resume from. */
