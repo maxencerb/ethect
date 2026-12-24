@@ -22,12 +22,27 @@ export const texts = (value: unknown): ReadonlyArray<string> =>
 export const count = (value: unknown): number | undefined =>
   Predicate.isNumber(value) && Number.isSafeInteger(value) ? value : undefined;
 
+/** What a browser runs, or opens as a page of this one, in place of an app. */
+const NOT_AN_APP = new Set(["javascript:", "data:", "vbscript:", "blob:", "file:"]);
+
+/**
+ * Whether an address the other side gave can be put in a link. Nobody has checked it, and in a link
+ * of the page `javascript:…` is a script of the page.
+ */
+const opensAnApp = (address: unknown): address is string => {
+  try {
+    return Predicate.isString(address) && !NOT_AN_APP.has(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+};
+
 export const metadata = (value: unknown): Metadata => {
   const { name, description, url, icons, redirect } = fields(value);
   const { native, universal } = fields(redirect);
   const opens = {
-    ...(Predicate.isString(native) && native !== "" ? { native } : {}),
-    ...(Predicate.isString(universal) && universal !== "" ? { universal } : {}),
+    ...(opensAnApp(native) ? { native } : {}),
+    ...(opensAnApp(universal) ? { universal } : {}),
   };
   return {
     name: text(name),
