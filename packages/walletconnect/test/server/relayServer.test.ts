@@ -755,14 +755,18 @@ describe("what a relay says of its clients", () => {
       const room = topic();
       yield* Effect.gen(function* () {
         // what a program sets that traces its server: a token is in the address
-        const hidden = Layer.succeed(UrlParams.CurrentRedactedNames)(["auth"]);
+        const hidden = Layer.effect(UrlParams.CurrentRedactedNames)(
+          Effect.map(UrlParams.CurrentRedactedNames, (names) => [...names, "auth"]),
+        );
         const url = yield* serve({}, 0, hidden);
         const [app, wallet] = [yield* open(url), yield* open(url)];
         yield* wallet.ask("irn_subscribe", { topic: room });
         yield* app.ask("irn_publish", post(room, "marker"));
         yield* wallet.message;
         yield* (yield* open(url, { query: { auth: "marker" } })).closed;
-        yield* Effect.promise(() => fetch(`${url.replace("ws:", "http:")}/?auth=marker`));
+        yield* Effect.promise(() =>
+          fetch(`${url.replace("ws:", "http:")}/?auth=marker&sig=marker`),
+        );
       }).pipe(
         Effect.scoped,
         Effect.withTracer(tracer),

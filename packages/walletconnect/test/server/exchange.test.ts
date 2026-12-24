@@ -102,6 +102,19 @@ describe("what a relay keeps", () => {
     assert.deepStrictEqual(wallet.read(), [true]);
   });
 
+  it("gives no number again after a restart: a late answer would be for another message", () => {
+    const numbersOf = (later: number) => {
+      const { clock, join } = start();
+      clock.now += later;
+      const [app, wallet] = [join("app"), join("wallet")];
+      wallet.follow(T);
+      for (let count = 0; count < 50; count++) app.publish("one");
+      return [...wallet.peer.given.keys()];
+    };
+    const [before, after] = [numbersOf(0), numbersOf(1000)];
+    assert.lengthOf(new Set([...before, ...after]), 100);
+  });
+
   it("gives the messages of a client to the socket that asked last, then to the one that is left", () => {
     const { join } = start();
     const [app, first, second] = [join("app"), join("wallet"), join("wallet")];
@@ -370,21 +383,25 @@ describe("what a relay keeps", () => {
     app.follow(U);
     wallet.follow(U);
     for (let index = 0; index < 100_001; index++) {
-      app.publish("over soon", { topic: nameOf(index), ttl: 30 });
+      const [text, ttl] = index === 1 ? ["kept", 300] : ["over soon", 30];
+      app.publish(text, { topic: nameOf(index), ttl });
     }
-    app.publish("kept", { topic: nameOf(1) });
+    app.follow(nameOf(2));
+    app.leave(nameOf(2));
     clock.now += 30_000;
     sweep();
     // U is followed, 1 has a message, and T was there before all others
     assert.include(third.publish("mine", { topic: U }), "NotParticipant");
     wallet.follow(nameOf(1));
     assert.deepStrictEqual(wallet.heard, ["kept"]);
-    // three were too many: T, and the first two of the others that nobody uses
+    // three were too many: T, and the first two of the others that nobody uses. 2 was used again
     const claimed = (topic: string) => ["one", "two"].map((id) => join(id).publish("x", { topic }));
-    for (const topic of [T, nameOf(0), nameOf(2)]) {
+    for (const topic of [T, nameOf(0), nameOf(3)]) {
       assert.deepStrictEqual(claimed(topic), ["done", "done"]);
     }
-    assert.include(claimed(nameOf(3))[1], "NotParticipant");
+    for (const topic of [nameOf(2), nameOf(4)]) {
+      assert.include(claimed(topic)[1], "NotParticipant");
+    }
   });
 });
 
@@ -484,6 +501,68 @@ describe("a relay that is full", () => {
     assert.strictEqual(wallet.heard.at(-1), long);
     assert.strictEqual(app.publish("short"), "done");
     assert.strictEqual(wallet.heard.at(-1), "short");
+  });
+
+  it("passes no message before those that wait for the same side", () => {
+    // one client may leave two millions of characters
+    const { join } = start({ size: 40_000_000 });
+    const [app, wallet] = [join("app"), join("wallet")];
+    wallet.follow(T);
+    const publish = (thousands: number) => app.publish("m".repeat(thousands * 1000 - 1000));
+    for (let count = 0; count < 8; count++) assert.strictEqual(publish(100), "done");
+    // too long for what the socket still takes, so it waits, and the rest behind it
+    assert.strictEqual(publish(300), "done");
+    assert.strictEqual(publish(900), "done");
+    assert.lengthOf(wallet.heard, 8);
+    // the socket would take this one
+    assert.strictEqual(app.publish("short"), "MailboxFull");
+  });
+
+  it("counts a message once, however often its reader comes and goes", () => {
+    const { join } = start({ size: 80_000 });
+    const app = join("app");
+    assert.strictEqual(app.publish(text), "done");
+    for (let count = 0; count < 3; count++) {
+      const wallet = join("wallet");
+      wallet.follow(T);
+      assert.deepStrictEqual(wallet.heard, [text]);
+      wallet.close();
+    }
+    assert.strictEqual(app.publish(text), "done");
+    assert.strictEqual(app.publish(text), "MailboxFull");
+  });
+
+  it("keeps what passed without room for as long as a socket has it", () => {
+    const { join } = start({ size: 80_000 });
+    const [app, wallet, reader] = [join("app"), join("wallet"), join("reader")];
+    app.follow(T);
+    wallet.follow(T);
+    for (let count = 0; count < 2; count++) app.publish(text, { topic: U });
+    assert.strictEqual(app.publish("passed"), "done");
+    app.leave();
+    // there is room by the time the socket closes
+    reader.follow(U);
+    reader.read(2);
+    wallet.close();
+    const again = join("wallet");
+    again.follow(T);
+    assert.deepStrictEqual(again.heard, ["passed"]);
+  });
+
+  it("forgets what passed without room when the next socket of its reader does not take it", () => {
+    const { join } = start({ size: 4_000_000 });
+    const [app, first, second] = [join("app"), join("wallet"), join("wallet")];
+    first.follow(T);
+    second.follow(U);
+    for (let count = 0; count < 10; count++) app.publish("m".repeat(99_000), { topic: U });
+    assert.strictEqual(app.publish("passed"), "done");
+    assert.deepStrictEqual(first.heard, ["passed"]);
+    second.follow(T);
+    second.read(10);
+    assert.notInclude(second.heard, "passed");
+    // and the next one stays
+    assert.strictEqual(app.publish("next"), "done");
+    assert.include(second.heard, "next");
   });
 });
 

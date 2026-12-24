@@ -107,7 +107,7 @@ export const layer = ({
       }
       const id = read.success;
       const projectId = query.get("projectId") ?? undefined;
-      const isAllowed = yield* allow({ id, projectId, origin }).pipe(
+      const isAllowed = yield* Effect.suspend(() => allow({ id, projectId, origin })).pipe(
         Effect.timeoutOrElse({
           duration: "10 seconds",
           orElse: () => Effect.die(new Error("`allow` did not answer in 10 seconds")),
@@ -116,7 +116,7 @@ export const layer = ({
           (cause) => !Cause.hasInterruptsOnly(cause),
           (cause) =>
             Effect.as(
-              Effect.logError("A client was refused, for `allow` failed", cause),
+              Effect.logError("A client was refused, because `allow` failed", cause),
               undefined,
             ),
         ),
