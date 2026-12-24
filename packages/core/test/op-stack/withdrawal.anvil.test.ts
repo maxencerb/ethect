@@ -452,6 +452,7 @@ recorded(
           ...inner,
           request: (method, params) => {
             if (method === "eth_chainId") return Effect.succeed("0x2105");
+            if (method === "eth_getStorageAt") return Effect.succeed(FIRST);
             const answer = inner.request(method, params);
             return method === "eth_getProof"
               ? Effect.map(answer, (proof) => change(proof as Wire))
@@ -478,7 +479,7 @@ recorded(
     const none = yield* Effect.flip(
       Withdrawal.prove(withdrawal, [lie]).pipe(without, Transport.on(base)),
     );
-    assert.strictEqual(none._tag, "WithdrawalNoGame");
+    assert.strictEqual(none._tag, "WithdrawalUndone");
 
     // the storage of the game, and a proof that does not hold there
     const short = answering((proof) =>
@@ -492,8 +493,9 @@ recorded(
     assert.include(cut.message, "does not hold: it stops before its end");
     // it is said whatever the other games fail with, and stops nothing when one of them is right
     const elsewhere = { ...game, at: { _tag: "Block", number: 1n } as const };
+    const refuted = { ...game, root: `0x${"de".repeat(32)}` as Hash.Hash };
     for (const games of [
-      [game, lie],
+      [game, refuted],
       [game, elsewhere],
       [elsewhere, game],
     ] as const) {

@@ -152,6 +152,9 @@ It fails with what `status` fails with.
   no new version of your program.
 - **A proof is good only with a claim that stands.** When the claim falls, the status goes back to
   `ReadyToProve`, or to `WaitingToProve`.
+- **It reads Ethereum alone.** When a reorganization of the L2 takes the withdrawal back, the status
+  still becomes `ReadyToProve`. [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back)
+  reads the L2, and fails with `WithdrawalUndone`.
 - **Somebody has to settle the game** once its time is over. Whoever runs the chain does, and
   anyone can. Until then the status stays `ChallengePeriod`, and `until` moves on with the clock.
 - **The clock is the one of Ethereum**: the time of its last block.

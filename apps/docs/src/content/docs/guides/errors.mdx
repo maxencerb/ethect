@@ -264,6 +264,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
 | `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum |
 | `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
+| `WithdrawalUndone` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) | The L2 took the withdrawal back. Start it again |
 | `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
 | `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization. `reason` says why |
 | `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none |

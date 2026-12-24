@@ -265,3 +265,119 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
       }),
   );
 });
+
+describe("a withdrawal the L2 undid", () => {
+  const key = getWithdrawalHashStorageSlot({ withdrawalHash: withdrawal.hash });
+  const zeros = `0x${"00".repeat(32)}` as const;
+  const other: readonly [string, Uint8Array] = ["7".repeat(64), Uint8Array.of(1)];
+  const withIt = trie([other, [pathOf(key), Uint8Array.of(1)]]);
+  const withoutIt = trie([other]);
+
+  /** A node of the L2 with a storage in each block, and in the latest one. What it is asked. */
+  const proving = (
+    states: Readonly<Record<number, typeof withIt>>,
+    {
+      startedIn = 1n,
+      latest = zeros as Hex,
+      cut = [] as ReadonlyArray<number>,
+      lies = [] as ReadonlyArray<number>,
+    } = {},
+  ) => {
+    const chain = MockChain.make({ length: 5, chainId: 8453 });
+    const asked: Array<string> = [];
+    const games = Object.entries(states).map(([number, { root }], index): Withdrawal.Game => {
+      const { hash } = chain.wireAt(Number(number));
+      return {
+        index: BigInt(index),
+        address: withdrawal.sender,
+        type: 0,
+        root: (lies.includes(Number(number))
+          ? `0x${"de".repeat(32)}`
+          : keccak256(concat([zeros, zeros, root, hash] as Array<Hex>))) as Hash.Hash,
+        at: { _tag: "Block", number: BigInt(number) },
+      };
+    });
+    const [first, ...others] = games;
+    const call = Withdrawal.prove({ ...withdrawal, blockNumber: startedIn }, [
+      first!,
+      ...others,
+    ]).pipe(
+      Effect.provideService(Transport.Transport, {
+        request: (method, params) => {
+          asked.push(method);
+          if (method === "eth_getStorageAt") {
+            assert.deepStrictEqual(params, [
+              "0x4200000000000000000000000000000000000016",
+              key,
+              "latest",
+            ]);
+            return Effect.succeed(latest);
+          }
+          if (method !== "eth_getProof") return chain.transport.request(method, params);
+          const number = Number((params as ReadonlyArray<string>)[2]);
+          const { root, prove } = states[number]!;
+          const proof = prove(pathOf(key));
+          return Effect.succeed({
+            address: "0x4200000000000000000000000000000000000016",
+            balance: "0x0",
+            nonce: "0x1",
+            codeHash: zeros,
+            storageHash: root,
+            accountProof: [],
+            storageProof: [
+              { key, value: "0x0", proof: cut.includes(number) ? proof.slice(0, -1) : proof },
+            ],
+          });
+        },
+      }),
+    );
+    return { call, asked };
+  };
+
+  it.effect("is a failure of its own: it says that it is gone, and not to wait", () =>
+    Effect.gen(function* () {
+      const { call } = proving({ 1: withoutIt });
+      const undone = yield* Effect.flip(call);
+      assert.instanceOf(undone, Withdrawal.Undone);
+      assert.strictEqual(undone._tag, "WithdrawalUndone");
+      assert.deepInclude(undone, {
+        withdrawal: withdrawal.hash,
+        transaction: withdrawal.transactionHash,
+        without: 1n,
+      });
+      for (const said of [withdrawal.hash, withdrawal.transactionHash, "not on the L2 any more"]) {
+        assert.include(undone.message, said);
+      }
+    }),
+  );
+
+  it.effect("is not one that is in a later game, nor in the latest block", () =>
+    Effect.gen(function* () {
+      // the transaction came again, in a later block than the first time
+      const later = yield* proving({ 2: withoutIt, 4: withIt }).call;
+      assert.strictEqual((later.data.args as ReadonlyArray<unknown>)[1], 1n);
+      const { call } = proving({ 2: withoutIt }, { latest: `0x${"00".repeat(31)}01` });
+      assert.strictEqual((yield* Effect.flip(call))._tag, "WithdrawalNoGame");
+    }),
+  );
+
+  it.effect("is not one that a game is too early for, or that only a false claim is without", () =>
+    Effect.gen(function* () {
+      const early = proving({ 1: withoutIt }, { startedIn: 2n });
+      assert.strictEqual((yield* Effect.flip(early.call))._tag, "WithdrawalNoGame");
+      assert.notInclude(early.asked, "eth_getStorageAt");
+      const lied = proving({ 1: withoutIt }, { lies: [1] });
+      assert.strictEqual((yield* Effect.flip(lied.call))._tag, "WithdrawalNoGame");
+      assert.notInclude(lied.asked, "eth_getStorageAt");
+    }),
+  );
+
+  it.effect("is said before a proof of another game that does not hold", () =>
+    Effect.gen(function* () {
+      for (const cut of [1, 2]) {
+        const { call } = proving({ 1: withoutIt, 2: withoutIt }, { cut: [cut] });
+        assert.strictEqual((yield* Effect.flip(call))._tag, "WithdrawalUndone");
+      }
+    }),
+  );
+});

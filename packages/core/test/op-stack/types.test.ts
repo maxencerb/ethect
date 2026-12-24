@@ -100,7 +100,11 @@ describe("withdrawals", () => {
     expectTypeOf(prove).toEqualTypeOf<
       Effect.Effect<
         Call.Write<void, ProveError>,
-        Withdrawal.NoGame | Proof.Invalid | Transport.UnknownChain | Transport.Error,
+        | Withdrawal.NoGame
+        | Withdrawal.Undone
+        | Proof.Invalid
+        | Transport.UnknownChain
+        | Transport.Error,
         Transport.Transport
       >
     >();

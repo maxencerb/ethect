@@ -40,13 +40,17 @@ import {
 } from "./OptimismPortal.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
 import { pointAt } from "./withdrawal/blocks.ts";
-import { WithdrawalNoGame, WithdrawalUnsupported } from "./withdrawal/errors.ts";
+import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
 import type { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
 import { status as statusOf } from "./withdrawal/status.ts";
 
-export { WithdrawalNoGame as NoGame, WithdrawalUnsupported as Unsupported };
+export {
+  WithdrawalNoGame as NoGame,
+  WithdrawalUndone as Undone,
+  WithdrawalUnsupported as Unsupported,
+};
 // `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
 export type { ProofInvalid };
 
@@ -276,6 +280,9 @@ export const of: (
  * A proof of a stranger saves a transaction, and they can start its wait again by proving again.
  * With `submitter`, only the proof of that account counts.
  *
+ * It reads the L1 alone, which does not know what the L2 undid: a withdrawal the L2 took back in
+ * a reorganization is still `ReadyToProve` here. `prove` reads the L2, and fails with `Undone`.
+ *
  * ```text
  * service   Call.Reader, Transport, of the L1
  * RPC       eth_call, several reads in each: 1 when it is finalised, 4 with one proof, and 5 to 11
@@ -341,10 +348,14 @@ export const changes = (
  * fails with what the node answered. It fails with `Proof.Invalid` when a game claims the state
  * of the node, and the proof the node gave does not hold there: ask another node.
  *
+ * It is also what finds a withdrawal the L2 undid, which Ethereum knows nothing of: a claim that
+ * is true of a later block, without the withdrawal, is a failure of its own, `Undone`.
+ *
  * ```text
  * service   Transport, of the L2
  * RPC       eth_getBlockByNumber and eth_getProof for each game tried. For a game about a time,
- *           a few eth_getBlockByNumber first
+ *           a few eth_getBlockByNumber first. eth_getStorageAt once, when the state of a game
+ *           that should have the withdrawal is without it
  * ```
  */
 export const prove: (
@@ -352,7 +363,7 @@ export const prove: (
   games: readonly [Game, ...Array<Game>],
 ) => Effect.Effect<
   Call.Write<void, ProveError>,
-  WithdrawalNoGame | ProofInvalid | Transport.UnknownChain | Transport.Error,
+  WithdrawalNoGame | WithdrawalUndone | ProofInvalid | Transport.UnknownChain | Transport.Error,
   Transport.Transport
 > = proveWith;
 
