@@ -180,22 +180,22 @@ anvil("Ev.pages over a node that refuses a wide range", (it) => {
   it.effect("gives the past in pages the node accepts: every event, once", () =>
     Effect.gen(function* () {
       const { address, bob, mint } = yield* setup;
-      for (let value = 1n; value <= 20n; value++) yield* mint(bob, value);
+      for (let value = 1n; value <= 28n; value++) yield* mint(bob, value);
       const head = yield* Eth.blockNumber();
       const { seen, when } = yield* collecting(Ev.pages(Transfer, { address, fromBlock: 0n })).pipe(
         Refusing.over({ maxRange: 5 }),
       );
       yield* when(() => seen.at(-1)?.toBlock === head);
       // the blocks next to the head are read one by one, and no width is refused for them
-      const past = seen.filter((page) => page.toBlock <= head - 8n);
+      const past = seen.filter((page) => page.toBlock <= head - 16n);
       assert.isTrue(past.every((page) => page.toBlock - page.fromBlock < 5n));
-      assert.strictEqual(past.at(-1)!.toBlock, head - 8n);
+      assert.strictEqual(past.at(-1)!.toBlock, head - 16n);
       assert.isAtLeast(past.length, 3);
       assert.strictEqual(seen[0]!.fromBlock, 0n);
       yield* assertFollowing(seen);
       assert.deepStrictEqual(
         values(seen.flatMap((page) => page.events)),
-        Array.from({ length: 20 }, (_, index) => index + 1),
+        Array.from({ length: 28 }, (_, index) => index + 1),
       );
     }).pipe(quickly),
   );

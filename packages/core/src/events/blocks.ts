@@ -59,7 +59,7 @@ export const bound = (
 export const patience = Duration.seconds(60);
 
 /** When it is asked again meanwhile: after 250 ms, after 500 ms, then each second. */
-const waiting = Schedule.min([
+export const waiting = Schedule.min([
   Schedule.exponential("250 millis"),
   Schedule.spaced("1 second"),
 ]).pipe(Schedule.upTo({ duration: patience }));
