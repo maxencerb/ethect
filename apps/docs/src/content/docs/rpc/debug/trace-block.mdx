@@ -6,11 +6,11 @@ description: The three methods that run a block again and trace each of its tran
 The three methods that run a block again and trace each of its transactions. The block is named
 by number or tag, by hash, or given RLP-encoded.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`traceBlockByNumber`](#traceblockbynumber) | `debug_traceBlockByNumber` | a trace per transaction | Traces a block named by number or tag. |
-| [`traceBlockByHash`](#traceblockbyhash) | `debug_traceBlockByHash` | a trace per transaction | Traces a block named by hash. |
-| [`traceBlock`](#traceblock) | `debug_traceBlock` | a trace per transaction | Traces an RLP-encoded block. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`traceBlockByNumber`](#traceblockbynumber) | a trace per transaction | Traces a block named by number or tag. |
+| [`traceBlockByHash`](#traceblockbyhash) | a trace per transaction | Traces a block named by hash. |
+| [`traceBlock`](#traceblock) | a trace per transaction | Traces an RLP-encoded block. |
 
 Each takes the block, then the same optional `options` as
 [`Debug.traceTransaction`](/rpc/debug/trace-transaction/#options-optional), which select

@@ -43,15 +43,23 @@ import DiagramFrame from './DiagramFrame.astro';
 
   /* A page: the range of blocks it covers. */
   .ethect-ip-page {
-    overflow: hidden;
     min-height: 28px;
     border: 1px solid var(--ethect-dg-stroke);
     border-radius: var(--ethect-radius-sm);
     padding: 5px 4px;
     background-color: var(--ethect-surface-2);
     text-align: center;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* On a phone a range goes on two lines, and every page of the row is as high. */
+  @media (max-width: 30rem) {
+    .ethect-ip-page {
+      display: grid;
+      align-self: stretch;
+      place-content: center;
+      white-space: normal;
+    }
   }
 
   /* Saved, then replaced by the chain. */

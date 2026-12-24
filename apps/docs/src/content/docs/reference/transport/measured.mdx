@@ -168,11 +168,11 @@ member.
 `Transport.metrics`: the metrics of a transport, as values, for a program that reads them
 itself. `Transport.measured` updates three of them.
 
-| Field | Type | Name | Updated |
-| --- | --- | --- | --- |
-| `requests` | `Metric.Counter<number>` | `ethect_transport_requests` | by 1, when a request ends, with its `outcome` |
-| `duration` | `Metric.Histogram<Duration>` | `ethect_transport_duration` | with the time the request took, when it ends, with its `outcome` |
-| `failures` | `Metric.Counter<number>` | `ethect_transport_failures` | by 1, when a request fails, with `error` and `error.code` |
+| Field | Metric | Updated |
+| --- | --- | --- |
+| `requests` | `ethect_transport_requests`, a `Metric.Counter<number>` | by 1, when a request ends, with its `outcome` |
+| `duration` | `ethect_transport_duration`, a `Metric.Histogram<Duration>` | with the time the request took, when it ends, with its `outcome` |
+| `failures` | `ethect_transport_failures`, a `Metric.Counter<number>` | by 1, when a request fails, with `error` and `error.code` |
 
 The two others, `subscriptions` and `pushed`, are updated by
 [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/#metrics).
