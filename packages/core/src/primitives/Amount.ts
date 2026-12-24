@@ -26,7 +26,7 @@ export const ether: bigint = 1_000_000_000_000_000_000n;
 /** One gwei in wei, as Solidity's `1 gwei`: `2n * Amount.gwei`, for a fee. */
 export const gwei: bigint = 1_000_000_000n;
 
-/** `type(uint256).max`: the allowance that most tokens never lower. */
+/** `type(uint256).max`: as an allowance, one that never runs out in practice. */
 export const maxUint256: bigint = (1n << 256n) - 1n;
 
 /** The most decimals a token can say it has: `decimals()` is a `uint8`. */

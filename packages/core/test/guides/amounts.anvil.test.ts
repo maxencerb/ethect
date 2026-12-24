@@ -33,7 +33,7 @@ const pay = (token: Address.Address, to: Address.Address, typed: string) =>
     // "1.5" at 6 decimals is 1500000n
     const amount = yield* Amount.parse(typed, decimals);
     if (amount > balance) {
-      return `You hold ${Amount.format(balance, decimals, { digits: 4 })} only`;
+      return `You only hold ${Amount.format(balance, decimals, { digits: 4 })}`;
     }
     const { blockNumber } = yield* Erc20(token).transfer(to, amount).pipe(Tx.send);
     return `Sent ${Amount.format(amount, decimals)} in block ${blockNumber}`;
@@ -92,13 +92,16 @@ describe("guides/amounts", () => {
     });
     assert.strictEqual(english.format(Amount.format(1_234_567_891_000n, 6)), "1,234,567.891");
     assert.strictEqual(english.format(Amount.format(1_999_999n, 6)), "1.9999");
-    const value = ((3n * Amount.ether) / 2n) * 251_234_000_000n;
-    assert.strictEqual(Amount.format(value, 18 + 8, { digits: 2 }), "3768.51");
-    const share = BigDecimal.divide(
-      BigDecimal.make(1_500_000n, 6),
-      BigDecimal.make(3n * 10n ** 18n, 18),
-    );
-    assert.strictEqual(BigDecimal.format(Option.getOrThrow(share)), "0.5");
+    const inDollars = (wei: bigint, price: bigint) =>
+      Amount.format(wei * price, 18 + 8, { digits: 2 });
+    assert.strictEqual(inDollars(1_500_000_000_000_000_000n, 251_234_000_000n), "3768.51");
+    const price = (usdc: bigint, weth: bigint) =>
+      BigDecimal.divide(BigDecimal.make(usdc, 6), BigDecimal.make(weth, 18)).pipe(
+        Option.map((price) => BigDecimal.round(price, { scale: 2, mode: "floor" })),
+        Option.map(BigDecimal.format),
+      );
+    assert.deepStrictEqual(price(5_024_680_000n, 2n * Amount.ether), Option.some("2512.34"));
+    assert.deepStrictEqual(price(1n, 0n), Option.none());
     assert.strictEqual(BigDecimal.format(BigDecimal.make(1n, 18)), "1e-18");
   });
 });
@@ -116,7 +119,7 @@ anvil("guides/amounts", (it) => {
       assert.strictEqual(yield* Token(token).balanceOf(bob), 15n * 10n ** 17n);
       // the two reads are one request
       assert.strictEqual(counting.count("eth_call"), 1);
-      assert.strictEqual(yield* pay(token, bob, "1.5"), "You hold 0 only");
+      assert.strictEqual(yield* pay(token, bob, "1.5"), "You only hold 0");
       const refused = yield* Effect.flip(pay(token, bob, "0.0000000000000000001"));
       assert.strictEqual(refused._tag, "AmountError");
     }).pipe(Effect.provide(Alice), quickly),

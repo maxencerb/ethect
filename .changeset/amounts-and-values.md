@@ -22,4 +22,4 @@ The values around a call:
 - `Hex.slice`, `Hex.padStart`, `Hex.padEnd`, `Hex.trimStart` and `Hex.trimEnd` count in bytes. `Hex.toUtf8` reads the text of some bytes, and `Hash.keccak256Hex` hashes the bytes of a hex string.
 - `Signature.toCompact` and `Signature.fromCompact` write and read the 64 bytes of EIP-2098. `Signature.hashMessage` and `Signature.hashTypedData` give the digest a signer signs.
 
-Nothing that exists changes.
+No breaking change.
