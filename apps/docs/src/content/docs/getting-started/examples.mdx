@@ -1,16 +1,15 @@
 ---
 title: Example apps
-description: Whole apps to run on your machine and copy. A page that wraps ether with no framework, and a deposit in a Morpho vault in React, each with its tests in a real browser.
+description: Six whole apps to run on your machine and copy. Four pages, in React or with no framework, and two programs for a server, each with its tests on a local chain.
 ---
 
-Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, two
-test wallets and the page. Nothing you do there leaves your machine.
+Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, test
+wallets and the app. Nothing you do there leaves your machine.
 
 ```sh
 git clone https://github.com/maxencerb/ethect && cd ethect
-bun install
-vp run @ethect/core#build
-cd examples/weth && vp dev
+vp install
+cd examples/weth && vp run dev
 ```
 
 You need [Vite+](https://viteplus.dev), which is `vp`, and [Foundry](https://getfoundry.sh), for
@@ -18,16 +17,21 @@ the local chain.
 
 | App | What it is | Shows |
 | --- | --- | --- |
-| [`weth`](https://github.com/maxencerb/ethect/tree/main/examples/weth) | Wrap and unwrap ether. One page, TypeScript, no framework | the smallest setup, ether in a call, a balance that follows the chain |
+| [`weth`](https://github.com/maxencerb/ethect/tree/main/examples/weth) | Wrap and unwrap ether. One page, no framework | the smallest setup, ether in a call, a balance that follows the chain |
 | [`morpho-deposit`](https://github.com/maxencerb/ethect/tree/main/examples/morpho-deposit) | Deposit in a Morpho vault, and withdraw. React | a batch, a permit or an approval, a rate read from the chain, a reload in the middle of a transaction |
+| [`swap`](https://github.com/maxencerb/ethect/tree/main/examples/swap) | Swap tokens on Uniswap. React | twenty quotes in one request, a Permit2 signature, a slippage, a deadline |
+| [`portfolio`](https://github.com/maxencerb/ethect/tree/main/examples/portfolio) | What accounts hold on three chains. React, rendered on a server | one call per chain, ENS names, hydration, a chain that does not answer |
+| [`indexer`](https://github.com/maxencerb/ethect/tree/main/examples/indexer) | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again |
+| [`keeper`](https://github.com/maxencerb/ethect/tree/main/examples/keeper) | A bot that liquidates positions of a Morpho market | many transactions at once, fees that are raised, a cancel, a budget, a crash |
 
 ## Copy one
 
 Copy the folder, then:
 
 1. In `package.json`, replace `workspace:*` and `catalog:` by versions, and remove
-   `@ethect/examples-devnet`.
-2. In `vite.config.ts`, remove `devnet()`: it is the local chain and the test wallets.
+   `@ethect/examples-devnet` and the script `predev`.
+2. In `vite.config.ts`, remove `devnet()`: it is the local chain and the test wallets. The
+   `contracts/` of an app are for that chain too.
 3. In `tsconfig.json`, replace `extends` by the options of `examples/tsconfig.json`, without
    its `paths`.
 4. In `src/chain.ts`, name your chain. Give your node to the build as `VITE_RPC_URL`.
@@ -45,3 +49,7 @@ What is in `src/` runs as it is.
 | what a person typed, and what a balance shows | [Amounts and decimals](/guides/amounts/) |
 | each failure in words | [Errors](/guides/errors/) |
 | a wallet whose user is the test | [Testing](/guides/testing/) |
+| many reads in one request, and a page rendered on a server | [Read many things at once](/guides/reading/), [Send the cache to the browser](/guides/hydrate/) |
+| several chains at once | [Several chains](/guides/multi-chain/) |
+| events, and what a reorg takes back | [An indexer that survives reorgs](/guides/indexer/) |
+| many transactions on their way at once | [Send fast](/guides/fast-sending/) |

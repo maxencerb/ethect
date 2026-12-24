@@ -200,7 +200,7 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`@ethect/core`](packages/core)              | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
 | [`apps/docs`](apps/docs)                     | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`examples`](examples)                       | Apps to run and to copy: a page that wraps ether, a deposit in a Morpho vault                                                                   |
+| [`examples`](examples)                       | Six apps to run and to copy: three pages with a wallet, a portfolio rendered on a server, an indexer, a keeper                                  |
 | [`packages/type-tests`](packages/type-tests) | Fixtures that use the built package as an application does, checked under three type checkers                                                   |
 
 ## Development
@@ -214,7 +214,7 @@ vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
 vp run -r build                       # build every package, then the documentation site
 vp run ready                          # all of the above, then the type checkers and the documentation's gates
-vp run examples                       # the example apps, in a browser on a local chain
+vp run examples                       # the example apps, on local chains and in a browser
 vp run dev                            # serve the documentation site
 ```
 
@@ -233,8 +233,8 @@ Two checks are run apart:
 
 [`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs on every pull request and
 on every push to `main`: the tests in two halves, against the anvil they are written for, and the
-check, the build, the type checkers and the docs gates. One more job runs the example apps in a
-browser, as `vp run examples` does. It needs Chromium: `bunx playwright install chromium`.
+check, the build, the type checkers and the docs gates. One more job tests the example
+apps, as `vp run examples` does. It needs Chromium: `bunx playwright install chromium`.
 
 ## Releasing
 

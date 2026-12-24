@@ -69,7 +69,8 @@ jobs:
         run: vp exec changeset status --since origin/main
         continue-on-error: true
 
-  # The apps of `examples/`, as a person uses them: in a browser, on an anvil, with no network.
+  # The apps of `examples/`, as a person uses them: in a browser, on anvils, with no network. They
+  # run beside each other, and a page is never skipped: without Chromium the job fails.
   examples:
     name: Examples
     runs-on: ubuntu-latest
