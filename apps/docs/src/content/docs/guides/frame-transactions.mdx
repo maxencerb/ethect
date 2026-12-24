@@ -124,9 +124,13 @@ const Me = Layer.unwrap(
 );
 ```
 
-When a block is 24 seconds past that time, `Tx.send` fails with
-[`Tx.Dropped`](/reference/tx/failures/#txdropped). That transaction will never be in a block. Send it
-again. In a longer list, `receipts` holds the calls that already went through.
+About 40 seconds after that time, `Tx.send` fails with
+[`Tx.Dropped`](/reference/tx/failures/#txdropped): the chain shows that no block takes the transaction
+any more. Send it again. In a longer list, `receipts` holds the calls that already went through.
+
+A reorg can take a payment out of its block, and its time may be over by then. Ask for more
+`confirmations` when it must not be undone: see
+[When it is dropped](/reference/experimental/frame-signer/#when-it-is-dropped).
 
 ## Say which calls go together
 

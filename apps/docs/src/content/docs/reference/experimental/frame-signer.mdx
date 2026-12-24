@@ -143,10 +143,12 @@ contract.
   `"never"`.
 - **It gives a [handle](/reference/tx/wait/#txhandle)**, of the kind `"eip8141"`. Its `id` is the
   hash of the transaction. `Tx.wait` needs a `FrameSigner` in context for it, also after a reload.
-- **The next transaction waits for the block of the one before.** A node takes no second one of an
-  account. What a [signer of the same key](/reference/signer/private-key/) sent on this transport is
-  waited for too. What another program sent is not. Each minute, a warning says which hash and nonce
-  a send waits for, and what to do.
+- **The next transaction waits for the block of the one before.** A node takes a frame transaction at
+  the next nonce of its account alone. So what a
+  [signer of the same key](/reference/signer/private-key/) or another program sent is waited for too.
+  Each minute, a warning says which nonce a send waits for, and what to do.
+- **It waits for a node that is behind.** When the node no longer has a block this signer saw, it
+  would refuse the next nonce. The send leaves once the node has caught up.
 - **A transaction that waits can be replaced.** Set its `nonce` and higher fees in `fields`: it is
   sent at once, also while another send waits. That one then waits for the replacement.
 - **Its nonces are those of a signer with a key**: what becomes of one after
@@ -172,15 +174,31 @@ contract.
   creates an account or fills new slots needs a `gas` that covers those too.
 - **A revert says which call failed.** `call` is its index among yours. The reason is found by
   running the calls again on the block before, when the node has `eth_simulateV1`.
-- **A transaction is dropped once a block proves it.** At once when a replacement you sent is mined.
-  About ten seconds after the transaction of another program took its nonce. 24 seconds after its
-  time is over, when its nonce is still free. Then you can send its calls again.
 - **A transaction is lost** when nobody can say what became of it for two minutes: the node does not
   have it, and refuses its bytes or does not know it. `Tx.wait` fails with
   [`TxLost`](/reference/tx/failures/#txlost).
 - **The message of the `cause` of `TxLost` gives the nonce.** Send the calls again at that nonce, and
   only one of the two can be paid. When it says that the nonce is used, or gives none, as after a
   reload, look at what the calls do first: they may have been paid.
+
+## When it is dropped
+
+`Tx.wait` fails with [`TxDropped`](/reference/tx/failures/#txdropped) once no block takes the
+transaction any more. Then you can send its calls again. It rests on one of two things:
+
+| What the chain shows | The wait fails | Only undone by |
+| --- | --- | --- |
+| another transaction used its nonce: `replacedBy` | after 15 seconds, once that one is as deep as `confirmations` | a reorg of as many blocks as `confirmations` |
+| its time is over, and its nonce is free | 15 seconds after a block that is 24 seconds past its time: 39 seconds at least | a reorg of all blocks since its time, whatever `confirmations` says |
+
+- **One confirmation is the last block.** That is the default, and a reorg of one block can bring the
+  first transaction back after you sent its calls again: both are paid. Ask for more
+  [`confirmations`](/reference/tx/wait/) for what must not be paid twice, such as 3.
+- **The same calls with other fees are not dropped.** They were made, so the wait gives the receipt of
+  the transaction that made them, or its revert. That can be your replacement, or a transaction of
+  another program with the same key.
+- **A reorg can undo a payment for good with `expiresIn`.** Its time may be over when it would be mined
+  again. More `confirmations` help here too.
 
 ## Errors
 
@@ -196,8 +214,8 @@ contract.
 | `Signer.Error` | `Unauthorized` | `from` is another account |
 | `Signer.Error` | `ChainMismatch` | the calls are for another chain than the transport's |
 | `TxLost` | `UnknownBatch` | from `Tx.wait`: nobody has had the transaction for two minutes. It may still be mined |
-| `Signer.Error` | `MissingNonce` | [a nonce below is missing](/reference/signer/nonces/#a-missing-nonce): nothing was sent. After two minutes when that nonce was used before, or your program or a relay sent something there: the node may only be behind |
-| `RpcError` | | the node refused the transaction. One that does not run EIP-8141 refuses its type. Or the node lost an earlier one, and [refuses it now](/reference/signer/nonces/#refused-now): nothing was sent |
+| `Signer.Error` | `MissingNonce` | [the nonce before is missing](/reference/signer/nonces/#a-missing-nonce), and this call did not leave. After two minutes when that nonce was used before, or your program or a relay sent something there: the node may only be behind |
+| `RpcError` | | the node refused the transaction. One that does not run EIP-8141 refuses its type. One that says "nonce too high" is asked again for two minutes: it may be behind. Or the node lost an earlier one, and [refuses it now](/reference/signer/nonces/#refused-now): nothing was sent |
 
 ## Under the hood
 
@@ -206,7 +224,7 @@ contract.
 <Requests>
   <Phase when="`submit({ calls, fields })`">
     <Case when="a signer of this account sent one before">
-      <Request to="node" method='eth_getTransactionCount(address, "latest")' repeat="at each new block">until it is in one, or never will be. With `expiresIn`, `eth_getBlockByNumber("latest")` too: whether its time is over</Request>
+      <Request to="node" method='eth_getTransactionCount(address, "latest")' repeat="at each new block">until that is this nonce: the one before is in a block, or never will be. With `expiresIn`, `eth_getBlockByNumber("latest")` too: whether its time is over</Request>
       <Case when="it is in none">
         <Request to="node" method='eth_getTransactionCount(address, "pending")'>whether the node has it. One it lost is [sent to it again](/reference/signer/nonces/#what-the-node-forgets)</Request>
       </Case>
@@ -219,6 +237,9 @@ contract.
     <Request to="node" method="eth_simulateV1">what each call uses, unless its gas is set. Then once more, with those limits</Request>
     <Request to="signer" method="sign(hash)">each prover of the account: here, for a private key</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)" gives="a handle">through [`Tx.Broadcast`](/reference/tx/broadcast/)</Request>
+    <Case when="the node refuses it">
+      <Request to="node" method='eth_getTransactionCount(address, "latest")'>whether something else used that nonce. Then it goes at the next one</Request>
+    </Case>
   </Phase>
   <Phase when="`status(handle)`">
     <Request to="node" method="eth_getTransactionByHash, eth_getTransactionReceipt" />
@@ -229,7 +250,8 @@ contract.
       <Request to="node" method='eth_getTransactionCount(address, "latest")'>the node does not have it: whether its nonce is used</Request>
       <Case when="its nonce is used">
         <Request to="node" method="eth_getTransactionReceipt(replacement)">one you sent at that nonce: whether it is in a block</Request>
-        <Request to="node" method="eth_getTransactionCount(address, block), eth_getBlockByNumber(block)">none of yours, for ten seconds: the block that used the nonce, and what it has there</Request>
+        <Request to="node" method="eth_getTransactionCount(address, block), eth_getBlockByNumber(block)">none of yours, at the second look: the block that used the nonce, and what it has there</Request>
+        <Request to="node" method="eth_getTransactionByHash(replacedBy), eth_getTransactionReceipt(replacedBy)">whether it makes the same calls, and how it ended</Request>
       </Case>
       <Case when="its nonce is free">
         <Request to="node" method='eth_getBlockByNumber("latest"), eth_getTransactionCount(address, block)'>with `expiresIn`: whether a block is 24 seconds past its time, and the nonce free after it</Request>
