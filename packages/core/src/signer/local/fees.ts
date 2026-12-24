@@ -62,16 +62,6 @@ const byGasPrice = ({ gasPrice, type }: Tx.Fields) =>
   gasPrice !== undefined || type === "legacy" || type === "eip2930";
 
 /**
- * What a transaction with these fees pays now for one unit of gas. The most it offers, on a chain
- * that has no base fee.
- */
-export const priceOf = (fees: Fees, base: bigint | undefined): bigint => {
-  if (fees.gasPrice !== undefined) return fees.gasPrice;
-  const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
-  return base === undefined ? cap : smaller(base + tip, cap);
-};
-
-/**
  * The fees of a transaction with these fields.
  *
  * | The fields have           | The fees are                                           |
