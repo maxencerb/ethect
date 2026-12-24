@@ -7,6 +7,8 @@ import { Effect, Predicate } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { chainOf } from "../../internal/chain.ts";
+import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -15,6 +17,7 @@ import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
+import * as TransportService from "../../transport/service.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -74,7 +77,7 @@ export interface Measured {
 }
 
 /** A limit that was set: nothing says what is used of it. */
-const flat = (gas: bigint): Measured => ({ used: gas, limit: gas });
+const fixed = (gas: bigint): Measured => ({ used: gas, limit: gas });
 
 /** The gas limit of the latest block, asked when it is needed. */
 type BlockGas = Fees.Market["blockGas"];
@@ -92,7 +95,7 @@ export const alone = (
 ): Effect.Effect<Measured, Error, Transport> =>
   Effect.flatMap(single(from, call, fields, under), (used) =>
     fields.gas !== undefined
-      ? Effect.succeed(flat(used))
+      ? Effect.succeed(fixed(used))
       : Effect.map(added(used, blockGas), (limit) => ({ used, limit })),
   );
 
@@ -102,12 +105,12 @@ const unsupported = (why: string) =>
     message: `The gas of several calls sent together is measured with eth_simulateV1, since a call may depend on the one before it: ${why}. Set the gas of each call, or send them one at a time`,
   });
 
-/** What one simulated call used, or why it failed. */
-const usedBy = (
+/** A simulated call that succeeded, or why it failed. */
+const succeeded = (
   call: Simulate.Call,
   index: number,
-): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {
-  if (call.status === "success") return Effect.succeed(call.gasUsed);
+): Effect.Effect<Simulate.Call, Reverted | RpcError.RpcError> => {
+  if (call.status === "success") return Effect.succeed(call);
   const returned = call.returnData === "0x" ? undefined : call.returnData;
   if (call.error === undefined) return Effect.fail(new Reverted({ call: index, data: returned }));
   const error = RpcError.fromWire(call.error);
@@ -119,11 +122,17 @@ const usedBy = (
   );
 };
 
-/** Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. */
+/**
+ * Several calls, each seeing the ones before it: `eth_simulateV1`, in one made-up block. Where a
+ * chain charges for the limit, Monad, that method measures nothing, and is not asked.
+ */
 const several = Effect.fnUntraced(function* (
   requests: ReadonlyArray<Request>,
   stateOverrides: StateOverride.StateOverride | undefined,
 ) {
+  if (chargesLimit(chainOf(yield* TransportService.Transport)?.id)) {
+    return yield* unsupported("on this chain it gives the limit of a call as what the call used");
+  }
   const simulated = { calls: requests, ...(stateOverrides !== undefined && { stateOverrides }) };
   const [block] = yield* ask(simulateV1({ blockStateCalls: [simulated] })).pipe(
     Effect.mapError((error) =>
@@ -134,8 +143,11 @@ const several = Effect.fnUntraced(function* (
     return yield* unsupported("the node did not answer for each call");
   }
   const margin = yield* GasMargin;
-  const all = yield* Effect.forEach(block.calls, usedBy);
-  return all.map((used): Measured => ({ used, limit: ofUsed(used, margin, block.gasLimit) }));
+  const calls = yield* Effect.forEach(block.calls, succeeded);
+  return calls.map((call): Measured => ({
+    used: call.gasUsed,
+    limit: ofUsed(call, margin, block.gasLimit),
+  }));
 });
 
 /**
@@ -152,7 +164,7 @@ export const measure: (
 ) => Effect.Effect<ReadonlyArray<Measured>, Reverted | TxUnsupported | Error, Transport> =
   Effect.fnUntraced(function* (from, calls, fields, blockGas, under) {
     const set = fields.map(({ gas }) => gas);
-    if (set.every(Predicate.isNotUndefined)) return set.map(flat);
+    if (set.every(Predicate.isNotUndefined)) return set.map(fixed);
     const [only] = calls;
     if (only !== undefined && calls.length === 1) {
       const gas = yield* alone(from, only, fields[0] ?? {}, blockGas, under).pipe(
@@ -168,7 +180,7 @@ export const measure: (
     );
     return asked.map((gas, index) => {
       const limit = set[index];
-      return limit === undefined ? gas : flat(limit);
+      return limit === undefined ? gas : fixed(limit);
     });
   });
 

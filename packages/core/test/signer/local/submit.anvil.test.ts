@@ -205,7 +205,7 @@ anvil("a local signer sends", (it) => {
       for (const [index, receipt] of mined.entries()) {
         assert.isAtLeast(Number(sentOnes[index]!.gas), Number(receipt.gasUsed));
       }
-      assert.strictEqual(sentOnes[2]!.gas, 21_000n);
+      assert.strictEqual(sentOnes[2]!.gas, 31_500n);
       // one set of fields per hash, in order, each as its transaction is on the node
       assert.deepStrictEqual(
         pending.fields,

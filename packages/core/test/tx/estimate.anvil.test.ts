@@ -78,8 +78,7 @@ anvil("Tx.estimate: what calls cost", (it) => {
       const requests = Counting.make();
       const cost = yield* requests.provide(Tx.estimate(calls, { from: poor }));
       assert.strictEqual(cost.fields.length, 3);
-      // a transfer costs what it costs, after any other call
-      assert.strictEqual(cost.fields[2]?.gas, 21_000n);
+      assert.strictEqual(cost.fields[2]?.gas, 31_500n);
       assert.isTrue(cost.fee > 0n && cost.fee < cost.maxFee);
       assert.strictEqual(requests.count("eth_simulateV1"), 2);
 

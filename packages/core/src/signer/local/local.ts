@@ -127,7 +127,8 @@ export const sender = (
     );
     const market = yield* Fees.market;
     const asked = yield* Effect.all(
-      { fees: feesOn(market), gas: measure(market.blockGas) },
+      // the gas first: calls that cannot be measured are refused before the fees are asked
+      { gas: measure(market.blockGas), fees: feesOn(market) },
       { concurrency: "unbounded" },
     );
     return assemble(asked.fees, asked.gas);

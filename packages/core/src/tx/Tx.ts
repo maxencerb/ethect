@@ -302,9 +302,9 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  * transaction runs in a later one.
  *
  * It is for the signers that sign here, and for {@link estimate} and {@link simulate}, which
- * say what those would send. A plain transfer keeps its 21,000. The limit is never above 2^24,
- * the most a transaction may have on Ethereum, nor above the limit of a block, unless what was
- * measured already is. A `gas` that is set is used as it is.
+ * say what those would send. A plain transfer to an account that exists keeps the 21,000 it is
+ * estimated at. The limit is never above that of a block, nor above 2^24, the most a transaction
+ * may have on Ethereum, unless what was measured is. A `gas` that is set is used as it is.
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
 

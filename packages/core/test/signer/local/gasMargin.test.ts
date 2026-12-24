@@ -23,9 +23,13 @@ describe("the gas limit of a transaction", () => {
           [CAP, CAP],
           [100_000n, 110_000n, 110_000n],
           [100_000n, 100_000n, 100_000n],
-          // above a bound already: what the node says is what is sent
-          [20_000_000n, 20_000_000n],
+          // measured above 2^24: the chain has no such rule, and its block is the bound
+          [CAP + 1n, 20_132_660n],
+          [18_000_000n, 21_600_000n],
+          [55_000_000n, BLOCK],
+          // it does not fit in a block: what the node says is what is sent
           [100_000n, 100_000n, 90_000n],
+          [20_000_000n, 20_000_000n, 19_000_000n],
           // a node that says 0 of its blocks says nothing
           [100_000n, 120_000n, 0n],
         ];
@@ -55,14 +59,33 @@ describe("the gas limit of a transaction", () => {
   );
 
   it("of what a call used: a fourth more for its refund, then the margin", () => {
+    const of = (gasUsed: bigint, margin: number, block: bigint | undefined = BLOCK) =>
+      ofUsed({ gasUsed }, margin, block);
     // half as much again in all: the margin is not on top of it
-    assert.strictEqual(ofUsed(100_000n, 0.2, BLOCK), 150_000n);
-    assert.strictEqual(ofUsed(21_001n, 0.2, BLOCK), 31_501n);
-    assert.strictEqual(ofUsed(100_000n, 0, BLOCK), 125_000n);
-    assert.strictEqual(ofUsed(21_000n, 0.2, BLOCK), 21_000n);
-    assert.strictEqual(ofUsed(14_000_000n, 0.2, BLOCK), CAP);
-    assert.strictEqual(ofUsed(100_000n, 0.2, 130_000n), 130_000n);
-    // no chain with that bound mined it: the refund still has to be there
-    assert.strictEqual(ofUsed(20_000_000n, 0.2, 2n ** 50n), 25_000_000n);
+    assert.strictEqual(of(100_000n, 0.2), 150_000n);
+    assert.strictEqual(of(21_001n, 0.2), 31_501n);
+    assert.strictEqual(of(100_000n, 0), 125_000n);
+    // a plain transfer too: Arbitrum says 21,000 of one that needs more
+    assert.strictEqual(of(21_000n, 0.2), 31_500n);
+    assert.strictEqual(of(14_000_000n, 0.2), CAP);
+    assert.strictEqual(of(14_000_000n, 0.2, undefined), CAP);
+    assert.strictEqual(of(CAP, 0.2), CAP);
+    assert.strictEqual(of(100_000n, 0.2, 130_000n), 130_000n);
+    // above 2^24 the chain has no such rule, and its block is the bound
+    assert.strictEqual(of(20_000_000n, 0.2), 30_000_000n);
+    assert.strictEqual(of(20_000_000n, 0.2, undefined), 30_000_000n);
+    assert.strictEqual(of(25_000_000n, 0.2, 30_000_000n), 30_000_000n);
+    assert.strictEqual(of(100_000n, 0.2, 100_000n), 100_000n);
+    // it does not fit in a block
+    assert.strictEqual(of(31_000_000n, 0.2, 30_000_000n), 31_000_000n);
+  });
+
+  it("of the most a call held, when a refund hides less than what its calls must be given", () => {
+    // twenty lines cleared behind a proxy: `eth_estimateGas` says 125,312
+    const call = { gasUsed: 99_006n, maxUsedGas: 123_757n };
+    assert.strictEqual(ofUsed(call, 0, BLOCK), 125_721n);
+    assert.strictEqual(ofUsed(call, 0.2, BLOCK), 150_865n);
+    // the refund is the larger
+    assert.strictEqual(ofUsed({ gasUsed: 100_000n, maxUsedGas: 100_000n }, 0, BLOCK), 125_000n);
   });
 });

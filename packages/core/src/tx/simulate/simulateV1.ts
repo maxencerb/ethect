@@ -54,7 +54,7 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
     const margin = yield* GasMargin;
     return {
       outcomes: simulated.calls.map(outcome),
-      // as a signer with a key would send each one
-      gas: simulated.calls.map(({ gasUsed }) => ofUsed(gasUsed, margin, simulated.gasLimit)),
+      // as a signer with a key sends several: each from what it used, which is less than it needs
+      gas: simulated.calls.map((call) => ofUsed(call, margin, simulated.gasLimit)),
     };
   });
