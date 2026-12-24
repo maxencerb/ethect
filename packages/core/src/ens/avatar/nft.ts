@@ -36,7 +36,7 @@ interface Nft {
 const isStandard = (name: string): name is keyof typeof standards => name in standards;
 
 /** `eip155:<chain>/<erc721|erc1155>:<contract>/<token>` (CAIP-22 and CAIP-29), or the same as a `did:nft:`. */
-export const parse = (record: string): Option.Option<Nft> => {
+const parse = (record: string): Option.Option<Nft> => {
   const caip = record.startsWith("did:nft:")
     ? record.replace("did:nft:", "").replaceAll("_", "/")
     : record;

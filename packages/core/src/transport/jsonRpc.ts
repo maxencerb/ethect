@@ -74,7 +74,7 @@ export const read = (message: unknown, http?: RpcError.Http): Message =>
 const shown = 100;
 
 /** What an answer that cannot be read is, with the start of it as it came. */
-export const unreadable = (body: unknown): string => {
+const unreadable = (body: unknown): string => {
   const said = typeof body === "string" ? body : JSON.stringify(toJson(body));
   const line = said
     .slice(0, 4 * shown)

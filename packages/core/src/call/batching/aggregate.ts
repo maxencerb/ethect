@@ -49,7 +49,7 @@ export const FEE = { maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: 0n };
  * what Geth asks for where its operator set no limit. No more than that: a contract that reads
  * the balance can still multiply it by 1e18 twice.
  */
-export const BALANCE = 2n ** 128n;
+const BALANCE = 2n ** 128n;
 
 /**
  * The override that pays for a call that offers a fee: its sender has a balance
