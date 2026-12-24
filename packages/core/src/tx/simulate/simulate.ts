@@ -178,9 +178,7 @@ export const simulate: {
     calls: I,
     options: SimulateOptions & { readonly method: "simulateV1" },
   ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I]> & {
-      readonly gas: ReadonlyArray<bigint>;
-    },
+    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I], never>,
     | TxReverted<
         (I extends ReadonlyArray<infer C> ? C : I) extends infer U
           ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
