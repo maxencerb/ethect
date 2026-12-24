@@ -274,14 +274,14 @@ describe("the proofs", () => {
   );
 });
 
-describe("watch", () => {
+describe("changes", () => {
   it.effect("gives a status once, though the end of the games moves with the clock", () =>
     Effect.gen(function* () {
       let now = NOW;
       const proofs: Array<L1.State["proofs"][number]> = [];
       const l1 = L1.make({ type: SUPER, games: [{ clock: HOUR }], proofs, now: () => now });
       const seen: Array<Withdrawal.Status> = [];
-      yield* l1.watch(withdrawal, { interval: "1 minute", submitter: account(1) }).pipe(
+      yield* l1.changes(withdrawal, { interval: "1 minute", submitter: account(1) }).pipe(
         Stream.runForEach((status) => Effect.sync(() => seen.push(status))),
         Effect.forkScoped,
       );

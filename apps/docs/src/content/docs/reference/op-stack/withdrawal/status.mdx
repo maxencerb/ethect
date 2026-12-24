@@ -120,7 +120,7 @@ An account can prove again, and its wait starts over. So a stranger whose proof 
 counts can push `until` back. Compare `proof.submitter` with your account to see it, and use
 [`submitter`](#optionssubmitter-optional) to count on your own proof alone.
 
-## watch
+## changes
 
 - **Type:** `(withdrawal: Withdrawal.Withdrawal, options?: { interval?: Duration.Input; submitter?: Address }) => Stream<Withdrawal.Status, …>`
 
@@ -138,7 +138,7 @@ import { Withdrawal } from "@ethect/core/op-stack";
 
 // a page left open
 export const follow = (withdrawal: Withdrawal.Withdrawal, show: (tag: string) => void) =>
-  Withdrawal.watch(withdrawal, { interval: "5 minutes" }).pipe(
+  Withdrawal.changes(withdrawal, { interval: "5 minutes" }).pipe(
     Transport.on(optimism.sourceId),
     Stream.runForEach((status) => Effect.sync(() => show(status._tag))),
   );
