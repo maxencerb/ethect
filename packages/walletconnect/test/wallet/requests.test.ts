@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Latch, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
+import * as Envelope from "../../src/protocol/envelope.ts";
 import { RelayError } from "../../src/relay/errors.ts";
 import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
@@ -279,6 +280,44 @@ describe("a request that is out of bounds", () => {
       assert.deepStrictEqual(yield* statesIn(store), []);
       yield* app.ask("personal_sign", sign);
       assert.strictEqual((yield* Phone.next(wallet.requests)).method, "personal_sign");
+    }),
+  );
+
+  it.effect("in how deep or how long it is does not stop the wallet", () =>
+    Effect.gen(function* () {
+      const { app, relay, wallet } = yield* Phone.reached();
+      const typed = (type: string, message: string) =>
+        `{"types":{"A":[{"name":"a","type":"${type}"}]},"primaryType":"A","domain":{},"message":${message}}`;
+      const lists = "[]".repeat(100_000);
+      const before = performance.now();
+      for (const params of [
+        // a type that is a list of lists, and a name that takes its square to read
+        [alice, typed(`A${lists}`, "{}")],
+        [alice, typed(`${lists}x`, "{}")],
+        // no JSON: a hundred thousand quotes with no other one to close them
+        [alice, `"${String.raw`\"`.repeat(100_000)}`],
+      ]) {
+        const asking = yield* app.ask("eth_signTypedData_v4", params);
+        assert.strictEqual((yield* Effect.flip(asking)).code, -32602);
+      }
+      // a struct in itself, and params, deeper than what writes them can go
+      yield* app.ask("eth_signTypedData_v4", [
+        alice,
+        typed("A", `${'{"a":'.repeat(30_000)}{}${"}".repeat(30_000)}`),
+      ]);
+      // no client writes this one, so it is sealed by hand
+      const deep = `${"[".repeat(100_000)}${"]".repeat(100_000)}`;
+      const request = `{"method":"personal_sign","params":["0x00","${alice}",${deep}],"expiryTimestamp":900}`;
+      const text = `{"id":5,"jsonrpc":"2.0","method":"wc_sessionRequest","params":{"chainId":"eip155:1","request":${request}}}`;
+      const message = yield* Envelope.seal(app.room.key, text);
+      yield* relay.publish({ topic: app.room.topic, message, tag: 1108, ttl: 900 });
+      yield* app.ask("personal_sign", [Dapp.hexOf("next"), alice]);
+      const { ask } = yield* wallet.requests.pipe(
+        Stream.filter(({ ask }) => "text" in ask && ask.text === "next"),
+        Phone.next,
+      );
+      assert.propertyVal(ask, "text", "next");
+      assert.isBelow(performance.now() - before, 5000);
     }),
   );
 
@@ -637,7 +676,13 @@ describe("a fault of the wallet", () => {
       // one that cannot be written down is not shown
       const next = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
       assert.include((yield* Effect.flip(next)).message, "did nothing");
+      // nor one that breaks what writes it, as a list in a list ten thousand times does in some engines
+      Object.assign(store, { set: () => Effect.die(new RangeError("Maximum call stack size")) });
+      const broken = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      assert.strictEqual((yield* Effect.flip(broken)).code, -32602);
       Object.assign(store, { set });
+      yield* app.ask("personal_sign", sign);
+      assert.strictEqual((yield* Phone.next(wallet.requests)).method, "personal_sign");
     }),
   );
 });

@@ -510,20 +510,27 @@ export const make = ({
 
     return {
       all: waiting.all,
-      receive: (session, message) =>
-        Effect.catch(receive(session, message), (error) =>
-          // It cannot be kept: shown, it might be answered twice.
+      receive: (session, message) => {
+        const refused = (error: unknown, why: Messages.Refusal) =>
           Effect.andThen(
-            Effect.logWarning(error.message, error),
-            sessions.reply(
-              session,
-              message,
-              Result.fail(
-                internal("The wallet could not write down this request, and did nothing"),
-              ),
+            Effect.logWarning(why.message, error),
+            sessions.reply(session, message, Result.fail(why)),
+          );
+        return receive(session, message).pipe(
+          // It cannot be kept: shown, it might be answered twice.
+          Effect.catch((error) =>
+            refused(
+              error,
+              internal("The wallet could not write down this request, and did nothing"),
             ),
           ),
-        ),
+          // Something that breaks what reads it, such as a list in a list ten thousand times: what this
+          // app asks next is still heard.
+          Effect.catchDefect((defect) =>
+            refused(defect, refusal(codes.invalidParams, "The wallet cannot read this request")),
+          ),
+        );
+      },
       answered: (session, id) =>
         Effect.suspend(() => {
           const live = lives.get(nameOf(session.topic, id));

@@ -88,9 +88,15 @@ export const json = (value: string): unknown => {
 /** A text of JSON, or a number of it. */
 const TOKENS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
-/** JSON with its long integers between quotes, which means the same in typed data. */
+/**
+ * JSON with its long integers between quotes, which means the same in typed data. A text that is no
+ * JSON stays as it is: each quote with no other one to close it has the whole rest read, and a peer
+ * can send many of those.
+ */
 export const quoted = (text: string): string =>
-  text.replace(TOKENS, (found) => (/^-?\d{16,}$/.test(found) ? `"${found}"` : found));
+  json(text) === undefined
+    ? text
+    : text.replace(TOKENS, (found) => (/^-?\d{16,}$/.test(found) ? `"${found}"` : found));
 
 /** The same as {@link json}, with every digit of a long integer: as a number it would be rounded. */
 export const exactJson = (value: string): unknown => json(quoted(value));

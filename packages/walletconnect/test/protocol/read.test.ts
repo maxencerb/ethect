@@ -3,6 +3,23 @@ import * as Read from "../../src/protocol/read.ts";
 
 const redirectOf = (redirect: unknown) => Read.metadata({ name: "Wallet", redirect }).redirect;
 
+describe("JSON of a peer", () => {
+  it("keeps every digit, in its texts as well", () => {
+    const long = String(2n ** 80n);
+    const text = `{"a":${long},"b":"${long}","c":[1.5,-12],"d":"\\\\"}`;
+    assert.deepStrictEqual(Read.exactJson(text), { a: long, b: long, c: [1.5, -12], d: "\\" });
+  });
+
+  it("that is none is read in no time, whatever it is made of", () => {
+    // each quote opens a text that nothing closes: read one by one, half a minute
+    const text = `"${String.raw`\"`.repeat(200_000)}`;
+    const before = performance.now();
+    assert.isUndefined(Read.exactJson(text));
+    assert.strictEqual(Read.quoted(text), text);
+    assert.isBelow(performance.now() - before, 5000);
+  });
+});
+
 describe("what the other side says of itself", () => {
   it("is taken with whatever is missing left empty", () => {
     const icon = "https://example.com/icon.png";

@@ -14,6 +14,10 @@ type Fields = TypedData["types"][string];
 const DOMAIN = "EIP712Domain";
 const ARRAY = /^(.+)\[\d*\]$/;
 const BRACKETS = /(\[\d*\])+$/;
+/** The longest name of a type that is read: nobody writes one, and reading one takes its square. */
+const LONGEST = 256;
+/** How deep a value may be nested, as for whoever signs it. */
+const DEEPEST = 64;
 
 /** The structs that are declared, by name. A name such as `constructor` is one only when it is there. */
 const structsIn = (types: unknown): ReadonlyMap<string, Fields> | undefined => {
@@ -24,24 +28,35 @@ const structsIn = (types: unknown): ReadonlyMap<string, Fields> | undefined => {
       const { name, type } = Read.fields(field);
       return { name: Read.text(name), type: Read.text(type) };
     });
-    if (fields.some(({ name, type }) => name === "" || type === "")) return undefined;
+    const isField = ({ name, type }: Fields[number]) =>
+      name !== "" && type !== "" && type.length <= LONGEST;
+    if (!fields.every(isField)) return undefined;
     structs.set(name, fields);
   }
   return structs;
 };
 
-/** What a value of a type is signed as. A value of another shape stays, for the signer to refuse. */
-const signed = (structs: ReadonlyMap<string, Fields>, type: string, value: unknown): unknown => {
+/**
+ * What a value of a type is signed as. A value of another shape, or one that is nested too deep, stays
+ * as it is: the signer refuses it.
+ */
+const signed = (
+  structs: ReadonlyMap<string, Fields>,
+  type: string,
+  value: unknown,
+  depth = 0,
+): unknown => {
+  if (depth > DEEPEST) return value;
   const of = ARRAY.exec(type)?.[1];
   if (of !== undefined) {
-    return Array.isArray(value) ? value.map((item) => signed(structs, of, item)) : value;
+    return Array.isArray(value) ? value.map((item) => signed(structs, of, item, depth + 1)) : value;
   }
   const fields = structs.get(type);
   if (fields === undefined || typeof value !== "object" || value === null) return value;
   const given = new Map(Object.entries(value));
   return Object.fromEntries(
     fields.flatMap(({ name, type }) =>
-      given.has(name) ? [[name, signed(structs, type, given.get(name))]] : [],
+      given.has(name) ? [[name, signed(structs, type, given.get(name), depth + 1)]] : [],
     ),
   );
 };
